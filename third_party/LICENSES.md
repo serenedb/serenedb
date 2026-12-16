@@ -73,6 +73,10 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [curl](https://curl.se): `third_party/curl/COPYING`
 
+### FTL
+
+* [FreeType](https://freetype.org): `third_party/freetype/LICENSE.TXT`, `third_party/freetype/docs/FTL.TXT`, `resources/licenses/pdf/FREETYPE_THIRD_PARTY.txt`
+
 ### LGPL-2.1-or-later
 
 * [GNU C Library](https://www.gnu.org/software/libc): `resources/licenses/glibc/COPYING.LESSERv2`, `resources/licenses/glibc/COPYINGv2`, `resources/licenses/glibc/LICENSES`
@@ -117,6 +121,10 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### MIT AND Unicode-DFS-2015
 
 * [utf8proc](https://github.com/JuliaStrings/utf8proc): `third_party/utf8proc/LICENSE`
+
+### MPL-2.0
+
+* [PoDoFo](https://github.com/podofo/podofo): `third_party/podofo/COPYING.MPL`, `third_party/podofo/NOTICE`, `resources/licenses/pdf/THIRD_PARTY.txt`, `third_party/podofo/3rdparty/chromium/pdfium/LICENSE`, `third_party/podofo/3rdparty/chromium/numerics/LICENSE`, `third_party/podofo/src/podofo/private/LiberaLean/LICENSE.txt`
 
 ### PostgreSQL
 

@@ -787,7 +787,7 @@ std::string S3XMLWriter::WriteDeleteObjectsRequest(const std::vector<std::string
 std::string S3XMLWriter::WriteCompleteMultipartUploadRequest(const std::vector<S3CompletedPart> &parts) {
 	return absl::StrCat(
 	    "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
-	    absl::StrJoin(std::views::iota(idx_t {0}, parts.size()), "",
+	    absl::StrJoin(std::views::iota(size_t {0}, parts.size()), "",
 	                  [&](std::string *out, idx_t part_index) {
 		                  absl::StrAppend(out, "<Part><ETag>", EscapeText(parts[part_index].etag),
 		                                  "</ETag><PartNumber>", part_index + 1, "</PartNumber></Part>");

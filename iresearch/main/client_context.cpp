@@ -488,7 +488,7 @@ bool ClientContext::IsPreparedStatementHandle(const Identifier &name) {
 std::unique_ptr<PreparedStatement>
 ClientContext::PrepareInternal(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,
                                optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints,
-                               optional_ptr<const Identifier> name) {
+                               optional_ptr<const Identifier> name, std::span<const Value> parameter_values) {
 	auto statement_query = statement->query;
 	// prepare the statement under a generated name - the returned PreparedStatement only refers to that name
 	Identifier handle(absl::StrCat(PREPARED_STATEMENT_HANDLE_PREFIX, UUID::ToString(UUID::GenerateRandomUUID())));
@@ -499,6 +499,9 @@ ClientContext::PrepareInternal(ClientContextLock &lock, std::unique_ptr<SQLState
 	prepare->statement = std::move(statement);
 	if (parameter_type_hints) {
 		prepare->parameter_type_hints = *parameter_type_hints;
+	}
+	for (size_t i = 0; i < parameter_values.size(); ++i) {
+		prepare->parameter_values.emplace(absl::StrCat(i + 1), BoundParameterData(parameter_values[i]));
 	}
 
 	QueryParameters parameters;
@@ -527,21 +530,25 @@ ClientContext::Replan(const std::shared_ptr<PreparedStatementEntry> &entry, std:
 
 std::unique_ptr<PreparedStatement>
 ClientContext::PrepareCustomPlan(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
-                                 optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints) {
-	return PrepareOf(entry, std::move(statement), parameter_type_hints, true);
+                                 optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints,
+                                 std::span<const Value> parameter_values) {
+	return PrepareOf(entry, std::move(statement), parameter_type_hints, true, parameter_values);
 }
 
 std::unique_ptr<PreparedStatement>
 ClientContext::PrepareOf(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
-                         optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom) {
+                         optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom,
+                         std::span<const Value> parameter_values) {
 	auto lock = LockContext();
 	auto query = statement->query;
 	try {
 		InitialCleanup(*lock);
-		auto prepared = PrepareInternal(*lock, std::move(statement), parameter_type_hints, nullptr);
+		auto prepared = PrepareInternal(*lock, std::move(statement), parameter_type_hints, nullptr, parameter_values);
 		auto &handle = client_data->prepared_statements.find(prepared->GetName())->second;
 		if (custom) {
-			handle->MakeCustomPlanOf(entry);
+			if (entry) {
+				handle->MakeCustomPlanOf(entry);
+			}
 		} else {
 			entry->Replan(std::move(handle->plan));
 			handle = entry;

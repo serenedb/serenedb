@@ -79,6 +79,14 @@ constexpr std::string_view kReaders[] = {
   "read_markdown",
   "read_markdown_sections",
   "read_markdown_blocks",
+  "read_pdf",
+  "read_pdf_blocks",
+  "read_pdf_tables",
+  "read_pdf_lines",
+  "read_pdf_words",
+  "read_pdf_layout",
+  "read_pdf_elements",
+  "pdf_chunks",
   "read_avro",
   "read_binary",
 };
@@ -382,8 +390,17 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
       named_params[param_name] = std::move(value);
     }
   }
-  if (args.size() != 1 ||
-      args[0].type().id() != duckdb::LogicalTypeId::VARCHAR) {
+  if (args.size() != 1 || args[0].IsNull()) {
+    return std::nullopt;
+  }
+  const auto is_list =
+    args[0].type() == duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
+  if (!is_list && args[0].type().id() != duckdb::LogicalTypeId::VARCHAR) {
+    return std::nullopt;
+  }
+  if (is_list &&
+      absl::c_any_of(duckdb::ListValue::GetChildren(args[0]),
+                     [](const auto& path) { return path.IsNull(); })) {
     return std::nullopt;
   }
   ViewFastPath out;
@@ -391,12 +408,12 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
   out.args = std::move(args);
   out.named_params = std::move(named_params);
   out.is_glob =
-    duckdb::FileSystem::HasGlob(out.args[0].GetValue<std::string>());
+    is_list || duckdb::FileSystem::HasGlob(out.args[0].GetValue<std::string>());
   out.projection_columns = std::move(body.projection_columns);
   out.pk_spec =
     out.is_glob ? GlobPkSpec(row_ids.single_pk_spec) : row_ids.single_pk_spec;
   out.supports_filters = row_ids.supports_filters;
-  out.supports_delta = IsGlobPK(out.pk_spec) &&
+  out.supports_delta = !is_list && IsGlobPK(out.pk_spec) &&
                        !out.named_params.contains("union_by_name") &&
                        !body.has_limit;
   return out;

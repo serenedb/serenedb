@@ -403,7 +403,7 @@ class PgWireSession : public Transport<Kind, PgWireSession<Kind>>,
       const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
       hints = nullptr,
     const std::shared_ptr<duckdb::PreparedStatementEntry>& entry = nullptr,
-    bool custom = false);
+    bool custom = false, std::span<const duckdb::Value> values = {});
   BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
                          std::string_view statement_name,
                          std::string_view portal_name);

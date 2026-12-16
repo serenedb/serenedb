@@ -746,7 +746,7 @@ template<typename T, typename Writer, bool Nullable>
 IRS_FORCE_INLINE void JoinIntegers(const ArrayToStringInput& input,
                                    const Run& run, duckdb::Vector& result) {
   static_assert(duckdb::NumberText::SLACK <= duckdb::STRING_COPY_SLACK);
-  constexpr size_t kMaxSize =
+  constexpr duckdb::idx_t kMaxSize =
     std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);

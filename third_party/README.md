@@ -22,10 +22,10 @@ fork introduces, on our version branch.
 
 # Layout
 
-35 submodules, all serenedb forks except `cmocka` and `yaclib`.
+37 submodules, all serenedb forks except `cmocka` and `yaclib`.
 
-6 wrappers: `azure-cmake`, `jemalloc-cmake`, `libpq-cmake`,
-`libstemmer_c-cmake`, `libxml2-cmake`, `openssl-cmake`. Three of them carry
+8 wrappers: `azure-cmake`, `freetype-cmake`, `jemalloc-cmake`, `libpq-cmake`,
+`libstemmer_c-cmake`, `libxml2-cmake`, `openssl-cmake`, `podofo-cmake`. Three of them carry
 generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
 `openssl-cmake`.
 

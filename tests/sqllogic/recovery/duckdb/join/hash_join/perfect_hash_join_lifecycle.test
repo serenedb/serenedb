@@ -41,6 +41,9 @@ SELECT count(*),sum(b.v) FROM (VALUES (0::BIGINT),(63),(127)) p(k) LEFT JOIN b U
 statement ok
 SET threads=1;
 
+statement ok
+SET memory_limit='24MB';
+
 query
 SELECT count(*) FROM p SEMI JOIN b USING(k);
 ----
@@ -50,6 +53,9 @@ query
 SELECT count(*),sum(b.v) FROM (VALUES (0::BIGINT),(63),(127)) p(k) LEFT JOIN b USING(k);
 ----
 62501	62499968750
+
+statement ok
+RESET memory_limit;
 
 statement ok
 SET threads=4;

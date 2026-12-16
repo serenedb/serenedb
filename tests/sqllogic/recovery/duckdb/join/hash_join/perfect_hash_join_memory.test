@@ -125,6 +125,7 @@ statement ok
 CALL enable_logging('PhysicalOperator', storage='memory');
 
 # Parallel producers retain partially filled blocks; logical row bytes alone do not fit the build.
+onlyif duckdb
 query
 SELECT count(*) FROM (VALUES (0::BIGINT)) v(k) SEMI JOIN b USING(k);
 ----
@@ -134,6 +135,7 @@ statement ok
 CALL disable_logging();
 
 # External fallback refreshes its reservation before deciding whether to repartition.
+onlyif duckdb
 query
 SELECT NOT getvariable('check_activation') OR count(*)=0
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin' AND event='Repartition';

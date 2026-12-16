@@ -274,7 +274,7 @@ SELECT g, UNNEST(l+1) u FROM (SELECT g, LIST(e) l FROM list_data GROUP BY g) u1
 <REGEX>:.*No function matches.*
 
 
-statement error (42804)
+statement error (42883)
 SELECT g, UNNEST(g) u FROM (SELECT g, LIST(e) l FROM list_data GROUP BY g) u1
 ----
 <REGEX>:.*can only be applied to lists.*
@@ -286,7 +286,7 @@ SELECT g, UNNEST() u FROM (SELECT g, LIST(e) l FROM list_data GROUP BY g) u1
 <REGEX>:.*requires at least one argument.*
 
 
-statement error (42804)
+statement error (42883)
 SELECT UNNEST(42)
 ----
 <REGEX>:.*can only be applied to lists.*
@@ -298,7 +298,7 @@ SELECT UNNEST()
 <REGEX>:.*requires at least one argument.*
 
 
-statement error (42804)
+statement error (42883)
 SELECT UNNEST(42) from list_data
 ----
 <REGEX>:.*can only be applied to lists.*

@@ -15,6 +15,7 @@
 #include "iresearch/execution/join_hashtable.hpp"
 #include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
 #include "iresearch/execution/operator/join/perfect_hash_join_executor.hpp"
+#include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
@@ -316,19 +317,12 @@ static bool BuildSideHasMultipleSources(const PhysicalOperator &op) {
 	case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
 		// CTE producers are not children of their scans and may forward different dictionaries.
 		return true;
-	case PhysicalOperatorType::HASH_JOIN: {
-		auto &join = op.Cast<PhysicalHashJoin>();
-		return PropagatesBuildSide(join.join_type) || join.HasMultipleSources();
-	}
-	case PhysicalOperatorType::NESTED_LOOP_JOIN:
-	case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
-	case PhysicalOperatorType::IE_JOIN:
-	case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
-	case PhysicalOperatorType::ASOF_JOIN:
-		if (PropagatesBuildSide(op.Cast<PhysicalJoin>().join_type)) {
-			return true;
-		}
-		break;
+	case PhysicalOperatorType::HASH_JOIN:
+		return op.Cast<PhysicalHashJoin>().HasMultipleSources();
+	case PhysicalOperatorType::LEFT_DELIM_JOIN:
+	case PhysicalOperatorType::RIGHT_DELIM_JOIN:
+		// The output flows out of the wrapped join, which is not among the children.
+		return BuildSideHasMultipleSources(op.Cast<PhysicalDelimJoin>().join);
 	default:
 		break;
 	}
@@ -388,9 +382,18 @@ static bool BuildColumnIsComputed(const PhysicalOperator &op, idx_t column_idx) 
 //! Synchronisation state for the first-chunk publication of the TupleDataLayout: the canonical layout
 //! shared by all per-thread JHTs, plus the per-column decision on whether to narrow the row-store slot.
 struct LayoutGate {
-	OnceFlag publish_once;
+	//! Recreated by Reset(): the flag must be re-armed for the next recursive CTE iteration
+	std::unique_ptr<OnceFlag> publish_once = std::make_unique<OnceFlag>();
 	std::shared_ptr<TupleDataLayout> layout_ptr;
-	std::vector<uint8_t> dict_index_width;
+	//! Per narrowed build column: slot width, owned dictionary (+ NULL slot) and upstream dictionary id; shared by all
+	//! threads, nullptr when no column is narrowed
+	std::shared_ptr<const DictSurvivingInfo> dict_info;
+
+	void Reset() {
+		publish_once = std::make_unique<OnceFlag>();
+		layout_ptr.reset();
+		dict_info.reset();
+	}
 };
 
 static idx_t GetBuildSpaceRequirement(ClientContext &context, const JoinHashTable &ht, idx_t num_threads);
@@ -479,8 +482,10 @@ public:
 			}
 			global_filter_state = op.filter_pushdown->GetGlobalState(context, op);
 		}
-		// Keep the published layout across CTE iterations (same upstream operator, same arrival types).
-		// ResetForNewIterationSinglePartition already cleared the row data and dict_registry.
+		// The next iteration's first chunk publishes the layout afresh: the rerun build may deliver a different
+		// dictionary (or none), so neither a narrowed slot nor the dictionary it indexes into can be carried over.
+		// ResetForNewIterationSinglePartition returned the global JHT to the unpublished state accordingly.
+		layout_gate.Reset();
 		GlobalSinkState::Reset(context);
 	}
 
@@ -599,9 +604,10 @@ public:
 		join_keys.Reset();
 		payload_chunk.Reset();
 		if (hash_table && append_state_initialised) {
-			// the layout survives the iteration; only the row data is dropped
+			// Drop the row data and the layout: the next iteration's first chunk republishes it, and Sink then
+			// reruns the lazy per-thread setup (FinishInitWithLayout + InitializeAppendState) against it.
 			hash_table->ResetForNewIterationSinglePartition();
-			hash_table->GetSinkCollection().InitializeAppendState(append_state);
+			append_state_initialised = false;
 		} else {
 			// HT was moved into gstate during Combine, or never had a layout published. Rebuild against the global
 			// radix_bits so partition counts stay consistent in PrepareFinalize.
@@ -618,27 +624,16 @@ public:
 	}
 };
 
-//! Map a dict-index byte width to its row-store slot type (the width is decided by GetDictSurvivingIndexWidth)
-static LogicalType DictIndexType(uint8_t index_width) {
-	switch (index_width) {
-	case sizeof(uint8_t):
-		return LogicalType::UTINYINT;
-	case sizeof(uint16_t):
-		return LogicalType::USMALLINT;
-	default:
-		return LogicalType::UINTEGER;
-	}
-}
-
 //! Build the row layout [conditions, build payload, (found flag), hash], narrowing a payload column to its
-//! dict-index slot when dict_index_width[col] != 0. Shared by publisher and empty-input fallback to avoid drift.
+//! dict-index slot when dict_info narrows it. Shared by publisher and empty-input fallback to avoid drift.
 static std::shared_ptr<TupleDataLayout> BuildJoinLayout(const std::vector<LogicalType> &cond_types,
                                                    const std::vector<LogicalType> &build_types, JoinType join_type,
-                                                   const std::vector<uint8_t> &dict_index_width) {
+                                                   optional_ptr<const DictSurvivingInfo> dict_info) {
 	std::vector<LogicalType> layout_types(cond_types);
 	for (idx_t col = 0; col < build_types.size(); col++) {
-		if (col < dict_index_width.size() && dict_index_width[col] != 0) {
-			layout_types.emplace_back(DictIndexType(dict_index_width[col]));
+		auto dict_column = dict_info ? dict_info->Get(col) : nullptr;
+		if (dict_column) {
+			layout_types.emplace_back(DictSurvivingInfo::IndexType(dict_column->index_width));
 		} else {
 			layout_types.emplace_back(build_types[col]);
 		}
@@ -658,8 +653,10 @@ static bool CanUseDictSurvivingJoin(const PhysicalHashJoin &op, const JoinHashTa
                                     bool build_side_multi_source) {
 	// external is safe here: the dictionary is an in-memory self-owned copy and the index is a plain row-store
 	// column, so a spill/repartition preserves both (unlike the pointer-embedding dict-emission/compressed-probe paths)
-	// a multi-source build can deliver a later chunk flat or as a different dictionary under the
-	// already-narrowed slot, so disqualify the whole join (see BuildSideHasMultipleSources)
+	// a multi-source build (UNION ALL, CTE) can deliver a later chunk flat or as a different dictionary under the
+	// already-narrowed slot, so disqualify the whole join (see BuildSideHasMultipleSources). A FULL/RIGHT join in
+	// the build subtree is fine: its second phase only ever delivers NULL-only probe columns, which the reserved
+	// NULL index of the owned dictionary encodes.
 	if (build_side_multi_source) {
 		return false;
 	}
@@ -688,43 +685,43 @@ static bool CanUseDictSurvivingJoin(const PhysicalHashJoin &op, const JoinHashTa
 }
 
 bool HashJoinGlobalSinkState::DictSurvivingActive() const {
-	if (!hash_table) {
-		return false;
-	}
-	for (const auto &entry : hash_table->dict_registry) {
-		if (entry) {
-			return true;
-		}
-	}
-	return false;
+	return hash_table && hash_table->HasDictSurvivingColumns();
 }
 
 void HashJoinGlobalSinkState::PublishLayoutIfFirst(HashJoinLocalSinkState &lstate, DataChunk &payload_chunk) {
-	CallOnce(layout_gate.publish_once, [&] {
+	CallOnce(*layout_gate.publish_once, [&] {
 		const auto &cond_types = lstate.hash_table->condition_types;
 		const auto &build_types = lstate.hash_table->build_types;
-		std::vector<uint8_t> dict_index_width(build_types.size(), 0);
 
+		std::shared_ptr<const DictSurvivingInfo> dict_info;
 		if (CanUseDictSurvivingJoin(op, *lstate.hash_table, can_use_perfect_hash, build_side_multi_source)) {
 			// Per-column width decision lives on the JHT (GetDictSurvivingIndexWidth); feed it each arriving vector.
-			for (idx_t col = 0; col < build_types.size(); col++) {
-				if (col >= payload_chunk.ColumnCount()) {
-					continue;
-				}
+			// The dictionary a narrowed slot indexes into is created here, once, and handed to every thread with the
+			// layout: a later chunk may carry no dictionary at all (NULL-only), so no thread can pin it lazily.
+			DictSurvivingInfo info;
+			info.columns.resize(build_types.size());
+			for (idx_t col = 0; col < MinValue<idx_t>(build_types.size(), payload_chunk.ColumnCount()); col++) {
 				if (col < computed_build_columns.size() && computed_build_columns[col]) {
 					continue;
 				}
-				dict_index_width[col] = lstate.hash_table->GetDictSurvivingIndexWidth(col, payload_chunk.data[col]);
+				auto &incoming = payload_chunk.data[col];
+				const auto index_width = lstate.hash_table->GetDictSurvivingIndexWidth(col, incoming);
+				if (index_width != 0) {
+					info.columns[col] = JoinHashTable::CreateDictSurvivingColumn(incoming, index_width);
+				}
+			}
+			if (info.Any()) {
+				dict_info = std::make_shared<DictSurvivingInfo>(std::move(info));
 			}
 		}
 
-		auto layout = BuildJoinLayout(cond_types, build_types, lstate.hash_table->join_type, dict_index_width);
+		auto layout = BuildJoinLayout(cond_types, build_types, lstate.hash_table->join_type, dict_info.get());
 		// global HT receives the same layout so Merge/Combine and finalize-time scans operate against it
 		if (hash_table && !hash_table->IsLayoutFinalized()) {
-			hash_table->FinishInitWithLayout(layout, dict_index_width);
+			hash_table->FinishInitWithLayout(layout, dict_info);
 		}
 		layout_gate.layout_ptr = std::move(layout);
-		layout_gate.dict_index_width = std::move(dict_index_width);
+		layout_gate.dict_info = std::move(dict_info);
 	});
 }
 
@@ -857,13 +854,13 @@ SinkResultType PhysicalHashJoin::Sink(ExecutionContext &context, DataChunk &chun
 
 	// lazy per-thread setup against the published layout
 	if (!lstate.append_state_initialised) {
-		lstate.hash_table->FinishInitWithLayout(gstate.layout_gate.layout_ptr, gstate.layout_gate.dict_index_width);
+		lstate.hash_table->FinishInitWithLayout(gstate.layout_gate.layout_ptr, gstate.layout_gate.dict_info);
 		lstate.hash_table->GetSinkCollection().InitializeAppendState(lstate.append_state);
 		lstate.append_state_initialised = true;
 	}
 
 	// build the HT
-	lstate.hash_table->Build(lstate.append_state, lstate.join_keys, lstate.payload_chunk, *gstate.hash_table);
+	lstate.hash_table->Build(lstate.append_state, lstate.join_keys, lstate.payload_chunk);
 
 	return SinkResultType::NEED_MORE_INPUT;
 }
@@ -988,17 +985,16 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext &context, GlobalSinkState &
 	auto &gstate = global_state.Cast<HashJoinGlobalSinkState>();
 	// If no Sink chunk ever arrived, the layout was never published. Fall back to a default layout
 	// (all columns at their native width) so finalize-time scans can dereference data_collection.
-	CallOnce(gstate.layout_gate.publish_once, [&] {
+	CallOnce(*gstate.layout_gate.publish_once, [&] {
 		const auto &cond_types = gstate.hash_table->condition_types;
 		const auto &build_types = gstate.hash_table->build_types;
-		std::vector<uint8_t> dict_index_width(build_types.size(), 0);
-		// all-zero dict_index_width => BuildJoinLayout keeps every build column at its native width
-		auto layout = BuildJoinLayout(cond_types, build_types, gstate.hash_table->join_type, dict_index_width);
+		// no dict_info => BuildJoinLayout keeps every build column at its native width
+		gstate.layout_gate.dict_info.reset();
+		auto layout = BuildJoinLayout(cond_types, build_types, gstate.hash_table->join_type, nullptr);
 		if (!gstate.hash_table->IsLayoutFinalized()) {
 			gstate.hash_table->FinishInitWithLayout(layout);
 		}
 		gstate.layout_gate.layout_ptr = std::move(layout);
-		gstate.layout_gate.dict_index_width = std::move(dict_index_width);
 	});
 	const auto &ht = *gstate.hash_table;
 

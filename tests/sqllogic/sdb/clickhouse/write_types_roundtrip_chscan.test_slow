@@ -9,10 +9,7 @@ control substitution on
 #
 # Notes baked into the expectations:
 #   * A non-PK column without NOT NULL becomes Nullable(...) in ClickHouse; PK /
-#     NOT NULL columns become the plain base type. The NULL round-trip therefore
-#     uses Nullable *numeric* columns -- the vendored clickhouse-cpp mis-decodes
-#     the Nullable(String) null bitmap against CH 24.8 (see attach_chscan), so
-#     VARCHAR round-trips are kept NOT NULL.
+#     NOT NULL columns become the plain base type.
 #   * Complex / nested types (Array/Map/Tuple/UUID/Enum/LowCardinality) are out of
 #     scope: they cannot even be mapped to a CH column type, so CREATE TABLE
 #     rejects them (one negative scenario pins that boundary).

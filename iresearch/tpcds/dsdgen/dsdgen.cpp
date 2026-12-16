@@ -474,7 +474,6 @@ public:
 		parameters =
 		    std::make_unique<TPCDSDSDGenParameters>(context, Catalog::GetCatalog(context, catalog_name), schema, this->suffix);
 
-#ifndef DUCKDB_NO_THREADS
 		auto thread_count = TaskScheduler::QueryThreads(context);
 		parallel_thread_count = thread_count;
 		if (thread_count > 1 && HasParallelWork()) {
@@ -483,14 +482,9 @@ public:
 			InitializeParallelWorkItems();
 			return;
 		}
-#endif
 
 		mode = DSDGenMode::SEQUENTIAL;
-#ifndef DUCKDB_NO_THREADS
 		can_yield = parallel_thread_count <= 1;
-#else
-		can_yield = true;
-#endif
 		InitializeAppendInfo();
 	}
 
@@ -588,9 +582,6 @@ private:
 	}
 
 	bool GenerateParallel() {
-#ifdef DUCKDB_NO_THREADS
-		throw InternalException("Parallel TPC-DS dsdgen selected without threading support");
-#else
 		if (FlushNextFinishedAppender()) {
 			return false;
 		}
@@ -623,7 +614,6 @@ private:
 		}
 		Finish();
 		return true;
-#endif
 	}
 
 	void InitializeAppendInfo() {

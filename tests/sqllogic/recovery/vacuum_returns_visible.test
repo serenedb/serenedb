@@ -154,8 +154,12 @@ CREATE INDEX vfv_idx ON vfv_v USING inverted(id, body) WITH (reindex_interval = 
 statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(10, 20) t(i)) TO '${__TEST_DIR__}/vfv_2.parquet' (FORMAT parquet)
 
+statement ok
+REINDEX INDEX vfv_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vfv_idx')
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vfv_idx' ORDER BY finish_time DESC LIMIT 1
 ----
 action
 delta

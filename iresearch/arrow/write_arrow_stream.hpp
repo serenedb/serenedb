@@ -8,12 +8,12 @@
 
 #pragma once
 #include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
 
-void RegisterArrowStreamCopyFunction(ExtensionLoader &loader);
+void RegisterArrowStreamCopyFunction(BuiltinFunctions &loader);
 
 } // namespace ext_arrow
 } // namespace duckdb

@@ -24,11 +24,12 @@
 
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -39,7 +40,6 @@
 #include "backup/backup_label.h"
 #include "backup/backup_session.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {
@@ -109,7 +109,7 @@ std::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   names.emplace_back("lsn");
-  return_types.emplace_back(pg::PG_LSN());
+  return_types.emplace_back(irs::pg::PG_LSN());
   names.emplace_back("labelfile");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("spcmapfile");
@@ -142,10 +142,10 @@ void PgBackupStopExecute(duckdb::ClientContext& context,
 }  // namespace
 
 void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::ScalarFunction start{duckdb::Identifier{kPgBackupStart},
                                {},
-                               pg::PG_LSN(),
+                               irs::pg::PG_LSN(),
                                PgBackupStartFunction};
   start.GetSignature()
     .AddParameter("label", duckdb::LogicalType::VARCHAR)
@@ -153,7 +153,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                   duckdb::Value::BOOLEAN(false));
   start.SetVolatile();
   start.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(start));
+  loader.AddFunction(std::move(start));
   duckdb::TableFunction stop{duckdb::Identifier{kPgBackupStop},
                              {},
                              PgBackupStopExecute,
@@ -163,9 +163,9 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                                    duckdb::LogicalType::BOOLEAN,
                                    duckdb::Value::BOOLEAN(true));
   stop.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(stop));
+  loader.AddFunction(std::move(stop));
   const auto record =
-    duckdb::LogicalType::STRUCT({{"lsn", pg::PG_LSN()},
+    duckdb::LogicalType::STRUCT({{"lsn", irs::pg::PG_LSN()},
                                  {"labelfile", duckdb::LogicalType::VARCHAR},
                                  {"spcmapfile", duckdb::LogicalType::VARCHAR}});
   duckdb::ScalarFunction stop_record{
@@ -175,12 +175,11 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                                           duckdb::Value::BOOLEAN(true));
   stop_record.SetVolatile();
   stop_record.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(stop_record));
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},
-                           {pg::PG_LSN()},
-                           duckdb::LogicalType::VARCHAR,
-                           PgWalfileNameFunction});
+  loader.AddFunction(std::move(stop_record));
+  loader.AddFunction(duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},
+                                            {irs::pg::PG_LSN()},
+                                            duckdb::LogicalType::VARCHAR,
+                                            PgWalfileNameFunction});
 }
 
 }  // namespace sdb::connector

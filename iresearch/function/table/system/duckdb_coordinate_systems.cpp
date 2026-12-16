@@ -63,7 +63,7 @@ static std::unique_ptr<GlobalTableFunctionState> DuckDBCoordinateSystemsInit(Cli
                                                                         TableFunctionInitInput &input) {
 	auto result = std::make_unique<DuckDBCoordinateSystemsData>();
 	CatalogEntryRetriever retriever(NoCheck, context);
-	auto schemas = Catalog::GetAllSchemas(retriever);
+	auto schemas = Catalog::GetAllSchemas(retriever, false, nullptr, {CatalogType::COORDINATE_SYSTEM_ENTRY});
 	for (auto &schema : schemas) {
 		Catalog::ScanListedEntries(retriever, schema.get(), CatalogType::COORDINATE_SYSTEM_ENTRY,
 		                           [&](CatalogEntry &entry) {
@@ -133,7 +133,7 @@ static void DuckDBCoordinateSystemsFunction(ClientContext &context, TableFunctio
 }
 
 void DuckDBCoordinateSystemsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("coordinate_systems"), {}, DuckDBCoordinateSystemsFunction,
+	TableFunction fn(Identifier("sdb_coordinate_systems"), {}, DuckDBCoordinateSystemsFunction,
 	                 DuckDBCoordinateSystemsBind, DuckDBCoordinateSystemsInit);
 	fn.required_capability = RoleCapability::Superuser;
 	set.AddFunction(fn);

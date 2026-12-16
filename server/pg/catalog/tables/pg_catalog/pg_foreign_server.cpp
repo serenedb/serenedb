@@ -52,7 +52,7 @@ class PgForeignServer final : public SystemTableScan<kPgForeignServerSql> {
       Col<"srvfdw">([](const auto& server) {
         const auto* wrapper =
           FindSystemObject(kForeignDataWrappers, server.FdwName());
-        return wrapper ? wrapper->oid : kInvalidOid;
+        return wrapper ? wrapper->oid : irs::pg::kInvalidOid;
       }),
       Col<"srvacl">(
         [](const auto& server) { return AclOf(server.permissions); }),

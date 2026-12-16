@@ -46,12 +46,12 @@
 #include <iresearch/common/vector_operations/ternary_executor.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar/date_bucket_rewrite.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/icu/icu-datefunc.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/optimizer/expression_rewriter.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -1141,7 +1141,7 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
 }  // namespace
 
 void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   RegisterScalarAlias(loader, "xor", "#");
   RegisterScalarAlias(loader, "sqrt", "|/");
@@ -1161,23 +1161,23 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
         dtrunc.AddFunction(function);
       }
     }
-    loader.RegisterFunction(dtrunc);
+    loader.AddFunction(dtrunc);
   }
 
-  loader.RegisterFunction(duckdb::ScalarFunction{"dround",
-                                                 {duckdb::LogicalType::DOUBLE},
-                                                 duckdb::LogicalType::DOUBLE,
-                                                 DroundFunction});
+  loader.AddFunction(duckdb::ScalarFunction{"dround",
+                                            {duckdb::LogicalType::DOUBLE},
+                                            duckdb::LogicalType::DOUBLE,
+                                            DroundFunction});
 
-  loader.RegisterFunction(duckdb::ScalarFunction{"erf",
-                                                 {duckdb::LogicalType::DOUBLE},
-                                                 duckdb::LogicalType::DOUBLE,
-                                                 ErfFunction});
+  loader.AddFunction(duckdb::ScalarFunction{"erf",
+                                            {duckdb::LogicalType::DOUBLE},
+                                            duckdb::LogicalType::DOUBLE,
+                                            ErfFunction});
 
-  loader.RegisterFunction(duckdb::ScalarFunction{"erfc",
-                                                 {duckdb::LogicalType::DOUBLE},
-                                                 duckdb::LogicalType::DOUBLE,
-                                                 ErfcFunction});
+  loader.AddFunction(duckdb::ScalarFunction{"erfc",
+                                            {duckdb::LogicalType::DOUBLE},
+                                            duckdb::LogicalType::DOUBLE,
+                                            ErfcFunction});
 
   // div(y, x) -> bigint
   {
@@ -1195,7 +1195,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       DivDoubleFunction};
     div_double.SetFallible();
     div_set.AddFunction(std::move(div_double));
-    loader.RegisterFunction(div_set);
+    loader.AddFunction(div_set);
   }
 
   // gcd(a, b) -> int32/int64
@@ -1221,7 +1221,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
       DecimalGcdFunction<&DecimalGcd>,
       BindDecimalGcd});
-    loader.RegisterFunction(gcd_set);
+    loader.AddFunction(gcd_set);
   }
 
   // lcm(a, b) -> int32/int64
@@ -1249,7 +1249,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       BindDecimalGcd};
     lcm_decimal.SetFallible();
     lcm_set.AddFunction(std::move(lcm_decimal));
-    loader.RegisterFunction(lcm_set);
+    loader.AddFunction(lcm_set);
   }
 
   // log(base, value) -> double (2-arg PG-compatible override)
@@ -1261,7 +1261,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       duckdb::LogicalType::DOUBLE,
       LogBaseFunction});
     log_set.SetFallible();
-    loader.RegisterFunction(log_set);
+    loader.AddFunction(log_set);
   }
 
   // cotd(x) -> double
@@ -1270,7 +1270,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
                               duckdb::LogicalType::DOUBLE,
                               CotDFunction};
   cotd.SetFallible();
-  loader.RegisterFunction(std::move(cotd));
+  loader.AddFunction(std::move(cotd));
 
   // make_timestamp(year, month, day, hour, min, sec) -> timestamp
   duckdb::ScalarFunction make_timestamp{
@@ -1281,7 +1281,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
     duckdb::LogicalType::TIMESTAMP,
     MakeTimestampFunction};
   make_timestamp.SetFallible();
-  loader.RegisterFunction(std::move(make_timestamp));
+  loader.AddFunction(std::move(make_timestamp));
 
   // date_bin(stride interval, source timestamp, origin timestamp) -> timestamp
   {
@@ -1293,7 +1293,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       DateBinFunction,
       BindDateBin};
     func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
-    loader.RegisterFunction(func);
+    loader.AddFunction(func);
   }
 
   struct Justify {
@@ -1310,7 +1310,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
                                    duckdb::LogicalType::INTERVAL,
                                    function};
     justify.SetFallible();
-    loader.RegisterFunction(std::move(justify));
+    loader.AddFunction(std::move(justify));
   }
 
   {
@@ -1335,7 +1335,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
     duckdb::ScalarFunctionSet set{"date_subtract"};
     set.AddFunction(std::move(in_session_zone));
     set.AddFunction(std::move(in_zone));
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 
   {
@@ -1413,7 +1413,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
     add(timestamptz, interval, timestamptz,
         OverlapsInSessionZoneFunction<interval_t, timestamp_tz_t>,
         duckdb::ICUDateFunc::Bind);
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 
   {
@@ -1427,7 +1427,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       func.SetVolatile();
       random_normal_set.AddFunction(func);
     }
-    loader.RegisterFunction(random_normal_set);
+    loader.AddFunction(random_normal_set);
   }
 
   {
@@ -1437,14 +1437,13 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
                                  nullptr,
                                  BindScale};
     scale.SetBindExpressionCallback(ScaleExpression);
-    loader.RegisterFunction(scale);
+    loader.AddFunction(scale);
   }
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{"min_scale",
-                           {duckdb::LogicalTypeId::DECIMAL},
-                           duckdb::LogicalType::INTEGER,
-                           nullptr,
-                           BindMinScale});
+  loader.AddFunction(duckdb::ScalarFunction{"min_scale",
+                                            {duckdb::LogicalTypeId::DECIMAL},
+                                            duckdb::LogicalType::INTEGER,
+                                            nullptr,
+                                            BindMinScale});
   {
     duckdb::ScalarFunction trim_scale{"trim_scale",
                                       {duckdb::LogicalTypeId::DECIMAL},
@@ -1452,7 +1451,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
                                       nullptr,
                                       BindTrimScale};
     trim_scale.SetBindExpressionCallback(TrimScaleExpression);
-    loader.RegisterFunction(trim_scale);
+    loader.AddFunction(trim_scale);
   }
   {
     duckdb::ScalarFunction div_trunc{
@@ -1462,7 +1461,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       DivTruncFunction,
       BindDivTrunc};
     div_trunc.SetFallible();
-    loader.RegisterFunction(std::move(div_trunc));
+    loader.AddFunction(std::move(div_trunc));
   }
 
   {
@@ -1474,7 +1473,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       nullptr,
       ClampBind};
     func.SetFallible();
-    loader.RegisterFunction(func);
+    loader.AddFunction(func);
   }
 }
 

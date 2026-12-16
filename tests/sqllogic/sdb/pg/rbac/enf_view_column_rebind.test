@@ -55,11 +55,11 @@ SET search_path = evcr_secret;
 
 connection c_evcr_att user=evcr_att password=evcr_pw
 query
-SELECT name, type FROM pragma_table_info('evcr_app.ledger_v') ORDER BY cid;
+DESCRIBE evcr_app.ledger_v;
 ----
-name	type
-day	DATE
-note	VARCHAR
+column_name	column_type	null	key	default	extra
+day	DATE	YES	NULL	NULL	NULL
+note	VARCHAR	YES	NULL	NULL	NULL
 
 
 query
@@ -93,11 +93,16 @@ SET search_path = evcr_secret;
 
 
 connection c_evcr_att user=evcr_att password=evcr_pw
-statement error
-SELECT name FROM pragma_table_info('evcr_tv');
+query
+SELECT count(*) AS leaked FROM information_schema.columns WHERE table_name = 'evcr_tv' AND column_name IN ('acct', 'balance', 'pin');
 ----
-db error: ERROR: Table with name ledger does not exist!
-Did you mean "evcr_att.ledger"?
+leaked
+0
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+DROP VIEW evcr_tv;
 
 
 connection c_evcr_att user=evcr_att password=evcr_pw
@@ -105,11 +110,6 @@ statement error
 CREATE VIEW evcr_att.deferred WITH (defer_binding = true) AS SELECT * FROM evcr_secret.ledger;
 ----
 db error: ERROR: unrecognized parameter "defer_binding"
-
-
-connection c_evcr_att user=evcr_att password=evcr_pw
-statement ok
-DROP VIEW evcr_tv;
 
 
 statement ok

@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rcin_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rcin_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -29,34 +38,34 @@ CREATE TABLE rcin_standby (id INTEGER PRIMARY KEY);
 
 
 statement error
-CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} target_session_attrs=standby' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
+CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=standby' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
 ----
 db error: ERROR: subscription "rcin_fail" could not connect to the publisher: connection to server at <slt:ignore> failed: server is not in hot standby mode
 
 
 statement error
-CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} target_session_attrs=read-only' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
+CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=read-only' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
 ----
 db error: ERROR: subscription "rcin_fail" could not connect to the publisher: connection to server at <slt:ignore> failed: session is not read-only
 
 
 statement error
-CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} target_session_attrs=master' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
+CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=master' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
 ----
 db error: ERROR: invalid connection string syntax: invalid target_session_attrs value: "master"
 
 
 statement ok
-CREATE SUBSCRIPTION rcin_hosts CONNECTION 'host=127.0.0.1,${PGHOST} port=1,${PGPORT} dbname=postgres user=${PGUSER} target_session_attrs=read-write load_balance_hosts=random' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_hosts');
+CREATE SUBSCRIPTION rcin_hosts CONNECTION 'host=127.0.0.1,${PGHOST} port=1,${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=read-write load_balance_hosts=random' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_hosts');
 
 
 statement ok
-CREATE SUBSCRIPTION rcin_standby CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER} target_session_attrs=prefer-standby' PUBLICATION rcin_pub_standby WITH (slot_name = 'rcin_standby');
+CREATE SUBSCRIPTION rcin_standby CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=prefer-standby' PUBLICATION rcin_pub_standby WITH (slot_name = 'rcin_standby');
 
 
 onlyif pgsocket
 statement ok
-CREATE SUBSCRIPTION rcin_unix CONNECTION 'host=${PGSOCKETDIR:} dbname=postgres user=${PGUSER} sslmode=require' PUBLICATION rcin_pub_unix WITH (slot_name = 'rcin_unix');
+CREATE SUBSCRIPTION rcin_unix CONNECTION 'host=${PGSOCKETDIR:} dbname=${__DATABASE__} user=${PGUSER} sslmode=require' PUBLICATION rcin_pub_unix WITH (slot_name = 'rcin_unix');
 
 
 statement ok
@@ -105,3 +114,12 @@ CALL postgres_execute('rcin_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rcin
 
 statement ok
 DETACH rcin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

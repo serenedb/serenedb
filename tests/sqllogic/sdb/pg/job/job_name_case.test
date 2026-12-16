@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE jnt_calls (n int);
+
+
+statement ok
+CREATE JOB jnt_called AFTER 1 HOUR AS INSERT INTO jnt_calls VALUES (1);
+
+
+statement ok
+EXECUTE JOB JNT_CALLED;
+
+
+statement ok
+EXECUTE JOB Jnt_Called;
+
+
+statement ok
+EXECUTE JOB "jnt_called";
+
+
+query
+SELECT count(*) AS n FROM jnt_calls;
+----
+n
+3
+
+
+statement ok
+DROP JOB jnt_called;
+
+
+statement ok
+DROP TABLE jnt_calls;

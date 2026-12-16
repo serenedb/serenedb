@@ -403,7 +403,7 @@ struct ST_AsMVTGeom {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_AsMVTGeom", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -479,7 +479,7 @@ struct ST_Boundary {
 		                                           });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Boundary", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -577,7 +577,7 @@ struct ST_Buffer {
 	)";
 	static constexpr auto EXAMPLE = "";
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Buffer", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
@@ -643,7 +643,7 @@ struct ST_BuildArea {
 
 		Unlike ST_Polygonize, this function does not fill in holes.)";
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_BuildArea", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -670,7 +670,7 @@ struct ST_Contains : AsymmetricPreparedBinaryFunction<ST_Contains> {
 		return lhs.contains(rhs);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Contains", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -707,7 +707,7 @@ struct ST_ContainsProperly : AsymmetricPreparedBinaryFunction<ST_ContainsProperl
 		return lhs.contains_properly(rhs);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ContainsProperly", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -765,7 +765,7 @@ struct ST_WithinProperly {
 		}
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_WithinProperly", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -803,7 +803,7 @@ struct ST_ConcaveHull {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ConcaveHull", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -839,7 +839,7 @@ struct ST_ConvexHull {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ConvexHull", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -923,7 +923,7 @@ struct ST_CoverageClean {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_CoverageClean", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geoms", LogicalType::LIST(LogicalType::GEOMETRY()));
@@ -1027,7 +1027,7 @@ struct ST_CoverageInvalidEdges {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_CoverageInvalidEdges", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geoms", LogicalType::LIST(LogicalType::GEOMETRY()));
@@ -1116,7 +1116,7 @@ struct ST_CoverageSimplify {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_CoverageSimplify", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geoms", LogicalType::LIST(LogicalType::GEOMETRY()));
@@ -1195,7 +1195,7 @@ struct ST_CoverageUnion {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_CoverageUnion", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geoms", LogicalType::LIST(LogicalType::GEOMETRY()));
@@ -1224,7 +1224,7 @@ struct ST_CoveredBy : AsymmetricPreparedBinaryFunction<ST_CoveredBy> {
 	static bool ExecutePredicatePrepared(const PreparedGeosGeometry &lhs, const GeosGeometry &rhs) {
 		return lhs.covered_by(rhs);
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_CoveredBy", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1252,7 +1252,7 @@ struct ST_Covers : AsymmetricPreparedBinaryFunction<ST_Covers> {
 	static bool ExecutePredicatePrepared(const PreparedGeosGeometry &lhs, const GeosGeometry &rhs) {
 		return lhs.covers(rhs);
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Covers", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1280,7 +1280,7 @@ struct ST_Crosses : SymmetricPreparedBinaryFunction<ST_Crosses> {
 	static bool ExecutePredicatePrepared(const PreparedGeosGeometry &lhs, const GeosGeometry &rhs) {
 		return lhs.crosses(rhs);
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Crosses", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1314,7 +1314,7 @@ struct ST_Difference {
 		                                                      });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Difference", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1341,7 +1341,7 @@ struct ST_Disjoint : SymmetricPreparedBinaryFunction<ST_Disjoint> {
 	static bool ExecutePredicatePrepared(const PreparedGeosGeometry &lhs, const GeosGeometry &rhs) {
 		return lhs.disjoint(rhs);
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Disjoint", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1368,7 +1368,7 @@ struct ST_Distance : SymmetricPreparedBinaryFunction<ST_Distance, double> {
 	static double ExecutePredicatePrepared(const PreparedGeosGeometry &lhs, const GeosGeometry &rhs) {
 		return lhs.distance_to(rhs);
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Distance_GEOS", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1460,7 +1460,7 @@ struct ST_DistanceWithin {
 		}
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_DWithin_GEOS", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1495,7 +1495,7 @@ struct ST_Equals {
 			                                                  return lhs.equals(rhs);
 		                                                  });
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Equals", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1527,7 +1527,7 @@ struct ST_Envelope {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Envelope", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1559,7 +1559,7 @@ struct ST_Intersection {
 		                                                      });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Intersection", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1588,7 +1588,7 @@ struct ST_Intersects : SymmetricPreparedBinaryFunction<ST_Intersects> {
 		return lhs.intersects(rhs);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Intersects", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -1618,7 +1618,7 @@ struct ST_IsRing {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_IsRing", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1645,7 +1645,7 @@ struct ST_IsSimple {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_IsSimple", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1680,7 +1680,7 @@ struct ST_IsValid {
 			}
 		});
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_IsValid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1721,7 +1721,7 @@ struct ST_LineMerge {
 		                                                  });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_LineMerge", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1760,7 +1760,7 @@ struct ST_MakeValid {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_MakeValid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1839,7 +1839,7 @@ struct ST_MaximumInscribedCircle {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		const auto result_type = LogicalType::STRUCT({{"center", LogicalType::GEOMETRY()},
 		                                              {"nearest", LogicalType::GEOMETRY()},
@@ -1898,7 +1898,7 @@ struct ST_MinimumRotatedRectangle {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_MinimumRotatedRectangle", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1942,7 +1942,7 @@ struct ST_Node {
 		MULTILINESTRING ((0 0, 1 1), (1 1, 2 2), (0 2, 1 1), (1 1, 2 0))
 	)";
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Node", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1972,7 +1972,7 @@ struct ST_Normalize {
 			return lstate.Serialize(result, geom);
 		});
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Normalize", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -1999,7 +1999,7 @@ struct ST_Overlaps : SymmetricPreparedBinaryFunction<ST_Overlaps> {
 		return lhs.overlaps(rhs);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Overlaps", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2031,7 +2031,7 @@ struct ST_PointOnSurface {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_PointOnSurface", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2092,7 +2092,7 @@ struct ST_Polygonize {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Polygonize", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geometries", LogicalType::LIST(LogicalType::GEOMETRY()));
@@ -2131,7 +2131,7 @@ struct ST_ReducePrecision {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ReducePrecision", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2173,7 +2173,7 @@ struct ST_RemoveRepeatedPoints {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_RemoveRepeatedPoints", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2215,7 +2215,7 @@ struct ST_Reverse {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Reverse", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2246,7 +2246,7 @@ struct ST_ShortestLine {
 		                                                      });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ShortestLine", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2283,7 +2283,7 @@ struct ST_ClosestPoint {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_ClosestPoint", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2313,7 +2313,7 @@ struct ST_Simplify {
 			                                                    return lstate.Serialize(result, simplified);
 		                                                    });
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Simplify", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2344,7 +2344,7 @@ struct ST_SimplifyPreserveTopology {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_SimplifyPreserveTopology", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2380,7 +2380,7 @@ struct ST_SymDifference {
 		    });
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_SymDifference", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2406,7 +2406,7 @@ struct ST_Touches : SymmetricPreparedBinaryFunction<ST_Touches> {
 	static bool ExecutePredicatePrepared(const PreparedGeosGeometry &lhs, const GeosGeometry &rhs) {
 		return lhs.touches(rhs);
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Touches", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2439,7 +2439,7 @@ struct ST_Union {
 			                                                      return lstate.Serialize(result, unioned);
 		                                                      });
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Union", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2470,7 +2470,7 @@ struct ST_VoronoiDiagram {
 		});
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_VoronoiDiagram", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -2496,7 +2496,7 @@ struct ST_Within : AsymmetricPreparedBinaryFunction<ST_Within> {
 	static bool ExecutePredicatePrepared(const PreparedGeosGeometry &lhs, const GeosGeometry &rhs) {
 		return lhs.within(rhs);
 	}
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Within", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -2631,7 +2631,7 @@ struct ST_MemUnion_Agg : GeosUnaryAggFunction {
 		return GEOSUnion_r(context, curr, next);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		auto agg = AggregateFunction::UnaryAggregate<GeosUnaryAggState, string_t, string_t, ST_MemUnion_Agg>(
 		    LogicalType::GEOMETRY(), LogicalType::GEOMETRY());
 
@@ -2658,7 +2658,7 @@ struct ST_Intersection_Agg : GeosUnaryAggFunction {
 		return GEOSIntersection_r(context, curr, next);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		auto agg = AggregateFunction::UnaryAggregate<GeosUnaryAggState, string_t, string_t, ST_Intersection_Agg>(
 		    LogicalType::GEOMETRY(), LogicalType::GEOMETRY());
 
@@ -2860,7 +2860,7 @@ struct ST_Union_Agg {
 		}
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		AggregateFunction agg({LogicalType::GEOMETRY()}, LogicalType::GEOMETRY(), StateSize, Initialize, Update,
 		                      Combine, Finalize, nullptr, GeoTypes::PropagateCRS, Destroy);
 
@@ -3133,7 +3133,7 @@ struct ST_CoverageSimplify_Agg : GEOSCoverageAggFunction {
 		GEOSGeom_destroy_r(state.context, simplified);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		using SELF = ST_CoverageSimplify_Agg;
 
 		AggregateFunction agg({LogicalType::GEOMETRY(), LogicalType::DOUBLE}, LogicalType::GEOMETRY(), StateSize,
@@ -3207,7 +3207,7 @@ struct ST_CoverageUnion_Agg : GEOSCoverageAggFunction {
 		GEOSGeom_destroy_r(state.context, coverage);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		using SELF = ST_CoverageUnion_Agg;
 
 		const AggregateFunction agg({LogicalType::GEOMETRY()}, LogicalType::GEOMETRY(), StateSize, Initialize, Update,
@@ -3300,7 +3300,7 @@ struct ST_CoverageInvalidEdges_Agg : GEOSCoverageAggFunction {
 		GEOSGeom_destroy_r(state.context, edges);
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		using SELF = ST_CoverageInvalidEdges_Agg;
 
 		AggregateFunction agg({LogicalType::GEOMETRY()}, LogicalType::GEOMETRY(), StateSize, Initialize, Update,
@@ -3329,7 +3329,7 @@ struct ST_CoverageInvalidEdges_Agg : GEOSCoverageAggFunction {
 // Register Module
 //######################################################################################################################
 
-void RegisterGEOSModule(ExtensionLoader &loader) {
+void RegisterGEOSModule(BuiltinFunctions &loader) {
 
 	// Scalar Functions
 	ST_AsMVTGeom::Register(loader);

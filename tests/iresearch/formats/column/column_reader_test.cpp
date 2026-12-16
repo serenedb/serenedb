@@ -61,7 +61,9 @@
 #include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar/variant_utils.hpp>
+#include <iresearch/function/scalar_function.hpp>
 #include <iresearch/index/column_extract.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -4510,9 +4512,43 @@ TEST_F(ColumnReaderTest, PointReadsAfterASpreadVectorReturnTheirOwnLists) {
   read(kAlternating, kRepeats);
 }
 
-// Build a VARIANT column from a SQL query (each chunk Append-ed), collecting
-// the per-row expected Values. Mirrors variant_shredding_test.cpp's
-// construction but drives the new ColWriter.
+irs::ColumnWriter* gVariantColumn = nullptr;
+std::vector<duckdb::Value>* gVariantValues = nullptr;
+
+void SinkVariant(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                 duckdb::Vector& result) {
+  args.Flatten();
+  gVariantColumn->Append(args.data[0], args.size());
+  if (gVariantValues) {
+    for (duckdb::idx_t k = 0; k < args.size(); ++k) {
+      gVariantValues->emplace_back(args.GetValue(0, k));
+    }
+  }
+  result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  duckdb::ConstantVector::GetData<bool>(result)[0] = true;
+}
+
+void AppendVariantViaSql(duckdb::DatabaseInstance& db, irs::ColumnWriter& cw,
+                         const std::string& sql,
+                         std::vector<duckdb::Value>* values = nullptr) {
+  duckdb::ScalarFunction sink{"sink_variant",
+                              {duckdb::LogicalType::VARIANT()},
+                              duckdb::LogicalType::BOOLEAN,
+                              SinkVariant};
+  sink.SetVolatile();
+  duckdb::BuiltinFunctions{db}.AddFunction(std::move(sink));
+  duckdb::Connection con{db};
+  auto threads = con.Query("SET threads = 1");
+  ASSERT_FALSE(threads->HasError()) << threads->GetError();
+  gVariantColumn = &cw;
+  gVariantValues = values;
+  auto result =
+    con.Query(absl::StrCat("SELECT sink_variant(v) FROM (", sql, ") s(v)"));
+  gVariantColumn = nullptr;
+  gVariantValues = nullptr;
+  ASSERT_FALSE(result->HasError()) << result->GetError();
+}
+
 void WriteVariantViaSql(duckdb::DatabaseInstance& db,
                         const tests::IndexDir& dir, std::string_view segment,
                         irs::field_id id, const std::string& sql,
@@ -4522,19 +4558,7 @@ void WriteVariantViaSql(duckdb::DatabaseInstance& db,
                    irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(id, duckdb::LogicalType::VARIANT(),
                           {.row_group_size = rg_size});
-  duckdb::Connection con{db};
-  auto result = con.Query(sql);
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  while (auto chunk = result->Fetch()) {
-    if (chunk->size() == 0) {
-      continue;
-    }
-    ASSERT_EQ(chunk->data[0].GetType().id(), duckdb::LogicalTypeId::VARIANT);
-    cw.Append(chunk->data[0], chunk->size());
-    for (duckdb::idx_t k = 0; k < chunk->size(); ++k) {
-      expected.emplace_back(chunk->GetValue(0, k));
-    }
-  }
+  AppendVariantViaSql(db, cw, sql, &expected);
   w.Commit(0);
   dir.Seal(segment, *w.TakeReader());
 }
@@ -6039,14 +6063,10 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfOneShapeShredOnOneType) {
                    irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(/*id=*/36, duckdb::LogicalType::VARIANT(),
                           {.row_group_size = 256});
-  duckdb::Connection con{Db()};
-  auto result = con.Query(
+  AppendVariantViaSql(
+    Db(), cw,
     "SELECT {'f': i, 'e': 'e' || i, 'd': i % 7, 'c': 'c' || (i % 13), "
     "'b': i * 3, 'a': 'a' || i}::VARIANT FROM range(8192) t(i)");
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  while (auto chunk = result->Fetch()) {
-    cw.Append(chunk->data[0], chunk->size());
-  }
   ASSERT_TRUE(w.Commit(0));
   dir.Seal("vshape", *w.TakeReader());
   const auto meta = dir.ReadMeta("vshape");
@@ -8505,19 +8525,14 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfChangingShapesShredEachOnItsType) {
                      irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::VARIANT(),
                             {.row_group_size = kRowGroup});
-    duckdb::Connection con{Db()};
-    auto result = con.Query(absl::StrCat(
-      "SELECT CASE WHEN i < ", kRowGroup, " THEN i::VARIANT WHEN i < ",
-      2 * kRowGroup,
-      " THEN ('s-' || i)::VARIANT ELSE struct_pack()::VARIANT END FROM range(",
-      3 * kRowGroup, ") t(i)"));
-    ASSERT_FALSE(result->HasError()) << result->GetError();
-    while (auto chunk = result->Fetch()) {
-      cw.Append(chunk->data[0], chunk->size());
-      for (duckdb::idx_t k = 0; k < chunk->size(); ++k) {
-        expected.emplace_back(chunk->GetValue(0, k));
-      }
-    }
+    AppendVariantViaSql(
+      Db(), cw,
+      absl::StrCat("SELECT CASE WHEN i < ", kRowGroup,
+                   " THEN i::VARIANT WHEN i < ", 2 * kRowGroup,
+                   " THEN ('s-' || i)::VARIANT ELSE struct_pack()::VARIANT END "
+                   "FROM range(",
+                   3 * kRowGroup, ") t(i)"),
+      &expected);
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("vshapes", *w.TakeReader());
   }
@@ -9747,13 +9762,9 @@ TEST_F(ColumnReaderTest,
                      irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::VARIANT(),
                             {.row_group_size = kRowGroup});
-    duckdb::Connection con{Db()};
-    auto result = con.Query(absl::StrCat(
-      "SELECT {'a': i * 3}::VARIANT FROM range(", kRows, ") t(i)"));
-    ASSERT_FALSE(result->HasError()) << result->GetError();
-    while (auto chunk = result->Fetch()) {
-      cw.Append(chunk->data[0], chunk->size());
-    }
+    AppendVariantViaSql(Db(), cw,
+                        absl::StrCat("SELECT {'a': i * 3}::VARIANT FROM range(",
+                                     kRows, ") t(i)"));
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("vpath", *w.TakeReader());
   }

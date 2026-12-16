@@ -386,6 +386,17 @@ optional_ptr<CatalogEntry> Catalog::CreateSubscription(CatalogTransaction transa
 	throw NotImplementedException("CREATE SUBSCRIPTION is not supported by a %s catalog", GetCatalogType());
 }
 
+void Catalog::Vacuum(ClientContext &context, const VacuumOptions &options, optional_ptr<CatalogEntry> target) {
+}
+
+void Catalog::Reindex(ClientContext &context, const QualifiedName &index) {
+	throw NotImplementedException("REINDEX is not supported by a %s catalog", GetCatalogType());
+}
+
+void Catalog::ExecuteJob(ClientContext &context, CatalogEntry &job) {
+	throw NotImplementedException("EXECUTE JOB is not supported by a %s catalog", GetCatalogType());
+}
+
 void Catalog::DropRole(CatalogTransaction transaction, const DropInfo &info) {
 	throw NotImplementedException("DROP ROLE is not supported by a %s catalog", GetCatalogType());
 }
@@ -789,11 +800,6 @@ CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context,
 	for (auto &option : DBConfig::GetOptionNames()) {
 		if (visible(option)) {
 			potential_names.push_back(option);
-		}
-	}
-	for (auto &entry : DBConfig::GetConfig(context).GetExtensionSettings()) {
-		if (visible(entry.first)) {
-			potential_names.push_back(entry.first);
 		}
 	}
 	throw CatalogException::MissingEntry("configuration parameter", name, potential_names);
@@ -1835,11 +1841,9 @@ void Catalog::OnDetach(ClientContext &context) {
 }
 
 bool Catalog::HasConflictingAttachOptions(const std::string &path, const AttachOptions &options) {
-	auto const db_type = options.db_type.empty() ? "duckdb" : options.db_type;
-	// Normalize through the extension alias table so that equivalent forms
-	auto canonical_actual = StorageExtension::ApplyAlias(GetCatalogType());
-	auto canonical_requested = StorageExtension::ApplyAlias(db_type);
-	return GetDBPath() != path || !absl::EqualsIgnoreCase(canonical_actual, canonical_requested);
+	const auto catalog_type = GetCatalogType();
+	return GetDBPath() != path || !absl::EqualsIgnoreCase(StorageExtension::ApplyAlias(catalog_type),
+	                                                      StorageExtension::ApplyAlias(options.db_type));
 }
 
 } // namespace duckdb

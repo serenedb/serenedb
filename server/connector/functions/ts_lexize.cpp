@@ -256,7 +256,7 @@ duckdb::ScalarFunction MakeFn(std::vector<duckdb::LogicalType> args,
 
 }  // namespace
 
-void RegisterTsLexize(duckdb::ExtensionLoader& loader) {
+void RegisterTsLexize(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{"ts_lexize"};
   for (auto text : {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
     set.AddFunction(MakeFn({duckdb::LogicalType::VARCHAR, text}, text,
@@ -271,7 +271,7 @@ void RegisterTsLexize(duckdb::ExtensionLoader& loader) {
   set.AddFunction(MakeTokenizerLexize(TokenizerType()));
   set.AddFunction(
     MakeTokenizerLexize(duckdb::FunctionSignature::LambdaSourceType()));
-  loader.RegisterFunction(std::move(set));
+  loader.AddFunction(std::move(set));
 }
 
 }  // namespace sdb::connector

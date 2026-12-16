@@ -173,7 +173,7 @@ void RegisterExternalResourceTypeFun::RegisterFunction(BuiltinFunctions &set) {
 }
 
 void DuckDBExternalResourceTypesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("external_resource_types"), {}, ExternalResourceTypesFunction,
+	TableFunction fn(Identifier("sdb_external_resource_types"), {}, ExternalResourceTypesFunction,
 	                 ExternalResourceTypesBind, ExternalResourceTypesInit);
 	fn.required_capability = RoleCapability::Superuser;
 	set.AddFunction(fn);

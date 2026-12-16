@@ -28,8 +28,8 @@
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -706,7 +706,7 @@ std::unique_ptr<ScalarWork> SystemOneBindData::Start(
 
 }  // namespace
 
-void RegisterSystemOneFunction(duckdb::ExtensionLoader& loader) {
+void RegisterSystemOneFunction(duckdb::BuiltinFunctions& loader) {
   auto fn = MakeAIFunction(kFn, duckdb::LogicalType::DOUBLE, SystemOneBind);
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"input"},
@@ -725,7 +725,7 @@ void RegisterSystemOneFunction(duckdb::ExtensionLoader& loader) {
   AddOption(signature, "model", duckdb::LogicalType::VARCHAR);
   AddOption(signature, "secret_name", duckdb::LogicalType::VARCHAR);
   fn.SetVolatile();
-  loader.RegisterFunction(fn);
+  loader.AddFunction(fn);
 }
 
 }  // namespace sdb::connector::ai

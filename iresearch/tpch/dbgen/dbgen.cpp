@@ -1055,7 +1055,6 @@ public:
 		base_context.tdefs[NATION].base = nations.count;
 		base_context.tdefs[REGION].base = regions.count;
 
-#ifndef DUCKDB_NO_THREADS
 		auto thread_count = TaskScheduler::QueryThreads(context);
 		if (!ExplicitPartialGeneration() && thread_count > 1) {
 			mode = DBGenMode::PARALLEL;
@@ -1063,7 +1062,6 @@ public:
 			InitializeParallelWorkItems();
 			return;
 		}
-#endif
 
 		mode = DBGenMode::SEQUENTIAL;
 		sequential_children = ExplicitPartialGeneration() ? children : NumericCast<int>(GetDefaultChildCount());
@@ -1223,9 +1221,6 @@ private:
 	}
 
 	bool GenerateParallel() {
-#ifdef DUCKDB_NO_THREADS
-		throw InternalException("Parallel TPC-H dbgen selected without threading support");
-#else
 		if (FlushNextFinishedAppender()) {
 			return false;
 		}
@@ -1257,7 +1252,6 @@ private:
 		}
 		Finish();
 		return true;
-#endif
 	}
 
 	void InitializeSequentialAppender() {

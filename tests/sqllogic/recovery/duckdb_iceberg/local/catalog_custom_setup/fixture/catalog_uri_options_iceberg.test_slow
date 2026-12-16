@@ -5,8 +5,6 @@ control comparemode duckdb
 
 control substitution on
 
-# description: test canonical catalog URI options and the deprecated ENDPOINT alias
-
 # Do not ignore 'HTTP' error messages!
 # Test catalog secret and storage secret
 statement ok
@@ -75,36 +73,35 @@ DETACH my_datalake
 statement ok
 DROP SECRET iceberg_secret
 
-# ENDPOINT remains a deprecated alias for ICEBERG secrets, but new secrets store URI canonically.
-statement ok
-CALL truncate_sdb_logs()
-
-statement ok
-CREATE SECRET legacy_iceberg_secret (
+statement error
+CREATE SECRET endpoint_iceberg_secret (
 	TYPE ICEBERG,
 	CLIENT_ID 'admin',
 	CLIENT_SECRET 'password',
 	ENDPOINT '${ICEBERG_REST_URL}'
 )
-
-query
-SELECT count(*) FROM sdb_logs()
-WHERE message = 'The ICEBERG secret option ''endpoint'' is deprecated; use ''uri'' instead'
 ----
-1
+<REGEX>:.*Unknown parameter.*endpoint.*
+
+statement ok
+CREATE SECRET uri_iceberg_secret (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	URI '${ICEBERG_REST_URL}'
+)
 
 query
 SELECT count(*) FROM sdb_secrets(redact=false)
-WHERE name = 'legacy_iceberg_secret'
+WHERE name = 'uri_iceberg_secret'
   AND secret_string LIKE '%;uri=${ICEBERG_REST_URL}%'
-  AND secret_string NOT LIKE '%;endpoint=%'
 ----
 1
 
 statement ok
 ATTACH '' AS my_datalake (
 	TYPE ICEBERG,
-	SECRET legacy_iceberg_secret,
+	SECRET uri_iceberg_secret,
 	DEFAULT_SCHEMA 'default_${__DATABASE__}'
 )
 
@@ -117,24 +114,27 @@ statement ok
 DETACH my_datalake
 
 statement ok
-DROP SECRET legacy_iceberg_secret
+DROP SECRET uri_iceberg_secret
 
-# The alias collision is rejected during normalized ATTACH OR REPLACE comparison too.
-statement error Both 'uri' and deprecated 'endpoint' were provided for Iceberg attach; use only 'uri'
+statement error
 ATTACH OR REPLACE '' AS my_datalake (
 	TYPE ICEBERG,
 	URI '${ICEBERG_REST_URL}',
 	ENDPOINT '${ICEBERG_REST_URL}',
 	AUTHORIZATION_TYPE 'none'
 )
+----
+<REGEX>:.*Unhandled options found: endpoint.*
 
-statement error Both 'uri' and deprecated 'endpoint' were provided for an ICEBERG secret; use only 'uri'
+statement error
 CREATE SECRET invalid_aliases (
 	TYPE ICEBERG,
 	URI '${ICEBERG_REST_URL}',
 	ENDPOINT '${ICEBERG_REST_URL}',
 	TOKEN 'unused'
 )
+----
+<REGEX>:.*Unknown parameter.*endpoint.*
 
 statement error Missing 'uri' option for Iceberg attach
 ATTACH '' AS missing_uri (

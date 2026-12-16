@@ -517,7 +517,7 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file_meta_data.version = UnsafeNumericCast<int32_t>(options.parquet_version);
 
 	file_meta_data.__set_created_by(
-	    KeepString(absl::StrCat("DuckDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
+	    KeepString(absl::StrCat("SereneDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
 
 	for (auto &kv_pair : kv_metadata) {
 		duckdb_parquet::KeyValue kv;

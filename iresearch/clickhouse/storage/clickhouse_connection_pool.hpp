@@ -39,8 +39,6 @@ public:
 	//! fresh detached connection that is simply dropped on release.
 	ClickHousePoolConnection GetConnection();
 
-	static void ValidatePoolAcquireMode(ClientContext &context, SetScope scope, Value &parameter);
-
 protected:
 	std::unique_ptr<ClickHouseConnection> CreateNewConnection() override;
 	bool CheckConnectionHealthy(ClickHouseConnection &conn) override;

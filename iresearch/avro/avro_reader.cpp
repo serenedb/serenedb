@@ -18,7 +18,9 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "utf8proc_wrapper.hpp"
 
 namespace duckdb {
@@ -27,8 +29,6 @@ namespace {
 
 constexpr idx_t HEADER_READ_BYTES = 64 * 1024;
 constexpr idx_t READ_BYTES = 1024 * 1024;
-constexpr idx_t MIN_RANGE_BYTES = 1024 * 1024;
-constexpr idx_t MAX_RANGE_BYTES = 8 * 1024 * 1024;
 constexpr idx_t RECORD_INDEX_BITS = 24;
 constexpr idx_t MAX_BLOCK_OFFSET = idx_t(1) << (63 - RECORD_INDEX_BITS);
 constexpr int64_t MAX_EMPTY_ITEMS = int64_t(1) << 32;
@@ -741,8 +741,9 @@ AvroNode AvroNode::Plan(const AvroType &type, Utf8Validation utf8_validation, bo
 
 static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, const OpenFileInfo &file) {
 	CSVReaderOptions options;
-	const auto caching = FileSystem::GetFileSystem(context).IsPipe(file.path) ? CachingMode::CACHE_REMOTE_ONLY
-	                                                                          : CachingMode::ALWAYS_CACHE;
+	const bool cached = CachingFileSystem::ShouldCacheFile(DatabaseInstance::GetDatabase(context), file.path) &&
+	                    (FileSystem::IsRemoteFile(file.path) || !FileSystem::GetFileSystem(context).IsPipe(file.path));
+	const auto caching = cached ? CachingMode::ALWAYS_CACHE : CachingMode::CACHE_REMOTE_ONLY;
 	return CSVBufferManager::Open(context, options, file, false,
 	                              CSVFileHandle::OpenFile(context, file, options, caching));
 }
@@ -824,8 +825,7 @@ AvroReaderGlobal::AvroReaderGlobal(ClientContext &context_p, std::shared_ptr<Avr
 			range_bytes = stream_bytes;
 		}
 	} else if (TaskScheduler::QueryThreads(context) > 1) {
-		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context), MIN_RANGE_BYTES,
-		                                    MAX_RANGE_BYTES);
+		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context));
 	}
 	ranges =
 	    std::make_unique<RowRanges>(BufferAllocator::Get(context), source->Rows(), header.size, source->Size(), range_bytes);
@@ -861,10 +861,7 @@ idx_t AvroReaderGlobal::FinishBlocks(idx_t range, idx_t first_block, idx_t block
 }
 
 idx_t AvroReaderGlobal::MaxThreads() const {
-	if (ranges->Intake()) {
-		return TaskScheduler::QueryThreads(context);
-	}
-	return ranges->RangeCount();
+	return ranges->MaxThreads(context);
 }
 
 AvroReader::AvroReader(AvroReaderGlobal &global_p)

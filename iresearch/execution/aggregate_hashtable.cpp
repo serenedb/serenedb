@@ -752,6 +752,11 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 
 void GroupedAggregateHashTable::SliceNewGroups(DataChunk &result, idx_t new_group_count) {
 	D_ASSERT(state.created_from && state.created);
+	if (skip_lookups) {
+		D_ASSERT(new_group_count == state.created_from->size());
+		result.Reference(*state.created_from);
+		return;
+	}
 	result.Slice(*state.created_from, *state.created, new_group_count);
 }
 

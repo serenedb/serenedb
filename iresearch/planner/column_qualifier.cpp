@@ -7,8 +7,9 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/planner/expression_binder/having_binder.hpp"
-#include "iresearch/planner/planner_extension.hpp"
+#include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
 #include <absl/algorithm/container.h>
@@ -42,15 +43,11 @@ static std::string_view GetSQLValueFunctionName(const Identifier &column_name) {
 }
 
 std::unique_ptr<ParsedExpression> Binder::GetSQLValueFunction(const Identifier &column_name) {
-	for (auto &ext : PlannerExtension::Iterate(context)) {
-		if (ext.get_sql_value_function) {
-			PlannerExtensionInput input {context, *this, ext.planner_info.get()};
-			std::unique_ptr<ParsedExpression> result;
-			auto result_type = ext.get_sql_value_function(input, column_name.GetIdentifierName(), result);
-			if (result_type == GetSQLValueFunctionReturnType::FINISH_BINDING || result) {
-				return result;
-			}
-		}
+	PlannerPassInput input {context, *this};
+	std::unique_ptr<ParsedExpression> result;
+	auto result_type = BindBuiltinSQLValue(input, column_name.GetIdentifierName(), result);
+	if (result_type == GetSQLValueFunctionReturnType::FINISH_BINDING || result) {
+		return result;
 	}
 
 	auto value_function = GetSQLValueFunctionName(column_name);

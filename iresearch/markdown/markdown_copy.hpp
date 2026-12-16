@@ -103,7 +103,7 @@ struct WriteMarkdownLocalState {
 class MarkdownCopyFunction {
 public:
 	//! Register the markdown copy function
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 	//! Bind function - parse options and set up schema info
 	static std::unique_ptr<FunctionData> Bind(ClientContext &context, CopyFunctionBindInput &input,

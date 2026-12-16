@@ -40,10 +40,10 @@ OpenFileInfo IcebergMultiFileReader::FileInfo(const std::string &path, const std
 	OpenFileInfo result(path);
 	result.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 	auto &options = result.extended_info->options;
-	options["file_size"] = Value::UBIGINT(size);
+	result.extended_info->file_size = NumericCast<idx_t>(size);
 	options["validate_external_file_cache"] = Value::BOOLEAN(false);
-	options["etag"] = Value("");
-	options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+	result.extended_info->etag = std::string();
+	result.extended_info->last_modified = timestamp_t(0);
 	if (first_row_id) {
 		options["first_row_id"] = Value::BIGINT(*first_row_id);
 	}

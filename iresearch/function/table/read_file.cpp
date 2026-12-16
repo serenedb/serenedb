@@ -209,13 +209,12 @@ bool PassesStage(ClientContext &context, const ReadFileGlobalState &state, Opene
 }
 
 std::optional<FileMetadata> ListedMetadata(const OpenFileInfo &file) {
-	FileMetadata metadata;
-	idx_t size;
-	if (!file.extended_info || !file.extended_info->TryGetOption("file_size", size) ||
-	    !file.extended_info->TryGetOption("last_modified", metadata.last_modification_time)) {
+	if (!file.extended_info || !file.extended_info->file_size.IsValid() || !file.extended_info->last_modified) {
 		return std::nullopt;
 	}
-	metadata.file_size = NumericCast<int64_t>(size);
+	FileMetadata metadata;
+	metadata.file_size = NumericCast<int64_t>(file.extended_info->file_size.GetIndex());
+	metadata.last_modification_time = *file.extended_info->last_modified;
 	return metadata;
 }
 
@@ -240,7 +239,7 @@ bool OpenHandle(ClientContext &context, const ReadFileGlobalState &state, Opened
 		opened.metadata = fs.GetStatsIfExists(state.file);
 		return opened.metadata.has_value();
 	}
-	if (!state.remote || (state.file.extended_info && state.file.extended_info->options.contains("file_size"))) {
+	if (!state.remote || (state.file.extended_info && state.file.extended_info->file_size.IsValid())) {
 		return true;
 	}
 	return fs.FileExists(state.file.path);

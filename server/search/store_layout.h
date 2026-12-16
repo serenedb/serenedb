@@ -151,7 +151,6 @@ class StoreLayout {
   };
   using ReindexClaim = std::unique_ptr<Store, ReindexReleaser>;
 
-  [[nodiscard]] ReindexClaim TryClaimReindex() noexcept;
   [[nodiscard]] ReindexClaim ClaimReindex(duckdb::ClientContext& context);
 
  protected:

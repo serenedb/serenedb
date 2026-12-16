@@ -38,8 +38,6 @@ namespace duckdb {
 namespace {
 
 constexpr idx_t PROBE_BYTES = 1 << 6;
-constexpr idx_t RANGE_MIN = 1 << 20;
-constexpr idx_t RANGE_MAX = 1 << 23;
 constexpr idx_t QUOTED_RANGE_MAX = 1 << 21;
 constexpr idx_t HEAD_READ_BYTES = 1 << 16;
 
@@ -520,11 +518,12 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	if (!stream && !source.sniffing) {
 		const idx_t data_size = size - MinValue(start, size);
 		const idx_t threads = TaskScheduler::QueryThreads(context);
-		idx_t range_max = lean->Dialect().quoting == RowQuoting::ANYWHERE ? QUOTED_RANGE_MAX : RANGE_MAX;
+		idx_t range_max =
+		    lean->Dialect().quoting == RowQuoting::ANYWHERE ? QUOTED_RANGE_MAX : RowRanges::MAX_RANGE_BYTES;
 		if (!lean->SettlesAlone() && !count_only && threads > 1) {
-			range_max = RANGE_MIN;
+			range_max = RowRanges::MIN_RANGE_BYTES;
 		}
-		const idx_t wanted = RowRanges::RangeBytes(data_size, threads, RANGE_MIN, range_max);
+		const idx_t wanted = RowRanges::RangeBytes(data_size, threads, range_max);
 		range_bytes = MaxValue<idx_t>(MinValue<idx_t>(options.buffer_size_option.GetValue(), wanted), 1);
 	} else if (stream && !source.sniffing && options.parallel) {
 		const idx_t limit = RowInput::StreamBytes(input->host_stream != nullptr);
@@ -634,10 +633,7 @@ idx_t CsvScanGlobal::MaxThreads() const {
 	if (!options.parallel) {
 		return 1;
 	}
-	if (ranges->Intake()) {
-		return MaxValue<idx_t>(TaskScheduler::QueryThreads(context), 1);
-	}
-	return MaxValue<idx_t>(ranges->RangeCount(), 1);
+	return ranges->MaxThreads(context);
 }
 
 bool CsvScanGlobal::FinishRange(idx_t range, idx_t lines) {

@@ -1211,6 +1211,9 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
       allocator(BufferAllocator::Get(context_p)), parquet_options(std::move(parquet_options_p)),
       projection_expressions(std::move(projection_expressions_p)) {
 	auto flags = FileFlags::FILE_FLAGS_READ;
+	if (!FileSystem::IsRemoteFile(file.path)) {
+		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
+	}
 	file_handle = fs.OpenFile(context_p, file, flags);
 	if (!file_handle->CanSeek()) {
 		throw NotImplementedException(
@@ -1735,17 +1738,15 @@ ParquetScanFilter::ParquetScanFilter(ClientContext &context, ProjectionIndex fil
 ParquetScanFilter::~ParquetScanFilter() {
 }
 
-std::unique_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
+std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
+	if (!file_handle->IsRemoteFile()) {
+		return file_handle;
+	}
 	auto flags = FileFlags::FILE_FLAGS_READ;
 	if (ShouldAndCanPrefetch(context, *file_handle)) {
-		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
-		if (file_handle->IsRemoteFile()) {
-			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
-		}
+		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS | FileFlags::FILE_FLAGS_DIRECT_IO;
 	}
-	auto handle = fs.OpenFile(context, file, flags);
-	handle->MapLocalFile();
-	return handle;
+	return fs.OpenFile(context, file, flags);
 }
 
 void ParquetReader::PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &) {
@@ -1967,7 +1968,7 @@ CollectIOTasks(ThriftFileTransport &trans, const std::shared_ptr<CachingFileHand
 	std::vector<std::unique_ptr<AsyncTask>> io_tasks;
 	for (idx_t i = from; i < to; i++) {
 		auto &read_head = read_heads[i];
-		if (!read_head->data_isset) {
+		if (!read_head->data_isset && !read_head->TryFetchResident(*file_handle)) {
 			// fetch the read head's bytes on the async pool
 			io_tasks.push_back(std::make_unique<CallbackAsyncTask>(
 			    [read_head, file_handle] { read_head->Fetch(*file_handle); }, read_head->size));

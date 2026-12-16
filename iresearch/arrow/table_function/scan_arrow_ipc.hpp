@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/function/table/arrow.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 #include "iresearch/duckdb.hpp"
 
@@ -27,7 +27,7 @@ struct ArrowIPCBuffer {
 //! of CDataInterface header pointers, it takes a bunch of pointers pointing to
 //! buffers containing data in Arrow IPC format
 struct ScanArrowIPC {
-	static void RegisterReadArrowStream(ExtensionLoader &loader);
+	static void RegisterReadArrowStream(BuiltinFunctions &loader);
 };
 } // namespace ext_arrow
 } // namespace duckdb

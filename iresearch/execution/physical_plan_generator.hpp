@@ -178,6 +178,10 @@ protected:
 	PhysicalOperator &CreatePlan(LogicalExternalResource &op);
 	PhysicalOperator &CreatePlan(LogicalDetach &op);
 	PhysicalOperator &CreatePlan(LogicalDisconnect &op);
+	PhysicalOperator &CreatePlan(LogicalDiscard &op);
+	PhysicalOperator &CreatePlan(LogicalCheckpoint &op);
+	PhysicalOperator &CreatePlan(LogicalExecuteJob &op);
+	PhysicalOperator &CreatePlan(LogicalReindex &op);
 	PhysicalOperator &CreatePlan(LogicalDrop &op);
 	PhysicalOperator &CreatePlan(LogicalTransaction &op);
 	PhysicalOperator &CreatePlan(LogicalVacuum &op);

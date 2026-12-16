@@ -159,14 +159,10 @@ std::unique_ptr<duckdb::ConstantExpression> OptionConstant(
   return duckdb::ConstantExpression::String(value.ToString());
 }
 
-duckdb::Value BuiltinSetting(const duckdb::DatabaseInstance& db,
-                             std::string_view name) {
-  duckdb::ExtensionOption extension;
-  [[maybe_unused]] const auto found =
-    duckdb::DBConfig::GetConfig(db).user_settings.TryGetExtensionOption(
-      duckdb::Identifier{name}, extension);
-  SDB_ASSERT(found);
-  return extension.default_value;
+duckdb::Value BuiltinSetting(std::string_view name) {
+  const auto* desc = FindVariable(name);
+  SDB_ASSERT(desc && desc->default_value);
+  return desc->default_value();
 }
 
 void BindOptions(duckdb::ClientContext& context, WithOptions& options,
@@ -179,7 +175,7 @@ void BindOptions(duckdb::ClientContext& context, WithOptions& options,
     } else if (session_defaults) {
       context.TryGetCurrentSetting(duckdb::Identifier{name}, value);
     } else {
-      value = BuiltinSetting(*context.db, name);
+      value = BuiltinSetting(name);
     }
     options.insert_or_assign(name, OptionConstant(value));
   }
@@ -703,13 +699,12 @@ std::unique_ptr<duckdb::CreateInfo> SearchTableEntry::GetInfo() const {
 }
 
 std::vector<TableOption> SearchTableEntry::ExplicitOptions() const {
-  const auto& db = catalog.GetDatabase();
   std::vector<TableOption> explicit_options;
   for (const auto name : kSearchTableOptions) {
     auto value = Option(name);
     if (value.IsNull() ||
         (absl::c_contains(kSearchTableSettings, name) &&
-         value == BuiltinSetting(db, name)) ||
+         value == BuiltinSetting(name)) ||
         (name == kBlockSizeSetting &&
          _options.block_size == DEFAULT_BLOCK_ALLOC_SIZE)) {
       continue;

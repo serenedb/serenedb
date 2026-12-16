@@ -9,7 +9,7 @@
 #include "iresearch/logging/log_manager.hpp"
 #ifdef OVERRIDE_ENCRYPTION_UTILS
 #include "iresearch/httpfs/crypto.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 #elif defined(EMSCRIPTEN)
 #include "mbedtls_wrapper.hpp"
 #endif // OVERRIDE_ENCRYPTION_UTILS
@@ -25,13 +25,11 @@ struct HTTPFSExtensionLoader {
 	}
 
 	static void RegisterSettings(DBConfig &config) {
-		HTTPSettings::Register(config);
-		S3Settings::Register(config);
 		HTTPSettings::Initialize(config);
 		S3Settings::Initialize(config);
 	}
 
-	static void RegisterSecrets(ExtensionLoader &loader) {
+	static void RegisterSecrets(BuiltinFunctions &loader) {
 		CreateS3SecretFunctions::Register(loader);
 		CreateBearerTokenFunctions::Register(loader);
 	}
@@ -46,7 +44,7 @@ struct HTTPFSExtensionLoader {
 #endif
 	}
 
-	static void Load(ExtensionLoader &loader) {
+	static void Load(BuiltinFunctions &loader) {
 		auto &instance = loader.GetDatabaseInstance();
 		auto &config = DBConfig::GetConfig(instance);
 		RegisterSettings(config);
@@ -58,7 +56,7 @@ struct HTTPFSExtensionLoader {
 	}
 };
 
-void RegisterHttpfsExtension(ExtensionLoader &loader) {
+void RegisterHttpfs(BuiltinFunctions &loader) {
 	HTTPFSExtensionLoader::Load(loader);
 }
 

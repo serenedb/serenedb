@@ -56,7 +56,7 @@ copy (
 
 # runs fine in less memory than the files hold when disabled
 statement ok
-set enable_caching_operators=false;
+set debug_enable_caching_operators=false;
 
 statement ok
 set memory_limit='300mb'

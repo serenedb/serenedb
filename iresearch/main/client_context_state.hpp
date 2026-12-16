@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/enums/prepared_statement_mode.hpp"
 #include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/valid_checker.hpp"
@@ -21,7 +20,6 @@ class ClientContext;
 class ErrorData;
 class MetaTransaction;
 class PreparedStatementData;
-class SQLStatement;
 class RegisteredStateManager;
 
 enum class RebindQueryInfo { DO_NOT_REBIND, ATTEMPT_TO_REBIND };
@@ -56,25 +54,11 @@ public:
 	                                 optional_ptr<ErrorData> error) {
 		TransactionRollback(transaction, context);
 	}
-	virtual bool CanRequestRebind() {
-		return false;
-	}
-	virtual RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) {
-		return RebindQueryInfo::DO_NOT_REBIND;
-	}
-	virtual RebindQueryInfo OnFinalizePrepare(ClientContext &context, PreparedStatementData &prepared_statement,
-	                                          PreparedStatementMode mode) {
-		return RebindQueryInfo::DO_NOT_REBIND;
-	}
 	virtual RebindQueryInfo OnRebindPreparedStatement(ClientContext &context, BindPreparedStatementCallbackInfo &info,
 	                                                  RebindQueryInfo current_rebind) {
 		return RebindQueryInfo::DO_NOT_REBIND;
 	}
 	virtual void WriteProfilingInformation(std::string *out) {
-	}
-	virtual void OnTaskStart(ClientContext &context) {
-	}
-	virtual void OnTaskStop(ClientContext &context) {
 	}
 
 public:

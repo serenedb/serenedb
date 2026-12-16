@@ -22,7 +22,7 @@ typedef void (*pragma_function_t)(ClientContext &context, const FunctionParamete
 
 //! Pragma functions are invoked by calling PRAGMA x
 //! Pragma functions come in three types:
-//! * Call: function call, e.g. PRAGMA table_info('tbl')
+//! * Call: function call, e.g. PRAGMA storage_info('tbl')
 //!   -> call statements can take multiple parameters
 //! * Statement: statement without parameters, e.g. PRAGMA show_tables
 //!   -> this is similar to a call pragma but without parameters

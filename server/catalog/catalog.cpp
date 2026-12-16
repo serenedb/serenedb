@@ -77,9 +77,12 @@
 #include "connector/duckdb_physical_search_insert.h"
 #include "connector/duckdb_physical_search_truncate.h"
 #include "connector/duckdb_physical_search_update.h"
+#include "connector/duckdb_reindex_function.h"
+#include "connector/duckdb_vacuum_function.h"
 #include "connector/inverted_index_bind.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/view_index_bind.h"
+#include "jobs/scheduler.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
@@ -1120,6 +1123,27 @@ void ForEachSearchStorage(
         }
       });
   });
+}
+
+void SereneDBCatalog::Vacuum(
+  duckdb::ClientContext& context, const duckdb::VacuumOptions& options,
+  duckdb::optional_ptr<duckdb::CatalogEntry> target) {
+  connector::Vacuum(context, *this, options, target);
+}
+
+void SereneDBCatalog::Reindex(duckdb::ClientContext& context,
+                              const duckdb::QualifiedName& index) {
+  connector::Reindex(context, *this, index);
+}
+
+void SereneDBCatalog::ExecuteJob(duckdb::ClientContext& context,
+                                 duckdb::CatalogEntry& job) {
+  auto* scheduler = JobScheduler::Instance();
+  if (!scheduler) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Jobs run only in the server"));
+  }
+  scheduler->Execute(context, job.Cast<JobCatalogEntry>());
 }
 
 duckdb::DatabaseSize SereneDBCatalog::GetDatabaseSize(

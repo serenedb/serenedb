@@ -243,24 +243,22 @@ HTTPFileHandle::HTTPFileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpe
 	// check if the handle has extended properties that can be set directly in the handle
 	// if we have these properties we don't need to do a head request to obtain them later
 	if (file.extended_info) {
-		auto &info = file.extended_info->options;
-		auto lm_entry = info.find("last_modified");
-		if (lm_entry != info.end()) {
-			last_modified = lm_entry->second.GetValue<timestamp_t>();
+		auto &extended_info = *file.extended_info;
+		if (extended_info.last_modified) {
+			last_modified = *extended_info.last_modified;
 		}
-		auto etag_entry = info.find("etag");
-		if (etag_entry != info.end()) {
-			etag = StringValue::Get(etag_entry->second);
+		if (extended_info.etag) {
+			etag = *extended_info.etag;
 		}
-		auto fs_entry = info.find("file_size");
-		if (fs_entry != info.end()) {
-			length = fs_entry->second.GetValue<uint64_t>();
+		if (extended_info.file_size.IsValid()) {
+			length = extended_info.file_size.GetIndex();
 		}
+		auto &info = extended_info.options;
 		auto force_full_download_entry = info.find("force_full_download");
 		if (force_full_download_entry != info.end()) {
 			force_full_download = force_full_download_entry->second.GetValue<bool>();
 		}
-		if (lm_entry != info.end() && etag_entry != info.end() && fs_entry != info.end()) {
+		if (extended_info.last_modified && extended_info.etag && extended_info.file_size.IsValid()) {
 			// we found all relevant entries (last_modified, etag and file size)
 			// skip head request
 			initialized = true;

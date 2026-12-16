@@ -19,6 +19,11 @@ FROM
 statement ok
 CREATE TABLE rhs(geom geometry, id integer);
 
+onlyif duckdb
+statement ok
+pragma disabled_optimizers='extension'
+
+skipif duckdb
 statement ok
 pragma disabled_optimizers='spatial_join'
 

@@ -178,13 +178,17 @@ DETACH s
 statement error
 SET pg_connection_limit = 42
 ----
-unrecognized configuration parameter
+db error: ERROR: unrecognized configuration parameter "pg_connection_limit"
+
+Did you mean: <slt:ignore>
 
 
 statement error
 SET pg_connection_cache = FALSE
 ----
-unrecognized configuration parameter
+db error: ERROR: unrecognized configuration parameter "pg_connection_cache"
+
+Did you mean: <slt:ignore>
 
 
 statement ok

@@ -28,6 +28,11 @@ FROM
 #-----------------------------------------------------------------------------------------------------------------------
 # First pass, disable extension optimizer
 #-----------------------------------------------------------------------------------------------------------------------
+onlyif duckdb
+statement ok
+pragma disabled_optimizers='extension'
+
+skipif duckdb
 statement ok
 pragma disabled_optimizers='spatial_join'
 

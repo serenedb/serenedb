@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_reader.hpp"
 
 #include "absl/cleanup/cleanup.h"
@@ -696,6 +697,7 @@ AvroNode AvroNode::Plan(const AvroType &type, Utf8Validation utf8_validation, bo
 		break;
 	case AvroKind::RECORD:
 		node.decode = id == LogicalTypeId::SQLNULL ? AvroDecode::EMPTY_RECORD : AvroDecode::RECORD;
+		irs::containers::ReserveMore(node.children, type.children.size());
 		for (auto &child : type.children) {
 			node.children.push_back(Plan(child.second, utf8_validation, ascii));
 		}
@@ -710,6 +712,8 @@ AvroNode AvroNode::Plan(const AvroType &type, Utf8Validation utf8_validation, bo
 		break;
 	case AvroKind::UNION:
 		node.decode = type.union_child_map.size() >= 2 ? AvroDecode::UNION : AvroDecode::NULLABLE;
+		irs::containers::ReserveMore(node.children, type.children.size());
+		irs::containers::ReserveMore(node.members, type.children.size());
 		for (idx_t i = 0; i < type.children.size(); i++) {
 			node.children.push_back(Plan(type.children[i].second, utf8_validation, ascii));
 			auto member = type.union_child_map.find(i);
@@ -781,6 +785,7 @@ AvroReaderGlobal::AvroReaderGlobal(ClientContext &context_p, std::shared_ptr<Avr
 		if (record != &root) {
 			root_union = std::make_unique<AvroNode>(AvroNode::Plan(root, columns.utf8_validation, false));
 		}
+		irs::containers::ReserveMore(fields, record->children.size());
 		for (auto &child : record->children) {
 			fields.push_back(AvroField {AvroNode::Plan(child.second, columns.utf8_validation, false),
 			                            AvroNode::Plan(child.second, columns.utf8_validation, true)});

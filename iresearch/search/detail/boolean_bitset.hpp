@@ -34,6 +34,7 @@
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs::detail {
@@ -106,6 +107,7 @@ void CollectExcludeBuckets(std::span<const Term> terms,
   for (size_t i = 0; i != terms.size(); ++i) {
     out.must_not.emplace_back(ClauseOf(terms[i], field));
   }
+  irs::containers::ReserveMore(fills.children, filters.size());
   for (const auto& child : filters) {
     SDB_ASSERT(child);
     const auto clause = ChildClauseCost(*child, docs_count);

@@ -29,6 +29,7 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {
 
@@ -389,6 +390,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
         const uint64_t chunk_row =
           (group_id << kGroupRowShift) + (uint64_t{c} << kChunkShift);
         rows.clear();
+        irs::containers::ReserveMore(rows, chunk->offsets.size());
         for (const auto offset : chunk->offsets) {
           rows.push_back(chunk_row + offset);
         }
@@ -462,6 +464,7 @@ ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since) const {
   Entries entries{.values = duckdb::Vector{_type, count}};
   entries.rows.reserve(count);
   changed([&](uint64_t chunk_row, const Chunk& chunk) {
+    irs::containers::ReserveMore(entries.rows, chunk.offsets.size());
     for (const auto offset : chunk.offsets) {
       entries.rows.push_back(chunk_row + offset);
     }
@@ -506,6 +509,7 @@ bool ColumnPatch::SameRows(const ColumnPatch& other) const noexcept {
 void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   std::vector<doc_id_t> rows;
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
+    irs::containers::ReserveMore(rows, chunk.offsets.size());
     for (const auto offset : chunk.offsets) {
       const auto doc =
         static_cast<doc_id_t>(first + offset + doc_limits::min());
@@ -549,6 +553,7 @@ void ColumnPatch::Builder::Add(std::span<const uint64_t> rows,
     auto& slot =
       GroupOf(rows[i] >> kGroupRowShift).chunks[chunk_id & (kGroupChunks - 1)];
     if (slot && chunk_row + slot->offsets.back() < taken.front()) {
+      irs::containers::ReserveMore(slot->offsets, taken.size());
       for (const auto row : taken) {
         slot->offsets.push_back(static_cast<uint16_t>(row - chunk_row));
       }

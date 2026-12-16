@@ -56,6 +56,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/misc.hpp"
@@ -662,6 +663,7 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
     }
     SDB_ASSERT(reader->RowCount() == src.reader->Docs());
     any_source_has_norm = true;
+    irs::containers::ReserveMore(pieces, reader->RegionCount());
     for (size_t r = 0; r != reader->RegionCount(); ++r) {
       pieces.push_back({&src, reader, r, reader->Stats(r)});
     }

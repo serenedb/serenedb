@@ -38,6 +38,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -195,6 +196,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
     }
   }
   std::vector<irs::ColumnstoreProjection> projections;
+  projections.reserve(column_ids.size());
   for (size_t i = 0; i != column_ids.size(); ++i) {
     projections.push_back({.output_slot = i, .column_id = column_ids[i]});
   }
@@ -661,6 +663,7 @@ void Writes::RewriteOwn(
       return;
     }
     std::vector<uint64_t> own{OwnRowsId(w.rows_generation)};
+    irs::containers::ReserveMore(own, w.own_segments.size());
     for (const auto& segment : w.own_segments) {
       own.push_back(segment.segment->Id());
     }
@@ -1385,6 +1388,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   LiveSegments live{store.State(), w.changes.removals};
   const auto rows_id = OwnRowsId(w.rows_generation);
   std::vector<KeyProbe::Segment> segments;
+  segments.reserve(w.own_segments.size() - w.checked_segments);
   for (size_t i = w.checked_segments; i < w.own_segments.size(); ++i) {
     segments.push_back(OwnSegmentSource(w.own_segments[i], live));
   }
@@ -1611,6 +1615,7 @@ void ConflictArbiter::ForEachHolder(
     }
     absl::c_sort(rows);
     sorted.clear();
+    irs::containers::ReserveMore(sorted, rows.size());
     for (const auto& [key, row] : rows) {
       sorted.push_back(key);
     }

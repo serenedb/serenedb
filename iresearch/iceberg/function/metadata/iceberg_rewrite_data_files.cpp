@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -122,6 +123,7 @@ static std::unique_ptr<QueryNode> BuildCandidateSelect(const QualifiedName &tabl
 
 	std::vector<std::unique_ptr<ParsedExpression>> in_children;
 	in_children.push_back(std::make_unique<ColumnRefExpression>("filename"));
+	irs::containers::ReserveMore(in_children, candidates.size());
 	for (auto &candidate : candidates) {
 		in_children.push_back(ConstantExpression::FromValue(Value(candidate.file_path)));
 	}

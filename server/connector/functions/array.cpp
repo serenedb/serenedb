@@ -41,6 +41,7 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -463,6 +464,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     const auto first = indexes.size();
     const auto begin = entry.offset - base;
+    irs::containers::ReserveMore(indexes, begin + entry.length - begin);
     for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }

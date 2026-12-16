@@ -52,6 +52,7 @@ struct IcebergScanPlanGlobalState : public GlobalTableFunctionState {
 		}
 		if (bind.filter_expression) {
 			std::vector<ColumnIndex> columns;
+			columns.reserve(bind.scan_info->schema.columns.size());
 			for (idx_t i = 0; i < bind.scan_info->schema.columns.size(); i++) {
 				columns.emplace_back(i);
 			}
@@ -165,6 +166,7 @@ static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context,
 		}
 	}
 	child_list_t<LogicalType> constants;
+	constants.reserve(sources.size());
 	for (const auto &source : sources) {
 		constants.emplace_back(absl::StrCat(source.first), source.second);
 	}

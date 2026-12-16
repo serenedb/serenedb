@@ -42,6 +42,7 @@
 #include <iresearch/search/filters/vector_radius_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -327,6 +328,9 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   } else {
     data->lookup.label = "view";
   }
+  irs::containers::ReserveMore(data->columns.ids, view_base.names.size());
+  irs::containers::ReserveMore(data->columns.types, view_base.names.size());
+  irs::containers::ReserveMore(spec.column_names, view_base.names.size());
   for (duckdb::idx_t i = 0; i < view_base.names.size(); ++i) {
     data->columns.ids.emplace_back(i);
     data->columns.types.emplace_back(view_base.types[i]);
@@ -664,6 +668,7 @@ std::unique_ptr<duckdb::FunctionData> ScanBind(
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
   std::vector<duckdb::Identifier> path;
+  path.reserve(input.inputs.size());
   for (const auto& part : input.inputs) {
     path.emplace_back(part.GetValue<std::string>());
   }

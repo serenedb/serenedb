@@ -31,6 +31,7 @@
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {

@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_copy.hpp"
 
 #include "iresearch/avro/avro_binary.hpp"
@@ -254,6 +255,7 @@ public:
 		root.type = LogicalType(LogicalTypeId::STRUCT);
 		root.name = root_name;
 		irs::containers::NodeHashMap<std::string, std::string> field_names;
+		irs::containers::ReserveMore(root.children, names.size());
 		for (idx_t i = 0; i < names.size(); i++) {
 			root.children.push_back(
 			    CreateStructField(names[i].GetIdentifierName(), types[i], field_ids.Find(names[i]), field_names));
@@ -708,6 +710,8 @@ public:
 class AvroStructEncoder final : public AvroColumnEncoder {
 public:
 	explicit AvroStructEncoder(const AvroWriteSchema &schema) : AvroColumnEncoder(schema) {
+		irs::containers::ReserveMore(children, schema.children.size());
+		irs::containers::ReserveMore(entries, schema.children.size());
 		for (auto &child : schema.children) {
 			entries.push_back(child.entry);
 			children.push_back(CreateAvroEncoder(child));
@@ -875,6 +879,7 @@ public:
 					run_first = list.offset;
 				}
 				const auto base = item_offsets[list.offset];
+				irs::containers::ReserveMore(item_cursors, list.offset + list.length - list.offset);
 				for (idx_t item = list.offset; item < list.offset + list.length; item++) {
 					item_cursors.push_back(out + (item_offsets[item] - base));
 				}
@@ -1034,6 +1039,7 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
 public:
 	AvroCopyEncoder(Allocator &allocator, const WriteAvroBindData &bind_data)
 	    : bind_data(bind_data), block(allocator), compressor(bind_data.codec, bind_data.level) {
+		irs::containers::ReserveMore(columns, bind_data.columns.size());
 		for (auto &column : bind_data.columns) {
 			columns.push_back(CreateAvroEncoder(column));
 		}

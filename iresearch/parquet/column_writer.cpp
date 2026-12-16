@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/column_writer.hpp"
 
 #include <cmath>
@@ -261,6 +262,7 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState &state, ColumnWriterStat
 	if (validity.CannotHaveNull()) {
 		state.definition_levels.insert(state.definition_levels.end(), count, define_value);
 	} else {
+		irs::containers::ReserveMore(state.definition_levels, count);
 		for (idx_t i = 0; i < count; i++) {
 			const auto is_null = !validity.RowIsValid(i);
 			state.definition_levels.emplace_back(is_null ? null_value : define_value);

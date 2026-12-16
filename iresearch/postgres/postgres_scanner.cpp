@@ -1,5 +1,6 @@
 #include <absl/base/internal/endian.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -368,6 +369,7 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientC
 	if (bind_data.requires_materialization) {
 		// if requires_materialization is enabled we scan and materialize the table in its entirety up-front
 		std::vector<LogicalType> types;
+		types.reserve(input.column_ids.size());
 		for (auto column_id : input.column_ids) {
 			types.push_back(column_id == COLUMN_IDENTIFIER_ROW_ID ? LogicalType::BIGINT : bind_data.types[column_id]);
 		}
@@ -581,6 +583,7 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		    context, std::vector<LogicalType>(bind_data.types.begin() + 1, bind_data.types.begin() + nfields),
 		    irs::pg::VarFormat::Binary, bind_data.type_config);
 		std::vector<const PostgresType *> types;
+		types.reserve(nfields - 1);
 		for (idx_t c = 1; c < nfields; c++) {
 			types.push_back(c < bind_data.postgres_types.size() ? &bind_data.postgres_types[c] : nullptr);
 		}
@@ -659,6 +662,9 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(C
 	lookup.names.emplace_back("ord");
 	std::string columns;
 	const auto output_count = input.projection_ids.empty() ? input.column_ids.size() : input.projection_ids.size();
+	irs::containers::ReserveMore(lookup.names, output_count);
+	irs::containers::ReserveMore(lookup.postgres_types, output_count);
+	irs::containers::ReserveMore(lookup.types, output_count);
 	for (idx_t c = 0; c < output_count; c++) {
 		const auto column_id = input.column_ids[input.projection_ids.empty() ? c : input.projection_ids[c]];
 		auto &name = bind_data.names[column_id];

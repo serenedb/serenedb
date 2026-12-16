@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
@@ -684,6 +685,7 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 	if (current_version) {
 		for (auto &view_schema : metadata.schemas) {
 			if (view_schema.object_1.schema_id && *view_schema.object_1.schema_id == current_version->schema_id) {
+				irs::containers::ReserveMore(view_info->aliases, view_schema.struct_type.fields.size());
 				for (auto &field : view_schema.struct_type.fields) {
 					view_info->aliases.emplace_back(field->name);
 				}

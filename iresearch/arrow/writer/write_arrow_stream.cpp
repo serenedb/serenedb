@@ -52,6 +52,7 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 	}
 	std::vector<ArrowFieldMetadata> result;
 	auto &values = StructValue::GetChildren(columns);
+	result.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); i++) {
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
 		const auto column_index = FindCopyColumn(names, column);

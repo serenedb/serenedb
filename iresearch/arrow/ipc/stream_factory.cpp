@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/arrow/ipc/stream_factory.hpp"
 
 #include <utility>
@@ -43,6 +44,7 @@ std::vector<idx_t> ArrowIPCStreamFactory::ProjectedColumnIndexes(const ArrowStre
 	// Arrow field names may repeat, so take the bound indexes in output position order
 	const auto &filter_to_col = parameters.projected_columns.filter_to_col;
 	const std::map<idx_t, idx_t> ordered(filter_to_col.begin(), filter_to_col.end());
+	irs::containers::ReserveMore(column_indexes, ordered.size());
 	for (const auto &entry : ordered) {
 		column_indexes.push_back(entry.second);
 	}

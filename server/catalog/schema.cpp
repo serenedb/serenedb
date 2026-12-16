@@ -62,6 +62,7 @@
 #include <iresearch/parser/parsed_data/create_window_function_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
@@ -739,6 +740,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateTable(
   }
   std::vector<std::pair<duckdb::SequenceCatalogEntry*, duckdb::Identifier>>
     serials;
+  irs::containers::ReserveMore(serials, info.serial_sequences.size());
   for (auto& serial : info.serial_sequences) {
     duckdb::CreateSequenceInfo sequence_info;
     sequence_info.SetQualifiedName(GetQualifiedName(serial.name));

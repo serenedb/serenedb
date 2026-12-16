@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
 
 #include "iresearch/main/secret/secret.hpp"
@@ -375,6 +376,7 @@ IcebergListSchemasResult IcebergListSchemasRequest::Execute(ClientContext &conte
 			return result;
 		}
 		auto &schemas = *list_namespaces_response.namespaces;
+		irs::containers::ReserveMore(result.schemas, schemas.size());
 		for (auto &schema : schemas) {
 			IRCAPISchema schema_result;
 			schema_result.catalog_name = catalog.GetName().GetIdentifierName();

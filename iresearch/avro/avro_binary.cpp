@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_binary.hpp"
 
 #include "iresearch/formats/byte_cursor.hpp"
@@ -114,6 +115,7 @@ bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
 				count = -count;
 				ReadHeaderLong(reader);
 			}
+			irs::containers::ReserveMore(header.metadata, count);
 			for (int64_t i = 0; i < count; i++) {
 				AvroMetadataEntry entry;
 				entry.key = ReadHeaderBytes(reader);

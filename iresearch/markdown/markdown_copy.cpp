@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_copy.hpp"
 
 #include <absl/algorithm/container.h>
@@ -144,6 +145,7 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context,
 
 	// For table mode, detect alignments
 	if (result->markdown_mode == WriteMarkdownBindData::MarkdownMode::TABLE) {
+		irs::containers::ReserveMore(result->alignments, sql_types.size());
 		for (const auto &type : sql_types) {
 			result->alignments.push_back(DetectAlignment(type));
 		}
@@ -433,6 +435,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 			return std::string_view(absent);
 		};
 		std::vector<std::pair<std::string_view, std::string_view>> row_attributes;
+		irs::containers::ReserveMore(lstate.blocks, count);
 		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
 			MdBlockView block;
 			block.valid = true;

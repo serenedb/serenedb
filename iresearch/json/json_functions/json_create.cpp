@@ -233,6 +233,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	}
 	case LogicalTypeId::UNION: {
 		child_list_t<LogicalType> member_types;
+		member_types.reserve(UnionType::GetMemberCount(type));
 		for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(type); member_idx++) {
 			auto &member_name = UnionType::GetMemberName(type, member_idx);
 			auto &member_type = UnionType::GetMemberType(type, member_idx);

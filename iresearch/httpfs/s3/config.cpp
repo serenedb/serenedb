@@ -185,6 +185,7 @@ Route RoutedUrl(std::string_view url) {
   const auto scheme = url.find("://");
   if (scheme == std::string_view::npos) {
     std::vector<std::string_view> prefixes;
+    prefixes.reserve(kBuiltin.size());
     for (const auto& [prefix, kind] : kBuiltin) {
       prefixes.push_back(prefix);
     }

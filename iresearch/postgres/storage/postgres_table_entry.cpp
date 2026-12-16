@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -17,6 +18,8 @@ namespace duckdb {
 
 PostgresTableEntry::PostgresTableEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info)
     : TableCatalogEntry(catalog, schema, info), columns(std::move(info.columns)) {
+	irs::containers::ReserveMore(postgres_names, columns.LogicalColumnCount());
+	irs::containers::ReserveMore(postgres_types, columns.LogicalColumnCount());
 	for (idx_t c = 0; c < columns.LogicalColumnCount(); c++) {
 		auto &col = columns.GetColumnMutable(LogicalIndex(c));
 		if (col.GetType().HasAlias() && !PostgresUtils::IsBuiltinType(col.GetType())) {

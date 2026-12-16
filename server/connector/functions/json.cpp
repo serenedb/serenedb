@@ -49,6 +49,7 @@
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -1012,6 +1013,7 @@ class RecordWriter {
                                            duckdb::LogicalType::VARCHAR);
     std::vector<bool> staged;
     _field_nodes.reserve(fields.size());
+    staged.reserve(fields.size());
     for (const auto& field : fields) {
       staged.push_back(field.kind == FieldKind::Cast);
       _field_nodes.push_back(field.kind == FieldKind::List ||
@@ -1503,6 +1505,8 @@ std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordsetBind(
   std::vector<duckdb::Identifier>& names) {
   const auto& children = duckdb::StructType::GetChildTypes(
     RowType(input.input_table_types[0], "json_populate_recordset"));
+  irs::containers::ReserveMore(names, children.size());
+  irs::containers::ReserveMore(return_types, children.size());
   for (const auto& [name, type] : children) {
     names.push_back(name);
     return_types.push_back(type);

@@ -383,6 +383,7 @@ std::vector<duckdb_shell::DocsCompletion> KindItems(
     }
   }
   std::vector<duckdb_shell::DocsCompletion> items;
+  items.reserve(kinds.size());
   for (const auto& kind : kinds) {
     items.push_back(
       {.text = absl::StrCat(flags, "--kind ", kind, " "), .label = kind});

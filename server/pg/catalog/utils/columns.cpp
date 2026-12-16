@@ -360,6 +360,7 @@ std::vector<std::string> RelationAttributeNames(const Session& session,
     const auto& type =
       relation.entry->Cast<duckdb::TypeCatalogEntry>().user_type;
     const bool tuple = type.id() == duckdb::LogicalTypeId::TUPLE;
+    names.reserve(duckdb::StructType::GetChildCount(type));
     for (duckdb::idx_t i = 0; i < duckdb::StructType::GetChildCount(type);
          ++i) {
       names.emplace_back(

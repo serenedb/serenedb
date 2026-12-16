@@ -19,11 +19,13 @@ LogicalType IcebergScanTaskCodec::DeleteFileType() {
 
 LogicalType IcebergScanTaskCodec::SchemaType(const IcebergTableSchema &schema) {
 	std::vector<Identifier> names;
+	names.reserve(schema.columns.size());
 	for (auto &column : schema.columns) {
 		names.emplace_back(column->name);
 	}
 	QueryResult::DeduplicateColumns(names);
 	child_list_t<LogicalType> children;
+	children.reserve(names.size());
 	for (idx_t i = 0; i < names.size(); i++) {
 		children.emplace_back(names[i].GetIdentifierName(), schema.columns[i]->type);
 	}
@@ -256,6 +258,7 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(const std::string &text,
 
 Value IcebergScanTaskCodec::WriteDeleteFile(const IcebergDeleteFile &file) {
 	std::vector<Value> equality_ids;
+	equality_ids.reserve(file.equality_ids.size());
 	for (auto id : file.equality_ids) {
 		equality_ids.push_back(Value::INTEGER(id));
 	}
@@ -288,6 +291,7 @@ void IcebergScanTaskCodec::WriteTask(const IcebergFileScanTask &task, DataChunk 
 	}
 	output.data[PARTITION_CONSTANTS].SetValue(row, Value::STRUCT(partition_type, std::move(constants)));
 	std::vector<Value> deletes;
+	deletes.reserve(task.delete_files.size());
 	for (auto &file : task.delete_files) {
 		deletes.push_back(WriteDeleteFile(file));
 	}

@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/maintenance/rewrite_data_files_operator.hpp"
 
 #include "iresearch/common/exception.hpp"
@@ -156,6 +157,7 @@ SinkResultType PhysicalRewriteDataFiles::Sink(ExecutionContext &context, DataChu
 	{
 		absl::MutexLock guard(gstate.lock);
 		gstate.insert_state.AddFiles(chunk, table_name, table_info.table_metadata);
+		irs::containers::ReserveMore(gstate.produced_paths, chunk.size());
 		for (idx_t row = 0; row < chunk.size(); row++) {
 			auto produced_file = chunk.GetValue(0, row).GetValue<std::string>();
 			if (produced_file.empty()) {

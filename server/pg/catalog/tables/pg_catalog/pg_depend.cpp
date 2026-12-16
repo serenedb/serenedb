@@ -39,6 +39,7 @@
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
@@ -272,6 +273,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
           collect(*index.where_clause);
         }
       } else {
+        irs::containers::ReserveMore(attnums, index.column_ids.size());
         for (const auto column : index.column_ids) {
           attnums.push_back(static_cast<int32_t>(column + 1));
         }

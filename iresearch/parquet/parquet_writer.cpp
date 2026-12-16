@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 
@@ -519,6 +520,7 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file_meta_data.__set_created_by(
 	    KeepString(absl::StrCat("SereneDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
 
+	irs::containers::ReserveMore(key_values, kv_metadata.size());
 	for (auto &kv_pair : kv_metadata) {
 		duckdb_parquet::KeyValue kv;
 		kv.__set_key(KeepString(kv_pair.first));
@@ -555,6 +557,7 @@ void ParquetWriter::InitializeColumnWriters() {
 	// construct the column writers
 	column_writers.clear();
 	D_ASSERT(options.sql_types.size() == unique_names.size());
+	irs::containers::ReserveMore(column_writers, options.sql_types.size());
 	for (idx_t i = 0; i < options.sql_types.size(); i++) {
 		std::vector<Identifier> path_in_schema;
 		const bool can_have_nulls = options.not_null_columns.empty() || !options.not_null_columns[i];
@@ -719,6 +722,7 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 
 	auto &states = result.states;
 	D_ASSERT(buffer.ColumnCount() == column_writers.size());
+	irs::containers::ReserveMore(states, buffer.ColumnCount());
 	for (idx_t col_idx = 0; col_idx < buffer.ColumnCount(); col_idx++) {
 		states.push_back(column_writers[col_idx]->InitializeWriteState(row_group));
 	}

@@ -47,6 +47,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -369,6 +370,8 @@ std::unique_ptr<duckdb::FunctionData> Bind(
   auto bind = std::make_unique<BindData>();
   bind->table = &input.info->Cast<TableInfo>().table;
   const auto& table = *bind->table;
+  irs::containers::ReserveMore(names, table.columns.size());
+  irs::containers::ReserveMore(return_types, table.columns.size());
   for (const auto column : table.columns) {
     names.emplace_back(ColumnName(column));
     return_types.push_back(ColumnType(column));
@@ -398,6 +401,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
   const auto& bind = input.bind_data->Cast<BindData>();
   const auto& table = *bind.table;
   auto state = std::make_unique<State>();
+  irs::containers::ReserveMore(state->columns, input.column_ids.size());
   for (const auto id : input.column_ids) {
     SDB_ASSERT(id < table.columns.size());
     state->columns.push_back(table.columns[id]);

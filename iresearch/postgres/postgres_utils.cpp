@@ -423,6 +423,7 @@ LogicalType PostgresUtils::ToPostgresType(const LogicalType &input) {
 		return LogicalType::LIST(ToPostgresType(ListType::GetChildType(input)));
 	case LogicalTypeId::STRUCT: {
 		child_list_t<LogicalType> new_types;
+		new_types.reserve(StructType::GetChildCount(input));
 		for (idx_t c = 0; c < StructType::GetChildCount(input); c++) {
 			auto &name = StructType::GetChildName(input, c);
 			auto &type = StructType::GetChildType(input, c);

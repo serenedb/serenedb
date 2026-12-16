@@ -39,6 +39,7 @@
 #include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/simplified_token.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -773,6 +774,7 @@ class Renderer {
         wrapped[i] = WrapLines(cells[i].runs, static_cast<int32_t>(widths[i]));
         height = std::max(height, wrapped[i].size());
       }
+      irs::containers::ReserveMore(out, height);
       for (size_t line = 0; line < height; ++line) {
         Emit(out, _s.layout, "|");
         for (size_t i = 0; i < columns; ++i) {

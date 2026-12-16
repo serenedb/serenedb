@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -95,6 +96,7 @@ public:
 	                                                                  const std::vector<LogicalType> &types) {
 		std::vector<MultiFileColumnDefinition> columns;
 		D_ASSERT(names.size() == types.size());
+		columns.reserve(names.size());
 		for (idx_t i = 0; i < names.size(); i++) {
 			auto &name = names[i];
 			auto &type = types[i];
@@ -107,6 +109,8 @@ public:
 	                                 std::vector<LogicalType> &types) {
 		D_ASSERT(names.empty());
 		D_ASSERT(types.empty());
+		irs::containers::ReserveMore(names, columns.size());
+		irs::containers::ReserveMore(types, columns.size());
 		for (auto &column : columns) {
 			names.push_back(column.name.GetIdentifierName());
 			types.push_back(column.type);

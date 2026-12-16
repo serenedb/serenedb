@@ -98,6 +98,7 @@ duckdb::Value MapToStruct(const duckdb::Value& map) {
 
 duckdb::Value OptionsToStruct(const duckdb::CreateSecretInput& input) {
   duckdb::child_list_t<duckdb::Value> fields;
+  fields.reserve(input.options.size());
   for (const auto& [name, value] : input.options) {
     fields.emplace_back(absl::AsciiStrToLower(name), value);
   }

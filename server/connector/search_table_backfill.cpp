@@ -49,6 +49,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -219,6 +220,8 @@ void InitRowSource(duckdb::ClientContext& context,
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(context);
   std::vector<duckdb::LogicalType> added_types;
+  added_types.reserve(target.added.size());
+  irs::containers::ReserveMore(types, target.added.size());
   for (const auto& added : target.added) {
     auto expression = added->Copy();
     duckdb::ExpressionIterator::VisitExpressionMutable<
@@ -509,6 +512,7 @@ void AppendReplacements(const Slice& slice,
                         std::vector<search::SegmentReplacement>& out) {
   const auto rewritten = slice.flushed.first(slice.rewritten);
   const auto first = out.size();
+  irs::containers::ReserveMore(out, rewritten.size());
   for (const auto& flushed : rewritten) {
     out.push_back({.written = flushed});
   }
@@ -551,6 +555,7 @@ void AppendReplacements(const Slice& slice,
   const auto kept = slice.flushed.subspan(slice.rewritten);
   SDB_ENSURE(kept.size() == slice.work.kept.size(),
              "index build: a kept segment was not rebuilt");
+  irs::containers::ReserveMore(out, kept.size());
   for (size_t k = 0; k != kept.size(); ++k) {
     const auto& segment = *slice.work.kept[k].segment;
     out.push_back({

@@ -41,6 +41,7 @@
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace {
@@ -404,6 +405,7 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction,
 
 void ClickHouseSchemaEntry::ClearCache() {
   absl::MutexLock lock{&_mutex};
+  irs::containers::ReserveMore(_retired, _tables.size());
   for (auto& [name, table] : _tables) {
     _retired.push_back(std::move(table));
   }
@@ -423,6 +425,7 @@ void ClickHouseSchemaEntry::Scan(
                  ClickHouseStringLiteral(_database)),
     [&](DataChunk& chunk) {
       const auto* values = FlatVector::GetData<string_t>(chunk.data[0]);
+      irs::containers::ReserveMore(names, chunk.size());
       for (idx_t row = 0; row < chunk.size(); ++row) {
         names.emplace_back(values[row].AsView());
       }

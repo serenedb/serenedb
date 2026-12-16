@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
 
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -66,6 +67,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 		}
 		auto fields = base_column.ColumnNames();
 		auto parsed_fields = QualifiedName::ParseComponents(fields_literal.text);
+		irs::containers::ReserveMore(fields, parsed_fields.size());
 		for (auto &parsed_field : parsed_fields) {
 			fields.push_back(std::move(parsed_field));
 		}

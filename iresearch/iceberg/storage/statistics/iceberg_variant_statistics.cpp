@@ -359,6 +359,7 @@ Value NodeToValue(const BoundNode &node) {
 		return node.leaf;
 	}
 	child_list_t<Value> struct_children;
+	struct_children.reserve(node.children.size());
 	for (auto &entry : node.children) {
 		struct_children.emplace_back(entry.first, NodeToValue(*entry.second));
 	}

@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_scan_planning.hpp"
 
 #include "iresearch/common/exception.hpp"
@@ -194,6 +195,7 @@ static IcebergDataFile ConvertContentFile(const rest_api_objects::ContentFile &s
 		    "Iceberg server-side scan-planning returned %d partition values for spec %d, expected %d",
 		    source.partition.size(), source.spec_id, fields.size());
 	}
+	irs::containers::ReserveMore(result.partition_info, fields.size());
 	for (idx_t i = 0; i < fields.size(); i++) {
 		auto column = metadata.FindColumnByFieldId(NumericCast<int32_t>(fields[i].source_id));
 		auto &field = fields[i];
@@ -396,6 +398,7 @@ static std::vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const
 
 	std::vector<IcebergManifestListEntry> result;
 	int64_t next_row_id = 0;
+	result.reserve(by_spec.size());
 	for (auto &entry : by_spec) {
 		auto manifest_metadata = IcebergManifestMetadata::FromTableMetadata(metadata, content, entry.first);
 		auto manifest = IcebergManifestListEntry::CreateFromEntries(fs, sequence_number, metadata, manifest_metadata,

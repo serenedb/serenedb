@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
@@ -205,6 +206,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 	reader.column_indexes = std::move(column_indexes);
 	if (input.CanRemoveFilterColumns()) {
 		result->projection_ids = input.projection_ids;
+		irs::containers::ReserveMore(result->scanned_types, reader.column_indexes.size());
 		for (auto &index : reader.column_indexes) {
 			auto &column = reader.columns[index.GetPrimaryIndex()];
 			result->scanned_types.push_back(index.HasType() ? index.GetScanType() : column.type);

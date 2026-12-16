@@ -38,6 +38,7 @@
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 
@@ -170,6 +171,8 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       auto& row = _rows.emplace_back();
       row.state = &states.State(context, *spec.filter);
       row.chunk = &states.Chunk(context, *spec.filter, spec.row_types);
+      irs::containers::ReserveMore(row.readers, spec.row_fields.size());
+      irs::containers::ReserveMore(row.scans, spec.row_fields.size());
       for (const auto field : spec.row_fields) {
         const auto* column = segment.Column(field);
         row.readers.push_back(column);

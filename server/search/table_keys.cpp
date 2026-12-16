@@ -27,6 +27,7 @@
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 
@@ -265,6 +266,7 @@ KeySpec UniqueIndexKey(const catalog::SearchTableEntry& table,
   if (absl::c_any_of(parts, [](const UniqueIndexPart& part) {
         return !part.expression.empty();
       })) {
+    irs::containers::ReserveMore(spec.key.expressions, parts.size());
     for (const auto& part : parts) {
       spec.key.expressions.push_back(part.expression);
     }
@@ -551,6 +553,7 @@ std::vector<std::string> SplitSegmentKeys(
     const auto share = std::max<uint64_t>(1, wanted * reader->size() / total);
     reader->SampleTerms(share * kSampleRunBytes,
                         [&](std::span<const irs::bytes_view> run) {
+                          irs::containers::ReserveMore(samples, run.size());
                           for (const auto term : run) {
                             samples.emplace_back(Chars(term));
                           }

@@ -39,6 +39,7 @@
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {
 namespace {
@@ -142,6 +143,7 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
       }
       close();
       const auto starts = SourceRowGroupStarts(source, row_group_size);
+      irs::containers::ReserveMore(plan.starts, starts.size() - 1);
       for (size_t i = 1; i != starts.size(); ++i) {
         plan.starts.push_back(pos + starts[i]);
       }

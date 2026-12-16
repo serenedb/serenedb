@@ -48,6 +48,7 @@
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
@@ -1005,9 +1006,11 @@ std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
   SDB_IF_FAILURE("search_replacement_swap_fails") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
+  added.reserve(replacements.size());
   for (auto& [written, absorbed] : replacements) {
     SDB_ASSERT(written.segment);
     const auto target = written.segment->Id();
+    irs::containers::ReserveMore(maps, absorbed.size());
     for (auto& map : absorbed) {
       map.target = target;
       maps.push_back(std::move(map));

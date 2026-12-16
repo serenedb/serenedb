@@ -618,6 +618,7 @@ TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
   value.definition = "[";
   value.full_definition = "[";
   pg::TokenizerOptionsList children;
+  children.reserve(branches.size());
   for (auto& branch : branches) {
     const std::string_view separator = value.definition.size() == 1 ? "" : ", ";
     absl::StrAppend(&value.definition, separator, branch.definition);

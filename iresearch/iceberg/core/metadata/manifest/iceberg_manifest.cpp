@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
@@ -245,6 +246,7 @@ LogicalType IcebergDataFile::PartitionStructType(const std::map<idx_t, LogicalTy
 	if (partition_field_id_to_type.empty()) {
 		return LogicalType::SQLNULL;
 	} else {
+		children.reserve(partition_field_id_to_type.size());
 		for (auto &it : partition_field_id_to_type) {
 			children.emplace_back(absl::StrCat("r", it.first), it.second);
 		}
@@ -697,6 +699,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	children.emplace_back("partition", PartitionStructType(extended_partition_info));
 	partition.emplace_back("__duckdb_field_id", Value::INTEGER(PARTITION));
 	partition.emplace_back("__duckdb_nullable", Value::BOOLEAN(false));
+	irs::containers::ReserveMore(partition, extended_partition_info.size());
 	for (auto &entry : extended_partition_info) {
 		partition.emplace_back(entry.name, Value::INTEGER(static_cast<int32_t>(entry.field_id)));
 	}
@@ -801,6 +804,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	child_list_t<Value> metadata_values;
 	constexpr const char *required_keys[] = {"schema",         "schema-id", "partition-spec", "partition-spec-id",
 	                                         "format-version", "content"};
+	metadata_values.reserve(std::size(required_keys));
 	for (auto key : required_keys) {
 		auto entry = manifest_metadata.find(key);
 		if (entry == manifest_metadata.end()) {

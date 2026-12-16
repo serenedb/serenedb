@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 
 #include "iresearch/common/bswap.hpp"
@@ -61,6 +62,7 @@ std::vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 		children.push_back(MapType::ValueType(type));
 		break;
 	case LogicalTypeId::UNION:
+		irs::containers::ReserveMore(children, UnionType::GetMemberCount(type));
 		for (idx_t member_index = 0; member_index < UnionType::GetMemberCount(type); member_index++) {
 			children.push_back(UnionType::GetMemberType(type, member_index));
 		}

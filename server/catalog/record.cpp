@@ -46,6 +46,7 @@
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_trigger_info.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -560,11 +561,13 @@ void RoleKeys(const duckdb::AlterRoleInfo& alter,
   if (alter.reset_all_config) {
     keys.emplace_back(kConfig);
   }
+  irs::containers::ReserveMore(keys, alter.set_config.size());
   for (const std::string_view setting : alter.set_config) {
     keys.push_back(absl::StrCat(
       kConfig, ":",
       absl::AsciiStrToLower(setting.substr(0, setting.find('=')))));
   }
+  irs::containers::ReserveMore(keys, alter.reset_config.size());
   for (const auto& setting : alter.reset_config) {
     keys.push_back(absl::StrCat(kConfig, ":", absl::AsciiStrToLower(setting)));
   }
@@ -1336,6 +1339,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
       .assign = update.assign,
     });
   }
+  irs::containers::ReserveMore(record.sequences, sequences.size());
   for (const auto& [oid, sequence] : sequences) {
     const auto data = sequence->GetData();
     record.sequences.push_back({
@@ -1346,6 +1350,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
       .last_value = data.last_value,
     });
   }
+  irs::containers::ReserveMore(record.secrets, secrets.size());
   for (const auto* change : secrets) {
     record.secrets.push_back({
       .kind = change->kind,

@@ -79,6 +79,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -264,6 +265,10 @@ class PassConnection {
   void RunPass(const ReindexTarget& target,
                std::unique_ptr<SereneDBCreateIndexInfo> info) {
     info->index_type = "inverted";
+    irs::containers::ReserveMore(info->expressions,
+                                 target.index->parsed_expressions.size());
+    irs::containers::ReserveMore(info->parsed_expressions,
+                                 target.index->parsed_expressions.size());
     for (const auto& key : target.index->parsed_expressions) {
       info->expressions.emplace_back(key->Copy());
       info->parsed_expressions.emplace_back(key->Copy());
@@ -1162,6 +1167,7 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
   auto& in_children = in_expr->GetChildrenMutable();
   in_children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
     duckdb::LogicalType::UBIGINT, 0ULL));
+  irs::containers::ReserveMore(in_children, info.delta_files.size());
   for (const auto& path : info.delta_files) {
     const auto it = id_by_path.find(path);
     SDB_ASSERT(it != id_by_path.end() && it->second >= info.delta_file_base);

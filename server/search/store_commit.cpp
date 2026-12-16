@@ -36,6 +36,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -468,6 +469,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
     }
     std::vector<uint64_t> sliced_rows;
     duckdb::SelectionVector sel{static_cast<duckdb::idx_t>(stop - begin)};
+    sliced_rows.reserve(stop - begin);
     for (auto i = begin; i < stop; ++i) {
       sel.set_index(sliced_rows.size(), i);
       sliced_rows.push_back(rows[i] - first);
@@ -980,6 +982,7 @@ Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
     return 0;
   }
   EntryIds ids;
+  ids.reserve(removal.groups.size());
   for (const auto& group : removal.groups) {
     ids.push_back(group.segment);
   }
@@ -1139,6 +1142,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     next->memory_end += entry->Docs();
     entries.push_back(std::move(entry));
   }
+  irs::containers::ReserveMore(entries, commit.segments.size());
   for (auto& segment : commit.segments) {
     entries.push_back(SegmentEntry(std::move(segment)));
   }
@@ -1159,10 +1163,12 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   };
   EntryIds ids;
   for (const auto& removal : commit.removals) {
+    irs::containers::ReserveMore(ids, removal->groups.size());
     for (const auto& group : removal->groups) {
       ids.push_back(group.segment);
     }
   }
+  irs::containers::ReserveMore(ids, commit.patches.size());
   for (const auto& patch : commit.patches) {
     ids.push_back(patch.segment);
   }
@@ -1229,6 +1235,7 @@ Store::Replacement Store::PrepareReplace(
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
   EntryIds ids{replaced.begin(), replaced.end()};
+  irs::containers::ReserveMore(ids, replacement.maps.size());
   for (const auto& map : replacement.maps) {
     ids.push_back(map.source);
   }

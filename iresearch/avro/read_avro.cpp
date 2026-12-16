@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/read_avro.hpp"
 
 #include "iresearch/avro/avro_reader.hpp"
@@ -79,6 +80,8 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(ClientContext &context, Tab
 	} else {
 		columns.push_back(std::move(root));
 	}
+	irs::containers::ReserveMore(names, columns.size());
+	irs::containers::ReserveMore(return_types, columns.size());
 	for (auto &column : columns) {
 		names.push_back(column.name);
 		return_types.push_back(column.type);

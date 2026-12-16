@@ -215,10 +215,8 @@ uint64_t StorageBytes(const std::string& directory) {
   StorageFileSystem().ListFiles(
     directory,
     [&](duckdb::OpenFileInfo& info) {
-      duckdb::idx_t bytes = 0;
-      if (info.extended_info &&
-          info.extended_info->TryGetOption("file_size", bytes)) {
-        size += bytes;
+      if (info.extended_info && info.extended_info->file_size.IsValid()) {
+        size += info.extended_info->file_size.GetIndex();
       }
     },
     nullptr, {.recursive = true, .strict = true});

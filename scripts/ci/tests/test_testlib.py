@@ -348,6 +348,31 @@ def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_pat
         server.start()
 
 
+def test_the_reference_postgresql_syncs_nothing_and_has_a_memory_limit(monkeypatch, tmp_path):
+    seen = {}
+
+    class ServiceSet:
+        def __init__(self, log_dir, prefix):
+            pass
+
+        def run(self, name, image, *args, ports, extra):
+            seen["args"], seen["extra"] = args, extra
+            return "pgref"
+
+        def address(self, name, port):
+            return "127.0.0.1", "15432"
+
+    monkeypatch.setattr(sqllogic.services, "ServiceSet", ServiceSet)
+    monkeypatch.setattr(sqllogic.services, "wait_for", lambda *args: None)
+    monkeypatch.setattr(sqllogic.services, "fixture_image_tag", lambda name: "tag")
+    ctx = SimpleNamespace(out_dir=tmp_path, tmp_root=tmp_path, root=tmp_path)
+    server = sqllogic.PostgresReference(ctx)
+    server.start(ctx)
+    assert seen["args"] == ("-c", "max_connections=900", "-c", "fsync=off")
+    extra = seen["extra"]
+    assert extra[extra.index("--memory") + 1] == "4g"
+    assert (server.host, server.port) == ("127.0.0.1", 15432)
+
 
 @pytest.mark.parametrize("suite", ["sqllogic", "drivers"])
 def test_every_unit_a_shared_serened_dies_under_is_crashed_even_when_its_records_pass(monkeypatch, tmp_path, suite):

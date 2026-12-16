@@ -163,6 +163,7 @@ class PostgresReference(ExternalServer):
         ctx.tmp_root.chmod(0o755)
         resources = ctx.root / services.TEST_RESOURCES
         name = self.services.run("pgref", image, "-c", "max_connections=900", "-c", "fsync=off", ports=(5432,), extra=[
+            "--memory", "4g",
             "-v", f"{ctx.tmp_root}:{ctx.tmp_root}",
             "-v", f"{resources}:{resources}:ro",
             "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_INITDB_ARGS=--no-sync",

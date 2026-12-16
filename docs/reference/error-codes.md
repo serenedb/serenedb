@@ -295,7 +295,6 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 | An `INTERVAL` literal with a unit whose number is out of range, such as `INTERVAL '2147483648' MONTH` | `22003` | `22015` |
 | An `INTERVAL` literal with a unit whose text is not a number, such as `INTERVAL 'abc' DAY` | `22P02` | `22007` |
 | An interval whose fields overflow only together, such as `'1 decade 2147483647 years'::interval` | `22008` | `22015` |
-| An index expression on `xmin`, `xmax`, `cmin` or `cmax` | `42P17` | `0A000` |
 | A `LATERAL` subquery in `UPDATE ... FROM` that refers to the table being updated | `42P01` | `42P10` |
 
 A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.

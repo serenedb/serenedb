@@ -466,10 +466,10 @@ public:
 	void UpdateInMemoryBuildSize(idx_t size) {
 		total_size = size;
 		temporary_memory_state->SetMinimumReservation(size);
-		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context.GetContext(), size);
+		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, size);
 		DUCKDB_LOG(
 		    context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "BuildReservation",
-		    {{"build_size", std::to_string(size)}, {"reservation", std::to_string(temporary_memory_state->GetReservation())}});
+		    {{"build_size", absl::StrCat(size)}, {"reservation", absl::StrCat(temporary_memory_state->GetReservation())}});
 	}
 
 	//! The memory available to the hash table: the reservation minus what partitioning the probe side requires

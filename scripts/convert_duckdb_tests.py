@@ -211,6 +211,11 @@ AREAS = [
     ("pivot/*", "duck", "PIVOT"),
     ("outofcore/*", "duck", "DuckDB's external operators"),
     ("aoc24/*", "duck", "DuckDB's benchmark queries"),
+    ("join/pushdown/pushdown_generated_columns.test", "sdb",
+     "serened lists a USING column first in `SELECT *`, as PostgreSQL does"),
+    ("cte/test_issue_5673.test", "sdb", "serened's default schema is `public`, as PostgreSQL's is"),
+    ("cte/using_key_aggregate_qualification.test", "sdb",
+     "serened's functions are in `pg_catalog`, as PostgreSQL's are, and it has no catalog `system`"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")

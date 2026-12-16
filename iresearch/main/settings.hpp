@@ -20,7 +20,6 @@
 #include "iresearch/common/enums/debug_progress_verification.hpp"
 #include "iresearch/common/enums/debug_statement_verification.hpp"
 #include "iresearch/common/enums/debug_vector_verification.hpp"
-#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/common/enums/identifier_case_mode.hpp"

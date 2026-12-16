@@ -29,7 +29,7 @@ idx_t CatalogEntry::AssignPostgresOid(Catalog &catalog, bool internal, idx_t oid
 	if (oid) {
 		return manager.ClaimOid(oid);
 	}
-	if (internal || catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+	if (internal || !catalog.IsSereneDBCatalog()) {
 		return 0;
 	}
 	return manager.NextOid(count) + count - 1;

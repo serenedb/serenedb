@@ -167,7 +167,7 @@ static AlterJobInfo AlterJob(AlterJobType type, const CatalogEntry &job, const I
 }
 
 static void WriteJobState(std::string &out, const CatalogEntry &owner, const CatalogEntry &job) {
-	const IdentifierEquality same_name(owner.ParentCatalog().IsCaseSensitive());
+	const IdentifierEquality same_name(true);
 	if (!same_name(job.name, owner.name)) {
 		auto rename = AlterJob(AlterJobType::RENAME, job, owner.name);
 		rename.new_name = job.name;
@@ -191,7 +191,7 @@ optional_ptr<const ColumnDefinition> PhysicalExport::OwningColumn(CatalogTransac
 	}
 	auto &owner = owned.Cast<SequenceCatalogEntry>().owner_column;
 	auto sequence = owned.ParentSchema(transaction).GetQualifiedName(owned.name);
-	IdentifierEquality equals(table.ParentCatalog().IsCaseSensitive());
+	IdentifierEquality equals(true);
 	for (auto &column : table.GetColumns().Logical()) {
 		if (owner.IsValid() ? owner.GetIndex() == column.CatalogOid()
 		                    : Binder::DefaultNamesSequence(column, sequence, equals)) {
@@ -203,7 +203,7 @@ optional_ptr<const ColumnDefinition> PhysicalExport::OwningColumn(CatalogTransac
 
 static void WriteOwnedBy(std::string &out, CatalogTransaction transaction, const TableCatalogEntry &table,
                          const CatalogEntry &owned) {
-	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES || owned.internal) {
+	if (!table.ParentCatalog().IsSereneDBCatalog() || owned.internal) {
 		return;
 	}
 	auto column = PhysicalExport::OwningColumn(transaction, table, owned);

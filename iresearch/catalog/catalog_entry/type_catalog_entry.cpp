@@ -42,13 +42,13 @@ TypeCatalogEntry::TypeCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema,
 	this->comment = info.comment;
 	this->tags = info.tags;
 	this->permissions = info.permissions;
-	const bool postgres = catalog.Compatibility() == SqlCompatibility::POSTGRES;
+	const bool assigns_oids = catalog.IsSereneDBCatalog();
 	if (domain_info) {
 		auto &oids = catalog.GetDatabase().GetDatabaseManager();
 		for (auto &constraint : domain_info->constraints) {
 			if (constraint->oid) {
 				oids.ClaimOid(constraint->oid);
-			} else if (postgres && !internal) {
+			} else if (assigns_oids && !internal) {
 				constraint->oid = oids.NextOid();
 			}
 		}

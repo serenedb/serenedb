@@ -3,43 +3,50 @@ control comparemode duckdb
 
 # description: Test dialect_compatibility_mode setting
 
-query
+statement error
 SELECT current_setting('dialect_compatibility_mode')
 ----
-NONE
+db error: ERROR: unrecognized configuration parameter "dialect_compatibility_mode"
 
-# value matching is case-insensitive
-statement ok
+Did you mean: <slt:ignore>
+
+
+statement error
 SET dialect_compatibility_mode='spark'
-
-query
-SELECT current_setting('dialect_compatibility_mode')
 ----
-spark
+db error: ERROR: unrecognized configuration parameter "dialect_compatibility_mode"
 
-# invalid dialects are rejected at SET time
+Did you mean: <slt:ignore>
+
+
 statement error
 SET dialect_compatibility_mode='some_random_non_existing_thing'
 ----
-<REGEX>:.*unrecognized value.*
+db error: ERROR: unrecognized configuration parameter "dialect_compatibility_mode"
+
+Did you mean: <slt:ignore>
 
 
-statement ok
+statement error
 RESET dialect_compatibility_mode
-
-query
-SELECT current_setting('dialect_compatibility_mode')
 ----
-NONE
+db error: ERROR: unrecognized configuration parameter "dialect_compatibility_mode"
 
-# the setting can also be set globally
-statement ok
+Did you mean: <slt:ignore>
+
+
+statement error
 SET GLOBAL dialect_compatibility_mode='SPARK'
-
-query
-SELECT current_setting('dialect_compatibility_mode')
 ----
-SPARK
+db error: ERROR: unrecognized configuration parameter "dialect_compatibility_mode"
 
-statement ok
+Did you mean: <slt:ignore>
+
+
+statement error
 RESET GLOBAL dialect_compatibility_mode
+----
+db error: ERROR: unrecognized configuration parameter "dialect_compatibility_mode"
+
+Did you mean: <slt:ignore>
+

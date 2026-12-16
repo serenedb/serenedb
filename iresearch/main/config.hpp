@@ -108,8 +108,6 @@ struct DBConfigOptions {
 	bool initialize_default_database = true;
 	//! Enable mbedtls explicitly (overrides OpenSSL if available)
 	bool force_mbedtls = false;
-	//! Attached database names compare case-sensitively
-	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
 	std::set<OptimizerType> disabled_optimizers;
 	//! Force a specific schema for VARIANT shredding

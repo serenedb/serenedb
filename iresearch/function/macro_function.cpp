@@ -89,7 +89,6 @@ MacroBindResult MacroFunction::BindMacroFunction(
     optional_ptr<MacroBoundArguments> bound_arguments) {
 	const auto &functions = macro.macros;
 	const auto &name = macro.name;
-	const auto compatibility = macro.ParentCatalog().Compatibility();
 	const auto shown = [&](const MacroFunction &function) {
 		return binder.EntryRetriever().ShowsOverload(macro, function);
 	};
@@ -111,8 +110,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 	}
 
 	const auto argument_type = [&](const Expression &argument) {
-		return compatibility == SqlCompatibility::POSTGRES ? ExpressionBinder::GetExpressionReturnType(argument)
-		                                                   : argument.GetReturnType();
+		return ExpressionBinder::GetExpressionReturnType(argument);
 	};
 
 	// Find argument types and separate positional and default arguments

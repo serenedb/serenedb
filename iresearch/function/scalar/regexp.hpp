@@ -101,10 +101,9 @@ struct RegexpMatchesBindData : public RegexpBaseBindData {
 struct RegexpReplaceBindData : public RegexpBaseBindData {
 	RegexpReplaceBindData();
 	RegexpReplaceBindData(duckdb_re2::RE2::Options options, std::string constant_string, bool constant_pattern,
-	                      bool global_replace, bool postgres_replacement = false);
+	                      bool global_replace);
 
 	bool global_replace;
-	bool postgres_replacement;
 
 	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;

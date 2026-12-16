@@ -1182,10 +1182,7 @@ namespace {
 [[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
 	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
 	                            ". Use TRY(...) to return NULL for this expression.");
-	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
-		throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
-	}
-	throw InvalidInputException(message);
+	throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left, int64_t right) {

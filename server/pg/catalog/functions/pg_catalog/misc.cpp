@@ -314,7 +314,7 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
       const auto& column = columns.GetColumn(column_key);
       auto& catalog = relation->ParentCatalog();
       const auto transaction = catalog.GetCatalogTransaction(context);
-      const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
+      const duckdb::IdentifierEquality equals{true};
       for (const auto& owned : catalog::OwnedEntries(transaction, *relation)) {
         auto& sequence = owned.get();
         if (sequence.type != CatalogType::SEQUENCE_ENTRY ||

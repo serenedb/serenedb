@@ -120,8 +120,7 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 		                           : absl::StrCat("could not find a ", noun, " named \"", routine_name, "\""));
 	}
 	const bool procedure = overload ? overload->is_procedure : macro && macro->is_procedure;
-	const bool kinds_differ = entry->ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
-	if (kinds_differ && (procedure ? !routine.include_procedures : !routine.include_functions)) {
+	if (procedure ? !routine.include_procedures : !routine.include_functions) {
 		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
 		                       absl::StrCat(entry->name.GetIdentifierName(), "(",
 		                                    MacroFunction::ParameterTypesToString(

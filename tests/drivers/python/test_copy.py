@@ -1251,6 +1251,7 @@ def test_copy_to_stdout_of_more_columns_than_libpq_reads_fails_first(
         assert out == b"\t".join([b"1"] * 14996) + b"\n"
 
 
+@pytest.mark.usefixtures("own_server")
 def test_copy_from_stdin_of_more_columns_than_libpq_reads_fails_first(
         conn: psycopg.Connection, table_name: str) -> None:
     columns = [f"c{i}" for i in range(14997)]

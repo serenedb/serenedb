@@ -142,6 +142,7 @@ struct ColumnScanState {
   ScanColumn column = ScanColumn::Values();
   ScanColumn output = ScanColumn::Values();
   ScanColumn filtered = ScanColumn::Values();
+  bool derives = false;
   std::unique_ptr<VectorScratch> values;
 };
 

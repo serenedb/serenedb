@@ -508,6 +508,7 @@ void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
   }
   const auto read = filtered.Output();
   const auto produced = output.Output();
+  s.st.derives = false;
   if (read == ColumnOutput::Invalid || read == produced ||
       (read == ColumnOutput::NonZeroLength && ScanColumn::IsLength(produced))) {
     s.st.column = output;
@@ -515,6 +516,7 @@ void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
     s.st.column = filtered;
   } else {
     s.st.column = ScanColumn::Values(_type);
+    s.st.derives = true;
   }
   s.st.output = std::move(output);
   s.st.filtered = std::move(filtered);
@@ -1166,13 +1168,13 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    approved = FilterProduced(
-      s, span, sel, approved, filter_state, result,
-      within_segment && (s.st.output.Derived() || s.st.filtered.Derived()) &&
-        !duckdb::StringStats::CanContainUnicode(seg.stats),
-      [&](duckdb::Vector& column) {
-        ColumnReader::ScanCount(s, column, span, 0);
-      });
+    approved =
+      FilterProduced(s, span, sel, approved, filter_state, result,
+                     within_segment && s.st.derives &&
+                       !duckdb::StringStats::CanContainUnicode(seg.stats),
+                     [&](duckdb::Vector& column) {
+                       ColumnReader::ScanCount(s, column, span, 0);
+                     });
   }
   return approved;
 }

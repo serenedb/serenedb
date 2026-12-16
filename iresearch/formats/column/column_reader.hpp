@@ -415,14 +415,14 @@ class ColumnReader {
                std::vector<std::unique_ptr<ColumnReader>> children);
 
   static duckdb::Vector& Produced(ScanState& s, duckdb::Vector& result) {
-    return s.st.output.Derived() && s.st.column != s.st.output
+    return s.st.derives && s.st.output.Derived()
              ? codecs::Scratch(s.produced, s.st.column.Type())
              : result;
   }
 
   static duckdb::Vector& Filtered(ScanState& s, duckdb::Vector& column,
                                   duckdb::idx_t span, bool ascii) {
-    if (!s.st.filtered.Derived() || s.st.column.Derived()) {
+    if (!s.st.derives || !s.st.filtered.Derived()) {
       return column;
     }
     auto& filtered = codecs::Scratch(s.filtered, s.st.filtered.Type());

@@ -13,7 +13,7 @@ PrepareStatement::PrepareStatement() : SQLStatement(StatementType::PREPARE_STATE
 
 PrepareStatement::PrepareStatement(const PrepareStatement &other)
     : SQLStatement(other), statement(other.statement->Copy()), name(other.name),
-      parameter_type_hints(other.parameter_type_hints) {
+      parameter_type_hints(other.parameter_type_hints), parameter_values(other.parameter_values) {
 }
 
 unique_ptr<SQLStatement> PrepareStatement::Copy() const {

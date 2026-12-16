@@ -1768,6 +1768,22 @@ def test_describe_resolves_deferred_param_output(conn):
     assert first_field(m) == b"hello", rows(m)
 
 
+@pytest.mark.parametrize("name", ["", "value_shape"])
+@pytest.mark.parametrize("result_format", [0, 1])
+def test_portal_describes_value_dependent_result(conn, name, result_format):
+    conn.parse(name, "SELECT strftime(TIMESTAMP '2000-02-29 12:34:56', $1) AS rendered, "
+                    "42::int4 AS answer", oids=(25,))
+    for pattern, expected in ((b"%Y", b"2000"), (b"%m-%d", b"02-29")):
+        conn.bind("", name, params=(pattern,), result_format=result_format)
+        conn.describe("P", "")
+        conn.execute("")
+        conn.sync()
+        messages = conn.drain_to_ready()
+        assert not errors(messages), errors(messages)
+        assert row_description(messages) == [("rendered", 25, -1), ("answer", 23, -1)]
+        assert all_fields(messages) == [expected, struct.pack("!i", 42) if result_format else b"42"]
+
+
 def test_timestamp_date_infinity_wire(conn):
     # PG sends +/-infinity timestamps/dates as the raw INT*_MAX/MIN sentinels.
     # Regression: serenedb applied the epoch-gap shift unconditionally (a finite

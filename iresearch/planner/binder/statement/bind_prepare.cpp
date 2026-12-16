@@ -17,6 +17,7 @@ BoundStatement Binder::Bind(PrepareStatement &stmt) {
 	}
 	Planner prepared_planner(context);
 	prepared_planner.parameter_type_hints = stmt.parameter_type_hints;
+	prepared_planner.parameter_data = std::move(stmt.parameter_values);
 	stmt.statement->query = stmt.query;
 	auto prepared_data = prepared_planner.PrepareSQLStatement(std::move(stmt.statement));
 	prepared_data->parameter_type_hints = std::move(stmt.parameter_type_hints);

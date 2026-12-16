@@ -50,6 +50,7 @@ private:
 private:
 	Optimizer &optimizer;
 	reference_map_t<const LogicalOperator, bool> filtering;
+	bool use_scan_statistics = false;
 	reference_map_t<LogicalComparisonJoin, std::vector<JoinFilterPushdownFilter>> cte_filters;
 };
 } // namespace duckdb

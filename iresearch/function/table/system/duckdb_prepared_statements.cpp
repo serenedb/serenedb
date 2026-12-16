@@ -39,9 +39,6 @@ std::unique_ptr<GlobalTableFunctionState> DuckDBPreparedStatementsInit(ClientCon
 	auto result = std::make_unique<DuckDBPreparedStatementsData>();
 	auto &prepared_statements = context.client_data->prepared_statements;
 	for (auto &it : prepared_statements) {
-		if (ClientContext::IsPreparedStatementHandle(it.first)) {
-			continue;
-		}
 		result->entries.emplace_back(it.first, it.second->plan);
 	}
 	return std::move(result);

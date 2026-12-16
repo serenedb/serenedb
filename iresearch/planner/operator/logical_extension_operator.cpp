@@ -2,9 +2,7 @@
 #include "iresearch/execution/column_binding_resolver.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/planner/operator_extension.hpp"
-
-#include <absl/strings/str_cat.h>
+#include "iresearch/main/builtins.hpp"
 
 namespace duckdb {
 
@@ -28,14 +26,8 @@ void LogicalExtensionOperator::Serialize(Serializer &serializer) const {
 }
 
 std::unique_ptr<LogicalOperator> LogicalExtensionOperator::Deserialize(Deserializer &deserializer) {
-	auto &context = deserializer.Get<ClientContext &>();
 	auto extension_name = deserializer.ReadProperty<std::string>(200, "extension_name");
-	for (auto &extension : OperatorExtension::Iterate(context)) {
-		if (extension->GetName() == extension_name) {
-			return extension->Deserialize(deserializer);
-		}
-	}
-	throw SerializationException(absl::StrCat("No deserialization method exists for extension: ", extension_name));
+	return DeserializeBuiltinOperator(extension_name, deserializer);
 }
 
 std::string LogicalExtensionOperator::GetExtensionName() const {

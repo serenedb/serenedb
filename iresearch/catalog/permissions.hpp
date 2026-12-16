@@ -106,6 +106,7 @@ enum class StatementRule : uint8_t {
 	CreateReplicationRole,
 	CreateBypassRlsRole,
 	DropRole,
+	Checkpoint,
 	SetSessionAuthorization
 };
 

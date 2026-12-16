@@ -47,8 +47,6 @@ A run executes the statements of the body in order: each commits on its own unle
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_009" />
 
-`EXECUTE JOB name` is shorthand for `CALL execute_job('name')`.
-
 ## Schedules
 
 - **`EVERY interval [OFFSET offset]`** runs on a fixed calendar grid in UTC. An interval of days, weeks or time counts from Monday 1969-12-29 at midnight and a month-based interval from January 1970: `EVERY 1 HOUR` runs at the top of every hour, `EVERY 15 MINUTES` at :00, :15, :30 and :45, `EVERY 1 DAY` at midnight, `EVERY 1 WEEK` on Monday midnight, `EVERY 1 MONTH` on the first of the month. `OFFSET` shifts the grid: `EVERY 1 DAY OFFSET 2 HOURS` runs at 02:00. The offset must be shorter than the interval, and a month-based interval cannot be combined with days or time.

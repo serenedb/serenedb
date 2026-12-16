@@ -1,6 +1,4 @@
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/statement/call_statement.hpp"
+#include "iresearch/parser/statement/execute_job_statement.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
@@ -10,13 +8,7 @@ namespace duckdb {
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExecuteJobStatement(PEGTransformer &transformer,
                                                                              const QualifiedName &qualified_name) {
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.emplace_back(ConstantExpression::String(qualified_name.ToString()));
-	auto function = std::make_unique<FunctionExpression>("execute_job", std::move(children));
-	function->BuiltinMutable() = true;
-	auto result = std::make_unique<CallStatement>();
-	result->function = std::move(function);
-	return std::move(result);
+	return std::make_unique<ExecuteJobStatement>(qualified_name);
 }
 
 std::unique_ptr<SQLStatement>

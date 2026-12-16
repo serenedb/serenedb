@@ -164,7 +164,7 @@ UPDATE t SET u = s.u, v = s.v FROM s WHERE t.id = s.id;
 foreach force false true
 
 statement ok
-SET force_update_to_del_and_insert = ${force};
+SET debug_force_update_to_del_and_insert = ${force};
 
 statement ok
 CREATE TABLE w_${force} (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
@@ -309,7 +309,7 @@ INSERT INTO f_${force} VALUES (6000, 30, 0);
 endloop
 
 statement ok
-RESET force_update_to_del_and_insert;
+RESET debug_force_update_to_del_and_insert;
 
 # MERGE updates in place the rows that keep their indexed values
 statement ok

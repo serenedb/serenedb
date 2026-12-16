@@ -91,9 +91,16 @@ struct VectorScorerOptions {
   bool exact = false;
   float radius = std::numeric_limits<float>::max();
   bool radius_inclusive = false;
+  float floor = std::numeric_limits<float>::lowest();
+  bool floor_inclusive = false;
+
+  bool Floored() const noexcept {
+    return floor != std::numeric_limits<float>::lowest();
+  }
 
   bool PerRow() const noexcept {
-    return exact && top_k == 0 && radius == std::numeric_limits<float>::max();
+    return exact && top_k == 0 && radius == std::numeric_limits<float>::max() &&
+           !Floored();
   }
 
   bool ChecksColumns() const noexcept {
@@ -105,20 +112,40 @@ struct VectorScorerOptions {
     if (radius == std::numeric_limits<float>::max()) {
       return radius;
     }
-    // The radius filter runs on the natural (positive) distance kernel, so map
-    // the user radius into that space -- the collector-side score negation does
-    // not apply here.
+    return Kernel(radius);
+  }
+
+  float EffectiveFloor() const {
+    if (!Floored()) {
+      return floor;
+    }
+    return Kernel(floor);
+  }
+
+  irs::VectorFloor FloorMode() const noexcept {
+    if (!Floored()) {
+      return irs::VectorFloor::None;
+    }
+    return floor_inclusive ? irs::VectorFloor::AtOrBeyond
+                           : irs::VectorFloor::Beyond;
+  }
+
+ private:
+  // The distance bounds run on the natural (positive) distance kernel, so map
+  // the user bound into that space -- the collector-side score negation does
+  // not apply here.
+  float Kernel(float bound) const {
     switch (score_emit) {
       case ScoreEmit::Identity:
-        return radius;
+        return bound;
       case ScoreEmit::SqrtNeg:
-        return std::copysign(radius * radius, radius);
+        return std::copysign(bound * bound, bound);
       case ScoreEmit::OneMinus:
-        return 1.0f - radius;
+        return 1.0f - bound;
       case ScoreEmit::Negate:
-        return -radius;
+        return -bound;
       case ScoreEmit::ZeroMinus:
-        return radius;
+        return bound;
     }
     SDB_UNREACHABLE();
   }
@@ -126,7 +153,8 @@ struct VectorScorerOptions {
 
 irs::Filter::ptr MakeVectorFilter(
   const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
-  float radius, std::shared_ptr<const irs::Filter> index_part = nullptr,
+  float radius, float floor,
+  std::shared_ptr<const irs::Filter> index_part = nullptr,
   bool has_column_part = false);
 
 }  // namespace sdb::connector

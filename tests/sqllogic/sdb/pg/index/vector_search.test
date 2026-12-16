@@ -342,7 +342,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM cos_index WHERE cosine_distance(emb, [1.0, 0.0, 0.0]::FLOAT[3]) > 0.5;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: cos_index; Lookup: search; Score: cosine_distance(emb, FLOAT[3]); Exact: brute force over the stored vectors; Projections: id; Column Filter: (sdb_inverted_index_score > 0.5)
+IRESEARCH_SCAN (est=4) Index: cos_index; Lookup: search; Score: cosine_distance(emb, FLOAT[3]); Floor: > 0.5; Exact: brute force over the stored vectors; Projections: id
 
 
 statement ok

@@ -31,6 +31,7 @@
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::ann {
@@ -64,6 +65,7 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
     });
 }
 
+template<bool Floored>
 class ExactChain : public Root {
  public:
   ExactChain(const ExactVectorQuery& query, const irs::detail::ScoreArgs& score,
@@ -118,7 +120,7 @@ class ExactChain : public Root {
   }
 
  private:
-  static constexpr uint32_t kRun = irs::detail::ExactScanner::kRun;
+  static constexpr uint32_t kRun = irs::detail::ExactScanner<Floored>::kRun;
 
   struct Batch {
     ABSL_CACHELINE_ALIGNED score_t scores[kRun];
@@ -158,7 +160,7 @@ class ExactChain : public Root {
     _codes.bound->Bounds({batch.approx, coded}, batch.lower, batch.upper);
     if (_ranked) {
       for (uint32_t j = 0; j < coded; ++j) {
-        if (_scanner.Inside(batch.lower[j])) {
+        if (_scanner.SurelyInside(batch.lower[j], batch.upper[j])) {
           Offer(batch.lower[j]);
         }
       }
@@ -170,8 +172,10 @@ class ExactChain : public Root {
     uint32_t kept = 0;
     for (uint32_t i = 0, j = 0; i < n; ++i) {
       if (j < coded && batch.slots[j] == i) {
+        const auto lower = batch.lower[j];
         const auto upper = batch.upper[j++];
-        if (upper <= bar || upper < floor || !_scanner.Inside(upper)) {
+        if (upper <= bar || upper < floor ||
+            !_scanner.MayInside(lower, upper)) {
           continue;
         }
       }
@@ -192,7 +196,7 @@ class ExactChain : public Root {
   }
 
   ABSL_CACHELINE_ALIGNED score_t _block[kRun];
-  irs::detail::ExactScanner _scanner;
+  irs::detail::ExactScanner<Floored> _scanner;
   AnnExactCodes _codes;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
@@ -214,8 +218,11 @@ ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
                                 .stats = record.stats,
                                 .fetcher = &ctx.fetcher,
                                 .boost = Boost()};
-  return memory::make_managed<ann::ExactChain>(*this, score,
-                                               ann::ExactRouteOf(*this, ctx));
+  return Resolve(FloorMode() != VectorFloor::None,
+                 [&]<bool Floored>() -> ann::Root::ptr {
+                   return memory::make_managed<ann::ExactChain<Floored>>(
+                     *this, score, ann::ExactRouteOf(*this, ctx));
+                 });
 }
 
 }  // namespace irs

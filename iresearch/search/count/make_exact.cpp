@@ -21,18 +21,20 @@
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/detail/exact_scan.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs::count {
 namespace {
 
+template<bool Floored>
 class ExactCount : public Root {
  public:
   ExactCount(const ExactVectorQuery& query, detail::TableFilter* table)
     : _scanner{query, true}, _table{table} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    doc_id_t docs[irs::detail::ExactScanner::kRun];
-    score_t dists[irs::detail::ExactScanner::kRun];
+    doc_id_t docs[irs::detail::ExactScanner<Floored>::kRun];
+    score_t dists[irs::detail::ExactScanner<Floored>::kRun];
     _scanner.Reset(min, max);
     uint64_t count = 0;
     for (;;) {
@@ -48,14 +50,17 @@ class ExactCount : public Root {
   }
 
  private:
-  irs::detail::ExactScanner _scanner;
+  irs::detail::ExactScanner<Floored> _scanner;
   detail::TableFilter* _table;
 };
 
 }  // namespace
 
 Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
-  return memory::make_managed<ExactCount>(query, ctx.table);
+  return Resolve(
+    query.FloorMode() != VectorFloor::None, [&]<bool Floored>() -> Root::ptr {
+      return memory::make_managed<ExactCount<Floored>>(query, ctx.table);
+    });
 }
 
 }  // namespace irs::count

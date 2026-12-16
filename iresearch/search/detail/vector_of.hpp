@@ -70,7 +70,9 @@ RawRecipe RecipeOf(const Query& query) {
                  ? static_cast<uint32_t>(state.vector_column->ArraySize())
                  : state.d,
           .metric = query.Metric(),
-          .rescore_width = state.rescore_width};
+          .rescore_width = state.rescore_width,
+          .beyond = state.beyond,
+          .beyond_edge = state.beyond_edge};
 }
 
 template<typename Gate, typename Query, typename Emit>
@@ -98,9 +100,11 @@ auto ResolveVector(const Query& query, score_t edge, probe::Node::ptr inner,
   return ResolveClusters<Gate>(
     query, [&]<typename Cluster>(size_t count, const ClusterFeed& feed) {
       return Resolve(inner != nullptr, [&]<bool HasInner>() {
-        using Slots = VectorSlots<Cluster, Gate, HasInner, Rescore>;
-        return emit.template operator()<Slots>(count, feed, edge,
-                                               std::move(inner), recipe);
+        return Resolve(recipe.beyond != VectorFloor::None, [&]<bool Floored>() {
+          using Slots = VectorSlots<Cluster, Gate, HasInner, Rescore, Floored>;
+          return emit.template operator()<Slots>(count, feed, edge,
+                                                 std::move(inner), recipe);
+        });
       });
     });
 }

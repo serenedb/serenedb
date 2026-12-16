@@ -21,16 +21,18 @@
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs::docs {
 namespace {
 
+template<bool Floored>
 class ExactDocs : public Root {
  public:
   explicit ExactDocs(const ExactVectorQuery& query) : _scanner{query, true} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
-    score_t dists[irs::detail::ExactScanner::kRun];
+    score_t dists[irs::detail::ExactScanner<Floored>::kRun];
     _scanner.Reset(min, max);
     uint32_t n = 0;
     for (;;) {
@@ -43,13 +45,16 @@ class ExactDocs : public Root {
   }
 
  private:
-  irs::detail::ExactScanner _scanner;
+  irs::detail::ExactScanner<Floored> _scanner;
 };
 
 }  // namespace
 
 Root::ptr Family::Make(const ExactVectorQuery& query, const Context&) {
-  return memory::make_managed<ExactDocs>(query);
+  return Resolve(query.FloorMode() != VectorFloor::None,
+                 [&]<bool Floored>() -> Root::ptr {
+                   return memory::make_managed<ExactDocs<Floored>>(query);
+                 });
 }
 
 }  // namespace irs::docs

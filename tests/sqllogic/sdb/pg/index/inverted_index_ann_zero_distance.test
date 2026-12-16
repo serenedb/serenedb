@@ -101,7 +101,7 @@ EXPLAIN (FORMAT compact) SELECT pk, emb <+> [1, 2, 3, 4]::FLOAT[4] AS d FROM zl1
 WHERE emb <+> [1, 2, 3, 4]::FLOAT[4] > 9 ORDER BY emb <+> [1, 2, 3, 4]::FLOAT[4] LIMIT 4;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: zl1_idx; Lookup: search; Score: l1_distance(emb, FLOAT[4]); Top: 4; Projections: pk, sdb_inverted_index_score; Column Filter: (sdb_inverted_index_score > 9)
+IRESEARCH_SCAN (est=4) Index: zl1_idx; Lookup: search; Score: l1_distance(emb, FLOAT[4]); Floor: > 9; Top: 4; Projections: pk, sdb_inverted_index_score
 
 query
 SELECT pk, l2_sqr_distance(emb, [1, 2, 3, 4]::FLOAT[4]) AS d FROM zl2_idx

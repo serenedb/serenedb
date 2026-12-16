@@ -101,6 +101,11 @@ void AddSearchParameters(const VectorScorerOptions& vs,
       vs.radius_inclusive ? "the largest distance the search returns"
                           : "the search returns distances below it";
   }
+  if (vs.Floored()) {
+    AddDetail(out, "floor", vs.floor).note =
+      vs.floor_inclusive ? "the smallest distance the search returns"
+                         : "the search returns distances above it";
+  }
   if (vs.exact || vs.top_k == 0 || ranged) {
     return;
   }

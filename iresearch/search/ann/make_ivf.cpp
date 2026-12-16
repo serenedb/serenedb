@@ -83,7 +83,7 @@ Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
     });
 }
 
-template<typename Cluster>
+template<typename Cluster, bool Floored>
 class VectorChain : public Root {
  public:
   template<typename Args>
@@ -95,7 +95,10 @@ class VectorChain : public Root {
       _fetcher{fetcher},
       _table{table},
       _boost{score.boost},
-      _width{state.rescore_width} {
+      _width{state.rescore_width},
+      _beyond_edge{state.beyond_edge},
+      _probe{state.probe},
+      _beyond_inclusive{state.beyond == VectorFloor::AtOrBeyond} {
     _score = irs::detail::PrepareBlockScorer(score, segment, field.meta(),
                                              _provider, _block);
     if (_width > 0.f) {
@@ -121,6 +124,13 @@ class VectorChain : public Root {
   void Scan(Collector& collector) {
     Batch batch;
     for (size_t i = 0, n = _clusters.size(); i != n; ++i) {
+      if constexpr (Floored) {
+        if (i >= _probe &&
+            (collector.Size() >= collector.K() ||
+             collector.Floor() != std::numeric_limits<score_t>::lowest())) {
+          return;
+        }
+      }
       auto& cluster = _clusters[i];
       if (_table && i != 0) {
         _table->Rewind();
@@ -153,7 +163,10 @@ class VectorChain : public Root {
       if constexpr (Errors) {
         spread = simd::Load<simd::F32x8>(errors.data() + i) * _width;
       }
-      const uint32_t mask = simd::MoveMask(~(score + spread < floor));
+      uint32_t mask = simd::MoveMask(~(score + spread < floor));
+      if constexpr (Floored) {
+        mask &= Beyond(score - spread);
+      }
       if (mask == 0) {
         continue;
       }
@@ -170,9 +183,29 @@ class VectorChain : public Root {
       batch.docs[kept] = docs[i];
       _block[kept] = scores[i];
       batch.spread[kept] = spread;
-      kept += static_cast<uint32_t>(!(scores[i] + spread < floor));
+      bool keep = !(scores[i] + spread < floor);
+      if constexpr (Floored) {
+        keep = keep && irs::detail::BeyondEdge(scores[i] - spread, _beyond_edge,
+                                               _beyond_inclusive);
+      }
+      kept += static_cast<uint32_t>(keep);
+    }
+    if constexpr (Floored && Errors) {
+      for (uint32_t j = 0; j < kept; ++j) {
+        if (!irs::detail::BeyondEdge(_block[j] + batch.spread[j], _beyond_edge,
+                                     _beyond_inclusive)) {
+          batch.spread[j] = std::numeric_limits<score_t>::infinity();
+        }
+      }
     }
     return kept;
+  }
+
+  uint32_t Beyond(simd::F32x8 score) const noexcept {
+    if (_beyond_inclusive) {
+      return simd::MoveMask(~(score > _beyond_edge));
+    }
+    return simd::MoveMask(score < _beyond_edge);
   }
 
   uint32_t Spread(Batch& batch, uint32_t n) {
@@ -200,6 +233,9 @@ class VectorChain : public Root {
   irs::detail::TableFilter* _table;
   score_t _boost;
   float _width;
+  score_t _beyond_edge;
+  uint32_t _probe;
+  bool _beyond_inclusive;
 };
 
 }  // namespace
@@ -221,9 +257,13 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
     *this,
     [&]<typename Cluster>(size_t count,
                           const detail::ClusterFeed& feed) -> ann::Root::ptr {
-      return memory::make_managed<ann::VectorChain<Cluster>>(
-        routed.fetcher, Segment(), field, score, routed.table, count, State(),
-        feed);
+      return Resolve(
+        State().beyond != VectorFloor::None,
+        [&]<bool Floored>() -> ann::Root::ptr {
+          return memory::make_managed<ann::VectorChain<Cluster, Floored>>(
+            routed.fetcher, Segment(), field, score, routed.table, count,
+            State(), feed);
+        });
     });
 }
 

@@ -160,6 +160,12 @@ enum class HnswColumnFilter : uint8_t {
   Read,
 };
 
+enum class VectorFloor : uint8_t {
+  None = 0,
+  Beyond,
+  AtOrBeyond,
+};
+
 struct AnnInfo {
   struct Quantizer {
     VectorQuantization kind = VectorQuantization::None;

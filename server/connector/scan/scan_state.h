@@ -563,7 +563,21 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   struct AnnState {
     bool rescore = false;
+    irs::VectorFloor beyond = irs::VectorFloor::None;
+    irs::score_t beyond_edge = 0;
     std::optional<irs::ann::SharedFloor> floor;
+
+    bool Beyond(irs::score_t score) const noexcept {
+      switch (beyond) {
+        case irs::VectorFloor::None:
+          return true;
+        case irs::VectorFloor::Beyond:
+          return score < beyond_edge;
+        case irs::VectorFloor::AtOrBeyond:
+          return score <= beyond_edge;
+      }
+      return true;
+    }
     ABSL_CACHELINE_ALIGNED std::atomic<irs::score_t> rescore_bar{
       std::numeric_limits<irs::score_t>::lowest()};
     ABSL_CACHELINE_ALIGNED absl::Mutex best_mutex;

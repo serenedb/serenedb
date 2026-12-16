@@ -118,7 +118,13 @@ struct RawRecipe {
   uint32_t d = 0;
   VectorMetric metric = VectorMetric::L2Sqr;
   float rescore_width = 0.f;
+  VectorFloor beyond = VectorFloor::None;
+  score_t beyond_edge = 0;
 };
+
+inline bool BeyondEdge(score_t score, score_t edge, bool inclusive) noexcept {
+  return score < edge || (inclusive && score == edge);
+}
 
 class RawVectorReader {
  public:
@@ -631,7 +637,8 @@ class VectorClusters {
   bool _filled = false;
 };
 
-template<typename Cluster, typename Gate, bool HasInner, bool Rescore>
+template<typename Cluster, typename Gate, bool HasInner, bool Rescore,
+         bool Floored = false>
 class VectorSlots {
  public:
   template<typename Args>
@@ -640,7 +647,9 @@ class VectorSlots {
     : _clusters{count, std::forward<Args>(args)},
       _inner{std::move(inner)},
       _raw{raw},
-      _edge{edge} {
+      _edge{edge},
+      _beyond_edge{raw.beyond_edge},
+      _beyond_inclusive{raw.beyond == VectorFloor::AtOrBeyond} {
     _clusters.SetThreshold(edge);
     if (!Rescore && raw.rescore_width > 0.f) {
       _clusters.EnableErrors();
@@ -666,6 +675,11 @@ class VectorSlots {
     }
     if constexpr (Rescore) {
       _raw.ComputeDistances({&doc, 1}, {&_distance, 1});
+      if constexpr (Floored) {
+        if (!BeyondEdge(_distance, _beyond_edge, _beyond_inclusive)) {
+          return false;
+        }
+      }
       if constexpr (!Gate::kAll) {
         return Gate::Inside(_distance, _edge);
       }
@@ -673,6 +687,11 @@ class VectorSlots {
       _distance = distance;
       if (_width > 0.f) {
         _spread = _width * _clusters.Error();
+      }
+      if constexpr (Floored) {
+        if (!BeyondEdge(_distance - _spread, _beyond_edge, _beyond_inclusive)) {
+          return false;
+        }
       }
     }
     return true;
@@ -690,6 +709,8 @@ class VectorSlots {
   score_t _spread = 0.f;
   float _width = 0.f;
   score_t _edge;
+  score_t _beyond_edge;
+  bool _beyond_inclusive;
 };
 
 }  // namespace irs::detail

@@ -38,6 +38,8 @@ struct ByVectorExactOptions {
   VectorMetric metric = VectorMetric::L2Sqr;
   float radius = std::numeric_limits<float>::max();
   bool inclusive = false;
+  float floor = std::numeric_limits<float>::lowest();
+  VectorFloor floor_mode = VectorFloor::None;
   bool has_column_part = false;
   std::shared_ptr<const Filter> inner;
   std::shared_ptr<const Filter> index_part;
@@ -50,7 +52,8 @@ QueryBuilder::ptr PrepareExactVectors(
   std::span<const float> query, field_id ann_id, VectorMetric metric,
   const std::shared_ptr<const Filter>& inner_filter,
   const std::shared_ptr<const Filter>& index_part, bool has_column_part,
-  float radius, bool inclusive, score_t boost);
+  float radius, bool inclusive, float floor, VectorFloor floor_mode,
+  score_t boost);
 
 class ByVectorExact final : public FilterWithField<ByVectorExactOptions> {
  public:

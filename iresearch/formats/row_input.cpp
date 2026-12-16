@@ -354,7 +354,7 @@ void FileRowSource::ProduceAhead(idx_t until) const {
 }
 
 idx_t FileRowSource::View(idx_t offset, idx_t want, std::vector<RowView> &views) const {
-	std::unique_lock<absl::Mutex> guard(ahead_lock);
+	absl::MutexLock guard(ahead_lock);
 	const auto await = [&](const absl::Condition &condition) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		if (executor) {
 			ahead_lock.unlock();

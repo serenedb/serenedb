@@ -25,13 +25,15 @@
 namespace duckdb {
 
 class Catalog;
+class CatalogEntry;
 class ClientContext;
-struct BoundVacuumMaintenance;
+struct VacuumOptions;
 
 }  // namespace duckdb
 namespace sdb::connector {
 
 void Vacuum(duckdb::ClientContext& context, duckdb::Catalog& database,
-            const duckdb::BoundVacuumMaintenance& maintenance);
+            const duckdb::VacuumOptions& options,
+            duckdb::optional_ptr<duckdb::CatalogEntry> target);
 
 }  // namespace sdb::connector

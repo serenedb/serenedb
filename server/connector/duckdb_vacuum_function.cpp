@@ -174,7 +174,8 @@ bool MayMaintain(ConnectionContext& conn_ctx,
 }
 
 void ForEachTable(duckdb::ClientContext& context, duckdb::Catalog& database,
-                  const duckdb::BoundVacuumMaintenance& maintenance,
+                  duckdb::VacuumScope scope,
+                  duckdb::optional_ptr<duckdb::CatalogEntry> target,
                   absl::FunctionRef<void(duckdb::TableCatalogEntry&)> visit) {
   auto walk = [&](duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
     for (duckdb::TableCatalogEntry& table :
@@ -183,12 +184,12 @@ void ForEachTable(duckdb::ClientContext& context, duckdb::Catalog& database,
     }
   };
 
-  switch (maintenance.scope) {
+  switch (scope) {
     case duckdb::VacuumScope::TABLE:
-      visit(maintenance.entry.get_mutable()->Cast<duckdb::TableCatalogEntry>());
+      visit(target->Cast<duckdb::TableCatalogEntry>());
       break;
     case duckdb::VacuumScope::SCHEMA:
-      walk(maintenance.schema);
+      walk(&target->Cast<duckdb::SchemaCatalogEntry>());
       break;
     case duckdb::VacuumScope::DATABASE:
     case duckdb::VacuumScope::ALL:
@@ -201,18 +202,18 @@ void ForEachTable(duckdb::ClientContext& context, duckdb::Catalog& database,
 
 void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
                     duckdb::Catalog& database,
-                    const duckdb::BoundVacuumMaintenance& maintenance,
+                    const duckdb::VacuumOptions& options,
+                    duckdb::optional_ptr<duckdb::CatalogEntry> target,
                     pg::ProgressMetrics& progress) {
   std::vector<InvertedStep> steps;
 
-  const auto action = maintenance.maintenance;
+  const auto action = options.maintenance;
   const std::string_view verb =
     action == duckdb::VacuumMaintenance::FLUSH     ? "flush"
     : action == duckdb::VacuumMaintenance::COMPACT ? "compact"
                                                    : "pack";
-  if (maintenance.scope == duckdb::VacuumScope::INDEX) {
-    auto& index =
-      maintenance.entry.get_mutable()->Cast<duckdb::IndexCatalogEntry>();
+  if (options.scope == duckdb::VacuumScope::INDEX) {
+    auto& index = target->Cast<duckdb::IndexCatalogEntry>();
     const auto* inverted =
       dynamic_cast<const catalog::InvertedIndexEntry*>(&index);
     const auto relation =
@@ -236,7 +237,8 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     }
   } else {
     ForEachTable(
-      context, database, maintenance, [&](duckdb::TableCatalogEntry& table) {
+      context, database, options.scope, target,
+      [&](duckdb::TableCatalogEntry& table) {
         if (action == duckdb::VacuumMaintenance::PACK &&
             !table.catalog.InMemory()) {
           THROW_SQL_ERROR(
@@ -286,16 +288,16 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
 }  // namespace
 
 void Vacuum(duckdb::ClientContext& context, duckdb::Catalog& database,
-            const duckdb::BoundVacuumMaintenance& maintenance) {
-  if (maintenance.scope == duckdb::VacuumScope::ALL) {
+            const duckdb::VacuumOptions& options,
+            duckdb::optional_ptr<duckdb::CatalogEntry> target) {
+  if (options.scope == duckdb::VacuumScope::ALL) {
     if (database.GetAttached().IsReadOnly()) {
       return;
     }
   } else {
-    catalog::ThrowIfReadOnly(database, "VACUUM (",
-                             duckdb::VacuumMaintenanceOption(
-                               maintenance.maintenance, maintenance.scope),
-                             ")");
+    catalog::ThrowIfReadOnly(
+      database, "VACUUM (",
+      duckdb::VacuumMaintenanceOption(options.maintenance, options.scope), ")");
   }
   auto& conn_ctx = ConnectionContext::Get(context);
   auto& progress = conn_ctx.Progress();
@@ -303,10 +305,10 @@ void Vacuum(duckdb::ClientContext& context, duckdb::Catalog& database,
   progress.SetPhase(pg::progress_phase::Vacuum::Initializing);
   pg::ProgressMetrics::Set(
     progress.relid,
-    static_cast<int64_t>(maintenance.scope == duckdb::VacuumScope::TABLE
-                           ? maintenance.entry->oid
+    static_cast<int64_t>(options.scope == duckdb::VacuumScope::TABLE
+                           ? target->oid
                            : pg::kInvalidOid));
-  DispatchStores(context, conn_ctx, database, maintenance, progress);
+  DispatchStores(context, conn_ctx, database, options, target, progress);
 }
 
 }  // namespace sdb::connector

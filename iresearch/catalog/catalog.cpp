@@ -386,7 +386,7 @@ optional_ptr<CatalogEntry> Catalog::CreateSubscription(CatalogTransaction transa
 	throw NotImplementedException("CREATE SUBSCRIPTION is not supported by a %s catalog", GetCatalogType());
 }
 
-void Catalog::Vacuum(ClientContext &context, const BoundVacuumMaintenance &maintenance) {
+void Catalog::Vacuum(ClientContext &context, const VacuumOptions &options, optional_ptr<CatalogEntry> target) {
 }
 
 void Catalog::Reindex(ClientContext &context, const QualifiedName &index) {

@@ -12,11 +12,7 @@
 #include "iresearch/parser/tableref.hpp"
 
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_ptr.hpp"
 namespace duckdb {
-class Catalog;
-class CatalogEntry;
-class SchemaCatalogEntry;
 class Serializer;
 class Deserializer;
 
@@ -36,14 +32,6 @@ struct VacuumOptions {
 
 	void Serialize(Serializer &serializer) const;
 	static VacuumOptions Deserialize(Deserializer &deserializer);
-};
-
-struct BoundVacuumMaintenance {
-	VacuumMaintenance maintenance = VacuumMaintenance::NONE;
-	VacuumScope scope = VacuumScope::TABLE;
-	optional_ptr<Catalog> catalog;
-	optional_ptr<SchemaCatalogEntry> schema;
-	optional_ptr<CatalogEntry> entry;
 };
 
 struct VacuumInfo : public ParseInfo {

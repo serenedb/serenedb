@@ -1121,9 +1121,9 @@ void ForEachSearchStorage(
 }
 
 void SereneDBCatalog::Vacuum(
-  duckdb::ClientContext& context,
-  const duckdb::BoundVacuumMaintenance& maintenance) {
-  connector::Vacuum(context, *this, maintenance);
+  duckdb::ClientContext& context, const duckdb::VacuumOptions& options,
+  duckdb::optional_ptr<duckdb::CatalogEntry> target) {
+  connector::Vacuum(context, *this, options, target);
 }
 
 void SereneDBCatalog::Reindex(duckdb::ClientContext& context,

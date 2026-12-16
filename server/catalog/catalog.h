@@ -109,7 +109,8 @@ class SereneDBCatalog final : public BaseCatalog {
   void DropSubscription(duckdb::CatalogTransaction transaction,
                         duckdb::DropInfo& info) final;
   void Vacuum(duckdb::ClientContext& context,
-              const duckdb::BoundVacuumMaintenance& maintenance) final;
+              const duckdb::VacuumOptions& options,
+              duckdb::optional_ptr<duckdb::CatalogEntry> target) final;
   void Reindex(duckdb::ClientContext& context,
                const duckdb::QualifiedName& index) final;
   void ExecuteJob(duckdb::ClientContext& context,

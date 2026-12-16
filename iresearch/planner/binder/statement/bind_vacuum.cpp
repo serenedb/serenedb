@@ -9,7 +9,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database_manager.hpp"
@@ -97,91 +96,100 @@ static Catalog &VacuumDatabase(ClientContext &context, CatalogEntryRetriever &re
 	return *found;
 }
 
-BoundVacuumMaintenance Binder::BindVacuumMaintenance(const VacuumInfo &info) {
+BoundStatement Binder::BindVacuumMaintenance(VacuumStatement &stmt) {
+	auto &info = *stmt.info;
 	auto &options = info.options;
-	BoundVacuumMaintenance result;
-	result.maintenance = options.maintenance;
-	result.scope = options.scope;
 	const auto option = VacuumMaintenanceOption(options.maintenance, options.scope);
+	optional_ptr<Catalog> catalog;
+	optional_ptr<CatalogEntry> target;
 	if (options.scope == VacuumScope::ALL) {
 		if (info.ref) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("VACUUM (", option, ") does not take an argument"));
 		}
-		return result;
-	}
-	if (!info.ref) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("VACUUM (", option, ") requires an object name"));
-	}
-	auto name = info.ref->Cast<BaseTableRef>().GetQualifiedName();
-	auto &path = name.Path();
-	switch (options.scope) {
-	case VacuumScope::DATABASE:
-		if (path.size() != 1) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-			                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects a single database name"));
+	} else {
+		if (!info.ref) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("VACUUM (", option, ") requires an object name"));
 		}
-		result.catalog = VacuumDatabase(context, entry_retriever, path[0]);
-		break;
-	case VacuumScope::SCHEMA: {
-		if (path.size() > 2) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-			                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects [<database>.]<schema>"));
+		auto name = info.ref->Cast<BaseTableRef>().GetQualifiedName();
+		auto &path = name.Path();
+		switch (options.scope) {
+		case VacuumScope::DATABASE:
+			if (path.size() != 1) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects a single database name"));
+			}
+			catalog = VacuumDatabase(context, entry_retriever, path[0]);
+			break;
+		case VacuumScope::SCHEMA: {
+			if (path.size() > 2) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects [<database>.]<schema>"));
+			}
+			const auto database = path.size() == 2 ? path[0] : DatabaseManager::GetDefaultDatabase(context);
+			catalog = VacuumDatabase(context, entry_retriever, database);
+			auto schema = entry_retriever.GetSchema(
+			    AclMode::NoRights,
+			    EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName(catalog->GetName(), Identifier(), name.Name())),
+			    OnEntryNotFound::RETURN_NULL);
+			if (!schema) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+				                ERR_MSG("schema \"", name.Name().GetIdentifierName(), "\" does not exist"));
+			}
+			target = schema.get();
+			break;
 		}
-		const auto database = path.size() == 2 ? path[0] : DatabaseManager::GetDefaultDatabase(context);
-		result.catalog = VacuumDatabase(context, entry_retriever, database);
-		result.schema = entry_retriever.GetSchema(
-		    AclMode::NoRights,
-		    EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName(result.catalog->GetName(), Identifier(), name.Name())),
-		    OnEntryNotFound::RETURN_NULL);
-		if (!result.schema) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
-			                ERR_MSG("schema \"", name.Name().GetIdentifierName(), "\" does not exist"));
+		case VacuumScope::TABLE:
+		case VacuumScope::INDEX: {
+			const bool table = options.scope == VacuumScope::TABLE;
+			const auto type = table ? CatalogType::TABLE_ENTRY : CatalogType::INDEX_ENTRY;
+			BindSchemaOrCatalog(entry_retriever, name);
+			auto entry =
+			    entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type, name), OnEntryNotFound::RETURN_NULL);
+			const auto database = !name.Catalog().empty() ? name.Catalog()
+			                      : entry                 ? entry->ParentCatalog().GetName()
+			                                              : DatabaseManager::GetDefaultDatabase(context);
+			catalog = VacuumDatabase(context, entry_retriever, database);
+			if (!entry || (table && entry->type != CatalogType::TABLE_ENTRY)) {
+				THROW_SQL_ERROR(ERR_CODE(table ? ERRCODE_UNDEFINED_TABLE : ERRCODE_UNDEFINED_OBJECT),
+				                ERR_MSG("relation \"", name.Name().GetIdentifierName(), "\" does not exist"));
+			}
+			target = entry;
+			break;
 		}
-		break;
-	}
-	case VacuumScope::TABLE:
-	case VacuumScope::INDEX: {
-		const bool table = options.scope == VacuumScope::TABLE;
-		const auto type = table ? CatalogType::TABLE_ENTRY : CatalogType::INDEX_ENTRY;
-		BindSchemaOrCatalog(entry_retriever, name);
-		auto entry = entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type, name), OnEntryNotFound::RETURN_NULL);
-		const auto database = !name.Catalog().empty() ? name.Catalog()
-		                      : entry                 ? entry->ParentCatalog().GetName()
-		                                              : DatabaseManager::GetDefaultDatabase(context);
-		result.catalog = VacuumDatabase(context, entry_retriever, database);
-		if (!entry || (table && entry->type != CatalogType::TABLE_ENTRY)) {
-			THROW_SQL_ERROR(ERR_CODE(table ? ERRCODE_UNDEFINED_TABLE : ERRCODE_UNDEFINED_OBJECT),
-			                ERR_MSG("relation \"", name.Name().GetIdentifierName(), "\" does not exist"));
+		case VacuumScope::ALL:
+			break;
 		}
-		result.entry = entry;
-		break;
 	}
-	case VacuumScope::ALL:
-		break;
-	}
-	return result;
-}
-
-BoundStatement Binder::Bind(VacuumStatement &stmt) {
-	BoundStatement result;
-	auto maintenance = stmt.info->options.maintenance == VacuumMaintenance::NONE ? BoundVacuumMaintenance()
-	                                                                               : BindVacuumMaintenance(*stmt.info);
 
 	auto vacuum = std::make_unique<LogicalVacuum>(std::move(stmt.info));
-	vacuum->maintenance = maintenance;
-	if (maintenance.maintenance == VacuumMaintenance::NONE) {
-		BindVacuumTable(*vacuum);
-	}
+	vacuum->catalog = catalog;
+	vacuum->target = target;
 
+	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
 	result.plan = std::move(vacuum);
 
 	auto &properties = GetStatementProperties();
-	if (maintenance.catalog) {
-		properties.RegisterDBRead(*maintenance.catalog, context);
+	if (catalog) {
+		properties.RegisterDBRead(*catalog, context);
 	}
 	properties.return_type = StatementReturnType::NOTHING;
+	return result;
+}
+
+BoundStatement Binder::Bind(VacuumStatement &stmt) {
+	if (stmt.info->options.maintenance != VacuumMaintenance::NONE) {
+		return BindVacuumMaintenance(stmt);
+	}
+	auto vacuum = std::make_unique<LogicalVacuum>(std::move(stmt.info));
+	BindVacuumTable(*vacuum);
+
+	BoundStatement result;
+	result.names = {"Success"};
+	result.types = {LogicalType::BOOLEAN};
+	result.plan = std::move(vacuum);
+	GetStatementProperties().return_type = StatementReturnType::NOTHING;
 	return result;
 }
 

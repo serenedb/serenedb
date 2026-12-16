@@ -42,7 +42,7 @@ namespace duckdb {
 struct AttachOptions;
 struct CreateSchemaInfo;
 struct DropInfo;
-struct BoundVacuumMaintenance;
+struct VacuumOptions;
 struct BoundCreateTableInfo;
 struct AlterTableInfo;
 struct AlterSchemaInfo;
@@ -241,7 +241,8 @@ public:
 	DUCKDB_API virtual void DropForeignServer(CatalogTransaction transaction, DropInfo &info);
 	DUCKDB_API virtual void DropTablespace(CatalogTransaction transaction, DropInfo &info);
 	DUCKDB_API virtual void DropSubscription(CatalogTransaction transaction, DropInfo &info);
-	DUCKDB_API virtual void Vacuum(ClientContext &context, const BoundVacuumMaintenance &maintenance);
+	DUCKDB_API virtual void Vacuum(ClientContext &context, const VacuumOptions &options,
+	                               optional_ptr<CatalogEntry> target);
 	DUCKDB_API virtual void Reindex(ClientContext &context, const QualifiedName &index);
 	DUCKDB_API virtual void ExecuteJob(ClientContext &context, CatalogEntry &job);
 	//! Creates a Enum in the catalog.

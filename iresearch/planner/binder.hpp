@@ -77,7 +77,6 @@ class LogicalUpdate;
 class CopyQueryNode;
 class LogicalVacuum;
 struct VacuumInfo;
-struct BoundVacuumMaintenance;
 
 class ColumnList;
 class ExternalDependency;
@@ -661,7 +660,7 @@ private:
 	BoundStatement Bind(PragmaStatement &stmt);
 	BoundStatement Bind(ExplainStatement &stmt);
 	BoundStatement Bind(VacuumStatement &stmt);
-	BoundVacuumMaintenance BindVacuumMaintenance(const VacuumInfo &info);
+	BoundStatement BindVacuumMaintenance(VacuumStatement &stmt);
 	BoundStatement Bind(ReindexStatement &stmt);
 	BoundStatement Bind(DiscardStatement &stmt);
 	BoundStatement Bind(CheckpointStatement &stmt);

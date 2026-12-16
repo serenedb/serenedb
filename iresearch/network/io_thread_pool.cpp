@@ -82,8 +82,9 @@ yaclib::Future<> IoThreadPool::Delay(
     std::move(promise).Set();
     return std::move(future);
   }
+  auto& worker = *_workers[_next_delay++ % _workers.size()];
   auto timer =
-    std::make_shared<asio_ns::steady_timer>(Next().Context(), duration);
+    std::make_shared<asio_ns::steady_timer>(worker.Context(), duration);
   timer->async_wait([this, timer, promise = std::move(promise)](
                       const asio_ns::error_code&) mutable {
     {

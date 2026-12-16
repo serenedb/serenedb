@@ -77,6 +77,7 @@ class IoThreadPool final {
   absl::Mutex _mutex;
   containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> _delays
     ABSL_GUARDED_BY(_mutex);
+  std::uint32_t _next_delay ABSL_GUARDED_BY(_mutex) = 0;
 };
 
 }  // namespace irs::network

@@ -3078,8 +3078,9 @@ def test_copy_disconnect_ends_the_session(conn):
 
 
 @pytest.mark.faults
-@pytest.mark.usefixtures("own_server")
-def test_bytes_read_while_a_query_runs_keep_their_place(conn):
+@pytest.mark.usefixtures("own_server_two_io_threads")
+def test_bytes_read_while_a_query_runs_keep_their_place():
+    ctl = WireConn()
     c = WireConn()
     try:
         c.send("Q", _cstr("set sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
@@ -3088,10 +3089,10 @@ def test_bytes_read_while_a_query_runs_keep_their_place(conn):
         first = c.drain_to_ready()
         assert not errors(first), errors(first)
         deadline = time.time() + 10
-        while "E" in types(conn.run("set sdb_faults='-pause_recv_completed:parked'")):
+        while "E" in types(ctl.run("set sdb_faults='-pause_recv_completed:parked'")):
             assert time.time() < deadline, "the read never completed"
             time.sleep(0.05)
-        conn.run_ok("set sdb_faults='pause_recv_completed:release'")
+        ctl.run_ok("set sdb_faults='pause_recv_completed:release'")
         assert first_field(c.drain_to_ready()) == b"1"
         for i in range(2, 6):
             c.send("Q", _cstr(f"select {i}"))
@@ -3099,7 +3100,8 @@ def test_bytes_read_while_a_query_runs_keep_their_place(conn):
             assert not errors(msgs), errors(msgs)
             assert first_field(msgs) == str(i).encode()
     finally:
-        conn.run("reset sdb_faults")
+        ctl.run("reset sdb_faults")
+        ctl.close()
         c.close()
 
 

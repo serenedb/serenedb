@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3078
 show-column-names false
 
 # description: Test keywords in expressions
@@ -6,9 +5,16 @@ show-column-names false
 statement ok
 CREATE SCHEMA "SCHEMA";
 
+onlyif duckdb
 statement error
 CREATE TYPE "ENUM" AS ENUM('ALL');
 
+# serened matches a quoted name exactly, as PostgreSQL does, so "ENUM" names a new type
+skipif duckdb
+statement ok
+CREATE TYPE "ENUM" AS ENUM('ALL');
+
+# on serened this fails because "ENUM" resolves to the built-in ENUM: https://github.com/serenedb/serenedb/issues/3568
 statement error
 CREATE TABLE "SCHEMA"."TABLE"("COLUMN" "ENUM");
 

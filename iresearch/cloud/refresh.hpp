@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <exception>
 #include <iresearch/cloud/command.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <memory>
 #include <optional>
 
@@ -71,6 +72,7 @@ class Refreshing {
           auto idle = [this]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
             return !_fetching;
           };
+          duckdb::TaskScheduler::BlockingScope blocking;
           _mutex.Await(absl::Condition{&idle});
           force = force && _current.get() == stale;
           continue;

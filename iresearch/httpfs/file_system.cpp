@@ -21,7 +21,6 @@
 #include "iresearch/httpfs/file_system.hpp"
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -38,6 +37,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/query_profiler.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
 #include <iresearch/utils/assert.hpp>
 
@@ -161,7 +161,10 @@ bool FileState::Probe() {
   auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
     return !_probing || _support.load() != Ranges::Unknown;
   };
-  _mutex.Await(absl::Condition{&ready});
+  if (!ready()) {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    _mutex.Await(absl::Condition{&ready});
+  }
   if (_support.load() != Ranges::Unknown) {
     return false;
   }
@@ -799,7 +802,10 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
       auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(download.mutex) {
         return !download.running;
       };
-      download.mutex.Await(absl::Condition{&idle});
+      if (!idle()) {
+        duckdb::TaskScheduler::BlockingScope blocking;
+        download.mutex.Await(absl::Condition{&idle});
+      }
       ready = download.data;
       if (!ready) {
         download.running = true;

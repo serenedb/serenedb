@@ -58,7 +58,7 @@ namespace sdb::network {
 // syscall count for bulk recv, not buffering memory.
 inline constexpr size_t kReadBlock = 16 * 1024;
 
-inline constexpr size_t kReadAheadBytes = 16 << 20;
+inline constexpr size_t kReadAheadBytes = 256 << 10;
 
 // Send-side write-behind: committed bytes auto-start a socket write once this
 // many accumulate since the last write, so encoding the next rows overlaps the

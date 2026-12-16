@@ -1585,7 +1585,7 @@ std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(ExecutionConte
 	TupleDataCollection::InitializeChunkState(state->join_key_state, condition_types);
 
 	if (sink.external) {
-		state->spill_chunk.InitializeEmpty(sink.probe_types);
+		state->spill_chunk.Initialize(allocator, sink.probe_types, std::vector<bool>(sink.probe_types.size(), false));
 		sink.InitializeProbeSpill();
 	}
 

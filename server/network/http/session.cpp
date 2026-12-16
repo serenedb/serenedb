@@ -251,6 +251,13 @@ yaclib::Task<> HttpSession::Serve() {
           close = true;
           break;
         }
+        if (_cancel && _cancel_key == 0) {
+          writer.Error(http::HttpStatus::InternalError,
+                       "random_cancel_key_failed");
+          co_await DrainSendOnTask();
+          close = true;
+          break;
+        }
 
         if (const std::string_view origin = request.Header(HttpHeader::Origin);
             !origin.empty() && !_cors_origins.empty()) {

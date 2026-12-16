@@ -2738,6 +2738,15 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
       co_return false;
     }
 
+    if (_cancel && _cancel_key == 0) {
+      WriteFatalResponse(
+        this->_send,
+        SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                       ERR_MSG("could not generate random cancel key")));
+      co_await this->Flush();
+      co_return false;
+    }
+
     // Authenticate before establishing the connection / sending
     // AuthenticationOk (which SendStartupBurst does). TLS is already settled
     // (the SSLRequest upgrade ran in NegotiateStartup), so IsTls() is final.

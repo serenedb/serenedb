@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 hash-threshold 12
@@ -12,8 +11,25 @@ SELECT * FROM repeat_row(0, num_rows=3)
 0
 0
 
+onlyif duckdb
 query rowsort
 SELECT * FROM repeat_row(NULL, 1, "52", true, num_rows=2)
+----
+NULL	1	52	t
+NULL	1	52	t
+
+# "52" is a column name: serened, like PostgreSQL, doesn't turn an unknown name in a table function's arguments
+# into a string
+skipif duckdb
+statement error
+SELECT * FROM repeat_row(NULL, 1, "52", true, num_rows=2)
+----
+db error: ERROR: Referenced column "52" not found in FROM clause!
+
+
+skipif duckdb
+query rowsort
+SELECT * FROM repeat_row(NULL, 1, '52', true, num_rows=2)
 ----
 NULL	1	52	t
 NULL	1	52	t

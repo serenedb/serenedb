@@ -1,7 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Test foreign key constraint names in information_schema
+
+# serened names constraints as PostgreSQL does, by the table and the constraint's own columns:
+# <table>_<columns>_fkey, <table>_pkey and <table>_<columns>_key; each DuckDB record has its serened twin
 
 statement ok
 create table t (i int primary key);
@@ -9,6 +11,7 @@ create table t (i int primary key);
 statement ok
 create table u (i int references t);
 
+onlyif duckdb
 query
 select constraint_name
 from information_schema.table_constraints
@@ -18,6 +21,17 @@ order by 1
 t_i_pkey
 u_i_i_fkey
 
+skipif duckdb
+query
+select constraint_name
+from information_schema.table_constraints
+where constraint_type like '%KEY'
+order by 1
+----
+t_pkey
+u_i_fkey
+
+onlyif duckdb
 query
 select constraint_name
 from information_schema.key_column_usage
@@ -26,11 +40,28 @@ order by 1
 t_i_pkey
 u_i_i_fkey
 
+skipif duckdb
+query
+select constraint_name
+from information_schema.key_column_usage
+order by 1
+----
+t_pkey
+u_i_fkey
+
+onlyif duckdb
 query
 select constraint_name, unique_constraint_name
 from information_schema.referential_constraints;
 ----
 u_i_i_fkey	t_i_pkey
+
+skipif duckdb
+query
+select constraint_name, unique_constraint_name
+from information_schema.referential_constraints;
+----
+u_i_fkey	t_pkey
 
 statement ok
 drop table u
@@ -44,6 +75,7 @@ create table target_tbl (target_col int primary key);
 statement ok
 create table source_tbl(source_col int references target_tbl(target_col));
 
+onlyif duckdb
 query
 select constraint_name
 from information_schema.table_constraints
@@ -53,6 +85,17 @@ order by 1
 source_tbl_source_col_target_col_fkey
 target_tbl_target_col_pkey
 
+skipif duckdb
+query
+select constraint_name
+from information_schema.table_constraints
+where constraint_type like '%KEY'
+order by 1
+----
+source_tbl_source_col_fkey
+target_tbl_pkey
+
+onlyif duckdb
 query
 select constraint_name
 from information_schema.key_column_usage
@@ -61,11 +104,28 @@ order by 1
 source_tbl_source_col_target_col_fkey
 target_tbl_target_col_pkey
 
+skipif duckdb
+query
+select constraint_name
+from information_schema.key_column_usage
+order by 1
+----
+source_tbl_source_col_fkey
+target_tbl_pkey
+
+onlyif duckdb
 query
 select constraint_name, unique_constraint_name
 from information_schema.referential_constraints;
 ----
 source_tbl_source_col_target_col_fkey	target_tbl_target_col_pkey
+
+skipif duckdb
+query
+select constraint_name, unique_constraint_name
+from information_schema.referential_constraints;
+----
+source_tbl_source_col_fkey	target_tbl_pkey
 
 # multiple constraints
 statement ok
@@ -87,6 +147,7 @@ CREATE TABLE b (
   FOREIGN KEY (a2, a3) REFERENCES a (a2, a3)
 );
 
+onlyif duckdb
 query
 SELECT constraint_name, constraint_type FROM information_schema.table_constraints ORDER BY ALL
 ----
@@ -94,3 +155,12 @@ a_a1_a2_key	UNIQUE
 a_a2_a3_key	UNIQUE
 b_a1_a2_a1_a2_fkey	FOREIGN KEY
 b_a2_a3_a2_a3_fkey	FOREIGN KEY
+
+skipif duckdb
+query
+SELECT constraint_name, constraint_type FROM information_schema.table_constraints ORDER BY ALL
+----
+a_a1_a2_key	UNIQUE
+a_a2_a3_key	UNIQUE
+b_a1_a2_fkey	FOREIGN KEY
+b_a2_a3_fkey	FOREIGN KEY

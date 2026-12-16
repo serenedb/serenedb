@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
@@ -17,10 +16,17 @@ prepare p3 as select 21, $1, $2
 statement ok
 prepare p4 as select $name, $other_name
 
+# over the extended protocol the client prepares each query as a statement of its own, which the listing shows too
 query
-select * from sdb_prepared_statements() order by name;
+select * from sdb_prepared_statements() where name like 'p%' order by name;
 ----
 p1	SELECT 42	NULL	{INTEGER}
 p2	INSERT INTO tbl (VALUES ('test'))	NULL	{BIGINT}
 p3	SELECT 21, $1, $2	{UNKNOWN,UNKNOWN}	NULL
 p4	SELECT $name, $other_name	{UNKNOWN,UNKNOWN}	NULL
+
+# the handles serened prepares statements under internally are not listed, as in pg_prepared_statements
+query
+select (select count(*) from sdb_prepared_statements()) = (select count(*) from pg_prepared_statements);
+----
+t

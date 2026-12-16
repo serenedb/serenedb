@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Test information_schema_columns function on wide tables
@@ -1036,8 +1035,16 @@ SELECT COUNT(1) FROM information_schema.columns WHERE table_name='wide'
 ----
 1025
 
+onlyif duckdb
 query
 SELECT COUNT(1) FROM information_schema.columns WHERE table_name='wide' AND column_name='col1024' AND data_type='BIGINT'
+----
+1
+
+# serened spells a data type as PostgreSQL does, in lower case
+skipif duckdb
+query
+SELECT COUNT(1) FROM information_schema.columns WHERE table_name='wide' AND column_name='col1024' AND data_type='bigint'
 ----
 1
 

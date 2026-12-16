@@ -1,0 +1,11 @@
+# Statements that write, change the catalog or commit, each run once for every
+# memory charge it makes with that charge failing: a statement that reports
+# out-of-memory changed nothing, and one that changed something reports success.
+
+control substitution on
+
+system ok
+port=$(tr '\0' '\n' < /proc/$PPID/cmdline | grep -A1 -x -- --port | tail -1); python3 recovery/memory_pressure.py "$port" '$__DATABASE__' '$__TEST_DIR__' replies
+----
+replies: ok
+restart: ok

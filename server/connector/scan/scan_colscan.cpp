@@ -36,6 +36,10 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   if (l.full_scanners.size() < reader.size()) {
     l.full_scanners.resize(reader.size());
   }
+  const auto left = std::exchange(l.scanner_seg, l.unit.seg);
+  if (l.scanner && left != l.unit.seg && !g.Ordered()) {
+    l.full_scanners[left].reset();
+  }
   auto& slot = l.full_scanners[l.unit.seg];
   if (slot && l.doc_cursor < slot->ScannedEnd()) {
     slot.reset();

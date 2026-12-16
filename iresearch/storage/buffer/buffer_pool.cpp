@@ -1,7 +1,9 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/block_allocator.hpp"
@@ -10,6 +12,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <utility>
 
@@ -18,9 +21,9 @@ namespace duckdb {
 static constexpr idx_t REMOTE_FILE_QUEUE_TYPE = 1;
 
 template <size_t... TAGS>
-static std::array<BufferPool::TagAccount, MEMORY_TAG_COUNT> MakeTagAccounts(irs::SharedBudget &pool,
-                                                                            std::index_sequence<TAGS...>) {
-	return {{(static_cast<void>(TAGS), BufferPool::TagAccount(pool))...}};
+static std::array<irs::SharedBudget, MEMORY_TAG_COUNT> MakeTagAccounts(irs::SharedBudget &memory,
+                                                                       std::index_sequence<TAGS...>) {
+	return {{(static_cast<void>(TAGS), irs::SharedBudget(memory, irs::SharedBudget::kUnlimited))...}};
 }
 
 static idx_t EvictionQueueTypeIdx(const BlockMemory &memory) {
@@ -183,12 +186,11 @@ private:
 	std::atomic<idx_t> bytes {0};
 };
 
-BufferPool::BufferPool(BlockAllocator &block_allocator, idx_t maximum_memory,
+BufferPool::BufferPool(irs::SharedBudget &memory, BlockAllocator &block_allocator, idx_t maximum_memory,
                        idx_t allocator_bulk_deallocation_flush_threshold, idx_t external_file_cache_min_memory)
     : eviction_queue_sizes({BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE, REMOTE_FILE_QUEUE_SIZE, MANAGED_BUFFER_QUEUE_SIZE,
                             TINY_BUFFER_QUEUE_SIZE}),
-      account(*this, maximum_memory),
-      tag_accounts(MakeTagAccounts(account, std::make_index_sequence<MEMORY_TAG_COUNT>())),
+      tag_accounts(MakeTagAccounts(memory, std::make_index_sequence<MEMORY_TAG_COUNT>())),
       allocator_bulk_deallocation_flush_threshold(allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(external_file_cache_min_memory),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(block_allocator) {
@@ -199,10 +201,18 @@ BufferPool::BufferPool(BlockAllocator &block_allocator, idx_t maximum_memory,
 			queues.push_back(std::make_unique<EvictionQueue>(types, queue_type_idx == REMOTE_FILE_QUEUE_TYPE));
 		}
 	}
+	if (memory.ReplaceReclaimer(nullptr, this)) {
+		memory.SetLimit(maximum_memory);
+	}
 }
 BufferPool::~BufferPool() {
-	if (const auto used = account.Used()) {
-		account.Free(used);
+	if (GetMemory().ReplaceReclaimer(this, nullptr)) {
+		GetMemory().SetLimit(irs::SharedBudget::kUnlimited);
+	}
+	for (auto &account : tag_accounts) {
+		if (const auto used = account.Used()) {
+			account.Free(used);
+		}
 	}
 }
 
@@ -248,141 +258,172 @@ EvictionQueue &BufferPool::GetEvictionQueueForBlockMemory(const BlockMemory &mem
 	return *queues[queue_index];
 }
 
-bool BufferPool::Account::Reclaim(size_t bytes) {
-	return pool.EvictBlocks(QueryContext(), MemoryTag::ALLOCATOR, bytes, Limit()).success;
+bool BufferPool::ReclaimMemory(size_t bytes) {
+	FlushOnBulkDeallocation();
+	try {
+		return EvictAny(QueryContext(), bytes);
+	} catch (const IOException &e) {
+		throw OutOfMemoryException("failed to free %s of memory: %s", StringUtil::BytesToHumanReadableString(bytes),
+		                           ErrorData(e).RawMessage());
+	}
 }
 
 idx_t BufferPool::GetUsedMemory(bool flush) const {
-	return flush ? account.Used() : account.Estimate();
+	idx_t result = 0;
+	for (const auto &account : tag_accounts) {
+		result += flush ? account.Used() : account.Estimate();
+	}
+	return result;
 }
 
 idx_t BufferPool::GetMaxMemory() const {
-	return account.Limit();
+	return GetMemory().Limit();
 }
 
 idx_t BufferPool::GetOperatorMemoryLimit() const {
-	return GetMaxMemory();
+	const auto limit = GetMaxMemory();
+	idx_t not_in_blocks = GetMemory().Estimate();
+	const auto exclude = [&](idx_t bytes) {
+		not_in_blocks -= MinValue(not_in_blocks, bytes);
+	};
+	for (idx_t tag = 0; tag < MEMORY_TAG_COUNT; tag++) {
+		if (tag != idx_t(MemoryTag::ALLOCATOR) && tag != idx_t(MemoryTag::OBJECT_CACHE)) {
+			exclude(tag_accounts[tag].Estimate());
+		}
+	}
+	if (object_cache) {
+		exclude(object_cache->GetCurrentMemoryRacy());
+	}
+	return MaxValue<idx_t>(limit - MinValue(limit, not_in_blocks), limit / OPERATOR_MEMORY_MIN_DIVISOR);
 }
 
 TemporaryMemoryManager &BufferPool::GetTemporaryMemoryManager() {
 	return *temporary_memory_manager;
 }
 
-BufferPool::EvictionResult BufferPool::EvictObjectCacheEntries(MemoryTag tag, idx_t extra_memory, idx_t memory_limit) {
-	TempBufferPoolReservation r(tag, *this, extra_memory);
-	bool success = false;
-	while (true) {
-		const idx_t used = account.Estimate();
-		if (used <= memory_limit) {
-			success = true;
-			break;
-		}
-		// Break if all entries cannot be evicted.
-		if (object_cache->IsEmpty() ||
-		    object_cache->EvictToReduceMemory(MaxValue(extra_memory, used - memory_limit)) == 0) {
-			break;
+BufferPool::EvictionResult BufferPool::EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory,
+                                                   std::unique_ptr<FileBuffer> *buffer) {
+	FlushOnBulkDeallocation();
+	TempBufferPoolReservation r(tag, *this, 0);
+	while (const auto missing = GetAccount(tag).TryCharge(extra_memory)) {
+		if (!EvictAny(context, missing, extra_memory, buffer && !*buffer ? buffer : nullptr)) {
+			return {false, std::move(r)};
 		}
 	}
-	if (!success) {
-		r.Resize(0);
-	} else if (extra_memory > allocator_bulk_deallocation_flush_threshold) {
+	r.size = extra_memory;
+	if (extra_memory > allocator_bulk_deallocation_flush_threshold) {
 		FlushAllocator(extra_memory);
 	}
-	return {success, std::move(r)};
+	return {true, std::move(r)};
 }
 
-BufferPool::EvictionResult BufferPool::EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory,
-                                                   idx_t memory_limit, std::unique_ptr<FileBuffer> *buffer) {
-	FlushOnBulkDeallocation();
+bool BufferPool::EvictOrAwait(QueryContext context, idx_t bytes, idx_t reuse_size,
+                              std::unique_ptr<FileBuffer> *buffer) {
+	const auto before = eviction_progress.load(std::memory_order_acquire);
+	if (EvictQueues(context, bytes, reuse_size, buffer) != 0) {
+		return true;
+	}
+	while (true) {
+		const auto now = eviction_progress.load(std::memory_order_acquire);
+		if (now / FINISHED_EVICTION != before / FINISHED_EVICTION) {
+			return true;
+		}
+		if (now % FINISHED_EVICTION == 0) {
+			return false;
+		}
+		eviction_progress.wait(now, std::memory_order_acquire);
+	}
+}
+
+bool BufferPool::EvictAny(QueryContext context, idx_t bytes, idx_t reuse_size, std::unique_ptr<FileBuffer> *buffer) {
+	if (EvictOrAwait(context, bytes, reuse_size, buffer)) {
+		return true;
+	}
+	// Evict object cache, which is usually used to cache metadata and configs, when flushing buffer blocks alone is not
+	// enough to limit overall memory consumption.
+	return object_cache && object_cache->EvictToReduceMemory(bytes) != 0;
+}
+
+idx_t BufferPool::EvictQueues(QueryContext context, idx_t bytes, idx_t reuse_size,
+                              std::unique_ptr<FileBuffer> *buffer) {
 	auto &remote_files = *queues[BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE];
 	const auto remote_floor = GetExternalFileCacheMinMemory();
+	idx_t freed = 0;
 	for (auto &queue : queues) {
 		const auto keep = queue.get() == &remote_files ? remote_floor : 0;
-		auto block_result = EvictBlocksInternal(context, *queue, tag, extra_memory, memory_limit, keep, buffer);
-		if (block_result.success) {
-			return block_result;
+		freed += EvictQueue(context, *queue, bytes - freed, keep, reuse_size, buffer);
+		if (freed >= bytes || (buffer && *buffer)) {
+			return freed;
 		}
 	}
 	if (remote_floor > 0 && remote_files.GetBytes() > 0) {
-		auto block_result = EvictBlocksInternal(context, remote_files, tag, extra_memory, memory_limit, 0, buffer);
-		if (block_result.success) {
-			return block_result;
-		}
+		freed += EvictQueue(context, remote_files, bytes - freed, 0, reuse_size, buffer);
 	}
-
-	// Evict object cache, which is usually used to cache metadata and configs, when flushing buffer blocks alone is not
-	// enough to limit overall memory consumption.
-	return EvictObjectCacheEntries(tag, extra_memory, memory_limit);
+	return freed;
 }
 
-BufferPool::EvictionResult BufferPool::EvictBlocksInternal(QueryContext context, EvictionQueue &queue, MemoryTag tag,
-                                                           idx_t extra_memory, idx_t memory_limit, idx_t keep,
-                                                           std::unique_ptr<FileBuffer> *buffer) {
-	TempBufferPoolReservation r(tag, *this, extra_memory);
-	bool found = false;
-
-	if (account.Estimate() <= memory_limit) {
-		if (extra_memory > allocator_bulk_deallocation_flush_threshold) {
-			FlushAllocator(extra_memory);
-		}
-		return {true, std::move(r)};
-	}
-
+idx_t BufferPool::EvictQueue(QueryContext context, EvictionQueue &queue, idx_t bytes, idx_t keep, idx_t reuse_size,
+                             std::unique_ptr<FileBuffer> *buffer) {
+	idx_t freed = 0;
 	idx_t budget = DConstants::INVALID_INDEX;
-	while (keep == 0 || queue.GetBytes() > keep) {
+	while (freed < bytes && (keep == 0 || queue.GetBytes() > keep)) {
 		auto victim = queue.NextVictim(budget);
 		if (!victim) {
 			break;
 		}
-		auto lock = victim->GetLock();
-		if (!victim->CanUnload()) {
+		auto lock = victim->TryGetLock();
+		if (!lock || !victim->CanUnload()) {
 			continue;
 		}
+		eviction_progress.fetch_add(RUNNING_EVICTION, std::memory_order_relaxed);
+		absl::Cleanup finish = [&] {
+			eviction_progress.fetch_add(FINISHED_EVICTION - RUNNING_EVICTION, std::memory_order_release);
+			eviction_progress.notify_all();
+		};
+		const auto size = victim->GetMemoryUsage();
 		const auto &victim_buffer = *victim->GetBuffer(lock);
-		if (buffer && victim_buffer.OwnsInternalBuffer() && victim_buffer.AllocSize() == extra_memory) {
+		if (buffer && victim_buffer.OwnsInternalBuffer() && victim_buffer.AllocSize() == reuse_size) {
 			// we can re-use the memory directly
 			*buffer = victim->UnloadAndTakeBlock(lock, context);
 			if (*buffer) {
 				CountEviction(*victim);
-				found = true;
-				break;
+				return freed + size;
 			}
 			continue;
 		}
 		victim->Unload(lock, context);
 		if (victim->IsUnloaded()) {
 			CountEviction(*victim);
-		}
-		if (account.Estimate() <= memory_limit) {
-			found = true;
-			break;
+			freed += size;
 		}
 	}
+	return freed;
+}
 
-	if (!found) {
-		r.Resize(0);
-	} else if (extra_memory > allocator_bulk_deallocation_flush_threshold) {
-		FlushAllocator(extra_memory);
+bool BufferPool::ShrinkTo(idx_t limit) {
+	for (auto used = GetMemory().Used(); used > limit; used = GetMemory().Used()) {
+		if (!EvictAny(QueryContext(), used - limit)) {
+			return false;
+		}
 	}
-
-	return {found, std::move(r)};
+	return true;
 }
 
 void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
 	absl::MutexLock l_lock(limit_lock);
 	// try to evict until the limit is reached
-	if (!EvictBlocks(QueryContext(), MemoryTag::EXTENSION, 0, limit).success) {
+	if (!ShrinkTo(limit)) {
 		throw OutOfMemoryException(
 		    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
 		    exception_postscript);
 	}
-	idx_t old_limit = account.Limit();
+	idx_t old_limit = GetMaxMemory();
 	// set the global maximum memory to the new limit if successful
-	account.SetLimit(limit);
+	GetMemory().SetLimit(limit);
 	// evict again
-	if (!EvictBlocks(QueryContext(), MemoryTag::EXTENSION, 0, limit).success) {
+	if (!ShrinkTo(limit)) {
 		// failed: go back to old limit
-		account.SetLimit(old_limit);
+		GetMemory().SetLimit(old_limit);
 		throw OutOfMemoryException(
 		    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
 		    exception_postscript);
@@ -401,14 +442,14 @@ void BufferPool::SetExternalFileCacheMinMemory(idx_t size) {
 idx_t BufferPool::GetExternalFileCacheMinMemory() const {
 	const auto size = external_file_cache_min_memory.load(std::memory_order_relaxed);
 	if (size == DConstants::INVALID_INDEX) {
-		return account.Limit() / EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR;
+		return GetMaxMemory() / EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR;
 	}
 	return size;
 }
 
 idx_t BufferPool::GetBulkDeallocationFlushThreshold() const {
 	// freed memory that the allocator still holds must stay a small fraction of the memory limit
-	return account.Limit() / BULK_DEALLOCATION_FLUSH_DIVISOR;
+	return GetMaxMemory() / BULK_DEALLOCATION_FLUSH_DIVISOR;
 }
 
 void BufferPool::FlushAllocator(const optional_idx extra_memory) {
@@ -422,8 +463,8 @@ void BufferPool::FlushOnBulkDeallocation() {
 		return;
 	}
 	// freed memory that the allocator still holds only matters once it could push us past the memory limit
-	const auto used_memory = account.Estimate();
-	const auto maximum = account.Limit();
+	const auto used_memory = GetMemory().Estimate();
+	const auto maximum = GetMaxMemory();
 	if (used_memory + deallocated <= maximum) {
 		return;
 	}

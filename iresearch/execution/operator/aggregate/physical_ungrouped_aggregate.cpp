@@ -90,8 +90,8 @@ UngroupedAggregateState::~UngroupedAggregateState() {
 		if (!destructor) {
 			continue;
 		}
-		Vector state_vector(Value::POINTER(CastPointerToValue(aggregate_data[i].get())), count_t(1));
-		state_vector.SetVectorType(VectorType::FLAT_VECTOR);
+		auto state_ptr = aggregate_data[i].get();
+		Vector state_vector(LogicalType::POINTER, data_ptr_cast(&state_ptr), 1);
 
 		ArenaAllocator allocator(irs::GlobalAccount());
 		AggregateInputData aggr_input_data(functions[i], bind_data[i].get(), allocator);

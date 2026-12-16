@@ -123,7 +123,7 @@ Result BuildProbeLeaves(PlanMemory& memory, std::span<const Term> terms,
   auto local = ArenaAllocator{memory.Account()};
   ArenaVector<probe::Erased> leaves{local};
   const auto ask = [&](const PostingClause& posting,
-                       const QueryBuilder* child) noexcept {
+                       const QueryBuilder* child) {
     auto node = clause(posting, child, interrogations);
     if (!node) {
       return false;

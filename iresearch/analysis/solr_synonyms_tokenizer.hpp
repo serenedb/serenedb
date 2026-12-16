@@ -53,6 +53,7 @@ class SolrSynonymsTokenizer final
              words.get_deleter().count * sizeof(std::string_view) +
              synonyms.MemoryBytes();
     }
+    bool CountsOwnMemory() const final { return true; }
 
     LocalBudget budget;
     TrackedUniquePtr<char[]> text;
@@ -78,7 +79,7 @@ class SolrSynonymsTokenizer final
   }
 
   static std::unique_ptr<State> MakeState(TrackedAllocator<> account,
-                                             std::string_view text);
+                                          std::string_view text);
 
   SolrSynonymsTokenizer(TrackedAllocator<> alloc,
                         std::shared_ptr<const State> state) noexcept;

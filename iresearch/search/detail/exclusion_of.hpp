@@ -321,7 +321,7 @@ Result BuildExcludeProbes(PlanMemory& memory, std::span<const Term> metas,
   auto local = ArenaAllocator{memory.Account()};
   ArenaVector<probe::Erased> probes{local};
   const auto ask = [&](const PostingClause& posting,
-                       const QueryBuilder* child) noexcept {
+                       const QueryBuilder* child) {
     auto node = ProbeOf(memory, posting, child, segment, candidates);
     if (!node) {
       return false;

@@ -9,6 +9,10 @@ SET sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
+SET compaction_interval = 0;
+
+
+statement ok
 CREATE TEMPORARY TABLE spilled (id INT, body TEXT);
 
 
@@ -27,16 +31,20 @@ CREATE INDEX spilled_body ON spilled USING inverted(body spill_words);
 
 
 statement ok
+SET threads = 2;
+
+
+statement ok
 SET GLOBAL memory_limit = '8MiB';
 
 
-# Matching every term reads more of the index than the limit holds, so some of
-# the blocks it reads were spilled, whichever ones the limit evicted.
+# Every text together is more than the limit holds, so some of the blocks this
+# reads were spilled, whichever ones the limit evicted.
 query
-SELECT count(*) AS n FROM spilled_body WHERE body @@ ts_like('%');
+SELECT count(*) AS n, sum(length(body)) AS bytes FROM spilled_body;
 ----
-n
-200000
+n	bytes
+200000	13800000
 
 
 query

@@ -20,7 +20,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/container/node_hash_map.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <lz4hc.h>
@@ -28,13 +30,17 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <barrier>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/common/types/value_map.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/column/codecs/bytes/lz4.hpp>
 #include <iresearch/formats/column/codecs/bytes/zstd.hpp>
+#include <iresearch/formats/column/codecs/dictionary_cache.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -48,8 +54,10 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
 #include <iresearch/utils/containers/fixed.hpp>
 #include <iresearch/utils/containers/flat_rows.hpp>
@@ -68,6 +76,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -99,6 +108,15 @@ tests::Reader BuildTermIndex(const tests::IndexDir& dir, irs::doc_id_t n) {
   return dir.Read();
 }
 
+struct TrackedTest : ::testing::Test {
+  void SetUp() final {
+    irs::DuckDBEngine::Instance()
+      .instance()
+      .GetObjectCache()
+      .EvictToReduceMemory(std::numeric_limits<duckdb::idx_t>::max());
+  }
+};
+
 struct Logged {
   ~Logged() { log->push_back(id); }
 
@@ -110,7 +128,7 @@ struct Plain {
   int64_t value;
 };
 
-TEST(TrackedTest, VectorChargesItsCapacity) {
+TEST_F(TrackedTest, VectorChargesItsCapacity) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -121,7 +139,7 @@ TEST(TrackedTest, VectorChargesItsCapacity) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BitsetChargesItsWords) {
+TEST_F(TrackedTest, BitsetChargesItsWords) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -134,7 +152,7 @@ TEST(TrackedTest, BitsetChargesItsWords) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, RegexpChargesItsProgramAndDfaStates) {
+TEST_F(TrackedTest, RegexpChargesItsProgramAndDfaStates) {
   const auto base = TrackedMemory();
   {
     const re2::RE2 re{
@@ -149,7 +167,7 @@ TEST(TrackedTest, RegexpChargesItsProgramAndDfaStates) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ArrayChargesItsSizeAndDestroysItsElements) {
+TEST_F(TrackedTest, ArrayChargesItsSizeAndDestroysItsElements) {
   struct Noted {
     ~Noted() {
       if (log) {
@@ -178,7 +196,7 @@ TEST(TrackedTest, ArrayChargesItsSizeAndDestroysItsElements) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
+TEST_F(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
   const auto& segment = irs::SegmentView::Empty();
   const auto base = TrackedMemory();
   {
@@ -208,7 +226,7 @@ TEST(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ReplanningAfterRewindChargesNothing) {
+TEST_F(TrackedTest, ReplanningAfterRewindChargesNothing) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const auto reader = BuildTermIndex(dir, 3000);
@@ -266,7 +284,7 @@ TEST(TrackedTest, ReplanningAfterRewindChargesNothing) {
   });
 }
 
-TEST(TrackedTest, ArenaOwnersDestroyTheirObjectsAndRewindRunsNothing) {
+TEST_F(TrackedTest, ArenaOwnersDestroyTheirObjectsAndRewindRunsNothing) {
   std::vector<int> log;
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
@@ -283,7 +301,7 @@ TEST(TrackedTest, ArenaOwnersDestroyTheirObjectsAndRewindRunsNothing) {
   EXPECT_EQ((std::vector<int>{2, 1, 3}), log);
 }
 
-TEST(TrackedTest, ArenaOwnersDieBeforeTheirArenas) {
+TEST_F(TrackedTest, ArenaOwnersDieBeforeTheirArenas) {
   std::vector<int> log;
   {
     irs::LocalBudget memory_budget{TestAccount()};
@@ -303,7 +321,7 @@ TEST(TrackedTest, ArenaOwnersDieBeforeTheirArenas) {
   EXPECT_EQ((std::vector<int>{2, 1, 3}), log);
 }
 
-TEST(TrackedTest, ArenaObjectsTakeOnlyTheirOwnSize) {
+TEST_F(TrackedTest, ArenaObjectsTakeOnlyTheirOwnSize) {
   static_assert(std::is_trivially_destructible_v<Plain>);
   static_assert(!std::is_trivially_destructible_v<Logged>);
   static_assert(sizeof(irs::ArenaUniquePtr<Logged>) == sizeof(Logged*));
@@ -320,7 +338,7 @@ TEST(TrackedTest, ArenaObjectsTakeOnlyTheirOwnSize) {
   EXPECT_EQ((std::vector<int>{1}), log);
 }
 
-TEST(TrackedTest, ArenaOwnerOfABaseDestroysTheDerivedObject) {
+TEST_F(TrackedTest, ArenaOwnerOfABaseDestroysTheDerivedObject) {
   struct Base {
     virtual ~Base() = default;
   };
@@ -341,7 +359,7 @@ TEST(TrackedTest, ArenaOwnerOfABaseDestroysTheDerivedObject) {
   EXPECT_EQ((std::vector<int>{1}), log);
 }
 
-TEST(TrackedTest, ArenaGivesBackOnlyItsNewestAllocation) {
+TEST_F(TrackedTest, ArenaGivesBackOnlyItsNewestAllocation) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   {
@@ -357,7 +375,7 @@ TEST(TrackedTest, ArenaGivesBackOnlyItsNewestAllocation) {
   EXPECT_EQ(3 * sizeof(uint64_t), arena.SizeInBytes());
 }
 
-TEST(TrackedTest, ArenaAppenderGrowsInPlaceWhileNewest) {
+TEST_F(TrackedTest, ArenaAppenderGrowsInPlaceWhileNewest) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   irs::ArenaAppender<uint64_t> values{arena};
@@ -382,7 +400,7 @@ TEST(TrackedTest, ArenaAppenderGrowsInPlaceWhileNewest) {
   }
 }
 
-TEST(TrackedTest, ArenaAppenderFinishGivesBackSpareCapacityWhileNewest) {
+TEST_F(TrackedTest, ArenaAppenderFinishGivesBackSpareCapacityWhileNewest) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   irs::ArenaAppender<uint64_t> newest{arena};
@@ -406,7 +424,7 @@ TEST(TrackedTest, ArenaAppenderFinishGivesBackSpareCapacityWhileNewest) {
   EXPECT_EQ(size, arena.SizeInBytes());
 }
 
-TEST(TrackedTest, FixedOnArenaDestroysItsElements) {
+TEST_F(TrackedTest, FixedOnArenaDestroysItsElements) {
   static_assert(
     !std::is_trivially_destructible_v<irs::containers::Fixed<Logged>>);
   std::vector<int> log;
@@ -424,7 +442,7 @@ TEST(TrackedTest, FixedOnArenaDestroysItsElements) {
   EXPECT_EQ((std::vector<int>{0, 1, 2}), log);
 }
 
-TEST(TrackedTest, ArenaAlignsOverAlignedObjects) {
+TEST_F(TrackedTest, ArenaAlignsOverAlignedObjects) {
   struct alignas(64) Wide {
     uint8_t bytes[64];
   };
@@ -441,7 +459,7 @@ TEST(TrackedTest, ArenaAlignsOverAlignedObjects) {
     0, reinterpret_cast<uintptr_t>(appender.View().data()) % alignof(Wide));
 }
 
-TEST(TrackedTest, ArenaResizesOnlyItsNewestAllocationInPlace) {
+TEST_F(TrackedTest, ArenaResizesOnlyItsNewestAllocationInPlace) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto* first = static_cast<char*>(arena.AllocateAligned(16, 8));
@@ -463,7 +481,7 @@ TEST(TrackedTest, ArenaResizesOnlyItsNewestAllocationInPlace) {
   EXPECT_EQ(72, arena.SizeInBytes());
 }
 
-TEST(TrackedTest, ArenaAlignsOnlyWhatAsksForIt) {
+TEST_F(TrackedTest, ArenaAlignsOnlyWhatAsksForIt) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto* first = static_cast<char*>(arena.Allocate(3));
@@ -475,7 +493,7 @@ TEST(TrackedTest, ArenaAlignsOnlyWhatAsksForIt) {
   EXPECT_EQ(aligned + 8, arena.Allocate<char>(1));
 }
 
-TEST(TrackedTest, ArenaLargeAllocationKeepsTheCurrentChunk) {
+TEST_F(TrackedTest, ArenaLargeAllocationKeepsTheCurrentChunk) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto* first = static_cast<char*>(arena.Allocate(16));
@@ -486,7 +504,7 @@ TEST(TrackedTest, ArenaLargeAllocationKeepsTheCurrentChunk) {
   EXPECT_EQ(first + 16, arena.Allocate(16));
 }
 
-TEST(TrackedTest, ScopedArenaLeavesItsParent) {
+TEST_F(TrackedTest, ScopedArenaLeavesItsParent) {
   std::vector<int> log;
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
@@ -501,7 +519,7 @@ TEST(TrackedTest, ScopedArenaLeavesItsParent) {
   EXPECT_EQ(8, arena.SizeInBytes());
 }
 
-TEST(TrackedTest, ArenaWithoutKeepReturnsEverythingOnRewind) {
+TEST_F(TrackedTest, ArenaWithoutKeepReturnsEverythingOnRewind) {
   const auto base = TrackedMemory();
   irs::LocalBudget budget{TestAccount()};
   irs::ArenaAllocator arena{budget, {.first = 256, .keep = 0}};
@@ -514,7 +532,7 @@ TEST(TrackedTest, ArenaWithoutKeepReturnsEverythingOnRewind) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, AnAdoptedArenaLivesUntilItsAdopterDies) {
+TEST_F(TrackedTest, AnAdoptedArenaLivesUntilItsAdopterDies) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -558,7 +576,7 @@ TEST(TrackedTest, AnAdoptedArenaLivesUntilItsAdopterDies) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, NestedScopedArenasAreIndependent) {
+TEST_F(TrackedTest, NestedScopedArenasAreIndependent) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   irs::ArenaAllocator outer{arena.Account()};
@@ -576,7 +594,7 @@ TEST(TrackedTest, NestedScopedArenasAreIndependent) {
   }
 }
 
-TEST(TrackedTest, ScopedArenasChargeNothingOnceWarm) {
+TEST_F(TrackedTest, ScopedArenasChargeNothingOnceWarm) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget arena_budget{TestAccount()};
@@ -598,7 +616,7 @@ TEST(TrackedTest, ScopedArenasChargeNothingOnceWarm) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ArenaStringsCopyOnlyWhatTheyCannotInline) {
+TEST_F(TrackedTest, ArenaStringsCopyOnlyWhatTheyCannotInline) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   const auto inlined = irs::ArenaString(arena, std::string_view{"short"});
@@ -619,7 +637,7 @@ TEST(TrackedTest, ArenaStringsCopyOnlyWhatTheyCannotInline) {
   EXPECT_EQ(text.size(), arena.SizeInBytes());
 }
 
-TEST(TrackedTest, ArenaMapOverStringsKeepsOneCopyOfAKey) {
+TEST_F(TrackedTest, ArenaMapOverStringsKeepsOneCopyOfAKey) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   irs::ArenaFlatHashMap<duckdb::string_t, uint32_t,
@@ -639,7 +657,7 @@ TEST(TrackedTest, ArenaMapOverStringsKeepsOneCopyOfAKey) {
     ids.contains(irs::ViewCast<irs::byte_type>(std::string_view{key})));
 }
 
-TEST(TrackedTest, ArenaMemoryIsPoisonedAfterRewind) {
+TEST_F(TrackedTest, ArenaMemoryIsPoisonedAfterRewind) {
 #ifndef ABSL_HAVE_ADDRESS_SANITIZER
   GTEST_SKIP();
 #endif
@@ -650,7 +668,7 @@ TEST(TrackedTest, ArenaMemoryIsPoisonedAfterRewind) {
   EXPECT_DEATH(p[0] = 1, "use-after-poison");
 }
 
-TEST(TrackedTest, ArenaRewindKeepsOnlyItsLargestChunk) {
+TEST_F(TrackedTest, ArenaRewindKeepsOnlyItsLargestChunk) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   for (int i = 0; i != 64; ++i) {
@@ -669,7 +687,7 @@ TEST(TrackedTest, ArenaRewindKeepsOnlyItsLargestChunk) {
   EXPECT_EQ(kept, arena.AllocationSize());
 }
 
-TEST(TrackedTest, ArenaRewindFreesAnOversizedChunk) {
+TEST_F(TrackedTest, ArenaRewindFreesAnOversizedChunk) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget arena_budget{TestAccount()};
@@ -685,7 +703,7 @@ TEST(TrackedTest, ArenaRewindFreesAnOversizedChunk) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ArenaOverTheLimitThrowsAndKeepsItsData) {
+TEST_F(TrackedTest, ArenaOverTheLimitThrowsAndKeepsItsData) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget arena_budget{TestAccount()};
@@ -705,7 +723,7 @@ TEST(TrackedTest, ArenaOverTheLimitThrowsAndKeepsItsData) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, StringChargesItsCapacity) {
+TEST_F(TrackedTest, StringChargesItsCapacity) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -716,7 +734,7 @@ TEST(TrackedTest, StringChargesItsCapacity) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ByteAllocationsChargeTheBudget) {
+TEST_F(TrackedTest, ByteAllocationsChargeTheBudget) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -732,7 +750,7 @@ TEST(TrackedTest, ByteAllocationsChargeTheBudget) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ByteAllocationsPastTheLimitThrow) {
+TEST_F(TrackedTest, ByteAllocationsPastTheLimitThrow) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -753,7 +771,7 @@ TEST(TrackedTest, ByteAllocationsPastTheLimitThrow) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, AFailedAllocationGivesBackTheReserveItTook) {
+TEST_F(TrackedTest, AFailedAllocationGivesBackTheReserveItTook) {
   constexpr size_t kHuge = size_t{1} << 47;
   const auto base = TrackedMemory();
   {
@@ -775,7 +793,7 @@ TEST(TrackedTest, AFailedAllocationGivesBackTheReserveItTook) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, FreeGivesBackTheReserveOnlyPastTwoSteps) {
+TEST_F(TrackedTest, FreeGivesBackTheReserveOnlyPastTwoSteps) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -796,7 +814,7 @@ TEST(TrackedTest, FreeGivesBackTheReserveOnlyPastTwoSteps) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrimGivesBackTheSpare) {
+TEST_F(TrackedTest, TrimGivesBackTheSpare) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -815,7 +833,7 @@ TEST(TrackedTest, TrimGivesBackTheSpare) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, MultiTermCollectorChargesItsTerms) {
+TEST_F(TrackedTest, MultiTermCollectorChargesItsTerms) {
   constexpr uint32_t kTerms = 1 << 16;
   const auto base = TrackedMemory();
   {
@@ -838,7 +856,7 @@ TEST(TrackedTest, MultiTermCollectorChargesItsTerms) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, MultiTermCollectorOverTheLimitKeepsWhatItCollected) {
+TEST_F(TrackedTest, MultiTermCollectorOverTheLimitKeepsWhatItCollected) {
   const auto base = TrackedMemory();
   {
     const irs::BM25 scorer;
@@ -875,7 +893,7 @@ TEST(TrackedTest, MultiTermCollectorOverTheLimitKeepsWhatItCollected) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedHugePageVectorChargesItsCapacity) {
+TEST_F(TrackedTest, TrackedHugePageVectorChargesItsCapacity) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -886,7 +904,7 @@ TEST(TrackedTest, TrackedHugePageVectorChargesItsCapacity) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, AllocationOverTheLimitThrows) {
+TEST_F(TrackedTest, AllocationOverTheLimitThrows) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -899,7 +917,7 @@ TEST(TrackedTest, AllocationOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetedVectorDrawsFromItsBudget) {
+TEST_F(TrackedTest, BudgetedVectorDrawsFromItsBudget) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -923,7 +941,7 @@ TEST(TrackedTest, BudgetedVectorDrawsFromItsBudget) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetOverflowChargesThePool) {
+TEST_F(TrackedTest, BudgetOverflowChargesThePool) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -935,7 +953,7 @@ TEST(TrackedTest, BudgetOverflowChargesThePool) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
+TEST_F(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
   const auto base = TrackedMemory();
   irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
   {
@@ -956,7 +974,7 @@ TEST(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, MovedBudgetTakesOverWhatItHolds) {
+TEST_F(TrackedTest, MovedBudgetTakesOverWhatItHolds) {
   const auto base = TrackedMemory();
   irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
   {
@@ -985,7 +1003,7 @@ TEST(TrackedTest, MovedBudgetTakesOverWhatItHolds) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, SessionRefusesPastItsLimit) {
+TEST_F(TrackedTest, SessionRefusesPastItsLimit) {
   const auto base = TrackedMemory();
   {
     irs::SharedBudget session{kMiB};
@@ -1002,17 +1020,10 @@ TEST(TrackedTest, SessionRefusesPastItsLimit) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-class PoolBudget final : public irs::SharedBudget {
- public:
-  using irs::SharedBudget::Estimate;
-  using irs::SharedBudget::Overdraw;
-  using irs::SharedBudget::SharedBudget;
-};
-
-TEST(TrackedTest, OverdrawPassesTheLimitUntilFreed) {
+TEST_F(TrackedTest, OverdrawPassesTheLimitUntilFreed) {
   const auto base = TrackedMemory();
   {
-    PoolBudget session{kMiB};
+    irs::SharedBudget session{kMiB};
     session.Overdraw(2 * kMiB);
     EXPECT_EQ(2 * kMiB, session.Used());
     EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
@@ -1025,7 +1036,7 @@ TEST(TrackedTest, OverdrawPassesTheLimitUntilFreed) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ChildChargesTheParentItIsGiven) {
+TEST_F(TrackedTest, ChildChargesTheParentItIsGiven) {
   const auto base = TrackedMemory();
   {
     irs::SharedBudget parent{kMiB};
@@ -1042,49 +1053,56 @@ TEST(TrackedTest, ChildChargesTheParentItIsGiven) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-class ReclaimingBudget final : public irs::SharedBudget {
- public:
-  explicit ReclaimingBudget(size_t limit) : irs::SharedBudget{limit} {}
+struct CacheReclaimer final : irs::MemoryReclaimer {
+  explicit CacheReclaimer(irs::SharedBudget& account) : account{account} {}
 
-  void Cache(size_t bytes) {
-    Charge(bytes);
-    _cached += bytes;
-  }
-
-  size_t Reclaims() const noexcept { return _reclaims; }
-
- protected:
-  bool Reclaim(size_t) final {
-    ++_reclaims;
-    if (_cached == 0) {
+  bool ReclaimMemory(size_t bytes) final {
+    ++reclaims;
+    missing = bytes;
+    if (cached == 0) {
       return false;
     }
-    Free(std::exchange(_cached, 0));
+    account.Free(std::exchange(cached, 0));
     return true;
   }
 
- private:
-  size_t _cached = 0;
-  size_t _reclaims = 0;
+  irs::SharedBudget& account;
+  size_t cached = 0;
+  size_t missing = 0;
+  size_t reclaims = 0;
 };
 
-TEST(TrackedTest, BudgetReclaimsBeforeRefusing) {
+TEST_F(TrackedTest, BudgetReclaimsBeforeRefusing) {
   const auto base = TrackedMemory();
   {
-    ReclaimingBudget cache{2 * kMiB};
-    cache.Cache(2 * kMiB);
-    cache.Charge(kMiB);
-    EXPECT_EQ(1, cache.Reclaims());
-    EXPECT_EQ(kMiB, cache.Used());
-    EXPECT_THROW(cache.Charge(2 * kMiB), duckdb::OutOfMemoryException);
-    EXPECT_EQ(2, cache.Reclaims());
-    EXPECT_EQ(kMiB, cache.Used());
-    cache.Free(kMiB);
+    irs::SharedBudget account{2 * kMiB};
+    CacheReclaimer cache{account};
+    ASSERT_TRUE(account.ReplaceReclaimer(nullptr, &cache));
+    EXPECT_FALSE(account.ReplaceReclaimer(nullptr, &cache));
+    account.Charge(2 * kMiB);
+    cache.cached = 2 * kMiB;
+    EXPECT_EQ(kMiB, account.TryCharge(kMiB));
+    EXPECT_EQ(0, cache.reclaims);
+    irs::SharedBudget child{account, irs::SharedBudget::kUnlimited};
+    child.Charge(kMiB);
+    EXPECT_EQ(1, cache.reclaims);
+    EXPECT_EQ(kMiB, cache.missing);
+    EXPECT_EQ(kMiB, child.Used());
+    EXPECT_EQ(kMiB, account.Used());
+    EXPECT_THROW(child.Charge(2 * kMiB), duckdb::OutOfMemoryException);
+    EXPECT_EQ(2, cache.reclaims);
+    EXPECT_THROW(child.Charge(3 * kMiB), duckdb::OutOfMemoryException);
+    EXPECT_EQ(2, cache.reclaims);
+    EXPECT_EQ(kMiB, child.Used());
+    EXPECT_EQ(kMiB, account.Used());
+    EXPECT_EQ(0, child.TryCharge(kMiB));
+    child.Free(2 * kMiB);
+    EXPECT_TRUE(account.ReplaceReclaimer(&cache, nullptr));
   }
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetCountsItsCachedChargesExactly) {
+TEST_F(TrackedTest, BudgetCountsItsCachedChargesExactly) {
   constexpr size_t kCharge = 1024;
   constexpr size_t kCharges = 100;
   const auto base = TrackedMemory();
@@ -1103,7 +1121,7 @@ TEST(TrackedTest, BudgetCountsItsCachedChargesExactly) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetKeepsItsLimitExactOverCachedCharges) {
+TEST_F(TrackedTest, BudgetKeepsItsLimitExactOverCachedCharges) {
   constexpr size_t kKiB = 1024;
   irs::SharedBudget cache{irs::gRootBudget, irs::SharedBudget::kUnlimited};
   for (size_t i = 0; i != 10; ++i) {
@@ -1120,12 +1138,210 @@ TEST(TrackedTest, BudgetKeepsItsLimitExactOverCachedCharges) {
   EXPECT_EQ(0, cache.Used());
 }
 
-TEST(TrackedTest, BudgetEstimateNeverWrapsBelowZero) {
+TEST_F(TrackedTest, ConcurrentLargeChargesStayWithinTheLimit) {
+  constexpr size_t kThreads = 4;
+  constexpr size_t kRounds = 2000;
+  constexpr size_t kCharge = 5 * kMiB;
+  constexpr size_t kLimit = 8 * kMiB;
+  const auto base = TrackedMemory();
+  {
+    irs::SharedBudget shared{irs::gRootBudget, kLimit};
+    size_t most = 0;
+    std::barrier sync{static_cast<ptrdiff_t>(kThreads),
+                      [&]() noexcept { most = std::max(most, shared.Used()); }};
+    {
+      std::vector<std::jthread> threads;
+      for (size_t i = 0; i != kThreads; ++i) {
+        threads.emplace_back([&] {
+          for (size_t round = 0; round != kRounds; ++round) {
+            sync.arrive_and_wait();
+            bool charged = true;
+            try {
+              shared.Charge(kCharge);
+            } catch (const duckdb::OutOfMemoryException&) {
+              charged = false;
+            }
+            sync.arrive_and_wait();
+            if (charged) {
+              shared.Free(kCharge);
+            }
+          }
+        });
+      }
+    }
+    EXPECT_EQ(kCharge, most);
+    EXPECT_EQ(0, shared.Used());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST_F(TrackedTest, ChargesOnTheRootEvictTheEnginesBlocks) {
+  constexpr size_t kBlocks = 16;
+  auto& buffers = duckdb::BufferManager::GetBufferManager(
+    irs::DuckDBEngine::Instance().instance());
+  auto& pool = buffers.GetBufferPool();
+  std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
+  for (size_t i = 0; i != kBlocks; ++i) {
+    blocks.push_back(
+      buffers.Allocate(duckdb::MemoryTag::EXTENSION, kMiB).GetBlockHandle());
+  }
+  const auto evicted = [&] {
+    return absl::c_count_if(blocks, [](const auto& block) {
+      return block->GetMemory().IsUnloaded();
+    });
+  };
+  ASSERT_EQ(0, evicted());
+  const auto pooled = pool.GetUsedMemory();
+  {
+    MemoryLimit limit{4 * kMiB};
+    EXPECT_EQ(irs::gRootBudget.Limit(), pool.GetMaxMemory());
+    auto* data = TestAccount().AllocateData(8 * kMiB);
+    EXPECT_LE(irs::gRootBudget.Used(), irs::gRootBudget.Limit());
+    EXPECT_LT(0, evicted());
+    EXPECT_LE(pool.GetUsedMemory() + 4 * kMiB, pooled);
+    EXPECT_THROW(TestAccount().AllocateData(irs::gRootBudget.Limit()),
+                 duckdb::OutOfMemoryException);
+    TestAccount().FreeData(data, 8 * kMiB);
+  }
+}
+
+duckdb::hash_t HashThroughVectors(const duckdb::Value& value) {
+  const duckdb::Vector input{value, duckdb::count_t{1}};
+  duckdb::Vector result{duckdb::LogicalType::HASH, 1};
+  duckdb::VectorOperations::Hash(input, result);
+  result.Flatten();
+  return duckdb::FlatVector::GetData<duckdb::hash_t>(result)[0];
+}
+
+TEST_F(TrackedTest, ValueHashIsTheVectorHashAndTakesNoMemory) {
+  using duckdb::LogicalType;
+  using duckdb::Value;
+  const auto null_int = Value{LogicalType::INTEGER};
+  const auto null_text = Value{LogicalType::VARCHAR};
+  const auto pair = [](Value a, Value b) {
+    return Value::STRUCT({{"a", std::move(a)}, {"b", std::move(b)}});
+  };
+  const auto ints = Value::LIST(
+    LogicalType::INTEGER, {Value::INTEGER(1), null_int, Value::INTEGER(-7)});
+  const auto no_ints = Value::LIST(LogicalType::INTEGER, {});
+  const auto null_ints = Value{ints.type()};
+  const auto array = Value::ARRAY(
+    LogicalType::DOUBLE, {Value::DOUBLE(-0.0), Value{LogicalType::DOUBLE}});
+  const auto nested =
+    pair(ints, pair(null_text, Value{"a text too long to inline"}));
+  std::vector<Value> values{
+    Value::BOOLEAN(true),
+    Value::TINYINT(-3),
+    Value::SMALLINT(300),
+    Value::INTEGER(42),
+    Value::BIGINT(int64_t{1} << 40),
+    Value::UTINYINT(200),
+    Value::USMALLINT(60000),
+    Value::UINTEGER(4000000000),
+    Value::UBIGINT(uint64_t{1} << 63),
+    Value::HUGEINT(duckdb::hugeint_t{7, 9}),
+    Value::UHUGEINT(duckdb::uhugeint_t{7, 9}),
+    Value::FLOAT(1.5F),
+    Value::DOUBLE(-0.0),
+    Value::DATE(duckdb::date_t{20803}),
+    Value::INTERVAL(1, 31, 5),
+    Value::DECIMAL(int64_t{12345}, 10, 2),
+    Value{""},
+    Value{"short"},
+    Value{"a text too long to inline"},
+    Value::BLOB(duckdb::const_data_ptr_cast("\0\1\2"), 3),
+    ints,
+    no_ints,
+    Value::LIST(ints.type(), {ints, null_ints, no_ints}),
+    array,
+    Value::LIST(array.type(), {array, Value{array.type()}}),
+    pair(null_int, null_text),
+    pair(Value::INTEGER(1), null_ints),
+    pair(null_ints, Value::INTEGER(1)),
+    pair(no_ints, Value{array.type()}),
+    nested,
+    pair(Value{nested.type()}, Value::INTEGER(1)),
+    Value::LIST(nested.type(), {nested, Value{nested.type()}}),
+    Value::MAP(LogicalType::VARCHAR, LogicalType::INTEGER,
+               {Value{"k"}, Value{"l"}}, {Value::INTEGER(1), null_int}),
+    Value::UNION({{"i", LogicalType::INTEGER}, {"t", LogicalType::VARCHAR}}, 1,
+                 Value{"t"}),
+  };
+  std::vector<duckdb::hash_t> expected;
+  for (const auto& value : values) {
+    expected.push_back(HashThroughVectors(value));
+  }
+  {
+    MemoryLimit limit{0};
+    for (size_t i = 0; i != values.size(); ++i) {
+      EXPECT_EQ(expected[i], values[i].Hash()) << values[i].type().ToString();
+    }
+    EXPECT_EQ(0, null_int.Hash());
+  }
+  duckdb::value_set_t set;
+  for (int i = 0; i != 256; ++i) {
+    set.insert(pair(Value::INTEGER(i), ints));
+  }
+  EXPECT_EQ(256, set.size());
+  EXPECT_TRUE(set.contains(pair(Value::INTEGER(42), ints)));
+}
+
+TEST_F(TrackedTest, LargeArenaAllocationChargesOnlyItsSize) {
+  const auto base = TrackedMemory();
+  {
+    duckdb::ArenaAllocator arena{TestAccount()};
+    std::memset(arena.Allocate(4 * kMiB + 1), 1, 4 * kMiB + 1);
+    EXPECT_EQ(base + 4 * kMiB + 8, TrackedMemory());
+    std::memset(arena.AllocateAligned(64), 2, 64);
+    EXPECT_EQ(base + 12 * kMiB + 24, TrackedMemory());
+    arena.Allocate(32 * kMiB);
+    EXPECT_EQ(base + 44 * kMiB + 24, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST_F(TrackedTest, CachedFramesCountOnceAndGiveWayToAllocations) {
+  constexpr size_t kFrames = 8;
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& cache = db.GetObjectCache();
+  auto& pool = duckdb::BufferManager::GetBufferManager(db).GetBufferPool();
+  const auto key = [](size_t i) { return absl::StrCat("tracked_test_", i); };
+  absl::Cleanup clear = [&] {
+    for (size_t i = 0; i != kFrames; ++i) {
+      cache.Delete(key(i));
+    }
+  };
+  const auto cached = [&] {
+    size_t count = 0;
+    for (size_t i = 0; i != kFrames; ++i) {
+      count += cache.Get<irs::codecs::DecodedFrame>(key(i)) != nullptr;
+    }
+    return count;
+  };
+  const auto base = pool.GetMemory().Used();
+  const auto weight = cache.GetCurrentMemory();
+  for (size_t i = 0; i != kFrames; ++i) {
+    cache.Put(key(i), std::make_shared<irs::codecs::DecodedFrame>(kMiB));
+  }
+  ASSERT_EQ(kFrames, cached());
+  EXPECT_EQ(base + kFrames * kMiB, pool.GetMemory().Used());
+  EXPECT_EQ(weight + kFrames * kMiB, cache.GetCurrentMemory());
+  {
+    MemoryLimit limit{2 * kMiB};
+    auto* data = TestAccount().AllocateData(4 * kMiB);
+    EXPECT_LE(pool.GetMemory().Used(), pool.GetMaxMemory());
+    EXPECT_LT(0, cached());
+    EXPECT_GT(kFrames, cached());
+    TestAccount().FreeData(data, 4 * kMiB);
+  }
+}
+
+TEST_F(TrackedTest, BudgetEstimateNeverWrapsBelowZero) {
   constexpr size_t kKiB = 1024;
   constexpr size_t kCharges = 40;
   const auto base = TrackedMemory();
   {
-    PoolBudget cache{irs::gRootBudget, irs::SharedBudget::kUnlimited};
+    irs::SharedBudget cache{irs::gRootBudget, irs::SharedBudget::kUnlimited};
     for (size_t i = 0; i != kCharges; ++i) {
       cache.Charge(kKiB);
     }
@@ -1136,56 +1352,7 @@ TEST(TrackedTest, BudgetEstimateNeverWrapsBelowZero) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-struct CountingBackend final : irs::AllocatorBackend {
-  explicit CountingBackend(irs::SharedBudget& account)
-    : irs::AllocatorBackend{account} {}
-
-  irs::byte_type* AllocateData(size_t size) final {
-    ++allocations;
-    return static_cast<irs::byte_type*>(std::malloc(size));
-  }
-
-  void FreeData(irs::byte_type* p, size_t) noexcept final {
-    ++frees;
-    std::free(p);
-  }
-
-  irs::byte_type* ReallocateData(irs::byte_type* p, size_t, size_t size) final {
-    ++reallocations;
-    return static_cast<irs::byte_type*>(std::realloc(p, size));
-  }
-
-  size_t allocations = 0;
-  size_t frees = 0;
-  size_t reallocations = 0;
-};
-
-TEST(TrackedTest, BackendServesBytesAndItsAccountPaysForObjects) {
-  const auto base = TrackedMemory();
-  {
-    irs::SharedBudget account{irs::SharedBudget::kUnlimited};
-    CountingBackend backend{account};
-    const irs::TrackedAllocator<> alloc{backend};
-    auto* data = alloc.AllocateData(64);
-    data = alloc.ReallocateData(data, 64, 128);
-    alloc.FreeData(data, 128);
-    EXPECT_EQ(1, backend.allocations);
-    EXPECT_EQ(1, backend.reallocations);
-    EXPECT_EQ(1, backend.frees);
-    EXPECT_EQ(0, account.Used());
-    {
-      std::vector<int, irs::TrackedAllocator<int>> values{
-        irs::TrackedAllocator<int>{alloc}};
-      values.resize(100);
-      EXPECT_EQ(100 * sizeof(int), account.Used());
-      EXPECT_EQ(base + 100 * sizeof(int), TrackedMemory());
-    }
-    EXPECT_EQ(0, account.Used());
-  }
-  EXPECT_EQ(base, TrackedMemory());
-}
-
-TEST(TrackedTest, BytesPastTheMaximumAllocationThrow) {
+TEST_F(TrackedTest, BytesPastTheMaximumAllocationThrow) {
   constexpr size_t kTooLarge = size_t{1} << 48;
   const auto alloc = TestAlloc();
   EXPECT_THROW(alloc.AllocateData(kTooLarge), duckdb::InternalException);
@@ -1195,7 +1362,7 @@ TEST(TrackedTest, BytesPastTheMaximumAllocationThrow) {
   alloc.FreeData(data, 64);
 }
 
-TEST(TrackedTest, BufferAllocatorReallocationChargesTheDifference) {
+TEST_F(TrackedTest, BufferAllocatorReallocationChargesTheDifference) {
   auto db = tests::NewInstance();
   auto& pool =
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
@@ -1212,7 +1379,7 @@ TEST(TrackedTest, BufferAllocatorReallocationChargesTheDifference) {
   EXPECT_EQ(tagged, tag.Used());
 }
 
-TEST(TrackedTest, BufferAllocatorChargesItsPool) {
+TEST_F(TrackedTest, BufferAllocatorChargesItsPool) {
   auto db = tests::NewInstance();
   auto& pool =
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
@@ -1228,14 +1395,14 @@ TEST(TrackedTest, BufferAllocatorChargesItsPool) {
   EXPECT_EQ(pooled, pool.GetUsedMemory());
 }
 
-TEST(TrackedTest, BufferAllocatorPastThePoolLimitThrows) {
+TEST_F(TrackedTest, BufferAllocatorPastThePoolLimitThrows) {
   auto db = tests::NewInstance();
   auto& pool =
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
   auto allocator = duckdb::BufferAllocator::Get(*db.instance);
   const auto& tag = pool.GetAccount(duckdb::MemoryTag::ALLOCATOR);
   const auto limit = pool.GetMaxMemory();
-  const auto used = pool.GetUsedMemory();
+  const auto used = pool.GetMemory().Used();
   pool.SetLimit(used + kMiB, "");
   absl::Cleanup restore = [&] { pool.SetLimit(limit, ""); };
   const auto tagged = tag.Used();
@@ -1247,7 +1414,7 @@ TEST(TrackedTest, BufferAllocatorPastThePoolLimitThrows) {
   allocator.FreeData(data, kMiB);
 }
 
-TEST(TrackedTest, TrackedUniquePtrGivesItsBytesBackToItsBudget) {
+TEST_F(TrackedTest, TrackedUniquePtrGivesItsBytesBackToItsBudget) {
   struct Base {
     virtual ~Base() = default;
   };
@@ -1267,7 +1434,7 @@ TEST(TrackedTest, TrackedUniquePtrGivesItsBytesBackToItsBudget) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetGrowsItsReserveByWhatItHoldsUpToAStep) {
+TEST_F(TrackedTest, BudgetGrowsItsReserveByWhatItHoldsUpToAStep) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1284,7 +1451,7 @@ TEST(TrackedTest, BudgetGrowsItsReserveByWhatItHoldsUpToAStep) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetTakesOnlyItsShortfallAtTheLimit) {
+TEST_F(TrackedTest, BudgetTakesOnlyItsShortfallAtTheLimit) {
   irs::SharedBudget session{2 * kMiB};
   {
     irs::LocalBudget budget{session};
@@ -1298,7 +1465,7 @@ TEST(TrackedTest, BudgetTakesOnlyItsShortfallAtTheLimit) {
   EXPECT_EQ(0, session.Used());
 }
 
-TEST(TrackedTest, HashSetSurvivesAFailedGrowth) {
+TEST_F(TrackedTest, HashSetSurvivesAFailedGrowth) {
   irs::LocalBudget budget{TestAccount()};
   absl::flat_hash_set<uint64_t, absl::Hash<uint64_t>, std::equal_to<>,
                       irs::TrackedAllocator<uint64_t>>
@@ -1320,7 +1487,74 @@ TEST(TrackedTest, HashSetSurvivesAFailedGrowth) {
   }
 }
 
-TEST(TrackedTest, BudgetedAllocationPassesAtTheLimit) {
+template<typename Map>
+void CheckMap(const Map& map, uint64_t size) {
+  ASSERT_EQ(size, map.size());
+  EXPECT_FALSE(map.contains(size));
+  for (uint64_t key = 0; key < size; ++key) {
+    const auto it = map.find(key);
+    ASSERT_NE(map.end(), it);
+    EXPECT_EQ(key, it->second.back());
+  }
+}
+
+template<template<typename...> typename HashMap>
+void FailMapAllocations() {
+  using Value = irs::TrackedVector<uint64_t>;
+  using Map = HashMap<uint64_t, Value, absl::Hash<uint64_t>, std::equal_to<>,
+                      irs::TrackedAllocator<std::pair<const uint64_t, Value>>>;
+  size_t refused = 0;
+  size_t refused_copies = 0;
+  for (size_t bytes = 0; bytes < 32 * 1024; bytes += 64) {
+    irs::SharedBudget budget{bytes};
+    const irs::TrackedAllocator<> alloc{budget};
+    {
+      Map map{typename Map::allocator_type{alloc}};
+      uint64_t next = 0;
+      try {
+        for (; next < 200; ++next) {
+          if (next % 3 == 0) {
+            map.try_emplace(next, 8, next, alloc);
+          } else if (next % 3 == 1) {
+            map.lazy_emplace(next, [&](const auto& construct) {
+              construct(next, Value(8, next, alloc));
+            });
+          } else {
+            map.insert(typename Map::value_type{next, Value(8, next, alloc)});
+          }
+        }
+      } catch (const duckdb::OutOfMemoryException&) {
+        ++refused;
+      }
+      CheckMap(map, next);
+      for (uint64_t size = next; size != 0; size /= 2) {
+        while (map.size() != size) {
+          map.erase(map.size() - 1);
+        }
+        try {
+          const Map copy{map};
+          CheckMap(copy, size);
+        } catch (const duckdb::OutOfMemoryException&) {
+          ++refused_copies;
+        }
+        CheckMap(map, size);
+      }
+    }
+    EXPECT_EQ(0, budget.Used());
+  }
+  EXPECT_LT(100, refused);
+  EXPECT_LT(100, refused_copies);
+}
+
+TEST_F(TrackedTest, NodeHashMapLosesOnlyTheElementItCouldNotAllocate) {
+  FailMapAllocations<absl::node_hash_map>();
+}
+
+TEST_F(TrackedTest, FlatHashMapLosesOnlyTheElementItCouldNotAllocate) {
+  FailMapAllocations<absl::flat_hash_map>();
+}
+
+TEST_F(TrackedTest, BudgetedAllocationPassesAtTheLimit) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1343,7 +1577,7 @@ TEST(TrackedTest, BudgetedAllocationPassesAtTheLimit) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, MallocChargesItsBudget) {
+TEST_F(TrackedTest, MallocChargesItsBudget) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1356,7 +1590,7 @@ TEST(TrackedTest, MallocChargesItsBudget) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, MallocOverTheLimitReturnsNull) {
+TEST_F(TrackedTest, MallocOverTheLimitReturnsNull) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1384,7 +1618,7 @@ std::vector<std::string> Texts(size_t count, size_t length) {
   return texts;
 }
 
-TEST(TrackedTest, Lz4HighCompressionStateIsCharged) {
+TEST_F(TrackedTest, Lz4HighCompressionStateIsCharged) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1396,7 +1630,7 @@ TEST(TrackedTest, Lz4HighCompressionStateIsCharged) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ZstdContextChargesItsWorkspace) {
+TEST_F(TrackedTest, ZstdContextChargesItsWorkspace) {
   const auto raw = absl::StrJoin(Texts(1024, 64), "");
   std::string out(irs::codecs::Zstd::Bound(raw.size()), '\0');
   const auto base = TrackedMemory();
@@ -1410,7 +1644,7 @@ TEST(TrackedTest, ZstdContextChargesItsWorkspace) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, ZstdOverTheLimitThrowsOutOfMemory) {
+TEST_F(TrackedTest, ZstdOverTheLimitThrowsOutOfMemory) {
   const auto raw = absl::StrJoin(Texts(16 * 1024, 64), "");
   std::string out(irs::codecs::Zstd::Bound(raw.size()), '\0');
   const auto base = TrackedMemory();
@@ -1426,7 +1660,7 @@ TEST(TrackedTest, ZstdOverTheLimitThrowsOutOfMemory) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, KMeansOverTheLimitThrows) {
+TEST_F(TrackedTest, KMeansOverTheLimitThrows) {
   constexpr uint32_t kDim = 64;
   constexpr uint32_t kClusters = 64;
   constexpr size_t kRows = 32 * 1024;
@@ -1462,7 +1696,7 @@ TEST(TrackedTest, KMeansOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, CentroidAssignmentOverTheLimitThrows) {
+TEST_F(TrackedTest, CentroidAssignmentOverTheLimitThrows) {
   constexpr uint32_t kDim = 32;
   constexpr size_t kClusters = 16;
   constexpr size_t kRows = 256 * 1024;
@@ -1491,7 +1725,7 @@ TEST(TrackedTest, CentroidAssignmentOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, PcaTrainingOverTheLimitThrows) {
+TEST_F(TrackedTest, PcaTrainingOverTheLimitThrows) {
   constexpr uint32_t kDim = 256;
   constexpr size_t kRows = 2048;
   std::mt19937_64 rng{5};
@@ -1516,7 +1750,7 @@ TEST(TrackedTest, PcaTrainingOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TopKTreeIsCharged) {
+TEST_F(TrackedTest, TopKTreeIsCharged) {
   std::vector<irs::ScoreDoc> hits(size_t{1} << 20);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
@@ -1531,7 +1765,7 @@ TEST(TrackedTest, TopKTreeIsCharged) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, AnnFloorOverTheLimitThrows) {
+TEST_F(TrackedTest, AnnFloorOverTheLimitThrows) {
   constexpr uint32_t kSlots = uint32_t{1} << 20;
   constexpr auto kSeed = std::numeric_limits<irs::score_t>::lowest();
   const auto base = TrackedMemory();
@@ -1553,7 +1787,7 @@ TEST(TrackedTest, AnnFloorOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, PhraseExpansionOverTheLimitThrows) {
+TEST_F(TrackedTest, PhraseExpansionOverTheLimitThrows) {
   constexpr size_t kTerms = 64 * 1024;
   irs::ByPhraseOptions phrase{TestAccount()};
   phrase.push_back<irs::ByTermOptions>().term =
@@ -1596,7 +1830,7 @@ TEST(TrackedTest, PhraseExpansionOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, DictionaryTrainingOverTheLimitThrows) {
+TEST_F(TrackedTest, DictionaryTrainingOverTheLimitThrows) {
   const auto texts = Texts(16 * 1024, 64);
   const auto frames = absl::StrJoin(texts, "");
   std::vector<size_t> sizes;
@@ -1619,7 +1853,7 @@ TEST(TrackedTest, DictionaryTrainingOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TextColumnCompressionOverTheLimitThrows) {
+TEST_F(TrackedTest, TextColumnCompressionOverTheLimitThrows) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   const auto texts = Texts(64 * 1024, 64);
@@ -1648,7 +1882,7 @@ TEST(TrackedTest, TextColumnCompressionOverTheLimitThrows) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, FlatRowsKeepTheirRowsInOneChargedArray) {
+TEST_F(TrackedTest, FlatRowsKeepTheirRowsInOneChargedArray) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1674,7 +1908,7 @@ TEST(TrackedTest, FlatRowsKeepTheirRowsInOneChargedArray) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedBufferGrowsThroughItsOwnersAllocator) {
+TEST_F(TrackedTest, TrackedBufferGrowsThroughItsOwnersAllocator) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1700,7 +1934,7 @@ TEST(TrackedTest, TrackedBufferGrowsThroughItsOwnersAllocator) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedBufferOverwriteReusesItsCapacity) {
+TEST_F(TrackedTest, TrackedBufferOverwriteReusesItsCapacity) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1732,7 +1966,7 @@ TEST(TrackedTest, TrackedBufferOverwriteReusesItsCapacity) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, StableVectorKeepsAddressesAndGrowsInSmallChunks) {
+TEST_F(TrackedTest, StableVectorKeepsAddressesAndGrowsInSmallChunks) {
   struct Big {
     Big(int value, int& alive) noexcept : value{value}, alive{&alive} {
       ++alive;
@@ -1789,7 +2023,7 @@ TEST(TrackedTest, StableVectorKeepsAddressesAndGrowsInSmallChunks) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedOwnedPtrFreesThroughItsElementsAllocator) {
+TEST_F(TrackedTest, TrackedOwnedPtrFreesThroughItsElementsAllocator) {
   struct Owner {
     explicit Owner(irs::TrackedAllocator<> alloc) : values(1024, alloc) {}
 
@@ -1813,7 +2047,7 @@ TEST(TrackedTest, TrackedOwnedPtrFreesThroughItsElementsAllocator) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedStringsChargeOnlyStringsLongerThanInline) {
+TEST_F(TrackedTest, TrackedStringsChargeOnlyStringsLongerThanInline) {
   constexpr std::array<std::string_view, 3> kWords{
     "", "short", "a string longer than any inline one"};
   int64_t long_bytes = 0;
@@ -1850,7 +2084,7 @@ TEST(TrackedTest, TrackedStringsChargeOnlyStringsLongerThanInline) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedStringsSortUniqueFreesTheDuplicatesItDrops) {
+TEST_F(TrackedTest, TrackedStringsSortUniqueFreesTheDuplicatesItDrops) {
   const auto base = TrackedMemory();
   {
     irs::containers::TrackedStrings strings{TestAccount()};
@@ -1868,7 +2102,7 @@ TEST(TrackedTest, TrackedStringsSortUniqueFreesTheDuplicatesItDrops) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, OwnedStringIsBuiltInPlaceAndHandedOverWithoutACopy) {
+TEST_F(TrackedTest, OwnedStringIsBuiltInPlaceAndHandedOverWithoutACopy) {
   const auto base = TrackedMemory();
   {
     const irs::TrackedAllocator<> alloc = TestAccount();
@@ -1912,7 +2146,7 @@ TEST(TrackedTest, OwnedStringIsBuiltInPlaceAndHandedOverWithoutACopy) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedStringsMoveTheirBytesBetweenThemselves) {
+TEST_F(TrackedTest, TrackedStringsMoveTheirBytesBetweenThemselves) {
   constexpr std::string_view kLong = "a string longer than any inline one";
   const auto base = TrackedMemory();
   {
@@ -1955,7 +2189,7 @@ TEST(TrackedTest, TrackedStringsMoveTheirBytesBetweenThemselves) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedStringsEraseIfFreesWhatItErases) {
+TEST_F(TrackedTest, TrackedStringsEraseIfFreesWhatItErases) {
   const auto base = TrackedMemory();
   {
     irs::containers::TrackedStrings strings{TestAccount()};
@@ -1978,7 +2212,7 @@ TEST(TrackedTest, TrackedStringsEraseIfFreesWhatItErases) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedBufferReservesExactly) {
+TEST_F(TrackedTest, TrackedBufferReservesExactly) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
@@ -1998,7 +2232,7 @@ TEST(TrackedTest, TrackedBufferReservesExactly) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedUniquePtrFreesTheMostDerivedObjectThroughAnyBase) {
+TEST_F(TrackedTest, TrackedUniquePtrFreesTheMostDerivedObjectThroughAnyBase) {
   struct First {
     virtual ~First() = default;
     uint64_t first = 0;
@@ -2021,7 +2255,7 @@ TEST(TrackedTest, TrackedUniquePtrFreesTheMostDerivedObjectThroughAnyBase) {
   EXPECT_EQ(0U, account.Used());
 }
 
-TEST(TrackedTest, TrackedObjectsChargeTheAccountTheyAreCreatedOn) {
+TEST_F(TrackedTest, TrackedObjectsChargeTheAccountTheyAreCreatedOn) {
   struct Base : irs::Tracked {
     virtual ~Base() = default;
   };
@@ -2050,7 +2284,7 @@ TEST(TrackedTest, TrackedObjectsChargeTheAccountTheyAreCreatedOn) {
   EXPECT_EQ(root, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedObjectsGiveTheirBytesBackWhenConstructionThrows) {
+TEST_F(TrackedTest, TrackedObjectsGiveTheirBytesBackWhenConstructionThrows) {
   struct Throwing : irs::Tracked {
     Throwing() { throw std::runtime_error{"constructor"}; }
     std::array<uint64_t, 64> values{};
@@ -2061,7 +2295,7 @@ TEST(TrackedTest, TrackedObjectsGiveTheirBytesBackWhenConstructionThrows) {
   EXPECT_EQ(0U, account.Used());
 }
 
-TEST(TrackedTest, SharedAndTrackedObjectsOutliveTheLocalBudgetTheyCameFrom) {
+TEST_F(TrackedTest, SharedAndTrackedObjectsOutliveTheLocalBudgetTheyCameFrom) {
   using Values = std::array<uint64_t, 64>;
   struct Owned : irs::Tracked {
     Values values{};
@@ -2081,7 +2315,7 @@ TEST(TrackedTest, SharedAndTrackedObjectsOutliveTheLocalBudgetTheyCameFrom) {
   EXPECT_EQ(0U, account.Used());
 }
 
-TEST(TrackedTest, TrackedSharedObjectsChargeObjectAndControlBlock) {
+TEST_F(TrackedTest, TrackedSharedObjectsChargeObjectAndControlBlock) {
   using Values = std::array<uint64_t, 64>;
   irs::SharedBudget account{irs::SharedBudget::kUnlimited};
   {

@@ -28,11 +28,9 @@
 #include <cstdint>
 #include <iresearch/common/serializer/serialization_traits.hpp>
 #include <string>
-#include <string_view>
+#include <vector>
 
-#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/string.hpp"
-#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -88,15 +86,10 @@ struct SegmentFiles {
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;
 
-void AppendSegmentFileNames(containers::TrackedStrings& names,
-                            std::string_view segment, uint8_t kinds);
+std::vector<std::string> SegmentFileNames(std::string_view segment,
+                                          uint8_t kinds);
 
-containers::TrackedStrings SegmentFileNames(std::string_view segment,
-                                            uint8_t kinds,
-                                            TrackedAllocator<> alloc);
-
-containers::TrackedStrings SegmentFileNames(const SegmentFiles& files,
-                                            TrackedAllocator<> alloc);
+std::vector<std::string> SegmentFileNames(const SegmentFiles& files);
 
 std::string FileName(uint64_t id);
 

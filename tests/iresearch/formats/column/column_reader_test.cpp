@@ -107,9 +107,8 @@ using enum duckdb::CompressionType;
 
 class ColumnReaderTest : public ::testing::Test {
  protected:
-  duckdb::DatabaseInstance& Db() {
-    return irs::DuckDBEngine::Instance().instance();
-  }
+  duckdb::DatabaseInstance& Db() { return *_db.instance; }
+  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 std::unique_ptr<const irs::SegmentReader> OpenNorms(
@@ -2093,8 +2092,7 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
       std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value{bound}))};
+      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
@@ -6049,14 +6047,16 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfOneShapeShredOnOneType) {
   while (auto chunk = result->Fetch()) {
     cw.Append(chunk->data[0], chunk->size());
   }
-  const auto& rgs = cw.Meta().variant_rgs;
+  ASSERT_TRUE(w.Commit(0));
+  dir.Seal("vshape", *w.TakeReader());
+  const auto meta = dir.ReadMeta("vshape");
+  const auto& rgs = meta.columns.front().variant_rgs;
   ASSERT_GT(rgs.size(), 16u);
   for (const auto& rg : rgs) {
     ASSERT_TRUE(rg.shredded);
     EXPECT_EQ(rg.shredded->type, rgs.front().shredded->type)
       << rg.shredded->type.ToString();
   }
-  ASSERT_TRUE(w.Commit(0));
 }
 
 // VARIANT, shredding forced on: shredded row groups reconstruct via unshred.
@@ -7928,8 +7928,7 @@ TEST_F(ColumnReaderTest, FilterGathersSkipBlocksWithoutOfferedRows) {
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
       std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value{bound}))};
+      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   for (const bool first_block : {true, false}) {
@@ -7995,8 +7994,8 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
         duckdb::Value{std::string{key}}));
   };
   const auto either = [&] {
-    auto any = std::make_unique<duckdb::BoundConjunctionExpression>(
-      Cmp::CONJUNCTION_OR);
+    auto any =
+      std::make_unique<duckdb::BoundConjunctionExpression>(Cmp::CONJUNCTION_OR);
     any->GetChildrenMutable().push_back(
       compare(Cmp::COMPARE_EQUAL, "tenant-1"));
     any->GetChildrenMutable().push_back(
@@ -8519,16 +8518,17 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfChangingShapesShredEachOnItsType) {
         expected.emplace_back(chunk->GetValue(0, k));
       }
     }
-    const auto& rgs = cw.Meta().variant_rgs;
-    ASSERT_EQ(rgs.size(), 3u);
-    ASSERT_TRUE(rgs[0].shredded);
-    ASSERT_TRUE(rgs[1].shredded);
-    EXPECT_NE(rgs[0].shredded->type, rgs[1].shredded->type)
-      << rgs[0].shredded->type.ToString();
-    EXPECT_FALSE(rgs[2].shredded);
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("vshapes", *w.TakeReader());
   }
+  const auto meta = dir.ReadMeta("vshapes");
+  const auto& rgs = meta.columns.front().variant_rgs;
+  ASSERT_EQ(rgs.size(), 3u);
+  ASSERT_TRUE(rgs[0].shredded);
+  ASSERT_TRUE(rgs[1].shredded);
+  EXPECT_NE(rgs[0].shredded->type, rgs[1].shredded->type)
+    << rgs[0].shredded->type.ToString();
+  EXPECT_FALSE(rgs[2].shredded);
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "vshapes");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);

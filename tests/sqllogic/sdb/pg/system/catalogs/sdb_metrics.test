@@ -66,6 +66,7 @@ external_file_cache_used_bytes	memory the cache of remote and in-memory index fi
 http_connections	Open HTTP client connections
 index_upload_pending_bytes	bytes written to index files on an object store whose upload has not completed
 index_uploads_pending	index files being written to an object store whose upload has not completed
+memory_used_bytes	memory that counts against memory_limit, in bytes
 pg_connections	Open pg-wire client connections
 
 

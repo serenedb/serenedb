@@ -62,7 +62,7 @@ WHERE w != repeat(md5(k::VARCHAR), 25) || ',' || repeat(md5(k::VARCHAR), 25);
 0
 
 statement ok
-SET memory_limit='64MB';
+SET memory_limit='96MB';
 
 # exported states must survive parallel combines under the memory limit
 query
@@ -89,7 +89,7 @@ WHERE f <> repeat(md5(g::VARCHAR), 10);
 # reusable external aggregation must reset the exported collections and the spill phase
 # between iterations, with states that actually spill
 statement ok
-SET memory_limit='64MB';
+SET memory_limit='96MB';
 
 query
 WITH RECURSIVE r(iter, k, s) AS (

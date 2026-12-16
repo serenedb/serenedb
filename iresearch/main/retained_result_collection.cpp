@@ -76,6 +76,9 @@ void ChunkRetainedCollection::Finalize() {
 		collection = batched->FetchCollection();
 		batched.reset();
 	}
+	if (collection->Count() == 1) {
+		only_row = FetchRaw();
+	}
 }
 
 idx_t ChunkRetainedCollection::Count() const {
@@ -92,7 +95,10 @@ ColumnDataCollection &ChunkRetainedCollection::Get() {
 
 std::unique_ptr<DataChunk> ChunkRetainedCollection::FetchRaw() {
 	D_ASSERT(collection);
-	if (scan_exhausted) {
+	if (only_row) {
+		return std::move(only_row);
+	}
+	if (scan_exhausted || collection->Count() == 0) {
 		return nullptr;
 	}
 	auto result = std::make_unique<DataChunk>();

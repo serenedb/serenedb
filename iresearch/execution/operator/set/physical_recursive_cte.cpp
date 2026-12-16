@@ -174,9 +174,13 @@ std::unique_ptr<GroupedAggregateHashTable> RecursiveCTEState::CreateUsingKeyHash
 }
 
 RecursiveCTEState::~RecursiveCTEState() {
-	metrics.Log(partial_key_indexes);
-	if (epoch_metrics) {
-		metrics.LogEpochSummary(*epoch_metrics);
+	try {
+		metrics.Log(partial_key_indexes);
+		if (epoch_metrics) {
+			metrics.LogEpochSummary(*epoch_metrics);
+		}
+	} catch (const OutOfMemoryException &) {
+	} catch (const IOException &) {
 	}
 }
 

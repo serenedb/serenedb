@@ -714,9 +714,9 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	if (new_config.buffer_pool) {
 		config.buffer_pool = std::move(new_config.buffer_pool);
 	} else {
-		config.buffer_pool = std::make_shared<BufferPool>(*config.block_allocator, config.options.maximum_memory,
-		                                                 config.options.allocator_bulk_deallocation_flush_threshold,
-		                                                 config.options.external_file_cache_min_memory);
+		config.buffer_pool = std::make_shared<BufferPool>(
+		    config.allocator.Budget().Account(), *config.block_allocator, config.options.maximum_memory,
+		    config.options.allocator_bulk_deallocation_flush_threshold, config.options.external_file_cache_min_memory);
 	}
 	config.create_internal_catalog = new_config.create_internal_catalog;
 	config.create_client_context = new_config.create_client_context;

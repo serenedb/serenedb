@@ -2200,6 +2200,23 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
   return sections;
 }
 
+void Writes::Stage(duckdb::ClientContext& context,
+                   std::span<const std::shared_ptr<Store>> layouts) {
+  for (auto& [store_id, w] : _writes) {
+    if (w.owner && w.prepared) {
+      w.staged = w.store->Stage(context, std::move(w.commit));
+    }
+  }
+  _staged_layouts.resize(layouts.size());
+  for (size_t i = 0; i != layouts.size(); ++i) {
+    auto& store = *layouts[i];
+    const auto* w = FindStoreWrites(store.GetId());
+    if (store.HasVersions() && !(w && w->staged.state)) {
+      _staged_layouts[i] = store.StageConfig();
+    }
+  }
+}
+
 bool Writes::CrossTable() const {
   if (!_reference_checks.empty()) {
     return true;
@@ -2233,7 +2250,7 @@ std::vector<absl::Mutex*> Writes::CommitMutexes(
   return mutexes;
 }
 
-void Writes::Apply(duckdb::ClientContext& context, Tick tick,
+void Writes::Apply(Tick tick,
                    std::span<const std::shared_ptr<Store>> layouts) noexcept {
   for (const auto& store : layouts) {
     store->CommitLayout(_session);
@@ -2244,13 +2261,7 @@ void Writes::Apply(duckdb::ClientContext& context, Tick tick,
     }
     if (w.prepared) {
       try {
-        auto& table = *w.store;
-        if (!w.commit.segments.empty()) {
-          w.store->NudgeCompaction();
-        }
-        if (table.Apply(context, tick, std::move(w.commit))) {
-          QueueReleaseCleanup(w.store, tick);
-        }
+        w.store->Apply(tick, std::move(w.staged));
       } catch (const std::exception& e) {
         SDB_FATAL(
           SEARCH, "commit: applying to table ", store_id,
@@ -2259,9 +2270,13 @@ void Writes::Apply(duckdb::ClientContext& context, Tick tick,
       w.transactions.clear();
     }
   }
-  for (const auto& store : layouts) {
+  for (size_t i = 0; i != layouts.size(); ++i) {
+    const auto& store = layouts[i];
+    if (!_staged_layouts[i].state) {
+      continue;
+    }
     try {
-      store->PublishLayout(tick);
+      store->PublishConfig(tick, std::move(_staged_layouts[i]));
     } catch (const std::exception& e) {
       SDB_FATAL(
         SEARCH, "commit: publishing the layout of table ", store->GetId(),
@@ -2300,6 +2315,7 @@ void Writes::Abort() noexcept {
   }
   _listed.store(nullptr, std::memory_order_relaxed);
   _writes.clear();
+  _staged_layouts.clear();
   _reference_checks.clear();
   if (const auto conflict = std::exchange(_conflict, 0)) {
     catalog::Transactions::Get().AwaitPublished(conflict);

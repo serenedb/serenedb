@@ -829,6 +829,7 @@ void InvertedIndexEntry::BeforeDrop(duckdb::CatalogTransaction transaction) {
     _search_table->ClaimLayout(transaction.GetContext(),
                                GetTableName().GetIdentifierName(),
                                search::TableChange::Layout);
+    _search_table->PrepareIndexRemoval(oid);
   }
 }
 

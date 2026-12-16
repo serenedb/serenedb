@@ -14,7 +14,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "simdjson.h"
 
+#include <exception>
 #include <string_view>
+#include <utility>
 
 namespace duckdb {
 
@@ -27,8 +29,8 @@ struct JSONParserBuffers {
 		auto &buffers = *static_cast<JSONParserBuffers *>(context);
 		try {
 			return buffers.allocator.AllocateData(size);
-		} catch (std::exception &ex) {
-			buffers.error = ErrorData(ex);
+		} catch (...) {
+			buffers.error = std::current_exception();
 			return nullptr;
 		}
 	}
@@ -37,19 +39,17 @@ struct JSONParserBuffers {
 	}
 
 	void ThrowIfFailed(simdjson::error_code code) {
-		if (code == simdjson::MEMALLOC && error.HasError()) [[unlikely]] {
+		if (code == simdjson::MEMALLOC && error) [[unlikely]] {
 			ThrowError();
 		}
 	}
 	[[noreturn, gnu::noinline]] void ThrowError() {
-		auto failure = std::move(error);
-		error = ErrorData();
-		failure.Throw();
+		std::rethrow_exception(std::exchange(error, nullptr));
 	}
 
 	irs::TrackedAllocator<> allocator;
 	simdjson::buffer_allocator callbacks;
-	ErrorData error;
+	std::exception_ptr error;
 };
 
 inline std::string_view TrimJSONToken(std::string_view token) {

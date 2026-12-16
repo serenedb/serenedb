@@ -76,8 +76,8 @@ GroupCommit<SyncFiles>& FlushSyncs() {
 void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
                   std::string_view name, uint8_t kinds) {
   std::vector<std::string> paths;
-  for (const auto& file : SegmentFileNames(name, kinds, GlobalAccount())) {
-    paths.push_back(fs.JoinPath(root, file.AsView()));
+  for (const auto& file : SegmentFileNames(name, kinds)) {
+    paths.push_back(fs.JoinPath(root, file));
   }
   if (paths.empty()) {
     return;
@@ -207,10 +207,8 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   const auto& directory = segments.front().segment->Directory();
   SyncFiles files{.fs = &directory.Fs()};
   for (const auto& [segment, deleted] : segments) {
-    for (const auto& name :
-         SegmentFileNames(segment->Files(), GlobalAccount())) {
-      files.paths.push_back(
-        directory.Fs().JoinPath(directory.Root(), name.AsView()));
+    for (const auto& name : SegmentFileNames(segment->Files())) {
+      files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));
     }
   }
   duckdb::TaskScheduler::BlockingScope blocking;
@@ -233,10 +231,7 @@ Segment::~Segment() {
     if (_parts[part] && _parts[part]->Release(part) && released) {
       const auto kinds =
         static_cast<uint8_t>(_entry.files.kinds & kFileParts[part]);
-      released->Release(
-        containers::OwnedString{GlobalAccount(),
-                                FileName(_entry.files.Id(LowestKind(kinds)))},
-        kinds);
+      released->Release(FileName(_entry.files.Id(LowestKind(kinds))), kinds);
     }
   }
 }

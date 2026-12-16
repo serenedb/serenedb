@@ -1673,6 +1673,8 @@ struct ST_IsValid {
 			try {
 				const auto geom = lstate.Deserialize(geom_blob);
 				return geom.is_valid();
+			} catch (const OutOfMemoryException &) {
+				throw;
 			} catch (...) {
 				return false;
 			}

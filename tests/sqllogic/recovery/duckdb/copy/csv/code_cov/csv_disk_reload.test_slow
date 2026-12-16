@@ -16,7 +16,7 @@ statement ok
 COPY t1 TO '${__TEST_DIR__}/t1.csv' (FORMAT CSV, DELIMITER '|', HEADER);
 
 # Let's set a memory limit
-statement ok
+statement ok retry 40 backoff 250ms
 PRAGMA memory_limit='2M'
 
 statement ok

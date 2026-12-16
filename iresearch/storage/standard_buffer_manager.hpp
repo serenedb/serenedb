@@ -126,18 +126,6 @@ public:
 	bool HasTemporaryDirectory() const final;
 
 protected:
-	class BufferAllocatorBackend final : public irs::AllocatorBackend {
-	public:
-		explicit BufferAllocatorBackend(StandardBufferManager &manager);
-
-		data_ptr_t AllocateData(size_t size) final;
-		void FreeData(data_ptr_t pointer, size_t size) noexcept final;
-		data_ptr_t ReallocateData(data_ptr_t pointer, size_t old_size, size_t size) final;
-
-	private:
-		StandardBufferManager &manager;
-	};
-
 	//! Helper
 	TempBufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
 	                                             std::unique_ptr<FileBuffer> *buffer, const char *error_message);
@@ -227,10 +215,8 @@ protected:
 	TemporaryFileData temporary_directory;
 	//! The temporary id used for managed buffers
 	ABSL_CACHELINE_ALIGNED std::atomic<block_id_t> temporary_id;
-	//! Allocator associated with the buffer manager, that passes all allocations through this buffer manager
-	ABSL_CACHELINE_ALIGNED BufferAllocatorBackend buffer_allocator_backend;
 	//! Block manager for temp data
-	std::unique_ptr<BlockManager> temp_block_manager;
+	ABSL_CACHELINE_ALIGNED std::unique_ptr<BlockManager> temp_block_manager;
 	//! Temporary evicted memory data per tag
 	std::atomic<CheckedInteger<idx_t, InternalException>> evicted_data_per_tag[MEMORY_TAG_COUNT];
 	//! Buffers written to and read back from temporary files per tag, since start

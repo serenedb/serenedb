@@ -111,6 +111,9 @@ void TransactionContext::Commit() {
 		if (error.Type() == ExceptionType::INVALID) {
 			error.Throw();
 		}
+		if (error.Type() == ExceptionType::OUT_OF_MEMORY) {
+			error.Throw("Failed to commit: ");
+		}
 		throw TransactionException("Failed to commit: %s", error.RawMessage());
 	}
 	for (auto &state : context.registered_state->States()) {

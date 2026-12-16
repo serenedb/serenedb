@@ -73,6 +73,7 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   std::string GetObjectType() final { return ObjectType(); }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
+  bool CountsOwnMemory() const final { return true; }
 
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Dictionary()
     const noexcept {
@@ -96,6 +97,7 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
   duckdb::optional_idx GetEstimatedCacheMemory() const final {
     return _bytes.GetSize();
   }
+  bool CountsOwnMemory() const final { return true; }
 
   std::span<const uint8_t> Bytes() const noexcept {
     return {_bytes.get(), _bytes.GetSize()};

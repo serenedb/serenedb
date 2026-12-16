@@ -53,6 +53,11 @@
 namespace sdb::connector {
 namespace {
 
+int CompactionErrorCode(const absl::Status& status) noexcept {
+  return absl::IsResourceExhausted(status) ? ERRCODE_OUT_OF_MEMORY
+                                           : ERRCODE_INTERNAL_ERROR;
+}
+
 enum class Scope : uint8_t {
   Database,
   Schema,
@@ -261,7 +266,7 @@ void CompactInvertedStorage(search::Store& inverted,
     context.InterruptCheck();
     if (!res.ok()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(CompactionErrorCode(res)),
         ERR_MSG("compact_index: compaction failed: ", res.message()));
     }
     if (contended) {
@@ -474,7 +479,7 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
         context, GetIntSetting(context, "sdb_compact_target_segments"));
       if (!status.ok()) {
         context.InterruptCheck();
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(CompactionErrorCode(status)),
                         ERR_MSG("failed to compact table \"", step.name,
                                 "\": ", status.message()));
       }

@@ -1642,7 +1642,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 
 		// However, we will limit the initial capacity so we don't do a huge over-allocation
 		const auto n_threads = TaskScheduler::QueryThreads(gstate.context);
-		const auto memory_limit = BufferManager::GetBufferManager(gstate.context).GetMaxMemory();
+		const auto memory_limit = BufferManager::GetBufferManager(gstate.context).GetOperatorMemoryLimit();
 		const idx_t thread_limit = LossyNumericCast<idx_t>(0.6 * double(memory_limit) / double(n_threads));
 
 		const idx_t size_per_entry = partition.data->SizeInBytes() / MaxValue<idx_t>(partition.data->Count(), 1) +

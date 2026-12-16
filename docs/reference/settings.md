@@ -123,7 +123,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
+`max_memory`, also named `memory_limit`, caps the memory that queries, inverted indexes, [background compaction](../search/visibility-and-maintenance.md#background-compaction) and the [external file cache](../operate/storage.md) share: 80% of the machine's memory by default. At the limit, cached blocks are evicted and data of queries goes to `temp_directory`, and what still does not fit fails with an out-of-memory error. Some small allocations are not counted, so the server can use somewhat more than the limit. The `memory_used_bytes` metric of the `sdb_metrics` system table tells how much memory counts against the limit. The limit takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 

@@ -71,22 +71,11 @@ std::vector<std::string> SegmentFilesOf(
   std::span<const irs::SegmentView> segments) {
   std::vector<std::string> files;
   for (const auto& segment : segments) {
-    for (const auto& name :
-         irs::SegmentFileNames(segment.Base().Files(), TestAccount())) {
-      files.emplace_back(name.AsView());
-    }
+    absl::c_move(irs::SegmentFileNames(segment.Base().Files()),
+                 std::back_inserter(files));
   }
   absl::c_sort(files);
   return files;
-}
-
-std::vector<std::string> FileNamesOf(std::string_view segment, uint8_t kinds) {
-  std::vector<std::string> names;
-  for (const auto& name :
-       irs::SegmentFileNames(segment, kinds, TestAccount())) {
-    names.emplace_back(name.AsView());
-  }
-  return names;
 }
 
 bytes_view Bytes(const duckdb::FilePin& pin) { return {pin.Ptr(), pin.Size()}; }
@@ -4642,7 +4631,7 @@ TEST_P(DirectoryTestCase, remove_released) {
   const auto first = irs::FileName(1);
   const auto second = irs::FileName(2);
   for (const auto& segment : {first, second}) {
-    for (const auto& name : FileNamesOf(segment, kKinds)) {
+    for (const auto& name : irs::SegmentFileNames(segment, kKinds)) {
       create(name);
     }
   }
@@ -4669,10 +4658,10 @@ TEST_P(DirectoryTestCase, remove_released) {
   EXPECT_FALSE(released->Empty());
   EXPECT_EQ(2, dir.RemoveReleased());
   EXPECT_TRUE(released->Empty());
-  for (const auto& name : FileNamesOf(second, kKinds)) {
+  for (const auto& name : irs::SegmentFileNames(second, kKinds)) {
     EXPECT_FALSE(dir.Has(name)) << name;
   }
-  for (const auto& name : FileNamesOf(first, kKinds)) {
+  for (const auto& name : irs::SegmentFileNames(first, kKinds)) {
     EXPECT_TRUE(dir.Has(name)) << name;
   }
 
@@ -4739,7 +4728,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
     ASSERT_EQ(0, tracker.Bytes());
     ASSERT_TRUE(idx.Commit({}, {}).file);
   }
-  const auto files = FileNamesOf("seg", tracker.Kinds());
+  const auto files = irs::SegmentFileNames("seg", tracker.Kinds());
   ASSERT_EQ(std::vector<std::string>{irs::FileName("seg", irs::kIdxFormatExt)},
             files);
   ASSERT_EQ(dir.Files(), files);
@@ -5056,7 +5045,7 @@ TEST_F(DirectoryHookTest, remove_failures) {
   } fs{::tests::DatabaseFileSystem()};
 
   const auto file_of = [](uint64_t id) {
-    return FileNamesOf(irs::FileName(id), irs::kColFile).front();
+    return irs::SegmentFileNames(irs::FileName(id), irs::kColFile).front();
   };
   fs.failing = file_of(1);
 
@@ -5133,7 +5122,7 @@ TEST_F(DirectoryHookTest, failed_object_removal_is_retried) {
   auto store = ::tests::ObjectStoreDirectory(this);
   ASSERT_NE(nullptr, store);
   const auto segment = irs::FileName(1);
-  const auto file = FileNamesOf(segment, irs::kColFile).front();
+  const auto file = irs::SegmentFileNames(segment, irs::kColFile).front();
   store->Create(file)->Close();
   {
     const irs::FileTracker hold{store->Fs(), store->Root(), segment,
@@ -5170,8 +5159,8 @@ TEST(DirectoryTest, released_segments_notify_until_closed) {
 
   auto taken = released->Take();
   ASSERT_EQ(1, taken.size());
-  EXPECT_EQ(irs::FileName(1), taken.Name(0));
-  EXPECT_EQ(irs::kColFile, taken.Kinds(0));
+  EXPECT_EQ(irs::FileName(1), taken.front().name);
+  EXPECT_EQ(irs::kColFile, taken.front().kinds);
   EXPECT_TRUE(released->Empty());
   released->Return(std::move(taken));
   EXPECT_FALSE(released->Empty());
@@ -5188,9 +5177,9 @@ TEST(DirectoryTest, released_segments_notify_until_closed) {
 
 TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
   auto& fs = ::tests::DatabaseFileSystem();
-  irs::ReleasedSegmentList dropped;
+  std::vector<irs::ReleasedSegment> dropped;
   size_t drops = 0;
-  const auto drop = [&](irs::ReleasedSegmentList segments) noexcept {
+  const auto drop = [&](std::vector<irs::ReleasedSegment> segments) noexcept {
     ++drops;
     dropped = std::move(segments);
   };
@@ -5207,9 +5196,9 @@ TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
   held.reset();
   ASSERT_EQ(1, drops);
   ASSERT_EQ(2, dropped.size());
-  EXPECT_EQ(irs::FileName(1), dropped.Name(0));
-  EXPECT_EQ(irs::FileName(2), dropped.Name(1));
-  EXPECT_EQ(irs::kDocFile, dropped.Kinds(1));
+  EXPECT_EQ(irs::FileName(1), dropped[0].name);
+  EXPECT_EQ(irs::FileName(2), dropped[1].name);
+  EXPECT_EQ(irs::kDocFile, dropped[1].kinds);
   EXPECT_TRUE(released->Empty());
 
   const auto idle = std::make_shared<irs::ReleasedSegments>();
@@ -5220,7 +5209,7 @@ TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
   idle->Drop(drop);
   ASSERT_EQ(2, drops);
   ASSERT_EQ(1, dropped.size());
-  EXPECT_EQ(irs::FileName(3), dropped.Name(0));
+  EXPECT_EQ(irs::FileName(3), dropped[0].name);
 }
 
 }  // namespace

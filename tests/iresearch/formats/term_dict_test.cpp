@@ -36,6 +36,7 @@
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -1763,8 +1764,9 @@ TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
 }
 
 size_t UsedOutsideBufferPool(duckdb::DatabaseInstance& db) {
-  return irs::gRootBudget.Used() -
-         duckdb::BufferManager::GetBufferManager(db).GetUsedMemory();
+  return irs::gRootBudget.Used() - duckdb::BufferManager::GetBufferManager(db)
+                                     .GetBufferPool()
+                                     .GetUsedMemory();
 }
 
 TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {

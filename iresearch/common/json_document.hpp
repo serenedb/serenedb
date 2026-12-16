@@ -720,7 +720,8 @@ public:
 
 	static std::unique_ptr<JSONDocument> Parse(const char *data, idx_t len, JSONReadFlags flags = JSONReadFlags::NONE);
 	static std::unique_ptr<JSONDocument> TryParse(const char *data, idx_t len, JSONParseError &error,
-	                                         JSONReadFlags flags = JSONReadFlags::NONE);
+	                                         JSONReadFlags flags = JSONReadFlags::NONE,
+	                                         irs::TrackedAllocator<> allocator = irs::GlobalAccount());
 
 	JSONValue GetRoot() const;
 	std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;

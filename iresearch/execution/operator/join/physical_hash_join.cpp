@@ -399,8 +399,12 @@ public:
 	}
 
 	~HashJoinGlobalSinkState() override {
-		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
-		           {{"total_probe_matches", absl::StrCat(hash_table->total_probe_matches.load())}});
+		try {
+			DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
+			           {{"total_probe_matches", absl::StrCat(hash_table->total_probe_matches.load())}});
+		} catch (const OutOfMemoryException &) {
+		} catch (const IOException &) {
+		}
 	}
 
 	void ScheduleFinalize(Pipeline &pipeline, Event &event);

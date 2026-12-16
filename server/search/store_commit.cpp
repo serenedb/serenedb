@@ -44,6 +44,7 @@
 
 #include "catalog/transaction.h"
 #include "search/store.h"
+#include "search/task.h"
 #include "search/version_chain.tpp"
 
 namespace sdb::search {
@@ -155,9 +156,10 @@ bool Dead(const StoreEntry& entry) noexcept {
   return entry.deleted && entry.deleted->Count() >= entry.Docs();
 }
 
-bool LeaveDead(StoreVersion& state, Tick tick) {
+bool LeaveDead(StagedVersion& staged) {
+  auto& state = *staged.state;
   std::shared_ptr<MovedSegments> moved;
-  std::shared_ptr<const MovedSegment> deleted;
+  std::shared_ptr<MovedSegment> deleted;
   std::erase_if(state.entries, [&](const auto& entry) {
     if (!Dead(*entry)) {
       return false;
@@ -167,8 +169,8 @@ bool LeaveDead(StoreVersion& state, Tick tick) {
                               irs::GlobalAccount(), *state.moved)
                           : irs::MakeTrackedShared<MovedSegments>(
                               irs::GlobalAccount(), irs::GlobalAccount());
-      deleted = irs::MakeTrackedShared<const MovedSegment>(
-        irs::GlobalAccount(), MovedSegment{.tick = tick});
+      deleted = irs::MakeTrackedShared<MovedSegment>(irs::GlobalAccount());
+      staged.ticks.push_back(&deleted->tick);
     }
     moved->insert_or_assign(entry->Id(), deleted);
     return true;
@@ -716,14 +718,16 @@ std::shared_ptr<const StoreVersion> Store::State() const {
   return _versions->Latest(catalog::Transactions::Get().SharedWalks());
 }
 
-void Store::Publish(std::shared_ptr<StoreVersion> state, Tick tick,
-                    Tick layout) {
-  state->tick = tick;
-  state->layout = layout;
-  state->config = _config;
-  CountPieces(*state);
-  state->Seal(Head().state.get());
-  _versions->Publish(std::move(state), tick);
+void Store::Publish(Tick tick, StagedVersion&& staged) {
+  for (auto* at : staged.ticks) {
+    *at = tick;
+  }
+  auto& state = *staged.state;
+  state.tick = tick;
+  absl::MutexLock lock{&_state_mutex};
+  state.config = _config;
+  CountPieces(state);
+  _versions->Publish(std::move(staged.state), tick);
 }
 
 void Store::CountPieces(const StoreVersion& state) noexcept {
@@ -1146,18 +1150,20 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   return delta;
 }
 
-bool Store::Apply(duckdb::ClientContext& context, Tick tick,
-                  StoreCommit&& commit) {
+StagedVersion Store::Stage(duckdb::ClientContext& context,
+                           StoreCommit&& commit) {
   absl::MutexLock lock{&_state_mutex};
-  auto next =
-    irs::MakeTrackedShared<StoreVersion>(irs::GlobalAccount(), *Head().state);
+  auto next = SameEntries();
+  StagedVersion staged{
+    .state = next,
+    .ticks = {&next->layout},
+    .writes = commit.piece.segment || !commit.segments.empty() ||
+              !commit.removals.empty() || !commit.patches.empty(),
+    .adds_segments = !commit.segments.empty(),
+  };
   auto& entries = next->entries;
   if (commit.manifest) {
     next->manifest = std::move(commit.manifest);
-  }
-  if (commit.piece.segment || !commit.segments.empty() ||
-      !commit.removals.empty() || !commit.patches.empty()) {
-    _last_write.store(tick, std::memory_order_release);
   }
   const auto committed = entries.size();
   if (commit.piece.segment) {
@@ -1222,17 +1228,35 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     if (change.patch) {
       ApplyPatches(*entry, change.patch->fields, parallel);
       if (change.index < committed) {
-        entry->patched.emplace_back(tick, RowsOf(*change.patch));
+        entry->patched.emplace_back(Tick{0}, RowsOf(*change.patch));
       }
     }
     change.rewritten = std::move(entry);
   });
   for (auto& change : changes) {
+    if (change.patch && change.index < committed && !Dead(*change.rewritten)) {
+      staged.ticks.push_back(&change.rewritten->patched.back().tick);
+    }
     entries[change.index] = std::move(change.rewritten);
   }
-  const bool emptied = LeaveDead(*next, tick);
-  Publish(std::move(next), tick, tick);
-  return emptied || tracked;
+  const bool emptied = LeaveDead(staged);
+  staged.releases = emptied || tracked;
+  next->Seal(Head().state.get());
+  return staged;
+}
+
+void Store::Apply(Tick tick, StagedVersion&& staged) {
+  if (staged.writes) {
+    _last_write.store(tick, std::memory_order_release);
+  }
+  if (staged.adds_segments) {
+    NudgeCompaction();
+  }
+  const bool releases = staged.releases;
+  Publish(tick, std::move(staged));
+  if (releases) {
+    QueueReleaseCleanup(shared_from_this(), tick);
+  }
 }
 
 std::shared_ptr<StoreEntry> Store::SegmentEntry(
@@ -1364,11 +1388,10 @@ Store::Replacement Store::PrepareReplace(
   return replacement;
 }
 
-std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
-                                                   Replacement&& replacement) {
+StagedVersion Store::StageReplace(Replacement&& replacement) {
   absl::MutexLock lock{&_state_mutex};
-  auto next =
-    irs::MakeTrackedShared<StoreVersion>(irs::GlobalAccount(), *Head().state);
+  auto next = SameEntries();
+  StagedVersion staged{.state = next, .ticks = {&next->layout}};
   auto& entries = next->entries;
   auto moved = next->moved ? irs::MakeTrackedShared<MovedSegments>(
                                irs::GlobalAccount(), *next->moved)
@@ -1380,7 +1403,7 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
   auto at = entries.size();
   for (const auto id : replacement.replaced) {
     if (const auto i = positions[id]; i != entries.size()) {
-      sources.try_emplace(id, MovedSegment{.tick = tick});
+      sources.try_emplace(id);
       at = std::min(at, i);
     }
   }
@@ -1390,8 +1413,10 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
     }
   }
   for (auto& [id, source] : sources) {
-    moved->insert_or_assign(id, irs::MakeTrackedShared<const MovedSegment>(
-                                  irs::GlobalAccount(), std::move(source)));
+    auto left = irs::MakeTrackedShared<MovedSegment>(irs::GlobalAccount(),
+                                                     std::move(source));
+    staged.ticks.push_back(&left->tick);
+    moved->insert_or_assign(id, std::move(left));
   }
   std::erase_if(
     entries, [&](const auto& entry) { return sources.contains(entry->Id()); });
@@ -1403,12 +1428,12 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
       entries.push_back(std::move(entry));
     }
   }
-  LeaveDead(*next, tick);
-  Publish(next, tick, tick);
-  return next;
+  LeaveDead(staged);
+  next->Seal(Head().state.get());
+  return staged;
 }
 
-void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {
+StagedVersion Store::StageReopen(std::span<const uint64_t> entries) {
   absl::MutexLock lock{&_state_mutex};
   auto next = SameEntries();
   const EntryPositions positions{next->entries,
@@ -1423,13 +1448,10 @@ void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {
     reopened = true;
   }
   if (!reopened) {
-    return;
+    return {};
   }
-  next->tick = tick;
-  next->config = _config;
-  CountPieces(*next);
   next->Seal(nullptr);
-  _versions->Publish(std::move(next), tick);
+  return {.state = std::move(next)};
 }
 
 bool Store::Collectable(Tick oldest) const {
@@ -1443,7 +1465,7 @@ bool Store::Collectable(Tick oldest) const {
          });
 }
 
-void Store::Collect(Tick tick, Tick oldest) {
+StagedVersion Store::StageCollect(Tick oldest) {
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   const auto settled = [&](const auto& entry) {
@@ -1453,7 +1475,7 @@ void Store::Collect(Tick tick, Tick oldest) {
   const bool patched = absl::c_any_of(
     state.entries, [&](const auto& entry) { return Settled(*entry, oldest); });
   if (!moved && !patched) {
-    return;
+    return {};
   }
   auto next = SameEntries();
   if (moved) {
@@ -1474,7 +1496,8 @@ void Store::Collect(Tick tick, Tick oldest) {
       entry = std::move(pruned);
     }
   }
-  Publish(std::move(next), tick, state.layout);
+  next->Seal(&state);
+  return {.state = std::move(next)};
 }
 
 void Store::SetConfig(
@@ -1483,11 +1506,21 @@ void Store::SetConfig(
   _config = std::move(config);
 }
 
-void Store::PublishConfig(Tick tick) {
+StagedVersion Store::StageConfig() {
   absl::MutexLock lock{&_state_mutex};
-  if (Head().state->config != _config) {
-    Publish(SameEntries(), tick, tick);
+  auto next = SameEntries();
+  next->Seal(Head().state.get());
+  return {.state = next, .ticks = {&next->layout}};
+}
+
+void Store::PublishConfig(Tick tick, StagedVersion&& staged) {
+  {
+    absl::MutexLock lock{&_state_mutex};
+    if (Head().state->config == _config) {
+      return;
+    }
   }
+  Publish(tick, std::move(staged));
 }
 
 bool Store::Unsettled() const {

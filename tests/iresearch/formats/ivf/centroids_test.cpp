@@ -321,8 +321,8 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
 }
 
 TEST(centroids_meta_test, an_unknown_metric_is_refused) {
-  auto& db = DuckDBEngine::Instance().instance();
-  ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  duckdb::DuckDB db = ::tests::NewInstance();
+  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   dir.Seal("seg", [](duckdb::BinarySerializer& out) {
     out.WriteList(kSegIvf, "ivf", 1,
                   [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
@@ -493,9 +493,9 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  auto& db = DuckDBEngine::Instance().instance();
-  ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
-  WriteVectorColumn(dir, db, kVec, d, data);
+  duckdb::DuckDB db = ::tests::NewInstance();
+  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
+  WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
   SegmentReader r{
@@ -522,9 +522,9 @@ TEST(centroids_builder_test,
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  auto& db = DuckDBEngine::Instance().instance();
-  ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
-  WriteVectorColumn(dir, db, kVec, d, data);
+  duckdb::DuckDB db = ::tests::NewInstance();
+  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
+  WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
   SegmentReader r{

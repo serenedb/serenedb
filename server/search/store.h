@@ -43,7 +43,6 @@
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
@@ -202,8 +201,10 @@ class Store final : public std::enable_shared_from_this<Store>,
   }
 
   StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows) const;
-  [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
-                           StoreCommit&& commit);
+  StagedVersion Stage(duckdb::ClientContext& context, StoreCommit&& commit)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
+  void Apply(Tick tick, StagedVersion&& staged)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
 
   struct Replacement {
     std::vector<uint64_t> replaced;
@@ -216,18 +217,20 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::span<const std::span<const irs::FieldPatch>> folded,
     std::vector<std::shared_ptr<StoreEntry>>&& added,
     std::vector<irs::DocMap>&& maps, uint64_t memory_below) const;
-  std::shared_ptr<const StoreVersion> Replace(Tick tick,
-                                              Replacement&& replacement);
+  StagedVersion StageReplace(Replacement&& replacement)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
   std::shared_ptr<StoreEntry> SegmentEntry(irs::WrittenSegment&& segment) const;
 
-  void Reopen(Tick tick, std::span<const uint64_t> segments)
+  StagedVersion StageReopen(std::span<const uint64_t> segments)
     ABSL_LOCKS_EXCLUDED(_state_mutex);
 
   bool Collectable(Tick oldest) const;
-  void Collect(Tick tick, Tick oldest);
+  StagedVersion StageCollect(Tick oldest) ABSL_LOCKS_EXCLUDED(_state_mutex);
   void SetConfig(std::shared_ptr<const catalog::InvertedIndexConfig> config)
     ABSL_LOCKS_EXCLUDED(_state_mutex);
-  void PublishConfig(Tick tick) ABSL_LOCKS_EXCLUDED(_state_mutex);
+  StagedVersion StageConfig() ABSL_LOCKS_EXCLUDED(_state_mutex);
+  void PublishConfig(Tick tick, StagedVersion&& staged)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
 
   absl::Mutex& CommitMutex() const noexcept ABSL_LOCK_RETURNED(_commit_mutex) {
     return _commit_mutex;
@@ -314,7 +317,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::vector<SegmentReplacement> replacements);
 
   StoreReplay* Replay();
-  void CollectFiles(irs::containers::TrackedStrings& files) const;
+  void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays);
   bool FinishReplay();
@@ -350,8 +353,8 @@ class Store final : public std::enable_shared_from_this<Store>,
                                             Scope scope) const;
   std::shared_ptr<StoreVersion> SameEntries() const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
-  void Publish(std::shared_ptr<StoreVersion> state, Tick tick, Tick layout)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
+  void Publish(Tick tick, StagedVersion&& staged)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
   void CountPieces(const StoreVersion& state) noexcept;
   StoreStats VersionStats() const;
   void OpenVersions(std::shared_ptr<const catalog::InvertedIndexConfig> config);
@@ -379,7 +382,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::span<const std::span<const irs::FieldPatch>> folded,
     std::vector<std::shared_ptr<StoreEntry>> added,
     std::vector<irs::DocMap> maps, uint64_t memory_below, bool logged);
-  void CommitUnlogged(absl::FunctionRef<void(Tick)> apply);
+  void CommitUnlogged(absl::FunctionRef<StagedVersion()> stage);
   irs::WrittenSegment ReplayPiece(duckdb::ClientContext& context,
                                   std::span<const StoreReplay::Chunk> chunks);
   void MaintainPieces();

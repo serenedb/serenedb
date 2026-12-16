@@ -170,4 +170,12 @@ class StoreVersion {
   irs::Lazy<Terms> _terms;
 };
 
+struct StagedVersion {
+  std::shared_ptr<StoreVersion> state;
+  std::vector<Tick*> ticks;
+  bool writes = false;
+  bool adds_segments = false;
+  bool releases = false;
+};
+
 }  // namespace sdb::search

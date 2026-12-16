@@ -28,9 +28,7 @@
 #include <fast_float/fast_float.h>
 
 #include <array>
-#include <string_view>
 #include <system_error>
-#include <utility>
 
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
@@ -66,15 +64,6 @@ static_assert([] {
   return kSegmentFileKinds.size() == kFileKinds;
 }());
 
-void PushFileName(containers::TrackedStrings& names, std::string_view name,
-                  std::string_view ext) {
-  containers::OwnedString file{names.get_allocator()};
-  file.Append(name);
-  file.push_back('.');
-  file.Append(ext);
-  names.push_back(std::move(file));
-}
-
 }  // namespace
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
@@ -85,29 +74,22 @@ uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
   return bytes;
 }
 
-void AppendSegmentFileNames(containers::TrackedStrings& names,
-                            std::string_view segment, uint8_t kinds) {
+std::vector<std::string> SegmentFileNames(std::string_view segment,
+                                          uint8_t kinds) {
+  std::vector<std::string> files;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((kinds & kind) != 0) {
-      PushFileName(names, segment, ext);
+      files.push_back(FileName(segment, ext));
     }
   }
-}
-
-containers::TrackedStrings SegmentFileNames(std::string_view segment,
-                                            uint8_t kinds,
-                                            TrackedAllocator<> alloc) {
-  containers::TrackedStrings files{alloc};
-  AppendSegmentFileNames(files, segment, kinds);
   return files;
 }
 
-containers::TrackedStrings SegmentFileNames(const SegmentFiles& files,
-                                            TrackedAllocator<> alloc) {
-  containers::TrackedStrings names{alloc};
+std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
+  std::vector<std::string> names;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((files.kinds & kind) != 0) {
-      PushFileName(names, FileName(files.Id(kind)), ext);
+      names.push_back(FileName(FileName(files.Id(kind)), ext));
     }
   }
   return names;

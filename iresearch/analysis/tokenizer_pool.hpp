@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <atomic>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
@@ -60,12 +61,10 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry, public Tracked {
 
   template<typename Bind>
   static std::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
-                                               std::string_view key,
-                                               Bind&& bind) {
+                                            std::string_view key, Bind&& bind) {
     return db.GetSharedObjectCache().GetOrBuild<TokenizerPool>(key, [&] {
-      return std::unique_ptr<TokenizerPool>{
-        new (GlobalAccount())
-          TokenizerPool(GlobalAccount(), db, std::forward<Bind>(bind)())};
+      return std::unique_ptr<TokenizerPool>{new (GlobalAccount()) TokenizerPool(
+        GlobalAccount(), db, std::forward<Bind>(bind)())};
     });
   }
 
@@ -108,7 +107,7 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry, public Tracked {
   absl::Mutex _mutex;
   Idle _idle ABSL_GUARDED_BY(_mutex);
   size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
-  bool _handle_registered ABSL_GUARDED_BY(_mutex) = false;
+  std::atomic<bool> _handle_registered{false};
 };
 
 }  // namespace irs::analysis

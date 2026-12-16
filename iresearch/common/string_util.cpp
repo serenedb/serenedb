@@ -596,8 +596,10 @@ irs::containers::NodeHashMap<std::string, std::string> StringUtil::ParseJSONMap(
 	if (json.empty()) {
 		return result;
 	}
+	static constinit irs::SharedBudget error_memory;
 	JSONParseError error;
-	auto doc = JSONDocument::TryParse(json.data(), json.size(), error, JSONReadFlags::ALLOW_INVALID_UNICODE);
+	auto doc = JSONDocument::TryParse(json.data(), json.size(), error, JSONReadFlags::ALLOW_INVALID_UNICODE,
+	                                  irs::TrackedAllocator<>(error_memory));
 	if (!doc) {
 		if (ignore_errors) {
 			return result;

@@ -1,0 +1,15 @@
+# Every write and maintenance statement on tables with and without an inverted
+# index, with every memory charge refused once its commit is decided: a commit
+# that can no longer be undone never needs memory the limit could refuse, so the
+# statement succeeds, the index stays in sync with its table, CHECKPOINT works,
+# and a restart keeps it. The same statements rolled back with every charge
+# refused leave the table as it was.
+
+control substitution on
+
+system ok
+port=$(tr '\0' '\n' < /proc/$PPID/cmdline | grep -A1 -x -- --port | tail -1); python3 recovery/memory_pressure.py "$port" '$__DATABASE__' '$__TEST_DIR__' past-commit
+----
+past the commit: ok
+rollback: ok
+restart: ok

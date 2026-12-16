@@ -486,6 +486,24 @@ a
 21
 
 query
+SELECT a, round(BM25(tableoid)::NUMERIC, 4) AS score FROM og_pos
+WHERE b @@ (ts_levenshtein('sun', 1) ## [0, NULL] ## ts_levenshtein('moon', 1)) ORDER BY a;
+----
+a	score
+20	2.8271
+21	1.1847
+22	1.9336
+
+query
+SELECT a, round(BM25(tableoid)::NUMERIC, 4) AS score FROM og_txt
+WHERE b @@ (ts_levenshtein('sun', 1) ## [0, NULL] ## ts_levenshtein('moon', 1)) ORDER BY a;
+----
+a	score
+20	2.8271
+21	1.1847
+22	1.9336
+
+query
 SELECT a FROM og_pos WHERE b @@ to_tsquery('fn:ordered(sun moon)') ORDER BY BM25(og_pos.tableoid) DESC, a;
 ----
 a

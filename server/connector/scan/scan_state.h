@@ -701,6 +701,7 @@ struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_end = 0;
   FullScanner* scanner = nullptr;
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
+  uint32_t scanner_seg = 0;
   bool has_mask = false;
   std::vector<irs::TrackedUniquePtr<FullScanner>> full_scanners;
   duckdb::buffer_ptr<duckdb::SelectionData> live_sel_data;

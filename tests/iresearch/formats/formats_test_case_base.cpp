@@ -861,17 +861,13 @@ TEST_P(FormatTestCase, segment_files_are_named_by_their_ids) {
   files.Add(irs::kColFile, 3, 64);
   files.Add(irs::kIdxFile, 9, 32);
   files.Add(irs::kDocFile, 9, 8);
-  std::vector<std::string> names;
-  for (const auto& name : irs::SegmentFileNames(files, TestAlloc())) {
-    names.emplace_back(name.AsView());
-  }
   EXPECT_EQ((std::vector<std::string>{
               SegName(9),
               irs::FileName(irs::FileName(3), irs::kColFile),
               irs::FileName(irs::FileName(9), irs::kIdxFile),
               irs::FileName(irs::FileName(9), irs::kDocFile),
             }),
-            names);
+            irs::SegmentFileNames(files));
 }
 
 TEST_P(FormatTestCase, segment_file_damaged) {

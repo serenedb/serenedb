@@ -151,7 +151,8 @@ private:
 	//! Counting reads headers only, so regular files seek past the bodies
 	bool skip_bodies = false;
 	//! Stands in for skipped bodies, untouched and outside the memory limit
-	AllocatedData unread_body;
+	std::unique_ptr<data_t[]> unread_body;
+	idx_t unread_body_size = 0;
 	//! Whether a column without dictionaries bounds a batch's length, so a count reads no body
 	bool countable = false;
 	idx_t count_column = 0;

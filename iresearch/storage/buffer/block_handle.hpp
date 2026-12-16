@@ -94,6 +94,9 @@ public:
 	BlockLock GetLock() {
 		return BlockLock(lock);
 	}
+	BlockLock TryGetLock() {
+		return BlockLock(lock, std::try_to_lock);
+	}
 	//! Verification-only: ensure that the lock matches this memory's lock.
 	void VerifyMutex(BlockLock &l) const {
 		D_ASSERT(l.owns_lock());

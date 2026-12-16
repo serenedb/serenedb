@@ -12,13 +12,18 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/null_value.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 namespace {
+
+constexpr hash_t EMPTY_STRUCT_HASH = 0x9e3779b97f4a7c15ULL;
 
 struct HashOp {
 	static const hash_t NULL_HASH = 0xbf58476d1ce4e5b9;
@@ -105,7 +110,7 @@ void StructLoopHash(const Vector &input, Vector &hashes, const SelectionVector *
 		if (FIRST_HASH) {
 			hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
 			FlatVector::SetSize(hashes, count_t(count));
-			*ConstantVector::GetData<hash_t>(hashes) = 0x9e3779b97f4a7c15ULL; // some (arbitrary) constant
+			*ConstantVector::GetData<hash_t>(hashes) = EMPTY_STRUCT_HASH;
 		}
 		return;
 	}
@@ -499,7 +504,95 @@ void CombineHashTypeSwitch(Vector &hashes, const Vector &input, const SelectionV
 	}
 }
 
+template <class T>
+hash_t HashScalar(const Value *value) {
+	return value ? duckdb::Hash<T>(value->GetValueUnsafe<T>()) : HashOp::NULL_HASH;
+}
+
+hash_t HashScalar(const LogicalType &type, const Value *value) {
+	switch (type.InternalType()) {
+	case PhysicalType::BOOL:
+		return value ? duckdb::Hash<int8_t>(value->GetValueUnsafe<bool>()) : HashOp::NULL_HASH;
+	case PhysicalType::INT8:
+		return HashScalar<int8_t>(value);
+	case PhysicalType::INT16:
+		return HashScalar<int16_t>(value);
+	case PhysicalType::INT32:
+		return HashScalar<int32_t>(value);
+	case PhysicalType::INT64:
+		return HashScalar<int64_t>(value);
+	case PhysicalType::UINT8:
+		return HashScalar<uint8_t>(value);
+	case PhysicalType::UINT16:
+		return HashScalar<uint16_t>(value);
+	case PhysicalType::UINT32:
+		return HashScalar<uint32_t>(value);
+	case PhysicalType::UINT64:
+		return HashScalar<uint64_t>(value);
+	case PhysicalType::INT128:
+		return HashScalar<hugeint_t>(value);
+	case PhysicalType::UINT128:
+		return HashScalar<uhugeint_t>(value);
+	case PhysicalType::FLOAT:
+		return HashScalar<float>(value);
+	case PhysicalType::DOUBLE:
+		return HashScalar<double>(value);
+	case PhysicalType::INTERVAL:
+		return HashScalar<interval_t>(value);
+	case PhysicalType::VARCHAR:
+		return HashScalar<string_t>(value);
+	default:
+		throw InvalidTypeException(type, "Invalid type for hash");
+	}
+}
+
+const Value *NonNull(const Value &value) {
+	return value.IsNull() ? nullptr : &value;
+}
+
+hash_t HashValue(const LogicalType &type, const Value *value, std::optional<hash_t> seed = {}) {
+	switch (type.InternalType()) {
+	case PhysicalType::STRUCT: {
+		const auto &child_types = StructType::GetChildTypes(type);
+		if (child_types.empty()) {
+			return seed.value_or(EMPTY_STRUCT_HASH);
+		}
+		for (idx_t i = 0; i < child_types.size(); i++) {
+			seed = HashValue(child_types[i].second, value ? NonNull(StructValue::GetChildren(*value)[i]) : nullptr, seed);
+		}
+		return *seed;
+	}
+	case PhysicalType::LIST: {
+		if (value) {
+			for (const auto &child : ListValue::GetChildren(*value)) {
+				const auto hash = HashValue(ListType::GetChildType(type), NonNull(child));
+				seed = seed ? CombineHashScalar(*seed, hash) : hash;
+			}
+		}
+		return seed.value_or(HashOp::NULL_HASH);
+	}
+	case PhysicalType::ARRAY: {
+		if (!value) {
+			return seed.value_or(HashOp::NULL_HASH);
+		}
+		auto result = seed.value_or(0);
+		for (const auto &child : ArrayValue::GetChildren(*value)) {
+			result = CombineHashScalar(result, HashValue(ArrayType::GetChildType(type), NonNull(child)));
+		}
+		return result;
+	}
+	default: {
+		const auto hash = HashScalar(type, value);
+		return seed ? CombineHashScalar(*seed, hash) : hash;
+	}
+	}
+}
+
 } // namespace
+
+hash_t Value::Hash() const {
+	return IsNull() ? 0 : HashValue(type(), this);
+}
 
 void VectorOperations::Hash(const Vector &input, Vector &result, idx_t count) {
 	if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && DictionaryVector::CanCacheHashes(input)) {

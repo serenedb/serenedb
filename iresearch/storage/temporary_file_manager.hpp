@@ -17,12 +17,26 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+
+#include <memory>
+#include <optional>
 
 namespace duckdb {
 
 class BlockCopyStore;
 class TemporaryFileManager;
+
+struct SpillBuffer {
+	SpillBuffer(BufferPool &pool, idx_t size)
+	    : reservation(MemoryTag::ALLOCATOR, pool, size), data(std::make_unique_for_overwrite<data_t[]>(size)), size(size) {
+	}
+
+	TempBufferPoolReservation reservation;
+	std::unique_ptr<data_t[]> data;
+	idx_t size;
+};
 
 //===--------------------------------------------------------------------===//
 // TemporaryBufferSize
@@ -172,7 +186,7 @@ public:
 	std::unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, const TemporaryFileIndex &index_in_file,
 	                                           std::unique_ptr<FileBuffer> buffer) const;
 	void WriteTemporaryBuffer(QueryContext context, FileBuffer &buffer, const TemporaryFileIndex &index,
-	                          AllocatedData &compressed_buffer) const;
+	                          const std::optional<SpillBuffer> &compressed_buffer) const;
 
 	//! Deletes the file if there are no more blocks
 	bool DeleteIfEmpty();
@@ -337,7 +351,7 @@ public:
 private:
 	//! Compress buffer, write it in compressed_buffer and return the size/level
 	CompressionResult CompressBuffer(TemporaryFileCompressionAdaptivity &compression_adaptivity, FileBuffer &buffer,
-	                                 idx_t size, AllocatedData &compressed_buffer);
+	                                 idx_t size, std::optional<SpillBuffer> &compressed_buffer);
 
 	//! Create file name for given size/index
 	std::string CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const;

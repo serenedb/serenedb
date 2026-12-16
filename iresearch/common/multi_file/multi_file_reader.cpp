@@ -783,8 +783,14 @@ void MultiFileReader::FinalizeChunk(ClientContext &context, const MultiFileBindD
 		} catch (std::exception &ex) {
 			// error while converting - try to create a nice error message
 			ErrorData error(ex);
-			if (error.Type() == ExceptionType::INTERNAL) {
+			switch (error.Type()) {
+			case ExceptionType::INTERNAL:
+			case ExceptionType::INTERRUPT:
+			case ExceptionType::FATAL:
+			case ExceptionType::OUT_OF_MEMORY:
 				throw;
+			default:
+				break;
 			}
 			auto &original_error = error.RawMessage();
 			std::string first_message;

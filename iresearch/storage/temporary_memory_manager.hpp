@@ -130,6 +130,7 @@ private:
 
 	//! Memory limit of the buffer pool
 	idx_t memory_limit ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+	idx_t available_memory ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 	//! Whether there is a temporary directory that we can offload blocks to
 	bool has_temporary_directory ABSL_GUARDED_BY(lock) = false;
 	//! Number of threads

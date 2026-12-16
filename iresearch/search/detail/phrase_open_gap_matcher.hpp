@@ -208,7 +208,7 @@ class PhraseOpenGapMatcher
   PhraseOpenGapMatcher(PlanMemory& memory, size_t size)
     : Base{memory, size},
       _slots{memory, size, std::piecewise_construct,
-             [&](size_t) { return std::forward_as_tuple(memory.Account()); }} {}
+             [&](size_t) { return std::tuple{memory.Account()}; }} {}
 
   void Finish() {
     SDB_ASSERT(_pos.size() >= 2);

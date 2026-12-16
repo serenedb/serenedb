@@ -279,7 +279,7 @@ class PrefixTrie {
 
   uint32_t BlockOf(bytes_view key) const noexcept;
   uint32_t BlockHolding(bytes_view key) const noexcept;
-  uint32_t BlockHolding(bytes_view key, Finger& finger) const noexcept;
+  uint32_t BlockHolding(bytes_view key, Finger& finger) const;
 
   uint32_t ChildOf(uint32_t node, byte_type label) const noexcept {
     if (node < _dense) {
@@ -345,7 +345,7 @@ class PrefixTrie {
 
   void Pack(const Bitmaps& bits, ArenaAllocator& arena);
   bool Sized(const Bitmaps& bits) const noexcept;
-  bool Valid(const Bitmaps& bits) const noexcept;
+  bool Valid(const Bitmaps& bits) const;
 
   struct Anchor {
     uint64_t chunk;
@@ -509,11 +509,9 @@ class PrefixTrie {
   }
 
   template<bool kExact>
-  uint32_t Descend(bytes_view key, Finger* finger,
-                   const Step* kept) const noexcept;
+  uint32_t Descend(bytes_view key, Finger* finger, const Step* kept) const;
   template<bool kExact>
-  uint32_t DescendFrom(bytes_view key, Step step,
-                       Finger* finger) const noexcept;
+  uint32_t DescendFrom(bytes_view key, Step step, Finger* finger) const;
 
   static uint32_t LabelsBelow(const byte_type* labels, uint32_t count,
                               uint32_t label) noexcept {

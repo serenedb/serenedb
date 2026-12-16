@@ -76,6 +76,9 @@ public:
 	static std::string ObjectType();
 	std::string GetObjectType() override;
 	optional_idx GetEstimatedCacheMemory() const override;
+	bool CountsOwnMemory() const override {
+		return true;
+	}
 
 	bool IsEncrypted() const;
 	bool CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,

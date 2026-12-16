@@ -28,7 +28,7 @@ struct EvictionQueue;
 
 //! The BufferPool is in charge of handling memory management for one or more databases. It defines memory limits
 //! and implements priority eviction among all users of the pool.
-class BufferPool {
+class BufferPool : public irs::MemoryReclaimer {
 	friend class BlockMemory;
 	friend class BlockHandle;
 	friend class BlockManager;
@@ -36,8 +36,8 @@ class BufferPool {
 	friend class StandardBufferManager;
 
 public:
-	BufferPool(BlockAllocator &block_allocator, idx_t maximum_memory, idx_t allocator_bulk_deallocation_flush_threshold,
-	           idx_t external_file_cache_min_memory);
+	BufferPool(irs::SharedBudget &memory, BlockAllocator &block_allocator, idx_t maximum_memory,
+	           idx_t allocator_bulk_deallocation_flush_threshold, idx_t external_file_cache_min_memory);
 	virtual ~BufferPool();
 
 	//! Set a new memory limit to the buffer pool, throws an exception if the new limit is too low and not enough
@@ -50,24 +50,21 @@ public:
 	void SetExternalFileCacheMinMemory(idx_t size);
 	idx_t GetExternalFileCacheMinMemory() const;
 
-	class TagAccount final : public irs::SharedBudget {
-	public:
-		explicit TagAccount(irs::SharedBudget &pool) : irs::SharedBudget(pool, kUnlimited) {
-		}
-
-		using irs::SharedBudget::Overdraw;
-	};
-
-	TagAccount &GetAccount(MemoryTag tag) {
+	irs::SharedBudget &GetAccount(MemoryTag tag) {
 		return tag_accounts[static_cast<uint8_t>(tag)];
 	}
-	const TagAccount &GetAccount(MemoryTag tag) const {
+	const irs::SharedBudget &GetAccount(MemoryTag tag) const {
 		return tag_accounts[static_cast<uint8_t>(tag)];
+	}
+	irs::SharedBudget &GetMemory() const {
+		return *tag_accounts.front().Parent();
 	}
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
 	idx_t GetMaxMemory() const;
+
+	bool ReclaimMemory(size_t bytes) final;
 
 	virtual idx_t GetOperatorMemoryLimit() const;
 
@@ -95,14 +92,17 @@ protected:
 		bool success;
 		TempBufferPoolReservation reservation;
 	};
-	virtual EvictionResult EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
-	                                   std::unique_ptr<FileBuffer> *buffer = nullptr);
-	virtual EvictionResult EvictBlocksInternal(QueryContext context, EvictionQueue &queue, MemoryTag tag,
-	                                           idx_t extra_memory, idx_t memory_limit, idx_t keep,
-	                                           std::unique_ptr<FileBuffer> *buffer);
-
-	//! Evict object cache entries if needed.
-	EvictionResult EvictObjectCacheEntries(MemoryTag tag, idx_t extra_memory, idx_t memory_limit);
+	EvictionResult EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory,
+	                           std::unique_ptr<FileBuffer> *buffer = nullptr);
+	idx_t EvictQueues(QueryContext context, idx_t bytes, idx_t reuse_size = 0,
+	                  std::unique_ptr<FileBuffer> *buffer = nullptr);
+	idx_t EvictQueue(QueryContext context, EvictionQueue &queue, idx_t bytes, idx_t keep, idx_t reuse_size,
+	                 std::unique_ptr<FileBuffer> *buffer);
+	bool EvictOrAwait(QueryContext context, idx_t bytes, idx_t reuse_size = 0,
+	                  std::unique_ptr<FileBuffer> *buffer = nullptr);
+	bool EvictAny(QueryContext context, idx_t bytes, idx_t reuse_size = 0,
+	              std::unique_ptr<FileBuffer> *buffer = nullptr);
+	bool ShrinkTo(idx_t limit);
 
 	//! Return freed memory to the OS, optionally releasing up to extra_memory from the block allocator's pool
 	void FlushAllocator(optional_idx extra_memory = optional_idx());
@@ -133,32 +133,17 @@ protected:
 	const std::array<idx_t, EVICTION_QUEUE_TYPES> eviction_queue_sizes;
 
 protected:
-	class Account final : public irs::SharedBudget {
-	public:
-		Account(BufferPool &pool, idx_t limit) : irs::SharedBudget(irs::gRootBudget, limit), pool(pool) {
-		}
-
-		using irs::SharedBudget::Estimate;
-
-	protected:
-		bool Reclaim(size_t bytes) final;
-
-	private:
-		BufferPool &pool;
-	};
-
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
-	//! The memory the pool holds, limited to the maximum amount of memory that the buffer manager can keep
-	Account account;
-	//! The memory the pool holds per tag, charged to the account
-	std::array<TagAccount, MEMORY_TAG_COUNT> tag_accounts;
+	//! The memory the pool holds per tag, charged to the account the memory limit is set on
+	std::array<irs::SharedBudget, MEMORY_TAG_COUNT> tag_accounts;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
 	std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;
 	//! Freed memory is flushed once it exceeds this fraction of the memory limit
 	static constexpr idx_t BULK_DEALLOCATION_FLUSH_DIVISOR = 16;
 	std::atomic<idx_t> external_file_cache_min_memory;
 	static constexpr idx_t EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR = 20;
+	static constexpr idx_t OPERATOR_MEMORY_MIN_DIVISOR = 8;
 	//! Eviction queues
 	std::vector<std::unique_ptr<EvictionQueue>> queues;
 	//! Memory manager for concurrently used temporary memory, e.g., for physical operators
@@ -168,6 +153,9 @@ protected:
 	//! Per-database singleton object cache managed by buffer pool.
 	optional_ptr<ObjectCache> object_cache = nullptr;
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag {};
+	static constexpr uint64_t RUNNING_EVICTION = 1;
+	static constexpr uint64_t FINISHED_EVICTION = uint64_t(1) << 32;
+	ABSL_CACHELINE_ALIGNED std::atomic<uint64_t> eviction_progress {0};
 };
 
 } // namespace duckdb

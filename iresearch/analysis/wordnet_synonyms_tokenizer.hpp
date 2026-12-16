@@ -60,6 +60,7 @@ class WordnetSynonymsTokenizer final
              ids.get_deleter().count * sizeof(std::string_view) +
              mapping.MemoryBytes();
     }
+    bool CountsOwnMemory() const final { return true; }
 
     std::span<const std::string_view> Ids(Group group) const noexcept {
       return {ids.get() + group.begin, group.size};
@@ -89,7 +90,7 @@ class WordnetSynonymsTokenizer final
   }
 
   static std::unique_ptr<State> MakeState(TrackedAllocator<> account,
-                                             std::string_view text);
+                                          std::string_view text);
 
   WordnetSynonymsTokenizer(TrackedAllocator<> alloc,
                            std::shared_ptr<const State> state) noexcept;

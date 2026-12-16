@@ -89,19 +89,29 @@ std::string MemoryRoot(duckdb::idx_t db_id, duckdb::idx_t id) {
     absl::StrCat(duckdb::MemoryFileSystem::PREFIX, db_id), absl::StrCat(id));
 }
 
-irs::containers::TrackedStrings UnpinnedFiles(
-  const std::string& root, irs::ReleasedSegmentList& segments) {
+template<typename Visit>
+void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
+  for (const auto& entry : state.entries) {
+    if (!entry->piece) {
+      for (auto& file : irs::SegmentFileNames(entry->segment->Files())) {
+        visit(std::move(file));
+      }
+    }
+  }
+}
+
+std::vector<std::string> UnpinnedFiles(
+  const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
   auto& pins = catalog::Pins::Get();
-  irs::containers::TrackedStrings files{irs::GlobalAccount()};
-  segments.EraseIf([&](std::string_view segment, uint8_t kinds) {
-    const auto first = files.size();
-    irs::AppendSegmentFileNames(files, segment, kinds);
+  std::vector<std::string> files;
+  std::erase_if(segments, [&](const irs::ReleasedSegment& segment) {
+    auto names = irs::SegmentFileNames(segment.name, segment.kinds);
     uint64_t id = 0;
-    if (irs::ParseSegmentId(segment, id) &&
-        pins.ParkIfHeld(root, id, {files.begin() + first, files.end()})) {
-      files.Truncate(first);
+    if (irs::ParseSegmentId(segment.name, id) &&
+        pins.ParkIfHeld(root, id, names)) {
       return true;
     }
+    absl::c_move(names, std::back_inserter(files));
     return false;
   });
   return files;
@@ -116,12 +126,12 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
 }
 
 bool RemoveSegments(const std::string& root,
-                    irs::ReleasedSegmentList segments) {
+                    std::vector<irs::ReleasedSegment> segments) {
   auto& fs = catalog::StorageFileSystem();
   const auto files = UnpinnedFiles(root, segments);
   SDB_IF_FAILURE("pause_removal_midway") {
     if (!files.empty()) {
-      fs.RemoveFile(fs.JoinPath(root, absl::c_min_element(files)->AsView()));
+      fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
@@ -242,12 +252,13 @@ Store::~Store() {
   _segments.reset();
   if (dropped) {
     catalog::BeginStorageWork();
-    _released->Drop([root = _root](irs::ReleasedSegmentList segments) noexcept {
-      catalog::RemoveStorage(root,
-                             [root, segments = std::move(segments)] mutable {
-                               return RemoveSegments(root, std::move(segments));
-                             });
-    });
+    _released->Drop(
+      [root = _root](std::vector<irs::ReleasedSegment> segments) noexcept {
+        catalog::RemoveStorage(
+          root, [root, segments = std::move(segments)] mutable {
+            return RemoveSegments(root, std::move(segments));
+          });
+      });
   } else {
     _released->Close();
   }
@@ -350,9 +361,8 @@ void Store::Pack() {
       continue;
     }
     std::vector<std::string> paths;
-    for (const auto& name :
-         irs::SegmentFileNames(files, irs::GlobalAccount())) {
-      paths.push_back(fs.JoinPath(_root, name.AsView()));
+    for (const auto& name : irs::SegmentFileNames(files)) {
+      paths.push_back(fs.JoinPath(_root, name));
     }
     if (fs.OpenBlockFile(paths.front())) {
       fs.Compact(paths);
@@ -361,7 +371,7 @@ void Store::Pack() {
   }
   if (!laid_out.empty()) {
     SDB_PARK_ONCE_ON_FAILURE("pause_pack_before_reopen");
-    CommitUnlogged([&](Tick tick) { Reopen(tick, laid_out); });
+    CommitUnlogged([&] { return StageReopen(laid_out); });
   }
 }
 
@@ -537,9 +547,8 @@ bool Store::MergePiecesLocked(
   } else {
     written = merger.Flush(id, [] { return true; }, &BuildWorkers());
     if (written.segment) {
-      irs::RemoveIndexFiles(
-        catalog::StorageFileSystem(), _pieces->Root(),
-        irs::SegmentFileNames(written.segment->Files(), irs::GlobalAccount()));
+      irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
+                            irs::SegmentFileNames(written.segment->Files()));
     }
   }
   if (!written.segment) {
@@ -560,32 +569,41 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
   std::vector<std::shared_ptr<StoreEntry>> added, std::vector<irs::DocMap> maps,
   uint64_t memory_below, bool logged) {
   SDB_ASSERT(!_read_only);
-  std::optional<Store::Replacement> prepared;
+  StagedVersion staged;
   std::shared_ptr<const StoreVersion> published;
   catalog::Transactions::Get().CommitStorage(
     CommitMutex(),
     [&] {
-      prepared.emplace(PrepareReplace(replaced, folded, std::move(added),
-                                      std::move(maps), memory_below));
+      auto prepared = PrepareReplace(replaced, folded, std::move(added),
+                                     std::move(maps), memory_below);
       std::optional<catalog::RecordBuffer> record;
-      if (logged && !_in_memory && !OwnerDropped() && !Empty(prepared->delta)) {
-        record = catalog::SearchRecord(_db_id, _id, prepared->delta);
+      if (logged && !_in_memory && !OwnerDropped() && !Empty(prepared.delta)) {
+        record = catalog::SearchRecord(_db_id, _id, prepared.delta);
       }
+      staged = StageReplace(std::move(prepared));
       return record;
     },
     [&](Tick tick) {
-      published = Replace(tick, std::move(*prepared));
+      published = staged.state;
+      Publish(tick, std::move(staged));
       _storage_tick.store(tick, std::memory_order_release);
       QueueReleaseCleanup(shared_from_this(), tick);
     });
   return published;
 }
 
-void Store::CommitUnlogged(absl::FunctionRef<void(Tick)> apply) {
+void Store::CommitUnlogged(absl::FunctionRef<StagedVersion()> stage) {
+  StagedVersion staged;
   catalog::Transactions::Get().CommitStorage(
-    CommitMutex(), [] { return std::optional<catalog::RecordBuffer>{}; },
+    CommitMutex(),
+    [&] {
+      staged = stage();
+      return std::optional<catalog::RecordBuffer>{};
+    },
     [&](Tick tick) {
-      apply(tick);
+      if (staged.state) {
+        Publish(tick, std::move(staged));
+      }
       _storage_tick.store(tick, std::memory_order_release);
     });
 }
@@ -744,7 +762,7 @@ ResultWithTime Store::CleanupUnsafe() {
     auto& transactions = catalog::Transactions::Get();
     const auto oldest = transactions.RefreshOldest();
     if (!_read_only && Collectable(oldest)) {
-      CommitUnlogged([&](Tick tick) { Collect(tick, oldest); });
+      CommitUnlogged([&] { return StageCollect(oldest); });
     }
     const auto running = transactions.RunningSnapshots();
     const auto* own = FindSnapshots(running.stores, _id);
@@ -844,9 +862,12 @@ absl::Status Store::CompactUnsafeImpl(
     CommitReplace(Ids(entries), Folded(entries), std::move(added),
                   std::move(maps), 0, /*logged=*/true);
   } catch (const std::exception& e) {
-    return absl::InternalError(
-      absl::StrCat("compaction of table ", _id,
-                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    const duckdb::ErrorData error{e};
+    return absl::Status{error.Type() == duckdb::ExceptionType::OUT_OF_MEMORY
+                          ? absl::StatusCode::kResourceExhausted
+                          : absl::StatusCode::kInternal,
+                        absl::StrCat("compaction of table ", _id,
+                                     " failed: ", error.RawMessage())};
   }
   return absl::OkStatus();
 }
@@ -1025,16 +1046,11 @@ StoreReplay* Store::Replay() {
   return _versions ? &_replay : nullptr;
 }
 
-void Store::CollectFiles(irs::containers::TrackedStrings& files) const {
-  if (!OwnsFiles() || !_versions) {
-    return;
-  }
-  const auto state = HeadState();
-  for (const auto& entry : state->entries) {
-    if (!entry->piece) {
-      files.Append(
-        irs::SegmentFileNames(entry->segment->Files(), files.get_allocator()));
-    }
+void Store::CollectFiles(
+  irs::containers::FlatHashSet<std::string>& files) const {
+  if (OwnsFiles() && _versions) {
+    VisitSegmentFiles(*HeadState(),
+                      [&](std::string file) { files.insert(std::move(file)); });
   }
 }
 

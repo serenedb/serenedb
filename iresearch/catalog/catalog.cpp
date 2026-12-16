@@ -1529,6 +1529,8 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 			new_schemas = db.GetCatalog().GetSchemas(context);
 		} catch (const InterruptException &) {
 			throw;
+		} catch (const OutOfMemoryException &) {
+			throw;
 		} catch (const std::exception &ex) {
 			LogSkippedListing(context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""),
 			                  ex);
@@ -1569,6 +1571,8 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 		schema.Scan(context, type, [&](CatalogEntry &entry) { entries.push_back(entry); });
 	} catch (const InterruptException &) {
 		throw;
+	} catch (const OutOfMemoryException &) {
+		throw;
 	} catch (const std::exception &ex) {
 		LogSkippedListing(context,
 		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
@@ -1584,6 +1588,8 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 		try {
 			callback(entry.get());
 		} catch (const InterruptException &) {
+			throw;
+		} catch (const OutOfMemoryException &) {
 			throw;
 		} catch (const std::exception &ex) {
 			LogSkippedListing(context,

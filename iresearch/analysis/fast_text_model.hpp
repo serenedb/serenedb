@@ -22,6 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/common/exception.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <streambuf>
@@ -67,7 +68,7 @@ class Model final : public fasttext::ImmutableFastText,
 
 template<typename T>
 std::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
-                                            const std::string& location) {
+                                         const std::string& location) {
   try {
     const auto key = absl::StrCat(Model::ObjectType(), ":", location);
     auto model = cache.GetOrBuild<Model>(key, [&] {
@@ -75,6 +76,8 @@ std::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
     });
     const T* raw = model.get();
     return std::shared_ptr<const T>{std::move(model), raw};
+  } catch (const duckdb::OutOfMemoryException&) {
+    throw;
   } catch (const std::exception& e) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("failed to load fasttext model from: ", location,

@@ -20,6 +20,7 @@
 
 #include "iresearch/analysis/tokenizer_pool.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -41,6 +42,7 @@ class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
+  bool CountsOwnMemory() const final { return true; }
 
  private:
   std::shared_ptr<TokenizerPool> _pool;
@@ -75,10 +77,12 @@ TokenizerPool::~TokenizerPool() noexcept = default;
 
 TokenizerPool::Idle TokenizerPool::Drain() noexcept {
   Idle victims{TrackedAllocator<IdleTokenizer>{_alloc}};
-  absl::MutexLock lock{&_mutex};
-  victims.swap(_idle);
-  _bytes = 0;
-  _handle_registered = false;
+  if (_mutex.TryLock()) {
+    victims.swap(_idle);
+    _bytes = 0;
+    _mutex.Unlock();
+  }
+  _handle_registered.store(false, std::memory_order_release);
   return victims;
 }
 
@@ -110,7 +114,7 @@ TokenizerPool::Lease TokenizerPool::Acquire(
 }
 
 void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
-                            Tokenizer::ptr tokenizer) noexcept {
+                            Tokenizer::ptr tokenizer) noexcept try {
   SDB_ASSERT(tokenizer);
   tokenizer->Unbind();
   auto db = pool->_db.lock();
@@ -124,19 +128,21 @@ void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
       return;
     }
     const size_t bytes = tokenizer->MemoryUsage();
-    pool->_bytes += bytes;
     pool->_idle.emplace_back(std::move(tokenizer), bytes);
-    if (!pool->_handle_registered) {
-      pool->_handle_registered = true;
-      handle_bytes = std::max<size_t>(pool->_bytes, 1);
-    }
+    pool->_bytes += bytes;
+    handle_bytes = pool->_bytes;
   }
-  if (handle_bytes != 0) {
+  if (!pool->_handle_registered.exchange(true, std::memory_order_acq_rel)) {
+    absl::Cleanup unregister = [&] {
+      pool->_handle_registered.store(false, std::memory_order_release);
+    };
     db->GetObjectCache().Put(
       pool->_handle_key,
       std::shared_ptr<ShrinkHandle>{
         MakeTrackedShared<ShrinkHandle>(pool->_alloc, pool, handle_bytes)});
+    std::move(unregister).Cancel();
   }
+} catch (const duckdb::OutOfMemoryException&) {
 }
 
 size_t TokenizerPool::IdleCount() {

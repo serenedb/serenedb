@@ -177,7 +177,6 @@ class ColumnWriter final {
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   const ColumnWriterOptions& Options() const noexcept { return _options; }
-  const ColumnMeta& Meta() const noexcept { return _meta; }
   ColumnMeta TakeMeta();
 
  private:

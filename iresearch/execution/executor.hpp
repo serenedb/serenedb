@@ -180,12 +180,11 @@ private:
 	static void VerifyScheduledEventsInternal(const idx_t i, const std::vector<std::reference_wrapper<Event>> &vertices,
 	                                          std::vector<bool> &visited, std::vector<bool> &recursion_stack);
 
-	bool NextExecutor();
 	//! The state to report when this thread has no task to run
 	QueryResultState IdleState(std::function<void()> on_reschedule_arg = {});
 	//! Cancel all tasks and throw the recorded error
 	void FailExecution();
-	//! Advance to the next executor, or record and return FINISHED
+	//! Record and return FINISHED
 	QueryResultState FinishExecution();
 
 	std::shared_ptr<Pipeline> CreateChildPipeline(Pipeline &current, PhysicalOperator &op);
@@ -200,14 +199,8 @@ private:
 	absl::Mutex executor_lock;
 	//! All pipelines of the query plan
 	std::vector<std::shared_ptr<Pipeline>> pipelines;
-	//! The root pipelines of the query
-	std::vector<std::shared_ptr<Pipeline>> root_pipelines;
 	//! The recursive CTE's in this query plan
 	std::vector<std::reference_wrapper<PhysicalOperator>> recursive_ctes;
-	//! The pipeline executor for the root pipeline
-	std::unique_ptr<PipelineExecutor> root_executor;
-	//! The current root pipeline index
-	idx_t root_pipeline_idx;
 	//! The producer of this query
 	std::unique_ptr<ProducerToken> producer;
 	//! List of events

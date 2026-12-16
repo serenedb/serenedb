@@ -71,6 +71,7 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
   duckdb::optional_idx GetEstimatedCacheMemory() const final {
     return long_words.AllocationSize() + MemoryBytes();
   }
+  bool CountsOwnMemory() const final { return true; }
 };
 
 }  // namespace irs::analysis

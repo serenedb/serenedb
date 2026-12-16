@@ -327,6 +327,8 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(ClientContex
 		throw;
 	} catch (InterruptException &ex) {
 		throw;
+	} catch (OutOfMemoryException &ex) {
+		throw;
 	} catch (...) {
 		return FoldResult::THROWS;
 	}

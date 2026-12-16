@@ -81,10 +81,8 @@ class IndexAdoptTest : public TestBase {
     std::span<const irs::WrittenSegment> flushed) {
     std::vector<std::string> out;
     for (const auto& written : flushed) {
-      for (const auto& name :
-           irs::SegmentFileNames(written.segment->Files(), TestAccount())) {
-        out.emplace_back(name.AsView());
-      }
+      absl::c_move(irs::SegmentFileNames(written.segment->Files()),
+                   std::back_inserter(out));
     }
     return out;
   }
@@ -116,10 +114,8 @@ TEST_F(IndexAdoptTest, FlushReportsEveryFlushedSegment) {
     EXPECT_NE(0, segment->Id());
     EXPECT_NE(0, segment->Files().kinds);
     docs += segment->Docs();
-    for (const auto& file :
-         irs::SegmentFileNames(segment->Files(), TestAccount())) {
-      EXPECT_TRUE(Exists(file.AsView()))
-        << file.AsView() << " reported but absent";
+    for (const auto& file : irs::SegmentFileNames(segment->Files())) {
+      EXPECT_TRUE(Exists(file)) << file << " reported but absent";
     }
   }
   EXPECT_EQ(3, docs);

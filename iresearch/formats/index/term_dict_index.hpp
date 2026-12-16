@@ -90,7 +90,7 @@ class DictIndex {
              ? 0
              : _trie.trie.BlockHolding(KeyOf(key).substr(_prefix_size));
   }
-  uint32_t BlockHolding(Probe key, PrefixTrie::Finger& finger) const noexcept {
+  uint32_t BlockHolding(Probe key, PrefixTrie::Finger& finger) const {
     return OneBlock()
              ? 0
              : _trie.trie.BlockHolding(KeyOf(key).substr(_prefix_size), finger);

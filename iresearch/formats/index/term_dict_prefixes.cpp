@@ -458,7 +458,7 @@ bool PrefixTrie::Sized(const Bitmaps& bits) const noexcept {
   return true;
 }
 
-bool PrefixTrie::Valid(const Bitmaps& bits) const noexcept {
+bool PrefixTrie::Valid(const Bitmaps& bits) const {
   const auto bit = [](const TrackedVector<uint64_t>& v, size_t at) {
     return (v[at / 64] >> (at % 64) & 1) != 0;
   };
@@ -680,7 +680,7 @@ const PrefixTrie::Anchor* PrefixTrie::FindAnchor(bytes_view key,
 
 template<bool kExact>
 uint32_t PrefixTrie::DescendFrom(bytes_view key, Step step,
-                                 Finger* finger) const noexcept {
+                                 Finger* finger) const {
   auto [node, seps, end, depth] = step;
   if (seps == end) {
     return seps;
@@ -734,7 +734,7 @@ uint32_t PrefixTrie::DescendFrom(bytes_view key, Step step,
 
 template<bool kExact>
 uint32_t PrefixTrie::Descend(bytes_view key, Finger* finger,
-                             const Step* kept) const noexcept {
+                             const Step* kept) const {
   const size_t chain = _chain.size();
   if (const size_t common = Mismatch(key, Chain()); common != chain) {
     if constexpr (kExact) {
@@ -784,8 +784,7 @@ uint32_t PrefixTrie::BlockHolding(bytes_view key) const noexcept {
   return Descend<true>(key, nullptr, nullptr);
 }
 
-uint32_t PrefixTrie::BlockHolding(bytes_view key,
-                                  Finger& finger) const noexcept {
+uint32_t PrefixTrie::BlockHolding(bytes_view key, Finger& finger) const {
   const size_t shared = Mismatch(bytes_view{finger.key}, key);
   finger.key.assign(key);
   auto& steps = finger.steps;

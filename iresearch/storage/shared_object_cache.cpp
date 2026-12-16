@@ -134,7 +134,8 @@ SharedObjectCache::GetOrBuildInternal(std::string_view type, std::string_view ke
 		// Fully construct the deleter before releasing `built`: a throw here leaves the entry owned.
 		Deleter deleter {
 		    registry, FullKey {lookup},
-		    std::make_shared<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, *registry->buffer_pool, size)};
+		    std::make_shared<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, *registry->buffer_pool,
+		                                                built->CountsOwnMemory() ? 0 : size)};
 		std::shared_ptr<ObjectCacheEntry> value(built.release(), std::move(deleter));
 		const absl::MutexLock guard(&registry->lock);
 		auto it = registry->slots.find(lookup);

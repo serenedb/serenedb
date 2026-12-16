@@ -93,11 +93,9 @@ EmptySegment::EmptySegment(irs::doc_id_t docs)
 std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds) {
   auto files = segment.Base().Files();
   files.kinds = kinds;
-  std::set<std::string> names;
-  for (const auto& name : irs::SegmentFileNames(files, TestAccount())) {
-    names.emplace(name.AsView());
-  }
-  return names;
+  auto names = irs::SegmentFileNames(files);
+  return {std::make_move_iterator(names.begin()),
+          std::make_move_iterator(names.end())};
 }
 
 uint64_t Reader::Docs() const noexcept {

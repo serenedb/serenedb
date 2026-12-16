@@ -484,8 +484,9 @@ void IPCFileStreamReader::DecodeBody() {
 
 void IPCFileStreamReader::SetUnreadBody(idx_t size) {
 	// The view takes offsets inside the body and reads no byte, so untouched pages back it
-	if (unread_body.GetSize() < size) {
-		unread_body = AllocatedData(irs::GlobalAccount(), size);
+	if (unread_body_size < size) {
+		unread_body = std::make_unique_for_overwrite<data_t[]>(size);
+		unread_body_size = size;
 	}
 	cur_ptr = unread_body.get();
 	cur_size = static_cast<int64_t>(size);

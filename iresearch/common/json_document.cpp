@@ -3647,8 +3647,8 @@ JSONDocument::~JSONDocument() = default;
 JSONDocument::JSONDocument(JSONDocument &&other) noexcept = default;
 
 std::unique_ptr<JSONDocument> JSONDocument::TryParse(const char *data, idx_t len, JSONParseError &error,
-                                                JSONReadFlags flags) {
-	auto parser = std::make_unique<JSONTreeParser>(flags);
+                                                JSONReadFlags flags, irs::TrackedAllocator<> allocator) {
+	auto parser = std::make_unique<JSONTreeParser>(flags, allocator);
 	auto root = parser->Parse(data, len, error);
 	if (!root) {
 		return nullptr;

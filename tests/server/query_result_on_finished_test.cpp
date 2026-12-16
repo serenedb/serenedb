@@ -235,6 +235,34 @@ TEST(QueryResultOnFinished, FiresOnceOnAWorkerWhenTheLastPipelineCompletes) {
   EXPECT_EQ(finished.Count(), 1U);
 }
 
+TEST(QueryResultOnFinished, AParkedDriversWakeRunsWithoutTheExecutorLock) {
+  auto db = GatedInstance(false);
+  duckdb::Connection con{db};
+
+  auto handle = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
+  ASSERT_TRUE(gGate.AwaitParked());
+  FinishCount woken;
+  FinishCount finished;
+  const std::function<void()> wake = [&, count = woken.Callback()] {
+    handle->OnFinished(finished.Callback());
+    count();
+  };
+  auto status = duckdb::QueryResultState::NOT_READY;
+  while (status == duckdb::QueryResultState::NOT_READY) {
+    status = handle->ExecuteTask(wake);
+  }
+  ASSERT_FALSE(duckdb::IsObservable(status));
+  EXPECT_EQ(woken.Count(), 0U);
+  gGate.Unblock();
+  ASSERT_TRUE(woken.AwaitFirst());
+  EXPECT_EQ(finished.Count(), 0U);
+  gGate.Open();
+  ASSERT_TRUE(finished.AwaitFirst());
+  EXPECT_EQ(handle->Collection().GetValue(0, 0).GetValue<int64_t>(), 0);
+  EXPECT_EQ(woken.Count(), 1U);
+  EXPECT_EQ(finished.Count(), 1U);
+}
+
 TEST(QueryResultOnFinished, FiresOnceWhenAWorkerFailsTheQuery) {
   auto db = GatedInstance(true);
   duckdb::Connection con{db};

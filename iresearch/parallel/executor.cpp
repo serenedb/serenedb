@@ -61,19 +61,23 @@ bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
 			return true;
 		}
 	}
-	absl::MutexLock elock(executor_lock);
-	if (cancelled || !on_reschedule) {
-		return false;
-	}
+	std::function<void()> wake;
 	{
-		absl::MutexLock slot_lock(inline_task_lock);
-		if (inline_task) {
+		absl::MutexLock elock(executor_lock);
+		if (cancelled || !on_reschedule) {
 			return false;
 		}
-		inline_task = task_p;
-		inline_task->token = *producer;
+		{
+			absl::MutexLock slot_lock(inline_task_lock);
+			if (inline_task) {
+				return false;
+			}
+			inline_task = task_p;
+			inline_task->token = *producer;
+		}
+		wake.swap(on_reschedule);
 	}
-	std::exchange(on_reschedule, {})();
+	wake();
 	return true;
 }
 
@@ -338,11 +342,13 @@ void Executor::CancelTasks() {
 		absl::MutexLock guard(result_buffer_lock);
 		result_buffer.reset();
 	}
+	std::function<void()> notify_finished;
 	reference_map_t<Task, std::shared_ptr<Task>> to_destroy;
 	{
 		absl::MutexLock elock(executor_lock);
 		// mark the query as cancelled so tasks will early-out
 		cancelled = true;
+		notify_finished.swap(on_finished);
 		to_destroy = std::move(to_be_rescheduled_tasks);
 		to_be_rescheduled_tasks.clear();
 	}
@@ -398,7 +404,9 @@ void Executor::CancelTasks() {
 	for (auto &pipeline : finished) {
 		pipeline->ClearStates();
 	}
-	NotifyFinished();
+	if (notify_finished) {
+		notify_finished();
+	}
 }
 
 bool Executor::WorkOnTasks() {
@@ -423,12 +431,6 @@ bool Executor::WorkOnTasks() {
 		task_from_producer.reset();
 	}
 	return did_work;
-}
-
-void Executor::SignalTaskRescheduled(absl::MutexLock &) {
-	if (on_reschedule) {
-		std::exchange(on_reschedule, {})();
-	}
 }
 
 void Executor::UnregisterTask() {
@@ -499,6 +501,7 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 }
 
 void Executor::RescheduleTask(std::shared_ptr<Task> &task_p) {
+	std::function<void()> wake;
 	// This function will spin lock until the task provided is added to the to_be_rescheduled_tasks
 	while (true) {
 		absl::MutexLock l(executor_lock);
@@ -510,38 +513,40 @@ void Executor::RescheduleTask(std::shared_ptr<Task> &task_p) {
 			auto &scheduler = TaskScheduler::GetScheduler(context);
 			to_be_rescheduled_tasks.erase(*task_p);
 			scheduler.ScheduleConcurrentTask(GetToken(), task_p);
-			SignalTaskRescheduled(l);
+			wake.swap(on_reschedule);
 			break;
 		}
+	}
+	if (wake) {
+		wake();
 	}
 }
 
 void Executor::AddToBeRescheduled(std::shared_ptr<Task> &task_p) {
-	absl::MutexLock l(executor_lock);
-	if (cancelled) {
-		return;
-	}
-	if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
-		return;
-	}
-	// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
-	auto &task_ref = *task_p;
-	to_be_rescheduled_tasks[task_ref] = std::move(task_p);
-	// Only a result-sink park needs the consumer, so only a store that can park wakes it
-	if (ResultStoreCanPark()) {
-		WakeWaiters();
-		if (on_reschedule && ResultCollectorIsBlocked()) {
-			// A streaming result chunk is ready (the collector blocked waiting for Fetch): the next
-			// ExecuteTask will return READY. Wake an async driver parked on NO_TASKS.
-			std::exchange(on_reschedule, {})();
+	std::function<void()> wake;
+	{
+		absl::MutexLock l(executor_lock);
+		if (cancelled) {
+			return;
+		}
+		if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
+			return;
+		}
+		// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
+		auto &task_ref = *task_p;
+		to_be_rescheduled_tasks[task_ref] = std::move(task_p);
+		// Only a result-sink park needs the consumer, so only a store that can park wakes it
+		if (ResultStoreCanPark()) {
+			WakeWaiters();
+			if (on_reschedule && ResultCollectorIsBlocked()) {
+				// A streaming result chunk is ready (the collector blocked waiting for Fetch): the next
+				// ExecuteTask will return READY. Wake an async driver parked on NO_TASKS.
+				wake.swap(on_reschedule);
+			}
 		}
 	}
-}
-
-void Executor::NotifyDriver() {
-	absl::MutexLock l(executor_lock);
-	if (on_reschedule) {
-		std::exchange(on_reschedule, {})();
+	if (wake) {
+		wake();
 	}
 }
 
@@ -555,13 +560,18 @@ std::function<void()> Executor::SetOnFinished(std::function<void()> on_finished_
 }
 
 void Executor::NotifyFinished() {
-	std::function<void()> fire;
+	std::function<void()> wake;
+	std::function<void()> notify_finished;
 	{
 		absl::MutexLock l(executor_lock);
-		fire = std::exchange(on_finished, {});
+		wake.swap(on_reschedule);
+		notify_finished.swap(on_finished);
 	}
-	if (fire) {
-		fire();
+	if (wake) {
+		wake();
+	}
+	if (notify_finished) {
+		notify_finished();
 	}
 }
 
@@ -739,10 +749,9 @@ void Executor::PushError(ErrorData exception) {
 		pipeline->FinishSourceAndPreventBlocking(context);
 		pipeline->PreventSinkBlocking();
 	}
+	WakeWaiters();
 	// Wake an async driver parked on NO_TASKS so it re-runs ExecuteTask and observes the error
 	// (the query will not complete, so the completion/result-ready wakes would never fire).
-	NotifyDriver();
-	WakeWaiters();
 	NotifyFinished();
 }
 

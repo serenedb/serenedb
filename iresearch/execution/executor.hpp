@@ -67,7 +67,6 @@ public:
 	QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
 	void WaitForTask();
 	void WaitForTask(absl::FunctionRef<bool()> is_done);
-	void SignalTaskRescheduled(absl::MutexLock &);
 	std::function<void()> SetOnFinished(std::function<void()> on_finished_arg);
 
 	void Reset();
@@ -107,7 +106,6 @@ public:
 		if (++completed_pipelines == total_pipelines) {
 			// The query just finished: wake an async driver parked on NO_TASKS so it
 			// can observe completion instead of polling.
-			NotifyDriver();
 			NotifyFinished();
 		}
 	}
@@ -164,8 +162,8 @@ private:
 	//! Whether this query's store can park a producer for the consumer at all. A store settled on
 	//! retained never parks, so the retained hot path skips the readiness checks
 	bool ResultStoreCanPark();
-	//! Fire on_reschedule (if set) to wake an async driver parked on NO_TASKS_AVAILABLE. Takes executor_lock.
-	void NotifyDriver();
+	//! The query is over: wake an async driver parked on NO_TASKS_AVAILABLE and fire on_finished, both without
+	//! executor_lock.
 	void NotifyFinished();
 	void InitializeInternal(PhysicalOperator &physical_plan);
 

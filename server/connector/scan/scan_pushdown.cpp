@@ -177,18 +177,14 @@ bool IResearchPushdownProjectionExpression(
     return false;
   }
   const auto bind_column = column.GetPrimaryIndex();
-  if (bind_column >= bind.columns.ids.size() ||
-      bind.ExpressionOf(bind_column)) {
+  auto& columns = bind.columns;
+  if (bind_column >= columns.ids.size() ||
+      columns.outputs[bind_column].Derived() ||
+      !bind.relation.Reads(columns.ids[bind_column])) {
     return false;
   }
-  if (!bind.relation.Reads(bind.columns.ids[bind_column])) {
-    return false;
-  }
-  bind.expressions.push_back({
-    .bind_column = bind_column,
-    .output = output,
-    .text = input.expr.ToString(),
-  });
+  columns.outputs[bind_column] = std::move(output);
+  columns.expressions[bind_column] = input.expr.ToString();
   return true;
 }
 

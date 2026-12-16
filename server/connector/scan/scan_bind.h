@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <array>
 #include <functional>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
@@ -223,14 +221,17 @@ struct ViewSpec {
 struct ScanColumns {
   std::vector<ColumnId> ids;
   std::vector<duckdb::LogicalType> types;
-};
+  std::vector<irs::ScanColumn> outputs;
+  std::vector<std::string> expressions;
 
-struct ScanExpression {
-  duckdb::idx_t bind_column = 0;
-  irs::ScanColumn output;
-  std::string text;
+  void Add(ColumnId id, duckdb::LogicalType type) {
+    ids.push_back(id);
+    outputs.push_back(irs::ScanColumn::Values(type));
+    types.push_back(std::move(type));
+    expressions.emplace_back();
+  }
 
-  bool operator==(const ScanExpression&) const = default;
+  bool operator==(const ScanColumns&) const = default;
 };
 
 struct RelationSpec {
@@ -287,21 +288,7 @@ struct ScanBindData final : duckdb::FunctionData {
   PlanCacheSpec plan_cache;
   LookupSpec lookup;
   std::optional<ViewSpec> view;
-  std::vector<ScanExpression> expressions;
   bool share_payloads = false;
-
-  const ScanExpression* ExpressionOf(duckdb::idx_t bind_column) const noexcept {
-    const auto it = absl::c_find_if(expressions, [&](const ScanExpression& e) {
-      return e.bind_column == bind_column;
-    });
-    return it == expressions.end() ? nullptr : &*it;
-  }
-
-  irs::ScanColumn Output(duckdb::idx_t bind_column) const {
-    const auto* expression = ExpressionOf(bind_column);
-    return expression ? expression->output
-                      : irs::ScanColumn::Values(columns.types[bind_column]);
-  }
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
     return std::make_unique<ScanBindData>(*this);

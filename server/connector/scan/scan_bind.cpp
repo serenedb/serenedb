@@ -300,8 +300,7 @@ std::unique_ptr<ScanBindData> MakeTableScanBindData(
   data->relation.kind = kind;
   data->lookup.label = std::move(lookup_label);
   for (const auto& column : table.GetColumns().Logical()) {
-    data->columns.ids.emplace_back(TableColumnId(column));
-    data->columns.types.emplace_back(column.Type());
+    data->columns.Add(TableColumnId(column), column.Type());
   }
   return data;
 }
@@ -327,8 +326,7 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
     data->lookup.label = "view";
   }
   for (duckdb::idx_t i = 0; i < view_base.names.size(); ++i) {
-    data->columns.ids.emplace_back(i);
-    data->columns.types.emplace_back(view_base.types[i]);
+    data->columns.Add(i, view_base.types[i]);
     spec.column_names.emplace_back(view_base.names[i].GetIdentifierName());
   }
   return data;
@@ -504,9 +502,7 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
   if (view.has_value() != o.view.has_value()) {
     return false;
   }
-  if (columns.ids != o.columns.ids ||
-      partitions_to_scan != o.partitions_to_scan ||
-      expressions != o.expressions) {
+  if (columns != o.columns || partitions_to_scan != o.partitions_to_scan) {
     return false;
   }
   if (view) {

@@ -19,7 +19,7 @@ statement ok
 ALTER TABLE test RENAME COLUMN i TO k
 
 # v1 does not work anymore: "i" does not exist
-statement error
+statement error (42703)
 EXECUTE v1
 
 # v2 still works

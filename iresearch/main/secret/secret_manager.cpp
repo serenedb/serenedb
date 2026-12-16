@@ -80,18 +80,19 @@ void SecretManager::LoadSecretStorage(unique_ptr<SecretStorage> storage) {
 
 void SecretManager::LoadSecretStorageInternal(unique_ptr<SecretStorage> storage) {
 	if (StringUtil::CIEquals(storage->GetName(), TRANSACTION_STORAGE_NAME)) {
-		throw InvalidConfigurationException("Secret Storage name '%s' is reserved!", storage->GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+		                ERR_MSG("Secret Storage name '", storage->GetName(), "' is reserved!"));
 	}
 	if (secret_storages.find(storage->GetName()) != secret_storages.end()) {
-		throw InvalidConfigurationException("Secret Storage with name '%s' already registered!", storage->GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+		                ERR_MSG("Secret Storage with name '", storage->GetName(), "' already registered!"));
 	}
 
 	// Check for tie-break offset collisions to ensure we can always tie-break cleanly
 	for (const auto &storage_ptr : secret_storages) {
 		if (storage_ptr.second->tie_break_offset == storage->tie_break_offset) {
-			throw InvalidConfigurationException(
-			    "Failed to load secret storage '%s', tie break score collides with '%s'", storage->GetName(),
-			    storage_ptr.second->GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to load secret storage '", storage->GetName(),
+			                        "', tie break score collides with '", storage_ptr.second->GetName(), "'"));
 		}
 	}
 
@@ -127,8 +128,10 @@ unique_ptr<BaseSecret> SecretManager::DeserializeSecret(Deserializer &deserializ
 	}
 
 	if (!deserialized_type.deserializer) {
-		throw InvalidConfigurationException(
-		    "Attempted to deserialize secret type %s which does not have a deserialization method", type);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Attempted to deserialize secret type ", SQLQuotedIdentifier::ToString(type),
+		            " which does not have a deserialization method"));
 	}
 
 	return deserialized_type.deserializer(deserializer, BaseSecret(scope, type, provider, name));
@@ -153,7 +156,8 @@ unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction
 	LookupTypeInternal(secret->GetType());
 	if (persist_type == SecretPersistType::TRANSACTION) {
 		if (!storage.empty()) {
-			throw InvalidInputException("Transaction secrets do not support explicit storage");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Transaction secrets do not support explicit storage"));
 		}
 		auto &backend = GetOrCreateTransactionSecretStorage(transaction);
 		return backend.StoreSecret(std::move(secret), on_conflict, &transaction);
@@ -186,27 +190,30 @@ unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction
 	if (!backend) {
 		if (!config.allow_persistent_secrets &&
 		    (persist_type == SecretPersistType::PERSISTENT || storage == LOCAL_FILE_STORAGE_NAME)) {
-			throw InvalidInputException(
-			    "Persistent secrets are disabled. Restart SereneDB and enable persistent secrets "
-			    "through 'SET allow_persistent_secrets=true'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("Persistent secrets are disabled. Restart SereneDB and enable persistent secrets "
+			                        "through 'SET allow_persistent_secrets=true'"));
 		}
-		throw InvalidInputException("Secret storage '%s' not found!", resolved_storage);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("Secret storage '", resolved_storage, "' not found!"));
 	}
 
 	// Validation on both allow_persistent_secrets and storage backend's own persist type
 	if (persist_type == SecretPersistType::PERSISTENT) {
 		if (backend->persistent) {
 			if (!config.allow_persistent_secrets) {
-				throw InvalidInputException(
-				    "Persistent secrets are currently disabled. To enable them, restart SereneDB and "
-				    "run 'SET allow_persistent_secrets=true'");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+				                ERR_MSG("Persistent secrets are currently disabled. To enable them, restart SereneDB "
+				                        "and run 'SET allow_persistent_secrets=true'"));
 			}
 		} else { // backend is temp
-			throw InvalidInputException("Cannot create persistent secrets in a temporary secret storage!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Cannot create persistent secrets in a temporary secret storage!"));
 		}
 	} else { // SecretPersistType::TEMPORARY
 		if (backend->persistent) {
-			throw InvalidInputException("Cannot create temporary secrets in a persistent secret storage!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Cannot create temporary secrets in a persistent secret storage!"));
 		}
 	}
 	return backend->StoreSecret(std::move(secret), on_conflict, &transaction);
@@ -244,8 +251,10 @@ unique_ptr<SecretEntry> SecretManager::CreateSecret(ClientContext &context, cons
 	auto secret = function_lookup->function(context, function_input);
 
 	if (!secret) {
-		throw InternalException("CreateSecretFunction for type: %s and provider: %s did not return a secret!",
-		                        input.type, input.provider);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("CreateSecretFunction for type: ", SQLQuotedIdentifier::ToString(input.type),
+		                        " and provider: ", SQLQuotedIdentifier::ToString(input.provider),
+		                        " did not return a secret!"));
 	}
 
 	// Register the secret at the secret_manager
@@ -255,7 +264,8 @@ unique_ptr<SecretEntry> SecretManager::CreateSecret(ClientContext &context, cons
 
 BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, CreateSecretInput &info) {
 	if (info.persist_type == SecretPersistType::TRANSACTION || info.storage_type == TRANSACTION_STORAGE_NAME) {
-		throw BinderException("Transaction-scoped secrets cannot be created through SQL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Transaction-scoped secrets cannot be created through SQL"));
 	}
 	InitializeSecrets(transaction);
 
@@ -284,16 +294,19 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 	for (const auto &param : info.options) {
 		auto matched_param = function->named_parameters.find(param.first);
 		if (matched_param == function->named_parameters.end()) {
-			throw BinderException("Unknown parameter %s for secret type %s with %sprovider %s", Identifier(param.first),
-			                      type, default_string, provider);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unknown parameter ", SQLQuotedIdentifier::ToString(Identifier(param.first)),
+			                        " for secret type ", SQLQuotedIdentifier::ToString(type), " with ", default_string,
+			                        "provider ", SQLQuotedIdentifier::ToString(provider)));
 		}
 
 		// Cast the provided value to the expected type
 		string error_msg;
 		auto cast_value = param.second.DefaultTryCastAs(matched_param->second, &error_msg);
 		if (!cast_value) {
-			throw BinderException("Failed to cast option %s to type '%s': '%s'", matched_param->first,
-			                      matched_param->second.ToString(), error_msg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Failed to cast option ", SQLQuotedIdentifier::ToString(matched_param->first),
+			                        " to type '", matched_param->second.ToString(), "': '", error_msg, "'"));
 		}
 
 		bound_info.options[matched_param->first.GetIdentifierName()] = {*cast_value};
@@ -365,7 +378,8 @@ unique_ptr<SecretEntry> SecretManager::GetSecretByName(CatalogTransaction transa
 		auto storage_lookup = GetSecretStorage(storage);
 
 		if (!storage_lookup) {
-			throw InvalidInputException("Unknown secret storage found: %s", storage);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("Unknown secret storage found: ", SQLQuotedIdentifier::ToString(storage)));
 		}
 
 		return storage_lookup->GetSecretByName(name, &transaction);
@@ -375,8 +389,9 @@ unique_ptr<SecretEntry> SecretManager::GetSecretByName(CatalogTransaction transa
 		auto lookup = storage_ref.get().GetSecretByName(name, &transaction);
 		if (lookup) {
 			if (found) {
-				throw InvalidConfigurationException(
-				    "Ambiguity detected for secret name '%s', secret occurs in multiple storage backends.", name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
+				                ERR_MSG("Ambiguity detected for secret name '", name,
+				                        "', secret occurs in multiple storage backends."));
 			}
 
 			result = std::move(lookup);
@@ -397,7 +412,9 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 			return transaction_storage->DropSecretByName(name, on_entry_not_found, &transaction);
 		}
 		if (on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			throw InvalidInputException("Failed to remove non-existent transaction secret with name %s", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("Failed to remove non-existent transaction secret with name ",
+			                        SQLQuotedIdentifier::ToString(name)));
 		}
 		return;
 	}
@@ -412,7 +429,8 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 	if (!storage.empty()) {
 		auto storage_lookup = GetSecretStorage(Identifier(storage));
 		if (!storage_lookup) {
-			throw InvalidInputException("Unknown storage type found for drop secret: %s", storage);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("Unknown storage type found for drop secret: ", SQLQuotedIdentifier::ToString(storage)));
 		}
 		matches.push_back(*storage_lookup.get());
 	} else {
@@ -432,12 +450,15 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 	}
 
 	if (matches.size() > 1) {
-		throw InvalidInputException(
-		    "Ambiguity found for secret name %s, secret occurs in multiple storages: [%s] Please specify which "
-		    "secret to drop using: 'DROP <PERSISTENT|TEMPORARY> SECRET [FROM <storage>]'.",
-		    name, absl::StrJoin(matches, ",", [](string *out, const reference<SecretStorage> &match) {
-			    absl::StrAppend(out, match.get().GetName());
-		    }));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
+		                ERR_MSG("Ambiguity found for secret name ", SQLQuotedIdentifier::ToString(name),
+		                        ", secret occurs in multiple storages: [",
+		                        absl::StrJoin(matches, ",",
+		                                      [](string *out, const reference<SecretStorage> &match) {
+			                                      absl::StrAppend(out, match.get().GetName());
+		                                      }),
+		                        "] Please specify which secret to drop using: 'DROP <PERSISTENT|TEMPORARY> SECRET "
+		                        "[FROM <storage>]'."));
 	}
 
 	if (matches.empty()) {
@@ -446,7 +467,9 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 			if (!storage.empty()) {
 				storage_str = absl::StrCat(" for storage '", storage.GetIdentifierName(), "'");
 			}
-			throw InvalidInputException("Failed to remove non-existent secret with name %s%s", name, storage_str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("Failed to remove non-existent secret with name ", SQLQuotedIdentifier::ToString(name),
+			                        storage_str));
 		}
 		// Do nothing on OnEntryNotFound::RETURN_NULL...
 	} else {
@@ -457,7 +480,9 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 void SecretManager::RegisterSecretTypeInternal(SecretType &type) {
 	auto lookup = secret_types.find(type.name);
 	if (lookup != secret_types.end()) {
-		throw InternalException("Attempted to register an already registered secret type: %s", type.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempted to register an already registered secret type: ",
+		                        SQLQuotedIdentifier::ToString(type.name)));
 	}
 	secret_types[type.name] = type;
 }
@@ -540,8 +565,8 @@ vector<CreateSecretFunction> SecretManager::AllSecretFunctions() {
 
 void SecretManager::ThrowOnSettingChangeIfInitialized() {
 	if (initialized) {
-		throw InvalidInputException(
-		    "Changing Secret Manager settings after the secret manager is used is not allowed!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("Changing Secret Manager settings after the secret manager is used is not allowed!"));
 	}
 }
 
@@ -595,7 +620,7 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 
 		auto create_storage = DBConfig::GetConfig(*transaction.db).create_secret_storage;
 		if (!create_storage) {
-			throw InternalException("No secret storage is configured");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No secret storage is configured"));
 		}
 
 		// load the tmp storage
@@ -616,13 +641,15 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 
 void SecretManager::ThrowTypeNotFoundError(const Identifier &type, const string &secret_path) {
 	const bool has_path = !secret_path.empty();
-	throw InvalidInputException(absl::StrCat("Secret type ", SQLQuotedIdentifier::ToString(type), " not found",
-	                                         has_path ? ", try removing the secret at path '" : "", secret_path,
-	                                         has_path ? "'." : ""));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+	                ERR_MSG("Secret type ", SQLQuotedIdentifier::ToString(type), " not found",
+	                        has_path ? ", try removing the secret at path '" : "", secret_path, has_path ? "'." : ""));
 }
 
 void SecretManager::ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider) {
-	throw InvalidInputException("Secret provider %s not found for type %s", provider, type);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+	                ERR_MSG("Secret provider ", SQLQuotedIdentifier::ToString(provider), " not found for type ",
+	                        SQLQuotedIdentifier::ToString(type)));
 }
 
 optional_ptr<SecretStorage> SecretManager::GetSecretStorage(const Identifier &name) {
@@ -647,7 +674,8 @@ optional_ptr<SecretStorage> SecretManager::GetTransactionSecretStorage(CatalogTr
 
 SecretStorage &SecretManager::GetOrCreateTransactionSecretStorage(CatalogTransaction transaction) {
 	if (!transaction.HasContext()) {
-		throw InvalidInputException("Transaction secrets require an active client transaction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+		                ERR_MSG("Transaction secrets require an active client transaction"));
 	}
 	auto &meta_transaction = MetaTransaction::Get(transaction.GetContext());
 	lock_guard<mutex> guard(meta_transaction.lock);

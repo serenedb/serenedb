@@ -43,7 +43,7 @@ statement ok
 COPY (SELECT line FROM (VALUES (1, 'short,1'), (2, repeat('x', 300) || ',2'), (3, 'ok,3')) t(i, line) ORDER BY i)
 TO '${__TEST_DIR__}/max_line_40.csv' (HEADER false, DELIMITER '|', QUOTE '~');
 
-statement error
+statement error (54000)
 SELECT a, b FROM read_csv('${__TEST_DIR__}/max_line_40.csv', columns={'a': 'VARCHAR', 'b': 'INTEGER'}, maximum_line_size=40,
                           auto_detect=false, header=false);
 ----
@@ -148,7 +148,7 @@ To correctly parse this file, please run with the single threaded error (i.e.<sl
 
 # DUCKDB_ERROR: <slt:ignore>Not implemented Error: The Parallel CSV Reader currently does not support a full read on this file.\nTo correctly parse this file, please run with the single threaded error (i.e.<slt:ignore>
 skipif duckdb
-statement error
+statement error (54000)
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/one_long_row.csv', columns={'a': 'VARCHAR', 'b': 'INTEGER'}, comment=';',
                               buffer_size=1024, auto_detect=false, header=false);
 

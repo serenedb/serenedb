@@ -73,7 +73,7 @@ static unique_ptr<MergeIntoOperator> ClickHousePlanMergeIntoAction(ClickHouseCat
 	case MergeActionType::MERGE_DO_NOTHING:
 		break;
 	default:
-		throw InternalException("Unsupported merge action");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported merge action"));
 	}
 	return result;
 }
@@ -81,7 +81,8 @@ static unique_ptr<MergeIntoOperator> ClickHousePlanMergeIntoAction(ClickHouseCat
 PhysicalOperator &ClickHouseCatalog::PlanMergeInto(ClientContext &context, PhysicalPlanGenerator &planner,
                                                    LogicalMergeInto &op, PhysicalOperator &plan) {
 	if (op.return_chunk) {
-		throw NotImplementedException("RETURNING is not implemented for ClickHouse MERGE INTO");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING is not implemented for ClickHouse MERGE INTO"));
 	}
 	map<MergeActionCondition, vector<unique_ptr<MergeIntoOperator>>> actions;
 

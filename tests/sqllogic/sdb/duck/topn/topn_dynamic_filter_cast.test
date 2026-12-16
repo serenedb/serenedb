@@ -183,7 +183,7 @@ EXPLAIN SELECT CAST(k AS TINYINT) AS x FROM tint ORDER BY x NULLS LAST LIMIT 5;
 ----
 physical_plan	<!REGEX>:(?s).*Dynamic Filter.*
 
-statement error
+statement error (22003)
 SELECT CAST(k AS TINYINT) AS x FROM tint ORDER BY x NULLS LAST LIMIT 5;
 ----
 <REGEX>:.*out of range for the destination type INT8.*

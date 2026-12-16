@@ -6,7 +6,7 @@ CREATE TABLE test(i INTEGER, j INTEGER, PRIMARY KEY(i, j))
 statement ok
 INSERT INTO test (i, j) VALUES (1, 1), (2, 2)
 
-statement error
+statement error (23505)
 INSERT INTO test (i, j) VALUES (1, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"
@@ -21,7 +21,7 @@ ALTER TABLE test RENAME COLUMN i TO k
 statement ok
 INSERT INTO test (k, j) VALUES (3, 3), (4, 4)
 
-statement error
+statement error (23505)
 INSERT INTO test (k, j) VALUES (1, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"

@@ -12,5 +12,5 @@ SELECT * FROM test WHERE a IN ('a', 'b', 'c', 'd', 'e')
 statement ok
 INSERT INTO test VALUES (42)
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 SELECT * FROM test WHERE a IN ('a', 'b', 'c', 'd', 'e')

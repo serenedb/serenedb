@@ -112,7 +112,9 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 	auto result = make_uniq<InsertQueryNode>();
 	result->qualified_name = qualified_name;
+	result->table_location = table_location;
 	result->columns = columns;
+	result->column_locations = column_locations;
 	result->default_values = default_values;
 	result->column_order = column_order;
 	if (select_statement) {

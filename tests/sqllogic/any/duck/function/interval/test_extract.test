@@ -72,19 +72,19 @@ SELECT EXTRACT(quarter FROM i) FROM intervals
 2
 NULL
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(dayofweek FROM i) FROM intervals
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(isodow FROM i) FROM intervals
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(dayofyear FROM i) FROM intervals
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(week FROM i) FROM intervals
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(yearweek FROM i) FROM intervals
 
 query rowsort
@@ -187,8 +187,8 @@ SELECT EXTRACT(epoch FROM interval '6 months ago')
 ----
 -15552000
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(doy FROM interval '6 months ago')
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(dow FROM interval '6 months ago')

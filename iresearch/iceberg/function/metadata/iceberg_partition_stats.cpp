@@ -141,8 +141,9 @@ static void IcebergPartitionStatsFunction(ClientContext &context, TableFunctionI
 		auto spec_id = manifest.partition_spec_id;
 		auto partition_spec_it = metadata.partition_specs.find(spec_id);
 		if (partition_spec_it == metadata.partition_specs.end()) {
-			throw InvalidInputException("Manifest %s references 'partition_spec_id' %d which doesn't exist",
-			                            manifest.manifest_path, spec_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Manifest ", manifest.manifest_path, " references 'partition_spec_id' ", spec_id,
+			                        " which doesn't exist"));
 		}
 		auto &partition_spec = partition_spec_it->second;
 		for (; global_state.current_manifest_entry_idx < field_summaries.size();

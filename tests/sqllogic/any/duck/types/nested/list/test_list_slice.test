@@ -294,7 +294,7 @@ NULL
 {o,r,l,d}
 {}
 
-statement error
+statement error (42804)
 SELECT (1)[1:2];
 ----
 <REGEX>:.*ARRAY_SLICE can only operate on LISTs and VARCHARs.*

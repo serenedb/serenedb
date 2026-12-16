@@ -44,7 +44,7 @@ statement ok
 COMMIT
 
 connection con2
-statement error
+statement error (23505)
 COMMIT
 
 query

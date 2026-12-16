@@ -87,13 +87,13 @@ SELECT struct_extract_at(struct_pack(a := 40, b := 2), 1)
 40
 
 # NULL keys and out-of-range keys keep erroring at bind time
-statement error
+statement error (42703)
 SELECT struct_extract(struct_pack(a := 40), 'c')
 ----
 <REGEX>:.*Could not find key.*
 
 
-statement error
+statement error (42703)
 SELECT struct_extract(row(40, 2), 3)
 ----
 <REGEX>:.*out of range.*

@@ -27,9 +27,9 @@ private:
 
 	static void CheckWidth(const uint8_t width) {
 		if (width >= BITPACK_MASKS_SIZE) {
-			throw InvalidInputException("The width (%d) of the bitpacked data exceeds the supported max width (%d), "
-			                            "the file might be corrupted.",
-			                            width, BITPACK_MASKS_SIZE);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("The width (", width, ") of the bitpacked data exceeds the supported max width (",
+			                        BITPACK_MASKS_SIZE, "), the file might be corrupted."));
 		}
 	}
 
@@ -129,8 +129,8 @@ public:
 	static void BitUnpackAligned(ByteBuffer &src, T *dst, const idx_t count, const bitpacking_width_t width) {
 		CheckWidth(width);
 		if (count % BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE != 0) {
-			throw InvalidInputException("Aligned bitpacking count must be a multiple of %llu",
-			                            BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Aligned bitpacking count must be a multiple of ",
+			                        BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE));
 		}
 		const auto read_size = count * width / BITPACK_DLEN;
 		src.available(read_size); // check if buffer has enough space available once
@@ -140,8 +140,8 @@ public:
 	static void SkipAligned(ByteBuffer &src, const idx_t count, const bitpacking_width_t width) {
 		CheckWidth(width);
 		if (count % BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE != 0) {
-			throw InvalidInputException("Aligned bitpacking count must be a multiple of %llu",
-			                            BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Aligned bitpacking count must be a multiple of ",
+			                        BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE));
 		}
 		const auto read_size = count * width / BITPACK_DLEN;
 		src.inc(read_size);
@@ -175,7 +175,7 @@ public:
 		const auto size = EncodingUtil::TryDecodeUnsignedLEB128(buf.ptr, buf.len, result);
 		if (size == 0) {
 			buf.available(EncodingUtil::MaxLEB128Size<T>());
-			throw std::runtime_error("Varint-decoding found too large number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Varint-decoding found too large number"));
 		}
 		buf.unsafe_inc(size);
 		return result;

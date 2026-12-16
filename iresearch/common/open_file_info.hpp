@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/shared_ptr.hpp"
 #include "iresearch/common/types/value.hpp"
 

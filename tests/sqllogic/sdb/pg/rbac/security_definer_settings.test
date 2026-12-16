@@ -44,7 +44,7 @@ RESET ROLE;
 
 
 connection c_caller user=sdset_caller password=sdset_pw
-statement error
+statement error (42501)
 SELECT current_setting('temp_directory');
 ----
 db error: ERROR: permission denied to examine "temp_directory"
@@ -77,14 +77,14 @@ statement ok
 RESET ROLE;
 
 
-statement error
+statement error (42501)
 SELECT sdset_s.quiet_progress();
 ----
 db error: ERROR: permission denied to set parameter "enable_progress_bar_print"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
-statement error
+statement error (42501)
 SELECT * FROM sdset_s.profile_to_file();
 ----
 db error: ERROR: permission denied to set parameter "profiling_output"
@@ -97,7 +97,7 @@ AS 'SELECT set_config(''enable_progress_bar_print'', ''false'', false)';
 
 
 connection c_caller user=sdset_caller password=sdset_pw
-statement error
+statement error (42501)
 SELECT set_config('enable_progress_bar_print', 'false', false);
 ----
 db error: ERROR: permission denied to set parameter "enable_progress_bar_print"

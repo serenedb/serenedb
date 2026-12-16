@@ -19,7 +19,8 @@ class BinaryDeserializer final : public Deserializer {
 public:
 	using List = TypedList<BinaryDeserializer>;
 
-	explicit BinaryDeserializer(ReadStream &stream) : stream(stream) {
+	explicit BinaryDeserializer(ReadStream &stream, int corrupt_input_code = ERRCODE_DATA_CORRUPTED)
+	    : stream(stream), corrupt_input_code(corrupt_input_code) {
 		deserialize_enum_from_string = false;
 	}
 
@@ -61,6 +62,7 @@ public:
 
 private:
 	ReadStream &stream;
+	const int corrupt_input_code;
 	idx_t nesting_level = 0;
 
 	// Allow peeking 1 field ahead
@@ -124,6 +126,9 @@ public:
 	void OnNullableEnd() final;
 
 	bool CanDeserializeProperty(const field_id_t field_id, const char *tag) final;
+	int CorruptInputCode() const final {
+		return corrupt_input_code;
+	}
 
 	//===--------------------------------------------------------------------===//
 	// Primitive Types

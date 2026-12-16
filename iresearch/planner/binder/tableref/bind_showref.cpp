@@ -44,7 +44,7 @@ BaseTableColumnInfo FindBaseTableColumn(LogicalOperator &op, ColumnBinding bindi
 			break;
 		}
 		if (!get.projection_ids.empty()) {
-			throw InternalException("Projection ids should not exist here");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Projection ids should not exist here"));
 		}
 		auto base_column_id = get.GetColumnIndex(binding.column_index);
 		if (base_column_id.IsVirtualColumn()) {
@@ -208,8 +208,9 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 				}
 			}
 			if (!schema_entry) {
-				throw CatalogException("SHOW TABLES FROM: No catalog + schema named \"%s.%s\" found.",
-				                       catalog_name.GetIdentifierName(), schema_name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+				                ERR_MSG("SHOW TABLES FROM: No catalog + schema named \"", catalog_name.GetIdentifierName(),
+				                        ".", schema_name.GetIdentifierName(), "\" found."));
 			}
 		} else if (catalog_name.empty() && !schema_name.empty()) {
 			// We have a schema name, use default catalog
@@ -219,8 +220,9 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 			auto schema_entry =
 			    Catalog::FindSchema(entry_retriever, catalog_name, {schema_name}, OnEntryNotFound::RETURN_NULL).schema;
 			if (!schema_entry) {
-				throw CatalogException("SHOW TABLES FROM: No catalog + schema named \"%s.%s\" found.",
-				                       catalog_name.GetIdentifierName(), schema_name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+				                ERR_MSG("SHOW TABLES FROM: No catalog + schema named \"", catalog_name.GetIdentifierName(),
+				                        ".", schema_name.GetIdentifierName(), "\" found."));
 			}
 		}
 		sql = PragmaShowTables(context, catalog_name.GetIdentifierName(), schema_name.GetIdentifierName(), schema_oid);

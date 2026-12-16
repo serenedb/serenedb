@@ -10,7 +10,7 @@ SELECT pg_schema_size('public'::regnamespace::oid::BIGINT) = pg_schema_size('pub
 same
 t
 
-statement error
+statement error (3F000)
 SELECT pg_schema_size(999999::BIGINT);
 ----
 db error: ERROR: schema with OID 999999 does not exist

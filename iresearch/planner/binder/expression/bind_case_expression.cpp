@@ -38,9 +38,10 @@ BindResult ExpressionBinder::BindExpression(CaseExpression &expr, idx_t depth) {
 	for (auto &check : checks) {
 		auto then_type = ExpressionBinder::GetExpressionReturnType(*check.second);
 		if (!LogicalType::TryGetMaxLogicalType(context, return_type, then_type, return_type)) {
-			throw BinderException(
-			    expr, "Cannot mix values of type %s and %s in CASE expression - an explicit cast is required",
-			    return_type.ToString(), then_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Cannot mix values of type ", return_type.ToString(), " and ", then_type.ToString(),
+			                        " in CASE expression - an explicit cast is required"),
+			                CURSOR_POS(expr.GetQueryLocation()));
 		}
 	}
 

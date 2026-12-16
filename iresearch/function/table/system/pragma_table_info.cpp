@@ -297,7 +297,7 @@ static void PragmaTableInfoFunction(ClientContext &context, TableFunctionInput &
 		PragmaTableInfoView(context, state, bind_data.entry.Cast<ViewCatalogEntry>(), output, bind_data.is_table_info);
 		break;
 	default:
-		throw NotImplementedException("Unimplemented catalog type for pragma_table_info");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented catalog type for pragma_table_info"));
 	}
 }
 

@@ -59,13 +59,13 @@ SELECT len(md_extract_tables_json(('| h |' || chr(10) || '|---|' || chr(10) || '
 
 # ---- Depth 1001: the cap fires, and it must surface as Invalid Input on every line.
 
-statement error
+statement error (54000)
 SELECT md_extract_table_rows(('| h |' || chr(10) || '|---|' || chr(10) || '| ' || repeat('![', 1001) || 'x' || repeat('](u)', 1001) || ' |')::MARKDOWN);
 ----
 <slt:ignore>Markdown inline nesting exceeds maximum supported depth (1000)<slt:ignore>
 
 
-statement error
+statement error (54000)
 SELECT md_extract_tables_json(('| h |' || chr(10) || '|---|' || chr(10) || '| ' || repeat('![', 1001) || 'x' || repeat('](u)', 1001) || ' |')::MARKDOWN);
 ----
 <slt:ignore>Markdown inline nesting exceeds maximum supported depth (1000)<slt:ignore>

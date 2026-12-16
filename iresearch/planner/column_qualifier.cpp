@@ -10,8 +10,10 @@
 #include "iresearch/planner/expression_binder/having_binder.hpp"
 #include "iresearch/planner/planner_extension.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -162,10 +164,30 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpr
 
 	// it's not, find candidates and error
 	if (report_errors) {
-		auto similar_bindings = binder.bind_context.GetSimilarBindings(column_name);
-		error = ErrorData(BinderException::ColumnNotFound(column_name, similar_bindings));
+		error = ColumnNotFound(column_name, binder.bind_context.GetSimilarBindings(column_name));
 	}
 	return nullptr;
+}
+
+ErrorData ColumnQualifier::ColumnNotFound(const Identifier &name, const vector<Identifier> &candidates,
+                                          QueryLocation location) {
+	ErrorData result =
+	    candidates.empty()
+	        ? ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                     ERR_MSG("Referenced column \"", name.GetIdentifierName(),
+	                             "\" was not found because the FROM clause is missing"),
+	                     CURSOR_POS(location))
+	        : ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                     ERR_MSG("Referenced column \"", name.GetIdentifierName(), "\" not found in FROM clause!",
+	                             StringUtil::CandidatesMessage(IdentifiersToStrings(candidates), "Candidate bindings")),
+	                     CURSOR_POS(location));
+	auto &extra_info = result.ExtraInfo();
+	extra_info["error_subtype"] = "COLUMN_NOT_FOUND";
+	extra_info["name"] = name.GetIdentifierName();
+	if (!candidates.empty()) {
+		extra_info["candidates"] = absl::StrJoin(candidates, ",", IdentifierNameFormatter());
+	}
+	return result;
 }
 
 void ColumnQualifier::QualifyColumnNames(unique_ptr<ParsedExpression> &expr, vector<identifier_set_t> &lambda_params,
@@ -361,7 +383,7 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDotsInter
 		auto &column_name = names[table_index + 1];
 		for (auto &alias : GetTableQualifications(names, table_index)) {
 			ErrorData attempt_error;
-			auto binding = binder.GetMatchingBinding(alias, column_name, attempt_error);
+			auto binding = binder.GetMatchingBinding(alias, column_name, attempt_error, col_ref.GetQueryLocation());
 			if (binding) {
 				struct_extract_start = table_index + 2;
 				return binder.bind_context.CreateColumnReference(binding->GetBindingAlias(), column_name);
@@ -506,7 +528,8 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(ColumnRe
 		// -> part1 is a column, part2 is a property of that column (i.e. struct_extract)
 
 		// first check if part1 is a table, and part2 is a standard column name
-		auto binding = binder.GetMatchingBinding(col_ref.ColumnNames()[0], col_ref.ColumnNames()[1], error);
+		auto binding = binder.GetMatchingBinding(col_ref.ColumnNames()[0], col_ref.ColumnNames()[1], error,
+		                                         col_ref.GetQueryLocation());
 		if (binding) {
 			// it is! return the column reference directly
 			if (col_ref.IsMacroArgument()) {

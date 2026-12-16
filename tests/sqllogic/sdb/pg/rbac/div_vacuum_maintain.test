@@ -52,7 +52,7 @@ VACUUM (compact_table) vac_mop;
 
 
 connection c_other user=vac_vedernikoff password=vac_vedernikoff_pw
-statement error
+statement error (42P01)
 VACUUM (compact_table) vac_mop;
 ----
 db error: ERROR: relation "vac_mop" does not exist
@@ -88,14 +88,14 @@ f
 
 
 connection c_other3 user=vac_vedernikoff password=vac_vedernikoff_pw
-statement error
+statement error (42P01)
 VACUUM (compact_table) vac_mop;
 ----
 db error: ERROR: relation "vac_mop" does not exist
 
 
 connection default
-statement error
+statement error (42P01)
 VACUUM (compact_table) vac_nonesuch;
 ----
 db error: ERROR: relation "vac_nonesuch" does not exist<slt:ignore>
@@ -103,7 +103,7 @@ db error: ERROR: relation "vac_nonesuch" does not exist<slt:ignore>
 
 # A nonexistent SCHEMA target likewise errors.
 connection default
-statement error
+statement error (3F000)
 VACUUM (compact_schema) vac_no_schema;
 ----
 db error: ERROR: schema "vac_no_schema" does not exist<slt:ignore>
@@ -112,7 +112,7 @@ db error: ERROR: schema "vac_no_schema" does not exist<slt:ignore>
 # An unrecognized pragma option is rejected at parse time (PG: "unrecognized
 # VACUUM option ..."), rather than silently lowering to a standard no-op VACUUM.
 connection default
-statement error
+statement error (42601)
 VACUUM (refresh_bogus) vac_mop;
 ----
 db error: ERROR: unrecognized VACUUM option "refresh_bogus"<slt:ignore>

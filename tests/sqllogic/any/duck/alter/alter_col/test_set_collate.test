@@ -33,16 +33,16 @@ SELECT count(*) FROM t WHERE id = 'X1'
 ----
 1
 
-statement error Only VARCHAR columns can have collations!
+statement error (42804) Only VARCHAR columns can have collations!
 ALTER TABLE t ALTER COLUMN s TYPE INTEGER COLLATE nocase;
 
-statement error
+statement error (42601)
 ALTER TABLE t ALTER COLUMN s COLLATE nocase;
 
-statement error Specify the VARCHAR type to set a collation
+statement error (42804) Specify the VARCHAR type to set a collation
 ALTER TABLE t ALTER COLUMN s TYPE COLLATE nocase USING s;
 
-statement error
+statement error (42704)
 ALTER TABLE t ALTER COLUMN s TYPE VARCHAR COLLATE nonexistent_collation;
 ----
 <REGEX>:.*nonexistent_collation.*

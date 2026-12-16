@@ -23,90 +23,90 @@ drop table if exists my_datalake.default_${__DATABASE__}.test_unsupported_transf
 statement ok
 CREATE TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms (id int, val varchar, amount decimal(10,2), ts timestamp);
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (id + 20);
 ----
 <REGEX>:.*Unrecognized transform \(\'\+\'\).*
 
 
 # String functions are not supported as partition transforms
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (upper(val));
 ----
 <REGEX>:.*Unrecognized transform \(\'upper\'\).*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (lower(val));
 ----
 <REGEX>:.*Unrecognized transform \(\'lower.*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (length(val));
 ----
 <REGEX>:.*Unrecognized transform \(\'length\'\).*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (substr(val, 1, 3));
 ----
 <REGEX>:.*Unrecognized transform \(\'substr\'\).*
 
 
 # Arithmetic functions are not supported as partition transforms
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (abs(amount));
 ----
 <REGEX>:.*Unrecognized transform \(\'abs\'\).*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (floor(amount));
 ----
 <REGEX>:.*Unrecognized transform \(\'floor\'\).*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (ceil(amount));
 ----
 <REGEX>:.*Unrecognized transform \(\'ceil\'\).
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (round(amount));
 ----
 <REGEX>:.*Unrecognized transform \(\'round\'\).*
 
 
 # Arithmetic operators are not supported as partition transforms
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (amount * 2);
 ----
 <REGEX>:.*Unrecognized transform \(\'\*\'\).*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (id - 1);
 ----
 <REGEX>:.*Unrecognized transform \(\'-\'\).*
 
 
 # Random/non-deterministic functions are not supported as partition transforms
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (random());
 ----
 <REGEX>:.*Unrecognized transform \(\'random\'\).*
 
 
 # Date/time extraction functions (non-Iceberg) are not supported
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (date_part('month', ts));
 ----
 <REGEX>:.*Unrecognized transform \(\'date_part\'\).*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (strftime(ts, '%Y'));
 ----
 <REGEX>:.*Unrecognized transform \(\'strftime\'\).*

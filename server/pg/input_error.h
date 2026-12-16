@@ -22,7 +22,6 @@
 
 #include <exception>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -41,9 +40,6 @@ template<typename Decode>
 bool TryDecodeInput(Decode&& decode, std::exception_ptr* error) {
   try {
     return decode();
-  } catch (const duckdb::ConversionException&) {
-  } catch (const duckdb::InvalidInputException&) {
-  } catch (const duckdb::OutOfRangeException&) {
   } catch (const irs::SqlException&) {
     if (error) {
       *error = std::current_exception();

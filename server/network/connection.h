@@ -458,7 +458,8 @@ class Transport : public TransportBase {
       if (_write_armed.exchange(false, std::memory_order_acq_rel)) {
         SDB_IF_FAILURE("send_writer_throw") {
           duckdb::FaultPoints::Disarm("send_writer_throw");
-          THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("intentional debug error"));
         }
         auto [ec, bytes] = co_await _socket.Write(_write_view).NoThrow();
         if (ec) [[unlikely]] {

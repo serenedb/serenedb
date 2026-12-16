@@ -54,8 +54,8 @@ SELECT (pairs(2)).i, (pairs(3)).i
 1	1
 NULL	2
 
-statement error UNNEST not supported here
+statement error (0A000) UNNEST not supported here
 SELECT (pairs(2)).i, sum((pairs(2)).i)
 
-statement error UNNEST not supported here
+statement error (0A000) UNNEST not supported here
 SELECT (pairs(2)).i, row_number() OVER (ORDER BY (pairs(2)).i)

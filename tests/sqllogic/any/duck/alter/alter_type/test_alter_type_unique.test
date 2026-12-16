@@ -9,7 +9,7 @@ statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
 # we disallow ALTER TYPE on a column with a CHECK constraint
-statement error
+statement error (0A000)
 ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
 
 # but we can change the other column

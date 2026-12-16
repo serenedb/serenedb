@@ -37,7 +37,7 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/postgres.txt', delim := chr(9), q
 ----
 834
 
-statement error escape_sequences reads PostgreSQL text
+statement error (22023) escape_sequences reads PostgreSQL text
 SELECT * FROM read_csv('${__TEST_DIR__}/postgres.txt', delim := chr(9), quote := '"', escape := '\', escape_sequences := true, nullstr := '\N', header := false)
 
 statement ok
@@ -55,11 +55,11 @@ SELECT a, b IS NULL FROM read_csv('${__TEST_DIR__}/force_null.csv', nullstr := '
 1	t
 2	t
 
-statement error "force_null" expected to find c
+statement error (42703) "force_null" expected to find c
 SELECT * FROM read_csv('${__TEST_DIR__}/force_null.csv', force_null := ['c'])
 
-statement error requires a type specification as string
+statement error (22023) requires a type specification as string
 SELECT * FROM read_csv('${__TEST_DIR__}/force_null.csv', columns := {'a': 5})
 
-statement error requires a type specification as string
+statement error (22023) requires a type specification as string
 SELECT * FROM read_json('${__TEST_DIR__}/force_null.csv', columns := {'a': 5})

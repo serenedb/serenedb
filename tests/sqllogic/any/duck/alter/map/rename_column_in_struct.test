@@ -20,11 +20,11 @@ INSERT INTO test VALUES
 	(MAP {ROW(4,4): ROW(2, 2)})
 
 # attempt to rename 'key'
-statement error Cannot rename field "key" from column "s" - can only rename fields inside a struct
+statement error (42804) Cannot rename field "key" from column "s" - can only rename fields inside a struct
 ALTER TABLE test RENAME COLUMN s.key to anything
 
 # attempt to rename 'value'
-statement error Cannot rename field "value" from column "s" - can only rename fields inside a struct
+statement error (42804) Cannot rename field "value" from column "s" - can only rename fields inside a struct
 ALTER TABLE test RENAME COLUMN s.value to anything
 
 # rename a column from the struct inside the 'value'

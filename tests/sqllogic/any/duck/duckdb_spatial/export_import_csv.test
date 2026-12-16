@@ -35,7 +35,7 @@ statement ok
 DROP TABLE tbl1;
 
 # Sanity check, should be empty
-statement error does not exist
+statement error (42P01) does not exist
 SELECT ST_AsText(geom) FROM tbl1;
 
 # TODO: Somehow this broke in 0.9.2 without us noticing

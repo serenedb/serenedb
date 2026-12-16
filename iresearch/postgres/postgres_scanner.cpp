@@ -538,8 +538,8 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 	if (!state.result) {
 		const idx_t key_count = keys.ColumnCount();
 		if (key_count != bind_data.lookup_param_types.size()) {
-			throw BinderException("postgres_lookup expected %llu key columns, got %llu",
-			                      bind_data.lookup_param_types.size(), key_count);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("postgres_lookup expected ", bind_data.lookup_param_types.size(),
+			                        " key columns, got ", key_count));
 		}
 		const idx_t nparams = key_count;
 		state.param_bufs.resize(nparams);
@@ -579,8 +579,9 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 	// row (it feeds pk_survivors), never emitted, so the output carries result
 	// columns [1, nfields).
 	if (static_cast<idx_t>(nfields - 1) != output.ColumnCount()) {
-		throw BinderException("postgres_lookup returned %d columns, output expects %llu", nfields - 1,
-		                      output.ColumnCount());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("postgres_lookup returned ", nfields - 1, " columns, output expects ",
+		                        output.ColumnCount()));
 	}
 	if (!state.parser) {
 		state.parser =
@@ -593,7 +594,8 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 			continue;
 		}
 		if (PQgetlength(res, row, 0) != static_cast<int>(sizeof(uint64_t))) {
-			throw BinderException("postgres_lookup expects a bigint first result column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("postgres_lookup expects a bigint first result column"));
 		}
 		const auto ord = static_cast<int64_t>(ntohll(Load<uint64_t>(data_ptr_cast(PQgetvalue(res, row, 0)))));
 		if (ord < 1 || static_cast<idx_t>(ord) > state.key_count || state.seen[ord - 1]) {
@@ -787,7 +789,8 @@ static void PostgresScan(ClientContext &context, TableFunctionInput &data, DataC
 
 static OperatorPartitionData PostgresGetPartitionData(ClientContext &context, TableFunctionGetPartitionInput &input) {
 	if (input.partition_info.RequiresPartitionColumns()) {
-		throw InternalException("PostgresScan::GetPartitionData: partition columns not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PostgresScan::GetPartitionData: partition columns not supported"));
 	}
 	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
 	auto &local_state = input.local_state->Cast<PostgresLocalState>();
@@ -830,11 +833,11 @@ double PostgresScanProgress(ClientContext &context, const FunctionData *bind_dat
 
 static void PostgresScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
                                   const BoundTableFunction &function) {
-	throw NotImplementedException("PostgresScanSerialize");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("PostgresScanSerialize"));
 }
 
 static unique_ptr<FunctionData> PostgresScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
-	throw NotImplementedException("PostgresScanDeserialize");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("PostgresScanDeserialize"));
 }
 
 static BindInfo PostgresGetBindInfo(const optional_ptr<FunctionData> bind_data_p) {

@@ -101,7 +101,7 @@ public:
 		return false;
 	};
 	DUCKDB_API virtual void UpdateConfig(LogConfig &new_config) {
-		throw InternalException("Cannot update the config of this logger!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot update the config of this logger!"));
 	}
 	DUCKDB_API virtual const LogConfig &GetConfig() const = 0;
 
@@ -186,7 +186,7 @@ public:
 		return true;
 	}
 	const LogConfig &GetConfig() const override {
-		throw InternalException("Called GetConfig on NopLogger");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Called GetConfig on NopLogger"));
 	}
 };
 

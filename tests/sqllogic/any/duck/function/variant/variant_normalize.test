@@ -28,7 +28,7 @@ the duckdb engine prints no VARIANT values: SereneDB sends none it could match
 
 # DUCKDB_ERROR: the duckdb engine prints no VARIANT values: SereneDB sends none it could match
 skipif duckdb
-statement error
+statement error (54000)
 WITH RECURSIVE t(d, v) AS (
     SELECT 0, [1]::VARIANT
     UNION ALL
@@ -64,7 +64,7 @@ the duckdb engine prints no VARIANT values: SereneDB sends none it could match
 
 # DUCKDB_ERROR: the duckdb engine prints no VARIANT values: SereneDB sends none it could match
 skipif duckdb
-statement error
+statement error (54000)
 WITH RECURSIVE t(d, v) AS (
     SELECT 0, 1::VARIANT
     UNION ALL

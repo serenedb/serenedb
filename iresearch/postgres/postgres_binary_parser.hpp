@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/duckdb.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/postgres/postgres_conversion.hpp"
@@ -126,11 +126,11 @@ private:
 		int64_t timestamp_usec;
 		if (!TryAddOperator::Operation(static_cast<int64_t>(usec),
 		                               static_cast<int64_t>(POSTGRES_EPOCH_TS - DUCKDB_EPOCH_TS), timestamp_usec)) {
-			throw ConversionException("timestamp out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("timestamp out of range"));
 		}
 		auto timestamp = timestamp_t(timestamp_usec);
 		if (!timestamp.IsFinite()) {
-			throw ConversionException("timestamp out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("timestamp out of range"));
 		}
 		return timestamp;
 	}

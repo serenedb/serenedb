@@ -22,7 +22,7 @@ chaining
 
 # Use only_alphabet before it is defined.
 
-statement error
+statement error (42703)
 SELECT
 	v.trim('><') AS trim_inequality,
 	only_alphabet.lower() AS lower,

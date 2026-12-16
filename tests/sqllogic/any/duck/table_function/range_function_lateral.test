@@ -58,7 +58,7 @@ query
 SELECT * FROM (SELECT 42 WHERE 42>84) t(i), range(i) t2(j)
 ----
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT * FROM (SELECT '5'::VARCHAR) t(str), range(str) t2(j)
 
 statement ok

@@ -60,7 +60,7 @@ SELECT * FROM test;
 
 # Try to add an element to the list.
 
-statement error
+statement error (42804)
 ALTER TABLE test ADD COLUMN s.a.not_element INTEGER
 ----
 <REGEX>:.*Column "a" is not a struct - ALTER TABLE can only add fields to structs.*

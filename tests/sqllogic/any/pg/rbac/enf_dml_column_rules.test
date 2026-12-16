@@ -31,21 +31,21 @@ GRANT INSERT ON edc_ledger TO edc_vedernikoff;
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 INSERT INTO edc_ledger VALUES (3, 30, 'three') ON CONFLICT (id) DO NOTHING;
 ----
 db error: ERROR: permission denied for table edc_ledger
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 INSERT INTO edc_ledger VALUES (1, 11, 'uno') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount;
 ----
 db error: ERROR: permission denied for table edc_ledger
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 INSERT INTO edc_ledger VALUES (4, 40, 'four') RETURNING note;
 ----
 db error: ERROR: permission denied for table edc_ledger
@@ -65,21 +65,21 @@ UPDATE edc_ledger SET amount = 5;
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 UPDATE edc_ledger SET amount = amount + 1;
 ----
 db error: ERROR: permission denied for table edc_ledger
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 UPDATE edc_ledger SET amount = 6 WHERE id = 1;
 ----
 db error: ERROR: permission denied for table edc_ledger
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 UPDATE edc_ledger SET note = 'x';
 ----
 db error: ERROR: permission denied for table edc_ledger
@@ -103,28 +103,28 @@ n
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 SELECT note FROM edc_ledger;
 ----
 db error: ERROR: permission denied for table edc_ledger
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 DELETE FROM edc_ledger WHERE id = 3;
 ----
 db error: ERROR: permission denied for table edc_ledger
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 TRUNCATE edc_ledger;
 ----
 db error: ERROR: permission denied for table edc_ledger
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 COMMENT ON TABLE edc_ledger IS 'mine now';
 ----
 db error: ERROR: must be owner of table edc_ledger
@@ -140,7 +140,7 @@ DELETE FROM edc_ledger WHERE id = 3;
 
 
 connection c_edc user=edc_vedernikoff password=edc_pw
-statement error
+statement error (42501)
 DELETE FROM edc_ledger WHERE amount = 20;
 ----
 db error: ERROR: permission denied for table edc_ledger

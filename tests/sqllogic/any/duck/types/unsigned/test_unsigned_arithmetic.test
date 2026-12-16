@@ -16,7 +16,7 @@ select * from unsigned;
 
 # Test arithmetic
 # Addition
-statement error
+statement error (22003)
 SELECT (200)::UTINYINT + (200)::UTINYINT;
 ----
 <REGEX>:.*Overflow in addition of UINT8.*
@@ -32,14 +32,14 @@ SELECT (20)::UBIGINT + (200)::UBIGINT;
 ----
 220
 
-statement error
+statement error (22003)
 SELECT (18446744073709551615)::UBIGINT + (18446744073709551615)::UBIGINT;
 ----
 <REGEX>:.*Overflow in addition of UINT64.*
 
 
 # Multiplication
-statement error
+statement error (22003)
 SELECT (200)::UTINYINT * (200)::UTINYINT;
 ----
 <REGEX>:.*Overflow in multiplication of UINT8.*
@@ -55,20 +55,20 @@ SELECT (200)::UBIGINT * (200)::UBIGINT;
 ----
 40000
 
-statement error
+statement error (22003)
 SELECT (18446744073709551615)::UBIGINT * (3)::UBIGINT;
 ----
 <REGEX>:.*Overflow in multiplication of UINT64.*
 
 
 # Subtraction
-statement error
+statement error (22003)
 SELECT (200)::UTINYINT - (201)::UTINYINT;
 ----
 <REGEX>:.*Overflow in subtraction of UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (200)::UTINYINT - (201)::USMALLINT;
 ----
 <REGEX>:.*Overflow in subtraction of UINT16.*
@@ -91,7 +91,7 @@ SELECT 100::UTINYINT // 20::UBIGINT, 90::UTINYINT // 20::UBIGINT
 5	4
 
 # division by zero
-statement error
+statement error (22012)
 SELECT 100::UTINYINT // 0::UTINYINT
 ----
 <REGEX>:.*Division by zero.*
@@ -109,7 +109,7 @@ SELECT 100::UTINYINT % 20::UTINYINT, 90::UTINYINT % 20::UTINYINT
 0	10
 
 # modulo by zero
-statement error
+statement error (22012)
 SELECT 100::UTINYINT % 0::UTINYINT
 ----
 <REGEX>:.*Division by zero.*

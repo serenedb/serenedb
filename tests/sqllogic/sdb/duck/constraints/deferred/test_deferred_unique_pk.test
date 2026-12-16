@@ -6,7 +6,7 @@ control comparemode duckdb
 statement ok
 CREATE TABLE t(i INTEGER PRIMARY KEY DEFERRED, j INTEGER UNIQUE DEFERRED);
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO t VALUES (NULL, 1);
 
 statement ok
@@ -21,7 +21,7 @@ SELECT count(*) FROM t WHERE i = 1;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 query
@@ -39,7 +39,7 @@ statement ok
 INSERT INTO t VALUES (3, 20);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 query
@@ -48,7 +48,7 @@ SELECT count(*) FROM t;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO t VALUES (3, 30), (3, 40);
 
 query
@@ -78,7 +78,7 @@ COMMIT;
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
 connection con2
-statement error
+statement error (23505)
 COMMIT;
 
 query
@@ -95,7 +95,7 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO immediate VALUES (1);
 
-statement error
+statement error (23505)
 INSERT INTO immediate VALUES (1);
 ----
 <REGEX>:.*(D|d)uplicate key.*

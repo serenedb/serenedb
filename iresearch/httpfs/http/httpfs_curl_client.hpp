@@ -93,7 +93,8 @@ public:
 	void Add(const char *header) {
 		auto new_headers = curl_slist_append(headers, header);
 		if (!new_headers) {
-			throw OutOfMemoryException("Failed to allocate curl request headers");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate curl request headers"),
+			                ERR_HINT(OUT_OF_MEMORY_HINT));
 		}
 		headers = new_headers;
 	}

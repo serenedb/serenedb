@@ -2447,7 +2447,7 @@ TEST_F(LuceneParserTest, FnRefusalNamesTheSource) {
     try {
       irs::ParseQuery(ctx, query);
     } catch (const irs::SqlException& e) {
-      return e.message();
+      return e.Message();
     }
     return {};
   };
@@ -2580,7 +2580,7 @@ TEST_F(LuceneParserTest, FnFuzzyTermAtMostThreeEdits) {
       ADD_FAILURE() << "parsed";
     } catch (const irs::SqlException& e) {
       EXPECT_TRUE(
-        e.message().starts_with("`fn:fuzzyTerm` allows at most 3 "
+        e.Message().starts_with("`fn:fuzzyTerm` allows at most 3 "
                                 "edits, got "));
     }
   }

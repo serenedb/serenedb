@@ -65,33 +65,33 @@ SELECT a FROM test LIMIT (30-10) %
 11
 
 # LIMIT with non-scalar should fail
-statement error
+statement error (42703)
 SELECT a FROM test LIMIT a %
 ----
 <REGEX>:.*Referenced column.*not found.*
 
 
 # LIMIT with non-scalar operation should also fail
-statement error
+statement error (42703)
 SELECT a FROM test LIMIT (a+1) %
 ----
 <REGEX>:.*Referenced column.*not found.*
 
 
-statement error
+statement error (42703)
 SELECT a FROM test LIMIT (a+b*c) %
 ----
 <REGEX>:.*Referenced column.*not found.*
 
 
-statement error
+statement error (42703)
 SELECT a FROM test LIMIT (a+b*c) %
 ----
 <REGEX>:.*Referenced column.*not found.*
 
 
 # aggregate in limit percent
-statement error
+statement error (42803)
 SELECT a FROM test LIMIT SUM(42) %
 ----
 <REGEX>:.*Aggregate functions are not supported.*
@@ -161,27 +161,27 @@ statement ok
 SELECT b FROM test LIMIT 0%
 
 #Subqueries that return negative values
-statement error
+statement error (2201W)
 SELECT * FROM range(100) LIMIT -10 %;
 ----
 <REGEX>:.*Limit percent.*
 
 
 #Subqueries that return strings that can't be converted to integers
-statement error
+statement error (22P02)
 SELECT * FROM test LIMIT (SELECT 'ab') %
 ----
 <REGEX>:.*Could not convert string.*
 
 
 # can only limit % by integers
-statement error
+statement error (42846)
 select 1 limit date '2021-11-25' %;
 ----
 <REGEX>:.*Unimplemented type for cast.*
 
 
-statement error
+statement error (42703)
 select * from test limit "Hello World" %;
 ----
 <REGEX>:.*Referenced colum.*not found.*

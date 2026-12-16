@@ -224,49 +224,49 @@ count
 63
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_bq_bits3 ON hnsw_bq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'bq', nb_bits = 3));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' (3) must be 1, 1.5 or 2 for quant 'bq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_bq_bits25 ON hnsw_bq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'bq', nb_bits = 2.5));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' (2.5) must be 1, 1.5 or 2 for quant 'bq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_bq_q2 ON hnsw_bq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'bq', query_bits = 2));
 ----
 db error: ERROR: Column 'emb': hnsw option 'query_bits' (2) must be 1, 4 or 8 for quant 'bq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_bq_q0 ON hnsw_bq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'bq', query_bits = 0));
 ----
 db error: ERROR: Column 'emb': hnsw option 'query_bits' must be positive, got 0
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_bq_q_sq8 ON hnsw_bq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'sq8', query_bits = 8));
 ----
 db error: ERROR: Column 'emb': hnsw option 'query_bits' is only valid with quant 'bq' or 'osq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX ivf_bq_q_tq ON ivf_bq
   USING inverted(pk, emb ivf (metric = 'l2', quant = 'tq', query_bits = 4));
 ----
 db error: ERROR: Column 'emb': ivf option 'query_bits' is only valid with quant 'bq' or 'osq'
 
 
-statement error
+statement error (0A000)
 CREATE INDEX hnsw_bq_l1 ON hnsw_bq
   USING inverted(pk, emb hnsw (metric = 'l1', quant = 'bq'));
 ----

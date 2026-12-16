@@ -267,11 +267,12 @@ void ApproxQuantileImportState(AggregateImportInputData &input) {
 		const auto max_entry = entry.template GetChildValue<2>();
 		const auto centroid_list = entry.template GetChildValue<3>();
 		if (!count_entry.IsValid() || !min_entry.IsValid() || !max_entry.IsValid() || !centroid_list.IsValid()) {
-			throw InvalidInputException("Invalid approx_quantile state - the state fields cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid approx_quantile state - the state fields cannot be NULL"));
 		}
 		if (count_entry.GetValue() != 0 && centroid_list.GetListLength() == 0) {
-			throw InvalidInputException(
-			    "Invalid approx_quantile state - non-zero count requires at least one centroid");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid approx_quantile state - non-zero count requires at least one centroid"));
 		}
 		arena_vector<duckdb_tdigest::Centroid> centroids(input.allocator);
 		centroids.reserve(centroid_list.GetListLength());
@@ -279,7 +280,8 @@ void ApproxQuantileImportState(AggregateImportInputData &input) {
 			const auto mean_entry = centroid_entry.template GetChildValue<0>();
 			const auto weight_entry = centroid_entry.template GetChildValue<1>();
 			if (!centroid_entry.IsValid() || !mean_entry.IsValid() || !weight_entry.IsValid()) {
-				throw InvalidInputException("Invalid approx_quantile state - the centroids cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid approx_quantile state - the centroids cannot be NULL"));
 			}
 			centroids.emplace_back(mean_entry.GetValue(), weight_entry.GetValue());
 		}
@@ -320,7 +322,7 @@ AggregateFunction GetApproximateQuantileAggregateFunction(const LogicalType &typ
 		return AggregateFunction::UnaryAggregate<ApproxQuantileState, double, double, ApproxQuantileScalarOperation>(
 		    type, type);
 	default:
-		throw InternalException("Unimplemented quantile aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented quantile aggregate"));
 	}
 }
 
@@ -333,20 +335,23 @@ AggregateFunction GetApproximateQuantileDecimalAggregateFunction(const LogicalTy
 	case PhysicalType::INT128:
 		return GetApproximateQuantileAggregateFunction(type);
 	default:
-		throw InternalException("Unimplemented quantile decimal aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented quantile decimal aggregate"));
 	}
 }
 
 float CheckApproxQuantile(const Value &quantile_val) {
 	if (quantile_val.IsNull()) {
-		throw BinderException("APPROXIMATE QUANTILE parameter cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NULL"));
 	}
 	auto quantile = quantile_val.GetValue<float>();
 	if (Value::IsNan(quantile)) {
-		throw BinderException("APPROXIMATE QUANTILE parameter cannot be NaN");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NaN"));
 	}
 	if (quantile < 0 || quantile > 1) {
-		throw BinderException("APPROXIMATE QUANTILE can only take parameters in range [0, 1]");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("APPROXIMATE QUANTILE can only take parameters in range [0, 1]"));
 	}
 
 	return quantile;
@@ -511,10 +516,10 @@ AggregateFunction GetApproxQuantileListAggregateFunction(const LogicalType &type
 		case PhysicalType::INT128:
 			return GetTypedApproxQuantileListAggregateFunction<hugeint_t, hugeint_t>(type);
 		default:
-			throw NotImplementedException("Unimplemented approximate quantile list decimal aggregate");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented approximate quantile list decimal aggregate"));
 		}
 	default:
-		throw NotImplementedException("Unimplemented approximate quantile list aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented approximate quantile list aggregate"));
 	}
 }
 

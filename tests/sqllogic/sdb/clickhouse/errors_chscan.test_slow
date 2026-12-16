@@ -14,7 +14,7 @@ statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS cherr (TYPE clickhouse);
 
 # Nonexistent table -> clean catalog error (not a connection error / hang).
-statement error
+statement error (42P01)
 SELECT * FROM cherr.chtest.no_such_table_xyz LIMIT 1;
 
 # An existing table still resolves after the miss (the cache was not poisoned).
@@ -38,16 +38,16 @@ DROP TABLE IF EXISTS cherr2.default.err_dt;
 statement ok
 CREATE TABLE cherr2.default.err_dt (id BIGINT PRIMARY KEY, d DATE, ts TIMESTAMP);
 
-statement error
+statement error (22008)
 INSERT INTO cherr2.default.err_dt VALUES (1, 'infinity'::DATE, NULL);
 
-statement error
+statement error (22008)
 INSERT INTO cherr2.default.err_dt VALUES (2, NULL, 'infinity'::TIMESTAMP);
 
 # Negative-infinity TIMESTAMP must also be rejected: DuckDB's -infinity sentinel is
 # -INT64_MAX, not INT64_MIN, so the DateTime64 guard checks IsFinite() (not an
 # explicit INT64_MIN compare, which silently wrote a garbage tick count).
-statement error
+statement error (22008)
 INSERT INTO cherr2.default.err_dt VALUES (4, NULL, '-infinity'::TIMESTAMP);
 
 # A finite row still inserts fine (the rejected inserts sent nothing).
@@ -67,5 +67,5 @@ statement ok
 DETACH cherr2;
 
 # A malformed remote statement surfaces a clean error.
-statement error
+statement error (58030)
 SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'THIS IS NOT SQL');

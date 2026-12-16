@@ -1,6 +1,6 @@
 #include "iresearch/execution/index/index_type.hpp"
 #include "iresearch/execution/index/index_type_set.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 
@@ -19,7 +19,8 @@ optional_ptr<IndexType> IndexTypeSet::FindByName(const string &name) {
 void IndexTypeSet::RegisterIndexType(const IndexType &index_type) {
 	lock_guard<mutex> g(lock);
 	if (functions.find(index_type.name) != functions.end()) {
-		throw CatalogException("Index type with name \"%s\" already exists!", index_type.name.c_str());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+		                ERR_MSG("Index type with name \"", index_type.name, "\" already exists!"));
 	}
 	functions[Identifier(index_type.name)] = index_type;
 }

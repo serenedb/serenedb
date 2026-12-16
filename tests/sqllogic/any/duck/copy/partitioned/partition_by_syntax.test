@@ -14,7 +14,7 @@ COPY (SELECT 1 AS a, 2 AS payload) TO '${__TEST_DIR__}/single_partition' PARTITI
 statement ok
 COPY (SELECT 1 AS a, 2 AS b, 3 AS c) TO '${__TEST_DIR__}/multiple_partitions' PARTITION BY (a, b), HEADER;
 
-statement error syntax error at or near "b"
+statement error (42601) syntax error at or near "b"
 COPY (SELECT 1 AS a, 2 AS b, 3 AS c) TO '${__TEST_DIR__}/unparenthesized_partitions' PARTITION BY a, b, HEADER;
 
 statement ok
@@ -28,7 +28,7 @@ SELECT payload FROM read_csv('${__TEST_DIR__}/parenthesized_partition_by/a=1/*.c
 ----
 hello
 
-statement error ORDER BY modifiers are only supported in the ORDER BY option
+statement error (42601) ORDER BY modifiers are only supported in the ORDER BY option
 COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/partitioned_by_order_modifier' (FORMAT CSV, PARTITIONED BY (a DESC));
 
 statement ok

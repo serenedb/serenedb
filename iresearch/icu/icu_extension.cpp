@@ -45,7 +45,7 @@ static collation::CollationSettings SettingsFromTag(const string &tag) {
 		settings.case_level = true;
 		return settings;
 	}
-	throw InvalidInputException("Unknown collation tag %s", tag);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Unknown collation tag ", tag));
 }
 
 struct IcuBindData : public FunctionData {
@@ -185,7 +185,7 @@ static duckdb::unique_ptr<FunctionData> BindLanguageCollation(std::string_view c
 	if (splits.size() == 2) {
 		return make_uniq<IcuBindData>(std::move(splits[0]), std::move(splits[1]));
 	}
-	throw InvalidInputException("Expected one or two splits");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Expected one or two splits"));
 }
 
 static duckdb::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &input) {
@@ -361,7 +361,8 @@ unique_ptr<TimeZone> ICUHelpers::GetTimeZone(string &tz_str, string *error_messa
 		*error_message = absl::StrCat("Unknown TimeZone '", tz_str, "'!\n", candidate_str);
 		return nullptr;
 	}
-	throw NotImplementedException("Unknown TimeZone '%s'!\n%s", tz_str, candidate_str);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unknown TimeZone '", tz_str, "'!\n", candidate_str));
 }
 
 static unique_ptr<TimeZone> TryGetAbbreviationTimeZone(std::string_view name) {
@@ -395,7 +396,7 @@ unique_ptr<TimeZone> ICUHelpers::GetInputTimeZone(string &tz_str, string *error_
 
 static void SetICUTimeZone(ClientContext &context, SetScope scope, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidInputException("TimeZone setting cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("TimeZone setting cannot be NULL"));
 	}
 	auto tz_str = StringValue::Get(parameter);
 	ICUHelpers::GetTimeZone(tz_str);
@@ -435,7 +436,7 @@ static void ICUCalendarFunction(ClientContext &context, TableFunctionInput &data
 
 static void SetICUCalendar(ClientContext &context, SetScope scope, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidInputException("Calendar setting cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Calendar setting cannot be NULL"));
 	}
 	const auto name = parameter.Value::GetValueUnsafe<string>();
 	//	Try to be friendlier: look for a case insensitive match, and if we don't find one,
@@ -450,7 +451,8 @@ static void SetICUCalendar(ClientContext &context, SetScope scope, Value &parame
 	string candidate_str = StringUtil::CandidatesMessage(
 	    StringUtil::TopNJaroWinkler(Calendar::GetAvailableTypes(), name), "Candidate calendars");
 
-	throw NotImplementedException("Unknown Calendar '%s'!\n%s", name, candidate_str);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unknown Calendar '", name, "'!\n", candidate_str));
 }
 
 static bool IsTimeZoneName(std::string_view name) {

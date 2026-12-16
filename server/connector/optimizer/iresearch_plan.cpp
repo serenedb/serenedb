@@ -671,7 +671,7 @@ duckdb::unique_ptr<duckdb::Expression> PushdownScorerCall(
   }
   const auto& name = func.Function().GetName().GetIdentifierName();
   if (!TrySetScorer(ss.score.text, func, name)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG(name, "() arguments must be constants"));
   }
   auto ref = MakeScoreRef(index, *scan, anchor->Binding().table_index);

@@ -74,7 +74,7 @@ IRCEndpointBuilder IRCEndpointBuilder::FromURL(const string &url) {
 	auto ret = IRCEndpointBuilder();
 	size_t schemeEnd = url_with_http.find("://");
 	if (schemeEnd == string::npos) {
-		throw InvalidInputException("Invalid URL: missing scheme");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid URL: missing scheme"));
 	}
 	// Start of host
 	size_t hostStart = schemeEnd + 3;

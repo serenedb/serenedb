@@ -19,7 +19,6 @@
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/common/map.hpp"
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/common/optional.hpp"
@@ -196,6 +195,8 @@ public:
 	DUCKDB_API virtual optional_ptr<CatalogEntry> CreateSchema(CatalogTransaction transaction,
 	                                                           CreateSchemaInfo &info) = 0;
 	DUCKDB_API optional_ptr<CatalogEntry> CreateSchema(ClientContext &context, CreateSchemaInfo &info);
+	DUCKDB_API static void NoticeSkippedCreate(ClientContext &context, const CreateInfo &info,
+	                                           optional_ptr<CatalogEntry> created, const Identifier &name);
 	//! Creates a table in the catalog.
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(CatalogTransaction transaction, BoundCreateTableInfo &info);
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(ClientContext &context, BoundCreateTableInfo &info);
@@ -400,7 +401,9 @@ public:
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.GetIdentifierName(), T::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG(name.GetIdentifierName(), " is not an ", T::Name),
+			                CURSOR_POS(error_context.query_location));
 		}
 		return &entry->template Cast<T>();
 	}
@@ -434,7 +437,9 @@ public:
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.GetIdentifierName(), T::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG(name.GetIdentifierName(), " is not an ", T::Name),
+			                CURSOR_POS(error_context.query_location));
 		}
 		return &entry->template Cast<T>();
 	}
@@ -576,7 +581,9 @@ public:
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.Name().GetIdentifierName(), T::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG(name.Name().GetIdentifierName(), " is not an ", T::Name),
+			                CURSOR_POS(error_context.query_location));
 		}
 		return &entry->template Cast<T>();
 	}
@@ -614,7 +621,7 @@ public:
 
 	virtual void Verify();
 
-	static CatalogException UnrecognizedConfigurationError(ClientContext &context, const Identifier &name);
+	static irs::pg::SqlErrorData UnrecognizedConfigurationError(ClientContext &context, const Identifier &name);
 
 	//! Called when the catalog is detached
 	DUCKDB_API virtual void OnDetach(ClientContext &context);
@@ -667,10 +674,10 @@ private:
 	static CatalogEntryLookup TryLookupDefaultSchema(CatalogEntryRetriever &retriever,
 	                                                 const EntryLookupInfo &lookup_info);
 
-	//! Return an exception with did-you-mean suggestion.
-	static CatalogException CreateMissingEntryException(CatalogEntryRetriever &retriever,
-	                                                    const EntryLookupInfo &lookup_info,
-	                                                    const reference_set_t<SchemaCatalogEntry> &schemas);
+	//! Return an error with did-you-mean suggestion.
+	static irs::pg::SqlErrorData CreateMissingEntryError(CatalogEntryRetriever &retriever,
+	                                                     const EntryLookupInfo &lookup_info,
+	                                                     const reference_set_t<SchemaCatalogEntry> &schemas);
 
 	//! Return the close entry name, the distance and the belonging schema.
 	static vector<SimilarCatalogEntry> SimilarEntriesInSchemas(ClientContext &context,

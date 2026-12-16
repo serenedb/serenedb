@@ -8,5 +8,5 @@ CREATE TABLE t0 (c0 INT);
 statement ok
 CREATE TABLE t1 (c0 INT);
 
-statement error Correlated
+statement error (42P10) Correlated
 SELECT (SELECT 1 LIMIT t1.rowid) FROM t1 NATURAL JOIN t0;

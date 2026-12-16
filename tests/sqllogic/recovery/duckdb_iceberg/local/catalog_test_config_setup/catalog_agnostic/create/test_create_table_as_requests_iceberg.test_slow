@@ -38,7 +38,7 @@ select count(*) from sdb_logs_parsed('HTTP') where request.type = 'POST';
 0
 
 # table does not exist
-statement error
+statement error (42P01)
 select * from should_not_exist;
 ----
 <REGEX>:.*does not exist.*
@@ -56,7 +56,7 @@ select count(*) from should_exist;
 ----
 0
 
-statement error
+statement error (42P07)
 create table should_exist as select range a from range(100) limit 0;
 ----
 <REGEX>:.*already exists.*

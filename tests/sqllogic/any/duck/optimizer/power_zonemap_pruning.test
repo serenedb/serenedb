@@ -43,7 +43,7 @@ statement ok
 SET ieee_floating_point_ops = false;
 
 # Unsupported negative exponents must not prune inputs that throw
-statement error zero raised to a negative power is undefined
+statement error (2201F) zero raised to a negative power is undefined
 SELECT count(*) FROM negative_exponent WHERE power(x, -2) < 0;
 
 statement ok

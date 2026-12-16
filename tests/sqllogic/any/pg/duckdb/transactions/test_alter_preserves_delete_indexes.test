@@ -35,7 +35,7 @@ id	val	extra
 1	30	0
 2	20	0
 
-statement error
+statement error (23505)
 INSERT INTO t_add VALUES (2, 40, 0)
 ----
 db error: ERROR: duplicate key value violates unique constraint "t_add_pkey"

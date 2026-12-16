@@ -26,7 +26,7 @@ static idx_t EvictionQueueTypeIdx(const BlockMemory &memory) {
 	case FileBufferType::TINY_BUFFER:
 		return 3; // Evict tiny buffers last (last resort)
 	default:
-		throw InternalException("Unknown FileBufferType in EvictionQueueTypeIdx");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown FileBufferType in EvictionQueueTypeIdx"));
 	}
 }
 
@@ -41,7 +41,8 @@ static vector<FileBufferType> EvictionQueueTypeIdxToFileBufferTypes(const idx_t 
 	case 3:
 		return {FileBufferType::TINY_BUFFER};
 	default:
-		throw InternalException("Unknown queue type index in EvictionQueueTypeIdxToFileBufferTypes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unknown queue type index in EvictionQueueTypeIdxToFileBufferTypes"));
 	}
 }
 
@@ -360,9 +361,10 @@ void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
 	lock_guard<mutex> l_lock(limit_lock);
 	// try to evict until the limit is reached
 	if (!EvictBlocks(QueryContext(), MemoryTag::EXTENSION, 0, limit).success) {
-		throw OutOfMemoryException(
-		    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
-		    exception_postscript);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Failed to change memory limit to ", limit,
+		                        ": could not free up enough memory for the new limit", exception_postscript),
+		                ERR_HINT(OUT_OF_MEMORY_HINT));
 	}
 	idx_t old_limit = maximum_memory;
 	// set the global maximum memory to the new limit if successful
@@ -371,9 +373,10 @@ void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
 	if (!EvictBlocks(QueryContext(), MemoryTag::EXTENSION, 0, limit).success) {
 		// failed: go back to old limit
 		maximum_memory = old_limit;
-		throw OutOfMemoryException(
-		    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
-		    exception_postscript);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Failed to change memory limit to ", limit,
+		                        ": could not free up enough memory for the new limit", exception_postscript),
+		                ERR_HINT(OUT_OF_MEMORY_HINT));
 	}
 	block_allocator.FlushAll();
 }

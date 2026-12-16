@@ -29,5 +29,5 @@ UPDATE Table: t; Row Ids: ASSUME_UNIQUE; Patched Columns: column2
     IRESEARCH_SCAN (est=0) Table: t; Projections: column2, rowid
 
 
-statement error
+statement error (42703)
 UPDATE t SET pencil_size = 31343;

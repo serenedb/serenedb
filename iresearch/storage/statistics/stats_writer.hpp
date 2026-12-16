@@ -220,8 +220,8 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 			if (unicode == UnicodeType::UTF8) {
 				has_unicode = true;
 			} else if (unicode == UnicodeType::INVALID) {
-				throw ErrorManager::InvalidUnicodeError(std::string_view(const_char_ptr_cast(data), size),
-				                                        "segment statistics update");
+				THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidUnicodeError(
+				    std::string_view(const_char_ptr_cast(data), size), "segment statistics update"));
 			}
 		}
 	}

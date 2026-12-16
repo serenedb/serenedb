@@ -26,12 +26,14 @@ FunctionUnbindInput::~FunctionUnbindInput() {
 
 void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex) {
 	ErrorData error(ex);
-	if (!Exception::IsExecutionError(error.Type())) {
+	if (!Exception::IsExecutionError(error.Code())) {
 		throw;
 	}
-	throw InternalException("Scalar function %s threw an execution error, but the function is not marked as "
-	                        "fallible - the function must call SetFallible(). Error: %s",
-	                        name, error.RawMessage());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Scalar function ", SQLQuotedIdentifier::ToString(name),
+	                        " threw an execution error, but the function is not marked as "
+	                        "fallible - the function must call SetFallible(). Error: ",
+	                        error.RawMessage()));
 }
 
 bool ScalarFunctionCallbacks::operator==(const ScalarFunctionCallbacks &rhs) const {
@@ -118,7 +120,7 @@ unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(ClientContext &context,
 	auto expr = func_binder.BindScalarFunction(*this, std::move(arguments), binder);
 
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		throw InvalidInputException("BindScalarFunction did not return a BoundFunctionExpression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("BindScalarFunction did not return a BoundFunctionExpression"));
 	}
 
 	return unique_ptr_cast<Expression, BoundFunctionExpression>(std::move(expr));

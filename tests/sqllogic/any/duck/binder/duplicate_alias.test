@@ -25,9 +25,9 @@ SELECT t.x, t.y FROM (SELECT 42 x) t, (SELECT 84 y) t
 ----
 42	84
 
-statement error does not have a column named
+statement error (42703) does not have a column named
 SELECT t.z FROM (SELECT 42 x) t, (SELECT 84 y) t
 
 # this does not work - "t" is ambiguous
-statement error duplicate alias "t"
+statement error (42712) duplicate alias "t"
 SELECT t.i FROM t, t

@@ -5,14 +5,14 @@ control substitution on
 # description: Use complex types in ALL clause
 
 # cast from struct to int not supported
-statement error Subquery returns 1 columns - expected 2
+statement error (42601) Subquery returns 1 columns - expected 2
 VALUES((0, 0) = ALL(SELECT 2));
 
-statement error Subquery returns 2 columns - expected 3
+statement error (42601) Subquery returns 2 columns - expected 3
 SELECT (1, 0, 0) < ANY(SELECT 1, 0,  );
 
 # use ALL with complex types
-statement error explicit cast is required
+statement error (42883) explicit cast is required
 SELECT {'a': 42} = ALL(SELECT {'a': '42'})
 
 foreach val 42 [1,2,3] {'a':42} {'a':[1,2,3],'b':'thisisalongstring'}

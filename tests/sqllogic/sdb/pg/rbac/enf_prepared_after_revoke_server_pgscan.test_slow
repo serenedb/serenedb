@@ -55,7 +55,7 @@ REVOKE USAGE ON FOREIGN SERVER eprs_srv_${__DATABASE__} FROM eprs_vedernikoff;
 
 
 connection c_eprs user=eprs_vedernikoff password=eprs_pw
-statement error
+statement error (42P01)
 EXECUTE eprs_server_q;
 ----
 db error: ERROR: Table with name "eprs_srv_<slt:ignore>

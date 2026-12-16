@@ -74,7 +74,7 @@ postgres
 
 
 # (4) superuser -> nonexistent role
-statement error
+statement error (42704)
 ALTER SEQUENCE xao_sus_mop_seq OWNER TO xao_sus_ghost;
 ----
 db error: ERROR: role "xao_sus_ghost" does not exist<slt:ignore>

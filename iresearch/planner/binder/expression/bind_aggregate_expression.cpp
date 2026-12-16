@@ -17,6 +17,7 @@
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/utils/pg/error_position.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -92,7 +93,8 @@ static Value NegatePercentileValue(const Value &v, const bool desc) {
 
 	const auto frac = v.GetValue<double>();
 	if (frac < 0 || frac > 1) {
-		throw BinderException("PERCENTILEs can only take parameters in the range [0, 1]");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("PERCENTILEs can only take parameters in the range [0, 1]"));
 	}
 
 	if (!desc) {
@@ -122,12 +124,24 @@ static Value NegatePercentileValue(const Value &v, const bool desc) {
 		case PhysicalType::INT128:
 			return Value::DECIMAL(-integral, width, scale);
 		default:
-			throw InternalException("Unknown DECIMAL type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown DECIMAL type"));
 		}
 	}
 	default:
 		// Everything else can just be a DOUBLE
 		return Value::DOUBLE(-v.GetValue<double>());
+	}
+}
+
+static bool IsPercentileFraction(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::SQLNULL:
+	case LogicalTypeId::VARCHAR:
+	case LogicalTypeId::STRING_LITERAL:
+	case LogicalTypeId::INTEGER_LITERAL:
+		return true;
+	default:
+		return type.IsNumeric();
 	}
 }
 
@@ -137,13 +151,17 @@ static void NegatePercentileFractions(ClientContext &context, unique_ptr<Express
 	}
 
 	Value value = ExpressionExecutor::EvaluateScalar(context, *bound);
-	if (value.type().id() == LogicalTypeId::LIST && !value.IsNull()) {
+	const auto is_list = value.type().id() == LogicalTypeId::LIST && !value.IsNull();
+	if (!IsPercentileFraction(is_list ? ListType::GetChildType(value.type()) : value.type())) {
+		return;
+	}
+	if (is_list) {
 		vector<Value> values;
 		for (const auto &element_val : ListValue::GetChildren(value)) {
 			values.push_back(NegatePercentileValue(element_val, desc));
 		}
 		if (values.empty()) {
-			throw BinderException("Empty list in percentile not allowed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Empty list in percentile not allowed"));
 		}
 		bound = make_uniq<BoundConstantExpression>(Value::LIST(values));
 	} else {
@@ -157,17 +175,19 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		return BindAggregate(count_star->Cast<FunctionExpression>(), func, depth);
 	}
 	if (inside_try) {
-		throw BinderException("aggregates are not allowed inside the TRY expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregates are not allowed inside the TRY expression"));
 	}
 	// PG-compat: report "nested" before the FILTER-specific message. The
 	// canonical PG error for `COUNT(x) FILTER (WHERE SUM(y) > 5)` is
 	// "aggregate function calls cannot be nested", not the FILTER-specific
 	// variant DuckDB introduced.
 	if (inside_aggregate) {
-		throw BinderException(aggr, "aggregate function calls cannot be nested");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregate function calls cannot be nested"),
+		                CURSOR_POS(aggr.GetQueryLocation()));
 	}
 	if (inside_aggregate_filter) {
-		throw BinderException(aggr, "aggregate functions are not allowed in FILTER");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregate functions are not allowed in FILTER"),
+		                CURSOR_POS(aggr.GetQueryLocation()));
 	}
 	// first bind the child of the aggregate expression (if any)
 	this->bound_aggregate = true;
@@ -223,11 +243,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 				if (const_expr.GetLiteral().kind != LiteralKind::INTEGER) {
 					auto order_by_non_integer_literal = Settings::Get<OrderByNonIntegerLiteralSetting>(context);
 					if (!order_by_non_integer_literal) {
-						throw BinderException(
-						    *order.expression,
-						    "ORDER BY non-integer literal has no effect.\n* SET order_by_non_integer_literal=true to "
-						    "allow this behavior.\n\nPerhaps you misplaced ORDER BY; ORDER BY must appear "
-						    "after all regular arguments of the aggregate.");
+						THROW_SQL_ERROR(
+						    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+						    ERR_MSG("ORDER BY non-integer literal has no effect.\n* SET order_by_non_integer_literal=true "
+						            "to allow this behavior.\n\nPerhaps you misplaced ORDER BY; ORDER BY must appear "
+						            "after all regular arguments of the aggregate."),
+						    CURSOR_POS(order.expression->GetQueryLocation()));
 					}
 				}
 			}
@@ -298,18 +319,18 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		for (auto &arg : arguments) {
 			arg_refs.emplace_back(*arg.second);
 		}
-		bool in_args = true;
 		for (const auto &order_by : order_bys->orders) {
-			in_args &= IsFunctionallyDependent(order_by.expression, arg_refs);
-		}
-
-		if (!in_args) {
-			throw BinderException("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list");
+			if (!IsFunctionallyDependent(order_by.expression, arg_refs)) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list"),
+				                CURSOR_POS(order_by.expression->GetQueryLocation()));
+			}
 		}
 	}
 
 	// Bind the function
 	FunctionBinder function_binder(binder);
+	const irs::ErrorPositionScope position {aggr.GetQueryLocation().offset, aggr.GetQueryLocation().length};
 	auto aggregate =
 	    function_binder.BindAggregateFunction(func, std::move(arguments), error, std::move(bound_filter),
 	                                          aggr.Distinct() ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT);
@@ -322,11 +343,10 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	// If the function cannot be used as an aggregate, but can be used as a window function, throw a specific error
 	// message
 	if (!aggregate->Function().CanAggregate() && aggregate->Function().CanWindow()) {
-		auto msg = absl::StrCat("Function ", SQLQuotedIdentifier::ToString(func.name),
-		                        " can only be used as a window function");
-		error = BinderException(msg);
-		error.AddQueryLocation(aggr);
-		error.Throw();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(func.name),
+		                        " can only be used as a window function"),
+		                CURSOR_POS(aggr.GetQueryLocation()));
 	}
 
 	// attach the ORDER BY before the state export: an ordered aggregate's exported type depends on the ORDER BY keys

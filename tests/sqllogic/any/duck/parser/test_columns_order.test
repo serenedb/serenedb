@@ -51,5 +51,5 @@ FROM tbl UNION FROM tbl ORDER BY COLUMNS('col2|col3') DESC
 3	200	0
 2	100	20
 
-statement error No matching columns found that match regex
+statement error (42703) No matching columns found that match regex
 SELECT * FROM tbl ORDER BY COLUMNS('xxxx')

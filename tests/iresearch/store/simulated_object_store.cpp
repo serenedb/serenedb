@@ -180,8 +180,9 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
   const auto& path = file.path;
   if (flags.OpenForWriting()) {
     if (flags.OpenForReading()) {
-      throw duckdb::NotImplementedException(
-        "objects under %s are written or read, not both", kPrefix);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("objects under ", kPrefix, " are written or read, not both"));
     }
     auto handle =
       duckdb::make_uniq<ObjectHandle>(*this, path, flags, nullptr, 0, false);
@@ -245,8 +246,8 @@ void SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
                                 int64_t nr_bytes, duckdb::idx_t location) {
   auto& handle = handle_p.Cast<ObjectHandle>();
   if (handle.writing) {
-    throw duckdb::NotImplementedException("\"%s\" is open for writing",
-                                          handle.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("\"", handle.path, "\" is open for writing"));
   }
   const auto bytes = duckdb::NumericCast<duckdb::idx_t>(nr_bytes);
   const auto object =
@@ -282,10 +283,11 @@ void SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
                                  int64_t nr_bytes, duckdb::idx_t location) {
   auto& handle = handle_p.Cast<ObjectHandle>();
   if (!handle.writing || location != handle.pending.size()) {
-    throw duckdb::NotImplementedException(
-      "objects under %s are written once from start to end; \"%s\" has %llu "
-      "bytes, not %llu",
-      kPrefix, handle.path, handle.pending.size(), location);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("objects under ", kPrefix,
+              " are written once from start to end; \"", handle.path, "\" has ",
+              handle.pending.size(), " bytes, not ", location));
   }
   handle.pending.append(static_cast<const char*>(buffer),
                         duckdb::NumericCast<size_t>(nr_bytes));

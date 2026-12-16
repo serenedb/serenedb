@@ -108,13 +108,13 @@ EXECUTE stmt({x: 5, y: 'test'});
 (5,test)
 
 # Error cases: non-STRUCT inputs should fail
-statement error
+statement error (42883)
 select struct_values(42);
 ----
 <slt:ignore>No function matches the given name and argument types 'struct_values(INTEGER_LITERAL)'. You might need to add explicit type casts.<slt:ignore>
 
 
-statement error
+statement error (42883)
 select struct_values(['a', 'b']);
 ----
 <slt:ignore>No function matches the given name and argument types 'struct_values(VARCHAR[])'. You might need to add explicit type casts.<slt:ignore>

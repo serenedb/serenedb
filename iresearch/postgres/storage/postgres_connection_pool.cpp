@@ -112,9 +112,9 @@ void PostgresConnectionPool::ValidatePoolAcquireMode(ClientContext &context, Set
 		if (context.TryGetCurrentSetting("pg_pool_max_connections", pool_size_val)) {
 			auto pool_size = pool_size_val.GetValue<uint64_t>();
 			if (pool_size == 0) {
-				throw InvalidInputException(
-				    "pg_pool_pool_acquire_mode='%s' requires pg_pool_max_connections > 0 (pooling enabled)",
-				    dbconnector::pool::AcquireModeHelpers::ToString(mode));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("pg_pool_pool_acquire_mode='", dbconnector::pool::AcquireModeHelpers::ToString(mode),
+				                        "' requires pg_pool_max_connections > 0 (pooling enabled)"));
 			}
 		}
 	}

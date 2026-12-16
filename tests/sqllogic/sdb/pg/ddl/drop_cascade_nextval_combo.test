@@ -29,7 +29,7 @@ id	v
 112	row2
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_partition_seq;
 ----
 db error: ERROR: cannot drop sequence iceberg_partition_seq because other objects depend on it
@@ -38,7 +38,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_partition_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence iceberg_partition_seq because other objects depend on it
@@ -47,7 +47,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_snapshot_seq;
 ----
 db error: ERROR: cannot drop sequence iceberg_snapshot_seq because other objects depend on it
@@ -56,7 +56,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_snapshot_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence iceberg_snapshot_seq because other objects depend on it
@@ -91,7 +91,7 @@ id	v
 112	row2
 
 
-statement error (?i)(null|not.?null|violates|constraint)
+statement error (23502) (?i)(null|not.?null|violates|constraint)
 INSERT INTO iceberg_manifest (v) VALUES ('after-cascade');
 
 
@@ -133,7 +133,7 @@ v
 7
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_query_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_query_seq because other objects depend on it
@@ -251,7 +251,7 @@ statement count 1
 INSERT INTO solid_violations_ironically (payload) VALUES ('r');
 
 
-statement error
+statement error (2BP01)
 DROP TABLE solid_module;
 ----
 db error: ERROR: cannot drop table solid_module because other objects depend on it
@@ -327,7 +327,7 @@ v
 3
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_ingest_a;
 ----
 db error: ERROR: cannot drop sequence clickclack_ingest_a because other objects depend on it
@@ -336,7 +336,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_ingest_b;
 ----
 db error: ERROR: cannot drop sequence clickclack_ingest_b because other objects depend on it
@@ -345,7 +345,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_ingest_c;
 ----
 db error: ERROR: cannot drop sequence clickclack_ingest_c because other objects depend on it
@@ -399,7 +399,7 @@ v	payload
 1	r1
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE ml_loss_seq;
 ----
 db error: ERROR: cannot drop sequence ml_loss_seq because other objects depend on it
@@ -408,7 +408,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE ml_loss_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence ml_loss_seq because other objects depend on it
@@ -465,7 +465,7 @@ v	payload
 100	r1
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE ml_lecture_seq;
 ----
 db error: ERROR: cannot drop sequence ml_lecture_seq because other objects depend on it
@@ -474,7 +474,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE ml_lecture_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence ml_lecture_seq because other objects depend on it
@@ -546,7 +546,7 @@ v
 12
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_seq_a;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_seq_a because other objects depend on it
@@ -555,7 +555,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_seq_b;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_seq_b because other objects depend on it
@@ -564,7 +564,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_seq_c;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_seq_c because other objects depend on it

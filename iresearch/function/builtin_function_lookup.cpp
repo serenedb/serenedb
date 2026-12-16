@@ -65,7 +65,7 @@ unique_ptr<BoundFunctionExpression> BindBuiltinScalarFunction(ClientContext &con
                                                               vector<unique_ptr<Expression>> children) {
 	auto expr = BindBuiltinScalarExpression(context, name, std::move(children));
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		throw InvalidInputException("BindBuiltinScalarFunction did not return a BoundFunctionExpression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("BindBuiltinScalarFunction did not return a BoundFunctionExpression"));
 	}
 	return unique_ptr_cast<Expression, BoundFunctionExpression>(std::move(expr));
 }

@@ -36,5 +36,5 @@ endloop
 statement ok
 COPY (SELECT repeat('y', CASE WHEN i = 3 THEN 90 ELSE 20 END) AS v FROM range(10) t(i)) TO '${__TEST_DIR__}/sniff_long.csv' (HEADER false);
 
-statement error Maximum line size of 60 bytes exceeded
+statement error (54000) Maximum line size of 60 bytes exceeded
 SELECT * FROM read_csv('${__TEST_DIR__}/sniff_long.csv', buffer_size=100, max_line_size=60);

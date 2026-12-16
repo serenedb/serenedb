@@ -24,7 +24,7 @@ SELECT 1, STRING_AGG(x, ',') FROM strings GROUP BY 1 ORDER BY 1
 
 hash-threshold 0
 
-statement error
+statement error (22P02)
 SELECT STRING_AGG(k, ','), SUM(CAST(k AS BIGINT)) FROM (SELECT CAST(g AS VARCHAR) FROM strings UNION ALL SELECT CAST(x AS VARCHAR) FROM strings) tbl1(k)
 
 hash-threshold 1

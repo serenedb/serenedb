@@ -50,7 +50,7 @@ mood	moods
 
 
 connection other
-statement error
+statement error (22P02)
 SELECT ts_lexize('public.tn_mood', 'sad');
 ----
 db error: ERROR: Could not convert string 'sad' to mood when casting from source column input
@@ -154,7 +154,7 @@ statement ok
 DROP DATABASE tn_db_${__DATABASE__}
 
 
-statement error
+statement error (42704)
 SELECT ts_lexize((lambda x: (x::tn_absent_kind)::TEXT), 'calm');
 ----
 db error: ERROR: sql: Type with name tn_absent_kind does not exist!
@@ -310,19 +310,19 @@ statement ok
 SET search_path TO public, tn_other_${__DATABASE__}.public
 
 
-statement error
+statement error (0A000)
 SELECT ts_lexize(split_text() | 'tn_other_dict', 'ok');
 ----
 db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
 
 
-statement error
+statement error (0A000)
 CREATE TEXT SEARCH DICTIONARY public.tn_wrap AS split_text() | tn_other_dict
 ----
 db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
 
 
-statement error
+statement error (0A000)
 CREATE INDEX tn_cross_idx ON public.tn_feelings USING inverted (id, w tn_other_dict)
 ----
 db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
@@ -361,7 +361,7 @@ id
 # A stage name resolves in the current database, so a dictionary of the other
 # database that names one of its dictionaries as a stage is created from there.
 
-statement error
+statement error (42704)
 CREATE TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap2 AS split_text() | tn_other_dict
 ----
 db error: ERROR: text search dictionary "tn_other_dict" does not exist
@@ -442,7 +442,7 @@ statement ok
 INSERT INTO tn_own.tn_checked VALUES (1, 'sad')
 
 
-statement error Could not convert string 'ok' to
+statement error (22P02) Could not convert string 'ok' to
 INSERT INTO tn_own.tn_checked VALUES (2, 'ok')
 
 

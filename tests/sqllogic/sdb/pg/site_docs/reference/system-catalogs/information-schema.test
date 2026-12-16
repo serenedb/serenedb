@@ -378,7 +378,7 @@ information_schema.sql_identifier	information_schema.cardinal_number	information
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42501)
 DELETE FROM information_schema.sql_parts;
 ----
 db error: ERROR: permission denied: "sql_parts" is a system catalog
@@ -452,7 +452,7 @@ filled
 statement ok
 CREATE TYPE point_pair AS (x INTEGER, y INTEGER);
 
-statement error
+statement error (42601)
 CREATE TABLE points OF point_pair;
 ----
 db error: ERROR: syntax error at or near "OF"
@@ -582,21 +582,21 @@ INSERT INTO orders VALUES (10, 1, 5, NULL);
 statement ok
 INSERT INTO refunds VALUES (10);
 
-statement error
+statement error (23503)
 DELETE FROM orders WHERE id = 10;
 ----
 db error: ERROR: update or delete on table "orders" violates foreign key constraint "refunds_order_id_fkey" on table "refunds"
 DETAIL: Key (id)=(10) is still referenced from table "refunds".
 
 
-statement error
+statement error (23503)
 UPDATE orders SET id = 11 WHERE id = 10;
 ----
 db error: ERROR: update or delete on table "orders" violates foreign key constraint "refunds_order_id_fkey" on table "refunds"
 DETAIL: Key (id)=(10) is still referenced from table "refunds".
 
 
-statement error
+statement error (0A000)
 CREATE TABLE returns (
     order_id BIGINT REFERENCES orders (id) ON UPDATE CASCADE
 );

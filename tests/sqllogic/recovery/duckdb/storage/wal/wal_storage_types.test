@@ -140,7 +140,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (42704)
 CREATE TABLE aliens (
     name text,
     current_mood mood

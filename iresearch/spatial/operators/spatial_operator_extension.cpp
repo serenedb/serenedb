@@ -38,8 +38,9 @@ public:
 			return LogicalSpatialJoin::Deserialize(reader);
 		}
 
-		throw SerializationException("This version of the spatial extension does not support operator type '%s!",
-		                             operator_type);
+		THROW_SQL_ERROR(
+		    ERR_CODE(reader.CorruptInputCode()),
+		    ERR_MSG("This version of the spatial extension does not support operator type '", operator_type, "!"));
 	}
 };
 

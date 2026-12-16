@@ -88,7 +88,7 @@ void EnumColumnWriter::WriteVector(WriteStream &temp_writer, ColumnWriterStatist
 		WriteEnumInternal<uint32_t>(temp_writer, input_column, chunk_start, chunk_end, page_state);
 		break;
 	default:
-		throw InternalException("Unsupported internal enum type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported internal enum type"));
 	}
 }
 

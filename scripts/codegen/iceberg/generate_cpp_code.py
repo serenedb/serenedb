@@ -855,7 +855,7 @@ class CPPClass:
                 f'{self.name} res;',
                 'auto error = res.TryFromJSON(obj);',
                 'if (!error.empty()) {',
-                'throw InvalidInputException(error);',
+                'THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(error));',
                 '}',
                 'return res;',
                 '}',
@@ -1480,7 +1480,7 @@ class CPPClass:
     def generate_json_object_merge(source_expr: str) -> List[str]:
         return [
             f"(void){source_expr};",
-            'throw InternalException("PopulateJSON requires an object-like JSON value");',
+            'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PopulateJSON requires an object-like JSON value"));',
         ]
 
     def generate_populate_json_method(self, qualified_name: str) -> List[str]:
@@ -1581,7 +1581,8 @@ class CPPClass:
 
         lines.extend(
             [
-                'throw InternalException("ToJSON should use PopulateJSON for object-like schemas");',
+                'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
+                'ERR_MSG("ToJSON should use PopulateJSON for object-like schemas"));',
                 "}",
             ]
         )

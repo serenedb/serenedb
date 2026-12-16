@@ -323,7 +323,7 @@ Paris	2
 # DOCS_TEST_END
 
 connection os_s3_analyst user=os_s3_analyst password=os-s3-analyst-password
-statement error
+statement error (42501)
 SELECT count(*)
 FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet');
 ----

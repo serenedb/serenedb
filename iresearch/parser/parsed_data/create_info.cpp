@@ -25,7 +25,7 @@ void CreateInfo::CopyProperties(CreateInfo &other) const {
 }
 
 unique_ptr<AlterInfo> CreateInfo::GetAlterInfo() const {
-	throw NotImplementedException("GetAlterInfo not implemented for this type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("GetAlterInfo not implemented for this type"));
 }
 
 void CreateInfo::StripCatalogQualification() {

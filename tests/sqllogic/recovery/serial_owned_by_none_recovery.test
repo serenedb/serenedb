@@ -36,7 +36,7 @@ t
 
 
 connection after_restart
-statement error
+statement error (2BP01)
 DROP SEQUENCE sobn_t_id_seq;
 ----
 db error: ERROR: cannot drop sequence sobn_t_id_seq because other objects depend on it

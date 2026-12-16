@@ -36,19 +36,19 @@ query
 SELECT list_grade_up([]) WHERE 1 = 0
 ----
 
-statement error
+statement error (42883)
 SELECT list_grade_up()
 
-statement error
+statement error (42883)
 SELECT list_grade_up(*)
 
-statement error
+statement error (42883)
 SELECT list_grade_up([1, 2], 2)
 
-statement error
+statement error (42883)
 SELECT list_grade_up([1, 2], 'DESC', 2)
 
-statement error
+statement error (42883)
 SELECT list_grade_up([1, 2], 2, 2)
 
 query

@@ -18,7 +18,7 @@ statement ok
 INSERT INTO tbl VALUES (1, 'Ab'), (2, 'Cd');
 
 # DUCKDB_ERROR: <slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (3, 'aB');
 
 
@@ -32,7 +32,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # DUCKDB_ERROR: <slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (4, 'AB');
 
 

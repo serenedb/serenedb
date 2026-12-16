@@ -10,7 +10,7 @@ statement ok
 DROP ROLE IF EXISTS rsr_owner;
 
 
-statement error
+statement error (0A000)
 CREATE ROLE rsr_parent ROLE pg_database_owner;
 ----
 db error: ERROR: role "pg_database_owner" cannot be a member of any role
@@ -21,7 +21,7 @@ CREATE ROLE rsr_self LOGIN CREATEROLE PASSWORD 'rsr_pw';
 
 
 connection c_rsr user=rsr_self password=rsr_pw
-statement error
+statement error (0A000)
 ALTER ROLE rsr_self RENAME TO rsr_renamed;
 ----
 db error: ERROR: session user cannot be renamed
@@ -35,7 +35,7 @@ statement ok
 SET ROLE rsr_owner;
 
 
-statement error
+statement error (0A000)
 ALTER ROLE rsr_owner RENAME TO rsr_renamed;
 ----
 db error: ERROR: current user cannot be renamed

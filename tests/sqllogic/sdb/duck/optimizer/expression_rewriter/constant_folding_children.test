@@ -65,7 +65,7 @@ SELECT sum(coalesce(i, CAST('abc' AS INTEGER) + 1)) FROM t
 ----
 4950
 
-statement error Could not convert string 'abc' to INT32
+statement error (22P02) Could not convert string 'abc' to INT32
 SELECT CAST('abc' AS INTEGER) + i FROM t
 
 # a lambda folds unless it captures a column

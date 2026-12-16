@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/open_file_info.hpp"
@@ -137,7 +137,7 @@ public:
 	vector<MultiFileColumnDefinition> children;
 	//! Fallback when no file column/field matches this definition. A NULL fallback must be an explicit
 	//! ConstantExpression containing a typed NULL, rather than a nullptr.
-	//! With field-id mapping, nullptr requires a matching field; a missing field raises InvalidInputException.
+	//! With field-id mapping, nullptr requires a matching field; a missing field is an error.
 	//! With name mapping, nullptr rejects missing root columns but fills missing nested fields with NULL.
 	unique_ptr<ParsedExpression> default_expression;
 
@@ -200,7 +200,7 @@ public:
 	}
 	idx_t GetIndex() const {
 		if (!IsValid()) {
-			throw InternalException("MultiFileLocalIndex::GetIndex called on invalid index");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MultiFileLocalIndex::GetIndex called on invalid index"));
 		}
 		return index;
 	}

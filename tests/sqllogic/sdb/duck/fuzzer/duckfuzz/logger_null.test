@@ -4,5 +4,5 @@ control comparemode duckdb
 # description: Test table function with named parameter that is NULL
 
 # https://github.com/duckdb/duckdb-fuzzer/issues/4206
-statement error denormalized_table cannot be NULL
+statement error (22004) denormalized_table cannot be NULL
 FROM sdb_logs(denormalized_table := NULL)

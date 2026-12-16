@@ -45,8 +45,9 @@ S3FileHandle::S3FileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpenFla
                                         : HTTPObjectVersion()),
       requested_version(S3Url::Parse(file.path, auth_params_p).GetObjectVersion()) {
 	if (flags.OpenForWriting() && requested_version.IsSet()) {
-		throw NotImplementedException("%s is only supported for reading",
-		                              S3Provider::GetVersionParameterName(requested_version.GetType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG(S3Provider::GetVersionParameterName(requested_version.GetType()),
+		                        " is only supported for reading"));
 	}
 	auto captured = request_session->Capture();
 	request_session->TryPublish(captured.snapshot,
@@ -55,9 +56,10 @@ S3FileHandle::S3FileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpenFla
 	                                                               std::move(multipart_upload_policy)));
 	auto_fallback_to_full_file_download = false;
 	if (flags.OpenForReading() && flags.OpenForWriting()) {
-		throw NotImplementedException("Cannot open an HTTP file for both reading and writing");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot open an HTTP file for both reading and writing"));
 	} else if (flags.OpenForAppending()) {
-		throw NotImplementedException("Cannot open an HTTP file for appending");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot open an HTTP file for appending"));
 	}
 	if (file.extended_info) {
 		auto entry = file.extended_info->options.find("s3_region");
@@ -150,7 +152,7 @@ S3FileHandle::UploadClaim S3FileHandle::ClaimUpload(bool write) {
 	}
 	if (!upload_session) {
 		if (write) {
-			throw InternalException("S3 write handle has no upload session");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("S3 write handle has no upload session"));
 		}
 		return UploadClaim(*this, nullptr);
 	}
@@ -211,7 +213,7 @@ void S3FileHandle::AbortUpload() {
 EncryptionUtil &S3FileSystem::GetEncryptionUtil() {
 	auto &config = DBConfig::GetConfig(GetBufferManager().GetDatabase());
 	if (!config.encryption_util) {
-		throw InternalException("HTTPFS encryption util has not been initialized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTPFS encryption util has not been initialized"));
 	}
 	return *config.encryption_util;
 }
@@ -325,8 +327,9 @@ FileExistence S3FileSystem::TryDirectoryExists(const string &directory, optional
 
 void S3FileSystem::CopyFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
 	if (!CanHandleFile(target)) {
-		throw NotImplementedException("%s: CopyFile copies \"%s\" only to an object of the same store, not to \"%s\"",
-		                              GetName(), source, target);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG(GetName(), ": CopyFile copies \"", source,
+		                        "\" only to an object of the same store, not to \"", target, "\""));
 	}
 	EraseGlobalCacheEntry(target);
 	FileOpenerInfo info = {target};
@@ -432,7 +435,7 @@ void S3FileSystem::AbortFileWrite(FileHandle &handle) {
 
 void S3FileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	if (nr_bytes < 0) {
-		throw InternalException("S3 write size cannot be negative");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("S3 write size cannot be negative"));
 	}
 	WriteAt(handle, const_data_ptr_cast(buffer), NumericCast<idx_t>(nr_bytes), location, 0, nullptr);
 }
@@ -446,7 +449,7 @@ void S3FileSystem::WriteAt(FileHandle &handle, const_data_ptr_t data, idx_t writ
                            unique_ptr<FileWriteHold> hold) {
 	auto &s3fh = handle.Cast<S3FileHandle>();
 	if (!s3fh.flags.OpenForWriting()) {
-		throw InternalException("Write called on file not opened in write mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Write called on file not opened in write mode"));
 	}
 	auto upload_claim = s3fh.ClaimUpload(true);
 	auto write_claim = upload_claim.Get().Write(data, write_size, location, absl::crc32c_t {crc32c}, std::move(hold));

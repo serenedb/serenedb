@@ -91,5 +91,5 @@ SELECT count(*), min(length(a)), max(length(a)) FROM read_postgres_binary('${__T
 statement ok
 COPY (SELECT repeat('y', 100) AS a FROM range(5) t(i)) TO '${__TEST_DIR__}/huge_rows.bin' (FORMAT postgres_binary);
 
-statement error row larger than the read buffer
+statement error (58030) row larger than the read buffer
 SELECT count(*) FROM read_postgres_binary('${__TEST_DIR__}/huge_rows.bin', columns={a: 'VARCHAR'}, buffer_size=64);

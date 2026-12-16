@@ -8,7 +8,6 @@
 #include "iresearch/common/types/time_zone_names.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -26,14 +25,15 @@ static bool OnlySpaceRemains(const char *buf, idx_t len, idx_t &pos) {
 }
 
 //	The offset is Z or ±HH[:MM[:SS]] (PG claims they don't support :SS but they do...)
-static bool TryParseOffsetSuffix(const char *buf, idx_t len, idx_t &pos, int32_t &offset, bool &has_offset) {
+static bool TryParseOffsetSuffix(const char *buf, idx_t len, idx_t &pos, int32_t &offset, bool &has_offset,
+                                 optional_ptr<TextFailure> failure) {
 	has_offset = !OnlySpaceRemains(buf, len, pos);
 	int hh = 0;
 	int mm = 0;
 	int ss = 0;
 	if (has_offset && (buf[pos] == 'Z' || buf[pos] == 'z')) {
 		pos++;
-	} else if (has_offset && !Timestamp::TryParseUTCOffset(buf, pos, len, hh, mm, ss, false)) {
+	} else if (has_offset && !Timestamp::TryParseUTCOffset(buf, pos, len, hh, mm, ss, false, failure)) {
 		return false;
 	}
 
@@ -71,7 +71,7 @@ idx_t Time::FieldsEnd(const char *buf, idx_t len) {
 	return end;
 }
 
-bool Time::TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &time) {
+bool Time::TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &time, optional_ptr<TextFailure> failure) {
 	auto word = pos;
 	while (word < len && StringUtil::CharacterIsSpace(buf[word])) {
 		word++;
@@ -86,6 +86,9 @@ bool Time::TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &tim
 	}
 	const auto hour = time.value / Interval::MICROS_PER_HOUR;
 	if (hour > 12) {
+		if (failure) {
+			*failure = TextFailure::RANGE;
+		}
 		return false;
 	}
 	if (meridiem == 'a' && hour == 12) {
@@ -102,7 +105,7 @@ bool Time::TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &tim
 // ISO 8601
 
 bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &result, bool strict,
-                              optional_ptr<int32_t> nanos) {
+                              optional_ptr<int32_t> nanos, optional_ptr<TextFailure> failure) {
 	int32_t hour = -1, min = -1, sec = -1, micros = -1;
 	pos = 0;
 	if (nanos) {
@@ -156,6 +159,9 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 			return false;
 		}
 		if (min < 0 || min >= 60) {
+			if (failure) {
+				*failure = TextFailure::RANGE;
+			}
 			return false;
 		}
 	}
@@ -182,6 +188,9 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 				return false;
 			}
 			if (sec < 0 || sec >= 60) {
+				if (failure) {
+					*failure = TextFailure::RANGE;
+				}
 				return false;
 			}
 		}
@@ -216,13 +225,14 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 }
 
 bool Time::TryConvertInterval(const char *buf, idx_t len, idx_t &pos, dtime_t &result, bool strict,
-                              optional_ptr<int32_t> nanos) {
-	return Time::TryConvertInternal(buf, len, pos, result, strict, nanos);
+                              optional_ptr<int32_t> nanos, optional_ptr<TextFailure> failure) {
+	return Time::TryConvertInternal(buf, len, pos, result, strict, nanos, failure);
 }
 
 bool Time::TryConvertTime(const char *buf, idx_t len, idx_t &pos, dtime_t &result, bool strict,
-                          optional_ptr<int32_t> nanos) {
-	if (!Time::TryConvertInternal(buf, strict ? len : FieldsEnd(buf, len), pos, result, strict, nanos)) {
+                          optional_ptr<int32_t> nanos, optional_ptr<TextFailure> failure) {
+	if (!Time::TryConvertInternal(buf, strict ? len : FieldsEnd(buf, len), pos, result, strict, nanos,
+	                              failure)) {
 		if (!strict) {
 			// last chance, check if we can parse as timestamp
 			timestamp_t timestamp;
@@ -237,29 +247,36 @@ bool Time::TryConvertTime(const char *buf, idx_t len, idx_t &pos, dtime_t &resul
 		}
 		return false;
 	}
-	if (!TryParseMeridiem(buf, len, pos, result)) {
+	if (!TryParseMeridiem(buf, len, pos, result, failure)) {
 		return false;
 	}
 	const auto suffix = pos;
 	int32_t offset;
 	bool has_offset;
-	if (!TryParseOffsetSuffix(buf, len, pos, offset, has_offset)) {
+	if (!TryParseOffsetSuffix(buf, len, pos, offset, has_offset, failure)) {
 		pos = suffix;
 		string_t zone;
 		if (!TryParseZoneName(buf, len, pos, zone)) {
 			return false;
 		}
 	}
-	return result.value <= Interval::MICROS_PER_DAY;
+	if (result.value > Interval::MICROS_PER_DAY) {
+		if (failure) {
+			*failure = TextFailure::RANGE;
+		}
+		return false;
+	}
+	return true;
 }
 
 bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result, bool &has_offset,
-                            string_t &zone, optional<timestamp_t> &local, bool strict, optional_ptr<int32_t> nanos) {
+                            string_t &zone, optional<timestamp_t> &local, bool strict, optional_ptr<int32_t> nanos,
+                            optional_ptr<TextFailure> failure) {
 	dtime_t time_part;
 	has_offset = false;
 	zone = string_t(nullptr, 0);
 	local.reset();
-	if (!Time::TryConvertInternal(buf, FieldsEnd(buf, len), pos, time_part, false, nanos)) {
+	if (!Time::TryConvertInternal(buf, FieldsEnd(buf, len), pos, time_part, false, nanos, failure)) {
 		if (!strict) {
 			// last chance, check if we can parse as timestamp
 			timestamp_t parsed;
@@ -287,16 +304,19 @@ bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &
 
 	//	Interval parsing accepts larger hour counts, but we must limit ourselves to <= 24:00:00
 	if (time_part.value > Interval::MICROS_PER_DAY) {
+		if (failure) {
+			*failure = TextFailure::RANGE;
+		}
 		return false;
 	}
 
-	if (!TryParseMeridiem(buf, len, pos, time_part)) {
+	if (!TryParseMeridiem(buf, len, pos, time_part, failure)) {
 		return false;
 	}
 
 	const auto suffix = pos;
 	int32_t offset = 0;
-	if (!TryParseOffsetSuffix(buf, len, pos, offset, has_offset)) {
+	if (!TryParseOffsetSuffix(buf, len, pos, offset, has_offset, failure)) {
 		pos = suffix;
 		has_offset = false;
 		if (!TryParseZoneName(buf, len, pos, zone)) {
@@ -310,10 +330,10 @@ bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &
 }
 
 bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result, bool &has_offset, bool strict,
-                            optional_ptr<int32_t> nanos) {
+                            optional_ptr<int32_t> nanos, optional_ptr<TextFailure> failure) {
 	string_t zone;
 	optional<timestamp_t> local;
-	if (!TryConvertTimeTZ(buf, len, pos, result, has_offset, zone, local, strict, nanos)) {
+	if (!TryConvertTimeTZ(buf, len, pos, result, has_offset, zone, local, strict, nanos, failure)) {
 		return false;
 	}
 	if (zone.GetSize() == 0) {
@@ -340,8 +360,15 @@ string Time::ConversionError(string_t str) {
 dtime_t Time::FromCString(const char *buf, idx_t len, bool strict, optional_ptr<int32_t> nanos) {
 	dtime_t result;
 	idx_t pos;
-	if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-		throw ConversionException(ConversionError(std::string_view(buf, len)));
+	auto failure = TextFailure::SYNTAX;
+	if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos, &failure)) {
+		if (failure == TextFailure::DISPLACEMENT) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+			                ERR_MSG("time zone displacement out of range: \"", std::string_view(buf, len), "\""));
+		}
+		THROW_SQL_ERROR(ERR_CODE(failure == TextFailure::RANGE ? ERRCODE_DATETIME_FIELD_OVERFLOW
+		                                                       : ERRCODE_INVALID_DATETIME_FORMAT),
+		                ERR_MSG(ConversionError(std::string_view(buf, len))));
 	}
 	return result;
 }
@@ -396,7 +423,8 @@ int64_t Time::ToNanoTime(int32_t hour, int32_t minute, int32_t second, int32_t n
 }
 
 void Time::ThrowOutsideDay(const char *source, int64_t value) {
-	throw InvalidInputException("%s time %lld is outside of a day", source, value);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+	                ERR_MSG(source, " time ", value, " is outside of a day"));
 }
 
 bool Time::IsValidTime(int32_t hour, int32_t minute, int32_t second, int32_t microseconds) {
@@ -430,7 +458,7 @@ void Time::Convert(dtime_t dtime, int32_t &hour, int32_t &min, int32_t &sec, int
 dtime_t Time::FromTimeMs(int64_t time_ms) {
 	int64_t result;
 	if (!TryMultiplyOperator::Operation(time_ms, Interval::MICROS_PER_MSEC, result)) {
-		throw ConversionException("Could not convert Time(MS) to Time(US)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Could not convert Time(MS) to Time(US)"));
 	}
 	return dtime_t(result);
 }

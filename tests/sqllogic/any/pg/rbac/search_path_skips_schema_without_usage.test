@@ -57,7 +57,7 @@ a
 2
 
 
-statement error
+statement error (42501)
 SELECT a FROM spsu_s.spsu_t;
 ----
 db error: ERROR: permission denied for schema spsu_s

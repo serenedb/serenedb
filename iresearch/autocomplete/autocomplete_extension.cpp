@@ -396,12 +396,14 @@ static duckdb::unique_ptr<FunctionData> SQLAutoCompleteBind(ClientContext &conte
                                                             vector<LogicalType> &return_types,
                                                             vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("sql_auto_complete first parameter cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("sql_auto_complete first parameter cannot be NULL"));
 	}
 	AutoCompleteParameters parameters;
 	for (auto &param : input.named_parameters) {
 		if (param.second.IsNull()) {
-			throw BinderException("sql_auto_complete %s cannot be NULL", param.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("sql_auto_complete ", SQLQuotedIdentifier::ToString(param.first), " cannot be NULL"));
 		}
 		if (param.first == "max_suggestion_count") {
 			parameters.max_suggestion_count = UBigIntValue::Get(param.second);
@@ -410,7 +412,7 @@ static duckdb::unique_ptr<FunctionData> SQLAutoCompleteBind(ClientContext &conte
 		} else if (param.first == "max_exact_suggestion_count") {
 			parameters.max_exact_suggestion_count = UBigIntValue::Get(param.second);
 		} else {
-			throw InternalException("Unsupported parameter for SQL auto complete");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported parameter for SQL auto complete"));
 		}
 	}
 
@@ -500,7 +502,8 @@ unique_ptr<GlobalTableFunctionState> SQLTokenizeInit(ClientContext &context, Tab
 static unique_ptr<FunctionData> SQLTokenizeBind(ClientContext &context, TableFunctionBindInput &input,
                                                 vector<LogicalType> &return_types, vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("sql_auto_complete first parameter cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("sql_auto_complete first parameter cannot be NULL"));
 	}
 
 	names.emplace_back("start");
@@ -551,7 +554,8 @@ static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &contex
                                                            vector<LogicalType> &return_types,
                                                            vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("sql_auto_complete first parameter cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("sql_auto_complete first parameter cannot be NULL"));
 	}
 	names.emplace_back("success");
 	return_types.emplace_back(LogicalType::BOOLEAN);
@@ -594,9 +598,9 @@ static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &contex
 			absl::StrAppend(out, token_idx < 10 ? " " : "", token_idx, ":", token.text);
 			token_idx++;
 		});
-		throw BinderException(
-		    "Failed to parse query \"%s\" - did not consume all tokens (got to token %d - %s)\nTokens:\n%s", sql,
-		    state.token_iterator.Position(), error_token, token_list);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Failed to parse query \"", sql, "\" - did not consume all tokens (got to token ",
+		                        state.token_iterator.Position(), " - ", error_token, ")\nTokens:\n", token_list));
 	}
 	return nullptr;
 }
@@ -638,8 +642,8 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 			const auto parsed =
 			    fast_float::from_chars_advanced(val_str.data(), val_str.data() + val_str.size(), size, kStoullSyntax);
 			if (parsed.ec != std::errc {}) {
-				throw InvalidInputException("%s: %s must be a non-negative integer; got '%s'", function_name, key,
-				                            val_str);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG(function_name, ": ", key, " must be a non-negative integer; got '", val_str, "'"));
 			}
 			return size;
 		};
@@ -656,11 +660,13 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 			} else if (kc == "preserve") {
 				config.keyword_case = KeywordCase::PRESERVE;
 			} else {
-				throw InvalidInputException("%s: keyword_case must be 'upper', 'lower', or 'preserve'; got '%s'",
-				                            function_name, val_str);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG(function_name, ": keyword_case must be 'upper', 'lower', or 'preserve'; got '",
+				                        val_str, "'"));
 			}
 		} else {
-			throw InvalidInputException("%s: unknown config key '%s'", function_name, key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG(function_name, ": unknown config key '", key, "'"));
 		}
 	}
 	return config;

@@ -307,8 +307,9 @@ void S3FileSystem::RemoveFiles(const vector<string> &paths, optional_ptr<FileOpe
 		auto auth_params = S3AuthResolver::Resolve(opener, info);
 		auto parsed_url = S3Url::Parse(path, auth_params);
 		if (parsed_url.GetObjectVersion().IsSet()) {
-			throw NotImplementedException("%s is only supported for reading",
-			                              S3Provider::GetVersionParameterName(parsed_url.GetObjectVersion().GetType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG(S3Provider::GetVersionParameterName(parsed_url.GetObjectVersion().GetType()),
+			                        " is only supported for reading"));
 		}
 		EraseGlobalCacheEntry(path);
 

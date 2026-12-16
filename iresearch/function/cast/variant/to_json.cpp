@@ -46,7 +46,8 @@ struct JSONConverterBase {
 	static void WriteString(std::string_view text, VariantJSONWriter &json) {
 		if constexpr (TEXT) {
 			if (!simdutf::validate_utf8(text.data(), text.size())) {
-				throw SerializationException("Failed to write JSON: a string is not valid UTF-8");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+				                ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
 			}
 			json.Writer().Raw(text);
 		} else {
@@ -179,7 +180,8 @@ struct JSONConverterBase {
 	}
 
 	static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantJSONWriter &) {
-		throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("VariantLogicalType(", magic_enum::enum_name(type_id), ") not handled"));
 	}
 };
 
@@ -307,7 +309,11 @@ optional<string_t> VariantJSONWriter::Into(StringHeap &target, idx_t blob_size, 
 	const bool written = JSONWriteToHeap(target, 2 * blob_size, writer, result, [&]() {
 		try {
 			visit();
-		} catch (SerializationException &) {
+		} catch (const irs::SqlException &ex) {
+			const auto code = ex.Error().errcode;
+			if (code != ERRCODE_CHARACTER_NOT_IN_REPERTOIRE && code != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			return false;
 		}
 		return true;

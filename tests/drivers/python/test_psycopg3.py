@@ -377,8 +377,7 @@ def test_ddl_and_utility_command_tags():
 
 def test_invalid_input_sqlstate_not_internal():
     """A bad SET value (uncastable) is a user error -- invalid_parameter_value
-    (22023) -- not internal_error (XX000). DuckDB raises InvalidInputException
-    for it, which used to fall through to XX000.
+    (22023) -- not internal_error (XX000).
     """
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
@@ -1033,6 +1032,7 @@ def test_distinct_statistics_on_a_boolean_or_bit_column_warn():
     try:
         with c.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS distinct_warn")
+            diags.clear()
             cur.execute(
                 "CREATE TABLE distinct_warn "
                 "(id INT PRIMARY KEY, flag BOOLEAN, bits BIT, v BIGINT)"
@@ -1106,7 +1106,7 @@ def test_vacuum_walk_warns_only_about_tables_the_role_can_see():
         try:
             c.execute("VACUUM (COMPACT_ALL)")
             c.execute("VACUUM (FLUSH_ALL)")
-            with pytest.raises(psycopg.errors.UndefinedObject) as ei:
+            with pytest.raises(psycopg.errors.UndefinedTable) as ei:
                 c.execute(f"VACUUM (FLUSH_INDEX) {index}")
             assert ei.value.diag.message_primary == f'relation "{index}" does not exist'
         finally:
@@ -1247,11 +1247,12 @@ def test_unenforced_setting_warns_when_its_value_changes():
             cur.execute("SET IntervalStyle = 'sql_standard'")
             cur.execute("SET IntervalStyle = 'postgres'")
             cur.execute("SET client_min_messages = warning")
+            cur.execute("SET lock_timeout = '5s'")
             cur.execute("RESET ALL")
         assert notices == [
             f'parameter "{name}" is accepted for compatibility but is not '
             "enforced by serened"
-            for name in ("client_min_messages", "client_min_messages")
+            for name in ("lock_timeout", "lock_timeout")
         ], notices
     finally:
         c.close()

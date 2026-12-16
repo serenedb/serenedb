@@ -164,13 +164,13 @@ statement ok
 CREATE INDEX IF NOT EXISTS cinx_s_inv ON cinx_s (i);
 
 
-statement error
+statement error (42P07)
 CREATE INDEX cinx_seq ON cinx_t (i);
 ----
 db error: ERROR: relation "cinx_seq" already exists
 
 
-statement error
+statement error (42P07)
 CREATE INDEX cinx_t_art ON cinx_t USING inverted (i);
 ----
 db error: ERROR: relation "cinx_t_art" already exists

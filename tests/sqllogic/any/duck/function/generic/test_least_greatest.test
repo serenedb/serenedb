@@ -108,7 +108,7 @@ SELECT GREATEST(TIMESTAMP '1992-01-01 13:45:21.890123', TIMESTAMP '1994-02-02 05
 infinity
 
 # test mix of types
-statement error Cannot combine types
+statement error (42804) Cannot combine types
 SELECT LEAST(DATE '1992-01-01', 'hello', 123)
 
 # tables

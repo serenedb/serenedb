@@ -10,8 +10,8 @@ namespace duckdb {
 void BinaryDeserializer::OnPropertyBegin(const field_id_t field_id, const char *) {
 	auto field = NextField();
 	if (field != field_id) {
-		throw SerializationException("Failed to deserialize: field id mismatch, expected: %d, got: %d", field_id,
-		                             field);
+		THROW_SQL_ERROR(ERR_CODE(CorruptInputCode()),
+		                ERR_MSG("Failed to deserialize: field id mismatch, expected: ", field_id, ", got: ", field));
 	}
 }
 
@@ -38,8 +38,8 @@ void BinaryDeserializer::OnObjectBegin() {
 void BinaryDeserializer::OnObjectEnd() {
 	auto next_field = NextField();
 	if (next_field != MESSAGE_TERMINATOR_FIELD_ID) {
-		throw SerializationException("Failed to deserialize: expected end of object, but found field id: %d",
-		                             next_field);
+		THROW_SQL_ERROR(ERR_CODE(CorruptInputCode()),
+		                ERR_MSG("Failed to deserialize: expected end of object, but found field id: ", next_field));
 	}
 	nesting_level--;
 }
@@ -141,7 +141,8 @@ uhugeint_t BinaryDeserializer::ReadUhugeInt() {
 void BinaryDeserializer::ReadDataPtr(data_ptr_t &ptr_p, idx_t count) {
 	auto len = VarIntDecode<uint64_t>();
 	if (len != count) {
-		throw SerializationException("Tried to read blob of %d size, but only %d elements are available", count, len);
+		THROW_SQL_ERROR(ERR_CODE(CorruptInputCode()),
+		                ERR_MSG("Tried to read blob of ", count, " size, but only ", len, " elements are available"));
 	}
 	ReadData(ptr_p, count);
 }

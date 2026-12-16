@@ -42,7 +42,7 @@ NULL	0	NULL
 NULL	0	NULL
 
 # incorrect usage
-statement error
+statement error (42883)
 SELECT list_bit_xor()
 ----
 <REGEX>:.*does not support the supplied arguments.*

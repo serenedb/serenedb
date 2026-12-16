@@ -48,7 +48,7 @@ body
 a
 
 
-statement error
+statement error (23505)
 INSERT INTO ud VALUES (1, 'again')
 ----
 db error: ERROR: duplicate key value violates unique constraint "ud_id"
@@ -103,7 +103,7 @@ statement ok
 COMMIT
 
 
-statement error
+statement error (23505)
 INSERT INTO udp VALUES (1, 'again')
 ----
 db error: ERROR: duplicate key value violates unique constraint "udp_pkey"

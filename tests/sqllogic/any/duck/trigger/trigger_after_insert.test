@@ -72,7 +72,7 @@ statement ok
 CREATE TRIGGER trg_fail AFTER INSERT ON strict_target FOR EACH STATEMENT
     INSERT INTO strict_log VALUES (999);
 
-statement error
+statement error (23505)
 INSERT INTO strict_target VALUES (1);
 
 query
@@ -112,7 +112,7 @@ SELECT COUNT(*) FROM t_multi_audit;
 statement ok
 CREATE TABLE t_validate (id INTEGER);
 
-statement error
+statement error (42P01)
 CREATE TRIGGER trg_bad_table AFTER INSERT ON t_validate FOR EACH STATEMENT
     INSERT INTO nonexistent_table VALUES (1);
 
@@ -130,7 +130,7 @@ statement ok
 CREATE TRIGGER trg_no_fire AFTER INSERT ON t_no_fire FOR EACH STATEMENT
     INSERT INTO t_no_fire_log VALUES ('fired');
 
-statement error
+statement error (23505)
 INSERT INTO t_no_fire VALUES (1);
 
 query
@@ -331,7 +331,7 @@ statement ok
 CREATE TRIGGER trg_mutual_a AFTER INSERT ON t_mutual_a FOR EACH STATEMENT
     INSERT INTO t_mutual_b VALUES (1);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER trg_mutual_b AFTER INSERT ON t_mutual_b FOR EACH STATEMENT
     INSERT INTO t_mutual_a VALUES (1);
 ----
@@ -342,7 +342,7 @@ CREATE TRIGGER trg_mutual_b AFTER INSERT ON t_mutual_b FOR EACH STATEMENT
 statement ok
 CREATE TABLE t_recursive (id INTEGER);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER trg_recursive AFTER INSERT ON t_recursive FOR EACH STATEMENT
     INSERT INTO t_recursive VALUES (1);
 ----
@@ -360,7 +360,7 @@ statement ok
 CREATE TRIGGER trg_nn AFTER INSERT ON t_nn FOR EACH STATEMENT
     INSERT INTO t_nn_log VALUES ('fired');
 
-statement error
+statement error (23502)
 INSERT INTO t_nn VALUES (NULL);
 
 query
@@ -401,6 +401,6 @@ statement ok
 CREATE TRIGGER trg_merge AFTER INSERT ON t_merge_target FOR EACH STATEMENT
     INSERT INTO t_merge_log VALUES ('fired');
 
-statement error MERGE INTO is not supported on tables with triggers
+statement error (0A000) MERGE INTO is not supported on tables with triggers
 MERGE INTO t_merge_target t USING t_merge_source s ON t.id = s.id
     WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.val);

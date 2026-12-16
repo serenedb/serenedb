@@ -181,16 +181,16 @@ DROP TEXT SEARCH DICTIONARY shingle_sep;
 
 # errors
 
-statement error "max_gram" must be >= "min_gram"
+statement error (22023) "max_gram" must be >= "min_gram"
 CREATE TEXT SEARCH DICTIONARY shingle_bad_size AS
     generate_shingles(split_text_csv(' '), 3, 2);
 
-statement error unknown option "store_tokens"
+statement error (42601) unknown option "store_tokens"
 CREATE TEXT SEARCH DICTIONARY shingle_store AS
     generate_shingles(split_text_csv(' '), store_tokens := false);
 
 
-statement error unknown option "filler_token"
+statement error (42601) unknown option "filler_token"
 CREATE TEXT SEARCH DICTIONARY shingle_filler AS
     generate_shingles(split_text_csv(' '), filler_token := '_');
 
@@ -200,7 +200,7 @@ CREATE TEXT SEARCH DICTIONARY shingle_offset AS
     generate_shingles(split_text_csv(' '))
     WITH (frequency, position, offset);
 
-statement error Unsupported index features are specified: offset
+statement error (22023) Unsupported index features are specified: offset
 CREATE TEXT SEARCH DICTIONARY shingle_offset_union AS
     generate_shingles([split_text_csv(' '), split_text_csv(',')])
     WITH (frequency, position, offset);

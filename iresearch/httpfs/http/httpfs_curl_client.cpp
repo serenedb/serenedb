@@ -117,7 +117,8 @@ static CURLSH *GetCurlDNSShare() {
 	static CURLSH *share = [] {
 		auto sh = curl_share_init();
 		if (!sh) {
-			throw OutOfMemoryException("Failed to initialize curl DNS sharing");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to initialize curl DNS sharing"),
+			                ERR_HINT(OUT_OF_MEMORY_HINT));
 		}
 		auto check_result = [sh](CURLSHcode result) {
 			if (result != CURLSHE_OK) {
@@ -138,7 +139,7 @@ static CURLSH *GetCurlDNSShare() {
 CURLHandle::CURLHandle() {
 	curl = curl_easy_init();
 	if (!curl) {
-		throw InternalException("Failed to initialize curl");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to initialize curl"));
 	}
 	// Avoid changing signal handlers during concurrent requests.
 	SetOption(CURLOPT_NOSIGNAL, 1L);
@@ -171,7 +172,7 @@ uint16_t CURLHandle::GetResponseCode() {
 
 CURLURLHandle::CURLURLHandle(CURLU *handle_p) : handle(handle_p) {
 	if (!handle) {
-		throw InternalException("Failed to initialize CURL URL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to initialize CURL URL"));
 	}
 }
 
@@ -851,9 +852,6 @@ private:
 	static void DestroyCurlGlobal() {
 		// TODO: when to call curl_global_cleanup()
 		// calling it on client destruction causes SSL errors when verification is on (due to many requests).
-		// if (state.client_count == 0) {
-		// 	throw InternalException("Destroying Httpfs client that did not initialize CURL");
-		// }
 		// --state.client_count;
 		// if (state.client_count == 0) {
 		// 	curl_global_cleanup();

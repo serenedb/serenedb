@@ -29,7 +29,7 @@ INSERT INTO tbl VALUES
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY tbl TO 'output.xlsx' WITH (FORMAT xlsx);
 ----
 db error: ERROR: Copy Function with name xlsx does not exist!
@@ -40,7 +40,7 @@ Did you mean "csv"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY (SELECT * FROM tbl) TO 'output.xlsx' WITH (FORMAT xlsx);
 ----
 db error: ERROR: Copy Function with name xlsx does not exist!
@@ -51,7 +51,7 @@ Did you mean "csv"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY (SELECT * FROM tbl) TO 'output.xlsx';
 ----
 db error: ERROR: Copy Function with name xlsx does not exist!
@@ -62,7 +62,7 @@ Did you mean "csv"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY tbl TO 'output.xlsx' WITH (FORMAT xlsx, HEADER true);
 ----
 db error: ERROR: Copy Function with name xlsx does not exist!
@@ -73,7 +73,7 @@ Did you mean "csv"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY tbl TO 'output.xlsx' WITH (FORMAT xlsx, SHEET 'Sheet1');
 ----
 db error: ERROR: Copy Function with name xlsx does not exist!
@@ -84,7 +84,7 @@ Did you mean "csv"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY (SELECT CAST(a AS VARCHAR), b FROM tbl) TO 'output.xlsx' WITH (FORMAT xlsx);
 ----
 db error: ERROR: Copy Function with name xlsx does not exist!

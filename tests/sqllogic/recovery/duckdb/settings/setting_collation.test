@@ -39,7 +39,7 @@ hEllO
 WöRlD
 wozld
 
-statement error
+statement error (42704)
 PRAGMA default_collation='unknown'
 ----
 <REGEX>:.*Collation.*does not exist.*

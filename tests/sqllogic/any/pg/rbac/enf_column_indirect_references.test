@@ -48,49 +48,49 @@ a
 
 
 connection c_ecir user=ecir_reader password=ecir_pw
-statement error
+statement error (42501)
 SELECT a FROM ecir_t ORDER BY secret;
 ----
 db error: ERROR: permission denied for table ecir_t
 
 
 connection c_ecir user=ecir_reader password=ecir_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM ecir_t GROUP BY secret;
 ----
 db error: ERROR: permission denied for table ecir_t
 
 
 connection c_ecir user=ecir_reader password=ecir_pw
-statement error
+statement error (42501)
 SELECT x FROM ecir_other WHERE EXISTS (SELECT 1 FROM ecir_t WHERE ecir_t.secret = 'alpha');
 ----
 db error: ERROR: permission denied for table ecir_t
 
 
 connection c_ecir user=ecir_reader password=ecir_pw
-statement error
+statement error (42501)
 SELECT a FROM ecir_t AS t WHERE EXISTS (SELECT 1 FROM ecir_other WHERE t.secret = 'alpha');
 ----
 db error: ERROR: permission denied for table ecir_t
 
 
 connection c_ecir user=ecir_reader password=ecir_pw
-statement error
+statement error (42501)
 SELECT a FROM ecir_t AS t, LATERAL (SELECT t.secret AS s) AS l;
 ----
 db error: ERROR: permission denied for table ecir_t
 
 
 connection c_ecir user=ecir_reader password=ecir_pw
-statement error
+statement error (42501)
 SELECT t FROM ecir_t AS t;
 ----
 db error: ERROR: permission denied for table ecir_t
 
 
 connection c_ecir user=ecir_reader password=ecir_pw
-statement error
+statement error (42501)
 SELECT a FROM ecir_t WHERE (SELECT max(length(secret)) FROM ecir_t) > 0;
 ----
 db error: ERROR: permission denied for table ecir_t

@@ -23,13 +23,13 @@ NULL	\\x66696c655f6f776e6572	\\x746573745f7375697465
 {label}	\\x6c616e67756167655f636f6465	\\x656e676c697368
 {label}	\\x7261775f6279746573	\\x62696e6172795f76616c7565
 
-statement error Expected field_metadata argument to be a STRUCT
+statement error (22023) Expected field_metadata argument to be a STRUCT
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA 'nope')
 
-statement error Column "missing" in field_metadata is not among the written columns
+statement error (42703) Column "missing" in field_metadata is not among the written columns
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'missing': {'measurement_unit': 'row_count'}})
 
-statement error Metadata value for key "measurement_unit" must not be NULL
+statement error (22004) Metadata value for key "measurement_unit" must not be NULL
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'measurement_unit': NULL}})
 
 statement ok
@@ -41,8 +41,8 @@ SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/extension.
 {id}	\\x4152524f573a657874656e73696f6e3a6d65746164617461	\\x756e69743d636f756e74
 {id}	\\x4152524f573a657874656e73696f6e3a6e616d65	\\x6578616d706c652e636f756e746572
 
-statement error Metadata value for key "raw_bytes" is not valid UTF-8
+statement error (22021) Metadata value for key "raw_bytes" is not valid UTF-8
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'raw_bytes': from_hex('FFFE')::BLOB}})
 
-statement error Metadata value for key "raw_bytes" must not contain NUL bytes
+statement error (22021) Metadata value for key "raw_bytes" must not contain NUL bytes
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'raw_bytes': from_hex('610062')::BLOB}})

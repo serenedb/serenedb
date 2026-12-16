@@ -61,7 +61,7 @@ static unique_ptr<FunctionData> StructKeysBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	const auto &return_type = arguments[0]->GetReturnType();
 	if (return_type.id() != LogicalTypeId::STRUCT) {
-		throw InvalidInputException("struct_keys() expects a STRUCT argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("struct_keys() expects a STRUCT argument"));
 	}
 	return make_uniq<StructKeysBindData>(arguments[0]->GetReturnType());
 }

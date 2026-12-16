@@ -68,7 +68,8 @@ static unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &context, 
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 
 	if (qualified_name.size() != 3) {
-		throw InvalidInputException("Expected fully qualified view name (catalog.schema.view), got: %s", input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+		                ERR_MSG("Expected fully qualified view name (catalog.schema.view), got: ", input_string));
 	}
 
 	EntryLookupInfo view_lookup(CatalogType::VIEW_ENTRY,
@@ -78,12 +79,13 @@ static unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &context, 
 	auto catalog_entry = retriever.GetEntry(AclMode::NoRights, view_lookup, OnEntryNotFound::THROW_EXCEPTION);
 
 	if (catalog_entry->type != CatalogType::VIEW_ENTRY) {
-		throw InvalidInputException("'%s' is not a view", input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("'", input_string, "' is not a view"));
 	}
 	auto &view_entry = catalog_entry->Cast<ViewCatalogEntry>();
 	auto &view_catalog = view_entry.ParentCatalog();
 	if (view_catalog.GetCatalogType() != "iceberg") {
-		throw InvalidInputException("View '%s' is not in an Iceberg REST catalog", input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("View '", input_string, "' is not in an Iceberg REST catalog"));
 	}
 
 	auto &ic_catalog = view_catalog.Cast<IcebergCatalog>();

@@ -57,7 +57,7 @@ statement ok
 SET search_backfill_group_bytes = 1
 
 
-statement error
+statement error (22P02)
 CREATE OR REPLACE INDEX la_x ON la USING inverted ((body::INT))
 ----
 db error: ERROR: Could not convert string <slt:ignore> to INT32
@@ -189,7 +189,7 @@ statement ok
 CREATE INDEX lr_x ON lr USING inverted (body)
 
 
-statement error
+statement error (22P02)
 CREATE OR REPLACE INDEX lr_x ON lr USING inverted ((body::INT))
 ----
 db error: ERROR: Could not convert string 'x500' to INT32

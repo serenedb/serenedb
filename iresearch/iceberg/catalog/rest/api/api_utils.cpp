@@ -40,7 +40,7 @@ unique_ptr<HTTPResponse> APIUtils::Request(RequestType request_type, ClientConte
 		return session.Request(head_request);
 	}
 	default:
-		throw NotImplementedException("Cannot make request of type %s", magic_enum::enum_name(request_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot make request of type ", magic_enum::enum_name(request_type)));
 	}
 }
 

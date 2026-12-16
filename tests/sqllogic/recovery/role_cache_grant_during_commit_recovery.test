@@ -50,7 +50,7 @@ n
 
 
 connection viewer user=papich_viewer password=pv_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM papich_scores;
 ----
 db error: ERROR: Table with name papich_scores does not exist!<slt:ignore>

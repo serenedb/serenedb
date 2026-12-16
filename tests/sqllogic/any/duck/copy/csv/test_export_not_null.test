@@ -33,7 +33,7 @@ EXPORT DATABASE '${__TEST_DIR__}/broken_empty_string_2' (FORCE_NOT_NULL ['A']);
 
 # DUCKDB_ERROR: "force_not_null" is not supported for writing - only for reading
 skipif duckdb
-statement error
+statement error (22023)
 EXPORT DATABASE '${__TEST_DIR__}/broken_empty_string_2' (FORCE_NOT_NULL ['A']);
 
 statement ok

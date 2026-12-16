@@ -32,12 +32,12 @@ static unique_ptr<FunctionData> CheckpointBind(ClientContext &context, TableFunc
 	auto &db_manager = DatabaseManager::Get(context);
 	if (!input.inputs.empty()) {
 		if (input.inputs[0].IsNull()) {
-			throw BinderException("Database cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Database cannot be NULL"));
 		}
 		auto &db_name = StringValue::Get(input.inputs[0]);
 		db = db_manager.GetDatabase(context, Identifier(db_name));
 		if (!db) {
-			throw BinderException("Database \"%s\" not found", db_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE), ERR_MSG("Database \"", db_name, "\" not found"));
 		}
 	} else {
 		db = db_manager.GetDatabase(context, DatabaseManager::GetDefaultDatabase(context));

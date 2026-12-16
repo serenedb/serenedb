@@ -2,24 +2,59 @@ control substitution on
 
 # description: Read several broken parquet files
 
+skipif postgres
+statement error (22P04)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatfront.parquet')
+
+onlyif postgres
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatfront.parquet')
 
+skipif postgres
+statement error (22P04)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatend.parquet')
+
+onlyif postgres
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatend.parquet')
 
+skipif postgres
+statement error (22P04)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/firstmarker.parquet')
+
+onlyif postgres
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/firstmarker.parquet')
 
+skipif postgres
+statement error (22P04)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/twomarkers.parquet')
+
+onlyif postgres
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/twomarkers.parquet')
 
+skipif postgres
+statement error (22P04)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/footerlengthzero.parquet')
+
+onlyif postgres
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/footerlengthzero.parquet')
 
+skipif postgres
+statement error (22P04)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/hugefooter.parquet')
+
+onlyif postgres
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/hugefooter.parquet')
 
+skipif postgres
+statement error (58030)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/garbledfooter.parquet')
+
+onlyif postgres
 statement error
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/garbledfooter.parquet')
 

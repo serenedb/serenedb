@@ -66,7 +66,8 @@ void MultiFileReaderInterface::FinalizeBindData(MultiFileBindData &multi_file_da
 shared_ptr<BaseFileReader> MultiFileReaderInterface::CreateReader(ClientContext &context, const OpenFileInfo &file,
                                                                   BaseFileReaderOptions &options,
                                                                   const MultiFileOptions &file_options) {
-	throw InternalException("MultiFileReaderInterface::CreateReader is not implemented for this file interface");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("MultiFileReaderInterface::CreateReader is not implemented for this file interface"));
 }
 
 void MultiFileReaderInterface::GetBindInfo(const TableFunctionData &bind_data, BindInfo &info) {
@@ -81,7 +82,8 @@ void MultiFileReaderInterface::FinishReading(ClientContext &context, GlobalTable
 }
 
 unique_ptr<MultiFileReaderInterface> MultiFileReaderInterface::Copy() {
-	throw InternalException("MultiFileReaderInterface::Copy is not implemented for this file interface");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("MultiFileReaderInterface::Copy is not implemented for this file interface"));
 }
 
 FileGlobInput MultiFileReaderInterface::GetGlobInput() {

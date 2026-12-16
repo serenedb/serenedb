@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 PRAGMA collations
 
-statement error
+statement error (42704)
 PRAGMA collations=3
 ----
 <REGEX>:.*unrecognized configuration parameter.*

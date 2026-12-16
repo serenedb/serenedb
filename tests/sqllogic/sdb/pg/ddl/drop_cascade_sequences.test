@@ -81,7 +81,7 @@ id
 1004
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_solid_master_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_solid_master_seq because other objects depend on it
@@ -176,7 +176,7 @@ order_id	ticket_id	ref_id
 
 
 # Drop seq_a CASCADE: only order_id DEFAULT cleared. Other seqs unaffected.
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_clickclack_seq_a;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_clickclack_seq_a because other objects depend on it
@@ -283,7 +283,7 @@ DROP TABLE vedernikoff_mop_orders;
 
 
 # Owned sequence is also gone.
-statement error (?i).*vedernikoff_mop_orders_id_seq.* does not exist
+statement error (42P01) (?i).*vedernikoff_mop_orders_id_seq.* does not exist
 SELECT nextval('vedernikoff_mop_orders_id_seq');
 
 
@@ -329,7 +329,7 @@ statement count 1
 INSERT INTO vedernikoff_x_t2 (body) VALUES ('row2');
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_x_seq_1;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_x_seq_1 because other objects depend on it
@@ -401,11 +401,11 @@ n
 1
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_pudge_seq;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_pudge_seq RESTRICT;
 
 

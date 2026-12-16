@@ -45,13 +45,13 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(PEGTransformer
 	options.vacuum = true;
 	options.analyze = opt_analyze.has_value();
 	if (opt_full) {
-		throw NotImplementedException("FULL is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FULL is not yet implemented"));
 	}
 	if (opt_freeze) {
-		throw NotImplementedException("FREEZE is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FREEZE is not yet implemented"));
 	}
 	if (opt_verbose) {
-		throw NotImplementedException("VERBOSE is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("VERBOSE is not yet implemented"));
 	}
 	return options;
 }
@@ -67,16 +67,16 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 	bool any_standard_option = false;
 	for (auto &option : vacuum_option) {
 		if (StringUtil::CIEquals(option, "disable_page_skipping")) {
-			throw NotImplementedException("Disable Page Skipping vacuum option");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Disable Page Skipping vacuum option"));
 		}
 		if (StringUtil::CIEquals(option, "freeze")) {
-			throw NotImplementedException("FREEZE is not yet implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FREEZE is not yet implemented"));
 		}
 		if (StringUtil::CIEquals(option, "full")) {
-			throw NotImplementedException("FULL is not yet implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FULL is not yet implemented"));
 		}
 		if (StringUtil::CIEquals(option, "verbose")) {
-			throw NotImplementedException("VERBOSE is not yet implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("VERBOSE is not yet implemented"));
 		}
 		if (StringUtil::CIEquals(option, "analyze")) {
 			options.analyze = true;
@@ -91,17 +91,19 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 			}
 		}
 		if (!matched) {
-			throw ParserException("unrecognized VACUUM option \"%s\"", option);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("unrecognized VACUUM option \"", option, "\""));
 		}
 		if (!options.serenedb_pragma_option.empty()) {
-			throw ParserException("VACUUM accepts at most one SereneDB option (got both '%s' and '%s')",
-			                      options.serenedb_pragma_option, matched);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("VACUUM accepts at most one SereneDB option (got both '",
+			                        options.serenedb_pragma_option, "' and '", matched, "')"));
 		}
 		options.serenedb_pragma_option = matched;
 	}
 	if (!options.serenedb_pragma_option.empty() && any_standard_option) {
-		throw ParserException("VACUUM SereneDB option '%s' cannot be combined with standard VACUUM options",
-		                      options.serenedb_pragma_option);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("VACUUM SereneDB option '", options.serenedb_pragma_option,
+		                        "' cannot be combined with standard VACUUM options"));
 	}
 	return options;
 }

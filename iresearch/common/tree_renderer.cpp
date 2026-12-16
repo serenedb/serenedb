@@ -67,17 +67,18 @@ static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
     {"compact", MakeRenderer<CompactTreeRenderer>},
 };
 
-//! Look up the registry entry for a format name, throwing InvalidInputException (listing valid names) when unknown.
+//! Look up the registry entry for a format name, throwing (listing valid names) when unknown.
 static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const string &name) {
 	for (auto &entry : PRINT_FORMATS) {
 		if (StringUtil::CIEquals(name, entry.name)) {
 			return entry;
 		}
 	}
-	throw InvalidInputException(
-	    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
-	    absl::StrJoin(PRINT_FORMATS, ", ",
-	                  [](string *out, const ProfilerPrintFormatEntry &entry) { out->append(entry.name); }));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("\"", name, "\" is not a valid FORMAT argument, valid options are: ",
+	                        absl::StrJoin(PRINT_FORMATS, ", ", [](string *out, const ProfilerPrintFormatEntry &entry) {
+		                        out->append(entry.name);
+	                        })));
 }
 
 unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const string &name) {

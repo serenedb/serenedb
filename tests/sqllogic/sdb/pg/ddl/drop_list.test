@@ -68,7 +68,7 @@ statement ok
 CREATE JOB dropl_j2 AFTER 1 HOUR AS INSERT INTO dropl_log VALUES (2);
 
 
-statement error
+statement error (42704)
 DROP JOB dropl_j1, dropl_j_missing;
 ----
 db error: ERROR: Job with name dropl_j_missing does not exist!
@@ -115,7 +115,7 @@ statement ok
 CREATE OR REPLACE FUNCTION dropl_cycle_f(x INTEGER) RETURNS INTEGER LANGUAGE SQL RETURN CASE WHEN x > 0 THEN dropl_cycle_g(x - 1) ELSE 0 END;
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION dropl_cycle_f(INTEGER);
 ----
 db error: ERROR: cannot drop function dropl_cycle_f(integer) because other objects depend on it

@@ -59,7 +59,7 @@ SELECT current_setting('async_threads')
 100
 
 connection con1
-statement error
+statement error (22023)
 SET async_threads = -2
 ----
 <REGEX>:.*async_threads must be -1 \(automatic\), 0 or a positive number.*

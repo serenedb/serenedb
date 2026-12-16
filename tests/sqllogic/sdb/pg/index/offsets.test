@@ -319,39 +319,39 @@ id	bo
 1	{0,3}
 
 
-query error
+query error (42883)
 SELECT ts_offsets() FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 
 
-query error
+query error (42883)
 SELECT ts_offsets(body, 5, 'extra') FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 
 
-query error
+query error (22023)
 SELECT ts_offsets('literal') FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: ts_offsets() first argument must be a column reference
 
 
-query error
+query error (22023)
 SELECT ts_offsets(body, 'five') FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: ts_offsets() second argument must be an integer literal
 
 
-query error
+query error (22023)
 SELECT ts_offsets(body, id) FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: ts_offsets() second argument must be an integer literal
 
 
-query error
+query error (22023)
 SELECT ts_offsets(body, -1) FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: ts_offsets() limit must be greater than zero or 0 for no limit
 
 
-query error
+query error (22023)
 SELECT ts_offsets(body, 3) AS bo3, ts_offsets(body, 5) AS bo5
 FROM offsets_test_idx
 WHERE body @@ ts_phrase('fox');
@@ -359,26 +359,26 @@ WHERE body @@ ts_phrase('fox');
 db error: ERROR: ts_offsets() called multiple times for field 'body' with different limits
 
 
-query error
+query error (42703)
 SELECT ts_offsets(nonexistent) FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: Referenced column "nonexistent" not found in FROM clause!
 Candidate bindings: "body"
 
 
-query error
+query error (22023)
 SELECT ts_offsets(id) FROM offsets_test_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: ts_offsets(): column 'id' not found in index
 
 
-query error
+query error (22023)
 SELECT ts_offsets(body) FROM offsets_test;
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
 
 
-query error
+query error (22023)
 SELECT ts_offsets(body) FROM offsets_test;
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
@@ -895,7 +895,7 @@ ts_offsets
 {}
 
 # Non-foldable dict name -- must be a constant.
-statement error
+statement error (42P10)
 SELECT ts_offsets(name, 'body', ts_phrase('x'))
 FROM (VALUES ('standalone_dict')) t(name)
 ----
@@ -903,7 +903,7 @@ db error: ERROR: ts_offsets(): dict must be a constant expression
 
 
 # Unknown dict resolves to an error at bind.
-statement error
+statement error (22023)
 SELECT ts_offsets('no_such_dict', 'body', ts_phrase('x'))
 ----
 db error: ERROR: ts_offsets(): text search dictionary not found: no_such_dict
@@ -1089,7 +1089,7 @@ ts_offsets
 
 # --- ts_offsets on non-VARCHAR column ---
 # Standalone form requires VARCHAR body -- bind fails at type check.
-statement error
+statement error (42883)
 SELECT ts_offsets('standalone_dict', 42, ts_phrase('fox'))
 ----
 db error: ERROR: No function matches the given name and argument types 'ts_offsets(STRING_LITERAL, INTEGER_LITERAL, TSQUERY)'. You might need to add explicit type casts.<slt:ignore>

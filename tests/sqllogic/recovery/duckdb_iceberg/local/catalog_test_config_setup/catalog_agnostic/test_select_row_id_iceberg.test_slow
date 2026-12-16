@@ -46,7 +46,7 @@ statement ok
 set logging_level='debug'
 
 # table_unpartitioned is a v2 table: row lineage columns only exist from v3
-statement error
+statement error (42703)
 select _row_id from my_datalake.default_${__DATABASE__}.table_unpartitioned order by all;
 ----
 <REGEX>:.*Referenced column "_row_id" not found.*

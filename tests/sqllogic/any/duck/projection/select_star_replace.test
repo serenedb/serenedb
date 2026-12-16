@@ -29,45 +29,45 @@ SELECT integers.* REPLACE (i+100 AS i) FROM integers
 101	2	3
 
 # duplicate entry in replace list
-statement error
+statement error (42701)
 SELECT * REPLACE (i+100 AS i, i+200 AS i) FROM integers
 ----
 <REGEX>:.*Duplicate entry.*
 
 
 # replace name that does not exist
-statement error
+statement error (42703)
 SELECT * REPLACE (i+100 AS blabla) FROM integers
 ----
 <REGEX>:.*not found in FROM clause.*
 
 
-statement error
+statement error (42703)
 SELECT * REPLACE (42 AS type) FROM (SELECT 'hello' AS greeting)
 ----
 <REGEX>:.*Column "type" in REPLACE list not found in FROM clause.*Candidate bindings: "greeting".*
 
 
-statement error
+statement error (42703)
 SELECT * REPLACE (i+100 AS ii) FROM integers
 ----
 <REGEX>:.*not found in FROM clause.*Candidate bindings: "i".*
 
 
-statement error
+statement error (42703)
 SELECT integers.* REPLACE (i+100 AS blabla) FROM integers
 ----
 <REGEX>:.*not found in integers.*
 
 
-statement error
+statement error (42703)
 SELECT integers.* REPLACE (i+100 AS ii) FROM integers
 ----
 <REGEX>:.*not found in integers.*Candidate bindings: "i".*
 
 
 # column cannot occur in both exclude and replace list
-statement error
+statement error (42601)
 SELECT * EXCLUDE (i) REPLACE (i+100 AS i) FROM integers
 ----
 <REGEX>:.*cannot occur in both.*

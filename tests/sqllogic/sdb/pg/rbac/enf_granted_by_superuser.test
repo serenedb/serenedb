@@ -37,21 +37,21 @@ ALTER TABLE egbs_t OWNER TO egbs_owner;
 
 
 connection c_member user=egbs_member password=egbs_pw
-statement error
+statement error (0A000)
 GRANT DELETE ON egbs_t TO egbs_member GRANTED BY egbs_root;
 ----
 db error: ERROR: grantor must be current user
 
 
 connection c_member user=egbs_member password=egbs_pw
-statement error
+statement error (0A000)
 GRANT CREATE ON DATABASE ${__DATABASE__} TO egbs_member GRANTED BY egbs_root;
 ----
 db error: ERROR: grantor must be current user
 
 
 connection c_member user=egbs_member password=egbs_pw
-statement error
+statement error (0A000)
 REVOKE ALL ON egbs_t FROM egbs_owner GRANTED BY egbs_root;
 ----
 db error: ERROR: grantor must be current user

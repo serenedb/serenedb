@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test union_extract
 
-statement error
+statement error (42883)
 SELECT union_extract(1, 'b');
 
 query

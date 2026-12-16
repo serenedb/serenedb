@@ -6,7 +6,7 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/time_zone_names.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -36,7 +36,7 @@ void ICUDateFunc::BindData::InitCalendar() {
 	auto tz = TimeZone::TryCreate(tz_setting);
 	calendar = Calendar::TryCreate(cal_setting, tz ? std::move(tz) : TimeZone::TryCreate("UTC"));
 	if (!calendar) {
-		throw InternalException("Unable to create calendar.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unable to create calendar."));
 	}
 	if (strcmp(calendar->GetType(), "gregorian") == 0) {
 		lut = ZoneLUT::Get(calendar->GetTimeZone());
@@ -82,7 +82,7 @@ const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheSta
 Calendar *ICUDateFunc::CalendarCacheState::GetCalendar(const string_t &tz_id) {
 	auto &entry = GetEntry(tz_id);
 	if (!entry.calendar) {
-		throw NotImplementedException(entry.error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(entry.error));
 	}
 	return entry.calendar.get();
 }
@@ -94,7 +94,7 @@ void ICUDateFunc::CalendarCacheState::SetTimeZone(Calendar *calendar, const stri
 			*error_message = entry.error;
 			return;
 		}
-		throw NotImplementedException(entry.error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(entry.error));
 	}
 	calendar->SetTimeZone(entry.tz->Copy());
 }
@@ -124,7 +124,7 @@ timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar *calendar, uint64_t micros) {
 	// Extract the new time
 	const auto millis = calendar->GetTime();
 	if (calendar->HasFailed()) {
-		throw InternalException("Unable to get calendar time.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unable to get calendar time."));
 	}
 	return timestamp_tz_t(millis * Interval::MICROS_PER_MSEC + int64_t(micros));
 }
@@ -155,7 +155,7 @@ bool ICUDateFunc::TryGetTime(Calendar *calendar, uint64_t micros, timestamp_tz_t
 timestamp_tz_t ICUDateFunc::GetTime(Calendar *calendar, uint64_t micros) {
 	timestamp_tz_t result;
 	if (!TryGetTime(calendar, micros, result)) {
-		throw ConversionException("ICU date overflows timestamp range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("ICU date overflows timestamp range"));
 	}
 	return result;
 }
@@ -179,7 +179,8 @@ bool ICUDateFunc::TryGetTimeNS(Calendar *calendar, uint64_t nanos, timestamp_tz_
 timestamp_tz_ns_t ICUDateFunc::GetTimeNS(Calendar *calendar, uint64_t nanos) {
 	timestamp_tz_ns_t result;
 	if (!TryGetTimeNS(calendar, nanos, result)) {
-		throw ConversionException("ICU date overflows timestamp_ns range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("ICU date overflows timestamp_ns range"));
 	}
 	return result;
 }
@@ -212,7 +213,7 @@ int32_t ICUDateFunc::ExtractField(Calendar *calendar, CalendarField field) {
 	const auto result = calendar->Get(field);
 	// a date the calendar cannot represent is something the query asked for, not a defect
 	if (calendar->HasFailed()) {
-		throw ConversionException("Unable to extract calendar part");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Unable to extract calendar part"));
 	}
 	return result;
 }
@@ -253,7 +254,7 @@ timestamp_t ICUDateFunc::LocalToday(const TimeZone &zone, int64_t now) {
 int32_t ICUDateFunc::GetTimeTZOffset(Calendar *calendar) {
 	int32_t offset;
 	if (!TryGetTimeTZOffset(calendar, offset)) {
-		throw OutOfRangeException(TimeTZOffsetError(offset));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE), ERR_MSG(TimeTZOffsetError(offset)));
 	}
 	return offset;
 }
@@ -268,7 +269,7 @@ int32_t ICUDateFunc::SubtractField(Calendar *calendar, CalendarField field, time
 	const int64_t millis = end_date.value / Interval::MICROS_PER_MSEC;
 	const auto sub = calendar->FieldDifference(millis, field);
 	if (calendar->HasFailed()) {
-		throw ConversionException("Unable to subtract calendar part");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Unable to subtract calendar part"));
 	}
 	return sub;
 }

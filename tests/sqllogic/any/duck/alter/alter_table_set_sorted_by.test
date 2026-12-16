@@ -5,8 +5,8 @@ show-column-names false
 statement ok
 CREATE TABLE tbl(i INTEGER);
 
-statement error not supported
+statement error (0A000) not supported
 ALTER TABLE tbl SET SORTED BY (i DESC NULLS FIRST)
 
-statement error not supported
+statement error (0A000) not supported
 ALTER TABLE tbl RESET SORTED BY;

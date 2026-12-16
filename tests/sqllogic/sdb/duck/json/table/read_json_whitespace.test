@@ -9,5 +9,5 @@ SELECT a FROM read_json('${TEST_RESOURCES}/duckdb/data/json/json_whitespace_betw
 1
 2
 
-statement error at byte 1 in line 2: unexpected character, expected a JSON value
+statement error (22P02) at byte 1 in line 2: unexpected character, expected a JSON value
 SELECT a FROM read_json('${TEST_RESOURCES}/duckdb/data/json/form_feed_between_records.ndjson', format='newline_delimited')

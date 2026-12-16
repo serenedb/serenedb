@@ -8,13 +8,13 @@ oid	spcname	in_data_directory
 1663	pg_default	t
 1664	pg_global	t
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE ts_${__DATABASE__} LOCATION 'relative/path';
 ----
 db error: ERROR: tablespace location must be an absolute path
 
 
-statement error
+statement error (42939)
 CREATE TABLESPACE pg_ts LOCATION '${__TEST_DIR__}/pg_ts';
 ----
 db error: ERROR: unacceptable tablespace name "pg_ts"
@@ -24,7 +24,7 @@ DETAIL: The prefix "pg_" is reserved for system tablespaces.
 statement ok
 BEGIN;
 
-statement error
+statement error (25001)
 CREATE TABLESPACE ts_${__DATABASE__} LOCATION '${__TEST_DIR__}/ts';
 ----
 db error: ERROR: CREATE TABLESPACE cannot run inside a transaction block
@@ -44,13 +44,13 @@ FROM pg_tablespace WHERE spcname = 'ts_${__DATABASE__}';
 located	owned
 t	t
 
-statement error
+statement error (42710)
 CREATE TABLESPACE ts_${__DATABASE__} LOCATION '${__TEST_DIR__}/other';
 ----
 db error: ERROR: tablespace "<slt:ignore>" already exists
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE other_${__DATABASE__} LOCATION '${__TEST_DIR__}/ts/segments/inside';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/ts/segments/inside" is inside the files of a tablespace
@@ -118,7 +118,7 @@ FROM glob('${__TEST_DIR__}/ts/segments/*');
 all_in_ts
 t
 
-statement error
+statement error (55006)
 CREATE TABLESPACE beside_${__DATABASE__} LOCATION '${__TEST_DIR__}/ts';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/ts" is already used by tablespace "<slt:ignore>"
@@ -127,31 +127,31 @@ db error: ERROR: tablespace location "<slt:ignore>/ts" is already used by tables
 statement ok
 CREATE TABLE plain (id INT) TABLESPACE pg_default;
 
-statement error
+statement error (0A000)
 CREATE INDEX plain_id ON plain (id) TABLESPACE ts_${__DATABASE__};
 ----
 db error: ERROR: an index on a table is stored with the table and cannot be placed in a tablespace
 
 
-statement error
+statement error (0A000)
 CREATE INDEX docs_idx ON docs USING inverted(body ts_english) TABLESPACE ts_${__DATABASE__};
 ----
 db error: ERROR: an index on a table is stored with the table and cannot be placed in a tablespace
 
 
-statement error
+statement error (22023)
 CREATE TABLE in_global (id INT) TABLESPACE pg_global;
 ----
 db error: ERROR: only shared relations can be placed in pg_global tablespace
 
 
-statement error
+statement error (42704)
 CREATE TABLE in_missing (id INT) TABLESPACE missing_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" does not exist
 
 
-statement error
+statement error (22023)
 SET default_tablespace = 'missing_ts';
 ----
 db error: ERROR: invalid value for parameter "default_tablespace": "missing_ts"
@@ -182,13 +182,13 @@ explicit_default	f
 implicit	t
 implicit_id	t
 
-statement error
+statement error (55000)
 DROP TABLESPACE ts_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty
 
 
-statement error
+statement error (42501)
 DROP TABLESPACE pg_default;
 ----
 db error: ERROR: permission denied for tablespace pg_default
@@ -203,26 +203,26 @@ GRANT ALL ON SCHEMA public TO ts_user_${__DATABASE__};
 statement ok
 SET ROLE ts_user_${__DATABASE__};
 
-statement error
+statement error (42501)
 CREATE TABLE user_docs (id INT) TABLESPACE ts_${__DATABASE__};
 ----
 db error: ERROR: permission denied for tablespace <slt:ignore>
 
 
-statement error
+statement error (42501)
 CREATE TABLESPACE user_ts_${__DATABASE__} LOCATION '${__TEST_DIR__}/user_ts';
 ----
 db error: ERROR: permission denied to create tablespace "<slt:ignore>"
 HINT: Must be superuser to create a tablespace.
 
 
-statement error
+statement error (42501)
 ALTER TABLESPACE ts_${__DATABASE__} RENAME TO user_renamed_${__DATABASE__};
 ----
 db error: ERROR: must be owner of tablespace <slt:ignore>
 
 
-statement error
+statement error (42501)
 DROP TABLESPACE ts_${__DATABASE__};
 ----
 db error: ERROR: must be owner of tablespace <slt:ignore>
@@ -265,21 +265,21 @@ f
 statement ok
 ALTER TABLESPACE ts_${__DATABASE__} RENAME TO renamed_${__DATABASE__};
 
-statement error
+statement error (42939)
 ALTER TABLESPACE renamed_${__DATABASE__} RENAME TO pg_renamed;
 ----
 db error: ERROR: unacceptable tablespace name "pg_renamed"
 DETAIL: The prefix "pg_" is reserved for system tablespaces.
 
 
-statement error
+statement error (0A000)
 ALTER TABLESPACE pg_default RENAME TO my_default;
 ----
 db error: ERROR: tablespace "pg_default" is a system tablespace
 DETAIL: A system tablespace cannot be renamed, given to another owner or granted on.
 
 
-statement error
+statement error (0A000)
 GRANT CREATE ON TABLESPACE pg_default TO ts_user_${__DATABASE__};
 ----
 db error: ERROR: tablespace "pg_default" is a system tablespace
@@ -319,7 +319,7 @@ DROP TABLE implicit;
 statement ok
 BEGIN;
 
-statement error
+statement error (25001)
 DROP TABLESPACE renamed_${__DATABASE__};
 ----
 db error: ERROR: DROP TABLESPACE cannot run inside a transaction block
@@ -334,7 +334,7 @@ DROP TABLESPACE renamed_${__DATABASE__};
 statement ok
 DROP TABLESPACE IF EXISTS renamed_${__DATABASE__};
 
-statement error
+statement error (42704)
 DROP TABLESPACE renamed_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" does not exist
@@ -349,13 +349,13 @@ CREATE DATABASE ts_db_${__DATABASE__} TABLESPACE db_ts_${__DATABASE__};
 statement ok
 CREATE DATABASE default_db_${__DATABASE__} WITH TABLESPACE = pg_default;
 
-statement error
+statement error (22023)
 CREATE DATABASE global_db_${__DATABASE__} TABLESPACE pg_global;
 ----
 db error: ERROR: pg_global cannot be used as default tablespace
 
 
-statement error
+statement error (42704)
 CREATE DATABASE missing_db_${__DATABASE__} TABLESPACE missing_ts_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" does not exist
@@ -421,7 +421,7 @@ FROM glob('${__TEST_DIR__}/db_ts/segments/*');
 all_in_db_ts
 t
 
-statement error
+statement error (55000)
 DROP TABLESPACE db_ts_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty
@@ -430,7 +430,7 @@ db error: ERROR: tablespace "<slt:ignore>" is not empty
 statement ok
 DROP TABLE ts_db_${__DATABASE__}.public.stored;
 
-statement error
+statement error (55000)
 DROP TABLESPACE db_ts_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty

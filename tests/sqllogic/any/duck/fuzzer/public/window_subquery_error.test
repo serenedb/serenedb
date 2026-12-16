@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE v00 (c01 INT, c02 STRING);
 
-statement error
+statement error (42703)
 SELECT 'string' IN ( SELECT string_agg ('str') OVER ( PARTITION BY c02 + 'string' IN ( SELECT 'string' )) );
 ----
 <REGEX>:.*Referenced column "c02" was not found.*

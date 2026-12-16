@@ -12,7 +12,7 @@ r
 t
 
 
-statement error
+statement error (22021)
 SELECT regexp_replace('aéb', '^(a)\C(.*)', '[\1]');
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
@@ -67,7 +67,7 @@ r
 {é}
 
 
-statement error
+statement error (22021)
 SELECT regexp_replace('aéb', '^(a)\C.*', '[\1]');
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
@@ -101,31 +101,31 @@ r s
 aé €
 
 
-statement error
+statement error (22021)
 SELECT regexp_extract('é', '(\C)', 1);
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
 
 
-statement error
+statement error (22021)
 SELECT octet_length((regexp_match('é', '(\C)'))[1]);
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
 
 
-statement error
+statement error (22021)
 SELECT octet_length((regexp_match('é', '\C'))[1]);
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
 
 
-statement error
+statement error (22021)
 SELECT regexp_match('é', '\C(\C)');
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
 
 
-statement error
+statement error (22021)
 SELECT regexp_match('é', '\C$');
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
@@ -144,7 +144,7 @@ CREATE TABLE rab (id INT, s VARCHAR, p VARCHAR);
 statement ok
 INSERT INTO rab VALUES (1, 'é', '(\C)'), (2, 'ab', '(b)');
 
-statement error
+statement error (22021)
 SELECT id, regexp_match(s, p) FROM rab ORDER BY id;
 ----
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character

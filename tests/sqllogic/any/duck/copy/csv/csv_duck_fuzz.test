@@ -17,8 +17,8 @@ SELECT NULL FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/14512.csv', ${param
 
 endloop
 
-statement error sniff_csv cannot take NULL as a file path parameter
+statement error (22004) sniff_csv cannot take NULL as a file path parameter
 SELECT NULL FROM sniff_csv(NULL)
 
-statement error "read_csv" cannot take NULL list as parameter
+statement error (22004) "read_csv" cannot take NULL list as parameter
 SELECT NULL FROM read_csv(NULL)

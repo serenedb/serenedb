@@ -92,7 +92,7 @@ static void RegisterFunctionList(REGISTER_CONTEXT &context, const StaticFunction
 			FillExtraInfo<OP>(function, info);
 			OP::RegisterFunction(context, info);
 		} else {
-			throw InternalException("Do not know how to register function of this type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Do not know how to register function of this type"));
 		}
 	}
 }

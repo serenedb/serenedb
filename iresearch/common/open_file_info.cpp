@@ -14,9 +14,9 @@ bool ExtendedOpenFileInfo::TryGetOption(const string &name, bool &result) const 
 	string error_message;
 	auto bool_value = value.DefaultTryCastAs(LogicalType::BOOLEAN, &error_message);
 	if (!bool_value || bool_value->IsNull()) {
-		throw InvalidInputException(
-		    "Invalid value for file option \"%s\" - expected a BOOLEAN, but \"%s\" was provided", name,
-		    value.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Invalid value for file option \"", name, "\" - expected a BOOLEAN, but \"",
+		                        value.ToString(), "\" was provided"));
 	}
 	result = BooleanValue::Get(*bool_value);
 	return true;
@@ -30,9 +30,9 @@ bool ExtendedOpenFileInfo::TryGetOption(const string &name, string &result) cons
 	}
 	auto &value = entry->second;
 	if (value.IsNull()) {
-		throw InvalidInputException(
-		    "Invalid value for file option \"%s\" - expected a VARCHAR, but \"%s\" was provided", name,
-		    value.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Invalid value for file option \"", name, "\" - expected a VARCHAR, but \"",
+		                        value.ToString(), "\" was provided"));
 	}
 	// VARCHAR and BLOB are read back as-is - casting a BLOB to VARCHAR would escape the bytes it holds
 	if (value.type().InternalType() == PhysicalType::VARCHAR) {
@@ -53,9 +53,9 @@ bool ExtendedOpenFileInfo::TryGetOption(const string &name, idx_t &result) const
 	string error_message;
 	auto ubigint_value = value.DefaultTryCastAs(LogicalType::UBIGINT, &error_message);
 	if (!ubigint_value || ubigint_value->IsNull()) {
-		throw InvalidInputException(
-		    "Invalid value for file option \"%s\" - expected a UBIGINT, but \"%s\" was provided", name,
-		    value.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Invalid value for file option \"", name, "\" - expected a UBIGINT, but \"",
+		                        value.ToString(), "\" was provided"));
 	}
 	result = UBigIntValue::Get(*ubigint_value);
 	return true;
@@ -71,9 +71,9 @@ bool ExtendedOpenFileInfo::TryGetOption(const string &name, timestamp_t &result)
 	string error_message;
 	auto timestamp_value = value.DefaultTryCastAs(LogicalType::TIMESTAMP, &error_message);
 	if (!timestamp_value || timestamp_value->IsNull()) {
-		throw InvalidInputException(
-		    "Invalid value for file option \"%s\" - expected a TIMESTAMP, but \"%s\" was provided", name,
-		    value.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Invalid value for file option \"", name, "\" - expected a TIMESTAMP, but \"",
+		                        value.ToString(), "\" was provided"));
 	}
 	result = TimestampValue::Get(*timestamp_value);
 	return true;

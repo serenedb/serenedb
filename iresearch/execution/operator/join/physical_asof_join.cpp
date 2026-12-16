@@ -56,7 +56,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 			rhs_partitions.emplace_back(std::move(right_cond));
 			break;
 		default:
-			throw NotImplementedException("Unsupported join condition for ASOF join");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported join condition for ASOF join"));
 		}
 	}
 	D_ASSERT(!lhs_orders.empty());
@@ -391,7 +391,7 @@ AsOfPayloadScanner::AsOfPayloadScanner(const SortedRun &sorted_run, const SortSt
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("AsOfPayloadScanner for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AsOfPayloadScanner for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -790,8 +790,9 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext &client) {
 
 	const auto per_thread = AsOfHashGroup::BinValue(max_block.first, threads);
 	if (!per_thread) {
-		throw InternalException("No blocks per AsOf thread! %ld threads, %ld groups, %ld blocks, %ld hash group",
-		                        threads, partition_blocks.size(), max_block.first, max_block.second);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No blocks per AsOf thread! ", threads, " threads, ", partition_blocks.size(),
+		                        " groups, ", max_block.first, " blocks, ", max_block.second, " hash group"));
 	}
 
 	for (const auto &b : partition_blocks) {
@@ -909,7 +910,7 @@ public:
 		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 			return false;
 		default:
-			throw NotImplementedException("Unsupported comparison type for ASOF join");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported comparison type for ASOF join"));
 		}
 	}
 
@@ -1073,7 +1074,7 @@ void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("Unsupported comparison type for ASOF join");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported comparison type for ASOF join"));
 	}
 
 	lhs_scanner = make_uniq<AsOfPayloadScanner>(*left_group, *gsink.sort_strategies[0]);
@@ -1239,7 +1240,7 @@ void AsOfProbeBuffer::ResolveSimpleJoin(ExecutionContext &context, DataChunk &ch
 		PhysicalJoin::ConstructAntiJoinResult(lhs_payload, chunk, found_match);
 		break;
 	default:
-		throw NotImplementedException("Unimplemented join type for AsOf join");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented join type for AsOf join"));
 	}
 }
 
@@ -1331,7 +1332,7 @@ void AsOfProbeBuffer::GetData(ExecutionContext &context, DataChunk &chunk) {
 		ResolveComplexJoin(context, chunk);
 		break;
 	default:
-		throw NotImplementedException("Unimplemented type for as-of join!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for as-of join!"));
 	}
 }
 
@@ -1377,7 +1378,7 @@ public:
 			break;
 		case AsOfJoinSourceStage::INIT:
 		case AsOfJoinSourceStage::DONE:
-			throw InternalException("Invalid state for AsOf Task");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid state for AsOf Task"));
 		}
 	}
 
@@ -1746,7 +1747,8 @@ void AsOfLocalSourceState::ExecuteRightTask(ExecutionContext &context, DataChunk
 void PhysicalAsOfJoin::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) {
 	D_ASSERT(children.size() == 2);
 	if (meta_pipeline.HasRecursiveCTE()) {
-		throw NotImplementedException("AsOf joins are not supported in recursive CTEs yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("AsOf joins are not supported in recursive CTEs yet"));
 	}
 
 	// becomes a source after both children fully sink their data

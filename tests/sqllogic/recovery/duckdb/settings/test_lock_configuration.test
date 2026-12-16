@@ -26,16 +26,16 @@ SET memory_limit='8GB';
 statement ok
 SET lock_configuration=true;
 
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 SET memory_limit='10GB';
 
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 SET lock_configuration=false;
 
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 RESET memory_limit;
 
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 RESET lock_configuration;
 
 query

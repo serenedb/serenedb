@@ -84,7 +84,7 @@ auto VisitDecoder(TextEncoding encoding, OP &&op) {
 	case TextEncoding::UTF32_BE:
 		return op.template operator()<Utf32Decoder<std::endian::big>>();
 	}
-	throw InternalException("Unsupported text encoding");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported text encoding"));
 }
 
 template <typename DECODER>
@@ -195,8 +195,8 @@ void DecodeEncodedBuffer(CSVEncoderBuffer &encoded_buffer, char *target_buffer, 
 	const char *reason = result.status != Utf8DecodeStatus::INVALID ? "incomplete character at the end of the input"
 	                     : UTF32                                    ? "invalid UTF-32 code point"
 	                                                                : "invalid UTF-16 code unit";
-	throw InvalidInputException(unordered_map<string, string> {{"encoding_error", reason}},
-	                            UTF32 ? "File is not utf-32 encoded" : "File is not utf-16 encoded");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+	                ERR_MSG(UTF32 ? "File is not utf-32 encoded" : "File is not utf-16 encoded"), ERR_DETAIL(reason));
 }
 
 } // namespace
@@ -216,7 +216,8 @@ Utf8DecodeResult DecodeToUtf8(TextEncoding encoding, const char *input, idx_t si
 void DecodeUTF8(CSVEncoderBuffer &encoded_buffer, char *target_buffer, idx_t &target_buffer_current_position,
                 const idx_t target_buffer_size, char *remaining_bytes_buffer, idx_t &remaining_bytes_size,
                 EncodingFunction *encoding_function) {
-	throw InternalException("Decode UTF8 is not a valid function, and should be verified one level up.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Decode UTF8 is not a valid function, and should be verified one level up."));
 }
 
 void EncodingFunctionSet::Initialize(DBConfig &config) {
@@ -241,7 +242,8 @@ void DBConfig::RegisterEncodeFunction(const EncodingFunction &function) const {
 	lock_guard<mutex> l(encoding_functions->lock);
 	const auto name = function.GetName();
 	if (encoding_functions->functions.find(name) != encoding_functions->functions.end()) {
-		throw InvalidInputException("Decoding function with name %s already registered", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+		                ERR_MSG("Decoding function with name ", name, " already registered"));
 	}
 	encoding_functions->functions[name] = function;
 }

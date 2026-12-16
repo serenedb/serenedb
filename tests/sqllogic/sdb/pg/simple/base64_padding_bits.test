@@ -12,7 +12,7 @@ n	same
 49	t
 
 
-statement error
+statement error (22023)
 SELECT decode('AP', 'base64');
 ----
 db error: ERROR: Could not decode string "AP" as base64

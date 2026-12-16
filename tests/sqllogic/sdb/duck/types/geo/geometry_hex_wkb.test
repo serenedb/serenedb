@@ -22,7 +22,7 @@ t
 
 foreach text 0 010 01zz 0101000000 0101000000000000000000F03F000000000000004000 0101000000000000000000F03F00000000000000
 
-statement error Invalid hexadecimal WKB
+statement error (22P02) Invalid hexadecimal WKB
 SELECT '${text}'::GEOMETRY;
 
 query

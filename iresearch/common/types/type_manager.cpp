@@ -26,7 +26,10 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 	ColumnList column_list;
 	try {
 		column_list = Parser(context).ParseColumnList(absl::StrCat("dummy ", str));
-	} catch (const std::runtime_error &e) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_SYNTAX_ERROR) {
+			throw;
+		}
 		const vector<string> suggested_types {"BIGINT",
 		                                      "INT8",
 		                                      "LONG",
@@ -78,8 +81,9 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 		                                       [](string *out, const string &suggestion) {
 			                                       absl::StrAppend(out, "* ", suggestion, "\n");
 		                                       });
-		throw InvalidInputException(absl::StrCat(
-		    "Value \"", str, "\" can not be converted to a valid type.\nPossible examples as suggestions: \n", suggestions));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Value \"", str, "\" can not be converted to a valid type.\nPossible examples as "
+		                        "suggestions: \n", suggestions));
 	}
 	return column_list.GetColumn(LogicalIndex(0)).Type();
 }
@@ -88,8 +92,9 @@ LogicalType TypeManager::ParseLogicalType(std::string_view type_str, ClientConte
 	auto type = TransformStringToUnboundType(type_str, context);
 	if (type.IsUnbound()) {
 		if (!context.transaction.HasActiveTransaction()) {
-			throw InternalException(
-			    "Context does not have a transaction active, try running ClientContext::BindLogicalType instead");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("Context does not have a transaction active, try running ClientContext::BindLogicalType instead"));
 		}
 		auto binder = Binder::CreateBinder(context, nullptr);
 		binder->BindLogicalType(type);

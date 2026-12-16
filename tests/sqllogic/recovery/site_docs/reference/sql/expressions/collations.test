@@ -173,7 +173,7 @@ t	t	t
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42704)
 SELECT 'a' COLLATE nocse = 'A';
 ----
 db error: ERROR: Collation with name nocse does not exist!
@@ -196,7 +196,7 @@ t	t
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P21)
 SELECT 'a' COLLATE de.fr = 'a';
 ----
 db error: ERROR: Cannot combine collation types "de" and "fr"
@@ -204,19 +204,19 @@ db error: ERROR: Cannot combine collation types "de" and "fr"
 
 # DOCS_TEST_END
 
-statement error
+statement error (42P21)
 SELECT 'a' COLLATE nfc.de = 'a';
 ----
 db error: ERROR: Cannot combine collation types "nfc" and "de"
 
 
-statement error
+statement error (42P21)
 SELECT 'a' COLLATE icu_noaccent.de = 'a';
 ----
 db error: ERROR: Cannot combine collation types "icu_noaccent" and "de"
 
 
-statement error
+statement error (42P21)
 SELECT 'a' COLLATE nfc.icu_noaccent = 'a';
 ----
 db error: ERROR: Cannot combine collation types "nfc" and "icu_noaccent"
@@ -235,7 +235,7 @@ t	t	t
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42804)
 SELECT 42 COLLATE nocase;
 ----
 db error: ERROR: collations are only supported for type varchar
@@ -266,7 +266,7 @@ Ann
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (23505)
 INSERT INTO users VALUES ('ann@EXAMPLE.com', 'Ann again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "users_pkey"
@@ -281,7 +281,7 @@ CREATE TABLE unique_codes (code VARCHAR COLLATE nocase UNIQUE);
 statement ok
 INSERT INTO unique_codes VALUES ('abc');
 
-statement error
+statement error (23505)
 INSERT INTO unique_codes VALUES ('ABC');
 ----
 db error: ERROR: duplicate key value violates unique constraint "unique_codes_code_key"
@@ -371,7 +371,7 @@ Zürich
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P21)
 SELECT name
 FROM cities
 WHERE name = 'zurich' COLLATE nocase;
@@ -401,7 +401,7 @@ CREATE TABLE towns (name VARCHAR COLLATE nocase);
 statement ok
 INSERT INTO towns VALUES ('ZURICH'), ('bern');
 
-statement error
+statement error (42P21)
 SELECT cities.name
 FROM cities
 JOIN towns ON cities.name = towns.name;
@@ -421,7 +421,7 @@ Zürich
 
 # DOCS_TEST_END
 
-statement error
+statement error (42P21)
 SELECT cities.name
 FROM cities
 JOIN towns ON cities.name COLLATE nocase.noaccent = towns.name;
@@ -509,7 +509,7 @@ SET ROLE collations_analyst;
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42501)
 SET default_collation = 'nocase';
 ----
 db error: ERROR: permission denied to set parameter "default_collation"
@@ -663,7 +663,7 @@ SELECT
 ilike_noaccent	not_like	not_ilike
 t	f	f
 
-statement error
+statement error (42P21)
 SELECT 'a' COLLATE nocase = 'A' COLLATE noaccent;
 ----
 db error: ERROR: Cannot combine types with different collation!

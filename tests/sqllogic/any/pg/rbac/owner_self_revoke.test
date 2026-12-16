@@ -30,7 +30,7 @@ REVOKE SELECT ON osr_t FROM osr_owner;
 
 
 connection c_owner user=osr_owner password=osr_pw
-statement error
+statement error (42501)
 SELECT a FROM osr_t;
 ----
 db error: ERROR: permission denied for table osr_t

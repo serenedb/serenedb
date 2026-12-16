@@ -6,28 +6,28 @@
 # error.
 
 # --- Bare form ---
-statement error
+statement error (42883)
 CREATE PUBLICATION my_pub;
 ----
 db error: ERROR: Pragma Function with name create_publication does not exist!<slt:ignore>
 
 
 # --- FOR ALL TABLES ---
-statement error
+statement error (42883)
 CREATE PUBLICATION my_pub FOR ALL TABLES;
 ----
 db error: ERROR: Pragma Function with name create_publication does not exist!<slt:ignore>
 
 
 # --- FOR TABLE (single table) ---
-statement error
+statement error (42883)
 CREATE PUBLICATION my_pub FOR TABLE my_table;
 ----
 db error: ERROR: Pragma Function with name create_publication does not exist!<slt:ignore>
 
 
 # --- FOR TABLE (multiple tables, schema-qualified) ---
-statement error
+statement error (42883)
 CREATE PUBLICATION my_pub FOR TABLE public.t1, public.t2;
 ----
 db error: ERROR: Pragma Function with name create_publication does not exist!<slt:ignore>

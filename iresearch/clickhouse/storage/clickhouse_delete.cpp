@@ -135,14 +135,15 @@ InsertionOrderPreservingMap<string> ClickHouseDelete::ParamsToString() const {
 PhysicalOperator &ClickHouseCatalog::PlanDelete(ClientContext &context, PhysicalPlanGenerator &planner,
                                                 LogicalDelete &op, PhysicalOperator &plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not supported for deletion from ClickHouse table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not supported for deletion from ClickHouse table"));
 	}
 	auto &ch_table = op.table.Cast<ClickHouseTableEntry>();
 	string pk_column;
 	if (!ch_table.TryGetRowIdColumn(pk_column)) {
-		throw BinderException("Cannot DELETE from ClickHouse table %s: it has no single integer PRIMARY KEY to "
-		                      "use as a row identifier",
-		                      ch_table.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot DELETE from ClickHouse table ", SQLQuotedIdentifier::ToString(ch_table.name),
+		                        ": it has no single integer PRIMARY KEY to use as a row identifier"));
 	}
 	auto &bound_ref = op.expressions[0]->Cast<BoundReferenceExpression>();
 	auto &delete_op = planner.Make<ClickHouseDelete>(op, op.table, bound_ref.Index(), std::move(pk_column));

@@ -18,7 +18,7 @@ MERGE INTO Stock USING (VALUES (0, 7)) new_accounts(balance, item_id) USING (ite
 WHEN NOT MATCHED THEN INSERT BY NAME
 
 # name mismatch
-statement error balance
+statement error (42703) balance
 MERGE INTO Stock USING (VALUES (0, 7)) new_accounts(balanc, item_id) USING (item_id)
 WHEN NOT MATCHED THEN INSERT BY NAME
 

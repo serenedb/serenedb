@@ -18,7 +18,7 @@ statement ok
 ALTER SUBSCRIPTION sco_sub OWNER TO sco_owner;
 
 
-statement error
+statement error (2F003)
 ALTER SUBSCRIPTION sco_sub CONNECTION 'host=127.0.0.1 port=1 user=x dbname=y';
 ----
 db error: ERROR: password is required<slt:ignore>

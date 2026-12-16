@@ -93,7 +93,7 @@ LINE 1: FROM to_arrow_ipc((FROM compressible), compression := 'snappy');
 
 # DUCKDB_ERROR: Binder Error: Unsupported compression type "snappy" for Arrow IPC, expected one of 'uncompressed', 'zstd' or 'lz4'\n\nLINE 1: FROM to_arrow_ipc((FROM compressible), compression := 'snappy');\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 skipif duckdb
-statement error
+statement error (22023)
 FROM to_arrow_ipc((FROM compressible), compression := 'snappy');
 
 
@@ -109,12 +109,12 @@ LINE 1: FROM to_arrow_ipc((FROM compressible), compression_level := 3);
 
 # DUCKDB_ERROR: Binder Error: COMPRESSION_LEVEL requires COMPRESSION to be set to 'zstd' or 'lz4'\n\nLINE 1: FROM to_arrow_ipc((FROM compressible), compression_level := 3);\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 skipif duckdb
-statement error
+statement error (0A000)
 FROM to_arrow_ipc((FROM compressible), compression_level := 3);
 
 
-statement error Compression level for lz4 must be between -65536 and 12
+statement error (22023) Compression level for lz4 must be between -65536 and 12
 FROM to_arrow_ipc((FROM compressible), compression := 'lz4', compression_level := 13);
 
-statement error Cannot use NULL as function argument
+statement error (22004) Cannot use NULL as function argument
 FROM to_arrow_ipc((FROM compressible), compression := NULL);

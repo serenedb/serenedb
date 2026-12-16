@@ -53,7 +53,7 @@ n
 # This is the bypass: the pre-fix per-database resolve found nothing here and
 # skipped the check, leaking rows. The global resolve now denies.
 connection c_user_other user=xdb_user password=xdb_pw database=xdb_other
-statement error
+statement error (42P01)
 SELECT count(*) FROM xdb_srv.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "xdb_srv.chtest.vedernikoff" does not exist because schema "xdb_srv<slt:ignore>
@@ -61,7 +61,7 @@ db error: ERROR: Table with name "xdb_srv.chtest.vedernikoff" does not exist bec
 
 # Same denial in the server's OWN database (behaviour was already correct here).
 connection c_user_home user=xdb_user password=xdb_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM xdb_srv.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "xdb_srv.chtest.vedernikoff" does not exist because schema "xdb_srv<slt:ignore>
@@ -92,7 +92,7 @@ statement ok
 REVOKE USAGE ON FOREIGN SERVER xdb_srv FROM xdb_user;
 
 connection c_user_other user=xdb_user password=xdb_pw database=xdb_other
-statement error
+statement error (42P01)
 SELECT count(*) FROM xdb_srv.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "xdb_srv.chtest.vedernikoff" does not exist because schema "xdb_srv<slt:ignore>

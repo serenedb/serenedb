@@ -364,7 +364,7 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		               roles_url);
 	}
 	default:
-		throw InternalException("No AWS credential source to fetch from");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No AWS credential source to fetch from"));
 	}
 }
 

@@ -24,8 +24,9 @@ BoundStatement Binder::Bind(ConnectStatement &stmt) {
 			auto bound_expr = option_binder.Bind(entry.second);
 			auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr);
 			if (val.IsNull()) {
-				throw BinderException(
-				    absl::StrCat("NULL is not supported as a valid option for CONNECT option \"", entry.first, "\""));
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				    ERR_MSG("NULL is not supported as a valid option for CONNECT option \"", entry.first, "\""));
 			}
 			stmt.info->options[entry.first] = std::move(val);
 		}

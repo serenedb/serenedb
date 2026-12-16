@@ -569,7 +569,7 @@ NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 2150-06-01 14:00:00+02	0	0	57	0	0	0	0	0	14	4	1
 infinity	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 
-query error db error: ERROR: Cannot subtract infinite timestamps
+query error (22008) db error: ERROR: Cannot subtract infinite timestamps
 SELECT ts::VARCHAR AS ts, (ts - anchor)::VARCHAR AS sub1, (anchor - ts)::VARCHAR AS sub2, (ts - (anchor - INTERVAL '400 days 5 hours'))::VARCHAR AS sub3, age(ts, anchor)::VARCHAR AS age1, age(anchor, ts)::VARCHAR AS age2, age(ts, anchor - INTERVAL '400 days 5 hours')::VARCHAR AS age3 FROM p WHERE zone = 'Europe/Berlin' ORDER BY ts NULLS FIRST;
 
 query
@@ -2734,13 +2734,13 @@ SELECT (TIMESTAMPTZ '2025-01-31 12:00:00+00' + INTERVAL '1 month')::VARCHAR, (TI
 text	text	text	text	text	text	text
 2025-02-28 13:00:00+01	2025-02-28 13:00:00+01	2023-02-28 13:00:00+01	2025-02-28 14:00:00+01	2325-01-01 01:00:00+01	3452-03-10 (BC) 01:00:00+00:53	2367-03-30 02:00:00+02
 
-statement error
+statement error (22008)
 SELECT TIMESTAMPTZ '2025-01-01 00:00:00+00' + INTERVAL '9999999 years';
 ----
 db error: ERROR: ICU date overflows timestamp range
 
 
-statement error
+statement error (22008)
 SELECT TIMESTAMPTZ '2025-01-01 00:00:00+00' - INTERVAL '9999999 years';
 ----
 db error: ERROR: ICU date overflows timestamp range
@@ -2752,7 +2752,7 @@ SELECT date_diff('day', TIMESTAMPTZ '1850-06-01 12:00:00+00', TIMESTAMPTZ '2150-
 date_diff	date_sub	date_diff	strftime	strftime
 109573	3600	-300	1850-06-01 12:53 +00:53:28	2150-06-01 14:00 +02
 
-query error db error: ERROR: Cannot subtract infinite timestamps
+query error (22008) db error: ERROR: Cannot subtract infinite timestamps
 SELECT ('infinity'::TIMESTAMPTZ - TIMESTAMPTZ '2025-01-01 00:00:00+00')::VARCHAR, age('infinity'::TIMESTAMPTZ, TIMESTAMPTZ '2025-01-01 00:00:00+00')::VARCHAR, (NULL::TIMESTAMPTZ - TIMESTAMPTZ '2025-01-01 00:00:00+00')::VARCHAR, age(NULL::TIMESTAMPTZ, TIMESTAMPTZ '2025-01-01 00:00:00+00')::VARCHAR, date_diff('decade', 'infinity'::TIMESTAMPTZ, TIMESTAMPTZ '2025-01-01 00:00:00+00'), strftime('infinity'::TIMESTAMPTZ::TIMESTAMPTZ_NS, '%Y'), strftime(NULL::TIMESTAMPTZ_NS, '%Y');
 
 query

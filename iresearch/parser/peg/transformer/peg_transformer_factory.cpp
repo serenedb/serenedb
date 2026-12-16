@@ -10,7 +10,7 @@
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/enums/merge_action_type.hpp"
 #include "iresearch/common/enums/subquery_type.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
@@ -67,8 +67,6 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(Token
 	auto match_result = grammar.TopLevelStatementMatcher().MatchParseResult(state);
 	match_context.processes.FreeAll();
 	if (!match_result.IsSuccess()) {
-		// syntax error — surface as a parser exception in the same shape as Transform()
-		auto token_stream = token_iterator.ToString();
 		idx_t error_token_idx = state.GetMaxTokenIndex();
 		if (error_token_idx >= token_iterator.Size()) {
 			error_token_idx = token_iterator.Size() - 1;
@@ -80,9 +78,9 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(Token
 			error_token_idx--;
 		}
 		auto &error_token = token_iterator.GetToken(error_token_idx);
-		auto error_message = absl::StrCat("syntax error at or near \"", error_token.text, "\"");
-		throw ParserException::SyntaxError(token_stream, error_message,
-		                                   QueryLocation(error_token.offset, error_token.text.size()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("syntax error at or near \"", error_token.text, "\""),
+		                CURSOR_POS(QueryLocation(error_token.offset, error_token.text.size())));
 	}
 	D_ASSERT(match_result.HasParseResult());
 
@@ -176,7 +174,7 @@ bool PEGTransformerFactory::ExpressionIsEmptyStar(const ParsedExpression &expr) 
 
 QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const string> input) {
 	if (input.empty()) {
-		throw InternalException("QualifiedName cannot be made with an empty input.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("QualifiedName cannot be made with an empty input."));
 	}
 	if (input.size() == 1) {
 		return QualifiedName(Identifier(input[0]));
@@ -185,13 +183,14 @@ QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const strin
 	} else if (input.size() == 3) {
 		return QualifiedName(Identifier(input[0]), Identifier(input[1]), Identifier(input[2]));
 	} else {
-		throw ParserException("Too many qualifications found - expected [catalog.schema.name] or [schema.name]");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Too many qualifications found - expected [catalog.schema.name] or [schema.name]"));
 	}
 }
 
 QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const vector<string> &input) {
 	if (input.empty()) {
-		throw InternalException("QualifiedColumnName cannot be made with an empty input.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("QualifiedColumnName cannot be made with an empty input."));
 	}
 	auto identifiers = StringsToIdentifiers(input);
 	if (identifiers.size() == 1) {
@@ -212,8 +211,9 @@ QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const vec
 		result.column = std::move(identifiers[3]);
 		return result;
 	}
-	throw ParserException("Expected at most 4 entries (catalog.schema.table.column), but found %zu entries (input: %s)",
-	                      input.size(), absl::StrJoin(input, "."));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+	                ERR_MSG("Expected at most 4 entries (catalog.schema.table.column), but found ", input.size(),
+	                        " entries (input: ", absl::StrJoin(input, "."), ")"));
 }
 
 LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_part) {
@@ -235,25 +235,25 @@ LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_
 	case DatePartSpecifier::SECOND:
 		return LogicalType::DOUBLE;
 	default:
-		throw InternalException("Unsupported interval post-fix");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported interval post-fix"));
 	}
 }
 
 LogicalType PEGTransformerFactory::ApplyColumnCollation(const optional<LogicalType> &type,
                                                         unique_ptr<ParsedExpression> collation) {
 	if (!type) {
-		throw ParserException("Specify the VARCHAR type to set a collation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Specify the VARCHAR type to set a collation"));
 	}
 	if (!type->IsUnbound()) {
-		throw InternalException("Expected only unbound types here");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected only unbound types here"));
 	}
 	auto &expr = UnboundType::GetTypeExpression(*type);
 	if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
-		throw InternalException("Expected a type expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a type expression"));
 	}
 	auto &type_expr = expr->Cast<TypeExpression>();
 	if (DefaultTypeGenerator::GetDefaultType(type_expr.GetTypeName()) != LogicalTypeId::VARCHAR) {
-		throw ParserException("Only VARCHAR columns can have collations!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Only VARCHAR columns can have collations!"));
 	}
 	vector<unique_ptr<ParsedExpression>> type_children;
 	type_children.push_back(std::move(collation));

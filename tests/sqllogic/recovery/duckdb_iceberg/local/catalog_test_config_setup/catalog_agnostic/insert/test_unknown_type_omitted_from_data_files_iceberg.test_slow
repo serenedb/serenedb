@@ -403,7 +403,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.unknown_omitted_only;
 statement ok
 create table my_datalake.default_${__DATABASE__}.unknown_omitted_only (b "NULL") with ('format-version'='3');
 
-statement error Cannot write to a table where every column is of type unknown
+statement error (0A000) Cannot write to a table where every column is of type unknown
 insert into my_datalake.default_${__DATABASE__}.unknown_omitted_only select NULL from range(3);
 
 # Unknown fields are dropped from nested structs too
@@ -480,7 +480,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.unknown_omitted_all_fie
 statement ok
 create table my_datalake.default_${__DATABASE__}.unknown_omitted_all_fields (a int, s struct(only_unknown "NULL")) with ('format-version'='3');
 
-statement error Cannot write "s": a struct whose fields are all of type unknown has no data file representation
+statement error (0A000) Cannot write "s": a struct whose fields are all of type unknown has no data file representation
 insert into my_datalake.default_${__DATABASE__}.unknown_omitted_all_fields values (1, {'only_unknown': NULL});
 
 # The same applies to a nested struct, even when its parent has fields left to write
@@ -490,7 +490,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.unknown_omitted_nested_
 statement ok
 create table my_datalake.default_${__DATABASE__}.unknown_omitted_nested_all_fields (a int, s struct(kept int, nested struct(only_unknown "NULL"))) with ('format-version'='3');
 
-statement error
+statement error (0A000)
 insert into my_datalake.default_${__DATABASE__}.unknown_omitted_nested_all_fields values (1, {'kept': 2, 'nested': {'only_unknown': NULL}});
 ----
 <slt:ignore>Cannot write "s.nested": a struct whose fields are all of type unknown has no data file representation<slt:ignore>
@@ -503,7 +503,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.unknown_omitted_list_el
 statement ok
 create table my_datalake.default_${__DATABASE__}.unknown_omitted_list_element (a int, l "NULL"[]) with ('format-version'='3');
 
-statement error Cannot write "l": a list element of type unknown has no data file representation
+statement error (0A000) Cannot write "l": a list element of type unknown has no data file representation
 insert into my_datalake.default_${__DATABASE__}.unknown_omitted_list_element values (1, [NULL, NULL]);
 
 # A map whose value is unknown
@@ -513,7 +513,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.unknown_omitted_map_val
 statement ok
 create table my_datalake.default_${__DATABASE__}.unknown_omitted_map_value (a int, m map(varchar, "NULL")) with ('format-version'='3');
 
-statement error Cannot write "m": a map key or value of type unknown has no data file representation
+statement error (0A000) Cannot write "m": a map key or value of type unknown has no data file representation
 insert into my_datalake.default_${__DATABASE__}.unknown_omitted_map_value values (1, MAP {'key': NULL});
 
 # CREATE TABLE AS resolves the layout from placeholder metadata, which only carries the column types

@@ -20,7 +20,7 @@ n
 statement ok
 SET ch_statement_timeout_millis = 100;
 
-statement error
+statement error (58030)
 SELECT count(*) FROM clickhouse_query('host=${CHHOST} port=${CHPORT} user=default',
   'SELECT sleep(3)');
 

@@ -3,7 +3,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 
 namespace duckdb {
@@ -18,8 +17,9 @@ Utf8Validation ParseUtf8Validation(const string &value) {
 	if (StringUtil::CIEquals(value, "ignore")) {
 		return Utf8Validation::IGNORE_UTF8;
 	}
-	throw BinderException("utf8_validation option \"%s\" not recognized, must be one of 'strict', 'replace', 'ignore'",
-	                      value);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("utf8_validation option \"", value,
+	                        "\" not recognized, must be one of 'strict', 'replace', 'ignore'"));
 }
 
 bool Utf8TextValid(const char *data, idx_t size) {
@@ -63,7 +63,7 @@ Utf8Checked RepairInvalidUtf8(Utf8Validation mode, Vector *result, const char *d
 		return Utf8Checked::INVALID;
 	}
 	if (!result) {
-		throw InternalException("Repairing invalid UTF-8 requires a target vector");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Repairing invalid UTF-8 requires a target vector"));
 	}
 	repaired = RepairUtf8(mode, *result, data, size);
 	return Utf8Checked::REPAIRED;

@@ -16,10 +16,11 @@ BindResult ExpressionBinder::BindExpression(CollateExpression &expr, idx_t depth
 	}
 	auto child = std::move(result.expression);
 	if (child->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (child->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-		throw BinderException(child->GetQueryLocation(), "collations are only supported for type varchar");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("collations are only supported for type varchar"),
+		                CURSOR_POS(child->GetQueryLocation()));
 	}
 	// Validate the collation, but don't use it
 	auto collation_test = make_uniq_base<Expression, BoundConstantExpression>(Value(child->GetReturnType()));

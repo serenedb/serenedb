@@ -32,7 +32,7 @@ struct HashOp {
 struct CachedHashOp {
 	template <class T>
 	static hash_t Operation(T) {
-		throw InternalException("CachedHashOp::Operation called on non-hash input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CachedHashOp::Operation called on non-hash input"));
 	}
 };
 
@@ -354,7 +354,7 @@ void HashTypeSwitch(const Vector &input, Vector &result, const SelectionVector *
 		ArrayLoopHash<HAS_RSEL, true>(input, result, rsel, count);
 		break;
 	default:
-		throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Type [", input.GetType().ToString(), "]: Invalid type for hash"));
 	}
 }
 
@@ -495,7 +495,7 @@ void CombineHashTypeSwitch(Vector &hashes, const Vector &input, const SelectionV
 		ArrayLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
 		break;
 	default:
-		throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Type [", input.GetType().ToString(), "]: Invalid type for hash"));
 	}
 }
 

@@ -4,7 +4,7 @@ control substitution on
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx');
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -15,7 +15,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42P01)
 SELECT * FROM 'test_excel.xlsx';
 ----
 db error: ERROR: Table with name test_excel.xlsx does not exist!
@@ -26,7 +26,7 @@ Did you mean "<slt:ignore>"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', sheet = 'Sheet1');
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -37,7 +37,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', range = 'A1:B2');
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -48,7 +48,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', range = 'A5:Z');
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -59,7 +59,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', range = 'E:Z');
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -70,7 +70,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 -- Read the first 100 rows, or until the first empty row, whichever comes first
 SELECT * FROM read_xlsx('test_excel.xlsx', range = '1:100', stop_at_empty = true);
 ----
@@ -78,7 +78,7 @@ db error: ERROR: Table Function with name read_xlsx does not exist!
 Did you mean "read_csv"?
 
 
-query error
+query error (42883)
 -- Always read the whole sheet, even if it contains empty rows
 SELECT * FROM read_xlsx('test_excel.xlsx', stop_at_empty = false);
 ----
@@ -90,7 +90,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42883)
 CREATE TABLE new_tbl AS
     SELECT * FROM read_xlsx('test_excel.xlsx', sheet = 'Sheet1');
 ----
@@ -127,7 +127,7 @@ INSERT INTO tbl VALUES
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42883)
 INSERT INTO tbl
     SELECT * FROM read_xlsx('test_excel.xlsx', sheet = 'Sheet1');
 ----
@@ -139,7 +139,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY tbl FROM 'test_excel.xlsx' (FORMAT xlsx, SHEET 'Sheet1');
 ----
 db error: ERROR: Copy Function with name xlsx does not exist!
@@ -150,7 +150,7 @@ Did you mean "<slt:ignore>"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', header = true);
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -161,7 +161,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', empty_as_varchar = true);
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -172,7 +172,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', all_varchar = true);
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!
@@ -183,7 +183,7 @@ Did you mean "read_csv"?
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM read_xlsx('test_excel.xlsx', ignore_errors = true);
 ----
 db error: ERROR: Table Function with name read_xlsx does not exist!

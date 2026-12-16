@@ -150,9 +150,13 @@ private:
 	void Match(char c) {
 		if (!TryMatch(c)) {
 			if (pos == end) {
-				throw InvalidInputException("Expected '%c' but got end of input at position %zu", c, pos - beg);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("Expected '", std::string_view(&c, 1), "' but got end of input at position ",
+				                        pos - beg));
 			}
-			throw InvalidInputException("Expected '%c' but got '%c' at position %zu", c, *pos, pos - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Expected '", std::string_view(&c, 1), "' but got '", std::string_view(pos, 1),
+			                        "' at position ", pos - beg));
 		}
 	}
 
@@ -199,7 +203,8 @@ private:
 			}
 		}
 		if (pos == end) {
-			throw InvalidInputException("Unterminated string starting at position %zu", start - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Unterminated string starting at position ", start - beg));
 		}
 		// Append any remaining content before the closing quote
 		result.append(start, UnsafeNumericCast<size_t>(pos - start));
@@ -265,7 +270,7 @@ private:
 	unique_ptr<WKTValue> ParseNode() {
 		// Increment depth to avoid stack overflow on malicious input
 		if (depth++ > 1000) {
-			throw InvalidInputException("WKT input is too deeply nested to parse");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("WKT input is too deeply nested to parse"));
 		}
 
 		unique_ptr<WKTValue> node = nullptr;

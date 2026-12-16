@@ -132,7 +132,7 @@ statement ok
 CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt2 (id INT PRIMARY KEY, body TEXT);
 
 
-statement error
+statement error (42704)
 CREATE INDEX iins_other_idx ON iins_dict_outer.iins_dict_inner.iins_dt2 USING inverted (id, body iins_other);
 ----
 db error: ERROR: Unknown opclass 'iins_other' on column 'body': no text dictionary by that name in schema 'iins_dict_outer.iins_dict_inner'

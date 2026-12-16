@@ -27,7 +27,7 @@ SELECT * FROM s.some_table
 ----
 two
 
-statement error does not exist
+statement error (42P01) does not exist
 SELECT * FROM s.public.my_table
 
 statement ok

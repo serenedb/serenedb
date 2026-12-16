@@ -21,7 +21,7 @@ SET sdb_faults = 'search_commit_prepared';
 
 # Nothing holds key 9 when this one looks.
 connection writer
-statement async error
+statement async error (23505)
 INSERT INTO pk_race VALUES (9, 'parked');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_race_pkey"
@@ -80,7 +80,7 @@ SET sdb_faults = 'search_commit_prepared';
 
 
 connection writer
-statement async error
+statement async error (40001)
 UPDATE pk_gone SET t = 'rewritten' WHERE i = 5;
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -136,7 +136,7 @@ SET sdb_faults = 'search_commit_prepared';
 
 
 connection writer
-statement async error
+statement async error (40001)
 UPDATE pk_both SET n = n + 1 WHERE i = 1;
 ----
 db error: ERROR: could not serialize access due to concurrent update

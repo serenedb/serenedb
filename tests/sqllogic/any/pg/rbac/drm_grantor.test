@@ -88,7 +88,7 @@ db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -103,7 +103,7 @@ db error: ERROR: role "drm_clickclack" cannot be dropped because some objects de
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_clickclack;
 ----
 db error: ERROR: role "drm_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -129,7 +129,7 @@ db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -137,7 +137,7 @@ db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects d
 
 # Revoking the grantor's own privilege WITHOUT cascade is refused while the
 # grant it authored still depends on it.
-statement error
+statement error (2BP01)
 REVOKE SELECT ON drm_kostya FROM drm_vedernikoff;
 ----
 db error: ERROR: dependent privileges exist
@@ -192,7 +192,7 @@ db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -258,7 +258,7 @@ db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

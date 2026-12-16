@@ -8,8 +8,8 @@ SELECT variant_bytes_to_variant(from_hex('0101000161020200000002040C010C02')::BL
 ----
 {"a":2}
 
-statement error Failed to serialize JSON: invalid utf-8 encoding in string
+statement error (22P02) Failed to serialize JSON: invalid utf-8 encoding in string
 SELECT variant_bytes_to_variant(from_hex('01010001FF02010000020C01')::BLOB)::JSON;
 
-statement error Failed to serialize JSON: invalid utf-8 encoding in string
+statement error (22021) Failed to serialize JSON: invalid utf-8 encoding in string
 SELECT variant_extract_string(variant_bytes_to_variant(from_hex('01010001FF02010000020C01')::BLOB), '');

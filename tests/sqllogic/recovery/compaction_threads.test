@@ -36,13 +36,13 @@ count
 40000
 
 
-statement error
+statement error (22023)
 SET GLOBAL compaction_threads = 1025;
 ----
 db error: ERROR: 1025 is outside the valid range for parameter "compaction_threads" (0 .. 1024)
 
 
-statement error
+statement error (22023)
 SET GLOBAL compaction_threads = 4294967295;
 ----
 db error: ERROR: 4294967295 is outside the valid range for parameter "compaction_threads" (0 .. 1024)

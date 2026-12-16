@@ -91,7 +91,7 @@ static void ValidateReusePolicy(HTTPTransportReusePolicy policy) {
 	case HTTPTransportReusePolicy::SHARED:
 		return;
 	default:
-		throw InvalidInputException("HTTP provider returned an invalid transport reuse policy");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider returned an invalid transport reuse policy"));
 	}
 }
 
@@ -123,14 +123,16 @@ void HTTPTransportManager::Session::Reset() noexcept {
 
 HTTPParams &HTTPTransportManager::Session::Parameters() {
 	if (!manager || !params) {
-		throw InvalidInputException("Cannot access parameters from an invalid HTTP transport session");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot access parameters from an invalid HTTP transport session"));
 	}
 	return *params;
 }
 
 unique_ptr<HTTPResponse> HTTPTransportManager::Session::Request(BaseRequest &request) {
 	if (!manager) {
-		throw InvalidInputException("Cannot perform a request with an invalid HTTP transport session");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot perform a request with an invalid HTTP transport session"));
 	}
 	return manager->PerformRequest(*this, request);
 }
@@ -172,7 +174,8 @@ void HTTPTransportManager::Lease::Reset() noexcept {
 
 unique_ptr<HTTPClient> &HTTPTransportManager::Lease::Client() {
 	if (!manager) {
-		throw InvalidInputException("Cannot use an invalid HTTP transport lease");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot use an invalid HTTP transport lease"));
 	}
 	return client;
 }
@@ -187,7 +190,7 @@ unique_ptr<HTTPTransportManager> HTTPTransportManager::Create(const shared_ptr<H
 
 HTTPTransportManager::HTTPTransportManager(const shared_ptr<HTTPUtil> &initial_http_util) {
 	if (!initial_http_util) {
-		throw InvalidInputException("HTTP provider cannot be null");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider cannot be null"));
 	}
 	auto reuse_policy = initial_http_util->GetTransportReusePolicy();
 	ValidateReusePolicy(reuse_policy);
@@ -250,16 +253,16 @@ void HTTPTransportManager::Initialize(const DBConfig &config) {
 	                        ? AutomaticCapacity(config)
 	                        : config.options.http_client_pool_capacity;
 	if (new_capacity == 0) {
-		throw InvalidInputException("The HTTP client pool capacity must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("The HTTP client pool capacity must be at least 1"));
 	}
 	HTTPClientPool new_clients(new_capacity);
 
 	annotated_lock_guard<annotated_mutex> guard(lock);
 	if (initialized) {
-		throw InternalException("HTTP transport manager was initialized more than once");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP transport manager was initialized more than once"));
 	}
 	if (clients.IsClosed()) {
-		throw InvalidInputException("HTTP transport manager is closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("HTTP transport manager is closed"));
 	}
 	clients = std::move(new_clients);
 	initialized = true;
@@ -283,12 +286,13 @@ idx_t HTTPTransportManager::GetCapacity() const {
 
 void HTTPTransportManager::SetCapacity(idx_t capacity) {
 	if (capacity == 0) {
-		throw InvalidInputException("The HTTP client pool capacity must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("The HTTP client pool capacity must be at least 1"));
 	}
 	{
 		annotated_lock_guard<annotated_mutex> guard(lock);
 		if (!initialized) {
-			throw InternalException("HTTP transport manager capacity was set before initialization");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("HTTP transport manager capacity was set before initialization"));
 		}
 		if (clients.IsClosed()) {
 			return;
@@ -301,13 +305,13 @@ void HTTPTransportManager::SetCapacity(idx_t capacity) {
 HTTPTransportManager::SessionReservation HTTPTransportManager::ReserveSession() {
 	annotated_lock_guard<annotated_mutex> guard(lock);
 	if (!initialized) {
-		throw InternalException("HTTP transport manager is not initialized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP transport manager is not initialized"));
 	}
 	if (clients.IsClosed()) {
-		throw InvalidInputException("HTTP transport manager is closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("HTTP transport manager is closed"));
 	}
 	if (next_session_id == DConstants::INVALID_INDEX) {
-		throw InternalException("HTTP transport session identifiers exhausted");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP transport session identifiers exhausted"));
 	}
 	SessionReservation result;
 	result.session_id = next_session_id++;
@@ -318,10 +322,10 @@ HTTPTransportManager::SessionReservation HTTPTransportManager::ReserveSession() 
 HTTPTransportManager::Session HTTPTransportManager::FinishSession(SessionReservation reservation,
                                                                   unique_ptr<HTTPParams> params) {
 	if (!params) {
-		throw InvalidConfigurationException("HTTP provider returned null parameters");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider returned null parameters"));
 	}
 	if (&params->http_util != reservation.state->http_util.get()) {
-		throw InvalidConfigurationException("HTTP provider returned parameters owned by a different provider");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider returned parameters owned by a different provider"));
 	}
 	params->transport_manager = this;
 	params->transport_state = reservation.state;
@@ -331,7 +335,7 @@ HTTPTransportManager::Session HTTPTransportManager::FinishSession(SessionReserva
 
 void HTTPTransportManager::ValidateDatabase(DatabaseInstance &db) const {
 	if (&db.config.GetHTTPTransportManager() != this) {
-		throw InvalidInputException("HTTP transport session belongs to a different database");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP transport session belongs to a different database"));
 	}
 }
 
@@ -353,7 +357,7 @@ HTTPTransportManager::Session HTTPTransportManager::CreateSession(optional_ptr<F
 
 void HTTPTransportManager::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {
 	if (!new_http_util) {
-		throw InvalidInputException("HTTP provider cannot be null");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider cannot be null"));
 	}
 	auto reuse_policy = new_http_util->GetTransportReusePolicy();
 	ValidateReusePolicy(reuse_policy);
@@ -362,10 +366,10 @@ void HTTPTransportManager::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util
 	{
 		annotated_lock_guard<annotated_mutex> guard(lock);
 		if (clients.IsClosed()) {
-			throw InvalidInputException("HTTP transport manager is closed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("HTTP transport manager is closed"));
 		}
 		if (providers.size() == DConstants::INVALID_INDEX) {
-			throw InternalException("HTTP provider identifiers exhausted");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider identifiers exhausted"));
 		}
 		old_provider_epoch = current_provider_epoch;
 		auto provider_epoch = providers.size();
@@ -386,10 +390,11 @@ bool HTTPTransportManager::IsStateValidLocked(const HTTPTransportManagerState &s
 
 void HTTPTransportManager::ValidateStateLocked(const HTTPTransportManagerState &state) const {
 	if (clients.IsClosed()) {
-		throw InvalidInputException("HTTP transport manager is closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("HTTP transport manager is closed"));
 	}
 	if (!IsStateValidLocked(state)) {
-		throw InvalidInputException("HTTP parameters contain an invalid provider snapshot");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("HTTP parameters contain an invalid provider snapshot"));
 	}
 }
 
@@ -425,7 +430,7 @@ void HTTPTransportManager::PrepareClient(Reservation &reservation, HTTPTransport
 	options.cache_policy = HTTPClientCachePolicy::BYPASS_CACHE;
 	reservation.client = state.http_util->InitializeClientExtended(params, origin, options);
 	if (!reservation.client && state.reuse_policy != HTTPTransportReusePolicy::EPHEMERAL) {
-		throw InvalidConfigurationException("Reusable HTTP provider returned a null client");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Reusable HTTP provider returned a null client"));
 	}
 }
 
@@ -465,7 +470,7 @@ HTTPTransportManager::Lease HTTPTransportManager::Acquire(Session &session, HTTP
 unique_ptr<HTTPResponse> HTTPTransportManager::PerformRequest(Session &session, BaseRequest &request) {
 	if (request.params.transport_manager.get() != this || request.params.transport_state != session.state ||
 	    request.params.transport_session_id != session.session_id) {
-		throw InvalidInputException("HTTP parameters do not belong to this transport session");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP parameters do not belong to this transport session"));
 	}
 
 	TaskScheduler::BlockingScope blocking;

@@ -10,18 +10,18 @@ INSERT INTO tbl VALUES (1, 2, 3), (1, 2, 3);
 
 # DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation: duplicate key
 skipif duckdb
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (1, 2, 3), (1, 2, 3);
 
 statement ok
 INSERT INTO tbl VALUES (1, 2, 3), (1, 4, 5);
 
 # Conflict target does not match any index on the table, only valid conflict target would be: (a,b)
-statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+statement error (42P10) The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
 INSERT INTO tbl VALUES (1,4,7), (1,8,4) ON CONFLICT (a) DO UPDATE SET c = 5;
 
 # Conflict target does not match any index on the table, only valid conflict target would be: (a,b)
-statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+statement error (42P10) The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
 INSERT INTO tbl VALUES (1,4,7), (1,8,4) ON CONFLICT (b) DO UPDATE SET c = 5;
 
 # Conflict target matches the index on the table, conflict is resolved by the ON CONFLICT clause

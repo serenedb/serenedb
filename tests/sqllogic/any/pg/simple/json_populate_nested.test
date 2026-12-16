@@ -46,10 +46,10 @@ SELECT count(*) AS n FROM json_array_elements((SELECT json_agg(i) FROM generate_
 n
 3000
 
-statement error expected JSON array
+statement error (22P02) expected JSON array
 SELECT * FROM json_populate_record(NULL::json_nested_matrix, '{"d": [["x"], 1]}');
 
-statement error
+statement error (22023)
 SELECT * FROM json_populate_record(NULL::json_nested_pairs, '{"p": [1]}');
 ----
 db error: ERROR: cannot call populate_composite on a scalar
@@ -121,7 +121,7 @@ db error: ERROR: invalid input syntax for type integer: "x"
 
 
 onlyif serenedb
-statement error
+statement error (22P02)
 SELECT * FROM json_populate_record(NULL::json_nested_ints, '{"l": [1, "x"]}');
 ----
 db error: ERROR: Could not convert string 'x' to INT32

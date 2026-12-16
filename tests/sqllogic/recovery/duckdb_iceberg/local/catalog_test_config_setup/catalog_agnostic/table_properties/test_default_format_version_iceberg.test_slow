@@ -21,21 +21,21 @@ SELECT current_setting('iceberg_default_format_version');
 2
 
 # setting it to 1 is not implemented
-statement error
+statement error (0A000)
 set iceberg_default_format_version=1;
 ----
 <REGEX>:.*format-version 1.*
 
 
 # setting it to 4+ is an invalid configuration
-statement error
+statement error (22023)
 set iceberg_default_format_version=4;
 ----
 <REGEX>:.*iceberg_default_format_version.*
 
 
 # negative values are rejected by the UBIGINT type coercion
-statement error
+statement error (22023)
 set iceberg_default_format_version=-1;
 
 statement ok

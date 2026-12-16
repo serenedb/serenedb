@@ -127,7 +127,7 @@ swap	record	f	1	integer,text	b,o	a,b	INOUT a integer, OUT b text	record
 upto	integer	t	1	integer,integer	i,o	a,n	a integer, OUT n integer	SETOF integer
 
 
-statement error OUT and INOUT arguments aren't allowed in TABLE functions
+statement error (42601) OUT and INOUT arguments aren't allowed in TABLE functions
 CREATE FUNCTION fno.bad(a int, OUT b int) RETURNS TABLE(c int) LANGUAGE sql AS 'SELECT 1';
 
 
@@ -204,11 +204,11 @@ a	b
 1	2
 
 
-statement error return type mismatch in function declared to return record
+statement error (42P13) return type mismatch in function declared to return record
 CREATE FUNCTION fno.too_wide(OUT a int, OUT b int) LANGUAGE sql AS 'SELECT 1, 2, 3';
 
 
-statement error return type mismatch in function declared to return record
+statement error (42P13) return type mismatch in function declared to return record
 CREATE FUNCTION fno.too_narrow(OUT a int, OUT b int) LANGUAGE sql AS 'SELECT 1';
 
 
@@ -227,19 +227,19 @@ m
 ok
 
 
-statement error function result type must be record because of OUT parameters
+statement error (42P13) function result type must be record because of OUT parameters
 CREATE FUNCTION fno.out_as_integer(OUT a integer, OUT b integer) RETURNS integer LANGUAGE sql AS 'SELECT 1, 2';
 
 
-statement error function result type must be record because of OUT parameters
+statement error (42P13) function result type must be record because of OUT parameters
 CREATE FUNCTION fno.out_as_setof(OUT a integer, OUT b integer) RETURNS SETOF integer LANGUAGE sql AS 'SELECT 1, 2';
 
 
-statement error function result type must be integer because of OUT parameters
+statement error (42P13) function result type must be integer because of OUT parameters
 CREATE FUNCTION fno.out_as_text(OUT a integer) RETURNS text LANGUAGE sql AS 'SELECT 1';
 
 
-statement error function result type must be integer because of OUT parameters
+statement error (42P13) function result type must be integer because of OUT parameters
 CREATE FUNCTION fno.out_as_record(OUT a integer) RETURNS record LANGUAGE sql AS 'SELECT 1';
 
 
@@ -292,5 +292,5 @@ statement ok
 DROP FUNCTION fno_array;
 
 
-statement error (column "nosuch" does not exist|Referenced column "nosuch" not found)
+statement error (42703) (column "nosuch" does not exist|Referenced column "nosuch" not found)
 SELECT (nosuch).* FROM (SELECT 1) t;

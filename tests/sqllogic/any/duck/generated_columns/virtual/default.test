@@ -12,15 +12,15 @@ statement ok
 INSERT INTO unit VALUES (4,5)
 
 # (ALTER) Generated columns can not be created with a DEFAULT constraint
-statement error syntax error at or near "GENERATED"
+statement error (42601) syntax error at or near "GENERATED"
 ALTER TABLE unit ADD COLUMN total_profit INTEGER DEFAULT 1 GENERATED ALWAYS AS (price * amount_sold) VIRTUAL;
 
 # Generated column failed to create
-statement error
+statement error (42703)
 SELECT total_profit FROM unit;
 
 # (CREATE) Generated columns can not be created with a DEFAULT constraint
-statement error
+statement error (42601)
 CREATE TABLE unit2 (
 	price INTEGER,
 	amount_sold INTEGER,
@@ -28,7 +28,7 @@ CREATE TABLE unit2 (
 );
 
 # Table doesnt exist
-statement error
+statement error (42P01)
 select * from unit2
 
 statement ok

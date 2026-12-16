@@ -67,7 +67,8 @@ static unique_ptr<OAuth2Credentials> ExtractOAuth2CredentialsFromSecret(const Ke
 	auto refresh_token = secret.TryGetValue("refresh_token");
 	if (!refresh_token.IsNull()) {
 		if (!client) {
-			throw InvalidInputException("Refresh-token credentials require both 'client_id' and 'client_secret'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Refresh-token credentials require both 'client_id' and 'client_secret'"));
 		}
 		auto refresh_credentials = make_uniq<RefreshTokenCredentials>(*client, refresh_token.ToString());
 		refresh_credentials->extra_http_headers = extra_http_headers;
@@ -76,7 +77,8 @@ static unique_ptr<OAuth2Credentials> ExtractOAuth2CredentialsFromSecret(const Ke
 	auto grant_type = secret.TryGetValue("oauth2_grant_type");
 	if (!grant_type.IsNull() && !grant_type.ToString().empty() &&
 	    !StringUtil::CIEquals(grant_type.ToString(), "client_credentials")) {
-		throw InvalidInputException("Unsupported OAuth2 grant type '%s'", grant_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported OAuth2 grant type '", grant_type.ToString(), "'"));
 	}
 	if (client) {
 		client->extra_http_headers = extra_http_headers;
@@ -91,7 +93,7 @@ static const ClientCredentials &GetClientCredentials(const OAuth2Credentials &cr
 	case OAuth2GrantType::REFRESH_TOKEN:
 		return credentials.Cast<RefreshTokenCredentials>().client_credentials;
 	default:
-		throw InternalException("Unsupported OAuth2 credentials grant type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported OAuth2 credentials grant type"));
 	}
 }
 
@@ -130,7 +132,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		break;
 	}
 	default:
-		throw InternalException("Unsupported OAuth2 credentials grant type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported OAuth2 credentials grant type"));
 	}
 
 	unique_ptr<HTTPResponse> response;
@@ -139,8 +141,8 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		response = APIUtils::Request(RequestType::POST_REQUEST, context, endpoint_builder, headers, post_data);
 	} catch (std::exception &ex) {
 		// Only catch actual transport/network errors (not HTTP errors)
-		ErrorData error(ex);
-		throw InvalidConfigurationException("Could not get token from %s: %s", uri, error.RawMessage());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+		                ERR_MSG("Could not get token from ", uri, ": ", ErrorData(ex).RawMessage()));
 	}
 
 	// Check HTTP status code
@@ -149,16 +151,17 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		JSONParseError parse_error;
 		auto doc = JSONDocument::TryParse(response->body.c_str(), response->body.size(), parse_error);
 		if (!doc) {
-			throw InvalidConfigurationException("Could not get token from %s: server returned invalid JSON", uri);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+			                ERR_MSG("Could not get token from ", uri, ": server returned invalid JSON"));
 		}
 		auto root = doc->GetRoot();
 		auto token_response = rest_api_objects::OAuthTokenResponse::FromJSON(root);
 
 		// Validate token_type is bearer
 		if (!StringUtil::CIEquals(token_response.token_type, "bearer")) {
-			throw NotImplementedException(
-			    "token_type return value '%s' is not supported, only supports 'bearer' currently.",
-			    token_response.token_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("token_type return value '", token_response.token_type,
+			                        "' is not supported, only supports 'bearer' currently."));
 		}
 
 		return token_response;
@@ -173,22 +176,28 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 				auto oauth_error = rest_api_objects::OAuthError::FromJSON(root);
 				const auto &description = oauth_error.error_description;
 				const auto &error_uri = oauth_error.error_uri;
-				throw InvalidConfigurationException(absl::StrCat(
-				    "OAuth2 token request failed (", magic_enum::enum_name(response->status), "): ", oauth_error._error,
-				    description ? " - " : "", description ? std::string_view {*description} : std::string_view {},
-				    error_uri ? " (see " : "", error_uri ? std::string_view {*error_uri} : std::string_view {},
-				    error_uri ? ")" : ""));
-			} catch (InvalidInputException &) {
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+				    ERR_MSG("OAuth2 token request failed (", magic_enum::enum_name(response->status),
+				            "): ", oauth_error._error, description ? " - " : "",
+				            description ? std::string_view {*description} : std::string_view {}, error_uri ? " (see " : "",
+				            error_uri ? std::string_view {*error_uri} : std::string_view {}, error_uri ? ")" : ""));
+			} catch (const irs::SqlException &ex) {
 				// Not a valid OAuth error response, fall through to generic error
+				if (ex.Error().errcode != ERRCODE_PROTOCOL_VIOLATION) {
+					throw;
+				}
 			}
 		}
 		// Generic client error
-		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    magic_enum::enum_name(response->status), response->body);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+		                ERR_MSG("Could not get token from ", uri, ": HTTP ", magic_enum::enum_name(response->status),
+		                        " - ", response->body));
 	} else {
 		// Server error or other status
-		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    magic_enum::enum_name(response->status), response->reason);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+		                ERR_MSG("Could not get token from ", uri, ": HTTP ", magic_enum::enum_name(response->status),
+		                        " - ", response->reason));
 	}
 }
 
@@ -226,25 +235,28 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 		iceberg_secret = IcebergCatalog::GetIcebergSecret(context, secret);
 		if (!iceberg_secret) {
 			if (!secret.empty()) {
-				throw InvalidConfigurationException("No ICEBERG secret by the name of '%s' could be found", secret);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+				                ERR_MSG("No ICEBERG secret by the name of '", secret, "' could be found"));
 			} else {
-				throw InvalidConfigurationException(
-				    "AUTHORIZATION_TYPE is 'oauth2', yet no 'secret' was provided, and no client_id+client_secret were "
-				    "provided. Please provide one of the listed options or change the 'authorization_type'.");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("AUTHORIZATION_TYPE is 'oauth2', yet no 'secret' was provided, and no "
+				                        "client_id+client_secret were provided. Please provide one of the listed options "
+				                        "or change the 'authorization_type'."));
 			}
 		}
 		auto &kv_iceberg_secret = dynamic_cast<const KeyValueSecret &>(*iceberg_secret->secret);
 		auto uri_from_secret = kv_iceberg_secret.TryGetValue("uri");
 		auto legacy_endpoint_from_secret = kv_iceberg_secret.TryGetValue("endpoint");
 		if (!uri_from_secret.IsNull() && !legacy_endpoint_from_secret.IsNull()) {
-			throw InvalidConfigurationException(
-			    "ICEBERG secret '%s' contains both 'uri' and deprecated 'endpoint'; use only 'uri'",
-			    iceberg_secret->secret->GetName().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("ICEBERG secret '", iceberg_secret->secret->GetName().GetIdentifierName(),
+			                        "' contains both 'uri' and deprecated 'endpoint'; use only 'uri'"));
 		}
 		if (input.catalog_uri.empty()) {
 			if (uri_from_secret.IsNull() && legacy_endpoint_from_secret.IsNull()) {
-				throw InvalidConfigurationException(
-				    "No 'uri' was given to attach, and no 'uri' could be retrieved from the ICEBERG secret!");
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				    ERR_MSG("No 'uri' was given to attach, and no 'uri' could be retrieved from the ICEBERG secret!"));
 			}
 			if (!legacy_endpoint_from_secret.IsNull()) {
 				context.WarnUser("The ICEBERG secret option 'endpoint' is deprecated; use 'uri' instead");
@@ -265,9 +277,9 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 			for (auto &entry : create_secret_options) {
 				option_names.insert(entry.first);
 			}
-			throw InvalidConfigurationException(
-			    "Both 'secret' and the following oauth2 option(s) were given: %s. These are mutually exclusive",
-			    absl::StrJoin(option_names, ", "));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Both 'secret' and the following oauth2 option(s) were given: ",
+			                        absl::StrJoin(option_names, ", "), ". These are mutually exclusive"));
 		}
 
 		CreateSecretInput create_secret_input;
@@ -322,8 +334,8 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 		legacy_endpoint_option_set |= StringUtil::CIEquals(named_param.first, "endpoint");
 	}
 	if (uri_option_set && legacy_endpoint_option_set) {
-		throw InvalidConfigurationException(
-		    "Both 'uri' and deprecated 'endpoint' were provided for an ICEBERG secret; use only 'uri'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Both 'uri' and deprecated 'endpoint' were provided for an ICEBERG secret; use only 'uri'"));
 	}
 	if (legacy_endpoint_option_set) {
 		context.WarnUser("The ICEBERG secret option 'endpoint' is deprecated; use 'uri' instead");
@@ -349,7 +361,8 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 				result->secret_map[Identifier(normalized_param_name)] = std::move(value);
 			}
 		} else {
-			throw InvalidInputException("Unknown named parameter passed to CreateIRCSecretFunction: %s", param_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unknown named parameter passed to CreateIRCSecretFunction: ", param_name));
 		}
 	}
 
@@ -371,16 +384,18 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 		    "'oauth2_server_uri' is not set, defaulting to deprecated '{uri}/v1/oauth/tokens' oauth2_server_uri");
 		server_uri = absl::StrCat(catalog_uri_it->second.ToString(), "/v1/oauth/tokens");
 	} else {
-		throw InvalidConfigurationException(
-		    "AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was provided, and no 'uri' was provided "
-		    "to fall back on. Please provide one or change the 'authorization_type'.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was provided, and no 'uri' "
+		                        "was provided to fall back on. Please provide one or change the "
+		                        "'authorization_type'."));
 	}
 
 	//! ---- Client ID + Client Secret ----
 	case_insensitive_set_t required_parameters {"client_id", "client_secret"};
 	for (auto &param : required_parameters) {
 		if (!result->secret_map.count(Identifier(param))) {
-			throw InvalidInputException("Missing required parameter '%s' for authorization_type 'oauth2'", param);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Missing required parameter '", param, "' for authorization_type 'oauth2'"));
 		}
 	}
 
@@ -402,9 +417,9 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 		if (grant_type_it != result->secret_map.end()) {
 			auto grant_type_to_use = grant_type_it->second.ToString();
 			if (!StringUtil::CIEquals(grant_type_to_use, "client_credentials")) {
-				throw InvalidInputException(
-				    "Unsupported option ('%s') for 'oauth2_grant_type', only supports 'client_credentials' currently",
-				    grant_type_to_use);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Unsupported option ('", grant_type_to_use,
+				                        "') for 'oauth2_grant_type', only supports 'client_credentials' currently"));
 			}
 		}
 		// Default scope for client_credentials grant

@@ -23,7 +23,7 @@ static Value MapToStruct(const Value &map) {
 	for (const auto &kv_child : children) {
 		auto kv_pair = StructValue::GetChildren(kv_child);
 		if (kv_pair.size() != 2) {
-			throw InvalidInputException("Invalid input passed to refresh_info");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid input passed to refresh_info"));
 		}
 
 		struct_fields.emplace_back(kv_pair[0].ToString(), kv_pair[1]);
@@ -70,22 +70,24 @@ private:
 		} else if (S3SecretConfig::TryApplySecretOption(input, name, value, *secret)) {
 			return;
 		} else {
-			throw InvalidInputException(
-			    absl::StrCat("Unknown named parameter passed to CreateSecretFunctionInternal: ", name));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unknown named parameter passed to CreateSecretFunctionInternal: ", name));
 		}
 	}
 
 	void SetBooleanOption(const string &name, const Value &value) {
 		if (value.type() != LogicalType::BOOLEAN) {
-			throw InvalidInputException("Invalid type passed to secret option: '%s', found '%s', expected: 'BOOLEAN'",
-			                            name, value.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Invalid type passed to secret option: '", name, "', found '", value.type().ToString(),
+			                        "', expected: 'BOOLEAN'"));
 		}
 		secret->secret_map[Identifier(name)] = Value::BOOLEAN(value.GetValue<bool>());
 	}
 
 	void SetRefresh(const Value &value) {
 		if (refresh) {
-			throw InvalidInputException("Can not set `refresh` and `refresh_info` at the same time");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Can not set `refresh` and `refresh_info` at the same time"));
 		}
 		refresh = StringUtil::Lower(value.GetValue<string>()) == "auto";
 		secret->secret_map["refresh"] = Value("auto");
@@ -99,7 +101,8 @@ private:
 
 	void SetRefreshInfo(const Value &value) {
 		if (refresh) {
-			throw InvalidInputException("Can not set `refresh` and `refresh_info` at the same time");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Can not set `refresh` and `refresh_info` at the same time"));
 		}
 		refresh = true;
 		secret->redact_keys.insert("refresh_info");
@@ -183,11 +186,14 @@ bool CreateS3SecretFunctions::TryRefreshS3Secret(ClientContext &context, const S
 		return true;
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		throw Exception(error.Type(),
-		                absl::StrCat("Exception thrown while trying to refresh secret ",
-		                             SQLQuotedIdentifier::ToString(secret_to_refresh.secret->GetName()),
-		                             ". To fix this, please recreate or remove the secret and try again. Error: '",
-		                             error.Message(), "'"));
+		auto message = absl::StrCat("Exception thrown while trying to refresh secret ",
+		                            SQLQuotedIdentifier::ToString(secret_to_refresh.secret->GetName()),
+		                            ". To fix this, please recreate or remove the secret and try again. Error: '",
+		                            error.Message(), "'");
+		if (error.Type() == ExceptionType::INVALID) {
+			THROW_SQL_ERROR(ERR_CODE(error.Code()), ERR_MSG(std::move(message)));
+		}
+		throw Exception(error.Type(), message);
 	}
 }
 
@@ -276,7 +282,9 @@ unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateSecretFunctionInternal(
 		if (input.type == HUGGINGFACE_TYPE) {
 			scope.push_back("hf://");
 		} else {
-			throw InternalException("Unknown secret type found in httpfs extension: %s", input.type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unknown secret type found in httpfs extension: ",
+			                        SQLQuotedIdentifier::ToString(input.type)));
 		}
 	}
 	auto return_value = make_uniq<KeyValueSecret>(scope, input.type, input.provider, input.name);

@@ -62,14 +62,14 @@ CREATE ROLE doc_temp IN ROLE doc_admins;
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: conflicting or redundant options
+statement error (42601) db error: ERROR: conflicting or redundant options
 CREATE ROLE doc_bad LOGIN NOLOGIN;
 
 # DOCS_TEST: example_008
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: role "doc_analyst" already exists
+statement error (42710) db error: ERROR: role "doc_analyst" already exists
 CREATE ROLE doc_analyst;
 
 # DOCS_TEST: example_009

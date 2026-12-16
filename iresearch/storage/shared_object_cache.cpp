@@ -127,7 +127,8 @@ SharedObjectCache::GetOrBuildInternal(std::string_view type, std::string_view ke
 	try {
 		auto built = build();
 		if (!built) {
-			throw InternalException("SharedObjectCache: build returned no entry for key \"%s\"", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("SharedObjectCache: build returned no entry for key \"", key, "\""));
 		}
 		const auto estimated_memory = built->GetEstimatedCacheMemory();
 		const idx_t size = estimated_memory.IsValid() ? estimated_memory.GetIndex() : 0;

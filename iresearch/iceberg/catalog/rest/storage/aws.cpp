@@ -61,7 +61,7 @@ const char *MethodName(RequestType request_type) {
 	case RequestType::POST_REQUEST:
 		return "POST";
 	default:
-		throw NotImplementedException("Cannot sign a request of type %s", magic_enum::enum_name(request_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot sign a request of type ", magic_enum::enum_name(request_type)));
 	}
 }
 
@@ -277,7 +277,7 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 		return x;
 	}
 	default:
-		throw NotImplementedException("Cannot make request of type %s", magic_enum::enum_name(request_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot make request of type ", magic_enum::enum_name(request_type)));
 	}
 }
 

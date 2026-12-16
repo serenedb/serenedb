@@ -66,35 +66,35 @@ SELECT
 0	170141183460469231731687303715884105720	-170141183460469231731687303715884105720
 
 # The rounded mathematical results exceed their input types.
-statement error
+statement error (22003)
 SELECT round(127::TINYINT, -1);
 
-statement error
+statement error (22003)
 SELECT round((-128)::TINYINT, -1);
 
-statement error
+statement error (22003)
 SELECT round(32767::SMALLINT, -1);
 
-statement error
+statement error (22003)
 SELECT round((-32768)::SMALLINT, -1);
 
-statement error
+statement error (22003)
 SELECT round(2147483647::INTEGER, -1);
 
-statement error
+statement error (22003)
 SELECT round((-2147483647 - 1)::INTEGER, -1);
 
-statement error
+statement error (22003)
 SELECT round(9223372036854775807::BIGINT, -1);
 
-statement error
+statement error (22003)
 SELECT round((-9223372036854775807 - 1)::BIGINT, -1);
 
-statement error
+statement error (22003)
 SELECT round(9223372036854775807::BIGINT, -19);
 
-statement error
+statement error (22003)
 SELECT round('170141183460469231731687303715884105727'::HUGEINT, -1);
 
-statement error
+statement error (22003)
 SELECT round('-170141183460469231731687303715884105728'::HUGEINT, -1);

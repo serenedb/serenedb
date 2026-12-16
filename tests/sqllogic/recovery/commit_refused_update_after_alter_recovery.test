@@ -24,7 +24,7 @@ ALTER TABLE cru_t ADD COLUMN c INTEGER;
 
 
 connection t1
-statement error
+statement error (40001)
 UPDATE cru_t SET v = v + 1 WHERE id = 2;
 ----
 db error: ERROR: table "cru_t" was altered by a concurrent transaction

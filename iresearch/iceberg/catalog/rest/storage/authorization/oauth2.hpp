@@ -16,7 +16,7 @@ struct OAuth2Credentials {
 	template <class TARGET>
 	const TARGET &Cast() const {
 		if (grant_type != TARGET::GRANT_TYPE) {
-			throw InternalException("OAuth2 credentials grant type mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OAuth2 credentials grant type mismatch"));
 		}
 		return static_cast<const TARGET &>(*this);
 	}

@@ -304,7 +304,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_short_line) {
       WordnetSynonymsTokenizer::Parse(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_wordnet_synonyms: failed to parse synonyms: "
                 "Failed parse "
                 "line 1");
@@ -324,7 +324,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_synonym) {
       WordnetSynonymsTokenizer::Parse(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_wordnet_synonyms: failed to parse synonyms: "
                 "Failed parse "
                 "line 1");
@@ -338,7 +338,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_second_line) {
     WordnetSynonymsTokenizer::Parse(data0);
     FAIL() << "expected irs::SqlException";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.message(),
+    EXPECT_EQ(e.Message(),
               "expand_wordnet_synonyms: failed to parse synonyms: Failed parse "
               "line 2");
   }
@@ -350,7 +350,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_line_more_param) {
     WordnetSynonymsTokenizer::Parse(data0);
     FAIL() << "expected irs::SqlException";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.message(),
+    EXPECT_EQ(e.Message(),
               "expand_wordnet_synonyms: failed to parse synonyms: Failed parse "
               "line 1");
   }
@@ -362,7 +362,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_line_less_param) {
     WordnetSynonymsTokenizer::Parse(data0);
     FAIL() << "expected irs::SqlException";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.message(),
+    EXPECT_EQ(e.Message(),
               "expand_wordnet_synonyms: failed to parse synonyms: Failed parse "
               "line 1");
   }

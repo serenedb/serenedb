@@ -38,7 +38,7 @@ unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedD
 		auto lower_name = StringUtil::Lower(entry.first);
 		if (lower_name == "secret") {
 			if (!result->secret.empty()) {
-				throw InvalidInputException("Duplicate 'secret' option detected!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Duplicate 'secret' option detected!"));
 			}
 			result->secret = StringUtil::Lower(entry.second.ToString());
 		} else if (lower_name == "sigv4_service") {

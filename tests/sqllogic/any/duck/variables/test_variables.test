@@ -48,7 +48,7 @@ SELECT GETVARIABLE('animals')
 ----
 {duck,goose}
 
-statement error can only handle a single value
+statement error (21000) can only handle a single value
 SET VARIABLE animals=UNNEST([1,2,3])
 
 # variable does not exist

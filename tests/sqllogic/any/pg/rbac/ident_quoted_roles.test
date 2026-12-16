@@ -122,7 +122,7 @@ t	t
 # raises the SAME 'does not exist' error on both engines.
 # ============================================================================
 
-statement error
+statement error (42704)
 SELECT has_table_privilege('ident_vedernikoff','ident_makak','SELECT');
 ----
 db error: ERROR: role "ident_vedernikoff" does not exist
@@ -130,7 +130,7 @@ db error: ERROR: role "ident_vedernikoff" does not exist
 
 # An entirely unknown role name is the same hard error.
 
-statement error
+statement error (42704)
 SELECT has_table_privilege('ident_NoSuchPudge','ident_makak','SELECT');
 ----
 db error: ERROR: role "ident_NoSuchPudge" does not exist
@@ -188,7 +188,7 @@ n
 # INSERT was revoked -> the real write is denied under the MixedCase identity.
 
 connection c_v user=ident_Vedernikoff password=ident_Vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO ident_makak VALUES (1, 'iceberg');
 ----
 db error: ERROR: permission denied for table ident_makak<slt:ignore>

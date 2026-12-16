@@ -70,7 +70,7 @@ SELECT id, num FROM read_csv('${__TEST_DIR__}/pushdown_errors.csv', columns = {'
 ----
 3	30
 
-statement error Could not convert string 'x' to INTEGER
+statement error (22P02) Could not convert string 'x' to INTEGER
 SELECT id, num FROM read_csv('${__TEST_DIR__}/pushdown_errors.csv', columns = {'id': 'INTEGER', 'name': 'VARCHAR', 'num': 'INTEGER'}, header = true, auto_detect = false) WHERE id = 2
 
 query

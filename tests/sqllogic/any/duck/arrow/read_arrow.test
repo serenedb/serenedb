@@ -41,7 +41,7 @@ SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/test.arrows
 ----
 15487
 
-statement error Invalid named parameter "made_up_option" for function read_arrow
+statement error (42883) Invalid named parameter "made_up_option" for function read_arrow
 SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/test.arrows', made_up_option = false);
 
 # Check with a filter and projection

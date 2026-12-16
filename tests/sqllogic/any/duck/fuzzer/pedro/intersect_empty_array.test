@@ -2,5 +2,5 @@ show-column-names false
 
 # description: Intersect empty array
 
-statement error Unimplemented
+statement error (42846) Unimplemented
 SELECT 2 INTERSECT VALUES([]);

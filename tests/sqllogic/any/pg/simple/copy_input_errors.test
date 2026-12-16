@@ -8,7 +8,7 @@ statement count 1
 COPY (SELECT 'abc' AS l) TO '${__TEST_DIR__}/cie_abc.csv' (FORMAT csv);
 
 
-statement error
+statement error (22P02)
 COPY cie (cash) FROM '${__TEST_DIR__}/cie_abc.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type money: "abc"
@@ -18,7 +18,7 @@ statement count 1
 COPY (SELECT '99999999999999999999' AS l) TO '${__TEST_DIR__}/cie_money_big.csv' (FORMAT csv);
 
 
-statement error
+statement error (22003)
 COPY cie (cash) FROM '${__TEST_DIR__}/cie_money_big.csv' (FORMAT csv);
 ----
 db error: ERROR: value "99999999999999999999" is out of range for type money
@@ -28,7 +28,7 @@ statement count 1
 COPY (SELECT '-' AS l) TO '${__TEST_DIR__}/cie_minus.csv' (FORMAT csv);
 
 
-statement error
+statement error (22P02)
 COPY cie (i) FROM '${__TEST_DIR__}/cie_minus.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer: "-"
@@ -38,7 +38,7 @@ statement count 1
 COPY (SELECT '-99999999999' AS l) TO '${__TEST_DIR__}/cie_int_low.csv' (FORMAT csv);
 
 
-statement error
+statement error (22003)
 COPY cie (i) FROM '${__TEST_DIR__}/cie_int_low.csv' (FORMAT csv);
 ----
 db error: ERROR: value "-99999999999" is out of range for type integer
@@ -48,7 +48,7 @@ statement count 1
 COPY (SELECT '2024-01' AS l) TO '${__TEST_DIR__}/cie_year_month.csv' (FORMAT csv);
 
 
-statement error
+statement error (22007)
 COPY cie (d) FROM '${__TEST_DIR__}/cie_year_month.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type date: "2024-01"
@@ -58,7 +58,7 @@ statement count 1
 COPY (SELECT '2024-00-01' AS l) TO '${__TEST_DIR__}/cie_month_zero.csv' (FORMAT csv);
 
 
-statement error
+statement error (22008)
 COPY cie (d) FROM '${__TEST_DIR__}/cie_month_zero.csv' (FORMAT csv);
 ----
 db error: ERROR: date/time field value out of range: "2024-00-01"
@@ -69,7 +69,7 @@ statement count 1
 COPY (SELECT '.5e10' AS l) TO '${__TEST_DIR__}/cie_fraction_exp.csv' (FORMAT csv);
 
 
-statement error
+statement error (22003)
 COPY cie (n3) FROM '${__TEST_DIR__}/cie_fraction_exp.csv' (FORMAT csv);
 ----
 db error: ERROR: numeric field overflow
@@ -80,7 +80,7 @@ statement count 1
 COPY (SELECT '5.e10' AS l) TO '${__TEST_DIR__}/cie_whole_exp.csv' (FORMAT csv);
 
 
-statement error
+statement error (22003)
 COPY cie (n3) FROM '${__TEST_DIR__}/cie_whole_exp.csv' (FORMAT csv);
 ----
 db error: ERROR: numeric field overflow
@@ -91,7 +91,7 @@ statement count 1
 COPY (SELECT '1234567890123456789' AS l) TO '${__TEST_DIR__}/cie_long.csv' (FORMAT csv);
 
 
-statement error
+statement error (22003)
 COPY cie (n4) FROM '${__TEST_DIR__}/cie_long.csv' (FORMAT csv);
 ----
 db error: ERROR: numeric field overflow
@@ -102,7 +102,7 @@ statement count 1
 COPY (SELECT '' AS l) TO '${__TEST_DIR__}/cie_empty.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY cie (n4) FROM '${__TEST_DIR__}/cie_empty.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type numeric: ""
@@ -123,7 +123,7 @@ statement count 1
 COPY (SELECT '\xff' AS l) TO '${__TEST_DIR__}/cie_escape_ff.csv' (FORMAT csv);
 
 
-statement error
+statement error (22021)
 COPY cie_text FROM '${__TEST_DIR__}/cie_escape_ff.csv' (FORMAT text);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -144,7 +144,7 @@ statement count 1
 COPY (SELECT '\x41 zz' AS l) TO '${__TEST_DIR__}/cie_bytea_space.csv' (FORMAT csv);
 
 
-statement error
+statement error (22023)
 COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_space.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid hexadecimal digit: "z"
@@ -154,7 +154,7 @@ statement count 1
 COPY (SELECT '\x4é' AS l) TO '${__TEST_DIR__}/cie_bytea_utf8.csv' (FORMAT csv);
 
 
-statement error
+statement error (22023)
 COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_utf8.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid hexadecimal digit: "é"
@@ -164,7 +164,7 @@ statement count 1
 COPY (SELECT '\x414' AS l) TO '${__TEST_DIR__}/cie_bytea_odd.csv' (FORMAT csv);
 
 
-statement error
+statement error (22023)
 COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_odd.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid hexadecimal data: odd number of digits
@@ -174,7 +174,7 @@ statement count 1
 COPY (SELECT 'a\9' AS l) TO '${__TEST_DIR__}/cie_bytea_escape.csv' (FORMAT csv);
 
 
-statement error
+statement error (22P02)
 COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_escape.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type bytea
@@ -184,7 +184,7 @@ statement count 1
 COPY (SELECT '1_000_000_000_000' AS l) TO '${__TEST_DIR__}/cie_int_underscore.csv' (FORMAT csv);
 
 
-statement error
+statement error (22003)
 COPY cie (i) FROM '${__TEST_DIR__}/cie_int_underscore.csv' (FORMAT csv);
 ----
 db error: ERROR: value "1_000_000_000_000" is out of range for type integer

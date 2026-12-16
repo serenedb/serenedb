@@ -15,17 +15,17 @@ ALTER TABLE apk ADD PRIMARY KEY (a);
 
 
 # duplicate primary key is rejected
-statement error
+statement error (23505)
 INSERT INTO apk VALUES (1, 99);
 
 
 # a primary key implies NOT NULL
-statement error
+statement error (23502)
 INSERT INTO apk VALUES (NULL, 99);
 
 
 # a table may have only one primary key
-statement error
+statement error (42P16)
 ALTER TABLE apk ADD PRIMARY KEY (b);
 
 
@@ -39,7 +39,7 @@ statement count 2
 UPDATE apk SET b = b + 1;
 
 
-statement error (multiple primary keys for table "apk" are not allowed|table "apk" can have only one primary key)
+statement error (42P16) (multiple primary keys for table "apk" are not allowed|table "apk" can have only one primary key)
 ALTER TABLE apk ADD PRIMARY KEY (b);
 
 
@@ -52,7 +52,7 @@ statement ok
 ALTER TABLE apk ADD CONSTRAINT u_b UNIQUE (b);
 
 
-statement error
+statement error (23505)
 INSERT INTO apk VALUES (3, 10);
 
 
@@ -83,12 +83,12 @@ statement count 2
 INSERT INTO adup VALUES (1), (1);
 
 
-statement error
+statement error (23505)
 ALTER TABLE adup ADD PRIMARY KEY (a);
 
 
 # and so is ADD UNIQUE over the same data
-statement error
+statement error (23505)
 ALTER TABLE adup ADD UNIQUE (a);
 
 

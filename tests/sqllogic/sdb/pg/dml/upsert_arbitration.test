@@ -23,14 +23,14 @@ k	a	b
 3	30	z
 
 
-statement error
+statement error (21000)
 INSERT OR REPLACE INTO ua_rep VALUES (4, 40, 'p'), (4, 41, 'q');
 ----
 db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
 HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
 
 
-statement error
+statement error (21000)
 INSERT OR REPLACE INTO ua_rep VALUES (2, 21, 'p'), (2, 22, 'q');
 ----
 db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
@@ -248,7 +248,7 @@ statement count 1
 INSERT OR REPLACE INTO ua_parent VALUES (1, 2);
 
 
-statement error
+statement error (23503)
 INSERT OR REPLACE INTO ua_child VALUES (1, 7);
 ----
 db error: ERROR: insert or update on table "ua_child" violates foreign key constraint "ua_child_parent_fkey"
@@ -292,7 +292,7 @@ n	s
 4000	-8002000
 
 
-statement error
+statement error (21000)
 INSERT OR REPLACE INTO ua_many SELECT i % 3000 + 1, i FROM generate_series(1, 5000) t(i);
 ----
 db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time

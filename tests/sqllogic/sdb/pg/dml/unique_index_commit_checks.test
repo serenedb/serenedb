@@ -22,7 +22,7 @@ statement ok
 COMMIT
 
 connection b
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "uicc_empty_x"
@@ -62,7 +62,7 @@ statement ok
 COMMIT
 
 connection b
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "uicc_nulls_x"
@@ -167,7 +167,7 @@ connection a
 statement ok
 COMMIT
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM uicc_dropped_table
 ----
 db error: ERROR: Table with name uicc_dropped_table does not exist!
@@ -197,7 +197,7 @@ statement ok
 CREATE UNIQUE INDEX uicc_patch_x ON uicc_patch (x)
 
 connection b
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -231,7 +231,7 @@ statement ok
 CREATE UNIQUE INDEX uicc_patch_committed_x ON uicc_patch_committed (x)
 
 connection b
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update

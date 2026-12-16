@@ -22,10 +22,10 @@ SELECT 42
 ----
 <!REGEX>:quack
 
-statement error SELECT clause without selection list
+statement error (42601) SELECT clause without selection list
 SELECT
 
-statement error
+statement error (42601)
 SELECT
 ----
 <REGEX>:.*clause without selection list.*

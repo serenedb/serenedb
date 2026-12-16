@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE test (a INTEGER, b INTEGER);
 
 # insert too large value for domain should cause error
-statement error
+statement error (22003)
 INSERT INTO test VALUES (-1099511627776, 3)
 
 statement ok
@@ -26,14 +26,14 @@ SELECT b, AVG(a) FROM test GROUP BY b ORDER BY b;
 22	12.5
 
 # cast overflows
-statement error
+statement error (22003)
 SELECT cast(200 AS TINYINT)
 
-statement error
+statement error (22003)
 SELECT cast(-129 AS TINYINT)
 
 # addition overflow
-statement error Overflow
+statement error (22003) Overflow
 SELECT cast(100 AS TINYINT) + cast(100 AS TINYINT)
 
 # also with tables
@@ -43,7 +43,7 @@ CREATE TABLE test2 (a INTEGER, b TINYINT);
 statement ok
 INSERT INTO test2 VALUES (200, 60), (12, 60), (14, 60)
 
-statement error
+statement error (22003)
 SELECT cast(a AS TINYINT) FROM test2
 
 query
@@ -52,22 +52,22 @@ SELECT SUM(b) FROM test2
 180
 
 # subtraction
-statement error Overflow
+statement error (22003) Overflow
 SELECT 100::TINYINT - -50::TINYINT
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT 100::TINYINT * 2::TINYINT
 
 # tables
-statement error Overflow
+statement error (22003) Overflow
 SELECT 100::TINYINT + b::TINYINT FROM test2
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT 100::TINYINT - -b::TINYINT FROM test2
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT 100::TINYINT * b::TINYINT FROM test2
 
 # more complex expressions
-statement error Overflow
+statement error (22003) Overflow
 SELECT a + b FROM (SELECT cast(100 AS TINYINT) AS a, cast(100 AS TINYINT) AS b) tbl1

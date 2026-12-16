@@ -80,6 +80,7 @@ enum class PostgresConnectCheck { THROW_ON_CONNECTION_BAD, RETURN_ON_CONNECTION_
 class PostgresUtils {
 public:
 	static PGconn *PGConnect(const string &dsn, const string &attach_path);
+	static int RemoteSqlState(const PGresult *result);
 
 	static bool UseInformationSchemaIntrospection(optional_ptr<ClientContext> context);
 	static bool StalenessQueryEnabled(ClientContext &context);

@@ -37,7 +37,8 @@ CatalogTransaction SchemaCatalogEntry::GetCatalogTransaction(ClientContext &cont
 optional_ptr<CatalogEntry> SchemaCatalogEntry::CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info,
                                                            CatalogEntry &relation) {
 	if (relation.type != CatalogType::TABLE_ENTRY) {
-		throw NotImplementedException("CREATE INDEX on a %s is not supported", CatalogTypeToString(relation.type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("CREATE INDEX on a ", CatalogTypeToString(relation.type), " is not supported"));
 	}
 	return CreateIndex(transaction, info, relation.Cast<TableCatalogEntry>());
 }

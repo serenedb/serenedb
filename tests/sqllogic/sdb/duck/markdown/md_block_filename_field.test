@@ -90,12 +90,12 @@ SELECT rtrim(md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'cont
 ----
 t
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
                          'level': NULL::INTEGER, 'encoding': 'text',
                          'attributes': MAP{}, 'element_order': 0, 'filename': 'a.md'});
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT md_blocks_to_md([{'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
                            'level': NULL::INTEGER, 'encoding': 'text',
                            'attributes': MAP{}, 'element_order': 0, 'filename': 'a.md'}]);
@@ -106,27 +106,27 @@ SELECT md_blocks_to_md([{'kind': 'block', 'element_type': 'paragraph', 'content'
 # ---------------------------------------------------------------------------
 
 # filename present but NOT trailing -- the whole point of the 6.4 change
-statement error No function matches
+statement error (42883) No function matches
 SELECT md_block_to_md({'filename': 'a.md', 'kind': 'block', 'element_type': 'paragraph',
                          'content': 'hi', 'level': NULL::INTEGER, 'encoding': 'text',
                          'attributes': MAP{}::MAP(VARCHAR, VARCHAR), 'element_order': 0});
 
 # an eighth field under a different name
-statement error No function matches
+statement error (42883) No function matches
 SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
                          'level': NULL::INTEGER, 'encoding': 'text',
                          'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
                          'element_order': 0, 'src_path': 'a.md'});
 
 # a ninth field
-statement error No function matches
+statement error (42883) No function matches
 SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
                          'level': NULL::INTEGER, 'encoding': 'text',
                          'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
                          'element_order': 0, 'filename': 'a.md', 'extra': 1});
 
 # filename with a non-VARCHAR type
-statement error No function matches
+statement error (42883) No function matches
 SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
                          'level': NULL::INTEGER, 'encoding': 'text',
                          'attributes': MAP{}::MAP(VARCHAR, VARCHAR),

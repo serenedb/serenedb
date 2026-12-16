@@ -13,7 +13,7 @@ statement ok
 INSERT INTO test VALUES (11, 22), (13, 22), (12, 21)
 
 # aggregates cannot be nested
-statement error
+statement error (42803)
 SELECT SUM(SUM(41)), COUNT(*);
 
 # simple aggregates without group by
@@ -83,7 +83,7 @@ SELECT b, SUM(a), COUNT(*), SUM(a+2) FROM test WHERE a <= 12 GROUP BY b ORDER BY
 22	11	1	13
 
 # nested aggregate in group by
-statement error
+statement error (42803)
 SELECT b % 2 AS f, COUNT(SUM(a)) FROM test GROUP BY f;
 
 statement ok
@@ -111,7 +111,7 @@ SELECT i, i + 10 FROM integers GROUP BY i ORDER BY i
 3	13
 
 # using non-group column and non-aggregate should throw an error
-statement error
+statement error (42803)
 SELECT i, SUM(j), j FROM integers GROUP BY i ORDER BY i
 
 # but it works if we wrap it in FIRST() or LAST()
@@ -176,7 +176,7 @@ NULL	NULL	NULL
 
 # aliases can only be referenced in the GROUP BY as the root column: operations not allowed
 # CONTROVERSIAL: this query DOES work in SQLite
-statement error aliases cannot be used as part of an expression in the GROUP BY
+statement error (42703) aliases cannot be used as part of an expression in the GROUP BY
 SELECT 1 AS k, SUM(i) FROM integers GROUP BY k+1 ORDER BY 2;
 
 # group by column refs should be recognized, even if one uses an explicit table specifier and the other does not

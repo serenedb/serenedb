@@ -75,14 +75,14 @@ ALTER TABLE my_events RESET (compaction_interval);
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 CREATE INDEX my_events_idx ON my_events USING inverted (msg) WITH (compaction_interval = 0);
 ----
 db error: ERROR: compaction_interval is a table option
 HINT: Change it with ALTER TABLE ... SET (compaction_interval = ...).
 
 
-statement error
+statement error (0A000)
 CREATE INDEX my_events_idx ON my_events USING inverted (msg) WITH (row_group_size = 4096);
 ----
 db error: ERROR: row_group_size is a table option

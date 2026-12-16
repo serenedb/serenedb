@@ -14,7 +14,7 @@ SELECT flatten([[1, 2], [3, 4]])
 ----
 {1,2,3,4}
 
-statement error
+statement error (42883)
 SELECT flatten(1)
 
 # empty nested list
@@ -132,10 +132,10 @@ SELECT i, flatten([[1, 2], [3, 4]]) FROM nested_lists
 3	{1,2,3,4}
 
 # Issue #6856 - flatten() segfaults when called on bad input
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 select flatten(42);
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 select flatten([1, 2]);
 
 query

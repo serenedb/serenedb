@@ -130,7 +130,7 @@ statement ok
 SET TIME ZONE 'GMT+18:00';
 
 
-statement error
+statement error (22009)
 SELECT (TIMESTAMPTZ_NS '2024-07-15 16:34:56.789123456+00')::TIMETZ AS ttz;
 ----
 db error: ERROR: Time zone offset 18:00:00 is out of range, expected a value between -15:59:59 and +15:59:59

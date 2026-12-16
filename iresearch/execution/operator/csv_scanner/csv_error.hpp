@@ -112,6 +112,7 @@ public:
 	idx_t row_byte_position {};
 	//! Byte Position where error occurred.
 	optional_idx byte_position;
+	int errcode = 0;
 	string sqlstate;
 	string detail;
 	string hint;

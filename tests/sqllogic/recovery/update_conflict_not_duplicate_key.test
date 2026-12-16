@@ -20,7 +20,7 @@ BEGIN;
 
 
 connection late
-statement async error
+statement async error (40001)
 UPDATE ucd SET v = v + 1 WHERE id = 1;
 ----
 db error: ERROR: could not serialize access due to concurrent update

@@ -134,7 +134,8 @@ struct YearTransform {
 			return Value::INTEGER(year - Date::EPOCH_YEAR);
 		}
 		default:
-			throw NotImplementedException("'year' transform for type %s", constant.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("'year' transform for type ", constant.type().ToString()));
 		}
 		return constant;
 	}
@@ -186,7 +187,8 @@ struct MonthTransform {
 			return Value::INTEGER((year - Date::EPOCH_YEAR) * 12 + (month - 1));
 		}
 		default:
-			throw NotImplementedException("'month' transform for type %s", constant.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("'month' transform for type ", constant.type().ToString()));
 		}
 		return constant;
 	}
@@ -231,7 +233,8 @@ struct DayTransform {
 			return Value::INTEGER(val.days);
 		}
 		default:
-			throw NotImplementedException("'day' transform for type %s", constant.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("'day' transform for type ", constant.type().ToString()));
 		}
 		return constant;
 	}
@@ -275,7 +278,8 @@ struct HourTransform {
 			return Value::INTEGER(static_cast<int32_t>(IcebergFloorDiv(val.value, Interval::NANOS_PER_HOUR)));
 		}
 		default:
-			throw NotImplementedException("'hour' transform for type %s", constant.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("'hour' transform for type ", constant.type().ToString()));
 		}
 		return constant;
 	}

@@ -3,13 +3,13 @@ show-column-names false
 # description: Issue #3365: Undefined behavior at bitwise.cpp:148:38
 
 # issue tests
-statement error
+statement error (22003)
 SELECT 1000::bigint<<55;
 ----
 <REGEX>:.*Overflow in left shift.*
 
 
-statement error
+statement error (22003)
 SELECT 256::bigint<<55;
 ----
 <REGEX>:.*Overflow in left shift.*
@@ -27,7 +27,7 @@ SELECT 0::bigint<<999;
 
 # all integer types
 # tinyint
-statement error
+statement error (22003)
 SELECT 10::tinyint<<4::tinyint;
 ----
 <REGEX>:.*Overflow in left shift.*
@@ -39,26 +39,26 @@ SELECT 10::tinyint<<3::tinyint;
 80
 
 # cannot left shift negative numbers
-statement error
+statement error (22003)
 SELECT (-128)::tinyint<<0::tinyint;
 ----
 <REGEX>:.*Cannot left-shift.*
 
 
-statement error
+statement error (22003)
 SELECT (-10)::tinyint<<4::tinyint;
 ----
 <REGEX>:.*Cannot left-shift.*
 
 
-statement error
+statement error (22003)
 SELECT (-10)::tinyint<<3::tinyint;
 ----
 <REGEX>:.*Cannot left-shift.*
 
 
 # smallint
-statement error
+statement error (22003)
 SELECT 1000::smallint<<6::smallint;
 ----
 <REGEX>:.*Overflow in left shift.*
@@ -70,7 +70,7 @@ SELECT 1000::smallint<<5::smallint;
 32000
 
 # integer
-statement error
+statement error (22003)
 SELECT 1000::integer<<22::integer;
 ----
 <REGEX>:.*Overflow in left shift.*
@@ -82,7 +82,7 @@ SELECT 1000::integer<<21::integer;
 2097152000
 
 # bigint
-statement error
+statement error (22003)
 SELECT 1000::bigint<<54::bigint;
 ----
 <REGEX>:.*Overflow in left shift.*
@@ -94,7 +94,7 @@ SELECT 1000::bigint<<53::bigint;
 9007199254740992000
 
 # hugeint
-statement error
+statement error (22003)
 SELECT 1000::hugeint<<118::hugeint;
 ----
 <REGEX>:.*Overflow in left shift.*

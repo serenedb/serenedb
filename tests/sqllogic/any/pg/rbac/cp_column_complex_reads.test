@@ -65,7 +65,7 @@ babsky	weight
 
 # Join KEY uses an ungranted column (i.mop) -> refused on ccr_iceberg.
 connection c_ved2 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT i.id FROM ccr_iceberg i JOIN ccr_clickclack c ON i.mop = c.id;
 ----
 db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>
@@ -73,7 +73,7 @@ db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>
 
 # Projection references an ungranted column (c.secret) -> refused on ccr_clickclack.
 connection c_ved3 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT i.id, c.secret FROM ccr_iceberg i JOIN ccr_clickclack c ON i.id = c.id;
 ----
 db error: ERROR: permission denied for table ccr_clickclack<slt:ignore>
@@ -81,7 +81,7 @@ db error: ERROR: permission denied for table ccr_clickclack<slt:ignore>
 
 # WHERE predicate on an ungranted column (i.mop) -> refused on ccr_iceberg.
 connection c_ved4 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT i.id FROM ccr_iceberg i JOIN ccr_clickclack c ON i.id = c.id WHERE i.mop > 0;
 ----
 db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>
@@ -89,7 +89,7 @@ db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>
 
 # ORDER BY on an ungranted column (c.secret) -> refused on ccr_clickclack.
 connection c_ved5 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT i.id FROM ccr_iceberg i JOIN ccr_clickclack c ON i.id = c.id ORDER BY c.secret;
 ----
 db error: ERROR: permission denied for table ccr_clickclack<slt:ignore>
@@ -97,7 +97,7 @@ db error: ERROR: permission denied for table ccr_clickclack<slt:ignore>
 
 # GROUP BY on an ungranted column (i.mop) -> refused on ccr_iceberg.
 connection c_ved6 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT i.mop, count(*) FROM ccr_iceberg i JOIN ccr_clickclack c ON i.id = c.id GROUP BY i.mop;
 ----
 db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>
@@ -105,7 +105,7 @@ db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>
 
 # Aggregate argument is an ungranted column (c.secret) -> refused on ccr_clickclack.
 connection c_ved7 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT sum(c.secret) FROM ccr_iceberg i JOIN ccr_clickclack c ON i.id = c.id;
 ----
 db error: ERROR: permission denied for table ccr_clickclack<slt:ignore>
@@ -125,7 +125,7 @@ id
 
 # Subquery reads an ungranted column (mop) -> refused on ccr_iceberg.
 connection c_ved9 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM ccr_clickclack WHERE id IN (SELECT id FROM ccr_iceberg WHERE mop > 50);
 ----
 db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>
@@ -142,7 +142,7 @@ n
 
 # CTE reads an ungranted column (secret) -> refused on ccr_clickclack.
 connection c_ved11 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 WITH w AS (SELECT secret FROM ccr_clickclack) SELECT count(*) FROM w;
 ----
 db error: ERROR: permission denied for table ccr_clickclack<slt:ignore>
@@ -161,7 +161,7 @@ s
 
 # SUM over an ungranted column (mop) -> refused on ccr_iceberg.
 connection c_ved13 user=ccr_vedernikoff password=ccr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT sum(mop) FROM ccr_iceberg;
 ----
 db error: ERROR: permission denied for table ccr_iceberg<slt:ignore>

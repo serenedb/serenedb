@@ -58,20 +58,20 @@ serenedb_fdw	NULL
 
 
 connection c_alice user=efw_alice password=efw_pw
-statement error
+statement error (42501)
 CREATE SERVER efw_pg FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'efw');
 ----
 db error: ERROR: permission denied for foreign-data wrapper postgres_fdw
 
 
 connection c_alice user=efw_alice password=efw_pw
-statement error
+statement error (42501)
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_bob;
 ----
 db error: ERROR: permission denied for foreign-data wrapper postgres_fdw
 
 
-statement error
+statement error (42704)
 GRANT USAGE ON FOREIGN DATA WRAPPER efw_nosuch_fdw TO efw_alice;
 ----
 db error: ERROR: foreign-data wrapper "efw_nosuch_fdw" does not exist
@@ -138,14 +138,14 @@ classid	fdwname	deptype
 pg_foreign_data_wrapper	postgres_fdw	a
 
 
-statement error
+statement error (2BP01)
 DROP ROLE efw_bob;
 ----
 db error: ERROR: role "efw_bob" cannot be dropped because some objects depend on it
 DETAIL: privileges for foreign-data wrapper postgres_fdw
 
 
-statement error
+statement error (2BP01)
 REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM efw_alice;
 ----
 db error: ERROR: dependent privileges exist
@@ -172,7 +172,7 @@ clickhouse_fdw	{postgres=U/postgres}
 postgres_fdw	{postgres=U/postgres}
 
 
-statement error
+statement error (42704)
 ALTER SERVER efw_nosuch OWNER TO efw_carol;
 ----
 db error: ERROR: server "efw_nosuch" does not exist
@@ -183,7 +183,7 @@ GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_bob;
 
 
 connection c_bob user=efw_bob password=efw_pw
-statement error
+statement error (2F003)
 CREATE SERVER efw_bob_srv FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'efw', user 'efw');
 ----
 db error: ERROR: password is required
@@ -191,7 +191,7 @@ DETAIL: A server owned by a role without the SUPERUSER attribute must set a pass
 
 
 connection c_bob user=efw_bob password=efw_pw
-statement error
+statement error (42501)
 CREATE SERVER efw_bob_srv FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'efw', user 'efw', password 'efw', sslkey '${__TEST_DIR__}/efw.key');
 ----
 db error: ERROR: permission denied to use option "sslkey"
@@ -199,7 +199,7 @@ DETAIL: Only roles with the SUPERUSER attribute may own a server that sets it.
 
 
 connection c_bob user=efw_bob password=efw_pw
-statement error
+statement error (42501)
 CREATE SERVER efw_bob_srv FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'efw', user 'efw', password 'efw', secret 'efw_secret');
 ----
 db error: ERROR: permission denied to use option "secret"

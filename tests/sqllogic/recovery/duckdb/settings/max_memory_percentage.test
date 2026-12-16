@@ -37,19 +37,19 @@ SELECT current_setting('max_memory')
 ----
 1.0 GiB
 
-statement error
+statement error (22023)
 SET max_memory='150%'
 ----
 <REGEX>:.*Unable to parse valid percentage.*
 
 
-statement error
+statement error (22023)
 SET max_memory='-3%'
 ----
 <REGEX>:.*Unable to parse valid percentage.*
 
 
-statement error
+statement error (22023)
 SET max_memory='abc%'
 ----
 <REGEX>:.*Unable to parse valid percentage.*

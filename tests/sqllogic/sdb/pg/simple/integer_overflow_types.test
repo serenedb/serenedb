@@ -1,178 +1,178 @@
-statement error
+statement error (22003)
 SELECT 127::TINYINT + 1::TINYINT;
 ----
 db error: ERROR: Overflow in addition of INT8 (127 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT (-128)::TINYINT - 1::TINYINT;
 ----
 db error: ERROR: Overflow in subtraction of INT8 (-128 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 127::TINYINT * 2::TINYINT;
 ----
 db error: ERROR: Overflow in multiplication of INT8 (127 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 32767::SMALLINT + 1::SMALLINT;
 ----
 db error: ERROR: Overflow in addition of INT16 (32767 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT (-32768)::SMALLINT - 1::SMALLINT;
 ----
 db error: ERROR: Overflow in subtraction of INT16 (-32768 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 32767::SMALLINT * 2::SMALLINT;
 ----
 db error: ERROR: Overflow in multiplication of INT16 (32767 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 2147483647::INTEGER + 1::INTEGER;
 ----
 db error: ERROR: Overflow in addition of INT32 (2147483647 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT (-2147483648)::INTEGER - 1::INTEGER;
 ----
 db error: ERROR: Overflow in subtraction of INT32 (-2147483648 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 2147483647::INTEGER * 2::INTEGER;
 ----
 db error: ERROR: Overflow in multiplication of INT32 (2147483647 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 9223372036854775807::BIGINT + 1::BIGINT;
 ----
 db error: ERROR: Overflow in addition of INT64 (9223372036854775807 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT (-9223372036854775807 - 1)::BIGINT - 1::BIGINT;
 ----
 db error: ERROR: Overflow in subtraction of INT64 (-9223372036854775808 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 9223372036854775807::BIGINT * 2::BIGINT;
 ----
 db error: ERROR: Overflow in multiplication of INT64 (9223372036854775807 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 170141183460469231731687303715884105727::HUGEINT + 1::HUGEINT;
 ----
 db error: ERROR: Overflow in addition of INT128 (170141183460469231731687303715884105727 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT (-170141183460469231731687303715884105727 - 1)::HUGEINT - 1::HUGEINT;
 ----
 db error: ERROR: Overflow in subtraction of INT128 (-170141183460469231731687303715884105728 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 170141183460469231731687303715884105727::HUGEINT * 2::HUGEINT;
 ----
 db error: ERROR: Overflow in multiplication of INT128 (170141183460469231731687303715884105727 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 255::UTINYINT + 1::UTINYINT;
 ----
 db error: ERROR: Overflow in addition of UINT8 (255 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT 0::UTINYINT - 1::UTINYINT;
 ----
 db error: ERROR: Overflow in subtraction of UINT8 (0 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 255::UTINYINT * 2::UTINYINT;
 ----
 db error: ERROR: Overflow in multiplication of UINT8 (255 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 65535::USMALLINT + 1::USMALLINT;
 ----
 db error: ERROR: Overflow in addition of UINT16 (65535 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT 0::USMALLINT - 1::USMALLINT;
 ----
 db error: ERROR: Overflow in subtraction of UINT16 (0 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 65535::USMALLINT * 2::USMALLINT;
 ----
 db error: ERROR: Overflow in multiplication of UINT16 (65535 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 4294967295::UINTEGER + 1::UINTEGER;
 ----
 db error: ERROR: Overflow in addition of UINT32 (4294967295 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT 0::UINTEGER - 1::UINTEGER;
 ----
 db error: ERROR: Overflow in subtraction of UINT32 (0 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 4294967295::UINTEGER * 2::UINTEGER;
 ----
 db error: ERROR: Overflow in multiplication of UINT32 (4294967295 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 18446744073709551615::UBIGINT + 1::UBIGINT;
 ----
 db error: ERROR: Overflow in addition of UINT64 (18446744073709551615 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT 0::UBIGINT - 1::UBIGINT;
 ----
 db error: ERROR: Overflow in subtraction of UINT64 (0 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 18446744073709551615::UBIGINT * 2::UBIGINT;
 ----
 db error: ERROR: Overflow in multiplication of UINT64 (18446744073709551615 * 2)!
 
 
-statement error
+statement error (22003)
 SELECT 340282366920938463463374607431768211455::UHUGEINT + 1::UHUGEINT;
 ----
 db error: ERROR: Overflow in addition of UINT128 (340282366920938463463374607431768211455 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT 0::UHUGEINT - 1::UHUGEINT;
 ----
 db error: ERROR: Overflow in subtraction of UINT128 (0 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT 340282366920938463463374607431768211455::UHUGEINT * 2::UHUGEINT;
 ----
 db error: ERROR: Overflow in multiplication of UINT128 (340282366920938463463374607431768211455 * 2)!
@@ -192,37 +192,37 @@ FROM integer_overflow_errors WHERE i BETWEEN 1 AND 6;
 us_add	ui_add	ub_add	us_mul	ui_sub	ub_sub
 60000	3600000000	18000000000000000000	60000	1799999999	8999999999999999999
 
-statement error
+statement error (22003)
 SELECT max(us + us) FROM integer_overflow_errors;
 ----
 db error: ERROR: Overflow in addition of UINT16 (35000 + 35000)!
 
 
-statement error
+statement error (22003)
 SELECT max(ui + ui) FROM integer_overflow_errors;
 ----
 db error: ERROR: Overflow in addition of UINT32 (2400000000 + 2400000000)!
 
 
-statement error
+statement error (22003)
 SELECT max(us * us) FROM integer_overflow_errors;
 ----
 db error: ERROR: Overflow in multiplication of UINT16 (5000 * 5000)!
 
 
-statement error
+statement error (22003)
 SELECT max(ui * ui) FROM integer_overflow_errors;
 ----
 db error: ERROR: Overflow in multiplication of UINT32 (300000000 * 300000000)!
 
 
-statement error
+statement error (22003)
 SELECT max(ui - 1::UINTEGER) FROM integer_overflow_errors;
 ----
 db error: ERROR: Overflow in subtraction of UINT32 (0 - 1)!
 
 
-statement error
+statement error (22003)
 SELECT max(ub - 1::UBIGINT) FROM integer_overflow_errors;
 ----
 db error: ERROR: Overflow in subtraction of UINT64 (0 - 1)!

@@ -83,7 +83,7 @@ string MergeIntoAction::ToString() const {
 		                expressions.empty() ? string() : expressions[0]->ToString());
 		break;
 	default:
-		throw InternalException("Unsupported merge action in ToString");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported merge action in ToString"));
 	}
 	return result;
 }

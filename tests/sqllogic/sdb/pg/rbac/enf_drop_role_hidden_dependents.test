@@ -64,7 +64,7 @@ GRANT SELECT ON edrh_shown.edrh_listed TO edrh_victim, edrh_creator;
 
 
 connection c_edrh user=edrh_creator password=edrh_pw
-statement error
+statement error (2BP01)
 DROP ROLE edrh_victim;
 ----
 db error: ERROR: role "edrh_victim" cannot be dropped because some objects depend on it
@@ -72,7 +72,7 @@ DETAIL: privileges for table edrh_shown.edrh_listed
 4 other objects
 
 
-statement error
+statement error (2BP01)
 DROP ROLE edrh_victim;
 ----
 db error: ERROR: role "edrh_victim" cannot be dropped because some objects depend on it

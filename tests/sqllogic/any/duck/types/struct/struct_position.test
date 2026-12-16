@@ -262,7 +262,7 @@ SELECT struct_position(ROW(1.0::FLOAT, 2.0::DOUBLE), 1.0::FLOAT), struct_positio
 # ==========================================================
 # Errors
 # ==========================================================
-statement error
+statement error (42804)
 SELECT struct_position({'a': 1, 'b': 2}, 2);
 ----
 <REGEX>:.*"struct_position" can only be used on unnamed structs.*

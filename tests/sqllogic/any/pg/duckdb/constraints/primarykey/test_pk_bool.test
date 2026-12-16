@@ -7,7 +7,7 @@ statement ok
 INSERT INTO integers VALUES (1, false), (1, true), (2, false)
 
 # duplicate value!
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, false)
 
 statement ok

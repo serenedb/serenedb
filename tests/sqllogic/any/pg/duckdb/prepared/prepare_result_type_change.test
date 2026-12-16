@@ -18,7 +18,7 @@ PREPARE untyped AS SELECT $1
 statement ok
 ALTER TABLE t ADD COLUMN b VARCHAR
 
-statement error cached plan must not change result type
+statement error (0A000) cached plan must not change result type
 EXECUTE star
 
 query
@@ -54,8 +54,8 @@ a	b
 statement ok
 ALTER TABLE t ALTER a TYPE BIGINT
 
-statement error cached plan must not change result type
+statement error (0A000) cached plan must not change result type
 EXECUTE star
 
-statement error cached plan must not change result type
+statement error (0A000) cached plan must not change result type
 EXECUTE plus(1)

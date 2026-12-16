@@ -44,7 +44,7 @@ db error: ERROR: permission denied for table etc_child
 
 skipif postgres
 connection c_etc user=etc_cleaner password=etc_pw
-statement error
+statement error (42501)
 TRUNCATE etc_parent CASCADE;
 ----
 db error: ERROR: permission denied for another table that references "etc_parent"
@@ -60,7 +60,7 @@ db error: ERROR: permission denied for table etc_child
 
 skipif postgres
 connection c_etc user=etc_cleaner password=etc_pw
-statement error
+statement error (42P01)
 TRUNCATE etc_parent, etc_child;
 ----
 db error: ERROR: Table with name etc_child does not exist!<slt:ignore>

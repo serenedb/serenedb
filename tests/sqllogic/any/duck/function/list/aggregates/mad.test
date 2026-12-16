@@ -93,10 +93,10 @@ SELECT list_mad([NULL::${type}])
 
 endloop
 
-statement error
+statement error (42883)
 SELECT list_mad([INTERVAL 1 YEAR])
 
-statement error
+statement error (42883)
 SELECT list_mad([NULL::INTERVAL])
 
 # extreme values

@@ -60,7 +60,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM zc_pb;
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -77,7 +77,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved2 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT 1 FROM zc_pb;
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -94,7 +94,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved3 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM zc_pb WHERE false;
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -111,7 +111,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved4 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT EXISTS(SELECT 1 FROM zc_pb);
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -198,7 +198,7 @@ db error: ERROR: permission denied for table zc_pa<slt:ignore>
 
 skipif postgres
 connection c_ved7 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM zc_pa;
 ----
 db error: ERROR: Table with name zc_pa does not exist!<slt:ignore>

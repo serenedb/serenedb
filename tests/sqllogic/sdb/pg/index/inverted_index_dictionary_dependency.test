@@ -22,7 +22,7 @@ statement ok
 CREATE INDEX idd_i ON idd_s.idd_t USING inverted (id, body idd_d);
 
 
-statement error
+statement error (2BP01)
 DROP TEXT SEARCH DICTIONARY idd_s.idd_d;
 ----
 db error: ERROR: cannot drop text search dictionary idd_d because other objects depend on it
@@ -56,7 +56,7 @@ statement ok
 CREATE INDEX idd_h_i ON idd_h USING inverted (id, body hnsw);
 
 
-statement error
+statement error (2BP01)
 DROP TEXT SEARCH DICTIONARY hnsw;
 ----
 db error: ERROR: cannot drop text search dictionary hnsw because other objects depend on it
@@ -76,7 +76,7 @@ CALL es_create_index('idd_es', '{"mappings":{"properties":{"title":{"type":"text
 acknowledged
 t
 
-statement error
+statement error (2BP01)
 DROP TEXT SEARCH DICTIONARY es.standard;
 ----
 db error: ERROR: cannot drop text search dictionary standard because other objects depend on it

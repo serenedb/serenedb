@@ -35,7 +35,7 @@ GROUP BY (), ()
 ----
 1200
 
-statement error
+statement error (42803)
 SELECT
     *
 FROM tbl_ProductSales
@@ -81,7 +81,7 @@ GROUP BY Product_Category, Product_Name
 400
 500
 
-statement error
+statement error (42601)
 SELECT
     CAST(SUM(TotalSales) as BIGINT) AS TotalSales
 FROM tbl_ProductSales
@@ -134,7 +134,7 @@ Fashion	Shirt	500
 Game	NULL	600
 NULL	NULL	1200
 
-statement error
+statement error (42601)
 SELECT
     CAST(SUM(TotalSales) as BIGINT) AS TotalSales
 FROM tbl_ProductSales
@@ -472,7 +472,7 @@ GROUP BY CUBE((Product_Category, Product_Name), ColID), ColID, ROLLUP((Product_C
 400
 500
 
-statement error
+statement error (42601)
 SELECT
     CAST(SUM(TotalSales) as BIGINT) AS TotalSales
 FROM tbl_ProductSales

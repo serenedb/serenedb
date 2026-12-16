@@ -39,14 +39,14 @@ statement ok
 SET ROLE sbk_watcher;
 
 
-statement error
+statement error (42501)
 SELECT pg_cancel_backend(pg_backend_pid());
 ----
 db error: ERROR: permission denied to cancel query
 DETAIL: Only roles with the SUPERUSER attribute may cancel queries of roles with the SUPERUSER attribute.
 
 
-statement error
+statement error (42501)
 SELECT pg_terminate_backend(pg_backend_pid());
 ----
 db error: ERROR: permission denied to terminate process
@@ -63,7 +63,7 @@ INSERT INTO sbk_pids SELECT pg_backend_pid();
 
 
 connection c_watcher user=sbk_watcher password=sbk_watcher_pw
-statement error
+statement error (42501)
 SELECT pg_cancel_backend(pid) FROM sbk_pids;
 ----
 db error: ERROR: permission denied to cancel query
@@ -71,7 +71,7 @@ DETAIL: Only roles with privileges of the role whose query is being canceled or 
 
 
 connection c_watcher user=sbk_watcher password=sbk_watcher_pw
-statement error
+statement error (42501)
 SELECT pg_terminate_backend(pid) FROM sbk_pids;
 ----
 db error: ERROR: permission denied to terminate process
@@ -91,7 +91,7 @@ t
 
 
 connection c_worker user=sbk_worker password=sbk_worker_pw
-statement error
+statement error (57014)
 SELECT pg_cancel_backend(pg_backend_pid());
 ----
 db error: ERROR: canceling statement due to user request

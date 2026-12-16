@@ -3,10 +3,10 @@ show-column-names false
 # description: Test interactions with the SYSTEM catalog
 
 # cannot detach system/temp catalogs
-statement error
+statement error (3D000)
 DETACH DATABASE system
 
-statement error
+statement error (3D000)
 DETACH DATABASE temp
 
 # cannot create entries in the system catalog
@@ -16,7 +16,7 @@ CREATE SCHEMA system.eek
 
 # DUCKDB_ERROR: system catalog
 skipif duckdb
-statement error
+statement error (3F000)
 CREATE SCHEMA system.eek
 
 onlyif duckdb
@@ -25,7 +25,7 @@ CREATE TABLE system.main.integers(i INTEGER)
 
 # DUCKDB_ERROR: system catalog
 skipif duckdb
-statement error
+statement error (3F000)
 CREATE TABLE system.main.integers(i INTEGER)
 
 onlyif duckdb
@@ -34,7 +34,7 @@ CREATE VIEW system.main.integers AS SELECT 42
 
 # DUCKDB_ERROR: system catalog
 skipif duckdb
-statement error
+statement error (3F000)
 CREATE VIEW system.main.integers AS SELECT 42
 
 onlyif duckdb
@@ -43,7 +43,7 @@ CREATE SEQUENCE system.main.seq
 
 # DUCKDB_ERROR: system catalog
 skipif duckdb
-statement error
+statement error (3F000)
 CREATE SEQUENCE system.main.seq
 
 onlyif duckdb
@@ -52,7 +52,7 @@ CREATE MACRO system.main.my_macro(a,b) AS a+b
 
 # DUCKDB_ERROR: system catalog
 skipif duckdb
-statement error
+statement error (3F000)
 CREATE MACRO system.main.my_macro(a,b) AS a+b
 
 onlyif duckdb
@@ -61,5 +61,5 @@ CREATE TYPE system.main.rainbow AS ENUM ('red', 'orange', 'yellow', 'green', 'bl
 
 # DUCKDB_ERROR: system catalog
 skipif duckdb
-statement error
+statement error (3F000)
 CREATE TYPE system.main.rainbow AS ENUM ('red', 'orange', 'yellow', 'green', 'blue', 'purple');

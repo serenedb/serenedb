@@ -82,7 +82,7 @@ a
 t
 
 
-statement error out of range
+statement error (22003) out of range
 SELECT fnr.too_big();
 
 

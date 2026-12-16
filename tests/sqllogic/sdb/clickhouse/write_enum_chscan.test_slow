@@ -40,7 +40,7 @@ n
 
 # A label outside the ClickHouse enum definition is rejected with a clear
 # error (clickhouse-cpp's raw std::map::at would otherwise escape).
-statement error
+statement error (22P02)
 INSERT INTO che.default.ce_enum_t VALUES (5, 'confused');
 ----
 db error: ERROR: Unknown label "confused" for a ClickHouse Enum column<slt:ignore>

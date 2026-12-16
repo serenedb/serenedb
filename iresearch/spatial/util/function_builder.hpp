@@ -159,7 +159,8 @@ void ScalarFunctionBuilder::AddVariant(CALLBACK &&callback) {
 
 	// A return type is required
 	if (builder.function.GetReturnType().id() == LogicalTypeId::INVALID) {
-		throw InternalException("Return type not set in ScalarFunctionBuilder::AddVariant");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Return type not set in ScalarFunctionBuilder::AddVariant"));
 	}
 
 	// Add the new variant to the set

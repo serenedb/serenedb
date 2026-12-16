@@ -106,31 +106,31 @@ select log(2, 64)
 ----
 6
 
-statement error
+statement error (2201E)
 select log(0, 64)
 ----
 <REGEX>:.*cannot take logarithm.*
 
 
-statement error
+statement error (2201E)
 select log(2, 0)
 ----
 <REGEX>:.*cannot take logarithm.*
 
 
-statement error
+statement error (2201E)
 select log(-1, 64)
 ----
 <REGEX>:.*cannot take logarithm.*
 
 
-statement error
+statement error (2201E)
 select log(2, -1)
 ----
 <REGEX>:.*cannot take logarithm.*
 
 
-statement error
+statement error (22012)
 select log(1, 64)
 ----
 <REGEX>:.*division by zero.*
@@ -171,19 +171,19 @@ select log('NaN'::DOUBLE, 64)
 ----
 NaN
 
-statement error
+statement error (2201E)
 select log('-Inf'::DOUBLE, 64)
 ----
 <REGEX>:.*cannot take logarithm.*
 
 
-statement error
+statement error (2201E)
 select log(64, '-Inf'::DOUBLE)
 ----
 <REGEX>:.*cannot take logarithm.*
 
 
-statement error
+statement error (2201E)
 select log(2, -1)
 ----
 <REGEX>:.*cannot take logarithm.*

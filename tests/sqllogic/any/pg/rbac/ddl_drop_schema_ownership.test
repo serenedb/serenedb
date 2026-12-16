@@ -30,7 +30,7 @@ db error: ERROR: must be owner of schema dss_clickclack<slt:ignore>
 
 skipif postgres
 connection c_ved user=dss_vedernikoff password=dss_vedernikoff_pw
-statement error
+statement error (3F000)
 DROP SCHEMA dss_clickclack;
 ----
 db error: ERROR: Schema with name dss_clickclack does not exist!<slt:ignore>

@@ -176,25 +176,25 @@ commit;
 statement ok
 set variable scan_task_list_9 = (select list(task) from (select * exclude(metadata) from saved_tasks) task);
 
-statement error missing required input column 'metadata'
+statement error (42703) missing required input column 'metadata'
 select * from iceberg_scan_tasks(getvariable('scan_task_list_9'));
 
 statement ok
 set variable scan_task_list_10 = (select list(task) from (select * replace(42::integer as file_path) from saved_tasks) task);
 
-statement error input column 'file_path' has unexpected type
+statement error (42804) input column 'file_path' has unexpected type
 select * from iceberg_scan_tasks(getvariable('scan_task_list_10'));
 
 statement ok
 set variable scan_task_list_11 = (select list(task) from (select * replace(NULL::variant as metadata) from saved_tasks) task);
 
-statement error metadata and schema_id cannot be NULL
+statement error (22004) metadata and schema_id cannot be NULL
 select * from iceberg_scan_tasks(getvariable('scan_task_list_11'));
 
 statement ok
 set variable scan_task_list_12 = (select list(task) from (select * replace(NULL::struct(wrong integer) as schema) from saved_tasks) task);
 
-statement error schema column does not match
+statement error (22023) schema column does not match
 select * from iceberg_scan_tasks(getvariable('scan_task_list_12'));
 
 # This error is reached only after scanning the first valid task, so refresh credentials.
@@ -208,7 +208,7 @@ select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_tasks_
 statement ok
 set variable scan_task_list_13 = (select list(task) from (select * from saved_tasks union all select * replace(snapshot_id+1 as snapshot_id) from saved_tasks) task);
 
-statement error requires one metadata document
+statement error (22023) requires one metadata document
 select * from iceberg_scan_tasks(getvariable('scan_task_list_13'));
 
 statement ok
@@ -217,25 +217,25 @@ rollback;
 statement ok
 set variable scan_task_list_14 = (select list(task) from (select * replace(-1::bigint as file_size_in_bytes) from saved_tasks) task);
 
-statement error nonnegative size
+statement error (22023) nonnegative size
 select * from iceberg_scan_tasks(getvariable('scan_task_list_14'));
 
 statement ok
 set variable scan_task_list_15 = (select list(task) from (select * replace('orc' as file_format) from saved_tasks) task);
 
-statement error only supports 'parquet'
+statement error (0A000) only supports 'parquet'
 select * from iceberg_scan_tasks(getvariable('scan_task_list_15'));
 
 statement ok
 set variable scan_task_list_16 = (select list(task) from (select * replace(-1::integer as schema_id) from saved_tasks) task);
 
-statement error schema_id is absent
+statement error (22023) schema_id is absent
 select * from iceberg_scan_tasks(getvariable('scan_task_list_16'));
 
 statement ok
 set variable scan_task_list_17 = (select list(task) from (select * replace(-1::integer as partition_spec_id) from saved_tasks) task);
 
-statement error partition_spec_id is absent
+statement error (22023) partition_spec_id is absent
 select * from iceberg_scan_tasks(getvariable('scan_task_list_17'));
 
 statement ok
@@ -270,7 +270,7 @@ commit;
 statement ok
 set variable scan_task_list_20 = (select list(task) from (select * replace(list_transform(delete_files, lambda d: struct_update(d, content := 0)) as delete_files) from deleted_tasks) task);
 
-statement error invalid delete content
+statement error (22023) invalid delete content
 select * from iceberg_scan_tasks(getvariable('scan_task_list_20'));
 
 # Re-plan the original snapshot in this transaction to acquire credentials for replay.
@@ -446,5 +446,5 @@ statement ok
 set variable scan_task_list_28 = (select list(task) from (select * replace(list_transform(delete_files,
  lambda d: struct_update(d, content_size_in_bytes := 1::bigint)) as delete_files) from dv_ranges) task);
 
-statement error invalid Puffin deletion-vector descriptor
+statement error (22023) invalid Puffin deletion-vector descriptor
 select * from iceberg_scan_tasks(getvariable('scan_task_list_28'));

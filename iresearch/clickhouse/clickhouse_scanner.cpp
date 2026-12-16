@@ -214,7 +214,8 @@ clickhouse::ColumnRef BuildLookupColumn(Vector &vec, idx_t count) {
 		return wrap(std::move(col));
 	}
 	default:
-		throw BinderException("clickhouse lookup key column type %s is not supported", type.ToString().c_str());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("clickhouse lookup key column type ", type.ToString(), " is not supported"));
 	}
 }
 
@@ -342,7 +343,10 @@ void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &con
 			bool needs_to_string = false;
 			try {
 				logical_type = ClickHouseTypeStringToLogicalType(col_type);
-			} catch (const NotImplementedException &) {
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+					throw;
+				}
 				// A column type with no DuckDB mapping must not make the WHOLE table
 				// unreadable: degrade this column to VARCHAR; the scan projects
 				// toString(col) so the wire carries a plain String.
@@ -600,7 +604,8 @@ OperatorResultType ClickHouseLookupScan(ExecutionContext &context, TableFunction
 			auto &block = *gstate.current_block;
 			auto ord_col = block[0]->As<clickhouse::ColumnInt64>();
 			if (!ord_col) {
-				throw BinderException("clickhouse_lookup expects an Int64 first result column");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("clickhouse_lookup expects an Int64 first result column"));
 			}
 			idx_t dst = output.size();
 			idx_t run_start = gstate.block_offset;
@@ -709,11 +714,11 @@ static BindInfo ClickHouseGetBindInfo(const optional_ptr<FunctionData> bind_data
 
 static void ClickHouseScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
                                     const BoundTableFunction &function) {
-	throw NotImplementedException("ClickHouseScanSerialize");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ClickHouseScanSerialize"));
 }
 
 static unique_ptr<FunctionData> ClickHouseScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
-	throw NotImplementedException("ClickHouseScanDeserialize");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ClickHouseScanDeserialize"));
 }
 
 // Report the remote table's approximate row count (captured at bind from

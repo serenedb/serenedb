@@ -9,14 +9,14 @@ CREATE TABLE tbl1 (
 );
 
 #Generated column references a foreign key directly
-statement error Failed to create foreign key: referenced column "b" is a generated column
+statement error (0A000) Failed to create foreign key: referenced column "b" is a generated column
 CREATE TABLE tbl2 (
 	a INTEGER,
 	b AS (a) REFERENCES tbl1(a),
 );
 
 #Creating a foreign key constraint on a generated column
-statement error Failed to create foreign key: referenced column "b" is a generated column
+statement error (0A000) Failed to create foreign key: referenced column "b" is a generated column
 CREATE TABLE tbl2 (
 	a INTEGER,
 	b AS (a),
@@ -27,7 +27,7 @@ CREATE TABLE tbl2 (
 # you have to create a UNIQUE/PRIMARY KEY constraint on a generated column first - which isn't supported (yet)
 
 #Create a table
-statement error
+statement error (0A000)
 CREATE TABLE tbl2 (
 	price INTEGER,
 	also_price AS (price) UNIQUE
@@ -43,7 +43,7 @@ CREATE TABLE tbl2 (
 );
 
 #Can not reference a generated column as foreign key
-statement error
+statement error (42830)
 CREATE TABLE tbl3 (
 	a INTEGER,
 	FOREIGN KEY (a) REFERENCES tbl2 (also_price)
@@ -82,5 +82,5 @@ INSERT INTO a VALUES (5);
 
 # DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
 skipif duckdb
-statement error
+statement error (23505)
 INSERT INTO a VALUES (5);

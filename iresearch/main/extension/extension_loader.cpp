@@ -62,11 +62,12 @@ void ExtensionLoader::CreateSchema(const Identifier &name) const {
 void ExtensionLoader::UseDefaultSchema(const Identifier &name) {
 	if (loader_info.extension_schema != DEFAULT_SCHEMA && name != DEFAULT_SCHEMA &&
 	    loader_info.extension_schema != name) {
-		throw InvalidInputException("Cannot set extension schema to %s, schema is already set to %s", name,
-		                            loader_info.extension_schema);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot set extension schema to ", SQLQuotedIdentifier::ToString(name),
+		                        ", schema is already set to ",
+		                        SQLQuotedIdentifier::ToString(loader_info.extension_schema)));
 	}
 	if (name == "pg_catalog") {
-		throw InvalidInputException("Cannot set default extension schema to %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot set default extension schema to ", SQLQuotedIdentifier::ToString(name)));
 	}
 	if (name == DEFAULT_SCHEMA) {
 		loader_info.extension_schema = Identifier::DefaultSchema();
@@ -79,9 +80,8 @@ void ExtensionLoader::AddSchemaToSearchPath(const Identifier &schema_name) const
 	// adds an explicitly set extension schema to the search path
 	if (loader_info.extension_schema != schema_name || schema_name == DEFAULT_SCHEMA ||
 	    loader_info.extension_schema == DEFAULT_SCHEMA) {
-		throw InvalidInputException("Cannot add schema %s to search path, first set the extension schema explicitly "
-		                            "with UseDefaultSchema()",
-		                            schema_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot add schema ", SQLQuotedIdentifier::ToString(schema_name),
+		                        " to search path, first set the extension schema explicitly with UseDefaultSchema()"));
 	}
 
 	// check if schema already exists in the system catalog
@@ -89,9 +89,8 @@ void ExtensionLoader::AddSchemaToSearchPath(const Identifier &schema_name) const
 	auto data = CatalogTransaction::GetSystemTransaction(db);
 	auto schema = system_catalog.GetSchema(data, schema_name, OnEntryNotFound::RETURN_NULL);
 	if (!schema) {
-		throw InvalidInputException("Cannot add schema %s to search path: schema does not exist. "
-		                            "Call CreateExtensionSchema() first.",
-		                            schema_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot add schema ", SQLQuotedIdentifier::ToString(schema_name),
+		                        " to search path: schema does not exist. Call CreateExtensionSchema() first."));
 	}
 
 	// TODO: remove extension schema from search path if loading extension failed
@@ -303,7 +302,8 @@ optional_ptr<CatalogEntry> ExtensionLoader::TryGetFunction(const Identifier &nam
 ScalarFunctionCatalogEntry &ExtensionLoader::GetFunction(const Identifier &name) {
 	auto catalog_entry = TryGetFunction(name);
 	if (!catalog_entry) {
-		throw InvalidInputException("Function with name %s not found in ExtensionLoader::GetFunction", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Function with name ", SQLQuotedIdentifier::ToString(name),
+		                        " not found in ExtensionLoader::GetFunction"));
 	}
 	return catalog_entry->Cast<ScalarFunctionCatalogEntry>();
 }
@@ -315,7 +315,8 @@ optional_ptr<CatalogEntry> ExtensionLoader::TryGetTableFunction(const Identifier
 TableFunctionCatalogEntry &ExtensionLoader::GetTableFunction(const Identifier &name) {
 	auto catalog_entry = TryGetTableFunction(name);
 	if (!catalog_entry) {
-		throw InvalidInputException("Function with name %s not found in ExtensionLoader::GetTableFunction", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Function with name ", SQLQuotedIdentifier::ToString(name),
+		                        " not found in ExtensionLoader::GetTableFunction"));
 	}
 	return catalog_entry->Cast<TableFunctionCatalogEntry>();
 }
@@ -327,7 +328,8 @@ optional_ptr<CatalogEntry> ExtensionLoader::TryGetAggregateFunction(const Identi
 AggregateFunctionCatalogEntry &ExtensionLoader::GetAggregateFunction(const Identifier &name) {
 	auto catalog_entry = TryGetAggregateFunction(name);
 	if (!catalog_entry) {
-		throw InvalidInputException("Function with name %s not found in ExtensionLoader::GetAggregateFunction", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Function with name ", SQLQuotedIdentifier::ToString(name),
+		                        " not found in ExtensionLoader::GetAggregateFunction"));
 	}
 	return catalog_entry->Cast<AggregateFunctionCatalogEntry>();
 }

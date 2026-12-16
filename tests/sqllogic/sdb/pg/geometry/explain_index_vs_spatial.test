@@ -38,7 +38,7 @@ statement ok
 CREATE TABLE no_crs(id INTEGER PRIMARY KEY, geo GEOMETRY)
 
 
-statement error
+statement error (22023)
 CREATE INDEX no_crs_idx ON no_crs USING inverted(id, geo geoshape)
 ----
 db error: ERROR: Column 'geo': GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')

@@ -13,7 +13,7 @@ statement ok
 COPY (SELECT 42::INTEGER i) TO '${__TEST_DIR__}/integers.parquet' (FIELD_IDS {i: 0})
 
 # can't combine with hive_partitioning
-statement error 'schema' cannot be combined with union_by_name=true or hive_partitioning=true
+statement error (42601) 'schema' cannot be combined with union_by_name=true or hive_partitioning=true
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/*.parquet', schema=map {
                     0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
@@ -27,7 +27,7 @@ COPY (
 ) TO '${__TEST_DIR__}/partitioned' (FIELD_IDS {i1: 5, i3: 3, i4: 2, i5: 1}, PARTITION_BY i1, FORMAT parquet, WRITE_PARTITION_COLUMNS)
 
 # cannot duplicate field_ids
-statement error Map keys must be unique
+statement error (22023) Map keys must be unique
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
                     0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},

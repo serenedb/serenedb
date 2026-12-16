@@ -25,13 +25,13 @@ statement ok
 PRAGMA perfect_ht_threshold=30;
 
 # the threshold has to be in range
-statement error
+statement error (22023)
 PRAGMA perfect_ht_threshold=-1;
 ----
 <REGEX>:.*out of range.*
 
 
-statement error
+statement error (22023)
 PRAGMA perfect_ht_threshold=100;
 ----
 <REGEX>:.*out of range.*

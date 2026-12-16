@@ -104,7 +104,8 @@ static unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &context
 	auto &file_input = TableFunctionFileBindInput::Get(input);
 	auto result = make_uniq<ReadSingleParquetFileData>();
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_parquet_file requires a non-NULL file name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("read_single_parquet_file requires a non-NULL file name"));
 	}
 	result->file = TableFunctionFileBindInput::GetFile(context, input);
 
@@ -205,7 +206,8 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal(Clie
 		// the reader produces a virtual column as a column of its own, appended after the ones the file has
 		auto virtual_entry = virtual_column_types.find(virtual_id);
 		if (virtual_entry == virtual_column_types.end()) {
-			throw InternalException("Unsupported virtual column id %d for read_single_parquet_file", virtual_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unsupported virtual column id ", virtual_id, " for read_single_parquet_file"));
 		}
 		const auto local_id = reader.columns.size();
 		reader.column_ids.push_back(MultiFileLocalColumnId(local_id));
@@ -253,8 +255,9 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal(Clie
 		// our caller planned which row groups of the file are read, and in which order
 		for (auto row_group : *file_input.partitions) {
 			if (row_group >= reader.NumRowGroups()) {
-				throw InvalidInputException("\"%s\" has fewer row groups than when the query was planned",
-				                            parquet_data.file.path);
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+				    ERR_MSG("\"", parquet_data.file.path, "\" has fewer row groups than when the query was planned"));
 			}
 		}
 		result->state.row_group_order = make_uniq<vector<idx_t>>(*file_input.partitions);
@@ -383,8 +386,9 @@ static void ReadSingleParquetFileFunction(ClientContext &context, TableFunctionI
 			}
 			break;
 		default:
-			throw InternalException("Unexpected result type %s scanning a parquet file",
-			                        magic_enum::enum_name(scan_result.GetResultType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unexpected result type ", magic_enum::enum_name(scan_result.GetResultType()),
+			                        " scanning a parquet file"));
 		}
 		if (gstate.CanRemoveFilterColumns()) {
 			output.ReferenceColumns(scanned, gstate.projection_ids);

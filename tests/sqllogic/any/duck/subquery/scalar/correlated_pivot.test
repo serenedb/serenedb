@@ -12,7 +12,7 @@ statement ok
 SET pivot_filter_threshold=0
 
 # pivot
-statement error PIVOT is not supported in correlated subqueries yet
+statement error (0A000) PIVOT is not supported in correlated subqueries yet
 SELECT DaysToManufacture, StandardCost, (SELECT ["0", "1", "2", "3", "4"] FROM
 	(SELECT DaysToManufacture, StandardCost) AS SourceTable
 	PIVOT
@@ -24,7 +24,7 @@ SELECT DaysToManufacture, StandardCost, (SELECT ["0", "1", "2", "3", "4"] FROM
 FROM Product
 
 # unpivot with exclude nulls (default)
-statement error PIVOT is not supported in correlated subqueries yet
+statement error (0A000) PIVOT is not supported in correlated subqueries yet
 SELECT DaysToManufacture, StandardCost, (SELECT cost FROM
 	(SELECT DaysToManufacture, StandardCost) AS SourceTable
 	PIVOT
@@ -40,7 +40,7 @@ SELECT DaysToManufacture, StandardCost, (SELECT cost FROM
 FROM Product
 
 # unpivot with include nulls
-statement error PIVOT is not supported in correlated subqueries yet
+statement error (0A000) PIVOT is not supported in correlated subqueries yet
 SELECT DaysToManufacture, StandardCost, (SELECT LIST(cost) FROM
 	(SELECT DaysToManufacture, StandardCost) AS SourceTable
 	PIVOT

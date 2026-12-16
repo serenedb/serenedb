@@ -141,7 +141,7 @@ struct ICUDateTrunc : public ICUDateFunc {
 		if (part_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			// Common case of constant part.
 			if (ConstantVector::IsNull(part_arg)) {
-				throw InternalException("ICUDateTrunc called with constant NULL bucket width");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICUDateTrunc called with constant NULL bucket width"));
 			}
 			const auto specifier = ConstantVector::GetData<string_t>(part_arg)->GetString();
 			auto truncator = TruncationFactory(GetDatePartSpecifier(specifier));
@@ -225,7 +225,8 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(DatePartSpecifier type)
 	case DatePartSpecifier::MICROSECONDS:
 		return ICUDateTrunc::TruncMicrosecond;
 	default:
-		throw NotImplementedException("Specifier type not implemented for ICU DATETRUNC");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for ICU DATETRUNC"));
 	}
 }
 

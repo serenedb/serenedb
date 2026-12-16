@@ -32,7 +32,7 @@ struct ClickHouseConnectionParams {
 };
 
 //! Parse a decimal port string strictly (no locale, no partial parse),
-//! throwing InvalidInputException on failure. Replaces std::stoul.
+//! throwing on failure. Replaces std::stoul.
 uint16_t ParseClickHousePort(std::string_view value);
 
 class ClickHouseConnection {

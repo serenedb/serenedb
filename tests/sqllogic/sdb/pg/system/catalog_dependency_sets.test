@@ -35,7 +35,7 @@ deptype
 n
 
 
-statement error
+statement error (2BP01)
 DROP TABLE cds.t
 ----
 db error: ERROR: cannot drop table cds.t because other objects depend on it
@@ -70,7 +70,7 @@ statement ok
 CREATE VIEW cds.rv AS SELECT a FROM cds.r
 
 
-statement error
+statement error (2BP01)
 DROP TABLE cds.r
 ----
 db error: ERROR: cannot drop table cds.r because other objects depend on it
@@ -174,7 +174,7 @@ statement ok
 DROP TABLE cds_pinned
 
 
-statement error
+statement error (2BP01)
 DROP ROLE cds_owner
 ----
 db error: ERROR: role "cds_owner" cannot be dropped because some objects depend on it

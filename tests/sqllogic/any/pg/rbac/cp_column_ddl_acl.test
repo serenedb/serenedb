@@ -121,7 +121,7 @@ dollarsky	NULL
 
 # No grant on the new column -> the grantee is refused.
 connection c_ved2 user=cda_vedernikoff password=cda_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT dollarsky FROM cda_iceberg;
 ----
 db error: ERROR: permission denied for table cda_iceberg<slt:ignore>

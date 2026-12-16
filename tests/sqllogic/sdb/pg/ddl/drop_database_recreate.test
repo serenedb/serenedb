@@ -21,7 +21,7 @@ n
 0
 
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM ddt_a.public.t;
 
 
@@ -29,7 +29,7 @@ statement ok
 DROP DATABASE IF EXISTS ddt_a;
 
 
-statement error
+statement error (3D000)
 DROP DATABASE ddt_a;
 
 

@@ -18,7 +18,7 @@ id	c
 2	green
 
 
-statement error
+statement error (2BP01)
 DROP TYPE iceberg_partition_kind;
 ----
 db error: ERROR: cannot drop type iceberg_partition_kind because other objects depend on it
@@ -27,7 +27,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TYPE iceberg_partition_kind RESTRICT;
 ----
 db error: ERROR: cannot drop type iceberg_partition_kind because other objects depend on it
@@ -54,7 +54,7 @@ count
 2
 
 
-statement error
+statement error (42703)
 SELECT c FROM iceberg_manifests;
 ----
 db error: ERROR: Referenced column "c" not found in FROM clause!
@@ -85,7 +85,7 @@ statement count 1
 INSERT INTO clickclack_workers VALUES (1, 'on', 'off', 'lamp');
 
 
-statement error
+statement error (2BP01)
 DROP TYPE clickclack_node_state;
 ----
 db error: ERROR: cannot drop type clickclack_node_state because other objects depend on it
@@ -106,14 +106,14 @@ id	label
 1	lamp
 
 
-statement error
+statement error (42703)
 SELECT s1 FROM clickclack_workers;
 ----
 db error: ERROR: Referenced column "s1" not found in FROM clause!
 Candidate bindings: "id"
 
 
-statement error
+statement error (42703)
 SELECT s2 FROM clickclack_workers;
 ----
 db error: ERROR: Referenced column "s2" not found in FROM clause!
@@ -144,7 +144,7 @@ statement count 1
 INSERT INTO mop_recruiter_calls VALUES (1, 'low');
 
 
-statement error
+statement error (2BP01)
 DROP TYPE mop_application_priority;
 ----
 db error: ERROR: cannot drop type mop_application_priority because other objects depend on it
@@ -170,14 +170,14 @@ id
 1
 
 
-statement error
+statement error (42703)
 SELECT p FROM mop_applications;
 ----
 db error: ERROR: Referenced column "p" not found in FROM clause!
 Candidate bindings: "id"
 
 
-statement error
+statement error (42703)
 SELECT p FROM mop_recruiter_calls;
 ----
 db error: ERROR: Referenced column "p" not found in FROM clause!
@@ -303,7 +303,7 @@ n
 1
 
 
-statement error
+statement error (42703)
 SELECT state FROM vedernikoff_manifests;
 ----
 db error: ERROR: Referenced column "state" not found in FROM clause!
@@ -355,7 +355,7 @@ statement ok
 CREATE INDEX ix_jobs_label ON vedernikoff_clickclack_data.jobs(label);
 
 
-statement error
+statement error (2BP01)
 DROP TYPE vedernikoff_clickclack_types.priority;
 ----
 db error: ERROR: cannot drop type vedernikoff_clickclack_types.priority because other objects depend on it

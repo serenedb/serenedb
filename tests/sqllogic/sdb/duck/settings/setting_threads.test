@@ -10,19 +10,19 @@ foreach thread_type threads worker_threads
 statement ok
 SET ${thread_type} TO '3'
 
-statement error
+statement error (22023)
 SET ${thread_type} TO '-1'
 ----
 <REGEX>:.*Must have at least 1 thread.*
 
 
-statement error
+statement error (22023)
 SET ${thread_type} TO 'blabla'
 ----
 <REGEX>:.*Failed to cast value.*
 
 
-statement error
+statement error (22023)
 SET GLOBAL ${thread_type} TO '1025'
 ----
 <REGEX>:.*Number of threads can't be larger than 1024.*
@@ -30,17 +30,17 @@ SET GLOBAL ${thread_type} TO '1025'
 
 endloop
 
-statement error threads must be a positive integer
+statement error (22023) threads must be a positive integer
 SET threads = NULL;
 
-statement error parameter "external_threads" cannot be changed
+statement error (55P02) parameter "external_threads" cannot be changed
 SET external_threads = NULL;
 
-statement error async_threads setting cannot be NULL
+statement error (22023) async_threads setting cannot be NULL
 SET async_threads = NULL;
 
-statement error ordered_aggregate_threshold must be a positive integer
+statement error (22023) ordered_aggregate_threshold must be a positive integer
 SET ordered_aggregate_threshold = NULL;
 
-statement error perfect_ht_threshold must be an integer
+statement error (22023) perfect_ht_threshold must be an integer
 SET perfect_ht_threshold = NULL;

@@ -23,7 +23,7 @@ statement ok
 INSERT INTO fk_integers VALUES (1)
 
 connection con2
-statement error
+statement error (42P01)
 DROP TABLE fk_integers
 
 connection con1
@@ -31,7 +31,7 @@ statement ok
 DROP TABLE fk_integers
 
 connection con2
-statement error
+statement error (40001)
 CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
 
 connection con1
@@ -47,7 +47,7 @@ statement ok
 INSERT INTO fk_integers VALUES (1), (2)
 
 connection con1
-statement error
+statement error (23503)
 INSERT INTO fk_integers VALUES (4), (5)
 
 connection con2

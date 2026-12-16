@@ -29,7 +29,7 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO pkt VALUES (2)
 
-statement error
+statement error (23503)
 INSERT INTO fkt VALUES (3)
 ----
 db error: ERROR: insert or update on table "fkt" violates foreign key constraint "fkt_j_fkey"
@@ -45,7 +45,7 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO fkt VALUES (1)
 
-statement error
+statement error (23503)
 DELETE FROM pkt WHERE i = 1
 ----
 db error: ERROR: update or delete on table "pkt" violates foreign key constraint "fkt_j_fkey" on table "fkt"
@@ -63,7 +63,7 @@ BEGIN TRANSACTION
 statement ok
 DELETE FROM pkt WHERE i = 1
 
-statement error
+statement error (23503)
 INSERT INTO fkt VALUES (1)
 ----
 db error: ERROR: insert or update on table "fkt" violates foreign key constraint "fkt_j_fkey"
@@ -91,7 +91,7 @@ DELETE FROM pkt WHERE i = 1
 statement ok
 COMMIT
 
-statement error
+statement error (23503)
 DELETE FROM pkt WHERE i = 2
 ----
 db error: ERROR: update or delete on table "pkt" violates foreign key constraint "fkt_j_fkey" on table "fkt"
@@ -116,7 +116,7 @@ BEGIN TRANSACTION
 statement ok
 DELETE FROM pkt WHERE i = 3
 
-statement error
+statement error (23503)
 INSERT INTO fkt VALUES (3)
 ----
 db error: ERROR: insert or update on table "fkt" violates foreign key constraint "fkt_j_fkey"
@@ -126,7 +126,7 @@ DETAIL: Key (j)=(3) is not present in table "pkt".
 statement ok
 ROLLBACK
 
-statement error
+statement error (2BP01)
 DROP TABLE pkt;
 ----
 db error: ERROR: cannot drop table pkt because other objects depend on it
@@ -184,7 +184,7 @@ BEGIN TRANSACTION
 statement ok
 DELETE FROM cross_fk_parent WHERE id = 1
 
-statement error
+statement error (23503)
 INSERT INTO cross_fk_child VALUES (1)
 ----
 db error: ERROR: insert or update on table "cross_fk_child" violates foreign key constraint "cross_fk_child_pid_fkey"

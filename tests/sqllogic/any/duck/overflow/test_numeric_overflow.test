@@ -8,7 +8,7 @@ SELECT 1e1000
 Infinity
 
 # overflow on cast from double to real results in an error
-statement error
+statement error (22003)
 SELECT 1e308::REAL
 
 # except we can cast inf -> inf

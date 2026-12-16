@@ -14,7 +14,7 @@ statement ok
 INSERT INTO vals VALUES (0, ${min}), (1, ${max}), (2, 0), (3, -2), (4, 2);
 
 # cannot negate the min value
-statement error
+statement error (22003)
 SELECT -v FROM vals;
 
 # we can negate the maximum value
@@ -71,9 +71,9 @@ SELECT typeof(-(CAST(-100 AS TINYINT)))
 TINYINT
 
 # hugeint has no wider type to promote to, so negating its minimum still overflows
-statement error Overflow in negation
+statement error (22003) Overflow in negation
 SELECT -(CAST(-170141183460469231731687303715884105728 AS HUGEINT))
 
 # a non-constant minimum value cannot be promoted and still overflows at runtime
-statement error Overflow in negation
+statement error (22003) Overflow in negation
 SELECT -v FROM (VALUES (CAST(-128 AS TINYINT))) t(v)

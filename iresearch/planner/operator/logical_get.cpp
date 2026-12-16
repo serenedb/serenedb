@@ -165,7 +165,8 @@ ProjectionIndex LogicalGet::TryGetProjectionIndex(idx_t col_idx) const {
 
 const ColumnIndex &LogicalGet::GetColumnIndex(ColumnBinding binding) const {
 	if (binding.table_index != table_index) {
-		throw InternalException("LogicalGet::GetColumnIndex - table index does not match LogicalGet table index");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("LogicalGet::GetColumnIndex - table index does not match LogicalGet table index"));
 	}
 	return column_ids[binding.column_index];
 }
@@ -190,7 +191,8 @@ vector<ColumnBinding> LogicalGet::GetColumnBindings() {
 	}
 	if (!projected_input.empty()) {
 		if (children.size() != 1) {
-			throw InternalException("LogicalGet::project_input can only be set for table-in-out functions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("LogicalGet::project_input can only be set for table-in-out functions"));
 		}
 		auto child_bindings = children[0]->GetColumnBindings();
 		for (auto entry : projected_input) {
@@ -205,7 +207,8 @@ const LogicalType &LogicalGet::GetColumnType(const ColumnIndex &index) const {
 	if (index.IsVirtualColumn()) {
 		auto entry = virtual_columns.find(index.GetPrimaryIndex());
 		if (entry == virtual_columns.end()) {
-			throw InternalException("Failed to find referenced virtual column %d", index.GetPrimaryIndex());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to find referenced virtual column ", index.GetPrimaryIndex()));
 		}
 		return entry->second.type;
 	} else if (index.HasType()) {
@@ -219,7 +222,8 @@ const Identifier &LogicalGet::GetColumnName(const ColumnIndex &index) const {
 	if (index.IsVirtualColumn()) {
 		auto entry = virtual_columns.find(index.GetPrimaryIndex());
 		if (entry == virtual_columns.end()) {
-			throw InternalException("Failed to find referenced virtual column %d", index.GetPrimaryIndex());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to find referenced virtual column ", index.GetPrimaryIndex()));
 		}
 		return entry->second.name;
 	}
@@ -259,7 +263,8 @@ void LogicalGet::ResolveTypes() {
 	}
 	if (!projected_input.empty()) {
 		if (children.size() != 1) {
-			throw InternalException("LogicalGet::project_input can only be set for table-in-out functions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("LogicalGet::project_input can only be set for table-in-out functions"));
 		}
 		for (auto entry : projected_input) {
 			D_ASSERT(entry < children[0]->types.size());
@@ -314,7 +319,8 @@ idx_t LogicalGet::EstimateSourceCardinality(ClientContext &context) {
 
 void LogicalGet::SetScanOrder(ClientContext &context, unique_ptr<RowGroupOrderOptions> options) {
 	if (!function.set_scan_order) {
-		throw InternalException("LogicalGet::SetScanOrder called but function does not have scan order defined");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("LogicalGet::SetScanOrder called but function does not have scan order defined"));
 	}
 	row_group_order_options = make_uniq<RowGroupOrderOptions>(*options);
 	function.set_scan_order(context, std::move(options), bind_data.get());
@@ -322,7 +328,8 @@ void LogicalGet::SetScanOrder(ClientContext &context, unique_ptr<RowGroupOrderOp
 
 void LogicalGet::SetPartitionsToScan(vector<idx_t> partition_indices) {
 	if (!function.set_partitions_to_scan) {
-		throw InternalException("LogicalGet::SetPartitionsToScan called but function is not defined");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("LogicalGet::SetPartitionsToScan called but function is not defined"));
 	}
 	scan_partition_indices = partition_indices;
 	function.set_partitions_to_scan(std::move(partition_indices), bind_data.get());
@@ -330,7 +337,8 @@ void LogicalGet::SetPartitionsToScan(vector<idx_t> partition_indices) {
 
 void LogicalGet::Serialize(Serializer &serializer) const {
 	if (bind_info) {
-		throw NotImplementedException("Cannot serialize a table function with process-local bind input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot serialize a table function with process-local bind input"));
 	}
 	LogicalOperator::Serialize(serializer);
 	serializer.WriteProperty(200, "table_index", table_index);
@@ -402,7 +410,9 @@ unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) 
 		vector<LogicalType> bind_return_types;
 		vector<Identifier> bind_names;
 		if (!function.bind) {
-			throw InternalException("Table function %s has neither bind nor (de)serialize", function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.GetName()),
+			                        " has neither bind nor (de)serialize"));
 		}
 		bind_data = function.bind(context, input, bind_return_types, bind_names);
 		if (result->ordinality_idx.IsValid()) {
@@ -417,17 +427,20 @@ unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) 
 				auto idx = col_id.GetPrimaryIndex();
 				auto ventry = virtual_columns.find(idx);
 				if (ventry == virtual_columns.end()) {
-					throw SerializationException(
-					    "Table function deserialization failure - could not find virtual column with id %d", idx);
+					THROW_SQL_ERROR(
+					    ERR_CODE(deserializer.CorruptInputCode()),
+					    ERR_MSG("Table function deserialization failure - could not find virtual column with id ", idx));
 				}
 			} else {
 				auto idx = col_id.GetPrimaryIndex();
 				auto &ret_type = result->returned_types[idx];
 				auto &col_name = result->names[idx];
 				if (bind_return_types[idx] != ret_type) {
-					throw SerializationException("Table function deserialization failure in function %s - column with "
-					                             "name %s was serialized with type %s, but now has type %s",
-					                             function.GetName(), col_name, ret_type, bind_return_types[idx]);
+					THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Table function deserialization failure in function ",
+					                        SQLQuotedIdentifier::ToString(function.GetName()), " - column with name ",
+					                        SQLQuotedIdentifier::ToString(col_name), " was serialized with type ",
+					                        ret_type.ToString(), ", but now has type ",
+					                        bind_return_types[idx].ToString()));
 				}
 			}
 		}

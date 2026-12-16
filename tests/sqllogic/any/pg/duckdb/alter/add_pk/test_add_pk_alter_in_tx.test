@@ -17,7 +17,7 @@ ALTER TABLE test ALTER COLUMN j SET NOT NULL;
 
 # Throw a constraint violation on the transaction-local storage.
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (2, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"
@@ -27,7 +27,7 @@ DETAIL: Key (j)=(1) already exists.
 statement ok
 ROLLBACK
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (2, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"

@@ -21,11 +21,11 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 		for (idx_t i = 0; i < size_p; i++) {
 			auto idx = vdata.sel->get_index(i);
 			if (!vdata.validity.RowIsValid(idx)) {
-				throw InternalException("Attempted to create ENUM type with NULL value");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempted to create ENUM type with NULL value"));
 			}
 			if (values.count(data[idx]) > 0) {
-				throw InvalidInputException("Attempted to create ENUM type with duplicate value %s",
-				                            data[idx].AsView());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+				                ERR_MSG("Attempted to create ENUM type with duplicate value ", data[idx].AsView()));
 			}
 			values[data[idx]] = UnsafeNumericCast<T>(i);
 		}
@@ -38,13 +38,15 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 		idx_t read_count = 0;
 		deserializer.ReadList(201, "values", [&](Deserializer::List &list, idx_t i) {
 			if (i >= size) {
-				throw SerializationException("Corrupted enum: string value index %llu exceeds enum size %u", i, size);
+				THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+				                ERR_MSG("Corrupted enum: string value index ", i, " exceeds enum size ", size));
 			}
 			strings[i] = list.ReadElement<string>();
 			read_count++;
 		});
 		if (read_count != size) {
-			throw SerializationException("Corrupted enum: expected %u values, but found %llu", size, read_count);
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+			                ERR_MSG("Corrupted enum: expected ", size, " values, but found ", read_count));
 		}
 		return make_uniq<EnumTypeInfoTemplated>(values_insert_order, size);
 	}

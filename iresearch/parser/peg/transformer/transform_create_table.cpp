@@ -32,7 +32,8 @@ PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, con
 	auto &conflict_policy = result->info->on_conflict;
 	if (or_replace) {
 		if (conflict_policy == OnCreateConflict::IGNORE_ON_CONFLICT) {
-			throw ParserException("Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement"));
 		}
 		conflict_policy = OnCreateConflict::REPLACE_ON_CONFLICT;
 	}
@@ -46,9 +47,9 @@ PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, con
 		// carry a user-supplied flag, but derives one from the table it belongs to
 		switch (result->info->type) {
 		case CatalogType::INDEX_ENTRY:
-			throw ParserException("Temporary indexes are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Temporary indexes are not supported"));
 		case CatalogType::TRIGGER_ENTRY:
-			throw ParserException("Temporary triggers are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Temporary triggers are not supported"));
 		default:
 			break;
 		}
@@ -74,7 +75,7 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTableStmt(
     const optional<Identifier> &tablespace_clause) {
 	auto result = make_uniq<CreateStatement>();
 	if (qualified_name.Name().empty()) {
-		throw ParserException("Empty table name not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Empty table name not supported"));
 	}
 	auto info = make_uniq<CreateTableInfo>(qualified_name);
 	if (tablespace_clause) {
@@ -85,12 +86,16 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTableStmt(
 
 	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
 	if (!create_table_definition.null_conflict_columns.empty()) {
-		throw ParserException("conflicting NULL/NOT NULL declarations for column \"%s\" of table %s",
-		                      create_table_definition.null_conflict_columns.front(), qualified_name.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("conflicting NULL/NOT NULL declarations for column \"",
+		                        create_table_definition.null_conflict_columns.front(), "\" of table ",
+		                        SQLQuotedIdentifier::ToString(qualified_name.Name())));
 	}
 	if (!create_table_definition.duplicate_default_columns.empty()) {
-		throw ParserException("multiple default values specified for column \"%s\" of table %s",
-		                      create_table_definition.duplicate_default_columns.front(), qualified_name.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("multiple default values specified for column \"",
+		                        create_table_definition.duplicate_default_columns.front(), "\" of table ",
+		                        SQLQuotedIdentifier::ToString(qualified_name.Name())));
 	}
 	info->query = std::move(create_table_definition.select_statement);
 	info->columns = std::move(create_table_definition.columns);
@@ -123,7 +128,7 @@ PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, optio
 		result.options = std::move(*with_list);
 	}
 	if (statement->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("CREATE TABLE AS requires a SELECT clause");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("CREATE TABLE AS requires a SELECT clause"));
 	}
 	result.select_statement = unique_ptr_cast<SQLStatement, SelectStatement>(std::move(statement));
 	if (with_data && *with_data) {
@@ -263,6 +268,23 @@ string PEGTransformerFactory::TransformDotColLabel(PEGTransformer &transformer, 
 	return col_label;
 }
 
+static LogicalType SerialIntegerType(const TypeExpression &type_expr) {
+	if (!type_expr.GetQualifiedName().Schema().empty()) {
+		return LogicalType::INVALID;
+	}
+	const auto &type_name = type_expr.GetTypeName().GetIdentifierName();
+	if (type_name == "serial" || type_name == "serial4") {
+		return LogicalType::INTEGER;
+	}
+	if (type_name == "bigserial" || type_name == "serial8") {
+		return LogicalType::BIGINT;
+	}
+	if (type_name == "smallserial" || type_name == "serial2") {
+		return LogicalType::SMALLINT;
+	}
+	return LogicalType::INVALID;
+}
+
 bool PEGTransformerFactory::TransformSerialType(LogicalType &type) {
 	if (!type.IsUnbound()) {
 		return false;
@@ -272,20 +294,23 @@ bool PEGTransformerFactory::TransformSerialType(LogicalType &type) {
 		return false;
 	}
 	auto &type_expr = expr->Cast<TypeExpression>();
-	if (!type_expr.GetQualifiedName().Schema().empty()) {
-		return false;
+	auto serial_type = SerialIntegerType(type_expr);
+	if (serial_type.id() != LogicalTypeId::INVALID) {
+		type = std::move(serial_type);
+		return true;
 	}
-	const auto &type_name = type_expr.GetTypeName().GetIdentifierName();
-	if (type_name == "serial" || type_name == "serial4") {
-		type = LogicalType::INTEGER;
-	} else if (type_name == "bigserial" || type_name == "serial8") {
-		type = LogicalType::BIGINT;
-	} else if (type_name == "smallserial" || type_name == "serial2") {
-		type = LogicalType::SMALLINT;
-	} else {
-		return false;
+	const TypeExpression *element = &type_expr;
+	while (element->GetQualifiedName().Schema().empty() &&
+	       (element->GetTypeName().GetIdentifierName() == "list" ||
+	        element->GetTypeName().GetIdentifierName() == "array") &&
+	       !element->GetChildren().empty() &&
+	       element->GetChildren()[0]->GetExpressionClass() == ExpressionClass::TYPE) {
+		element = &element->GetChildren()[0]->Cast<TypeExpression>();
 	}
-	return true;
+	if (element != &type_expr && SerialIntegerType(*element).id() != LogicalTypeId::INVALID) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("array of serial is not implemented"));
+	}
+	return false;
 }
 
 ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
@@ -295,8 +320,9 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 	bool has_type = type.has_value();
 	bool has_generated = generated_column && generated_column->expr != nullptr;
 	if (!has_type && !has_generated) {
-		throw ParserException("Column %s must have a type or be defined as a GENERATED column.",
-		                      qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Column ", qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+		                        " must have a type or be defined as a GENERATED column."));
 	}
 	auto column_type = has_type ? *type : LogicalType::ANY;
 	CompressionType compression_type = CompressionType::COMPRESSION_AUTO;
@@ -328,25 +354,28 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 				compression_type = cc_entry.compression_type;
 				compression_level = cc_entry.compression_level;
 				if (compression_type == CompressionType::COMPRESSION_AUTO) {
-					throw ParserException("Unrecognized option for column compression, expected none, uncompressed, "
-					                      "rle, dictionary, pfor, bitpacking, fsst, chimp, patas, zstd, alp, alprd or "
-					                      "roaring");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+					                ERR_MSG("Unrecognized option for column compression, expected none, uncompressed, "
+					                        "rle, dictionary, pfor, bitpacking, fsst, chimp, patas, zstd, alp, alprd or "
+					                        "roaring"));
 				}
 			} else if (cc_entry.constraint_name == "ForeignKeyConstraint") {
 				auto &fk_constraint = cc_entry.constraint->Cast<ForeignKeyConstraint>();
 				fk_constraint.fk_columns.push_back(qualified_name.Name());
 				if (!fk_constraint.pk_columns.empty() && fk_constraint.pk_columns.size() != 1) {
-					throw ParserException(
-					    "The number of referencing and referenced columns for foreign keys must be the same");
+					THROW_SQL_ERROR(
+					    ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
+					    ERR_MSG("The number of referencing and referenced columns for foreign keys must be the same"));
 				}
 				accumulated_constraints.constraints.push_back(std::move(cc_entry.constraint));
 			} else if (cc_entry.constraint_name == "ColumnCollation") {
 				if (has_collation) {
-					throw ParserException("multiple COLLATE clauses not allowed");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("multiple COLLATE clauses not allowed"));
 				}
 				has_collation = true;
 				if (has_generated) {
-					throw ParserException("Collations are not supported on generated columns");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Collations are not supported on generated columns"));
 				}
 				column_type = ApplyColumnCollation(column_type, std::move(cc_entry.expression));
 			} else {
@@ -357,15 +386,17 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 	if (has_generated) {
 		auto generated = std::move(*generated_column);
 		if (generated.expr->HasSubquery()) {
-			throw ParserException("Expression of generated column %s contains a subquery, which isn't allowed",
-			                      qualified_name.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Expression of generated column ", SQLQuotedIdentifier::ToString(qualified_name.Name()),
+			                        " contains a subquery, which isn't allowed"));
 		}
 		if (column_type != LogicalType::ANY) {
 			generated.expr = make_uniq<CastExpression>(column_type, std::move(generated.expr));
 		}
 		if (generated.expr->HasSubquery()) {
-			throw ParserException("Expression of generated column %s contains a subquery, which isn't allowed",
-			                      qualified_name.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Expression of generated column ", SQLQuotedIdentifier::ToString(qualified_name.Name()),
+			                        " contains a subquery, which isn't allowed"));
 		}
 
 		ColumnDefinition col(qualified_name.Name(), column_type, std::move(generated.expr),
@@ -373,7 +404,7 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 		col.SetCompressionType(compression_type);
 		col.SetCompressionLevel(compression_level);
 		if (accumulated_constraints.default_value) {
-			throw ParserException("Not allowed to set default on a generated column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Not allowed to set default on a generated column"));
 		}
 		ConstraintColumnDefinition result = {std::move(col), accumulated_constraints.constraint_types,
 		                                     std::move(accumulated_constraints.constraints)};
@@ -413,7 +444,8 @@ GeneratedColumnDefinition PEGTransformerFactory::TransformGeneratedColumn(PEGTra
                                                                           unique_ptr<ParsedExpression> expression,
                                                                           const optional<bool> &generated_column_type) {
 	if (generated_always && !*generated_always) {
-		throw ParserException("for a generated column, GENERATED ALWAYS must be specified");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("for a generated column, GENERATED ALWAYS must be specified"));
 	}
 	GeneratedColumnDefinition generated;
 	generated.expr = std::move(expression);
@@ -483,7 +515,7 @@ PEGTransformerFactory::TransformNamedColumnConstraint(PEGTransformer &transforme
 ColumnConstraintEntry PEGTransformerFactory::TransformCheckConstraint(PEGTransformer &transformer,
                                                                       unique_ptr<ParsedExpression> expression) {
 	if (expression->HasSubquery()) {
-		throw ParserException("subqueries prohibited in CHECK constraints");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("subqueries prohibited in CHECK constraints"));
 	}
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "CheckConstraint";
@@ -496,7 +528,8 @@ unique_ptr<Constraint> PEGTransformerFactory::TransformTopForeignKeyConstraint(
 	auto &fk_constraint = foreign_key_constraint.constraint->Cast<ForeignKeyConstraint>();
 	fk_constraint.fk_columns = StringsToIdentifiers(column_id_list);
 	if (!fk_constraint.pk_columns.empty() && fk_constraint.fk_columns.size() != fk_constraint.pk_columns.size()) {
-		throw ParserException("The number of referencing and referenced columns for foreign keys must be the same");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
+		                ERR_MSG("The number of referencing and referenced columns for foreign keys must be the same"));
 	}
 	return std::move(foreign_key_constraint.constraint);
 }
@@ -515,28 +548,34 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 		// name = value, as WITH options are written
 		if (option->GetExpressionClass() != ExpressionClass::COMPARISON ||
 		    option->Cast<ComparisonExpression>().GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
-			throw ParserException("Compression option must be written as name = value, got '%s'", option->ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Compression option must be written as name = value, got '", option->ToString(), "'"));
 		}
 		auto &comparison = option->Cast<ComparisonExpression>();
 		if (comparison.Left().GetExpressionClass() != ExpressionClass::COLUMN_REF ||
 		    comparison.Right().GetExpressionClass() != ExpressionClass::CONSTANT) {
-			throw ParserException("Compression option must be written as name = value, got '%s'", option->ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Compression option must be written as name = value, got '", option->ToString(), "'"));
 		}
 		auto name =
 		    StringUtil::Lower(comparison.Left().Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
 		auto value = comparison.Right().Cast<ConstantExpression>().GetLiteral().ToValue();
 		if (name != "compression_level") {
-			throw ParserException("Unknown compression option '%s', expected compression_level", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Unknown compression option '", name, "', expected compression_level"));
 		}
 		if (compression_level != 0) {
-			throw ParserException("Compression option compression_level is specified more than once");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Compression option compression_level is specified more than once"));
 		}
 		if (!value.type().IsIntegral()) {
-			throw ParserException("compression_level must be an integer, got '%s'", value.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("compression_level must be an integer, got '", value.ToString(), "'"));
 		}
 		auto level = value.GetValue<int64_t>();
 		if (level < 1 || level > 255) {
-			throw ParserException("compression_level must be between 1 and 255, got %lld", level);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("compression_level must be between 1 and 255, got ", level));
 		}
 		compression_level = NumericCast<uint8_t>(level);
 	}
@@ -627,15 +666,18 @@ string PEGTransformerFactory::TransformRestrictKeyAction(PEGTransformer &transfo
 }
 
 string PEGTransformerFactory::TransformCascadeKeyAction(PEGTransformer &transformer) {
-	throw ParserException("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT"));
 }
 
 string PEGTransformerFactory::TransformSetNullKeyAction(PEGTransformer &transformer) {
-	throw ParserException("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT"));
 }
 
 string PEGTransformerFactory::TransformSetDefaultKeyAction(PEGTransformer &transformer) {
-	throw ParserException("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT"));
 }
 
 ColumnConstraintEntry
@@ -710,7 +752,7 @@ bool PEGTransformerFactory::TransformPreserveRows(PEGTransformer &transformer) {
 }
 
 bool PEGTransformerFactory::TransformDeleteRows(PEGTransformer &transformer) {
-	throw NotImplementedException("Only ON COMMIT PRESERVE ROWS is supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Only ON COMMIT PRESERVE ROWS is supported"));
 }
 
 bool PEGTransformerFactory::TransformGeneratedAlways(PEGTransformer &transformer) {
@@ -718,7 +760,7 @@ bool PEGTransformerFactory::TransformGeneratedAlways(PEGTransformer &transformer
 }
 
 bool PEGTransformerFactory::TransformGeneratedByDefault(PEGTransformer &transformer) {
-	throw ParserException("for a generated column, GENERATED ALWAYS must be specified");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("for a generated column, GENERATED ALWAYS must be specified"));
 }
 
 bool PEGTransformerFactory::TransformVirtualGeneratedColumn(PEGTransformer &transformer) {
@@ -732,8 +774,9 @@ bool PEGTransformerFactory::TransformStoredGeneratedColumn(PEGTransformer &trans
 void PEGTransformerFactory::VerifyColumnRefs(const ParsedExpression &expr) {
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(expr, [&](const ColumnRefExpression &column_ref) {
 		if (column_ref.IsQualified()) {
-			throw ParserException(
-			    "Qualified (tbl.name) column references are not allowed inside of generated column expressions");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			    ERR_MSG("Qualified (tbl.name) column references are not allowed inside of generated column expressions"));
 		}
 	});
 }

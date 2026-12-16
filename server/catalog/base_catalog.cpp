@@ -21,13 +21,13 @@
 #include "catalog/base_catalog.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/default/default_schemas.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/enums/catalog_type.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
 #include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/alter_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_function_info.hpp>
@@ -61,32 +61,6 @@ namespace {
                           "\" has no tables"));
 }
 
-int EntryErrcode(duckdb::CatalogType type, bool exists) {
-  using enum duckdb::CatalogType;
-  switch (type) {
-    case TABLE_ENTRY:
-    case VIEW_ENTRY:
-    case INDEX_ENTRY:
-    case SEQUENCE_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_TABLE : ERRCODE_UNDEFINED_TABLE;
-    case SCHEMA_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_SCHEMA : ERRCODE_UNDEFINED_SCHEMA;
-    case DATABASE_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_DATABASE : ERRCODE_UNDEFINED_DATABASE;
-    case TABLE_FUNCTION_ENTRY:
-    case SCALAR_FUNCTION_ENTRY:
-    case AGGREGATE_FUNCTION_ENTRY:
-    case WINDOW_FUNCTION_ENTRY:
-    case COPY_FUNCTION_ENTRY:
-    case PRAGMA_FUNCTION_ENTRY:
-    case MACRO_ENTRY:
-    case TABLE_MACRO_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_FUNCTION : ERRCODE_UNDEFINED_FUNCTION;
-    default:
-      return exists ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT;
-  }
-}
-
 }  // namespace
 
 std::shared_ptr<DependentIndex> SharedDependents(duckdb::AttachedDatabase& db) {
@@ -101,16 +75,14 @@ std::shared_ptr<DependentIndex> SharedDependents(duckdb::AttachedDatabase& db) {
 
 void ThrowEntryExists(duckdb::CatalogType type,
                       const duckdb::Identifier& name) {
-  THROW_SQL_ERROR(ERR_CODE(EntryErrcode(type, true)),
+  THROW_SQL_ERROR(ERR_CODE(duckdb::CatalogTypeDuplicateCode(type)),
                   ERR_MSG(duckdb::CatalogTypeToNoun(type), " \"",
                           name.GetIdentifierName(), "\" already exists"));
 }
 
 void ThrowMissingEntry(duckdb::CatalogType type,
                        const duckdb::Identifier& name) {
-  THROW_SQL_ERROR(ERR_CODE(EntryErrcode(type, false)),
-                  ERR_MSG(duckdb::CatalogTypeToNoun(type), " \"",
-                          name.GetIdentifierName(), "\" does not exist"));
+  THROW_SQL_ERROR_FROM_DATA(duckdb::MissingObjectError(type, name));
 }
 
 void DeclareModified(duckdb::CatalogTransaction transaction,
@@ -394,6 +366,12 @@ bool BaseCatalog::DropFrom(EntrySet& set,
   }
   if (info.if_not_found == duckdb::OnEntryNotFound::THROW_EXCEPTION) {
     ThrowMissingEntry(type, name);
+  }
+  if (transaction.HasContext()) {
+    transaction.GetContext().NoticeUser(
+      ERRCODE_SUCCESSFUL_COMPLETION,
+      absl::StrCat(duckdb::CatalogTypeToNoun(type), " \"",
+                   name.GetIdentifierName(), "\" does not exist, skipping"));
   }
   return false;
 }

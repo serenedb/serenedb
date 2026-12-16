@@ -70,14 +70,14 @@ SET sdb_faults = 'SearchIncludeFetchFault';
 
 
 connection after_crash
-statement error
+statement error (XX000)
 SELECT sum(length(body)) AS bytes FROM dlf;
 ----
 db error: ERROR: intentional debug error
 
 
 connection after_crash
-statement error
+statement error (XX000)
 SELECT sum(length(body)) AS bytes FROM dlf;
 ----
 db error: ERROR: intentional debug error

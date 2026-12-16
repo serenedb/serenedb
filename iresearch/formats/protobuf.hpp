@@ -23,7 +23,7 @@ namespace duckdb {
 enum class ProtobufWireType : uint8_t { VARINT = 0, FIXED64 = 1, LENGTH_DELIMITED = 2, FIXED32 = 5 };
 
 [[noreturn]] inline void ThrowProtobufError(const char *what) {
-	throw InvalidInputException("Invalid Protobuf: %s", what);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Invalid Protobuf: ", what));
 }
 
 //! A message of Protocol Buffers' wire format, read field by field from bytes in memory

@@ -193,7 +193,7 @@ terms
 {Brand=CLAAS}
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(tags) FROM ldl_idx WHERE len(tags) IN (2, 3)
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
@@ -211,7 +211,7 @@ Brand=FENDT	2
 Status=Open	2
 
 
-statement error
+statement error (0A000)
 SELECT t AS term, c AS docs
 FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
       FROM ldl_idx WHERE len(tags) + random() * 0 = 2) sub
@@ -270,7 +270,7 @@ statement ok
 CREATE INDEX ldl_view_idx ON ldl_view USING inverted(id, tags ldl_kw, pair, plain)
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(tags) FROM ldl_view_idx WHERE len(tags) = 2
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms

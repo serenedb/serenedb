@@ -10,6 +10,7 @@
 #include "iresearch/parser/peg/ast/add_column_entry.hpp"
 #include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
 #include "iresearch/parser/peg/ast/analyze_target.hpp"
+#include "iresearch/parser/peg/ast/call_target.hpp"
 #include "iresearch/parser/peg/ast/column_elements.hpp"
 #include "iresearch/parser/peg/ast/create_table_column_element.hpp"
 #include "iresearch/parser/peg/ast/create_table_definition.hpp"
@@ -20,6 +21,7 @@
 #include "iresearch/parser/peg/ast/generic_copy_option.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option_value.hpp"
 #include "iresearch/parser/peg/ast/index_element_definition.hpp"
+#include "iresearch/parser/peg/ast/insert_target_column.hpp"
 #include "iresearch/parser/peg/ast/insert_values.hpp"
 #include "iresearch/parser/peg/ast/create_pivot_entry.hpp"
 #include "iresearch/parser/peg/ast/join_prefix.hpp"
@@ -37,6 +39,7 @@
 #include "iresearch/parser/peg/ast/trim_arguments.hpp"
 #include "iresearch/parser/peg/ast/trigger_event_info.hpp"
 #include "iresearch/parser/peg/ast/trigger_table_referencing_info.hpp"
+#include "iresearch/parser/peg/ast/update_set_element.hpp"
 #include "iresearch/parser/peg/ast/window_frame.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/common/optional.hpp"
@@ -274,7 +277,8 @@ public:
 		auto base_result = Execute(input);
 		auto *result_value = TryGetTransformResult<T>(*base_result);
 		if (!result_value) {
-			throw InternalException("Unexpected transformer result type for root rule '%s'", input.parse_result.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unexpected transformer result type for root rule '", input.parse_result.Name(), "'"));
 		}
 		return std::move(*result_value);
 	}
@@ -333,7 +337,8 @@ public:
 				SetResultLocation(bridged_result, parse_result.GetLocation());
 				return bridged_result;
 			}
-			throw InternalException("Transformer for rule '%s' returned an unexpected type.", parse_result.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Transformer for rule '", parse_result.Name(), "' returned an unexpected type."));
 		}
 
 		auto result = std::move(*result_value);
@@ -390,7 +395,8 @@ public:
 	void PivotEntryCheck(const string &type);
 	void ExtractCTEsRecursive(CommonTableExpressionMap &cte_map);
 	bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
-	void RegisterWindowClause(const Identifier &window_name, const WindowExpression &window);
+	void RegisterWindowClause(const Identifier &window_name, QueryLocation definition_location,
+	                          const WindowExpression &window);
 	unique_ptr<WindowExpression> GetWindowClause(const Identifier &window_name);
 	void SetQueryLocation(ParsedExpression &expr, QueryLocation query_location);
 	void SetQueryLocation(TableRef &ref, QueryLocation query_location);

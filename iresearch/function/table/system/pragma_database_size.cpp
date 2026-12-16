@@ -74,12 +74,21 @@ unique_ptr<GlobalTableFunctionState> PragmaDatabaseSizeInit(ClientContext &conte
 		}
 		try {
 			result->databases.push_back({db.GetName(), db.GetCatalog().GetDatabaseSize(context)});
-		} catch (const InterruptException &) {
-			throw;
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
+			auto message = absl::StrCat("catalog listing skipped database \"",
+			                            SQLQuotedIdentifier::ToString(db.GetName()), "\": ", ErrorData(ex).Message());
+			if (!context.EmitNotice(irs::pg::NoticeLevel::Warning,
+			                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(message)))) {
+				DUCKDB_LOG_DEBUG(context, message);
+			}
 		} catch (const std::exception &ex) {
 			auto message = absl::StrCat("catalog listing skipped database \"",
 			                            SQLQuotedIdentifier::ToString(db.GetName()), "\": ", ErrorData(ex).Message());
-			if (!context.EmitWarning(message.c_str(), {})) {
+			if (!context.EmitNotice(irs::pg::NoticeLevel::Warning,
+			                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(message)))) {
 				DUCKDB_LOG_DEBUG(context, message);
 			}
 		}

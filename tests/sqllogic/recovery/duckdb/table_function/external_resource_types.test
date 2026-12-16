@@ -38,7 +38,7 @@ SELECT kind, destroy_function FROM sdb_external_resource_types() WHERE name = 's
 storage	s3_bucket_destroy
 
 # First-wins: re-registering an existing name errors (a name is claimed once, no mutation).
-statement error
+statement error (42710)
 CALL register_external_resource_type('quack@aws:ec2', kind := 'catalog', create_function := 'quack_create_v2');
 ----
 <REGEX>:.*already registered.*
@@ -51,14 +51,14 @@ SELECT create_function, count(*) OVER () FROM sdb_external_resource_types() WHER
 quack_create	1
 
 # NULL required arguments are rejected.
-statement error
+statement error (22023)
 CALL register_external_resource_type(NULL, kind := 'catalog', create_function := 'x');
 ----
 <REGEX>:.*must not be NULL.*
 
 
 # Empty name is rejected.
-statement error
+statement error (22023)
 CALL register_external_resource_type('', kind := 'catalog', create_function := 'x');
 ----
 <REGEX>:.*must not be NULL or empty.*
@@ -68,53 +68,53 @@ CALL register_external_resource_type('', kind := 'catalog', create_function := '
 # its type name until restart and only fail (confusingly) once create_external_resource ran it.
 
 # An empty quoted identifier names nothing.
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := '""', status_function := 'st');
 ----
 <REGEX>:.*'create_function' is not a valid function name.*
 
 
 # A bare separator names nothing either.
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := '.');
 ----
 <REGEX>:.*'create_function' is not a valid function name.*
 
 
 # An unterminated quote fails to parse.
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := '"unterminated');
 ----
 <REGEX>:.*'create_function' is not a valid function name.*
 
 
 # Empty catalog/schema components.
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'a..b');
 ----
 <REGEX>:.*'create_function' has an empty catalog or schema component.*
 
 
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := '.foo');
 ----
 <REGEX>:.*'create_function' has an empty catalog or schema component.*
 
 
 # The optional callbacks are validated the same way when set.
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c', status_function := '""');
 ----
 <REGEX>:.*'status_function' is not a valid function name.*
 
 
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c', destroy_function := 'a..b');
 ----
 <REGEX>:.*'destroy_function' has an empty catalog or schema component.*
 
 
-statement error
+statement error (42602)
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c', resolve_function := '.foo');
 ----
 <REGEX>:.*'resolve_function' has an empty catalog or schema component.*

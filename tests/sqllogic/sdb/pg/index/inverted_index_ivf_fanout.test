@@ -6,13 +6,13 @@ SHOW sdb_ivf_max_search_fanout;
 sdb_ivf_max_search_fanout
 -1
 
-statement error
+statement error (22023)
 SET sdb_ivf_max_search_fanout = 0;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_max_search_fanout": "0"
 
 
-statement error
+statement error (22023)
 SET sdb_ivf_max_search_fanout = -2;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_max_search_fanout": "-2"
@@ -27,13 +27,13 @@ SHOW sdb_ivf_min_search_fanout;
 sdb_ivf_min_search_fanout
 -1
 
-statement error
+statement error (22023)
 SET sdb_ivf_min_search_fanout = 0;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_min_search_fanout": "0"
 
 
-statement error
+statement error (22023)
 SET sdb_ivf_min_search_fanout = -2;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_min_search_fanout": "-2"

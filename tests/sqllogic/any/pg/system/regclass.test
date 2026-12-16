@@ -16,7 +16,7 @@ regclass
 regclass_test_table
 
 
-statement error
+statement error (42P01)
 SELECT 'nonexistent_table'::regclass;
 
 

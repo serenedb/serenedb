@@ -12,7 +12,8 @@ DefaultGenerator::~DefaultGenerator() {
 }
 
 unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) {
-	throw InternalException("CreateDefaultEntry with ClientContext called but not supported in this generator");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("CreateDefaultEntry with ClientContext called but not supported in this generator"));
 }
 
 unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(CatalogTransaction transaction,

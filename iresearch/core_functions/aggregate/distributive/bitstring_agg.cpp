@@ -72,22 +72,24 @@ struct BitStringAggOperation {
 		auto &bind_agg_data = unary_input.input.bind_data->template Cast<BitstringAggBindData>();
 		if (!state.is_set) {
 			if (bind_agg_data.min.IsNull() || bind_agg_data.max.IsNull()) {
-				throw BinderException(
-				    "Could not retrieve required statistics. Alternatively, try by providing the statistics "
-				    "explicitly: BITSTRING_AGG(col, min, max) ");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Could not retrieve required statistics. Alternatively, try by providing the "
+				                        "statistics explicitly: BITSTRING_AGG(col, min, max) "));
 			}
 			state.min = bind_agg_data.min.GetValue<INPUT_TYPE>();
 			state.max = bind_agg_data.max.GetValue<INPUT_TYPE>();
 			if (state.min > state.max) {
-				throw InvalidInputException("Invalid explicit bitstring range: Minimum (%s) > maximum (%s)",
-				                            NumericHelper::ToString(state.min), NumericHelper::ToString(state.max));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid explicit bitstring range: Minimum (", NumericHelper::ToString(state.min),
+				                        ") > maximum (", NumericHelper::ToString(state.max), ")"));
 			}
 			idx_t bit_range =
 			    GetRange(bind_agg_data.min.GetValue<INPUT_TYPE>(), bind_agg_data.max.GetValue<INPUT_TYPE>());
 			if (bit_range > MAX_BIT_RANGE) {
-				throw OutOfRangeException(
-				    "The range between min and max value (%s <-> %s) is too large for bitstring aggregation",
-				    NumericHelper::ToString(state.min), NumericHelper::ToString(state.max));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				                ERR_MSG("The range between min and max value (", NumericHelper::ToString(state.min),
+				                        " <-> ", NumericHelper::ToString(state.max),
+				                        ") is too large for bitstring aggregation"));
 			}
 			idx_t len = Bit::ComputeBitstringLen(bit_range);
 
@@ -106,9 +108,9 @@ struct BitStringAggOperation {
 		if (input >= state.min && input <= state.max) {
 			Execute(state, input, state.min);
 		} else {
-			throw OutOfRangeException("Value %s is outside of provided min and max range (%s <-> %s)",
-			                          NumericHelper::ToString(input), NumericHelper::ToString(state.min),
-			                          NumericHelper::ToString(state.max));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Value ", NumericHelper::ToString(input), " is outside of provided min and max range (",
+			                        NumericHelper::ToString(state.min), " <-> ", NumericHelper::ToString(state.max), ")"));
 		}
 	}
 
@@ -121,7 +123,9 @@ struct BitStringAggOperation {
 	template <class INPUT_TYPE>
 	static idx_t GetRange(INPUT_TYPE min, INPUT_TYPE max) {
 		if (min > max) {
-			throw InvalidInputException("Invalid explicit bitstring range: Minimum (%d) > maximum (%d)", min, max);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid explicit bitstring range: Minimum (", NumericHelper::ToString(min),
+			                        ") > maximum (", NumericHelper::ToString(max), ")"));
 		}
 		INPUT_TYPE result;
 		if (!TrySubtractOperator::Operation(max, min, result)) {
@@ -187,7 +191,7 @@ void BitStringAggOperation::Execute(BitAggState<hugeint_t> &state, hugeint_t inp
 	if (Hugeint::TryCast(input - min, val)) {
 		Bit::SetBit(state.value, val, 1);
 	} else {
-		throw OutOfRangeException("Range too large for bitstring aggregation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Range too large for bitstring aggregation"));
 	}
 }
 
@@ -210,7 +214,7 @@ void BitStringAggOperation::Execute(BitAggState<uhugeint_t> &state, uhugeint_t i
 	if (Uhugeint::TryCast(input - min, val)) {
 		Bit::SetBit(state.value, val, 1);
 	} else {
-		throw OutOfRangeException("Range too large for bitstring aggregation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Range too large for bitstring aggregation"));
 	}
 }
 
@@ -298,7 +302,7 @@ void GetBitStringAggregate(const LogicalType &type, AggregateFunctionSet &bitstr
 		return BindBitString<uhugeint_t>(bitstring_agg, type.id());
 	}
 	default:
-		throw InternalException("Unimplemented bitstring aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented bitstring aggregate"));
 	}
 }
 

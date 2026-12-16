@@ -101,7 +101,8 @@ public:
 			return POSTGRES_DATE_NINF;
 		}
 		if (value.days <= POSTGRES_MIN_DATE || value.days >= POSTGRES_MAX_DATE) {
-			throw InvalidInputException("DATE \"%s\" is out of range for Postgres' DATE field", Date::ToString(value));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("DATE \"", Date::ToString(value), "\" is out of range for Postgres' DATE field"));
 		}
 		return uint32_t(value.days + DUCKDB_EPOCH_DATE - POSTGRES_EPOCH_JDATE);
 	}
@@ -131,8 +132,9 @@ public:
 		if (!TrySubtractOperator::Operation(value.value, static_cast<int64_t>(POSTGRES_EPOCH_TS - DUCKDB_EPOCH_TS),
 		                                    postgres_usec) ||
 		    postgres_usec < POSTGRES_MIN_TIMESTAMP || postgres_usec >= POSTGRES_END_TIMESTAMP) {
-			throw InvalidInputException("TIMESTAMP \"%s\" is out of range for Postgres' TIMESTAMP field",
-			                            Timestamp::ToString(value));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("TIMESTAMP \"", Timestamp::ToString(value),
+			                        "\" is out of range for Postgres' TIMESTAMP field"));
 		}
 		return static_cast<uint64_t>(postgres_usec);
 	}
@@ -252,9 +254,11 @@ public:
 		auto str_data = value.GetData();
 		if (memchr(str_data, '\0', str_size) != nullptr) {
 			if (!state.has_null_byte_replacement) {
-				throw InvalidInputException("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not "
-				                            "support NULL-bytes in VARCHAR values.\n* SET pg_null_byte_replacement='' "
-				                            "to remove NULL bytes or replace them with another character");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+				                ERR_MSG("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not support "
+				                        "NULL-bytes in VARCHAR values."),
+				                ERR_HINT("SET pg_null_byte_replacement='' to remove NULL bytes or replace them with "
+				                         "another character"));
 			}
 			// we have a NULL byte replacement - construct a new string that has all null bytes replaced and write it
 			// out
@@ -278,9 +282,10 @@ public:
 		for (idx_t i = 0; i < count; i++) {
 			auto list_entry = list_data[r + i];
 			if (list_entry.length != dimensions[depth]) {
-				throw InvalidInputException("Postgres multidimensional arrays must all have matching dimensions - "
-				                            "found a length mismatch (found %llu entries, expected %llu)",
-				                            list_entry.length, dimensions[depth]);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+				                ERR_MSG("Postgres multidimensional arrays must all have matching dimensions - found a "
+				                        "length mismatch (found ",
+				                        list_entry.length, " entries, expected ", dimensions[depth], ")"));
 			}
 			if (child_vector.GetType().id() == LogicalTypeId::LIST) {
 				// multidimensional array - recurse
@@ -347,7 +352,7 @@ public:
 				WriteDecimal<hugeint_t, DecimalConversionHugeint>(FlatVector::GetData<hugeint_t>(col)[r], scale);
 				break;
 			default:
-				throw InternalException("Unsupported type for decimal");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for decimal"));
 			}
 			break;
 		}
@@ -407,9 +412,10 @@ public:
 				case PhysicalType::UINT32:
 					return FlatVector::GetData<uint32_t>(col)[r];
 				default:
-					throw InternalException("ENUM can only have unsigned integers (except "
-					                        "UINT64) as physical types, got %s",
-					                        magic_enum::enum_name(type.InternalType()));
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("ENUM can only have unsigned integers (except "
+					                        "UINT64) as physical types, got ",
+					                        magic_enum::enum_name(type.InternalType())));
 				}
 			}();
 			WriteVarchar(EnumType::GetString(type, pos));
@@ -476,7 +482,8 @@ public:
 			break;
 		}
 		default:
-			throw NotImplementedException("Type \"%s\" is not supported for Postgres binary copy", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Type \"", type.ToString(), "\" is not supported for Postgres binary copy"));
 		}
 	}
 

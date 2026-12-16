@@ -269,7 +269,7 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 	if (type.IsUnbound()) {
 		auto &expr = UnboundType::GetTypeExpression(type);
 		if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
-			throw InternalException("Unbound type does not wrap a type expression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unbound type does not wrap a type expression"));
 		}
 		return unique_ptr_cast<ParsedExpression, TypeExpression>(expr->Copy());
 	}
@@ -299,7 +299,8 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 	if (!name) {
 		// only the internal placeholder ids (ANY, UNKNOWN, INVALID, ...) have no name, and none of them is a
 		// type a user can name in the first place
-		throw InternalException("Type '%s' cannot be expressed as a type expression", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Type '", type.ToString(), "' cannot be expressed as a type expression"));
 	}
 
 	switch (type.id()) {

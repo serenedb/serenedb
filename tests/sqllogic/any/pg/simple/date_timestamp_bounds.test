@@ -32,37 +32,37 @@ id	since	until
 statement ok
 INSERT INTO date_timestamp_bounds VALUES (6, DATE '294300-01-01', NULL);
 
-statement error (date out of range for timestamp|can't be cast to the destination type INT64)
+statement error (22008) (date out of range for timestamp|can't be cast to the destination type INT64)
 SELECT DATE '294300-01-01'::TIMESTAMP;
 
 
-statement error (date out of range for timestamp|can't be cast to the destination type INT64)
+statement error (22008) (date out of range for timestamp|can't be cast to the destination type INT64)
 SELECT max(d::TIMESTAMP) FROM date_timestamp_bounds;
 
 
-statement error (date out of range for timestamp|Timestamp out of range)
+statement error (22008) (date out of range for timestamp|Timestamp out of range)
 SELECT DATE '294300-01-01' + TIME '01:00:00';
 
 
-statement error (date out of range for timestamp|Timestamp out of range)
+statement error (22008) (date out of range for timestamp|Timestamp out of range)
 SELECT max(d + TIME '01:00:00') FROM date_timestamp_bounds;
 
 
-statement error (date out of range for timestamp|Date and time not in timestamp range)
+statement error (22008) (date out of range for timestamp|Date and time not in timestamp range)
 SELECT DATE '294300-01-01' + INTERVAL '1 hour';
 
 
-statement error (date out of range for timestamp|Date and time not in timestamp range)
+statement error (22008) (date out of range for timestamp|Date and time not in timestamp range)
 SELECT max(d + INTERVAL '1 hour') FROM date_timestamp_bounds;
 
 
-statement error (interval out of range|Timestamp difference is out of bounds)
+statement error (22008) (interval out of range|Timestamp difference is out of bounds)
 SELECT TIMESTAMP '0001-01-01 00:00:00' - TIMESTAMP '294247-01-01 00:00:00';
 
 
-statement error (interval out of range|Timestamp difference is out of bounds)
+statement error (22008) (interval out of range|Timestamp difference is out of bounds)
 SELECT max(ts - TIMESTAMP '294247-01-01 00:00:00') FROM date_timestamp_bounds;
 
 
-statement error (interval out of range|Timestamp difference is out of bounds)
+statement error (22008) (interval out of range|Timestamp difference is out of bounds)
 SELECT max(TIMESTAMP '294247-01-01 00:00:00' - ts) FROM date_timestamp_bounds WHERE id = 4;

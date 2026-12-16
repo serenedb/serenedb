@@ -16,8 +16,8 @@
     },
     {
         "name": "error",
-        "parameters": "message",
-        "description": "Throws the given error message",
+        "parameters": "message,sqlstate",
+        "description": "Throws the given error message with the given SQLSTATE, P0001 by default",
         "example": "error('access_mode')",
         "type": "scalar_function"
     },

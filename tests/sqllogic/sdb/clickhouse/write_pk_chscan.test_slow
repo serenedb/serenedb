@@ -121,10 +121,10 @@ SELECT count(*) FROM chpk.default.pk_ubigint;
 count
 2
 
-statement error
+statement error (0A000)
 UPDATE chpk.default.pk_ubigint SET v = 'z' WHERE id = 1;
 
-statement error
+statement error (0A000)
 DELETE FROM chpk.default.pk_ubigint WHERE id = 1;
 
 # String PK is not an integer rowid.
@@ -140,10 +140,10 @@ SELECT count(*) FROM chpk.default.pk_string;
 count
 2
 
-statement error
+statement error (0A000)
 UPDATE chpk.default.pk_string SET v = 'z' WHERE id = 'k1';
 
-statement error
+statement error (0A000)
 DELETE FROM chpk.default.pk_string WHERE id = 'k1';
 
 # =====================================================================
@@ -163,10 +163,10 @@ SELECT count(*) FROM chpk.default.pk_composite;
 count
 2
 
-statement error
+statement error (0A000)
 UPDATE chpk.default.pk_composite SET v = 'z' WHERE a = 1 AND b = 1;
 
-statement error
+statement error (0A000)
 DELETE FROM chpk.default.pk_composite WHERE a = 1 AND b = 1;
 
 # No PK at all (MergeTree ORDER BY tuple()).
@@ -182,13 +182,13 @@ SELECT count(*) FROM chpk.default.pk_none;
 count
 2
 
-statement error
+statement error (0A000)
 UPDATE chpk.default.pk_none SET v = 'z' WHERE a = 1;
 ----
 db error: ERROR: Cannot UPDATE ClickHouse table "pk_none": it has no single integer PRIMARY KEY to use as a row identifier
 
 
-statement error
+statement error (0A000)
 DELETE FROM chpk.default.pk_none WHERE a = 1;
 ----
 db error: ERROR: Cannot DELETE from ClickHouse table "pk_none": it has no single integer PRIMARY KEY to use as a row identifier

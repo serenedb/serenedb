@@ -42,7 +42,7 @@ id
 1
 3
 
-statement error
+statement error (22023)
 SELECT id FROM tsw_idx WHERE tableoid @@ to_tsquery('code:[TO TO TV]');
 ----
 db error: ERROR: to_tsquery parse error: syntax error<slt:ignore>
@@ -128,13 +128,13 @@ id
 
 # A closing bracket outside a range is a syntax error, and so is a backslash that ends a phrase.
 
-statement error
+statement error (22023)
 SELECT id FROM tsw_idx WHERE code @@ to_tsquery('TO ]');
 ----
 db error: ERROR: to_tsquery parse error: syntax error<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT id FROM tsw_idx WHERE code @@ to_tsquery('"TO \');
 ----
 db error: ERROR: to_tsquery parse error: syntax error<slt:ignore>

@@ -31,7 +31,7 @@ FROM s.my_unlogged_table
 ----
 42
 
-statement error already exists
+statement error (42P07) already exists
 CALL postgres_execute('s', 'CREATE TABLE public.my_unlogged_table(i INTEGER)')
 
 # row count

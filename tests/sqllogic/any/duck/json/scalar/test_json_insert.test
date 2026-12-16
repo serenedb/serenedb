@@ -203,11 +203,11 @@ SELECT json_insert('{"a":1}', '', '2')
 {"a":1}
 
 # Malformed paths raise an error rather than falling through to the root
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_insert('{"a":1}', '$not_a_path', '2')
 
 # Wildcards are not supported in modification functions
-statement error not supported
+statement error (22023) not supported
 SELECT json_insert('{"a":1}', '$.*', '9')
 
 # A missing array leg is created

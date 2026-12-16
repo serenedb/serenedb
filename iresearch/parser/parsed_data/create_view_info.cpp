@@ -62,9 +62,9 @@ unique_ptr<AlterInfo> CreateViewInfo::GetAlterInfo() const {
 unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, std::string_view sql) {
 	parser.ParseQuery(sql);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw BinderException(
-		    "Failed to create view from SQL string - \"%s\" - statement did not contain a single SELECT statement",
-		    sql);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Failed to create view from SQL string - \"", sql,
+		                        "\" - statement did not contain a single SELECT statement"));
 	}
 	D_ASSERT(parser.statements.size() == 1 && parser.statements[0]->type == StatementType::SELECT_STATEMENT);
 	return unique_ptr_cast<SQLStatement, SelectStatement>(std::move(parser.statements[0]));

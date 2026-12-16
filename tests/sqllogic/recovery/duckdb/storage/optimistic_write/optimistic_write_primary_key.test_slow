@@ -33,7 +33,7 @@ SELECT SUM(a) FROM test
 ----
 499999500000
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (42)
 
 statement ok
@@ -55,5 +55,5 @@ SELECT SUM(a) FROM test
 ----
 499999500000
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (42)

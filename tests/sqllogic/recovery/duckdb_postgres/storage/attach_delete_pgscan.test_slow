@@ -65,7 +65,7 @@ statement count 0
 DELETE FROM s1.test
 
 # RETURNING statement
-statement error not yet supported
+statement error (0A000) not yet supported
 DELETE FROM s1.test RETURNING *;
 
 statement ok

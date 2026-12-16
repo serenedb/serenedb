@@ -49,7 +49,7 @@ bool BindingAlias::IsSet() const {
 
 const Identifier &BindingAlias::GetAlias() const {
 	if (!IsSet()) {
-		throw InternalException("Calling BindingAlias::GetAlias on a non-set alias");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling BindingAlias::GetAlias on a non-set alias"));
 	}
 	return qualified_name.Name();
 }

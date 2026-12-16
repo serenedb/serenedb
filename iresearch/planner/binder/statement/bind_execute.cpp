@@ -44,7 +44,7 @@ static void VerifyResultTypes(const ExecuteStatement &stmt, const PreparedStatem
                               const identifier_map_t<BoundParameterData> &values) {
 	if (replanned.types != stored.types && !ClientContext::IsPreparedStatementHandle(stmt.name) &&
 	    ResultTypesAreFixed(stored, values)) {
-		throw NotImplementedException("cached plan must not change result type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("cached plan must not change result type"));
 	}
 }
 
@@ -56,7 +56,8 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 
 	auto entry = client_data.prepared_statements.find(stmt.name);
 	if (entry == client_data.prepared_statements.end()) {
-		throw BinderException::MissingPreparedStatement(stmt.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PSTATEMENT),
+		                ERR_MSG("prepared statement \"", stmt.name.GetIdentifierName(), "\" does not exist"));
 	}
 
 	// check if we need to rebind the prepared statement
@@ -65,8 +66,9 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 	auto &named_param_map = prepared->unbound_statement->named_param_map;
 	const auto provided = stmt.bound_values.empty() ? stmt.named_values.size() : stmt.bound_values.size();
 	if (provided != named_param_map.size() && OnlyPositionalParameters(named_param_map)) {
-		throw ParserException("wrong number of parameters for prepared statement \"%s\"",
-		                      stmt.name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("wrong number of parameters for prepared statement \"", stmt.name.GetIdentifierName(),
+		                        "\""));
 	}
 
 	// values that were supplied pre-typed do not go through the literal binding below
@@ -83,7 +85,7 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 	for (auto &pair : mapped_named_values) {
 		bool is_literal = pair.second->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
 
-		ConstantBinder cbinder(*constant_binder, context, "EXECUTE statement");
+		ConstantBinder cbinder(*constant_binder, context, "EXECUTE statement", ERRCODE_UNDEFINED_COLUMN);
 		auto bound_expr = cbinder.Bind(pair.second);
 		BoundParameterData parameter_data;
 		if (is_literal) {

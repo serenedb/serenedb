@@ -22,7 +22,7 @@ string SetOperationNode::ToString() const {
 		case SetOperationType::INTERSECT:
 			return setop_all ? "INTERSECT ALL" : "INTERSECT";
 		default:
-			throw InternalException("Unsupported set operation type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported set operation type"));
 		}
 	};
 	const auto rest = absl::StrJoin(children.begin() + 1, children.end(), "",
@@ -67,20 +67,6 @@ unique_ptr<QueryNode> SetOperationNode::Copy() const {
 	}
 	this->CopyProperties(*result);
 	return std::move(result);
-}
-
-SetOperationNode::SetOperationNode(SetOperationType setop_type, vector<unique_ptr<QueryNode>> children_p,
-                                   bool setop_all)
-    : QueryNode(QueryNodeType::SET_OPERATION_NODE), setop_type(setop_type), setop_all(setop_all),
-      children(std::move(children_p)) {
-	if (children.size() < 2) {
-		throw SerializationException("SetOperationNode must have at least two children");
-	}
-	for (auto &child : children) {
-		if (!child) {
-			throw SerializationException("SetOperationNode children cannot be NULL");
-		}
-	}
 }
 
 } // namespace duckdb

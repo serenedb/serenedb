@@ -433,14 +433,6 @@ constexpr SystemMacro kMacros[] = {
         SELECT NULL::bigint, NULL::pg_lsn, NULL::pg_lsn WHERE false;
       END;)"},
   {"pg_catalog", "pg_my_temp_schema", "() AS 0::oid"},
-  {"pg_catalog", "make_interval",
-   R"((years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0,
-       days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0,
-       secs DOUBLE := 0.0) AS
-      to_months(years::BIGINT * 12 + months) +
-      to_days(weeks::BIGINT * 7 + days) +
-      to_microseconds(hours::BIGINT * 3600000000 + mins::BIGINT * 60000000 +
-                      round_even(secs * 1000000, 0)::BIGINT))"},
   {"pg_catalog", "sdb_json_value",
    R"((v) AS
       CASE WHEN v IS NULL THEN 'null'
@@ -463,7 +455,7 @@ constexpr SystemMacro kMacros[] = {
            ']' AS JSON))"},
   {"pg_catalog", "sdb_json_member",
    R"((key, value) AS
-      CASE WHEN key IS NULL THEN error('null value not allowed for object key')
+      CASE WHEN key IS NULL THEN error('null value not allowed for object key', '22004')
            ELSE CAST(to_json(CAST(key AS VARCHAR)) AS VARCHAR) END ||
       ' : ' || sdb_json_value(value))"},
   {"pg_catalog", "json_agg", "(x) AS sdb_json_array(list(x))"},
@@ -484,7 +476,7 @@ constexpr SystemMacro kMacros[] = {
    R"((key, value) AS
       CASE WHEN count(key) <> count(DISTINCT key)
              THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
+                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR), '22030')
            ELSE CAST('{ ' || string_agg(sdb_json_member(key, value), ', ') ||
                      ' }' AS JSON) END)"},
   {"pg_catalog", "json_object_agg_unique_strict",
@@ -492,7 +484,7 @@ constexpr SystemMacro kMacros[] = {
       CASE WHEN count(*) = 0 THEN NULL
            WHEN count(key) <> count(DISTINCT key)
              THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
+                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR), '22030')
            ELSE CAST('{ ' || coalesce(string_agg(
                   CASE WHEN key IS NULL OR value IS NOT NULL
                        THEN sdb_json_member(key, value) END, ', '), '') ||

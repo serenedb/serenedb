@@ -177,7 +177,7 @@ null	null	2
 statement ok
 RESET disabled_optimizers;
 
-statement error
+statement error (22023)
 SELECT __internal_month_name(13);
 ----
 db error: ERROR: Month bucket 13 outside 1..12

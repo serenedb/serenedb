@@ -8,15 +8,15 @@ rows
 1
 
 
-statement error row exceeds maximum allowed number of columns \(32767\)
+statement error (54000) row exceeds maximum allowed number of columns \(32767\)
 PIVOT (SELECT i FROM range(32768) t(i)) ON i USING count(*)
 
 
-statement error row exceeds maximum allowed number of columns \(32767\)
+statement error (54000) row exceeds maximum allowed number of columns \(32767\)
 PIVOT (SELECT i FROM range(65537) t(i)) ON i USING count(*)
 
 
-statement error row exceeds maximum allowed number of columns \(32767\)
+statement error (54000) row exceeds maximum allowed number of columns \(32767\)
 COPY (PIVOT (SELECT i FROM range(32768) t(i)) ON i USING count(*)) TO '${__TEST_DIR__}/wide_columns.bin' (FORMAT binary)
 
 

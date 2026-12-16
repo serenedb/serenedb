@@ -96,7 +96,7 @@ count
 
 
 connection c_mop2 user=xmb_rkd_mop password=xmb_rkd_mop_pw
-statement error
+statement error (42501)
 INSERT INTO xmb_rkd_clickclack VALUES (3, 'gone');
 ----
 db error: ERROR: permission denied for table xmb_rkd_clickclack<slt:ignore>
@@ -122,7 +122,7 @@ f	t
 
 
 connection c_mop3 user=xmb_rkd_mop password=xmb_rkd_mop_pw
-statement error
+statement error (42501)
 SELECT * FROM xmb_rkd_clickclack;
 ----
 db error: ERROR: permission denied for table xmb_rkd_clickclack<slt:ignore>

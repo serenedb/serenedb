@@ -35,7 +35,7 @@ id
 3
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_iceberg_base;
 ----
 db error: ERROR: cannot drop table vedernikoff_iceberg_base because other objects depend on it
@@ -43,7 +43,7 @@ db error: ERROR: cannot drop table vedernikoff_iceberg_base because other object
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_iceberg_base RESTRICT;
 ----
 db error: ERROR: cannot drop table vedernikoff_iceberg_base because other objects depend on it
@@ -51,7 +51,7 @@ db error: ERROR: cannot drop table vedernikoff_iceberg_base because other object
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW vedernikoff_iceberg_tower1;
 ----
 db error: ERROR: cannot drop view vedernikoff_iceberg_tower1 because other objects depend on it
@@ -59,7 +59,7 @@ db error: ERROR: cannot drop view vedernikoff_iceberg_tower1 because other objec
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW vedernikoff_iceberg_tower2;
 ----
 db error: ERROR: cannot drop view vedernikoff_iceberg_tower2 because other objects depend on it
@@ -114,15 +114,15 @@ statement ok
 DROP TABLE vedernikoff_iceberg_base CASCADE;
 
 
-statement error (?i).*vedernikoff_iceberg_tower1.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_tower1.* does not exist
 SELECT * FROM vedernikoff_iceberg_tower1;
 
 
-statement error (?i).*vedernikoff_iceberg_tower2.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_tower2.* does not exist
 SELECT * FROM vedernikoff_iceberg_tower2;
 
 
-statement error (?i).*vedernikoff_iceberg_tower3.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_tower3.* does not exist
 SELECT * FROM vedernikoff_iceberg_tower3;
 
 
@@ -186,7 +186,7 @@ id	tag
 102	outreach_c
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_mop_offer_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_mop_offer_seq because other objects depend on it
@@ -288,7 +288,7 @@ statement count 1
 INSERT INTO vedernikoff_clickclack_dashboard (payload) VALUES ('row1');
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_clickclack_owner;
 ----
 db error: ERROR: cannot drop table vedernikoff_clickclack_owner because other objects depend on it
@@ -297,7 +297,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_clickclack_owner RESTRICT;
 ----
 db error: ERROR: cannot drop table vedernikoff_clickclack_owner because other objects depend on it
@@ -359,7 +359,7 @@ CREATE VIEW vedernikoff_iceberg_audit_pulse AS
   SELECT nextval('vedernikoff_iceberg_audit_seq') AS pulse;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_iceberg_audit_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_iceberg_audit_seq because other objects depend on it
@@ -372,7 +372,7 @@ statement ok
 DROP SEQUENCE vedernikoff_iceberg_audit_seq CASCADE;
 
 
-statement error (?i).*vedernikoff_iceberg_audit_pulse.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_audit_pulse.* does not exist
 SELECT * FROM vedernikoff_iceberg_audit_pulse;
 
 
@@ -397,7 +397,7 @@ CREATE VIEW vedernikoff_solid_review_p3 AS
   SELECT n FROM vedernikoff_solid_review_p2;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_solid_review_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_solid_review_seq because other objects depend on it
@@ -405,7 +405,7 @@ db error: ERROR: cannot drop sequence vedernikoff_solid_review_seq because other
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW vedernikoff_solid_review_p1;
 ----
 db error: ERROR: cannot drop view vedernikoff_solid_review_p1 because other objects depend on it
@@ -413,7 +413,7 @@ db error: ERROR: cannot drop view vedernikoff_solid_review_p1 because other obje
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW vedernikoff_solid_review_p2;
 ----
 db error: ERROR: cannot drop view vedernikoff_solid_review_p2 because other objects depend on it
@@ -426,15 +426,15 @@ statement ok
 DROP SEQUENCE vedernikoff_solid_review_seq CASCADE;
 
 
-statement error (?i).*vedernikoff_solid_review_p1.* does not exist
+statement error (42P01) (?i).*vedernikoff_solid_review_p1.* does not exist
 SELECT * FROM vedernikoff_solid_review_p1;
 
 
-statement error (?i).*vedernikoff_solid_review_p2.* does not exist
+statement error (42P01) (?i).*vedernikoff_solid_review_p2.* does not exist
 SELECT * FROM vedernikoff_solid_review_p2;
 
 
-statement error (?i).*vedernikoff_solid_review_p3.* does not exist
+statement error (42P01) (?i).*vedernikoff_solid_review_p3.* does not exist
 SELECT * FROM vedernikoff_solid_review_p3;
 
 
@@ -474,7 +474,7 @@ statement count 1
 INSERT INTO vedernikoff_mop_pipeline_c VALUES ('vedernikoff', 'hired');
 
 
-statement error
+statement error (2BP01)
 DROP TYPE vedernikoff_mop_stage;
 ----
 db error: ERROR: cannot drop type vedernikoff_mop_stage because other objects depend on it
@@ -591,7 +591,7 @@ INSERT INTO vedernikoff_solid_b (msg) VALUES ('two');
 
 
 # Plain DROP sequence is refused (two DEFAULTs + one view body reference).
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_solid_ticket_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_solid_ticket_seq because other objects depend on it
@@ -612,7 +612,7 @@ msg
 one
 
 
-statement error (?i).*vedernikoff_solid_view_y.* does not exist
+statement error (42P01) (?i).*vedernikoff_solid_view_y.* does not exist
 SELECT * FROM vedernikoff_solid_view_y;
 
 
@@ -664,5 +664,5 @@ DROP TABLE vedernikoff_iceberg_runs CASCADE;
 
 
 # Auto-pk sequence is gone too.
-statement error (?i).*vedernikoff_iceberg_runs_id_seq.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_runs_id_seq.* does not exist
 SELECT nextval('vedernikoff_iceberg_runs_id_seq');

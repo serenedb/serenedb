@@ -45,7 +45,7 @@ struct GenericCopyOption {
 			return ConstantExpression::FromValue(children[0]);
 		}
 		if (!expression) {
-			throw InvalidInputException("No expression in GenericCopyOption");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No expression in GenericCopyOption"));
 		}
 		return expression->Copy();
 	}

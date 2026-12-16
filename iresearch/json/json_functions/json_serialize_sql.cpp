@@ -38,11 +38,12 @@ public:
 static unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
-		throw BinderException("json_serialize_sql takes at least one argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("json_serialize_sql takes at least one argument"));
 	}
 
 	if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
-		throw InvalidTypeException("json_serialize_sql first argument must be a VARCHAR");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("json_serialize_sql first argument must be a VARCHAR"));
 	}
 
 	// Optional arguments
@@ -57,27 +58,31 @@ static unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &input
 		auto &alias = arg->GetAlias();
 		if (alias == "skip_null") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_sql: 'skip_null' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_sql: 'skip_null' argument must be a boolean"));
 			}
 			skip_if_null = BooleanValue::Get(input.GetConstant(i));
 		} else if (alias == "skip_empty") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_sql: 'skip_empty' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_sql: 'skip_empty' argument must be a boolean"));
 			}
 			skip_if_empty = BooleanValue::Get(input.GetConstant(i));
 		} else if (alias == "format") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_sql: 'format' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_sql: 'format' argument must be a boolean"));
 			}
 			format = BooleanValue::Get(input.GetConstant(i));
 		} else if (alias == "skip_default") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_sql: 'skip_default' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_sql: 'skip_default' argument must be a boolean"));
 			}
 			skip_if_default = BooleanValue::Get(input.GetConstant(i));
 		} else {
-			throw BinderException(
-			    absl::StrCat("json_serialize_sql: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("json_serialize_sql: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
 		}
 	}
 	return make_uniq<JsonSerializeBindData>(skip_if_null, skip_if_empty, skip_if_default, format);
@@ -105,7 +110,8 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 				writer.StartArray();
 				for (auto &statement : parser.statements) {
 					if (statement->type != StatementType::SELECT_STATEMENT) {
-						throw NotImplementedException("Only SELECT statements can be serialized to json!");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+						                ERR_MSG("Only SELECT statements can be serialized to json!"));
 					}
 					auto &select = statement->Cast<SelectStatement>();
 
@@ -125,13 +131,17 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 				writer.Key("error");
 				writer.Boolean(true);
 				writer.Key("error_type");
-				writer.String(StringUtil::Lower(Exception::ExceptionTypeToString(error.Type())));
+				writer.String(SqlState(error.Code()).c_str());
 				writer.Key("error_message");
 				writer.String(error.RawMessage().c_str());
 				// add extra info
 				for (auto &entry : error.ExtraInfo()) {
 					writer.Key(entry.first.c_str());
 					writer.String(entry.second.c_str());
+				}
+				if (error.Error().location.IsValid() && !error.ExtraInfo().contains("position")) {
+					writer.Key("position");
+					writer.String(absl::StrCat(error.Error().location.offset).c_str());
 				}
 				writer.EndObject();
 			}
@@ -168,31 +178,36 @@ static vector<unique_ptr<SelectStatement>> DeserializeSelectStatement(string_t i
 		auto err_type = root.Get("error_type");
 		auto err_msg = root.Get("error_message");
 		if (err_type && err_msg && err_type->type == JSONValueType::STRING && err_msg->type == JSONValueType::STRING) {
-			throw ParserException("Error parsing json: %s: %s", err_type->GetString(), err_msg->GetString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Error parsing json: ", err_type->GetString(), ": ", err_msg->GetString()));
 		}
-		throw ParserException(
-		    "Error parsing json, expected error property to contain 'error_type' and 'error_message'");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		    ERR_MSG("Error parsing json, expected error property to contain 'error_type' and 'error_message'"));
 	}
 
 	auto statements = root.Get("statements");
 	if (!statements || statements->type != JSONValueType::ARRAY) {
-		throw ParserException("Error parsing json: no statements array");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Error parsing json: no statements array"));
 	}
 	if (statements->size == 0) {
-		throw ParserException("Error parsing json: no statements");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Error parsing json: no statements"));
 	}
 
 	vector<unique_ptr<SelectStatement>> result;
 
 	for (auto &stmt_json : statements->Elements()) {
-		JsonDeserializer deserializer(&stmt_json);
+		JsonDeserializer deserializer(&stmt_json, JsonDocumentSource::INPUT);
 		auto stmt = SelectStatement::Deserialize(deserializer);
 		if (!stmt->node) {
-			throw ParserException("Error parsing json: no select node found in json");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Error parsing json: no select node found in json"));
 		}
 		ParsedExpressionIterator::EnumerateQueryNodeChildren(*stmt->node, [](unique_ptr<ParsedExpression> &child) {
 			if (!child) {
-				throw ParserException("Error parsing json: null expression found in json");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("Error parsing json: null expression found in json"));
 			}
 		});
 		result.push_back(std::move(stmt));
@@ -233,13 +248,15 @@ static string ExecuteJsonSerializedSqlPragmaFunction(ClientContext &, const Func
 	JSONTreeParser parser(JSONCommon::READ_FLAG);
 
 	if (parameters.values[0].IsNull()) {
-		throw BinderException("json_execute_serialized_sql cannot execute NULL plan");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
 	}
 
 	auto input = parameters.values[0].GetValueUnsafe<string_t>();
 	auto stmts = DeserializeSelectStatement(input, parser);
 	if (stmts.size() != 1) {
-		throw BinderException("json_execute_serialized_sql pragma expects exactly one statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("json_execute_serialized_sql pragma expects exactly one statement"));
 	}
 	return stmts[0]->ToString();
 }
@@ -257,12 +274,14 @@ static unique_ptr<TableRef> ExecuteJsonSerializedSqlBindReplace(ClientContext &,
 	JSONTreeParser parser(JSONCommon::READ_FLAG);
 
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("json_execute_serialized_sql cannot execute NULL plan");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
 	}
 	auto serialized = input.inputs[0].GetValueUnsafe<string>();
 	auto stmts = DeserializeSelectStatement(serialized, parser);
 	if (stmts.size() != 1) {
-		throw BinderException("json_execute_serialized_sql expects exactly one statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("json_execute_serialized_sql expects exactly one statement"));
 	}
 	return make_uniq<SubqueryRef>(std::move(stmts[0]));
 }

@@ -11,7 +11,7 @@ CREATE OR REPLACE TABLE integers(i INTEGER, j INTEGER)
 statement ok
 CREATE VIEW integers2 AS SELECT 42
 
-statement error
+statement error (42809)
 CREATE OR REPLACE TABLE integers2(i INTEGER)
 ----
 <REGEX>:.*is of type View.*
@@ -32,5 +32,5 @@ CREATE OR REPLACE TABLE IF NOT EXISTS integers(i INTEGER)
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error: syntax error.*|.*Parser Error: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement.*)
 skipif duckdb
-statement error
+statement error (42601)
 CREATE OR REPLACE TABLE IF NOT EXISTS integers(i INTEGER)

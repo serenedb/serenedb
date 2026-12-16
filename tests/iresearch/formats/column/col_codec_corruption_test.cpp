@@ -160,8 +160,8 @@ class ColCodecCorruptionTest : public TestBase {
     try {
       stage();
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-      messages.insert(Digitless(e.message()));
+      EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+      messages.insert(Digitless(e.Message()));
     }
   }
 
@@ -1471,8 +1471,8 @@ TEST_F(ColCodecCorruptionTest,
     ctx.ReadString(result, 0, 0);
     ADD_FAILURE() << "an overflow string was read from a file of two bytes";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(),
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(),
               "Corrupted uncompressed string segment: overflow string is "
               "outside the file");
   }

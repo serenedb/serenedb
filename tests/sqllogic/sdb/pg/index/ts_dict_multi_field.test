@@ -146,7 +146,7 @@ list_sort	list_sort
 
 # Scalar term conditions cannot post-filter multi-field rows (the other fields' term
 # columns are NULL on them), so they are rejected too.
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_idx
 WHERE length(title) = 3
 ----
@@ -162,7 +162,7 @@ list_sort	list_sort
 {red}	{apple,banana,cherry}
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_idx
 WHERE (tag @@ 'hot') = false
 ----
@@ -190,7 +190,7 @@ statement ok
 CREATE INDEX mf_view_idx ON mf_view USING inverted(title mf, body mf, tag mf)
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_view_idx
 WHERE length(tag) = 3
 ----

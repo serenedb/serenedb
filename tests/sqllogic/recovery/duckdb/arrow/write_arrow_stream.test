@@ -37,10 +37,10 @@ SELECT sum((test.time = written.time)::INTEGER) FROM test INNER JOIN written ON 
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad');
 
-statement error Arrow IPC output does not support ENUM values
+statement error (0A000) Arrow IPC output does not support ENUM values
 COPY (SELECT 'happy'::mood AS m) TO '${__TEST_DIR__}/enum.arrows' (FORMAT ARROWS, COMPRESSION ZSTD);
 
-statement error Arrow IPC output does not support ENUM values
+statement error (0A000) Arrow IPC output does not support ENUM values
 FROM to_arrow_ipc((SELECT {'m': 'happy'::mood}), compression := 'lz4');
 
 statement ok
@@ -51,10 +51,10 @@ SELECT count(*) FROM to_arrow_ipc((SELECT 'abc' AS s));
 ----
 2
 
-statement error Arrow IPC output does not support the Arrow view type "vz"
+statement error (0A000) Arrow IPC output does not support the Arrow view type "vz"
 COPY (SELECT 'abc'::BLOB AS s) TO '${__TEST_DIR__}/binary_view.arrows' (FORMAT ARROWS);
 
-statement error Arrow IPC output does not support the Arrow view type "vz"
+statement error (0A000) Arrow IPC output does not support the Arrow view type "vz"
 SELECT count(*) FROM to_arrow_ipc((SELECT 'abc'::BLOB AS s));
 
 statement ok

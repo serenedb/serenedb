@@ -432,7 +432,8 @@ unique_ptr<FileHandle> LocalFileSystem::OpenFile(const string &path_p, FileOpenF
                                                  optional_ptr<FileOpener> opener) {
 	auto path = ExpandPath(path_p, opener);
 	if (flags.Compression() != FileCompressionType::UNCOMPRESSED) {
-		throw NotImplementedException("Unsupported compression type for default file system");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported compression type for default file system"));
 	}
 
 	flags.Verify();
@@ -447,7 +448,8 @@ unique_ptr<FileHandle> LocalFileSystem::OpenFile(const string &path_p, FileOpenF
 	} else if (open_write) {
 		open_flags = O_WRONLY;
 	} else {
-		throw InternalException("READ, WRITE or both should be specified when opening a file");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("READ, WRITE or both should be specified when opening a file"));
 	}
 	open_flags |= O_CLOEXEC;
 	if (open_write) {
@@ -462,7 +464,7 @@ unique_ptr<FileHandle> LocalFileSystem::OpenFile(const string &path_p, FileOpenF
 	}
 	if (flags.DirectIO()) {
 #if defined(__sun) && defined(__SVR4)
-		throw InvalidInputException("DIRECT_IO not supported on Solaris");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("DIRECT_IO not supported on Solaris"));
 #endif
 #if defined(__DARWIN__) || defined(__APPLE__) || defined(__OpenBSD__)
 		// OSX does not have O_DIRECT, instead we need to use fcntl afterwards to support direct IO
@@ -780,7 +782,7 @@ bool LocalFileSystem::CreateDirectoryExtended(const string &directory, const Cre
 		return FileSystem::CreateDirectoryExtended(directory, options, opener);
 	}
 	if (options.mode != CreateDirectoryMode::SINGLE) {
-		throw InternalException("Unknown CreateDirectoryMode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown CreateDirectoryMode"));
 	}
 	ApplyLocalFileSystemDelay(opener);
 	auto normalized_dir = ExpandPath(directory, opener);
@@ -854,7 +856,7 @@ bool LocalFileSystem::RemoveDirectoryExtended(const string &directory, const Rem
 		return false;
 	}
 	if (options.mode != RemoveDirectoryMode::SINGLE) {
-		throw InternalException("Unknown RemoveDirectoryMode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown RemoveDirectoryMode"));
 	}
 	auto normalized_dir = ExpandPath(directory, opener);
 	if (rmdir(normalized_dir.c_str()) == 0) {
@@ -1288,7 +1290,8 @@ unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileInfo &
 	} else if (open_read) {
 		open_flags = O_RDONLY;
 	} else {
-		throw InternalException("READ or READ+WRITE must be specified when memory-mapping a file");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("READ or READ+WRITE must be specified when memory-mapping a file"));
 	}
 	open_flags |= O_CLOEXEC;
 	if (open_write && flags.CreateFileIfNotExists()) {
@@ -1576,7 +1579,8 @@ unique_ptr<FileHandle> LocalFileSystem::OpenFile(const string &path_p, FileOpenF
 	auto path = FileSystem::ExpandPath(path_p, opener);
 	auto unicode_path = NormalizePathAndConvertToUnicode(*this, path, opener);
 	if (flags.Compression() != FileCompressionType::UNCOMPRESSED) {
-		throw NotImplementedException("Unsupported compression type for default file system");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported compression type for default file system"));
 	}
 	flags.Verify();
 
@@ -1593,7 +1597,8 @@ unique_ptr<FileHandle> LocalFileSystem::OpenFile(const string &path_p, FileOpenF
 	} else if (open_write) {
 		desired_access = GENERIC_WRITE;
 	} else {
-		throw InternalException("READ, WRITE or both should be specified when opening a file");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("READ, WRITE or both should be specified when opening a file"));
 	}
 	switch (flags.Lock()) {
 	case FileLockType::NO_LOCK:
@@ -1606,7 +1611,7 @@ unique_ptr<FileHandle> LocalFileSystem::OpenFile(const string &path_p, FileOpenF
 		share_mode = 0;
 		break;
 	default:
-		throw InternalException("Unknown FileLockType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown FileLockType"));
 	}
 	// For windows platform, by default deletion fails when the file is accessed by other thread/process.
 	// To keep deletion behavior compatible with unix platform, which physically deletes a file when reference count
@@ -1824,7 +1829,7 @@ bool LocalFileSystem::CreateDirectoryExtended(const string &directory, const Cre
 		return FileSystem::CreateDirectoryExtended(directory, options, opener);
 	}
 	if (options.mode != CreateDirectoryMode::SINGLE) {
-		throw InternalException("Unknown CreateDirectoryMode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown CreateDirectoryMode"));
 	}
 	auto unicode_path = NormalizePathAndConvertToUnicode(*this, directory, opener);
 	if (!directory.empty() && CreateDirectoryW(unicode_path.c_str(), NULL)) {
@@ -1880,7 +1885,7 @@ bool LocalFileSystem::RemoveDirectoryExtended(const string &directory, const Rem
 		return true;
 	}
 	if (options.mode != RemoveDirectoryMode::SINGLE) {
-		throw InternalException("Unknown RemoveDirectoryMode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown RemoveDirectoryMode"));
 	}
 	auto unicode_path = NormalizePathAndConvertToUnicode(*this, directory, opener);
 	if (RemoveDirectoryW(unicode_path.c_str())) {
@@ -2255,7 +2260,8 @@ unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileInfo &
 	} else if (open_read) {
 		desired_access = GENERIC_READ;
 	} else {
-		throw InternalException("READ or READ+WRITE must be specified when memory-mapping a file");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("READ or READ+WRITE must be specified when memory-mapping a file"));
 	}
 	// share_mode mirrors OpenFile's handling: write lock excludes, read lock blocks writers.
 	switch (flags.Lock()) {
@@ -2269,7 +2275,7 @@ unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileInfo &
 		share_mode = 0;
 		break;
 	default:
-		throw InternalException("Unknown FileLockType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown FileLockType"));
 	}
 	share_mode |= FILE_SHARE_DELETE;
 	if (open_write && flags.CreateFileIfNotExists()) {
@@ -2392,7 +2398,8 @@ void LocalFileSystem::SyncFiles(const vector<string> &paths, optional_ptr<FileOp
 string LocalFileSystem::CanonicalizePath(const string &input, optional_ptr<FileOpener> opener) {
 	auto path_sep = PathSeparator(input);
 	if (path_sep.size() != 1) {
-		throw InternalException("path separator can only be a single byte for local file systems");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("path separator can only be a single byte for local file systems"));
 	}
 	// make the path absolute
 	string path = MakePathAbsolute(input, opener);
@@ -2746,7 +2753,8 @@ bool LocalGlobResult::ExpandNextPath() const {
 		// no glob, just append as-is
 		if (is_empty) {
 			if (is_last_component) {
-				throw InternalException("No glob in only component - but entire split has globs?");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("No glob in only component - but entire split has globs?"));
 			}
 			// no path yet - just append
 			expand_directories.emplace(next_component, split_index + 1);

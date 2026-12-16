@@ -27,7 +27,7 @@ ALTER TABLE unit ALTER COLUMN total_profit TYPE BOOLEAN;
 
 # DUCKDB_ERROR: <REGEX>:.*generated columns in alter statement.*
 skipif duckdb
-statement error
+statement error (0A000)
 ALTER TABLE unit ALTER COLUMN total_profit TYPE BOOLEAN;
 
 
@@ -46,7 +46,7 @@ CREATE TABLE tbl (
 	total_profit DATE AS (price * 5),
 );
 
-statement error
+statement error (42846)
 INSERT INTO tbl VALUES (5);
 ----
 <REGEX>:.*Incorrect value for generated column.*

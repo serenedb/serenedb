@@ -119,7 +119,7 @@ bool MutableLogger::ShouldLog(std::string_view log_type, LogLevel log_level) {
 			return config.disabled_log_types.find(log_type) == config.disabled_log_types.end();
 		}
 	}
-	throw InternalException("Should be unreachable (MutableLogger::ShouldLog)");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Should be unreachable (MutableLogger::ShouldLog)"));
 }
 
 void MutableLogger::Flush() {

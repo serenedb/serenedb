@@ -39,7 +39,8 @@ struct NumericRangeInfo {
 			total_values += 1;
 		}
 		if (total_values > NumericLimits<uint32_t>::Maximum()) {
-			throw InvalidInputException("Lists larger than 2^32 elements are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("Lists larger than 2^32 elements are not supported"));
 		}
 		return Hugeint::Cast<uint64_t>(total_values);
 	}
@@ -53,10 +54,10 @@ struct TimestampRangeInfo {
 	using INCREMENT_TYPE = interval_t;
 
 	static timestamp_t DefaultStart() {
-		throw InternalException("Default start not implemented for timestamp range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Default start not implemented for timestamp range"));
 	}
 	static interval_t DefaultIncrement() {
-		throw InternalException("Default increment not implemented for timestamp range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Default increment not implemented for timestamp range"));
 	}
 	static uint64_t ListLength(timestamp_t start_value, timestamp_t end_value, interval_t increment_value,
 	                           bool inclusive_bound) {
@@ -68,12 +69,13 @@ struct TimestampRangeInfo {
 		}
 		// We don't allow infinite bounds because they generate errors or infinite loops
 		if (!start_value.IsFinite() || !end_value.IsFinite()) {
-			throw InvalidInputException("Interval infinite bounds not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Interval infinite bounds not supported"));
 		}
 
 		if (is_negative && is_positive) {
 			// we don't allow a mix of
-			throw InvalidInputException("Interval with mix of negative/positive entries not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Interval with mix of negative/positive entries not supported"));
 		}
 		if (start_value > end_value && is_positive) {
 			return 0;
@@ -88,7 +90,8 @@ struct TimestampRangeInfo {
 				start_value = Interval::Add(start_value, increment_value);
 				total_values++;
 				if (total_values > NumericLimits<uint32_t>::Maximum()) {
-					throw InvalidInputException("Lists larger than 2^32 elements are not supported");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+					                ERR_MSG("Lists larger than 2^32 elements are not supported"));
 				}
 			}
 		} else {
@@ -97,7 +100,8 @@ struct TimestampRangeInfo {
 				start_value = Interval::Add(start_value, increment_value);
 				total_values++;
 				if (total_values > NumericLimits<uint32_t>::Maximum()) {
-					throw InvalidInputException("Lists larger than 2^32 elements are not supported");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+					                ERR_MSG("Lists larger than 2^32 elements are not supported"));
 				}
 			}
 		}
@@ -127,7 +131,7 @@ public:
 			args.data[2].ToUnifiedFormat(vdata[2]);
 			break;
 		default:
-			throw InternalException("Unsupported number of parameters for range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported number of parameters for range"));
 		}
 	}
 

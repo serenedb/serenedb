@@ -225,7 +225,7 @@ a	c
 {red}	2
 
 # Grouped mixed aggregates stay rejected.
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(cat), count(*) FROM mixt_idx GROUP BY opt
 ----
 db error: ERROR: ts_dict_* aggregates cannot be combined with other aggregates over the same scan
@@ -234,14 +234,14 @@ HINT: compute the other aggregates in a separate subquery
 
 # Window usage is rejected: a per-row window frame has no dictionary scan to
 # claim, so the stub must not survive to execution.
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(cat) OVER () FROM mixt_idx
 ----
 db error: ERROR: ts_dict_agg() cannot be used as a window function
 HINT: use it as a plain aggregate over an inverted index scan
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_min(cat) OVER (PARTITION BY opt) FROM mixt_idx
 ----
 db error: ERROR: ts_dict_min() cannot be used as a window function
@@ -332,7 +332,7 @@ c
 # A pure ts_dict aggregate under GROUP BY has no sibling aggregate to trip
 # the mixed guard; it must still reject cleanly (the conversion would leave
 # the group key referencing a document column the term scan never exposes).
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(cat) FROM mixt_idx GROUP BY opt
 ----
 db error: ERROR: ts_dict_* aggregates cannot be combined with GROUP BY

@@ -219,5 +219,5 @@ CREATE TABLE composition_overflow(i HUGEINT);
 statement ok
 INSERT INTO composition_overflow VALUES (170141183460469231731687303715884105727),(1);
 
-statement error Overflow in HUGEINT addition
+statement error (22003) Overflow in HUGEINT addition
 SELECT n FROM (SELECT sum(i) s,count(*) n FROM composition_overflow) q;

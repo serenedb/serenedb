@@ -107,7 +107,7 @@ unique_ptr<AlterInfo> AddScalarFunctionOverloadInfo::Copy() const {
 }
 
 string AddScalarFunctionOverloadInfo::ToString() const {
-	throw NotImplementedException("NOT PARSABLE CURRENTLY");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("NOT PARSABLE CURRENTLY"));
 }
 
 } // namespace duckdb

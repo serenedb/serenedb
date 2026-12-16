@@ -32,7 +32,8 @@ thread_id ThreadUtil::GetThreadId() {
 #else
 
 void ThreadUtil::SleepMs(idx_t sleep_ms, optional_ptr<ClientContext>) {
-	throw InvalidInputException("ThreadUtil::SleepMs requires DuckDB to be compiled with thread support");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ThreadUtil::SleepMs requires DuckDB to be compiled with thread support"));
 }
 
 thread_id ThreadUtil::GetThreadId() {

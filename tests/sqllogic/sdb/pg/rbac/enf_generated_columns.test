@@ -6,25 +6,25 @@ statement ok
 CREATE TYPE egc_mood AS ENUM ('calm', 'loud');
 
 
-statement error
+statement error (42P17)
 CREATE TABLE egc_random (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + random()::INTEGER) VIRTUAL);
 ----
 db error: ERROR: generation expression is not immutable
 
 
-statement error
+statement error (42P17)
 CREATE TABLE egc_setting (a TEXT, b TEXT GENERATED ALWAYS AS (set_config('search_path', a, false)) VIRTUAL);
 ----
 db error: ERROR: generation expression is not immutable
 
 
-statement error
+statement error (42P17)
 CREATE TABLE egc_now (a INTEGER, b TIMESTAMPTZ GENERATED ALWAYS AS (now()) VIRTUAL);
 ----
 db error: ERROR: generation expression is not immutable
 
 
-statement error
+statement error (0A000)
 CREATE TABLE egc_function (a INTEGER, b INTEGER GENERATED ALWAYS AS (egc_inc(a)) VIRTUAL);
 ----
 db error: ERROR: generation expression uses user-defined function

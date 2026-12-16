@@ -229,10 +229,10 @@ WHERE rt <> dt
 ----
 
 # empty specifier and string
-statement error
+statement error (22007)
 SELECT try_strptime('', '')
 
-statement error
+statement error (22007)
 SELECT try_strptime(NULL, '')
 
 query
@@ -662,11 +662,11 @@ NULL
 
 # Invalid format strings are still errors
 # unrecognized specifier
-statement error Failed to parse format specifier
+statement error (22007) Failed to parse format specifier
 SELECT try_strptime('21/10/2018', '%-q/%m/%Y')
 
 # Non-constant format strings are still errors
-statement error
+statement error (42P10)
 SELECT try_strptime('2000/10/10', random()::varchar)
 ----
 <REGEX>:.*try_strptime.*must be a constant expression.*

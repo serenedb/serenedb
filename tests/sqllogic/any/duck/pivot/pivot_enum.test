@@ -40,7 +40,7 @@ SELECT *
 2	39500	90700	12000	5300
 
 # enum does not exist
-statement error unique_monthsx
+statement error (42704) unique_monthsx
 SELECT *
   FROM monthly_sales
     PIVOT(SUM(amount) FOR MONTH IN unique_monthsx)
@@ -51,7 +51,7 @@ statement ok
 CREATE TYPE not_an_enum AS VARCHAR;
 
 # enum does not exist
-statement error Pivot must reference an ENUM type
+statement error (42804) Pivot must reference an ENUM type
 SELECT *
   FROM monthly_sales
     PIVOT(SUM(amount) FOR MONTH IN not_an_enum)

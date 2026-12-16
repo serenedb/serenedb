@@ -31,7 +31,7 @@ CREATE OR REPLACE SECRET os_temporary_${__DATABASE__} (
 
 # DOCS_TEST: credential_chain
 
-statement error
+statement error (42704)
 CREATE SECRET (
     TYPE s3,
     PROVIDER credential_chain
@@ -204,7 +204,7 @@ os_lake_<slt:ignore>
 # DOCS_TEST: permission
 
 connection os_analyst user=os_analyst password=os-analyst-password
-statement error
+statement error (42501)
 SELECT count(*)
 FROM read_parquet('s3://my-bucket/orders/2025-01.parquet');
 ----
@@ -213,7 +213,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection os_analyst user=os_analyst password=os-analyst-password
-statement error
+statement error (42501)
 COPY (SELECT 1 AS n) TO 's3://my-bucket/exports/n.csv';
 ----
 db error: ERROR: permission denied to access "s3://my-bucket/exports/n.csv"

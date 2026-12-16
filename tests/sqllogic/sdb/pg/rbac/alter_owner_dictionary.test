@@ -44,7 +44,7 @@ aod_dict	aod_alice
 
 
 connection c_alice user=aod_alice password=aod_pw
-statement error
+statement error (42501)
 ALTER TEXT SEARCH DICTIONARY aod_s.aod_dict OWNER TO aod_bob;
 ----
 db error: ERROR: must be able to SET ROLE "aod_bob"
@@ -55,7 +55,7 @@ GRANT aod_bob TO aod_alice;
 
 
 connection c_alice user=aod_alice password=aod_pw
-statement error
+statement error (42501)
 ALTER TEXT SEARCH DICTIONARY aod_s.aod_dict OWNER TO aod_bob;
 ----
 db error: ERROR: permission denied for schema aod_s
@@ -82,13 +82,13 @@ REVOKE aod_bob FROM aod_alice;
 
 
 connection c_alice user=aod_alice password=aod_pw
-statement error
+statement error (42501)
 ALTER TEXT SEARCH DICTIONARY aod_s.aod_dict OWNER TO aod_alice;
 ----
 db error: ERROR: must be owner of text search dictionary aod_dict
 
 
-statement error
+statement error (42704)
 ALTER TEXT SEARCH DICTIONARY aod_s.aod_nosuch OWNER TO aod_alice;
 ----
 db error: ERROR: Tokenizer with name aod_nosuch does not exist!

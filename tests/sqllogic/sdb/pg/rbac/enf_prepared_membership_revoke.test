@@ -88,21 +88,21 @@ REVOKE epod_group FROM epod_user;
 
 
 connection c_epod_on user=epod_user password=epod_pw
-statement error
+statement error (42P01)
 EXECUTE epod_q(1);
 ----
 db error: ERROR: Table with name epod_t does not exist!<slt:ignore>
 
 
 connection c_epod_off user=epod_user password=epod_pw
-statement error
+statement error (42P01)
 EXECUTE epod_q(1);
 ----
 db error: ERROR: Table with name epod_t does not exist!<slt:ignore>
 
 
 connection c_epod_explain user=epod_user password=epod_pw
-statement error
+statement error (42P01)
 EXECUTE epod_q(2);
 ----
 db error: ERROR: Table with name epod_t does not exist!<slt:ignore>

@@ -143,7 +143,8 @@ void VariantShredding::WriteTypedPrimitiveValues(UnifiedVariantVectorData &varia
 			WriteShreddedDecimal<hugeint_t>(variant, result, sel, value_index_sel, result_sel, count);
 			break;
 		default:
-			throw InvalidInputException("Can't shred on column of type '%s'", type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Can't shred on column of type '", type.ToString(), "'"));
 		}
 		break;
 	}
@@ -159,7 +160,7 @@ void VariantShredding::WriteTypedPrimitiveValues(UnifiedVariantVectorData &varia
 		WriteShreddedBoolean(variant, result, sel, value_index_sel, result_sel, count);
 		break;
 	default:
-		throw InvalidInputException("Can't shred on type: %s", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Can't shred on type: ", type.ToString()));
 	}
 }
 
@@ -241,7 +242,8 @@ void VariantShredding::WriteTypedObjectValues(UnifiedVariantVectorData &variant,
 						FlatVector::SetNull(*typed_value_vector, result_sel[i], true);
 					}
 					if (!untyped_value_vector) {
-						throw InternalException("Field is missing but untyped_value_index is not set");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+						                ERR_MSG("Field is missing but untyped_value_index is not set"));
 					}
 					WriteMissingField(*untyped_value_vector, result_sel[i]);
 					continue;

@@ -79,7 +79,7 @@ CREATE TABLE metrics (id INTEGER PRIMARY KEY, n INTEGER);
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42803)
 CREATE INDEX metrics_idx ON metrics USING inverted (id, (sum(n)));
 ----
 db error: ERROR: aggregate functions are not allowed in index expressions
@@ -89,7 +89,7 @@ db error: ERROR: aggregate functions are not allowed in index expressions
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P17)
 CREATE INDEX metrics_idx2 ON metrics USING inverted (id, (n + random()));
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "random" is not immutable.

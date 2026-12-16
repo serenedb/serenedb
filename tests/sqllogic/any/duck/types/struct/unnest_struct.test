@@ -97,10 +97,10 @@ SELECT UNNEST({'a': 44, 'b': 88}), UNNEST([[1, 2, 3], [4, 5]], recursive := true
 44	88	5
 
 # unnest of struct must be the root
-statement error can only be applied as the root element
+statement error (0A000) can only be applied as the root element
 SELECT UNNEST({'a': 42, 'b': 88}) + 42
 
-statement error Nested UNNEST calls are not supported
+statement error (0A000) Nested UNNEST calls are not supported
 SELECT UNNEST(UNNEST([{'a': 42, 'b': 88}, {'a': NULL, 'b': 99}]))
 
 # unnest of a NULL struct

@@ -24,50 +24,50 @@ SELECT '7'::UBIGINT, '130'::UBIGINT, '18446744073709551615'::UBIGINT
 7	130	18446744073709551615
 
 # Numbers that do not fit the unsigned type
-statement error
+statement error (22003)
 SELECT '265'::UTINYINT
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22003)
 SELECT '65536'::USMALLINT
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22003)
 SELECT '4294967296'::UINTEGER
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22003)
 SELECT '18446744073709551616'::UBIGINT
 ----
 <REGEX>:.*Could not convert string.*
 
 
 # Negative Numbers
-statement error
+statement error (22P02)
 SELECT '-1'::UTINYINT
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22P02)
 SELECT '-1'::USMALLINT
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22P02)
 SELECT '-1'::UINTEGER
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22P02)
 SELECT '-1'::UBIGINT
 ----
 <REGEX>:.*Could not convert string.*
@@ -101,19 +101,19 @@ SELECT 42::TINYINT::UBIGINT, 42::SMALLINT::UBIGINT, 42::INTEGER::UBIGINT, 42::BI
 42	42	42	42	42	42
 
 # cast various types to unsigned (Larger than they can fit)
-statement error
+statement error (22003)
 SELECT (9223372036854775807)::BIGINT::UTINYINT
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (9223372036854775807)::BIGINT::USMALLINT
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (9223372036854775807)::BIGINT::UINTEGER
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT32.*
@@ -136,155 +136,155 @@ SELECT (9223372036854775808)::UHUGEINT::UBIGINT
 9223372036854775808
 
 # Negative Values
-statement error
+statement error (22003)
 SELECT (-42)::TINYINT::UTINYINT
 ----
 <REGEX>:.*INT8.*is out of range for.*UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::TINYINT::USMALLINT
 ----
 <REGEX>:.*INT8.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::TINYINT::UINTEGER
 ----
 <REGEX>:.*INT8.*is out of range for.*UINT32.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::TINYINT::UBIGINT
 ----
 <REGEX>:.*INT8.*is out of range for.*UINT64.*
 
 
-statement error
+statement error (22003)
 SELECT -42::TINYINT::UTINYINT
 
-statement error
+statement error (22003)
 SELECT (-42)::SMALLINT::UTINYINT
 ----
 <REGEX>:.*INT16.*is out of range for.*UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::SMALLINT::USMALLINT
 ----
 <REGEX>:.*INT16.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::SMALLINT::UINTEGER
 ----
 <REGEX>:.*INT16.*is out of range for.*UINT32.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::SMALLINT::UBIGINT
 ----
 <REGEX>:.*INT16.*is out of range for.*UINT64.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::INTEGER::UTINYINT
 ----
 <REGEX>:.*INT32.*is out of range for.*UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::INTEGER::USMALLINT
 ----
 <REGEX>:.*INT32.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::INTEGER::UINTEGER
 ----
 <REGEX>:.*INT32.*is out of range for.*UINT32.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::INTEGER::UBIGINT
 ----
 <REGEX>:.*INT32.*is out of range for.*UINT64.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::BIGINT::UTINYINT
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::BIGINT::USMALLINT
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::BIGINT::UINTEGER
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT32.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::BIGINT::UBIGINT
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT64.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::FLOAT::UTINYINT
 ----
 <REGEX>:.*FLOAT.*is out of range for.*UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::FLOAT::USMALLINT
 ----
 <REGEX>:.*FLOAT.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::FLOAT::UINTEGER
 ----
 <REGEX>:.*FLOAT.*is out of range for.*UINT32.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::FLOAT::UBIGINT
 ----
 <REGEX>:.*FLOAT.*is out of range for.*UINT64.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::DOUBLE::UTINYINT
 ----
 <REGEX>:.*DOUBLE.*is out of range for.*UINT8.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::DOUBLE::USMALLINT
 ----
 <REGEX>:.*DOUBLE.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::DOUBLE::UINTEGER
 ----
 <REGEX>:.*DOUBLE.*is out of range for.*UINT32.*
 
 
-statement error
+statement error (22003)
 SELECT (-42)::DOUBLE::UBIGINT
 ----
 <REGEX>:.*DOUBLE.*is out of range for.*UINT64.*
 
 
 # Convert unsigned to signed
-statement error
+statement error (22003)
 SELECT (200)::UTINYINT::TINYINT
 ----
 <REGEX>:.*UINT8.*is out of range for.*INT8.*
@@ -310,13 +310,13 @@ SELECT (10)::UTINYINT::BIGINT
 ----
 10
 
-statement error
+statement error (22003)
 SELECT (200)::USMALLINT::TINYINT
 ----
 <REGEX>:.*UINT16.*is out of range for.*INT8.*
 
 
-statement error
+statement error (22003)
 SELECT (33000)::USMALLINT::SMALLINT
 ----
 <REGEX>:.*UINT16.*is out of range for.*INT16.*
@@ -342,19 +342,19 @@ SELECT (10)::USMALLINT::BIGINT
 ----
 10
 
-statement error
+statement error (22003)
 SELECT (200)::UINTEGER::TINYINT
 ----
 <REGEX>:.*UINT32.*is out of range for.*INT8.*
 
 
-statement error
+statement error (22003)
 SELECT (33000)::UINTEGER::SMALLINT
 ----
 <REGEX>:.*UINT32.*is out of range for.*INT16.*
 
 
-statement error
+statement error (22003)
 SELECT (3147483647)::UINTEGER::INTEGER
 ----
 <REGEX>:.*UINT32.*is out of range for.*INT32.*
@@ -380,25 +380,25 @@ SELECT (10)::UINTEGER::BIGINT
 ----
 10
 
-statement error
+statement error (22003)
 SELECT (200)::UBIGINT::TINYINT
 ----
 <REGEX>:.*UINT64.*is out of range for.*INT8.*
 
 
-statement error
+statement error (22003)
 SELECT (33000)::UBIGINT::SMALLINT
 ----
 <REGEX>:.*UINT64.*is out of range for.*INT16.*
 
 
-statement error
+statement error (22003)
 SELECT (3147483647)::UBIGINT::INTEGER
 ----
 <REGEX>:.*UINT64.*is out of range for.*INT32.*
 
 
-statement error
+statement error (22003)
 SELECT (10223372036854775807)::UBIGINT::INTEGER
 ----
 <REGEX>:.*UINT64.*is out of range for.*INT32.*
@@ -424,13 +424,13 @@ SELECT (10)::UBIGINT::BIGINT
 ----
 10
 
-statement error
+statement error (22003)
 SELECT (9223372036854775807)::BIGINT::USMALLINT
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT16.*
 
 
-statement error
+statement error (22003)
 SELECT (9223372036854775807)::BIGINT::UINTEGER
 ----
 <REGEX>:.*INT64.*is out of range for.*UINT32.*
@@ -458,7 +458,7 @@ SELECT (200.32)::DECIMAL::UTINYINT
 ----
 200
 
-statement error
+statement error (22003)
 SELECT (260.32)::DECIMAL::UTINYINT
 ----
 <REGEX>:.*Failed to cast decimal value.*
@@ -474,7 +474,7 @@ SELECT (65535.32)::DECIMAL::USMALLINT
 ----
 65535
 
-statement error
+statement error (22003)
 SELECT (65536.32)::DECIMAL::USMALLINT
 ----
 <REGEX>:.*Failed to cast decimal value.*
@@ -490,7 +490,7 @@ SELECT (4294967295.32)::DECIMAL::UINTEGER
 ----
 4294967295
 
-statement error
+statement error (22003)
 SELECT (4294967296.32)::DECIMAL::UINTEGER
 ----
 <REGEX>:.*Failed to cast decimal value.*
@@ -507,7 +507,7 @@ SELECT (200.32)::REAL::UTINYINT
 ----
 200
 
-statement error
+statement error (22003)
 SELECT (260.32)::REAL::UTINYINT
 ----
 <REGEX>:.*FLOAT.*is out of range for.*UINT8.*
@@ -523,7 +523,7 @@ SELECT (65534.32)::REAL::USMALLINT
 ----
 65534
 
-statement error
+statement error (22003)
 SELECT (65536.32)::REAL::USMALLINT
 ----
 <REGEX>:.*FLOAT.*is out of range for.*UINT16.*

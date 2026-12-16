@@ -103,5 +103,5 @@ SELECT count(*) FROM c WHERE id=4 AND random()<0 AND s::INTEGER=1;
 ----
 0
 
-statement error Could not convert string 'invalid'
+statement error (22P02) Could not convert string 'invalid'
 WITH c AS MATERIALIZED (SELECT * FROM strings) SELECT count(*) FROM c WHERE s::INTEGER=1;

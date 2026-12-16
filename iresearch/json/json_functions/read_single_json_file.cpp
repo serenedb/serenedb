@@ -89,7 +89,8 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 			if (JSONScan::ParseOption(context, kv.first, kv.second, options)) {
 				continue;
 			}
-			throw NotImplementedException("Unimplemented option %s", kv.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unimplemented option ", SQLQuotedIdentifier::ToString(kv.first)));
 		}
 		if (options.auto_detect_specified && !options.auto_detect && !options.format_specified) {
 			// auto-detection was explicitly turned off - we do not detect the format either
@@ -98,7 +99,8 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 	}
 	result->parsed_options = options;
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_json_file requires a non-NULL file name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("read_single_json_file requires a non-NULL file name"));
 	}
 	if (scan_bound) {
 		// the schema of the scan was already determined - read this file exactly the way it was determined, so that

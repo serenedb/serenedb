@@ -40,7 +40,7 @@ reset time zone;
 
 # RESET TRANSACTION ISOLATION LEVEL: PG parses the form but errors at runtime
 # because transaction_isolation cannot be reset (it's a derived per-txn GUC).
-statement error
+statement error (0A000)
 RESET TRANSACTION ISOLATION LEVEL;
 ----
 db error: ERROR: <slt:ignore>transaction_isolation<slt:ignore>

@@ -80,7 +80,7 @@ id
 1
 
 
-statement error
+statement error (42501)
 CREATE TABLESPACE outside LOCATION '${__TEST_DIR__}/outside';
 ----
 db error: ERROR: cannot access directory "<slt:ignore>/outside": file system operations are disabled by configuration

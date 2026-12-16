@@ -129,11 +129,43 @@ def test_a_query_under_two_conditions_records_its_answer_and_its_error():
     serenedb = ("onlyif postgres\nskipif pg-wire-extended\nquery\nSELECT 1\n----\na\n<recorded>\n\n"
                 "onlyif serenedb\nskipif pg-wire-extended\nquery error boom\nSELECT 1\n")
     records = generated.record(text, serenedb, "t", first, "serenedb", True)
-    assert records == {pg_side: ("values", ["1"]), sdb_side: ("error", "boom")}
+    assert records == {pg_side: ("values", ["1"]), sdb_side: ("error", (None, "boom"))}
     filled, missing = generated.fill(text, records)
     assert missing == 0
     assert filled.endswith("onlyif serenedb\nskipif pg-wire-extended\nquery error\nSELECT 1\n----\n"
                            "boom\n\n")
+
+
+def test_a_query_records_the_sqlstate_of_its_error():
+    text = "query\nSELECT 1\n----\na\n<recorded>\n\nquery\nSELECT 2\n----\na\n<recorded>\n"
+    inline, block = (key for key, _ in generated.recorded(text))
+    overridden = ("query error (22012) division by zero\nSELECT 1\n\n"
+                  "query error (42601)\nSELECT 2\n----\nsyntax error\n\nline 2\n")
+    records = generated.record(text, overridden, "t", {}, "serenedb", False)
+    assert records == {inline: ("error", ("22012", "division by zero")),
+                       block: ("error", ("42601", "syntax error\n\nline 2"))}
+    assert generated.parse(generated.dump(records)) == records
+    filled, missing = generated.fill(text, records)
+    assert missing == 0
+    assert generated.record(text, filled, "t", {}, "serenedb", False) == records
+    assert filled.startswith("query error (22012)\nSELECT 1\n----\ndivision by zero\n")
+    assert generated.known(("error", (None, "division by zero")), records[inline][1])
+    assert not generated.known(("error", ("22000", "division by zero")), records[inline][1])
+    assert not generated.known(("error", (None, "overflow")), records[inline][1])
+
+
+def test_a_test_in_parts_records_the_errors_it_expects_in_the_block_form(tmp_path):
+    text = ("statement ok\nCREATE TABLE t (a INT)\n\n<part>\n\n"
+            "query\nSELECT 1\n----\na\n<recorded>\n\nquery\nSELECT 2\n----\na\n<recorded>\n\n<part>\n\n"
+            "query\nSELECT 3\n----\na\n<recorded>\n")
+    generator = tmp_path / "g.py"
+    generator.write_text(f"print({text!r}, end='')\n")
+    first, second, third = (key for key, _ in generated.recorded(text))
+    (tmp_path / "g.recorded").write_text(f"{first}\terror (22012)\tdivision by zero\n{second}\t2\n{third}\t3\n")
+    target = str(tmp_path / "g.gen.test")
+    generated.main("write", str(generator), target)
+    assert generated.record(text, generated.assembled(text, target), target, {}, "serenedb", False) == {
+        first: ("error", ("22012", "division by zero")), second: ("values", ["2"]), third: ("values", ["3"])}
 
 
 def test_a_query_records_its_whole_answer_one_row_per_line():

@@ -14,7 +14,7 @@ CREATE VIEW t1 AS SELECT 1 c0;
 statement ok
 CREATE INDEX i1 ON t0(c0);
 
-statement error t1
+statement error (42P07) t1
 ALTER TABLE t0 RENAME TO t1;
 
 statement ok

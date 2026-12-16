@@ -151,7 +151,7 @@ off	3
 Roshan Pit	4
 
 
-statement error
+statement error (22P02)
 SELECT 'jungle'::chin_enm_lane;
 
 

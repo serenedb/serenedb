@@ -4,7 +4,7 @@ control substitution on
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42704)
 ATTACH 'host=localhost user=root port=0 database=mysqlscanner' AS mysql_db (TYPE mysql, READ_ONLY);
 ----
 db error: ERROR: Unrecognized storage type "mysql"

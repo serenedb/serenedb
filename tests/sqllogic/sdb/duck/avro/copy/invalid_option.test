@@ -14,13 +14,13 @@ COPY (SELECT 42 AS a) TO '${__TEST_DIR__}/modes.avro' (ROOT_NAME 'test');
 statement ok
 CREATE TABLE modes (a INTEGER);
 
-statement error
+statement error (0A000)
 COPY modes FROM '${__TEST_DIR__}/modes.avro' (ROOT_NAME 'test');
 ----
 <REGEX>:.*root_name.*not supported for reading.*
 
 
-statement error
+statement error (0A000)
 COPY (SELECT 42 AS a) TO '${__TEST_DIR__}/modes2.avro' (UNION_BY_NAME);
 ----
 <REGEX>:.*union_by_name.*not supported for writing.*

@@ -59,7 +59,7 @@ statement ok
 COMMIT
 
 connection con1
-statement error dropped
+statement error (40001) dropped
 COMMIT
 
 statement ok

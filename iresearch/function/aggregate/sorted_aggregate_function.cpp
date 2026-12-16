@@ -290,7 +290,7 @@ struct SortedAggregateFunction {
 	static void Window(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
 	                   const_data_ptr_t g_state, data_ptr_t l_state, const SubFrames &subframes, Vector &result,
 	                   idx_t rid) {
-		throw InternalException("Sorted aggregates should not be generated for window clauses");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Sorted aggregates should not be generated for window clauses"));
 	}
 
 	static void WindowBatch(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
@@ -565,15 +565,16 @@ FunctionBinder::BindSortedAggregateState(ClientContext &context, const BoundAggr
 	auto &buffer_columns = StructType::GetChildTypes(buffer_struct);
 	auto &inner_arguments = inner_function.GetArguments();
 	if (argument_count != inner_arguments.size() || argument_count > buffer_columns.size()) {
-		throw BinderException("Aggregate state for \"%s\" has %llu state columns, expected at least %llu",
-		                      inner_function.GetName(), (uint64_t)buffer_columns.size(),
-		                      (uint64_t)inner_arguments.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Aggregate state for \"", inner_function.GetName().GetIdentifierName(), "\" has ",
+		                        buffer_columns.size(), " state columns, expected at least ", inner_arguments.size()));
 	}
 	for (idx_t i = 0; i < argument_count; i++) {
 		if (inner_arguments[i].IsComplete() && buffer_columns[i].second != inner_arguments[i]) {
-			throw BinderException("Aggregate state for \"%s\" has state column %llu of type %s, expected %s",
-			                      inner_function.GetName(), (uint64_t)i, buffer_columns[i].second.ToString(),
-			                      inner_arguments[i].ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Aggregate state for \"", inner_function.GetName().GetIdentifierName(),
+			                        "\" has state column ", i, " of type ", buffer_columns[i].second.ToString(),
+			                        ", expected ", inner_arguments[i].ToString()));
 		}
 	}
 	const auto null_handling = inner_function.GetProperties().GetNullHandling();

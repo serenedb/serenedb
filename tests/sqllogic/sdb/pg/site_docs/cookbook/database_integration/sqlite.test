@@ -6,7 +6,7 @@
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT * FROM sqlite_scan('test.db', 'tbl_name');
 ----
 db error: ERROR: Table Function with name sqlite_scan does not exist!
@@ -21,7 +21,7 @@ Did you mean "parquet_scan"?
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42704)
 ATTACH 'db101.db' AS db101 (TYPE sqlite);
 ----
 db error: ERROR: Unrecognized storage type "sqlite"

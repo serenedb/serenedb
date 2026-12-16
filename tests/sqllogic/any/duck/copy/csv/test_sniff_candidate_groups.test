@@ -65,7 +65,7 @@ statement ok
 COPY (SELECT i AS a, CASE WHEN i = 100 THEN repeat('y', 200) ELSE 'short' END AS b
       FROM range(3000) t(i)) TO '${__TEST_DIR__}/long_line.csv' (HEADER false);
 
-statement error
+statement error (54000)
 SELECT * FROM sniff_csv('${__TEST_DIR__}/long_line.csv', max_line_size=100);
 ----
 <slt:ignore>Maximum line size of 100 bytes exceeded. Actual Size:205 bytes.<slt:ignore>

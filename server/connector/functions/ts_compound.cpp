@@ -72,7 +72,7 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
         const auto& fn_name = fn.Function().GetName().GetIdentifierName();
         if (fn_name != "list_value" && fn_name != "array_value") {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
             ERR_MSG("ts_compound ", label,
                     " list arg must be a literal list or array (got: ", fn_name,
                     ")"),
@@ -84,7 +84,7 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
         }
         return;
       }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                       ERR_MSG("ts_compound ", label,
                               " list arg must be a literal list or array"),
                       ERR_HINT("Pass a literal list/array or NULL for an "

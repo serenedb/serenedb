@@ -94,7 +94,7 @@ static void ValidateEndpointHost(std::string_view host) {
 	for (const auto character : host) {
 		if (!StringUtil::CharacterIsAlphaNumeric(character) && character != '-' && character != '.' &&
 		    character != '_') {
-			throw InvalidInputException("Invalid S3 endpoint host");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid S3 endpoint host"));
 		}
 	}
 }
@@ -102,11 +102,11 @@ static void ValidateEndpointHost(std::string_view host) {
 static void ValidateEndpointBasePath(string &base_path) {
 	for (idx_t i = 0; i < base_path.size(); i++) {
 		if (base_path[i] == '\\') {
-			throw InvalidInputException("S3 endpoint paths cannot contain backslashes");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint paths cannot contain backslashes"));
 		}
 		if (base_path[i] == '%' && (i + 2 >= base_path.size() || !StringUtil::CharacterIsHex(base_path[i + 1]) ||
 		                            !StringUtil::CharacterIsHex(base_path[i + 2]))) {
-			throw InvalidInputException("S3 endpoint paths contain an invalid percent escape");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint paths contain an invalid percent escape"));
 		}
 	}
 
@@ -116,7 +116,7 @@ static void ValidateEndpointBasePath(string &base_path) {
 		auto segment_end = separator == string::npos ? base_path.size() : separator;
 		const auto segment = std::string_view {base_path}.substr(position, segment_end - position);
 		if (segment == "." || segment == "..") {
-			throw InvalidInputException("S3 endpoint paths cannot contain '.' or '..' segments");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint paths cannot contain '.' or '..' segments"));
 		}
 		if (separator == string::npos) {
 			break;
@@ -130,12 +130,12 @@ static void ValidateEndpointBasePath(string &base_path) {
 
 static optional_idx ParseEndpointPort(std::string_view port) {
 	if (port.empty()) {
-		throw InvalidInputException("S3 endpoint port cannot be empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint port cannot be empty"));
 	}
 	uint32_t result = 0;
 	const auto [ptr, ec] = fast_float::from_chars(port.data(), port.data() + port.size(), result);
 	if (ec != std::errc {} || ptr != port.data() + port.size() || result == 0 || result > 65535) {
-		throw InvalidInputException("Invalid S3 endpoint port '%s'", port);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid S3 endpoint port '", port, "'"));
 	}
 	return optional_idx(result);
 }
@@ -148,7 +148,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 		return result;
 	}
 	if (input.find('?') != string::npos || input.find('#') != string::npos) {
-		throw InvalidInputException("S3 endpoints cannot contain a query string or fragment");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoints cannot contain a query string or fragment"));
 	}
 
 	idx_t authority_start = 0;
@@ -161,7 +161,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 		} else if (StringUtil::CIEquals(scheme, "https")) {
 			result.scheme = Scheme::HTTPS;
 		} else {
-			throw InvalidInputException("Unsupported S3 endpoint scheme '%s'", StringUtil::Lower(scheme));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unsupported S3 endpoint scheme '", StringUtil::Lower(scheme), "'"));
 		}
 		authority_start = scheme_end + 3;
 	}
@@ -170,22 +170,22 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 	auto authority_end = path_start == string::npos ? input.size() : path_start;
 	auto authority = input.substr(authority_start, authority_end - authority_start);
 	if (authority.empty()) {
-		throw InvalidInputException("S3 endpoint authority cannot be empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint authority cannot be empty"));
 	}
 	if (authority.find('@') != string::npos) {
-		throw InvalidInputException("S3 endpoints cannot contain user information");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoints cannot contain user information"));
 	}
 
 	if (authority[0] == '[') {
 		auto bracket = authority.find(']');
 		if (bracket == string::npos || bracket == 1 || !IsValidIPv6Address(authority.substr(1, bracket - 1))) {
-			throw InvalidInputException("Invalid bracketed IPv6 S3 endpoint");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid bracketed IPv6 S3 endpoint"));
 		}
 		result.host = StringUtil::Lower(authority.substr(1, bracket - 1));
 		result.is_ipv6 = true;
 		if (bracket + 1 < authority.size()) {
 			if (authority[bracket + 1] != ':') {
-				throw InvalidInputException("Invalid bracketed IPv6 S3 endpoint authority");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid bracketed IPv6 S3 endpoint authority"));
 			}
 			result.port = ParseEndpointPort(authority.substr(bracket + 2));
 		}
@@ -193,7 +193,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 		auto colon = authority.find(':');
 		if (colon != string::npos) {
 			if (authority.find(':', colon + 1) != string::npos) {
-				throw InvalidInputException("IPv6 S3 endpoints must use brackets");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("IPv6 S3 endpoints must use brackets"));
 			}
 			result.host = authority.substr(0, colon);
 			result.port = ParseEndpointPort(authority.substr(colon + 1));
@@ -201,7 +201,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 			result.host = authority;
 		}
 		if (result.host.empty()) {
-			throw InvalidInputException("S3 endpoint host cannot be empty");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint host cannot be empty"));
 		}
 		ValidateEndpointHost(result.host);
 		absl::AsciiStrToLower(&result.host);

@@ -9,7 +9,7 @@ CREATE TYPE l AS X(0,0,0,0,0,0,0,0,0,0,0);
 
 # DUCKDB_ERROR: Type with name X does not exist!
 skipif duckdb
-statement error
+statement error (42704)
 CREATE TYPE l AS X(0,0,0,0,0,0,0,0,0,0,0);
 
 onlyif duckdb
@@ -18,7 +18,7 @@ CREATE TYPE ll AS XX(1,2,3,4,5,6,7,8,9,10);
 
 # DUCKDB_ERROR: Type with name XX does not exist!
 skipif duckdb
-statement error
+statement error (42704)
 CREATE TYPE ll AS XX(1,2,3,4,5,6,7,8,9,10);
 
 onlyif duckdb
@@ -27,8 +27,8 @@ CREATE TYPE ll AS XX(1,2,3,4,5,6,7,8,9);
 
 # DUCKDB_ERROR: Type with name XX does not exist!
 skipif duckdb
-statement error
+statement error (42704)
 CREATE TYPE ll AS XX(1,2,3,4,5,6,7,8,9);
 
-statement error Expected a constant as type modifier
+statement error (42601) Expected a constant as type modifier
 CREATE TYPE ll AS XX(a,2,3,4,5,6,7,8,9);

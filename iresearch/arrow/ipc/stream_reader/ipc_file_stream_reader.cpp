@@ -128,7 +128,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 		}
 	}
 	if (base_schema->release) {
-		throw InternalException("TryReadFooter must run before the schema is read");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TryReadFooter must run before the schema is read"));
 	}
 
 	// One read usually holds the whole footer, which saves a round trip on remote files
@@ -306,7 +306,8 @@ IpcBytes IPCFileStreamReader::SchemaWindow() const {
 void IPCFileStreamReader::LoadSchemaMessage(IpcBytes window) {
 	std::memcpy(&message_prefix, window.data, sizeof(message_prefix));
 	if (DecodeHeaderBuffer(window.data, window.size) || message.type != ArrowIpcMessageType::SCHEMA) {
-		throw InternalException("LoadSchemaMessage needs the schema message TryIndexStream read");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("LoadSchemaMessage needs the schema message TryIndexStream read"));
 	}
 	DecodeSchema();
 }
@@ -514,7 +515,8 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
 		while (done < size) {
 			const auto got = host->Read(char_ptr_cast(target + done), size - done, read_offset + done);
 			if (got == 0 && (host->End().IsValid() || !host->Live())) {
-				throw SerializationException("not enough data in file to deserialize result");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("not enough data in file to deserialize result"));
 			}
 			done += got;
 		}
@@ -535,7 +537,7 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
 	const auto got = read_ahead->Read(char_ptr_cast(target), size, read_offset);
 	read_offset += got;
 	if (got < size) {
-		throw SerializationException("not enough data in file to deserialize result");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("not enough data in file to deserialize result"));
 	}
 }
 
@@ -550,7 +552,8 @@ void IPCFileStreamReader::SequentialSeek(idx_t location) {
 	}
 	if (read_ahead) {
 		if (location > file_reader.FileSize()) {
-			throw SerializationException("not enough data in file to deserialize result");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("not enough data in file to deserialize result"));
 		}
 		read_offset = location;
 	} else {
@@ -573,7 +576,7 @@ bool IPCFileStreamReader::CanCountWithoutBodies() {
 
 void IPCFileStreamReader::CountOnly() {
 	if (!countable && !CanCountWithoutBodies()) {
-		throw InternalException("NextBatchLength needs a field without dictionaries");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("NextBatchLength needs a field without dictionaries"));
 	}
 	skip_bodies = true;
 }
@@ -936,7 +939,10 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 		} else if (message_prefix.continuation_token != kContinuationToken) {
 			throw UnexpectedToken(message_prefix.continuation_token);
 		}
-	} catch (SerializationException &e) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+			throw;
+		}
 		// A stream may stop at a message boundary, but a pipe has no size to compare against
 		if (SequentialOffset() > message_start || message_start < file_reader.FileSize()) {
 			throw IOException("Arrow IPC stream is truncated, it ends inside a message prefix");
@@ -947,7 +953,10 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 
 	try {
 		return DecodeMessage();
-	} catch (SerializationException &e) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+			throw;
+		}
 		throw IOException("Arrow IPC stream is truncated, it ends inside a message");
 	}
 }

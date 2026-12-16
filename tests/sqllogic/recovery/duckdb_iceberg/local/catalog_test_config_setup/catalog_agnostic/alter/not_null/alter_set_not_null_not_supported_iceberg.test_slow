@@ -35,5 +35,5 @@ FROM my_datalake.default_${__DATABASE__}.my_table;
 8
 9
 
-statement error Cannot change nullable column to non-nullable
+statement error (0A000) Cannot change nullable column to non-nullable
 ALTER TABLE my_datalake.default_${__DATABASE__}.my_table ALTER COLUMN a SET NOT NULL;

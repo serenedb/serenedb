@@ -22,13 +22,13 @@ SELECT 340282366920938463463374607431768211455::UHUGEINT // 7, 34028236692093846
 ----
 48611766702991209066196372490252601636	3
 
-statement error Overflow in division
+statement error (22003) Overflow in division
 SELECT (-170141183460469231731687303715884105728)::HUGEINT // -1
 
-statement error Division by zero
+statement error (22012) Division by zero
 SELECT 1::HUGEINT // 0
 
-statement error Division by zero
+statement error (22012) Division by zero
 SELECT 5::UHUGEINT % 0
 
 query
@@ -46,10 +46,10 @@ SELECT 1::UHUGEINT << 127, 340282366920938463463374607431768211455::UHUGEINT >> 
 ----
 170141183460469231731687303715884105728	18446744073709551615	1
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 SELECT 170141183460469231731687303715884105727::HUGEINT + 1
 
-statement error Overflow in subtraction
+statement error (22003) Overflow in subtraction
 SELECT (-170141183460469231731687303715884105728)::HUGEINT - 1
 
 query
@@ -57,16 +57,16 @@ SELECT 13043817825332782212::HUGEINT * 13043817825332782212
 ----
 170141183460469231722567801800623612944
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 SELECT 340282366920938463463374607431768211455::UHUGEINT + 1
 
-statement error Overflow in subtraction
+statement error (22003) Overflow in subtraction
 SELECT 0::UHUGEINT - 1
 
-statement error Overflow in subtraction
+statement error (22003) Overflow in subtraction
 SELECT 340282366920938463426481119284349108224::UHUGEINT - 340282366920938463444927863358058659841::UHUGEINT
 
-statement error Overflow in multiplication
+statement error (22003) Overflow in multiplication
 SELECT 18446744073709551616::UHUGEINT * 18446744073709551616
 
 query
@@ -99,14 +99,14 @@ SELECT (-9223372036854775808)::HUGEINT::BIGINT, 18446744073709551615::UHUGEINT::
 ----
 -9223372036854775808	18446744073709551615	t	f
 
-statement error
+statement error (22003)
 SELECT (-9223372036854775809)::HUGEINT::BIGINT
 
-statement error
+statement error (22003)
 SELECT 18446744073709551616::UHUGEINT::UBIGINT
 
-statement error
+statement error (22003)
 SELECT (-1)::HUGEINT::UINTEGER
 
-statement error
+statement error (22003)
 SELECT 170141183460469231731687303715884105728::UHUGEINT::HUGEINT

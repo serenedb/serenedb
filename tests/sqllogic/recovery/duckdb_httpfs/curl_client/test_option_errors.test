@@ -13,5 +13,5 @@ SET http_proxy='http://127.0.0.1:1';
 statement ok
 SET http_proxy_username=repeat('x', 8000001);
 
-statement error Failed to set curl option
+statement error (58030) Failed to set curl option
 SELECT * FROM read_blob('http://127.0.0.1:1/curl-option-check');

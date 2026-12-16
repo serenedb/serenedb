@@ -18,7 +18,7 @@ std::string_view MergeQueryNode::ActionConditionToString(MergeActionCondition co
 	case MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE:
 		return "WHEN NOT MATCHED BY SOURCE";
 	default:
-		throw InternalException("Unknown match condition");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown match condition"));
 	}
 }
 

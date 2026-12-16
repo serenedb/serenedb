@@ -141,7 +141,7 @@ banana	1
 cherry	1
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(body) FROM td_inc_idx
 WHERE CASE WHEN body @@ 'apple' THEN 1 ELSE 0 END = 1
 ----
@@ -175,7 +175,7 @@ SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE CAST(s AS INTEGER) > 5
 list_sort
 {apple,banana,fig}
 
-statement error
+statement error (0A000)
 SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE n + random() * 0 > 1 AND id < 3
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms

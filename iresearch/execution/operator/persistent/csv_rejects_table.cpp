@@ -29,8 +29,9 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
                                                          const string &rejects_error) {
 	// Check that these names can't be the same
 	if (rejects_scan == rejects_error) {
-		throw BinderException("The names of the rejects scan and rejects error tables can't be the same. Use different "
-		                      "names for these tables.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The names of the rejects scan and rejects error tables can't be the same. Use "
+		                        "different names for these tables."));
 	}
 	// length-prefix the scan name so that different name pairs can't produce the same key
 	auto upper_scan = StringUtil::Upper(rejects_scan);
@@ -45,14 +46,15 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
 	if ((rejects_scan_exist || rejects_error_exist) && !cache.Get<CSVRejectsTable>(key)) {
-		throw BinderException(absl::StrCat(
-		    rejects_scan_exist ? "Reject Scan Table name \"" : "",
-		    rejects_scan_exist ? rejects_scan : std::string_view {},
-		    rejects_scan_exist ? "\" is already in use. " : "",
-		    rejects_error_exist ? "Reject Error Table name \"" : "",
-		    rejects_error_exist ? rejects_error : std::string_view {},
-		    rejects_error_exist ? "\" is already in use. " : "",
-		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_DUPLICATE_TABLE),
+		    ERR_MSG(rejects_scan_exist ? "Reject Scan Table name \"" : "",
+		            rejects_scan_exist ? rejects_scan : std::string_view {},
+		            rejects_scan_exist ? "\" is already in use. " : "",
+		            rejects_error_exist ? "Reject Error Table name \"" : "",
+		            rejects_error_exist ? rejects_error : std::string_view {},
+		            rejects_error_exist ? "\" is already in use. " : "",
+		            "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
 
 	return cache.GetOrCreate<CSVRejectsTable>(key, rejects_scan, rejects_error);

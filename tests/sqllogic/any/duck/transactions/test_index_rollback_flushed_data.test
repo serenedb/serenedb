@@ -41,7 +41,7 @@ COMMIT;
 # DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation
 skipif duckdb
 connection con2
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok

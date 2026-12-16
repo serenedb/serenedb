@@ -35,13 +35,13 @@ statement count 1
 COPY (SELECT '1_0') TO '${__TEST_DIR__}/ctpf_float_underscore.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY ctpf_double FROM '${__TEST_DIR__}/ctpf_float_junk.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type double precision: "1.5x"
 
 
-statement error
+statement error (22P02)
 COPY ctpf_real FROM '${__TEST_DIR__}/ctpf_float_underscore.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type real: "1_0"
@@ -74,13 +74,13 @@ statement count 1
 COPY (SELECT '1_000') TO '${__TEST_DIR__}/ctpf_numeric_overflow.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY ctpf_numeric FROM '${__TEST_DIR__}/ctpf_numeric_underscores.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type numeric: "1__2"
 
 
-statement error
+statement error (22003)
 COPY ctpf_numeric FROM '${__TEST_DIR__}/ctpf_numeric_overflow.txt' (FORMAT text);
 ----
 db error: ERROR: numeric field overflow
@@ -112,7 +112,7 @@ statement count 1
 COPY (SELECT '2023-02-29', '10:00', '2024-01-01 00:00') TO '${__TEST_DIR__}/ctpf_bad_date.txt' (FORMAT text);
 
 
-statement error
+statement error (22008)
 COPY ctpf_times FROM '${__TEST_DIR__}/ctpf_bad_date.txt' (FORMAT text);
 ----
 db error: ERROR: date/time field value out of range: "2023-02-29"

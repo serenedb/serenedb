@@ -92,21 +92,21 @@ fox	10
 red	10
 even	5
 
-statement error
+statement error (22023)
 SELECT unnest(ts_dict_agg(body)) AS term
 FROM (SELECT body FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3) s
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT unnest(ts_dict_agg(body)) AS term
 FROM (SELECT body FROM tl_idx WHERE body @@ ts_phrase('fox') LIMIT 3) s
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT unnest(ts_dict_agg(body)) AS term
 FROM (SELECT body FROM tl_idx WHERE body @@ ts_phrase('fox')
       ORDER BY BM25(tl_idx.tableoid) DESC LIMIT 3) s
@@ -114,14 +114,14 @@ FROM (SELECT body FROM tl_idx WHERE body @@ ts_phrase('fox')
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
 FROM (SELECT body FROM (SELECT body FROM tl_idx LIMIT 3) a) s
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT ts_dict_min(body) FROM (SELECT body FROM tl_idx ORDER BY id DESC LIMIT 1) s
 ----
 db error: ERROR: ts_dict_min() requires an inverted index scan in the same sub-query
@@ -130,7 +130,7 @@ db error: ERROR: ts_dict_min() requires an inverted index scan in the same sub-q
 statement ok
 SET late_materialization_lookup_max_rows = 0
 
-statement error
+statement error (22023)
 SELECT unnest(ts_dict_agg(body)) AS term
 FROM (SELECT body FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3) s
 ----
@@ -140,33 +140,33 @@ db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-q
 statement ok
 RESET late_materialization_lookup_max_rows
 
-statement error
+statement error (22023)
 SELECT list_sort(ts_dict_agg(body))
 FROM (SELECT body FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC) s
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT list_sort(ts_dict_agg(body))
 FROM (SELECT body FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id OFFSET 8) s
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT list_sort(ts_dict_agg(body)) FROM (SELECT body FROM tl_idx USING SAMPLE 2 ROWS) s
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT list_sort(ts_dict_agg(body)) FROM tl_idx TABLESAMPLE 50%
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT list_sort(ts_dict_agg(body))
 FROM (SELECT body, row_number() OVER (ORDER BY id) AS rn FROM tl_idx) s
 WHERE rn <= 2
@@ -174,13 +174,13 @@ WHERE rn <= 2
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT list_sort(ts_dict_agg(body)) FROM (SELECT DISTINCT body FROM tl_idx) s
 ----
 db error: ERROR: ts_dict_agg() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (22023)
 SELECT list_sort(ts_dict_agg(i.body))
 FROM tl_idx i JOIN (VALUES (3), (6)) v(id) ON i.id = v.id
 ----

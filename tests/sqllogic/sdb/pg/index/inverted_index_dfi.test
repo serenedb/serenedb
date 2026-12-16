@@ -106,11 +106,11 @@ id
 
 
 # Invalid measure: stub or optimizer should reject.
-statement error
+statement error (22023)
 SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox')
   ORDER BY dfi(docs_idx.tableoid, 'bogus') DESC, id;
 
 
 # Outside an inverted index scan: stub error.
-statement error
+statement error (0A000)
 SELECT dfi(42::BIGINT);

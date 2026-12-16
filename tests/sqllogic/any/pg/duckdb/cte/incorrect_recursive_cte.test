@@ -8,8 +8,18 @@ WITH RECURSIVE cte AS (SELECT 42) SELECT * FROM cte;
 42
 
 # we only support recursive ctes with union or union all
-statement error
+skipif postgres
+statement error (42P01)
 with recursive t as (select 1 as x intersect select x+1 from t where x < 3) select * from t order by x
 
-statement error
+onlyif postgres
+statement error (42P19)
+with recursive t as (select 1 as x intersect select x+1 from t where x < 3) select * from t order by x
+
+skipif postgres
+statement error (42P01)
+with recursive t as (select 1 as x except select x+1 from t where x < 3) select * from t order by x
+
+onlyif postgres
+statement error (42P19)
 with recursive t as (select 1 as x except select x+1 from t where x < 3) select * from t order by x

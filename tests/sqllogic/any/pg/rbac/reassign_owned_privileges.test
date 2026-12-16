@@ -50,7 +50,7 @@ REASSIGN OWNED BY rop_alice TO rop_bob;
 
 skipif postgres
 connection c_dave user=rop_dave password=rop_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rop_alice TO rop_bob;
 ----
 db error: ERROR: must be able to SET ROLE "rop_bob"
@@ -98,7 +98,7 @@ REASSIGN OWNED BY rop_alice TO rop_bob;
 
 skipif postgres
 connection c_dave user=rop_dave password=rop_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rop_alice TO rop_bob;
 ----
 db error: ERROR: permission denied to change owner of database

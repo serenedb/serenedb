@@ -16,10 +16,10 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/17226.csv', comment='#
 4	5	6
 
 # Comment must be different than quote and delimiter options
-statement error COMMENT must not appear in the DELIMITER specification and vice versa
+statement error (22023) COMMENT must not appear in the DELIMITER specification and vice versa
 FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/mixed_options.csv', delim = ',', comment = ',', auto_detect = false, columns= {'a':'integer'})
 
-statement error COMMENT must not appear in the QUOTE specification and vice versa
+statement error (22023) COMMENT must not appear in the QUOTE specification and vice versa
 FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/mixed_options.csv', quote = ',', comment = ',', escape = '', delim = ';', auto_detect = false, columns= {'a':'integer'})
 
 query rowsort
@@ -104,7 +104,7 @@ select SkipRows, Comment FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/comme
 2	#
 
 # Test ignore errors
-statement error Expected Number of Columns: 2 Found: 1
+statement error (22P04) Expected Number of Columns: 2 Found: 1
 select count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/error.csv';
 
 query

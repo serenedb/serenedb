@@ -23,7 +23,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # constraint failure
-statement error
+statement error (23502)
 INSERT INTO test VALUES (NULL)
 
 # constraint ok

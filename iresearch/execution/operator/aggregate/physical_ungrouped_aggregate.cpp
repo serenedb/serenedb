@@ -174,8 +174,9 @@ void GlobalUngroupedAggregateState::MergePending() {
 			AggregateInputData aggr_input_data(func, state.bind_data[aggr_idx].get(), allocator,
 			                                   AggregateCombineType::ALLOW_DESTRUCTIVE);
 			if (!func.HasStateCombineCallback()) {
-				throw InternalException(absl::StrCat("Aggregate function ", func.GetName().GetIdentifierName(),
-				                                     " does not support combining of states"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Aggregate function ", func.GetName().GetIdentifierName(),
+				                        " does not support combining of states"));
 			}
 			func.GetStateCombineCallback()(source_state, dest_state, aggr_input_data, 1);
 			state.counts[aggr_idx] += other.counts[aggr_idx];
@@ -203,8 +204,9 @@ void GlobalUngroupedAggregateState::CombineDistinct(LocalUngroupedAggregateState
 		Vector state_vec(Value::POINTER(CastPointerToValue(other.state.aggregate_data[aggr_idx].get())), count_t(1));
 		Vector combined_vec(Value::POINTER(CastPointerToValue(state.aggregate_data[aggr_idx].get())), count_t(1));
 		if (!func.HasStateCombineCallback()) {
-			throw InternalException(absl::StrCat("Aggregate function ", func.GetName().GetIdentifierName(),
-			                                     " does not support combining of states"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Aggregate function ", func.GetName().GetIdentifierName(),
+			                        " does not support combining of states"));
 		}
 		func.GetStateCombineCallback()(state_vec, combined_vec, aggr_input_data, 1);
 		state.counts[aggr_idx] += other.state.counts[aggr_idx];
@@ -755,11 +757,13 @@ void VerifyNullHandling(DataChunk &chunk, UngroupedAggregateState &state,
 			UnifiedVectorFormat vdata;
 			chunk.data[aggr_idx].ToUnifiedFormat(vdata);
 			if (vdata.validity.RowIsValid(vdata.sel->get_index(0))) {
-				throw InternalException(
-				    "VerifyNullHandling failed for aggregate function %s: no rows were aggregated but the result "
-				    "is not NULL - aggregates with default NULL handling should return NULL when no rows are "
-				    "aggregated",
-				    aggr.Function().GetName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("VerifyNullHandling failed for aggregate function ",
+				                        SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+				                        ": no rows were aggregated but the result "
+				                        "is not NULL - aggregates with default NULL handling should return NULL when no "
+				                        "rows are "
+				                        "aggregated"));
 			}
 		}
 	}

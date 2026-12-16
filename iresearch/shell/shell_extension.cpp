@@ -40,7 +40,7 @@ static void GetEnvFunction(DataChunk &args, ExpressionState &state, Vector &resu
 static unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
-		throw PermissionException("getenv is disabled through configuration");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("getenv is disabled through configuration"));
 	}
 	return nullptr;
 }
@@ -54,7 +54,7 @@ unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScan
 	auto &state = duckdb_shell::ShellState::Get();
 	state.last_result_referenced = true;
 	if (!state.last_result) {
-		throw BinderException("Failed to query last result \"_\": no result available");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE), ERR_MSG("Failed to query last result \"_\": no result available"));
 	}
 	return make_uniq<ColumnDataRef>(state.last_result->Collection(), state.last_result->GetNames());
 }

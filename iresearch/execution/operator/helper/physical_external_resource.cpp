@@ -14,7 +14,8 @@ static void RegisterExternalResource(ClientContext &client, const BoundExternalR
 	// Reject a duplicate name before provisioning, so a name clash does not spin up (and tear down) a
 	// resource needlessly. Add() below re-checks under its lock for the rare concurrent race.
 	if (manager.Lookup(data.name)) {
-		throw InvalidInputException("external resource \"%s\" is already registered", data.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+		                ERR_MSG("external resource \"", data.name, "\" is already registered"));
 	}
 	auto launched = ProvisionExternalResource(client, data.type, data.params, data.name, data.handle);
 
@@ -45,7 +46,8 @@ static void DestroyExternalResource(ClientContext &client, const BoundExternalRe
 	auto &manager = ExternalResourcesManager::Get(client);
 	auto instance = manager.Lookup(data.name);
 	if (!instance) {
-		throw InvalidInputException("external resource \"%s\" is not registered", data.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("external resource \"", data.name, "\" is not registered"));
 	}
 	// Never blocked by a borrower: DESTROY is what stops the meter, so it cannot depend on a DETACH
 	// that may itself be refused. A stranded resource costs money; a dangling attachment costs nothing.
@@ -68,7 +70,7 @@ SourceResultType PhysicalExternalResource::GetDataInternal(ExecutionContext &con
 		DestroyExternalResource(context.client, data);
 		break;
 	default:
-		throw InternalException("Unsupported operation in PhysicalExternalResource");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported operation in PhysicalExternalResource"));
 	}
 	return SourceResultType::FINISHED;
 }

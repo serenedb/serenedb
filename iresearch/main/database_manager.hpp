@@ -169,7 +169,7 @@ private:
 	//! The current transaction number
 	atomic<transaction_t> current_transaction_id;
 	//! Count of remote catalogs currently attached; used to skip the remote pushdown optimizer when zero
-	atomic<CheckedInteger<idx_t, InternalException>> remote_catalog_count;
+	atomic<CheckedInteger<idx_t, ERRCODE_INTERNAL_ERROR>> remote_catalog_count;
 	//! Lock for pending_teardowns
 	mutex pending_teardowns_lock;
 	//! External-resource teardowns queued from contexts that cannot run SQL (see AddPendingTeardown);

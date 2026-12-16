@@ -27,7 +27,7 @@ statement ok
 drop table if exists create_table_t1;
 
 # table does not exist
-statement error
+statement error (42P01)
 select * from create_table_t1;
 ----
 <REGEX>:.*table.*does not exist.*
@@ -43,7 +43,7 @@ statement ok
 use my_datalake.non_existent_schema_${__DATABASE__};
 
 # schema also does not exist, but we cannot handle that
-statement error
+statement error (42P01)
 select * from non_existent_table
 ----
 <REGEX>:.*non_existent_table.*does not exist.*

@@ -20,7 +20,7 @@ public:
 	static PHYSICAL_TYPE ReadDecimalValue(const_data_ptr_t pointer, idx_t size, const ParquetColumnSchema &) {
 		PHYSICAL_TYPE res;
 		if (!Decimal::TryDecodeBigEndian(pointer, size, res)) {
-			throw InvalidInputException("Invalid decimal encoding in Parquet file");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Invalid decimal encoding in Parquet file"));
 		}
 		return res;
 	}

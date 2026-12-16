@@ -32,7 +32,6 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/cast_operators.hpp>
@@ -156,6 +155,10 @@ template<typename Logical, typename Wire = Logical>
 struct LoadBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < sizeof(Wire)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != sizeof(Wire)) {
       return false;
     }
@@ -173,6 +176,10 @@ struct LoadBin {
 struct BoolBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("no data left in message"));
+    }
     if (data.size() != 1) {
       return false;
     }
@@ -248,12 +255,20 @@ template<typename Write>
 struct WireTimestampBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < 8) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != 8) {
       return false;
     }
     const auto us = absl::big_endian::Load<int64_t>(data.data());
     duckdb::timestamp_t ts;
-    return TimestampFromWire(us, ts) && Write::Apply(us, ts, sink);
+    if (!TimestampFromWire(us, ts) || !Write::Apply(us, ts, sink)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("timestamp out of range"));
+    }
+    return true;
   }
 };
 
@@ -279,12 +294,17 @@ using TimestampTzBin = WireTimestampBin<WriteTimestampTz>;
 struct TimeBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < 8) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != 8) {
       return false;
     }
     const auto us = absl::big_endian::Load<int64_t>(data.data());
     if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY)) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("time out of range"));
     }
     sink.Fixed(duckdb::dtime_t{us});
     return true;
@@ -294,16 +314,24 @@ struct TimeBin {
 struct TimeTzBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < 12) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != 12) {
       return false;
     }
     const auto us = absl::big_endian::Load<int64_t>(data.data());
     // PG zone is seconds WEST; DuckDB offset() is seconds EAST -- negate.
     const auto pg_zone = absl::big_endian::Load<int32_t>(data.data() + 8);
-    if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY) ||
-        pg_zone < duckdb::dtime_tz_t::MIN_OFFSET ||
+    if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("time out of range"));
+    }
+    if (pg_zone < duckdb::dtime_tz_t::MIN_OFFSET ||
         pg_zone > duckdb::dtime_tz_t::MAX_OFFSET) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+                      ERR_MSG("time zone displacement out of range"));
     }
     sink.Fixed(duckdb::dtime_tz_t{duckdb::dtime_t{us}, -pg_zone});
     return true;
@@ -313,6 +341,10 @@ struct TimeTzBin {
 struct DateBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < 4) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != 4) {
       return false;
     }
@@ -324,13 +356,12 @@ struct DateBin {
       result = duckdb::date_t::ninfinity();
     } else {
       const int64_t shifted = int64_t{days} + kGapDays;
-      if (!std::in_range<int32_t>(shifted)) {
-        return false;
+      if (!std::in_range<int32_t>(shifted) ||
+          !duckdb::date_t(static_cast<int32_t>(shifted)).IsFinite()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("date out of range"));
       }
       result = duckdb::date_t(static_cast<int32_t>(shifted));
-      if (!result.IsFinite()) {
-        return false;
-      }
     }
     sink.Fixed(result);
     return true;
@@ -381,12 +412,17 @@ using TimestampTzNsBin =
 struct TimeNsBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < 8) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != 8) {
       return false;
     }
     const auto us = absl::big_endian::Load<int64_t>(data.data());
     if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY)) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("time out of range"));
     }
     sink.Fixed(duckdb::dtime_ns_t(us * 1000));
     return true;
@@ -396,6 +432,10 @@ struct TimeNsBin {
 struct UuidBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < 16) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != 16) {
       return false;
     }
@@ -408,6 +448,10 @@ struct UuidBin {
 struct IntervalBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.size() < 16) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
     if (data.size() != 16) {
       return false;
     }
@@ -875,6 +919,10 @@ struct XmlIn {
 struct CharBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    if (data.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("no data left in message"));
+    }
     if (data.size() != 1) {
       return false;
     }
@@ -990,11 +1038,14 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
     data.data(), data.size(), result, /*use_offset=*/true, has_offset, tz_name,
     nanos, false, &month_range);
   if (converted != duckdb::TimestampCastResult::SUCCESS) {
-    ctx.failure.parsed = {converted != duckdb::TimestampCastResult::ERROR_RANGE
-                            ? duckdb::TextFailure::SYNTAX
-                          : month_range ? duckdb::TextFailure::MONTH
-                                        : duckdb::TextFailure::RANGE,
-                          0};
+    ctx.failure.parsed = {
+      converted == duckdb::TimestampCastResult::ERROR_TZ_DISPLACEMENT
+        ? duckdb::TextFailure::DISPLACEMENT
+      : converted != duckdb::TimestampCastResult::ERROR_RANGE
+        ? duckdb::TextFailure::SYNTAX
+      : month_range ? duckdb::TextFailure::MONTH
+                    : duckdb::TextFailure::RANGE,
+      0};
     return false;
   }
   if (has_offset || !result.IsFinite()) {
@@ -1066,8 +1117,11 @@ struct TimeTzText {
     bool has_offset = false;
     duckdb::string_t zone{};
     std::optional<duckdb::timestamp_t> local;
+    auto failure = duckdb::TextFailure::SYNTAX;
     if (!duckdb::Time::TryConvertTimeTZ(data.data(), data.size(), pos, result,
-                                        has_offset, zone, local)) {
+                                        has_offset, zone, local, false, nullptr,
+                                        &failure)) {
+      ctx.failure.parsed = {failure, 0};
       return false;
     }
     if (!has_offset) {
@@ -1132,8 +1186,10 @@ struct IntervalText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     duckdb::interval_t result;
+    std::string error;
+    duckdb::CastParameters parameters{true, &error};
     if (!duckdb::Interval::FromCString(data.data(), data.size(), result,
-                                       nullptr, /*strict=*/true)) {
+                                       parameters)) {
       return false;
     }
     sink.Fixed(result);
@@ -1186,14 +1242,20 @@ struct BitBin {
     // bit 0 with trailing zero padding in the last byte. Read them out into a
     // "0101" string and let the bit cast build the DuckDB bitstring.
     if (data.size() < 4) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
     }
     const auto nbits = absl::big_endian::Load<int32_t>(data.data());
     if (nbits < 0) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                      ERR_MSG("invalid length in external bit string"));
     }
     const size_t nbytes = (static_cast<size_t>(nbits) + 7) / 8;
     if (data.size() < 4 + nbytes) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
+    }
+    if (data.size() != 4 + nbytes) {
       return false;
     }
     std::string bits;
@@ -1213,8 +1275,9 @@ struct BitBin {
 struct DefaultText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    auto casted = duckdb::Value{data}.DefaultTryCastAs(
-      sink.Type(), /*error_message=*/nullptr, /*strict=*/true);
+    std::string error;
+    auto casted = duckdb::Value{data}.DefaultTryCastAs(sink.Type(), &error,
+                                                       /*strict=*/true);
     if (!casted) {
       return false;
     }
@@ -1460,7 +1523,8 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
 bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
                            duckdb::Vector& vec, duckdb::idx_t row) {
   if (data.size() < 12) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
   }
   const auto ndim = absl::big_endian::Load<int32_t>(data.data());
   const auto cur = duckdb::ListVector::GetListSize(vec);
@@ -1468,8 +1532,13 @@ bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
     Out<duckdb::list_entry_t>(vec)[row] = {cur, 0};
     return true;
   }
-  if (ndim < 0 || data.size() < 12 + static_cast<size_t>(ndim) * 8) {
-    return false;
+  if (ndim < 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("invalid number of dimensions: ", ndim));
+  }
+  if (data.size() < 12 + static_cast<size_t>(ndim) * 8) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
   }
   size_t offset = 12 + static_cast<size_t>(ndim) * 8;
   std::vector<int32_t> dims(static_cast<size_t>(ndim));
@@ -1522,6 +1591,10 @@ bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
 
 bool DeserializeBinaryFixedArray(DeserializeContext& ctx, std::string_view data,
                                  duckdb::Vector& vec, duckdb::idx_t row) {
+  if (data.size() < 12) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
+  }
   if (data.size() < 20) {
     return false;
   }
@@ -1573,19 +1646,23 @@ bool DeserializeBinaryFixedArray(DeserializeContext& ctx, std::string_view data,
 bool DeserializeBinaryStruct(DeserializeContext& ctx, std::string_view data,
                              duckdb::Vector& vec, duckdb::idx_t row) {
   if (data.size() < 4) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
   }
   const auto nfields = absl::big_endian::Load<int32_t>(data.data());
   const auto& field_fns =
     GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary);
   if (nfields < 0 || static_cast<size_t>(nfields) != field_fns.size()) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("wrong number of columns: ", nfields, ", expected ",
+                            field_fns.size()));
   }
   auto& entries = duckdb::StructVector::GetEntries(vec);
   size_t offset = 4;
   for (size_t f = 0; f < field_fns.size(); ++f) {
     if (offset + 8 > data.size()) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
     }
     offset += 4;  // field type OID (ignored)
     const auto len = absl::big_endian::Load<int32_t>(data.data() + offset);
@@ -1926,7 +2003,8 @@ bool FinishMap(duckdb::Vector& vec, duckdb::idx_t row, duckdb::idx_t cur,
 bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
                           duckdb::Vector& vec, duckdb::idx_t row) {
   if (data.size() < 12) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
   }
   const auto ndims = absl::big_endian::Load<int32_t>(data.data());
   const auto& field_fns =
@@ -1936,8 +2014,12 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     Out<duckdb::list_entry_t>(vec)[row] = {cur, 0};
     return true;
   }
-  if (ndims != 1 || data.size() < 12 + 8) {
+  if (ndims != 1) {
     return false;
+  }
+  if (data.size() < 12 + 8) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
   }
   const auto count = absl::big_endian::Load<int32_t>(data.data() + 12);
   if (count < 0) {
@@ -2140,22 +2222,45 @@ void StoreInet(duckdb::Vector& vec, duckdb::idx_t row, INET_IPAddressType type,
 template<bool Cidr>
 bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
                            duckdb::Vector& vec, duckdb::idx_t row) {
+  const std::string_view type_name = Cidr ? "cidr" : "inet";
+  size_t cursor = 0;
+  const auto next_byte = [&] {
+    if (cursor >= data.size()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("no data left in message"));
+    }
+    return static_cast<uint8_t>(data[cursor++]);
+  };
   InetWireHeader header;
-  if (data.size() < sizeof(header)) {
-    return false;
-  }
-  std::memcpy(&header, data.data(), sizeof(header));
+  header.family = next_byte();
   const bool is_v6 = header.family == kPgsqlAfInet6;
-  const bool known_family = is_v6 || header.family == kPgsqlAfInet;
+  if (!is_v6 && header.family != kPgsqlAfInet) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+      ERR_MSG("invalid address family in external \"", type_name, "\" value"));
+  }
   const uint32_t address_size = is_v6 ? kInetWireV6Size : kInetWireV4Size;
-  const bool size_matches_family = header.size == address_size;
-  const bool mask_fits_address = header.bits <= address_size * CHAR_BIT;
-  const bool length_is_exact = data.size() == sizeof(header) + address_size;
-  if (!known_family || !size_matches_family || !mask_fits_address ||
-      !length_is_exact) {
+  header.bits = next_byte();
+  if (header.bits > address_size * CHAR_BIT) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+      ERR_MSG("invalid bits in external \"", type_name, "\" value"));
+  }
+  header.is_cidr = next_byte();
+  header.size = next_byte();
+  if (header.size != address_size) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+      ERR_MSG("invalid length in external \"", type_name, "\" value"));
+  }
+  if (data.size() < cursor + address_size) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("no data left in message"));
+  }
+  if (data.size() != cursor + address_size) {
     return false;
   }
-  const char* addr = data.data() + sizeof(header);
+  const char* addr = data.data() + cursor;
   INET_IPAddress inet;
   inet.mask = header.bits;
   if (is_v6) {
@@ -2169,7 +2274,9 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
     inet.address.lower = absl::big_endian::Load<uint32_t>(addr);
   }
   if (Cidr && ipaddress_has_host_bits(&inet)) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("invalid external \"cidr\" value"),
+                    ERR_DETAIL("Value has bits set to right of mask."));
   }
   StoreInet(vec, row, inet.type, inet.address.upper, inet.address.lower,
             inet.mask);
@@ -2179,13 +2286,8 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
 template<bool Cidr>
 bool DeserializeTextInet(DeserializeContext&, std::string_view data,
                          duckdb::Vector& vec, duckdb::idx_t row) {
-  INET_IPAddress inet;
-  try {
-    inet = Cidr ? cidr_from_string(data.data(), data.size())
-                : ipaddress_from_string(data.data(), data.size());
-  } catch (...) {
-    return false;
-  }
+  const auto inet = Cidr ? cidr_from_string(data.data(), data.size())
+                         : ipaddress_from_string(data.data(), data.size());
   if (inet.type == INET_IP_ADDRESS_INVALID) {
     return false;
   }
@@ -2218,7 +2320,8 @@ bool DeserializeTextRange(DeserializeContext& ctx, std::string_view data,
 bool DeserializeBinaryRange(DeserializeContext& ctx, std::string_view data,
                             duckdb::Vector& vec, duckdb::idx_t row) {
   if (data.empty()) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("no data left in message"));
   }
   const auto flags = static_cast<uint8_t>(
     data[0] & (kRangeEmpty | kRangeLowerInclusive | kRangeUpperInclusive |
@@ -2230,21 +2333,29 @@ bool DeserializeBinaryRange(DeserializeContext& ctx, std::string_view data,
       return true;
     }
     if (data.size() < 4) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
     }
     const auto length = absl::big_endian::Load<int32_t>(data.data());
     data.remove_prefix(4);
     if (length < 0 || static_cast<size_t>(length) > data.size()) {
-      return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("insufficient data left in message"));
     }
     const auto body = data.substr(0, length);
     data.remove_prefix(length);
     return DecodeChild(ctx, children[child].GetType(), VarFormat::Binary, body,
                        children[child], row);
   };
-  return bound(kRangeLowerChild, kRangeLowerInfinite) &&
-         bound(kRangeUpperChild, kRangeUpperInfinite) && data.empty() &&
-         FinishRange(vec, row, flags);
+  if (!bound(kRangeLowerChild, kRangeLowerInfinite) ||
+      !bound(kRangeUpperChild, kRangeUpperInfinite)) {
+    return false;
+  }
+  if (!data.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("invalid message format"));
+  }
+  return FinishRange(vec, row, flags);
 }
 
 template<typename Decode>
@@ -2281,31 +2392,41 @@ bool DeserializeTextMultirange(DeserializeContext& ctx, std::string_view data,
 bool DeserializeBinaryMultirange(DeserializeContext& ctx, std::string_view data,
                                  duckdb::Vector& vec, duckdb::idx_t row) {
   if (data.size() < 4) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
   }
   const auto count = absl::big_endian::Load<int32_t>(data.data());
   data.remove_prefix(4);
-  if (count < 0 || static_cast<size_t>(count) > data.size() / 5) {
+  if (count < 0) {
     return false;
   }
+  if (static_cast<size_t>(count) > data.size() / 5) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
+  }
   const auto& range = duckdb::ListType::GetChildType(vec.GetType());
-  return DecodeMultirange(
-           vec, row, static_cast<duckdb::idx_t>(count),
-           [&](duckdb::Vector& child, duckdb::idx_t index) {
-             if (data.size() < 4) {
-               return false;
-             }
-             const auto length = absl::big_endian::Load<int32_t>(data.data());
-             data.remove_prefix(4);
-             if (length < 0 || static_cast<size_t>(length) > data.size()) {
-               return false;
-             }
-             const auto body = data.substr(0, length);
-             data.remove_prefix(length);
-             return DecodeChild(ctx, range, VarFormat::Binary, body, child,
-                                index);
-           }) &&
-         data.empty();
+  const bool decoded = DecodeMultirange(
+    vec, row, static_cast<duckdb::idx_t>(count),
+    [&](duckdb::Vector& child, duckdb::idx_t index) {
+      if (data.size() < 4) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                        ERR_MSG("insufficient data left in message"));
+      }
+      const auto length = absl::big_endian::Load<int32_t>(data.data());
+      data.remove_prefix(4);
+      if (length < 0 || static_cast<size_t>(length) > data.size()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                        ERR_MSG("insufficient data left in message"));
+      }
+      const auto body = data.substr(0, length);
+      data.remove_prefix(length);
+      return DecodeChild(ctx, range, VarFormat::Binary, body, child, index);
+    });
+  if (decoded && !data.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("invalid message format"));
+  }
+  return decoded;
 }
 
 // Thin nested cores: present the LIST/STRUCT/MAP rebuilders with the same

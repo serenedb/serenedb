@@ -6,7 +6,7 @@ statement ok
 CREATE PROCEDURE pcaf_p() LANGUAGE sql AS 'SELECT 1';
 
 
-statement error
+statement error (42809)
 SELECT pcaf_p();
 ----
 db error: ERROR: pcaf_p() is a procedure

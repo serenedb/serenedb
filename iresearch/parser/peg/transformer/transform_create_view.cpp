@@ -20,7 +20,7 @@ unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(unique_ptr<QueryNode
 	}
 
 	if (set_node.children.size() < 2) {
-		throw ParserException("Expected at least two children to set operation node in recursive CTE");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected at least two children to set operation node in recursive CTE"));
 	}
 
 	auto recursive_node = make_uniq<RecursiveCTENode>();
@@ -33,10 +33,12 @@ unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(unique_ptr<QueryNode
 
 	for (auto &modifier : owned_set_node->modifiers) {
 		if (modifier->type == ResultModifierType::LIMIT_MODIFIER) {
-			throw ParserException("LIMIT or OFFSET in a recursive query is not allowed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("LIMIT or OFFSET in a recursive query is not allowed"));
 		}
 		if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
-			throw ParserException("ORDER BY in a recursive query is not allowed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ORDER BY in a recursive query is not allowed"));
 		}
 	}
 	if (owned_set_node->children.size() == 2) {
@@ -122,23 +124,25 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 					value = argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();
 				}
 				if (!TryCastStringBool(value.data(), value.size(), info->security_invoker, false)) {
-					throw InvalidInputException("invalid value for boolean option \"security_invoker\": %s",
-					                            value.empty() ? argument.ToString() : value);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+					                ERR_MSG("invalid value for boolean option \"security_invoker\": ",
+					                        value.empty() ? argument.ToString() : value));
 				}
 				continue;
 			}
 			if (!StringUtil::CIEquals(option_entry.first, "defer_binding")) {
-				throw ParserException(
-				    "Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW");
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				    ERR_MSG("Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW"));
 			}
 			if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
-				throw InvalidInputException("Defer binding option must be a constant value");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Defer binding option must be a constant value"));
 			}
 			auto &literal = option_entry.second->Cast<ConstantExpression>().GetLiteral();
 			if (literal.IsNull()) {
 				info->binding_mode = CreateViewBindingMode::SKIP_BINDING;
 			} else if (literal.kind != LiteralKind::BOOLEAN) {
-				throw InvalidInputException("Defer binding option must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Defer binding option must be a boolean"));
 			} else if (BooleanValue::Get(literal.ToValue())) {
 				info->binding_mode = CreateViewBindingMode::SKIP_BINDING;
 			}

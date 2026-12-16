@@ -51,7 +51,7 @@ j	k
 # The UNIQUE expression index still enforces the recomputed key after restart:
 # (1, 100) recomputes to 1100, duplicating the surviving first row.
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO pudge VALUES (1, 100);
 
 connection after_crash

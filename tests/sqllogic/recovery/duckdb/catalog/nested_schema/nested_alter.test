@@ -30,7 +30,7 @@ SELECT * FROM s1.s2.t2;
 ----
 1	10
 
-statement error
+statement error (42P01)
 SELECT * FROM s1.s2.t;
 ----
 <REGEX>:.*does not exist.*
@@ -89,7 +89,7 @@ ALTER TABLE s1.s2.t ALTER COLUMN k SET DEFAULT 7;
 statement ok
 ALTER TABLE s1.s2.t ALTER COLUMN i SET NOT NULL;
 
-statement error
+statement error (23502)
 INSERT INTO s1.s2.t (k) VALUES (1);
 ----
 <REGEX>:.*NOT NULL constraint failed.*
@@ -107,7 +107,7 @@ statement ok
 ALTER TABLE s1.s2.t ADD PRIMARY KEY (i);
 
 # DUCKDB_ERROR: <REGEX>:.*primary key.*
-statement error
+statement error (23505)
 INSERT INTO s1.s2.t VALUES (1, 99);
 
 
@@ -163,7 +163,7 @@ nested sequence
 
 # altering an entry in a nested schema that does not exist
 
-statement error
+statement error (42P01)
 ALTER TABLE s1.nope.t RENAME TO t3;
 ----
 <REGEX>:.*does not exist.*
@@ -172,7 +172,7 @@ ALTER TABLE s1.nope.t RENAME TO t3;
 statement ok
 ALTER TABLE IF EXISTS s1.nope.t RENAME TO t3;
 
-statement error
+statement error (42P01)
 COMMENT ON TABLE s1.nope.t IS 'x';
 ----
 <REGEX>:.*does not exist.*

@@ -105,7 +105,7 @@ ebr_marker
 
 
 skipif postgres
-statement error
+statement error (42703)
 SELECT ebr_marker FROM sdb_tables;
 ----
 db error: ERROR: Referenced column "ebr_marker" not found in FROM clause!<slt:ignore>

@@ -48,7 +48,7 @@ CREATE TABLE hta_child (parent_id INTEGER REFERENCES hta_parent (id));
 
 
 connection c_owner user=hta_owner password=hta_pw
-statement error
+statement error (0A000)
 TRUNCATE hta_parent;
 ----
 db error: ERROR: cannot truncate a table referenced in a foreign key constraint
@@ -60,13 +60,13 @@ CREATE TABLESPACE hta_ts_${__DATABASE__} LOCATION '${__TEST_DIR__}';
 
 
 connection c_owner user=hta_owner password=hta_pw
-statement error
+statement error (42501)
 ALTER TABLESPACE hta_ts_${__DATABASE__} RENAME TO hta_ts_renamed_${__DATABASE__};
 ----
 db error: ERROR: must be owner of tablespace hta_ts_<slt:ignore>
 
 
-statement error
+statement error (42501)
 ALTER FUNCTION abs(INTEGER) IMMUTABLE;
 ----
 db error: ERROR: permission denied for function abs

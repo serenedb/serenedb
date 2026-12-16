@@ -113,6 +113,10 @@ size_t WriteTid(int64_t tid, char* buffer) {
 }
 
 std::optional<int64_t> TidRecv(std::string_view bytes) {
+  if (bytes.size() < kTidBytes) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
+  }
   if (bytes.size() != kTidBytes) {
     return std::nullopt;
   }

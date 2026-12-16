@@ -57,7 +57,7 @@ view_by_role_oid	table_by_role_oid
 t	f
 
 
-statement error column "nope" of relation "cpv_lane_view" does not exist
+statement error (42703) column "nope" of relation "cpv_lane_view" does not exist
 SELECT has_column_privilege('cpv_lane_view', 'nope', 'SELECT');
 
 
@@ -69,7 +69,7 @@ view_has_none	table_sequence
 t	public.cpv_lane_id_seq
 
 
-statement error column "nope" of relation "cpv_lane_view" does not exist
+statement error (42703) column "nope" of relation "cpv_lane_view" does not exist
 SELECT pg_get_serial_sequence('cpv_lane_view', 'nope');
 
 

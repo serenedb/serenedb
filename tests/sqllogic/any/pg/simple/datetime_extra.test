@@ -99,6 +99,60 @@ a	b	c
 10 days 03:00:00	1 year 2 mons 25 days 05:06:07.5	00:00:00
 
 
+statement error (22008)
+SELECT make_interval(years => 2147483647);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(years => 200000000, months => -1000000000);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(years => 178956970, months => 8);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(weeks => 2147483647);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(days => 2147483647, weeks => 1);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(secs => 'nan');
+----
+db error: ERROR: interval out of range
+
+
+statement error (22003)
+SELECT make_interval(secs => 1e305);
+----
+db error: ERROR: value out of range: overflow
+
+
+statement error (22008)
+SELECT make_interval(secs => 1e300);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(hours => 2147483647, mins => 2147483647, secs => 9.2e12);
+----
+db error: ERROR: interval out of range
+
+
 # justify_days, justify_hours, justify_interval
 
 query
@@ -133,7 +187,7 @@ a	b	c
 t	t	t
 
 
-statement error
+statement error (22008)
 SELECT justify_days(interval '2147483647 mons 30 days');
 ----
 db error: ERROR: interval out of range
@@ -235,31 +289,31 @@ id	made
 3	NULL
 4	2000-01-01 00:00:00
 
-statement error
+statement error (22008)
 SELECT make_timestamp(1999, 12, 31, 24, 0, 1);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(1999, 12, 31, 24, 0, 0.000001);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(2024, 1, 1, 0, 0, 60.000001);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(2024, 1, 1, 0, 0, 'NaN'::float8);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(2024, 1, 1, 0, 0, 'Infinity'::float8);
 ----
 <slt:ignore>out of range<slt:ignore>

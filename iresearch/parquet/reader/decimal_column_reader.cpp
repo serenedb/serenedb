@@ -28,7 +28,7 @@ static unique_ptr<ColumnReader> CreateDecimalReaderInternal(const ParquetReader 
 	case PhysicalType::DOUBLE:
 		return make_uniq<DecimalColumnReader<double, FIXED>>(reader, schema);
 	default:
-		throw InternalException("Unrecognized type for Decimal");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized type for Decimal"));
 	}
 }
 

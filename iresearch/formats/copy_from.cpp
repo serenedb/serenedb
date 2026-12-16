@@ -22,7 +22,7 @@ vector<unique_ptr<Expression>> BindDefaults(ClientContext &context, TableCatalog
 			continue;
 		}
 		auto expr = column.DefaultValue().Copy();
-		ConstantBinder default_binder(*binder, context, "DEFAULT value");
+		ConstantBinder default_binder(*binder, context, "DEFAULT value", ERRCODE_FEATURE_NOT_SUPPORTED);
 		default_binder.target_type = column.Type();
 		defaults.push_back(default_binder.Bind(expr));
 	}

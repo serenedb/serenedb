@@ -33,7 +33,7 @@ CREATE INDEX lc_a ON lc USING inverted (body, id)
 
 
 connection b
-statement error
+statement error (55006)
 CREATE INDEX lc_b ON lc USING inverted (id)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -41,7 +41,7 @@ HINT: Retry once that transaction commits or rolls back.
 
 
 connection b
-statement error
+statement error (55006)
 CREATE OR REPLACE INDEX lc_x ON lc USING inverted (body, id)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -49,7 +49,7 @@ HINT: Retry once that transaction commits or rolls back.
 
 
 connection b
-statement error
+statement error (55006)
 DROP INDEX lc_x
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -57,7 +57,7 @@ HINT: Retry once that transaction commits or rolls back.
 
 
 connection b
-statement error
+statement error (55006)
 ALTER TABLE lc SET (compaction_interval = 500)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -65,7 +65,7 @@ HINT: Retry once that transaction commits or rolls back.
 
 
 connection b
-statement error
+statement error (55006)
 DROP TABLE lc
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -127,7 +127,7 @@ CREATE OR REPLACE INDEX lc_x ON lc USING inverted (body, id)
 
 
 connection b
-statement error
+statement error (55006)
 CREATE INDEX lc_c ON lc USING inverted (body)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -171,7 +171,7 @@ ALTER TABLE lc SET (compaction_interval = 700)
 
 
 connection b
-statement error
+statement error (55006)
 CREATE INDEX lc_d ON lc USING inverted (body)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -179,7 +179,7 @@ HINT: Retry once that transaction commits or rolls back.
 
 
 connection b
-statement error
+statement error (55006)
 ALTER TABLE lc SET (compaction_interval = 900)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -211,7 +211,7 @@ DROP INDEX lc_c
 
 
 connection b
-statement error
+statement error (55006)
 CREATE INDEX lc_e ON lc USING inverted (body)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -268,14 +268,14 @@ BEGIN
 
 
 connection a
-statement error
+statement error (22P02)
 CREATE INDEX lc_bad ON lc USING inverted ((body::INT))
 ----
 db error: ERROR: Could not convert string <slt:ignore> to INT32
 
 
 connection b
-statement error
+statement error (55006)
 CREATE INDEX lc_g ON lc USING inverted (body)
 ----
 db error: ERROR: table "lc" is being changed by another transaction
@@ -345,7 +345,7 @@ CREATE INDEX lcs_t_a ON lcs.t USING inverted (id)
 
 
 connection b
-statement error
+statement error (55006)
 DROP SCHEMA lcs CASCADE
 ----
 db error: ERROR: table "t" is being changed by another transaction

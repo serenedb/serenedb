@@ -1,7 +1,6 @@
 #include "iresearch/execution/operator/helper/launch_external_resource.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
@@ -18,7 +17,7 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const string &
                                            const unordered_map<string, Value> &params, const string &resource_name,
                                            const Value &adopt_handle) {
 	if (provider.empty()) {
-		throw BinderException("EXTERNAL RESOURCE: a resource type is required");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("EXTERNAL RESOURCE: a resource type is required"));
 	}
 	vector<Value> param_keys, param_values;
 	for (auto &entry : params) {
@@ -85,9 +84,9 @@ static void RejectOptionCollision(const AttachInfo &info, const string &key) {
 	auto setting = AttachOptions::OptionSetting(key);
 	for (auto &entry : info.options) {
 		if (AttachOptions::OptionSetting(entry.first) == setting) {
-			throw InvalidInputException("EXTERNAL RESOURCE: the resource supplies \"%s\", so it cannot also be given "
-			                            "as an option on the statement",
-			                            key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("EXTERNAL RESOURCE: the resource supplies \"", key,
+			                        "\", so it cannot also be given as an option on the statement"));
 		}
 	}
 }
@@ -111,9 +110,9 @@ void ApplyLaunchedResource(const LaunchedResource &launched, AttachInfo &info) {
 			// No option takes NULL: consumers cast and unwrap without checking, so it reads as a value
 			// (read_only would come out true). A recipe meaning "no value" omits the key.
 			if (kv[1].IsNull()) {
-				throw InvalidInputException("EXTERNAL RESOURCE: NULL is not supported as a valid option for \"%s\"; "
-				                            "omit the key rather than returning NULL",
-				                            key);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("EXTERNAL RESOURCE: NULL is not supported as a valid option for \"", key,
+				                        "\"; omit the key rather than returning NULL"));
 			}
 			info.options[key] = kv[1];
 		}

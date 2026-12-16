@@ -87,7 +87,7 @@ db error: ERROR: permission denied for table xmb_dem_clickclack<slt:ignore>
 
 skipif postgres
 connection c_mop2 user=xmb_dem_mop password=xmb_dem_mop_pw
-statement error
+statement error (42P01)
 SELECT * FROM xmb_dem_clickclack;
 ----
 db error: ERROR: Table with name xmb_dem_clickclack does not exist!<slt:ignore>

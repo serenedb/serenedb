@@ -15,7 +15,7 @@ HINT: Use DROP FUNCTION frt_used() first.
 
 
 skipif postgres
-statement error
+statement error (2BP01)
 CREATE OR REPLACE FUNCTION frt_used() RETURNS text LANGUAGE sql AS 'SELECT ''x''';
 ----
 db error: ERROR: Cannot alter entry "frt_used" because there are entries that depend on it.

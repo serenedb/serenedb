@@ -14,7 +14,7 @@ SELECT n FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
 ----
 2
 
-statement error
+statement error (42P10)
 SELECT n FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS c PATTERN (A+)
  DEFINE A AS true) mr(n, too, many)
@@ -265,12 +265,12 @@ FROM mr_schema.ticks MATCH_RECOGNIZE (
 2
 
 # a reference the input finds ambiguous says so rather than quietly taking the first of them
-statement error Ambiguous reference to column name "x"
+statement error (42702) Ambiguous reference to column name "x"
 FROM ticks t1 JOIN ticks t2 ON t1.x = t2.x MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n PATTERN (A+)
  DEFINE A AS true)
 
-statement error Referenced column "nope" not found
+statement error (42703) Referenced column "nope" not found
 FROM ticks MATCH_RECOGNIZE (
     ORDER BY nope MEASURES count(*) AS n PATTERN (A+)
  DEFINE A AS true)
@@ -315,7 +315,7 @@ FROM (VALUES (7), (8)) t(n) MATCH_RECOGNIZE (
 8	2	8
 
 # naming one written after it is not something a measure can do
-statement error cannot be referenced before it is defined
+statement error (42703) cannot be referenced before it is defined
 FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES m + 1 AS n, count(*) AS m PATTERN (A+)
  DEFINE A AS true)

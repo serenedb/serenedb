@@ -21,7 +21,7 @@ statement ok
 use my_datalake.default_${__DATABASE__};
 
 # Iceberg view metadata cannot preserve DuckDB's optimizer security barrier.
-statement error Secure views are not supported in Iceberg catalogs
+statement error (0A000) Secure views are not supported in Iceberg catalogs
 create secure view v_secure as select 42;
 
 query
@@ -37,13 +37,13 @@ statement ok
 drop view if exists v_deferred_alias;
 
 # Iceberg requires a bound output schema, even when no column aliases are supplied.
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error (0A000) DEFER_BINDING is not supported for Iceberg views: an output schema is required
 create view v_deferred with (defer_binding) as select 42 as answer;
 
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error (0A000) DEFER_BINDING is not supported for Iceberg views: an output schema is required
 create view v_deferred_alias (answer) with (defer_binding) as select 42;
 
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error (0A000) DEFER_BINDING is not supported for Iceberg views: an output schema is required
 create view if not exists v_deferred with (defer_binding) as select 42 as answer;
 
 query
@@ -91,7 +91,7 @@ statement ok
 insert into vf_orders values (10, 1, 100), (11, 1, 50), (12, 2, 200);
 
 # ───────────────── view selecting a non-existent column errors at CREATE ───────
-statement error
+statement error (42703)
 create view v_bad_col as select nonexistent_column from vf_customers;
 ----
 <REGEX>:.*not found.*
@@ -104,7 +104,7 @@ select count(*) from sdb_views() where view_name = 'v_bad_col';
 0
 
 # ───────────────── view selecting from a non-existent table errors at CREATE ───
-statement error
+statement error (42P01)
 create view v_bad_tbl as select * from table_that_does_not_exist_vf;
 ----
 <REGEX>:.*does not exist.*
@@ -122,7 +122,7 @@ select * from v_star order by cust_id;
 3	carol	EU
 
 # ───────────────── selecting a non-existent column from a valid view ──────────
-statement error
+statement error (42703)
 select no_such_col from v_star;
 ----
 <REGEX>:.*not found.*

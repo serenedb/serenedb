@@ -29,7 +29,7 @@ d
 {=Tc/999999999,999999999=CTc/999999999}
 
 
-statement error
+statement error (22004)
 SELECT * FROM aclexplode(ARRAY[NULL::aclitem, 'postgres=r/postgres'::aclitem]);
 ----
 db error: ERROR: ACL arrays must not contain null values

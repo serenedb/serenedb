@@ -63,8 +63,8 @@ statement ok
 copy tbl to '${__TEST_DIR__}/empty_row_groups_per_file.parquet' (WRITE_EMPTY_FILE false, ROW_GROUPS_PER_FILE 1)
 
 # these combinations are not allowed
-statement error Can't combine
+statement error (0A000) Can't combine
 copy empty_tbl to '${__TEST_DIR__}/empty.parquet' (WRITE_EMPTY_FILE false, PARTITION_BY (i))
 
-statement error Can't combine
+statement error (0A000) Can't combine
 copy tbl to '${__TEST_DIR__}/empty.parquet' (WRITE_EMPTY_FILE false, PER_THREAD_OUTPUT)

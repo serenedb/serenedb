@@ -321,6 +321,10 @@ size_t WriteMacaddr8(uint64_t mac, char* buffer) {
 }
 
 std::optional<uint64_t> MacaddrRecv(std::string_view bytes) {
+  if (bytes.size() < kMacaddrBytes) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("no data left in message"));
+  }
   if (bytes.size() != kMacaddrBytes) {
     return std::nullopt;
   }
@@ -330,6 +334,10 @@ std::optional<uint64_t> MacaddrRecv(std::string_view bytes) {
 std::optional<uint64_t> Macaddr8Recv(std::string_view bytes) {
   if (bytes.size() == kMacaddrBytes) {
     return Macaddr8FromMacaddr(LoadBigEndian(bytes));
+  }
+  if (bytes.size() < kMacaddr8Bytes) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("no data left in message"));
   }
   if (bytes.size() != kMacaddr8Bytes) {
     return std::nullopt;

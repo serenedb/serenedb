@@ -6,7 +6,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/date_lookup_cache.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -72,7 +71,8 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 	}
 
 	const auto type_name = StringUtil::Lower(magic_enum::enum_name(type.id()));
-	throw NotImplementedException("\"%s\" units \"%s\" not recognized", type_name, specifier);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("\"", type_name, "\" units \"", specifier, "\" not recognized"));
 }
 
 template <int64_t MIN, int64_t MAX, class T>
@@ -644,7 +644,8 @@ struct DatePart {
 		static TR Operation(TA interval, TB timetz) {
 			auto offset = interval.micros / Interval::MICROS_PER_SEC;
 			if (offset < dtime_tz_t::MIN_OFFSET || offset > dtime_tz_t::MAX_OFFSET) {
-				throw OutOfRangeException("Timezone offset out of range: %s", Interval::ToString(interval));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+				                ERR_MSG("Timezone offset out of range: ", Interval::ToString(interval)));
 			}
 			auto time = Time::NormalizeTimeTZ(timetz);
 			date_t date(0);
@@ -766,7 +767,7 @@ struct DatePart {
 					mask |= ZONE;
 					break;
 				case DatePartSpecifier::INVALID:
-					throw InternalException("Invalid DatePartSpecifier for STRUCT mask!");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid DatePartSpecifier for STRUCT mask!"));
 				}
 			}
 			return mask;
@@ -908,7 +909,7 @@ int64_t DatePart::YearOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::YearOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"year\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"year\" not recognized"));
 }
 
 template <>
@@ -933,7 +934,7 @@ int64_t DatePart::MonthOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::MonthOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"month\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"month\" not recognized"));
 }
 
 template <>
@@ -958,7 +959,7 @@ int64_t DatePart::DayOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::DayOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"day\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"day\" not recognized"));
 }
 
 template <>
@@ -978,7 +979,7 @@ int64_t DatePart::DecadeOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::DecadeOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"decade\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"decade\" not recognized"));
 }
 
 template <>
@@ -993,7 +994,7 @@ int64_t DatePart::CenturyOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::CenturyOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"century\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"century\" not recognized"));
 }
 
 template <>
@@ -1008,7 +1009,7 @@ int64_t DatePart::MillenniumOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::MillenniumOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"millennium\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"millennium\" not recognized"));
 }
 
 template <>
@@ -1028,7 +1029,7 @@ int64_t DatePart::QuarterOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::QuarterOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"quarter\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"quarter\" not recognized"));
 }
 
 template <>
@@ -1048,12 +1049,12 @@ int64_t DatePart::DayOfWeekOperator::Operation(timestamp_t input) {
 
 template <>
 int64_t DatePart::DayOfWeekOperator::Operation(interval_t input) {
-	throw NotImplementedException("interval units \"dow\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("interval units \"dow\" not recognized"));
 }
 
 template <>
 int64_t DatePart::DayOfWeekOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"dow\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"dow\" not recognized"));
 }
 
 template <>
@@ -1073,12 +1074,12 @@ int64_t DatePart::ISODayOfWeekOperator::Operation(timestamp_t input) {
 
 template <>
 int64_t DatePart::ISODayOfWeekOperator::Operation(interval_t input) {
-	throw NotImplementedException("interval units \"isodow\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("interval units \"isodow\" not recognized"));
 }
 
 template <>
 int64_t DatePart::ISODayOfWeekOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"isodow\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"isodow\" not recognized"));
 }
 
 template <>
@@ -1098,12 +1099,12 @@ int64_t DatePart::DayOfYearOperator::Operation(timestamp_t input) {
 
 template <>
 int64_t DatePart::DayOfYearOperator::Operation(interval_t input) {
-	throw NotImplementedException("interval units \"doy\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("interval units \"doy\" not recognized"));
 }
 
 template <>
 int64_t DatePart::DayOfYearOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"doy\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"doy\" not recognized"));
 }
 
 template <>
@@ -1123,12 +1124,12 @@ int64_t DatePart::WeekOperator::Operation(timestamp_t input) {
 
 template <>
 int64_t DatePart::WeekOperator::Operation(interval_t input) {
-	throw NotImplementedException("interval units \"week\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("interval units \"week\" not recognized"));
 }
 
 template <>
 int64_t DatePart::WeekOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"week\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"week\" not recognized"));
 }
 
 template <>
@@ -1148,12 +1149,12 @@ int64_t DatePart::ISOYearOperator::Operation(timestamp_t input) {
 
 template <>
 int64_t DatePart::ISOYearOperator::Operation(interval_t input) {
-	throw NotImplementedException("interval units \"isoyear\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("interval units \"isoyear\" not recognized"));
 }
 
 template <>
 int64_t DatePart::ISOYearOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"isoyear\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"isoyear\" not recognized"));
 }
 
 template <>
@@ -1180,7 +1181,7 @@ int64_t DatePart::YearWeekOperator::Operation(interval_t input) {
 
 template <>
 int64_t DatePart::YearWeekOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"yearweek\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"yearweek\" not recognized"));
 }
 
 template <>
@@ -1210,7 +1211,8 @@ template <>
 int64_t DatePart::EpochNanosecondsOperator::Operation(timestamp_t input) {
 	int64_t result;
 	if (!TryOperation<timestamp_t, int64_t>(input, result)) {
-		throw ConversionException("Could not convert Timestamp(US) to Timestamp(NS)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Timestamp(US) to Timestamp(NS)"));
 	}
 	return result;
 }
@@ -1219,7 +1221,8 @@ template <>
 int64_t DatePart::EpochNanosecondsOperator::Operation(date_t input) {
 	int64_t result;
 	if (!TryOperation<date_t, int64_t>(input, result)) {
-		throw ConversionException("Could not convert DATE (%s) to nanoseconds", Date::ToString(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert DATE (", Date::ToString(input), ") to nanoseconds"));
 	}
 	return result;
 }
@@ -1253,7 +1256,8 @@ template <>
 int64_t DatePart::EpochMicrosecondsOperator::Operation(date_t input) {
 	int64_t result;
 	if (!TryOperation<date_t, int64_t>(input, result)) {
-		throw ConversionException("Could not convert DATE (%s) to microseconds", Date::ToString(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert DATE (", Date::ToString(input), ") to microseconds"));
 	}
 	return result;
 }
@@ -1308,7 +1312,8 @@ int64_t DatePart::EpochMillisOperator::Operation(dtime_tz_t input) {
 template <>
 int64_t DatePart::NanosecondsOperator::Operation(timestamp_ns_t input) {
 	if (!input.IsFinite()) {
-		throw ConversionException("Can't get nanoseconds of infinite TIMESTAMP");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Can't get nanoseconds of infinite TIMESTAMP"));
 	}
 	date_t date;
 	dtime_t time;
@@ -1569,12 +1574,12 @@ int64_t DatePart::EraOperator::Operation(timestamp_t input) {
 
 template <>
 int64_t DatePart::EraOperator::Operation(interval_t input) {
-	throw NotImplementedException("interval units \"era\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("interval units \"era\" not recognized"));
 }
 
 template <>
 int64_t DatePart::EraOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"era\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"era\" not recognized"));
 }
 
 template <>
@@ -1589,12 +1594,12 @@ int64_t DatePart::EraOperator::Operation(dtime_tz_t input) {
 
 template <>
 int64_t DatePart::TimezoneOperator::Operation(date_t input) {
-	throw NotImplementedException("\"date\" units \"timezone\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"date\" units \"timezone\" not recognized"));
 }
 
 template <>
 int64_t DatePart::TimezoneOperator::Operation(interval_t input) {
-	throw NotImplementedException("\"interval\" units \"timezone\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"interval\" units \"timezone\" not recognized"));
 }
 
 template <>
@@ -1610,12 +1615,14 @@ unique_ptr<BaseStatistics> DatePart::TimezoneOperator::PropagateStatistics<dtime
 
 template <>
 int64_t DatePart::TimezoneHourOperator::Operation(date_t input) {
-	throw NotImplementedException("\"date\" units \"timezone_hour\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("\"date\" units \"timezone_hour\" not recognized"));
 }
 
 template <>
 int64_t DatePart::TimezoneHourOperator::Operation(interval_t input) {
-	throw NotImplementedException("\"interval\" units \"timezone_hour\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("\"interval\" units \"timezone_hour\" not recognized"));
 }
 
 template <>
@@ -1632,12 +1639,14 @@ DatePart::TimezoneHourOperator::PropagateStatistics<dtime_tz_t>(ClientContext &c
 
 template <>
 int64_t DatePart::TimezoneMinuteOperator::Operation(date_t input) {
-	throw NotImplementedException("\"date\" units \"timezone_minute\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("\"date\" units \"timezone_minute\" not recognized"));
 }
 
 template <>
 int64_t DatePart::TimezoneMinuteOperator::Operation(interval_t input) {
-	throw NotImplementedException("\"interval\" units \"timezone_minute\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("\"interval\" units \"timezone_minute\" not recognized"));
 }
 
 template <>
@@ -1659,22 +1668,22 @@ double DatePart::JulianDayOperator::Operation(date_t input) {
 
 template <>
 double DatePart::JulianDayOperator::Operation(interval_t input) {
-	throw NotImplementedException("\"interval\" units \"julian\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"interval\" units \"julian\" not recognized"));
 }
 
 template <>
 double DatePart::JulianDayOperator::Operation(dtime_t input) {
-	throw NotImplementedException("\"time\" units \"julian\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"julian\" not recognized"));
 }
 
 template <>
 double DatePart::JulianDayOperator::Operation(dtime_ns_t input) {
-	throw NotImplementedException("\"time_ns\" units \"julian\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time_ns\" units \"julian\" not recognized"));
 }
 
 template <>
 double DatePart::JulianDayOperator::Operation(dtime_tz_t input) {
-	throw NotImplementedException("\"time_tz\" units \"julian\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time_tz\" units \"julian\" not recognized"));
 }
 
 template <>
@@ -1975,7 +1984,8 @@ int64_t ExtractElement(DatePartSpecifier type, T element) {
 	case DatePartSpecifier::TIMEZONE_MINUTE:
 		return DatePart::TimezoneMinuteOperator::template Operation<T, int64_t>(element);
 	default:
-		throw NotImplementedException("Specifier type not implemented for DATEPART");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for DATEPART"));
 	}
 }
 
@@ -1987,7 +1997,8 @@ double ExtractDoubleElement(DatePartSpecifier type, T element) {
 	case DatePartSpecifier::JULIAN_DAY:
 		return DatePart::JulianDayOperator::template Operation<T, double>(element);
 	default:
-		throw NotImplementedException("Specifier type not implemented for DATEPART");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for DATEPART"));
 	}
 }
 
@@ -2038,7 +2049,7 @@ static scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
 		result = DatePart::UnaryFunction<dtime_tz_t, RESULT_TYPE, OP>;
 		break;
 	default:
-		throw NotImplementedException("Unsupported temporal type for DATE_PART");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported temporal type for DATE_PART"));
 	}
 	return result;
 }
@@ -2094,9 +2105,10 @@ static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code, Logi
 	case DatePartSpecifier::EPOCH:
 		return DatePartUnaryCallback<double, DatePart::EpochOperator>(type);
 	case DatePartSpecifier::INVALID:
-		throw NotImplementedException("Specifier type not implemented for DATEPART");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for DATEPART"));
 	}
-	throw InternalException("Unrecognized DatePartSpecifier in DatePartUnaryCallback");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized DatePartSpecifier in DatePartUnaryCallback"));
 }
 
 template <typename OP>
@@ -2119,7 +2131,7 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
 	case LogicalType::TIME_TZ:
 		return OP::template PropagateStatistics<dtime_tz_t>;
 	default:
-		throw NotImplementedException("Unsupported temporal type for DATE_PART");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported temporal type for DATE_PART"));
 	}
 }
 
@@ -2174,9 +2186,10 @@ static function_statistics_t DatePartUnaryStatistics(DatePartSpecifier part_code
 	case DatePartSpecifier::EPOCH:
 		return DatePartUnaryStatistics<DatePart::EpochOperator>(type);
 	case DatePartSpecifier::INVALID:
-		throw NotImplementedException("Specifier type not implemented for DATEPART");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for DATEPART"));
 	}
-	throw InternalException("Unrecognized DatePartSpecifier in DatePartUnaryStatistics");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized DatePartSpecifier in DatePartUnaryStatistics"));
 }
 
 unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput &input) {
@@ -2331,17 +2344,22 @@ struct StructDatePart {
 		if (parts_list.type().id() == LogicalTypeId::LIST) {
 			auto &list_children = ListValue::GetChildren(parts_list);
 			if (list_children.empty()) {
-				throw BinderException("%s requires non-empty lists of part names", bound_function.GetName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+				                        " requires non-empty lists of part names"));
 			}
 			for (const auto &part_value : list_children) {
 				if (part_value.IsNull()) {
-					throw BinderException("NULL struct entry name in %s", bound_function.GetName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+					                ERR_MSG("NULL struct entry name in ",
+					                        SQLQuotedIdentifier::ToString(bound_function.GetName())));
 				}
 				const auto part_name = part_value.ToString();
 				const auto part_code = GetDateTypePartSpecifier(part_name, arguments[1]->GetReturnType());
 				if (name_collision_set.find(part_name) != name_collision_set.end()) {
-					throw BinderException("Duplicate struct entry name \"%s\" in %s", part_name,
-					                      bound_function.GetName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+					                ERR_MSG("Duplicate struct entry name \"", part_name, "\" in ",
+					                        SQLQuotedIdentifier::ToString(bound_function.GetName())));
 				}
 				name_collision_set.insert(part_name);
 				part_codes.emplace_back(part_code);
@@ -2349,7 +2367,9 @@ struct StructDatePart {
 				struct_children.emplace_back(make_pair(part_name, part_type));
 			}
 		} else {
-			throw BinderException("%s can only take constant lists of part names", bound_function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+			                        " can only take constant lists of part names"));
 		}
 
 		bound_function.SetReturnType(LogicalType::STRUCT(struct_children));

@@ -168,7 +168,7 @@ statement ok
 GRANT drmm_clickclack TO drmm_vedernikoff;
 
 
-statement error
+statement error (0LP01)
 GRANT drmm_vedernikoff TO drmm_clickclack;
 ----
 db error: ERROR: role "drmm_vedernikoff" is a member of role "drmm_clickclack"

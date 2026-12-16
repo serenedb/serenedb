@@ -99,7 +99,7 @@ CSVSchema::CSVSchema(const vector<Identifier> &names, const vector<LogicalType> 
 void CSVSchema::Initialize(const vector<Identifier> &names, const vector<LogicalType> &types,
                            const string &file_path_p) {
 	if (!columns.empty()) {
-		throw InternalException("CSV Schema is already populated, this should not happen.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CSV Schema is already populated, this should not happen."));
 	}
 	file_path = file_path_p;
 	D_ASSERT(names.size() == types.size() && !names.empty());

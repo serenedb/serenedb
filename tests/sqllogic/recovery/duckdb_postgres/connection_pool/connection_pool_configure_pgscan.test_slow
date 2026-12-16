@@ -144,10 +144,10 @@ FROM postgres_configure_pool(catalog_name='s')
 ----
 s	(empty)
 
-statement error 'catalog_name' argument must be specified
+statement error (22023) 'catalog_name' argument must be specified
 FROM postgres_configure_pool(max_connections=42)
 
-statement error Catalog not found
+statement error (3D000) Catalog not found
 FROM postgres_configure_pool(catalog_name='fail', max_connections=42)
 
 statement ok

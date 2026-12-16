@@ -326,7 +326,7 @@ const char *HTTPFSUtil::GetRequestMethod(RequestType request_type) {
 	case RequestType::PATCH_REQUEST:
 		return "PATCH";
 	}
-	throw InternalException("Unsupported HTTP request type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported HTTP request type"));
 }
 
 HTTPException HTTPFSUtil::GetHTTPStatusError(const HTTPResponse &response, RequestType request_type,

@@ -204,25 +204,25 @@ NULL
 
 # --- num_hashes must be a positive constant ---
 
-statement error
+statement error (22023)
 SELECT minhash(['a'], 0);
 ----
 db error: ERROR: minhash: num_hashes must be >= 1, got 0
 
 
-statement error
+statement error (22023)
 SELECT minhash(['a'], -3);
 ----
 db error: ERROR: minhash: num_hashes must be >= 1, got -3
 
 
-statement error
+statement error (22023)
 SELECT minhash(['a'], NULL::INTEGER);
 ----
 db error: ERROR: minhash: num_hashes must not be NULL
 
 
-statement error
+statement error (42P10)
 SELECT minhash(['a'], n) FROM (VALUES (2)) AS t(n);
 ----
 db error: ERROR: minhash: num_hashes must be a constant

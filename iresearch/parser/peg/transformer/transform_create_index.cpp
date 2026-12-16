@@ -22,7 +22,8 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 	index_info->on_conflict =
 	    if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
 	if (!index_name) {
-		throw NotImplementedException("Please provide an index name, e.g., CREATE INDEX my_name ...");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Please provide an index name, e.g., CREATE INDEX my_name ..."));
 	}
 	index_info->table = base_table_name->Table();
 	// the index lives in the same (possibly nested) schema as the table it is created on
@@ -38,7 +39,8 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 			}
 		}
 		if (expr->GetExpressionType() == ExpressionType::COLLATE) {
-			throw NotImplementedException("Index with collation not supported yet!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Index with collation not supported yet!"));
 		}
 		index_info->column_opclasses.push_back(element.opclass);
 		index_info->column_opclass_options.push_back(element.opclass_options);
@@ -61,11 +63,17 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 	}
 	if (with_list) {
 		for (auto &option_entry : *with_list) {
-			if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
-				throw InvalidInputException("Create index option must be a constant value");
+			auto &value = *option_entry.second;
+			if (value.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+			    !value.Cast<ColumnRefExpression>().IsQualified()) {
+				index_info->options[option_entry.first] =
+				    Value(value.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+				continue;
 			}
-			index_info->options[option_entry.first] =
-			    option_entry.second->Cast<ConstantExpression>().GetLiteral().ToValue();
+			if (value.GetExpressionClass() != ExpressionClass::CONSTANT) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Create index option must be a constant value"));
+			}
+			index_info->options[option_entry.first] = value.Cast<ConstantExpression>().GetLiteral().ToValue();
 		}
 	}
 	result->info = std::move(index_info);
@@ -182,7 +190,7 @@ pair<string, Value> PEGTransformerFactory::TransformIndexOpclassOption(PEGTransf
 	}
 	auto &expr = *def_arg;
 	if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw InvalidInputException("Opclass option must be a constant value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Opclass option must be a constant value"));
 	}
 	return {col_label, expr->Cast<ConstantExpression>().GetLiteral().ToValue()};
 }
@@ -200,7 +208,8 @@ PEGTransformerFactory::TransformRelOptionList(PEGTransformer &transformer,
 	for (auto &option : rel_option) {
 		auto &name = option.first.GetIdentifierName();
 		if (result.find(name) != result.end()) {
-			throw ParserException("Duplicate option \"%s\" in WITH clause", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Duplicate option \"", name, "\" in WITH clause"));
 		}
 		result.insert({name, std::move(option.second)});
 	}
@@ -210,7 +219,7 @@ PEGTransformerFactory::TransformRelOptionList(PEGTransformer &transformer,
 // Oids <- WithOrWithoutOids 'OIDS'
 case_insensitive_map_t<unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformOids(PEGTransformer &transformer, const bool &with_or_without_oids) {
-	throw NotImplementedException("OIDS for index are not yet implemented.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("OIDS for index are not yet implemented."));
 }
 
 // WithOids <- 'WITH'

@@ -82,13 +82,13 @@ INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES
     ({'x': NULL}, [], MAP()),
     ({'x': 7}, [NULL], MAP([1], [NULL]));
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES (NULL, [], MAP());
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES ({'x': 1}, NULL, MAP());
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES ({'x': 1}, [], NULL);
 
 query

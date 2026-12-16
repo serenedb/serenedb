@@ -42,7 +42,8 @@ optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(CatalogTransaction tr
 	if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 		// Replacing a database silently drops every table in it and ClickHouse has no
 		// atomic OR REPLACE DATABASE -- require an explicit DROP instead.
-		throw NotImplementedException("CREATE OR REPLACE SCHEMA is not supported for ClickHouse; DROP it explicitly");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CREATE OR REPLACE SCHEMA is not supported for ClickHouse; DROP it explicitly"));
 	}
 	auto connection = connection_pool->GetConnection();
 	// Conflict handling delegated to ClickHouse: IF NOT EXISTS only when the statement
@@ -112,7 +113,8 @@ void ClickHouseCatalog::ClearCache() {
 unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
                                                                TableCatalogEntry &table,
                                                                unique_ptr<LogicalOperator> plan) {
-	throw NotImplementedException("ClickHouse databases are read-only: CREATE INDEX not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: CREATE INDEX not supported"));
 }
 
 void ClickHouseCatalog::ScanSchemas(ClientContext &context, std::function<void(SchemaCatalogEntry &)> callback) {
@@ -184,7 +186,7 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(CatalogTransact
 		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return nullptr;
 		}
-		throw BinderException("Schema with name \"%s\" not found", schema_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA), ERR_MSG("Schema with name \"", schema_name, "\" not found"));
 	}
 	lock_guard<mutex> l(schema_lock);
 	auto entry = schemas.find(schema_name);

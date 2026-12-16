@@ -74,7 +74,6 @@
 #include <thread>
 
 using duckdb::idx_t;
-using duckdb::InternalException;
 using duckdb::MinValue;
 
 static char *gen_text(char *dest, seed_t *seed, distribution *s) {
@@ -292,7 +291,8 @@ static void gen_text_pool_chunk(idx_t chunk) {
 		sentence_seed = seed.value;
 	}
 	if (end_checkpoint.offset != sentence_start || (DSS_HUGE)end_checkpoint.seed != sentence_seed) {
-		throw InternalException("TPC-H text pool checkpoint %llu does not match the generated text", chunk + 1);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("TPC-H text pool checkpoint ", chunk + 1, " does not match the generated text"));
 	}
 }
 
@@ -325,10 +325,10 @@ static void ensure_text_pool_chunk(idx_t chunk) {
  */
 void init_text_pool(long bSize, DBGenContext *ctx) {
 	if (bSize != TEXT_POOL_SIZE) {
-		throw InternalException("TPC-H text pool must be %ld bytes", (long)TEXT_POOL_SIZE);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TPC-H text pool must be ", TEXT_POOL_SIZE, " bytes"));
 	}
 	if ((DSS_HUGE)TEXT_POOL_CHECKPOINTS[0].seed != ctx->Seed[5].value || TEXT_POOL_CHECKPOINTS[0].offset != 0) {
-		throw InternalException("TPC-H text pool checkpoints do not match the text seed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TPC-H text pool checkpoints do not match the text seed"));
 	}
 	gen_index(noun_index, &nouns);
 	gen_index(adjectives_index, &adjectives);

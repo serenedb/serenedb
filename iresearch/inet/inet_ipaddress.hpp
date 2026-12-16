@@ -19,9 +19,6 @@ typedef struct {
 	uint16_t mask;
 } INET_IPAddress;
 
-// Try to parse an IP address from a string.
-// If error_message is not NULL, it will be set to an error message on failure.
-// The error_message does not need to be freed, it is a static string.
 INET_IPAddress ipaddress_from_string(const char *buffer, size_t buffer_size);
 
 INET_IPAddress cidr_from_string(const char *buffer, size_t buffer_size);

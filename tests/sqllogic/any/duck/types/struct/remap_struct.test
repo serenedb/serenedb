@@ -9,7 +9,7 @@ SELECT remap_struct({'i': 1, 'j': 2}, NULL::ROW(v2 INT), NULL, {'v2': NULL::INTE
 ()
 
 # basic binding error
-statement error
+statement error (42804)
 select remap_struct(42, NULL::ROW(v1 INT, v2 INT, v3 INT), {'v1': 'j', 'v3': 'i'}, {'v2': NULL::INTEGER})
 ----
 <REGEX>:.*Struct remap can only remap nested types.*
@@ -134,47 +134,47 @@ SELECT remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 INT, v2 INT), {'v1': 'j', 'v2
 
 # invalid usage
 # invalid target value
-statement error
+statement error (42703)
 SELECT remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 VARCHAR), {'v2': 'i'}, NULL);
 ----
 <REGEX>:.*Target value v2 not found.*
 
 
 # invalid type
-statement error
+statement error (42804)
 SELECT remap_struct({'i': 1, 'j': 2}, NULL, {'v2': 'i'}, NULL);
 ----
 <REGEX>:.*Struct remap can only remap nested types.*
 
 
-statement error
+statement error (42804)
 SELECT remap_struct(ROW(1, 2), NULL::ROW(v1 VARCHAR), {'v2': 'i'}, NULL);
 ----
 <REGEX>:.*Struct remap can only remap named structs.*
 
 
 # invalid source value
-statement error
+statement error (42703)
 SELECT remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 VARCHAR), {'v1': 'k'}, NULL);
 ----
 <REGEX>:.*Source value k not found.*
 
 
 # duplicate default/target
-statement error
+statement error (42701)
 SELECT remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 VARCHAR), {'v1': 'i'}, {'v1': NULL::VARCHAR});
 ----
 <REGEX>:.*Duplicate value provided for target v1.*
 
 
 # not all target values mapped
-statement error
+statement error (22023)
 SELECT remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 VARCHAR, v2 VARCHAR), {'v1': 'i'}, NULL);
 ----
 <REGEX>:.*Missing target value "v2".*
 
 
-statement error
+statement error (42P10)
 SELECT remap_struct(struct_val, NULL::ROW(v1 VARCHAR, v2 VARCHAR, v3 VARCHAR), {'v1': 'j', 'v3': 'i'}, struct_val)
 FROM structs
 ----
@@ -182,14 +182,14 @@ FROM structs
 
 
 # default type mismatch
-statement error
+statement error (42804)
 SELECT remap_struct({'i': 1, 'j': 2}, NULL::ROW(v1 INT, v2 INT, v3 INT), {'v1': 'j', 'v3': 'i'}, {'v2': 'hello'});
 ----
 <REGEX>:.*Default key v2 does not match target type INTEGER.*
 
 
 # duplicate default
-statement error
+statement error (42701)
 SELECT remap_struct(
  {'i': 1, 'j': {'x': 42, 'z': 100}},
  NULL::ROW(v1 INT, v2 STRUCT(x INT, y INT), v3 VARCHAR),
@@ -200,7 +200,7 @@ SELECT remap_struct(
 
 
 # unaligned nested type
-statement error
+statement error (42804)
 SELECT remap_struct(
  {'i': 1, 'j': {'x': 42, 'z': 100}},
  NULL::ROW(v1 INT, v2 STRUCT(x INT, y INT), v3 VARCHAR),
@@ -210,7 +210,7 @@ SELECT remap_struct(
 <REGEX>:.*Default key v2 does not match target type.*
 
 
-statement error
+statement error (22023)
 SELECT remap_struct(
       [
           {

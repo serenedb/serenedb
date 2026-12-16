@@ -45,7 +45,7 @@ ALTER PROCEDURE dodw_put(integer) OWNER TO dodw_owner;
 
 
 connection c_caller user=dodw_caller password=dodw_pw
-statement error
+statement error (42P01)
 INSERT INTO dodw_other_${__DATABASE__}.public.dodw_t VALUES (1);
 ----
 db error: ERROR: Table with name "dodw_other_<slt:ignore>.public.dodw_t" does not exist because schema "dodw_other_<slt:ignore>.public" does not exist.

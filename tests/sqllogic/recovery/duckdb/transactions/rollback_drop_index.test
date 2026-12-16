@@ -40,7 +40,7 @@ DROP TABLE t2
 
 # DUCKDB_ERROR: another transaction has dropped this table
 connection con1
-statement error
+statement error (40001)
 COMMIT
 
 query

@@ -85,7 +85,7 @@ id	tokens
 
 # DOCS_TEST_BODY
 
-statement error must be a constant
+statement error (42P10) must be a constant
 SELECT split_text(body, case := body) FROM articles;
 
 # DOCS_TEST: split_by_non_alpha

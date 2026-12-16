@@ -25,13 +25,13 @@ statement ok
 ALTER TABLE prt ADD COLUMN b TEXT;
 
 
-statement error
+statement error (0A000)
 EXECUTE prt_all;
 ----
 db error: ERROR: cached plan must not change result type
 
 
-statement error
+statement error (0A000)
 EXECUTE prt_one(1);
 ----
 db error: ERROR: cached plan must not change result type

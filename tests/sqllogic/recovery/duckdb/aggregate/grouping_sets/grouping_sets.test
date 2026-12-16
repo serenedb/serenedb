@@ -270,5 +270,5 @@ select count(*), course, type
 7	NULL	NULL
 
 # course is not a group or aggregate column
-statement error column "course" must appear in the GROUP BY
+statement error (42803) column "course" must appear in the GROUP BY
 select course from students group by ();

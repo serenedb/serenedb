@@ -1,5 +1,5 @@
 # description: Test union types with ambiguous members
 
 # disallow inserting ambiguous values
-statement error
+statement error (42P01)
 INSERT INTO tbl VALUES (1), (2), (3);

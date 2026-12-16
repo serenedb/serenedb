@@ -23,7 +23,8 @@ void SetCopyOptions(unique_ptr<CopyInfo> &info, vector<GenericCopyOption> &optio
 			option.name = "partition_by";
 		}
 		if (option_names.find(option.name) != option_names.end()) {
-			throw ParserException("Unexpected duplicate option %s", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unexpected duplicate option ", SQLQuotedIdentifier::ToString(option.name)));
 		}
 		option_names.insert(option.name);
 		if (option.name == "PARTITION_BY" || option.name == "FORCE_QUOTE" || option.name == "FORCE_NOT_NULL" ||
@@ -32,7 +33,9 @@ void SetCopyOptions(unique_ptr<CopyInfo> &info, vector<GenericCopyOption> &optio
 				info->parsed_options[option.name] = std::move(option.expression);
 			} else {
 				if (option.children.empty()) {
-					throw BinderException("%s expects a column list or * as parameter", option.name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG(SQLQuotedIdentifier::ToString(option.name),
+					                        " expects a column list or * as parameter"));
 				}
 				vector<unique_ptr<ParsedExpression>> func_children;
 				for (const auto &partition : option.children) {
@@ -64,7 +67,8 @@ void SetCopyOptions(unique_ptr<CopyInfo> &info, vector<GenericCopyOption> &optio
 	auto format_option = info->options.find("format");
 	if (format_option != info->options.end()) {
 		if (format_option->second.empty()) {
-			throw ParserException("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'"));
 		}
 		info->format = format_option->second[0].GetValue<string>();
 		info->is_format_auto_detected = false;
@@ -171,7 +175,7 @@ PEGTransformerFactory::TransformCopyTable(PEGTransformer &transformer, unique_pt
 	// PG 12+: COPY t FROM 'f.csv' WHERE expr filters rows during ingest.
 	if (where_clause) {
 		if (!info->is_from) {
-			throw ParserException("WHERE clause not allowed with COPY TO");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("WHERE clause not allowed with COPY TO"));
 		}
 		info->where_clause = std::move(*where_clause);
 	}

@@ -27,7 +27,7 @@ postgres	postgres_fdw
 
 
 connection c_carol user=efws_carol password=efws_pw
-statement error
+statement error (42704)
 ALTER SERVER efws_srv OWNER TO efws_carol;
 ----
 db error: ERROR: server "efws_srv" does not exist<slt:ignore>

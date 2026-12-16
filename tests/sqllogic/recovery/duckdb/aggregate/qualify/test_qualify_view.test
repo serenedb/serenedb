@@ -34,7 +34,7 @@ ORDER BY ALL
 
 # drop the table the view is based on
 # DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>
-statement error
+statement error (2BP01)
 DROP TABLE test.t
 
 
@@ -78,7 +78,7 @@ statement ok
 DROP TABLE test.t CASCADE;
 
 # dropping the table also caused the view to be dropped
-statement error Table with name v does not exist!
+statement error (42P01) Table with name v does not exist!
 SELECT * FROM test.v
 
 endloop

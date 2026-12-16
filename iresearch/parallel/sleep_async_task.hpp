@@ -31,7 +31,7 @@ public:
 	}
 	void Execute() override {
 		std::this_thread::sleep_for(std::chrono::milliseconds(sleep_for));
-		throw NotImplementedException("ThrowAsyncTask: Test error handling when throwing mid-task");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ThrowAsyncTask: Test error handling when throwing mid-task"));
 	}
 	const idx_t sleep_for;
 };

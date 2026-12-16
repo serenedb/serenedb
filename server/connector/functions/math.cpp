@@ -436,28 +436,6 @@ bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
          duckdb::TryAddOperator::Operation(micros, stride.micros, micros);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDateBin(
-  duckdb::BindScalarFunctionInput& input) {
-  const auto stride = input.TryGetConstant(0);
-  const auto origin = input.TryGetConstant(2);
-  const auto valid_stride = [&] {
-    if (stride->IsNull()) {
-      return true;
-    }
-    const auto value = stride->GetValue<duckdb::interval_t>();
-    int64_t micros = 0;
-    return value.months == 0 && TryStrideMicros(value, micros) && micros > 0;
-  };
-  const auto valid_origin = [&] {
-    return origin->IsNull() ||
-           duckdb::Value::IsFinite(origin->GetValue<duckdb::timestamp_t>());
-  };
-  if (!stride || !origin || !valid_stride() || !valid_origin()) {
-    input.GetBoundFunction().SetFallible();
-  }
-  return nullptr;
-}
-
 // date_bin(stride, source, origin) -> timestamp
 void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
@@ -484,7 +462,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         ERR_MSG("interval out of range"));
       }
       if (stride_us <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                         ERR_MSG("stride must be greater than zero"));
       }
       int64_t diff = 0;
@@ -1071,7 +1049,8 @@ duckdb::unique_ptr<duckdb::FunctionData> ClampBind(
   }
   switch (type.id()) {
     case duckdb::LogicalTypeId::UNKNOWN:
-      throw duckdb::ParameterNotResolvedException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+                      ERR_MSG("Parameter types could not be resolved"));
     case duckdb::LogicalTypeId::INTEGER_LITERAL:
       type = duckdb::IntegerLiteral::GetType(type);
       break;
@@ -1290,8 +1269,8 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       {duckdb::LogicalType::INTERVAL, duckdb::LogicalType::TIMESTAMP,
        duckdb::LogicalType::TIMESTAMP},
       duckdb::LogicalType::TIMESTAMP,
-      DateBinFunction,
-      BindDateBin};
+      DateBinFunction};
+    func.SetFallible();
     func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
     loader.RegisterFunction(func);
   }

@@ -176,7 +176,7 @@ id	title	name	country
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42702)
 SELECT id, title, name
 FROM books
 JOIN authors ON books.author_id = authors.id;
@@ -252,7 +252,7 @@ books	priced	lowest	highest	average
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42803)
 SELECT title
 FROM books
 WHERE price = max(price);

@@ -355,7 +355,7 @@ results
 statement ok
 COMMIT;
 
-statement error
+statement error (42P10)
 PREPARE bound(TEXT) AS SELECT ai_rerank($1, 'a document', secret_name := 'local_chat_${__DATABASE__}');
 ----
 db error: ERROR: ai_rerank: "query" parameter must be a constant value

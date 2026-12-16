@@ -164,7 +164,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(PhysicalPlan &physical_plan, Client
 		} else if (aggr.GetAggregateType() == AggregateType::NON_DISTINCT) {
 			non_distinct_filter.push_back(i);
 		} else { // LCOV_EXCL_START
-			throw NotImplementedException("AggregateType not implemented in PhysicalHashAggregate");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AggregateType not implemented in PhysicalHashAggregate"));
 		} // LCOV_EXCL_STOP
 	}
 

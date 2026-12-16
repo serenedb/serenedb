@@ -293,7 +293,7 @@ mikhail_made_me_write_this_code
 45
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_return_wrong_scalar_type()
 RETURNS DATE
 LANGUAGE sql
@@ -305,7 +305,7 @@ db error: ERROR: return type mismatch in function declared to return date
 DETAIL: Actual return type is boolean.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_return_wrong_scalar_type()
 RETURNS INTEGER
 LANGUAGE sql
@@ -317,7 +317,7 @@ db error: ERROR: return type mismatch in function declared to return integer
 DETAIL: Final statement must return exactly one column.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_return_too_many_columns()
 RETURNS TABLE(name TEXT, sername TEXT)
 LANGUAGE sql
@@ -329,7 +329,7 @@ db error: ERROR: return type mismatch in function declared to return record
 DETAIL: Final statement returns too many columns.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_return_too_few_columns()
 RETURNS TABLE(name TEXT, sername TEXT, age INTEGER)
 LANGUAGE sql
@@ -341,7 +341,7 @@ db error: ERROR: return type mismatch in function declared to return record
 DETAIL: Final statement returns too few columns.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_return_wrong_column_type()
 RETURNS TABLE(name TEXT, age DATE)
 LANGUAGE sql
@@ -353,7 +353,7 @@ db error: ERROR: return type mismatch in function declared to return record
 DETAIL: Final statement returns boolean instead of date at column 2.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_return_multiple_wrong_types()
 RETURNS TABLE(count DATE, price FLOAT8, active BOOL)
 LANGUAGE sql
@@ -365,7 +365,7 @@ db error: ERROR: return type mismatch in function declared to return record
 DETAIL: Final statement returns boolean instead of date at column 1.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_am_error()
 RETURNS TABLE(name TEXT, sername TEXT)
 LANGUAGE sql
@@ -377,7 +377,7 @@ db error: ERROR: return type mismatch in function declared to return record
 DETAIL: Final statement returns too many columns.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_am_error()
 RETURNS TABLE(name TEXT, sername DATE)
 LANGUAGE sql
@@ -389,7 +389,7 @@ db error: ERROR: return type mismatch in function declared to return record
 DETAIL: Final statement returns boolean instead of date at column 2.
 
 
-statement error
+statement error (42P13)
 CREATE FUNCTION i_am_error()
 RETURNS TABLE(name TEXT, sername BOOL, kekname DATE)
 LANGUAGE sql
@@ -476,7 +476,7 @@ hello
 
 
 # INTEGER overload is gone
-statement error
+statement error (42883)
 SELECT ovl_test(42);
 
 
@@ -485,7 +485,7 @@ statement ok
 DROP FUNCTION ovl_test;
 
 
-statement error
+statement error (42883)
 SELECT ovl_test('hello');
 
 

@@ -62,8 +62,10 @@ static vector<string> GetVarcharCollationFunctions(ClientContext &context, const
 			entries.insert(entries.begin(), collation_entry);
 		} else {
 			if (!entries.empty() && !entries.back().get().combinable) {
-				throw BinderException("Cannot combine collation types %s and %s", entries.back().get().name,
-				                      collation_entry.name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_COLLATION_MISMATCH),
+				                ERR_MSG("Cannot combine collation types ",
+				                        SQLQuotedIdentifier::ToString(entries.back().get().name), " and ",
+				                        SQLQuotedIdentifier::ToString(collation_entry.name)));
 			}
 			entries.push_back(collation_entry);
 		}

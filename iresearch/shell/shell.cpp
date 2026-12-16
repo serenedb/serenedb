@@ -2288,7 +2288,10 @@ MetadataResult ShellState::DisplayTables(const vector<string> &args) {
 			schema_filter = absl::StrCat("%", components[0].GetIdentifierName(), "%");
 			table_filter = absl::StrCat("%", components[1].GetIdentifierName(), "%");
 		}
-	} catch (const duckdb::ParserException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_INVALID_NAME) {
+			throw;
+		}
 		// If parsing fails, treat as a simple table pattern
 	}
 	string schema_filter_str;
@@ -2536,7 +2539,10 @@ MetadataResult ShellState::DisplayEntries(const vector<string> &args, char type)
 				table_filter = "%";
 			}
 		}
-	} catch (const duckdb::ParserException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_INVALID_NAME) {
+			throw;
+		}
 		// If parsing fails, treat as a simple table pattern
 		schema_filter = "";
 		table_filter = filter_pattern;

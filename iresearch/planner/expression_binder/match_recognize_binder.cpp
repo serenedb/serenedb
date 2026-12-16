@@ -169,20 +169,28 @@ static bool HasAggregateModifiers(const FunctionExpression &function) {
 
 idx_t MatchRecognizeNavigationOffset(const string &function_name, const ParsedExpression &offset_expr) {
 	if (offset_expr.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-		throw BinderException("The offset of %s() must be a constant", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("The offset of ", function_name, "() must be a constant"),
+		                CURSOR_POS(offset_expr.GetQueryLocation()));
 	}
 	auto offset_value = offset_expr.Cast<ConstantExpression>().GetLiteral().ToValue();
 	if (offset_value.IsNull()) {
-		throw BinderException("The offset of %s() must be a non-negative integer, not NULL", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("The offset of ", function_name, "() must be a non-negative integer, not NULL"),
+		                CURSOR_POS(offset_expr.GetQueryLocation()));
 	}
 	if (!offset_value.DefaultTryCastAs(LogicalType::UBIGINT) || offset_value.IsNull()) {
-		throw BinderException("The offset of %s() must be a non-negative integer", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The offset of ", function_name, "() must be a non-negative integer"),
+		                CURSOR_POS(offset_expr.GetQueryLocation()));
 	}
 	const auto offset = offset_value.GetValue<uint64_t>();
 	// MEASURES counts the offset from one, as the window function it lowers to takes it, and a match
 	// no rows can reach is still an offset the two clauses have to agree on rather than wrap around
 	if (offset >= NumericCast<uint64_t>(NumericLimits<int64_t>::Maximum())) {
-		throw BinderException("The offset of %s() is larger than any match can have rows", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The offset of ", function_name, "() is larger than any match can have rows"),
+		                CURSOR_POS(offset_expr.GetQueryLocation()));
 	}
 	return NumericCast<idx_t>(offset);
 }
@@ -229,7 +237,7 @@ static const char *ScopeName(MatchRecognizeScope scope) {
 	case MatchRecognizeScope::ORDER_BY:
 		return "ORDER BY, which the matcher walks rather than produces";
 	default:
-		throw InternalException("MATCH_RECOGNIZE has no name for this scope");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MATCH_RECOGNIZE has no name for this scope"));
 	}
 }
 
@@ -323,7 +331,9 @@ static void ScopeToVariable(unique_ptr<ParsedExpression> &expr, const MatchRecog
 		if (argument.GetExpressionType() != ExpressionType::COLUMN_REF ||
 		    argument.Cast<ColumnRefExpression>().ColumnNames().size() != 1 ||
 		    !symbols(argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName())) {
-			throw BinderException("CLASSIFIER() takes a pattern variable, or nothing for the match as a whole");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("CLASSIFIER() takes a pattern variable, or nothing for the match as a whole"),
+			                CURSOR_POS(argument.GetQueryLocation()));
 		}
 		scope.insert(argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
 		expr = make_uniq<ColumnRefExpression>(Identifier(MATCH_RECOGNIZE_CLASSIFIER_FIELD));
@@ -374,8 +384,10 @@ static void RejectUniversalReference(const ParsedExpression &expr, const case_in
                                      const string &function_name, const string &variable) {
 	string spelled;
 	if (FindUniversalReference(expr, universal, spelled)) {
-		throw BinderException("%s() reads the rows of \"%s\", so %s cannot also read the whole match", function_name,
-		                      variable, spelled);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name, "() reads the rows of \"", variable, "\", so ", spelled,
+		                        " cannot also read the whole match"),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 }
 
@@ -425,17 +437,21 @@ static bool ContainsNavigation(const ParsedExpression &expr) {
 //! other has no reading (ISO/IEC 19075-5 5.5, 5.6)
 void MatchRecognizeRejectNavigationInAggregate(const ParsedExpression &argument, const string &function_name) {
 	if (ContainsNavigation(argument)) {
-		throw BinderException("%s() aggregates the rows of the match, so a row pattern navigation cannot be nested "
-		                      "inside it",
-		                      StringUtil::Upper(function_name));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(StringUtil::Upper(function_name),
+		                        "() aggregates the rows of the match, so a row pattern navigation cannot be nested "
+		                        "inside it"),
+		                CURSOR_POS(argument.GetQueryLocation()));
 	}
 }
 
 void MatchRecognizeRejectNestedStep(const ParsedExpression &inner, const string &function_name) {
 	if (ContainsStep(inner)) {
-		throw BinderException("%s() steps from a row the match names, and a step inside it names none, so the two "
-		                      "cannot be nested",
-		                      function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name,
+		                        "() steps from a row the match names, and a step inside it names none, so the two "
+		                        "cannot be nested"),
+		                CURSOR_POS(inner.GetQueryLocation()));
 	}
 }
 
@@ -476,8 +492,10 @@ string MatchRecognizeNavigationVariable(unique_ptr<ParsedExpression> &inner, con
 	case_insensitive_set_t scope;
 	ScopeToVariable(inner, symbols, scope);
 	if (scope.size() > 1) {
-		throw BinderException("%s() reads one row of the match, so \"%s\" cannot also read a row of \"%s\"",
-		                      function_name, *scope.begin(), *std::next(scope.begin()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name, "() reads one row of the match, so \"", *scope.begin(),
+		                        "\" cannot also read a row of \"", *std::next(scope.begin()), "\""),
+		                CURSOR_POS(inner->GetQueryLocation()));
 	}
 	if (!scope.empty()) {
 		RejectUniversalReference(*inner, universal, function_name, *scope.begin());
@@ -498,12 +516,13 @@ unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(unique_ptr<Expre
 	// where the expression is bound - this is the boundary that holds it to the decision.
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(*value, [&](const BoundColumnRefExpression &column) {
 		if (column.Binding().table_index == projection.projection_index) {
-			throw InternalException("MATCH_RECOGNIZE projected \"%s\" from another column of the same projection",
-			                        name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("MATCH_RECOGNIZE projected \"", name, "\" from another column of the same projection"));
 		}
 		if (column.Binding().table_index == match_number_index) {
-			throw InternalException("MATCH_RECOGNIZE projected \"%s\", which reads a field only the matcher supplies",
-			                        name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("MATCH_RECOGNIZE projected \"", name,
+			                        "\", which reads a field only the matcher supplies"));
 		}
 	});
 	auto type = value->GetReturnType();
@@ -541,8 +560,10 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 			return BindExpression(expr_ptr, depth, root_expression);
 		}
 		if (function.FunctionName() == MATCH_RECOGNIZE_FINAL_MARKER) {
-			throw BinderException("FINAL reads the whole match, which a DEFINE condition is still assembling, so "
-			                      "only RUNNING is available there");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("FINAL reads the whole match, which a DEFINE condition is still assembling, so "
+			                        "only RUNNING is available there"),
+			                CURSOR_POS(function.GetQueryLocation()));
 		}
 		if (function_name == "CLASSIFIER" && function.GetArguments().empty()) {
 			OutsideMatch("CLASSIFIER()");
@@ -562,9 +583,11 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 		}
 		if (function_name == "PREV" || function_name == "NEXT") {
 			if (scope == MatchRecognizeScope::PARTITION_BY || scope == MatchRecognizeScope::ORDER_BY) {
-				throw BinderException("%s() reads a neighbour in the order the matcher walks, so it cannot be part "
-				                      "of %s",
-				                      function_name, ScopeName(scope));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG(function_name,
+				                        "() reads a neighbour in the order the matcher walks, so it cannot be part of ",
+				                        ScopeName(scope)),
+				                CURSOR_POS(function.GetQueryLocation()));
 			}
 			return BindNeighbour(function, function_name, expr_ptr, depth);
 		}
@@ -580,8 +603,10 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 	if (IsClassifierField(expr)) {
 		// CLASSIFIER(X) only reaches here inside something that scoped it, and only a navigation can
 		// read it off a row: an aggregate over it has no row to read it off
-		throw BinderException("CLASSIFIER() cannot be aggregated in a DEFINE condition, which is still assembling "
-		                      "the match");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("CLASSIFIER() cannot be aggregated in a DEFINE condition, which is still assembling "
+		                        "the match"),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
@@ -607,21 +632,25 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, A
                                                      idx_t depth) {
 	const auto function_name = StringUtil::Upper(expr.FunctionName().GetIdentifierName());
 	if (scope != MatchRecognizeScope::CANDIDATE_ROW) {
-		return BindResult(BinderException(expr, "An aggregate reads the rows of the match, so it cannot be part of %s",
-		                                  ScopeName(scope)));
+		return BindResult(
+		    ERROR_DATA(ERR_CODE(ERRCODE_GROUPING_ERROR),
+		               ERR_MSG("An aggregate reads the rows of the match, so it cannot be part of ", ScopeName(scope)),
+		               CURSOR_POS(expr.GetQueryLocation())));
 	}
 	// what these mean over a set that grows as the match is assembled is not settled here yet
 	if (expr.Distinct() || expr.Filter() || (expr.OrderBy() && !expr.OrderBy()->orders.empty())) {
-		return BindResult(BinderException(
-		    expr, "DISTINCT, FILTER and ORDER BY are not supported on an aggregate in a DEFINE condition"));
+		return BindResult(ERROR_DATA(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("DISTINCT, FILTER and ORDER BY are not supported on an aggregate in a DEFINE condition"),
+		    CURSOR_POS(expr.GetQueryLocation())));
 	}
 	auto &arguments = expr.GetArgumentsMutable();
 	if (arguments.size() > 1) {
-		return BindResult(BinderException(
-		    expr,
-		    "An aggregate in a DEFINE condition reads one expression of the match's rows, so %s() is not "
-		    "supported there yet",
-		    function_name));
+		return BindResult(
+		    ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		               ERR_MSG("An aggregate in a DEFINE condition reads one expression of the match's rows, so ",
+		                       function_name, "() is not supported there yet"),
+		               CURSOR_POS(expr.GetQueryLocation())));
 	}
 
 	// A condition is settled while the match is still being assembled, so the only semantics an
@@ -685,15 +714,18 @@ void MatchRecognizeDefineBinder::OutsideMatch(const string &what) const {
 	if (scope == MatchRecognizeScope::CANDIDATE_ROW) {
 		return;
 	}
-	throw BinderException("%s only means something while the matcher is assembling a match, so it cannot be part of %s",
-	                      what, ScopeName(scope));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+	                ERR_MSG(what, " only means something while the matcher is assembling a match, so it cannot be part of ",
+	                        ScopeName(scope)));
 }
 
 BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &function, const string &function_name,
                                                      unique_ptr<ParsedExpression> &expr_ptr, idx_t depth) {
 	auto &arguments = function.GetArgumentsMutable();
 	if (arguments.empty() || arguments.size() > 2) {
-		throw BinderException("%s() takes an expression and an optional offset", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name, "() takes an expression and an optional offset"),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	// a step is a fixed distance through the partition, so the offset is a non-negative constant - a
 	// negative one would step the other way and a column a different way per row
@@ -711,14 +743,18 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &functio
 	    inner, [&](const string &name) { return symbols.count(name) > 0; }, universal, function_name);
 	auto stepped = MatchRecognizePeelStep(inner);
 	if (stepped.final_semantics) {
-		throw BinderException("FINAL reads the whole match, which a DEFINE condition is still assembling, so "
-		                      "only RUNNING is available there");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("FINAL reads the whole match, which a DEFINE condition is still assembling, so "
+		                        "only RUNNING is available there"),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	if (MatchRecognizeContainsClassifier(*inner)) {
 		if (!IsClassifierRead(*inner)) {
-			throw BinderException("%s() over CLASSIFIER() reads the classifier of the row it steps to, and nothing "
-			                      "else of it",
-			                      function_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG(function_name,
+			                        "() over CLASSIFIER() reads the classifier of the row it steps to, and nothing "
+			                        "else of it"),
+			                CURSOR_POS(function.GetQueryLocation()));
 		}
 		// the classifier of the row a fixed distance from the row navigated to, which the matcher
 		// reads off the attempt under way (5.9); a step naming no variable starts from the row tested
@@ -756,7 +792,9 @@ BindResult MatchRecognizeDefineBinder::BindNavigation(FunctionExpression &functi
                                                       idx_t depth) {
 	auto &arguments = function.GetArgumentsMutable();
 	if (arguments.empty() || arguments.size() > 2) {
-		throw BinderException("%s() takes an expression and an optional offset", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name, "() takes an expression and an optional offset"),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	idx_t offset = 0;
 	if (arguments.size() == 2) {
@@ -773,7 +811,9 @@ BindResult MatchRecognizeDefineBinder::BindNavigation(FunctionExpression &functi
 BindResult MatchRecognizeDefineBinder::BindNavigated(unique_ptr<ParsedExpression> inner, string symbol, bool last,
                                                      idx_t offset, idx_t depth, int64_t step) {
 	if (scope == MatchRecognizeScope::NAVIGATED) {
-		throw BinderException("Nested row pattern navigation is not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Nested row pattern navigation is not supported"),
+		                CURSOR_POS(inner->GetQueryLocation()));
 	}
 	OutsideMatch("Reading a row of the match");
 	if (IsClassifierRead(*inner)) {
@@ -791,7 +831,8 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(unique_ptr<ParsedExpression
 		                                        ColumnBinding(supplied.Binding().table_index, ProjectionIndex(slot))));
 	}
 	if (step != 0) {
-		throw InternalException("MATCH_RECOGNIZE stepped a navigation that is not over CLASSIFIER()");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("MATCH_RECOGNIZE stepped a navigation that is not over CLASSIFIER()"));
 	}
 	BindResult bound;
 	{
@@ -933,9 +974,10 @@ BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression &expr, 
 		ScopeToVariable(expr.FilterMutable(), is_symbol, scope);
 	}
 	if (scope.size() > 1) {
-		throw BinderException("An aggregate in MEASURES reads the rows of one pattern variable, so \"%s\" "
-		                      "cannot also read those of \"%s\"",
-		                      *scope.begin(), *std::next(scope.begin()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("An aggregate in MEASURES reads the rows of one pattern variable, so \"", *scope.begin(),
+		                        "\" cannot also read those of \"", *std::next(scope.begin()), "\""),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 	if (!scope.empty()) {
 		const auto &name = expr.FunctionName().GetIdentifierName();
@@ -1002,7 +1044,9 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
                                                            bool root_expression) {
 	auto &arguments = function.GetArgumentsMutable();
 	if (arguments.size() > 2) {
-		throw BinderException("%s() takes an expression and an optional offset", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name, "() takes an expression and an optional offset"),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	MatchRecognizeRejectNestedStep(arguments[0].GetExpression(), function_name);
 	int64_t distance = 1;
@@ -1014,9 +1058,11 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 	    inner, [&](const string &name) { return symbols.find(name) != symbols.end(); }, universal, function_name);
 	auto stepped = MatchRecognizePeelStep(inner);
 	if (!IsClassifierRead(*inner)) {
-		throw BinderException("%s() over CLASSIFIER() reads the classifier of the row it steps to, and nothing else "
-		                      "of it",
-		                      function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(function_name,
+		                        "() over CLASSIFIER() reads the classifier of the row it steps to, and nothing else "
+		                        "of it"),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	vector<string> symbol;
 	if (!variable.empty()) {

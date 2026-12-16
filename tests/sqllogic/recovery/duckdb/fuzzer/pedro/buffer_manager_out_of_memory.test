@@ -15,7 +15,7 @@ SELECT ((SELECT 1::VARCHAR) EXCEPT (SELECT (from_hex('F18596BA')::BLOB)::VARCHAR
 statement ok
 PRAGMA MEMORY_LIMIT='8MB';
 
-statement error STAR
+statement error (0A000) STAR
 SELECT t0.*, min(1 ORDER BY *) FROM (VALUES ('1')) t0(c0) GROUP BY ALL;
 
 statement ok

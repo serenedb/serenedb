@@ -118,6 +118,20 @@ id	val	lv
 5	e	e
 
 
+statement error (42P20)
+SELECT sum(x) OVER (GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1), (2)) t(x);
+----
+db error: ERROR: GROUPS mode requires an ORDER BY clause
+
+
+query
+SELECT x, sum(x) OVER (PARTITION BY x ORDER BY x RANGE BETWEEN 1 FOLLOWING AND 2 FOLLOWING) FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x	sum
+1	NULL
+2	NULL
+
+
 # Cleanup
 
 statement ok

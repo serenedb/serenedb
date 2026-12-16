@@ -58,7 +58,7 @@ statement ok
 SET sdb_faults = 'search_commit_prepared';
 
 connection awcif_writer
-statement async error
+statement async error (40001)
 COMMIT;
 ----
 db error: ERROR: table "awcif" was altered by a concurrent transaction

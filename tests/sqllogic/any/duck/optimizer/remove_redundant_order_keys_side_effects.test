@@ -19,5 +19,5 @@ CREATE SEQUENCE seq_keep START 1;
 statement ok
 SET disabled_optimizers = 'redundant_order_keys';
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM (SELECT id FROM t ORDER BY id, CAST(payload AS INTEGER)) q;

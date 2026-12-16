@@ -176,8 +176,9 @@ unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const Base
 	auto existing = GetSecretByName(secret_name, transaction);
 	if (existing) {
 		if (on_conflict == OnCreateConflict::ERROR_ON_CONFLICT) {
-			throw InvalidInputException("Persistent secret with name '%s' already exists in secret storage '%s'!",
-			                            secret_name, storage_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("Persistent secret with name '", secret_name, "' already exists in secret storage '",
+			                        storage_name, "'!"));
 		} else if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
 			return nullptr;
 		}
@@ -191,7 +192,8 @@ unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const Base
 	auto &context = transaction->GetContext();
 	auto postgres_catalog_ptr = GetPostgresCatalog(context);
 	if (!postgres_catalog_ptr) {
-		throw InvalidInputException("Cannot store secret: database '%s' is not attached", attached_database_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Cannot store secret: database '", attached_database_name, "' is not attached"));
 	}
 	auto &postgres_catalog = *postgres_catalog_ptr;
 	auto &postgres_transaction = PostgresTransaction::Get(context, postgres_catalog);
@@ -264,7 +266,8 @@ void PostgresSecretStorage::DropSecretByName(const Identifier &name, OnEntryNotF
 	auto postgres_catalog_ptr = GetPostgresCatalog(context);
 	if (!postgres_catalog_ptr) {
 		if (on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			throw InvalidInputException("Cannot drop secret: database '%s' is not attached", attached_database_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+			                ERR_MSG("Cannot drop secret: database '", attached_database_name, "' is not attached"));
 		}
 		return;
 	}
@@ -273,8 +276,9 @@ void PostgresSecretStorage::DropSecretByName(const Identifier &name, OnEntryNotF
 	// Check if secret exists
 	auto existing = GetSecretByName(name.GetIdentifierName(), transaction);
 	if (!existing && on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-		throw InvalidInputException("Failed to remove non-existent persistent secret '%s' in secret storage '%s'",
-		                            name.GetIdentifierName(), storage_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("Failed to remove non-existent persistent secret '", name.GetIdentifierName(),
+		                        "' in secret storage '", storage_name, "'"));
 	}
 
 	auto &postgres_transaction = PostgresTransaction::Get(context, postgres_catalog);

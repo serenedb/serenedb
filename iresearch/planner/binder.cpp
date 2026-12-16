@@ -137,8 +137,9 @@ BoundStatement Binder::Bind(SQLStatement &statement) {
 	case StatementType::EXTERNAL_RESOURCE_STATEMENT:
 		return Bind(statement.Cast<ExternalResourceStatement>());
 	default: // LCOV_EXCL_START
-		throw NotImplementedException("Unimplemented statement type \"%s\" for Bind",
-		                              StatementTypeToString(statement.type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Unimplemented statement type \"", StatementTypeToString(statement.type), "\" for Bind"));
 	} // LCOV_EXCL_STOP
 }
 
@@ -186,7 +187,8 @@ BoundStatement Binder::Bind(TableRef &ref) {
 	case TableReferenceType::CTE:
 	case TableReferenceType::INVALID:
 	default:
-		throw InternalException("Unknown table ref type (%s)", magic_enum::enum_name(ref.type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unknown table ref type (", magic_enum::enum_name(ref.type), ")"));
 	}
 	if (ref.sample) {
 		result.plan = make_uniq<LogicalSample>(std::move(ref.sample), std::move(result.plan));
@@ -275,7 +277,9 @@ void Binder::AddBoundView(ViewCatalogEntry &view) {
 	auto current = this;
 	while (current) {
 		if (current->bound_views.find(view) != current->bound_views.end()) {
-			throw BinderException("infinite recursion detected: attempting to recursively bind view %s", view.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+			                ERR_MSG("infinite recursion detected: attempting to recursively bind view ",
+			                        SQLQuotedIdentifier::ToString(view.name)));
 		}
 		current = current->parent.get();
 	}
@@ -391,31 +395,32 @@ void Binder::AddCorrelatedColumn(const CorrelatedColumnInfo &info) {
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &table_name, const Identifier &column_name,
-                                                 ErrorData &error) {
+                                                 ErrorData &error, QueryLocation location) {
 	Identifier empty_schema;
-	return GetMatchingBinding(empty_schema, table_name, column_name, error);
+	return GetMatchingBinding(empty_schema, table_name, column_name, error, location);
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &schema_name, const Identifier &table_name,
-                                                 const Identifier &column_name, ErrorData &error) {
+                                                 const Identifier &column_name, ErrorData &error,
+                                                 QueryLocation location) {
 	Identifier empty_catalog;
-	return GetMatchingBinding(empty_catalog, schema_name, table_name, column_name, error);
+	return GetMatchingBinding(empty_catalog, schema_name, table_name, column_name, error, location);
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &catalog_name, const Identifier &schema_name,
                                                  const Identifier &table_name, const Identifier &column_name,
-                                                 ErrorData &error) {
+                                                 ErrorData &error, QueryLocation location) {
 	BindingAlias alias(catalog_name, schema_name, table_name);
-	return GetMatchingBinding(alias, column_name, error);
+	return GetMatchingBinding(alias, column_name, error, location);
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const BindingAlias &alias, const Identifier &column_name,
-                                                 ErrorData &error) {
+                                                 ErrorData &error, QueryLocation location) {
 	if (macro_binding && alias.GetSchemaPath().empty() && alias.GetCatalog().empty() &&
 	    alias.GetAlias() == macro_binding->GetAlias()) {
 		return optional_ptr<Binding>(macro_binding.get());
 	}
-	return bind_context.GetBinding(alias, column_name, error);
+	return bind_context.GetBinding(alias, column_name, error, location);
 }
 
 void Binder::SetBindingMode(BindingMode mode) {
@@ -473,8 +478,8 @@ void VerifyNotExcluded(const ParsedExpression &root_expr) {
 		    // the table qualifier is the component directly before the column name
 		    auto &names = column_ref.ColumnNames();
 		    if (names[names.size() - 2] == "excluded") {
-			    throw NotImplementedException(
-			        "'excluded' qualified columns are not supported in the RETURNING clause yet");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                    ERR_MSG("'excluded' qualified columns are not supported in the RETURNING clause yet"));
 		    }
 	    });
 }
@@ -587,7 +592,7 @@ BoundStatement Binder::BindReturning(QueryNode &node, vector<unique_ptr<ParsedEx
 		projection_expressions.push_back(std::move(expr));
 	}
 	if (new_returning_list.empty()) {
-		throw BinderException("RETURNING list is empty!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("RETURNING list is empty!"));
 	}
 	if (bound_virtual_columns) {
 		for (idx_t i = table_column_count; i < bound_columns.size(); i++) {

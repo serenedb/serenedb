@@ -8,7 +8,7 @@ CREATE TEMP TABLE scratch (id INTEGER);
 statement ok
 DISCARD TEMP;
 
-statement error (?i).*scratch.*
+statement error (42P01) (?i).*scratch.*
 SELECT * FROM scratch;
 
 
@@ -31,7 +31,7 @@ SHOW statement_timeout;
 statement_timeout
 0
 
-statement error
+statement error (26000)
 EXECUTE recent;
 ----
 db error: ERROR: prepared statement "recent" does not exist
@@ -44,7 +44,7 @@ db error: ERROR: prepared statement "recent" does not exist
 statement ok
 BEGIN;
 
-statement error
+statement error (25001)
 DISCARD ALL;
 ----
 db error: ERROR: DISCARD ALL cannot run inside a transaction block

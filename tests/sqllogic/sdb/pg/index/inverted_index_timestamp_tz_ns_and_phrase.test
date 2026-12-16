@@ -103,7 +103,7 @@ count
 # keeps no value of the expression, so it is rejected at planning.
 # --------------------------------------------------------------------------
 
-statement error
+statement error (22023)
 SELECT count(*) FROM logs_idx
 WHERE (regexp_split_to_array(lower(Body), '[^a-z0-9]+')) @@ ts_phrase('connection', 1, 'reset');
 ----
@@ -112,7 +112,7 @@ HINT: Add `position` to the dictionary, keep the column's text in the index with
 
 
 # Same rejection through the `##` phrase-sequence operator.
-statement error
+statement error (22023)
 SELECT count(*) FROM logs_idx
 WHERE (regexp_split_to_array(lower(Body), '[^a-z0-9]+')) @@ (ts_phrase('connection') ## 'reset');
 ----

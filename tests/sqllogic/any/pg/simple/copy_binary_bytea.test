@@ -138,13 +138,13 @@ statement ok
 CREATE TABLE cbb_utf8_dst (id INTEGER, t TEXT);
 
 
-statement error
+statement error (22021)
 COPY cbb_utf8_dst FROM '${__TEST_DIR__}/copy_binary_bad_utf8.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbb_utf8_dst FROM '${__TEST_DIR__}/copy_binary_bad_utf8_first.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

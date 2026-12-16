@@ -17,19 +17,24 @@ static const int64_t SUPPORTED_LOWER_BOUND = -SUPPORTED_UPPER_BOUND - 1;
 
 static inline void AssertInSupportedRange(idx_t input_size, int64_t offset, int64_t length) {
 	if (input_size > (uint64_t)SUPPORTED_UPPER_BOUND) {
-		throw OutOfRangeException("Substring input size is too large (> %d)", SUPPORTED_UPPER_BOUND);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+		                ERR_MSG("Substring input size is too large (> ", SUPPORTED_UPPER_BOUND, ")"));
 	}
 	if (offset < SUPPORTED_LOWER_BOUND) {
-		throw OutOfRangeException("Substring offset outside of supported range (< %d)", SUPPORTED_LOWER_BOUND);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+		                ERR_MSG("Substring offset outside of supported range (< ", SUPPORTED_LOWER_BOUND, ")"));
 	}
 	if (offset > SUPPORTED_UPPER_BOUND) {
-		throw OutOfRangeException("Substring offset outside of supported range (> %d)", SUPPORTED_UPPER_BOUND);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+		                ERR_MSG("Substring offset outside of supported range (> ", SUPPORTED_UPPER_BOUND, ")"));
 	}
 	if (length < SUPPORTED_LOWER_BOUND) {
-		throw OutOfRangeException("Substring length outside of supported range (< %d)", SUPPORTED_LOWER_BOUND);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+		                ERR_MSG("Substring length outside of supported range (< ", SUPPORTED_LOWER_BOUND, ")"));
 	}
 	if (length > SUPPORTED_UPPER_BOUND) {
-		throw OutOfRangeException("Substring length outside of supported range (> %d)", SUPPORTED_UPPER_BOUND);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+		                ERR_MSG("Substring length outside of supported range (> ", SUPPORTED_UPPER_BOUND, ")"));
 	}
 }
 

@@ -51,23 +51,26 @@ BindResult HavingBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, i
 	auto found_alias = column_alias_binder.BindAlias(*this, expr_ptr, depth, root_expression, alias_result);
 	if (found_alias) {
 		if (depth > 0) {
-			throw BinderException("Having clause cannot reference alias %s in correlated subquery", column_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Having clause cannot reference alias ", SQLQuotedIdentifier::ToString(column_name),
+			                        " in correlated subquery"));
 		}
 		return alias_result;
 	}
 
 	if (aggregate_handling != AggregateHandling::FORCE_AGGREGATES) {
 		// the name is not a group of this query, but it may belong to an enclosing one
-		ErrorData local_error(
-		    ExceptionType::BINDER,
-		    absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
-		                 " must appear in the GROUP BY clause or be used in an aggregate function"));
+		ErrorData local_error(SQL_ERROR_DATA(
+		    ERR_CODE(ERRCODE_GROUPING_ERROR),
+		    ERR_MSG("column ", SQLQuotedIdentifier::ToString(column_name),
+		            " must appear in the GROUP BY clause or be used in an aggregate function")));
 		return BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
 	}
 
 	if (depth > 0) {
-		throw BinderException("Having clause cannot reference column %s in correlated subquery and group by all",
-		                      column_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Having clause cannot reference column ", SQLQuotedIdentifier::ToString(column_name),
+		                        " in correlated subquery and group by all"));
 	}
 
 	auto expr = duckdb::BaseSelectBinder::BindColumnRef(expr_ptr, depth, root_expression);
@@ -84,7 +87,8 @@ BindResult HavingBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, i
 }
 
 BindResult HavingBinder::BindWindowExpression(WindowExpression &expr, idx_t depth) {
-	throw BinderException::Unsupported(expr, "HAVING clause cannot contain window functions!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("HAVING clause cannot contain window functions!"),
+	                CURSOR_POS(expr.GetQueryLocation()));
 }
 
 unique_ptr<ColumnQualifier> HavingBinder::CreateColumnQualifier() {

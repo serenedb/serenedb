@@ -18,7 +18,7 @@ SET allowed_directories=['${__TEST_DIR__}/profiling_allowed']
 statement maybe .*
 SET enable_external_access=false
 
-statement error Cannot access file
+statement error (42501) Cannot access file
 SELECT 42
 
 statement ok

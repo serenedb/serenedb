@@ -13,14 +13,14 @@ statement ok
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/thousands_separator/simple.csv', thousands = '', delim = NULL)
 
 # Test more than one char
-statement error Unsupported parameter for THOUSANDS: should be max one character
+statement error (22023) Unsupported parameter for THOUSANDS: should be max one character
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/thousands_separator/simple.csv', thousands = 'bla', delim = NULL)
 
 # Must be different from decimal separator
-statement error THOUSANDS must not appear in the DECIMAL_SEPARATOR specification and vice versa
+statement error (22023) THOUSANDS must not appear in the DECIMAL_SEPARATOR specification and vice versa
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/thousands_separator/simple.csv', thousands = ',', decimal_separator = ',')
 
-statement error THOUSANDS must not appear in the DECIMAL_SEPARATOR specification and vice versa
+statement error (22023) THOUSANDS must not appear in the DECIMAL_SEPARATOR specification and vice versa
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/thousands_separator/simple.csv', thousands = '.')
 
 # Test sniffer prompt

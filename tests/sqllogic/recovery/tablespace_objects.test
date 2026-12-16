@@ -84,7 +84,7 @@ ALTER TABLE docs_renamed ADD COLUMN extra INT;
 statement ok
 ALTER TABLE docs_renamed DROP COLUMN extra;
 
-statement error
+statement error (55000)
 DROP TABLESPACE obj_a_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty
@@ -190,7 +190,7 @@ relname	tablespace
 events_kind	obj_a
 events_text	obj_b
 
-statement error
+statement error (55000)
 DROP TABLESPACE obj_b_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty
@@ -242,13 +242,13 @@ obj_a
 statement ok
 DROP TABLESPACE obj_b_${__DATABASE__};
 
-statement error
+statement error (0A000)
 ALTER TABLE docs_renamed SET TABLESPACE obj_a_${__DATABASE__};
 ----
 db error: ERROR: SET TABLESPACE is not supported
 
 
-statement error
+statement error (0A000)
 ALTER INDEX events_msg SET TABLESPACE obj_a_${__DATABASE__};
 ----
 db error: ERROR: SET TABLESPACE is not supported

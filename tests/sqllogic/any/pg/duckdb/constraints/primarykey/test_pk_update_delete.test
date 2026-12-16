@@ -9,10 +9,10 @@ INSERT INTO test VALUES (11, 1), (12, 2), (13, 3)
 statement ok
 UPDATE test SET b=2 WHERE b=3;
 
-statement error
+statement error (23505)
 UPDATE test SET a=a+1 WHERE b=1;
 
-statement error
+statement error (23505)
 UPDATE test SET a=4;
 
 query rowsort
@@ -44,7 +44,7 @@ a	b
 12	2
 13	2
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (11, 1);
 
 query
@@ -66,8 +66,8 @@ a	b
 12	2
 13	2
 
-statement error
+statement error (23502)
 UPDATE test SET a=NULL WHERE b=1;
 
-statement error
+statement error (23502)
 UPDATE test SET a=NULL;

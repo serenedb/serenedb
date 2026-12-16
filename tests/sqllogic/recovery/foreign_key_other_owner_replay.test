@@ -69,7 +69,7 @@ statement ok
 INSERT INTO fkoo.child (id, parent_id, note) VALUES (1, 1, 'kept');
 
 
-statement error
+statement error (23503)
 INSERT INTO fkoo.child (id, parent_id) VALUES (2, 2);
 ----
 db error: ERROR: insert or update on table "child" violates foreign key constraint "child_fk"

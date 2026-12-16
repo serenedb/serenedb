@@ -77,7 +77,7 @@ sdbl_hidden
 
 
 connection c_caller user=sdbl_caller password=sdbl_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM sdb_tables();
 ----
 db error: ERROR: permission denied for function sdb_tables

@@ -35,7 +35,7 @@ statement ok
 SET ieee_floating_point_ops=false;
 
 # division by zero is an error by default
-statement error
+statement error (22012)
 SELECT 4 / 0
 ----
 <REGEX>:.*Division by zero.*
@@ -53,7 +53,7 @@ SELECT 4 / 0
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT 4 / 0
 ----
 db error: ERROR: Division by zero in expression (4 // 0). Use TRY(...) to return NULL for this expression.
@@ -91,7 +91,7 @@ NULL
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT a / 0 FROM test;
 ----
 db error: ERROR: Division by zero in expression (a // 0). Use TRY(...) to return NULL for this expression.
@@ -107,7 +107,7 @@ NULL
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT a / (a - a) FROM test;
 ----
 db error: ERROR: Division by zero in expression (a // (a - a)). Use TRY(...) to return NULL for this expression.

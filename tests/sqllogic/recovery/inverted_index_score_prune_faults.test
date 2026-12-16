@@ -71,7 +71,7 @@ statement ok
 SET sdb_faults = 'irs::PruningIterator';
 
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_docs_idx
 WHERE body @@ ts_phrase('fox')
 ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
@@ -87,7 +87,7 @@ statement ok
 SET sdb_faults = 'irs::PruningIterator';
 
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_docs_idx
 WHERE body @@ ts_any(['fox', 'rabbit', 'rare_token'])
 ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
@@ -104,7 +104,7 @@ statement ok
 SET sdb_faults = 'irs::PruningIterator';
 
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_docs_idx
 WHERE body @@ ts_any(['fox'])
 ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
@@ -220,7 +220,7 @@ count
 # fires. Only the excludes run unpruned -- they are driven by `advance`, which
 # a pruning iterator does not implement.
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_docs_idx
 WHERE body @@ ts_phrase('fox') AND NOT (body @@ ts_phrase('lazy'))
 ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
@@ -256,7 +256,7 @@ statement ok
 SET sdb_faults = 'irs::PruningIterator';
 
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_docs_idx
 WHERE body @@ ts_phrase('fox')
 ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
@@ -285,7 +285,7 @@ statement ok
 SET sdb_disable_top_k_optimization = false;
 
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_docs_idx
 WHERE body @@ ts_phrase('fox')
 ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;

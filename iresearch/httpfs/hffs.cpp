@@ -358,7 +358,7 @@ ParsedHFUrl HuggingFaceFileSystem::HFUrlParse(const string &url) {
 	ParsedHFUrl result;
 
 	if (!StringUtil::StartsWith(url, "hf://")) {
-		throw InternalException("Not an hf url");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Not an hf url"));
 	}
 
 	idx_t last_delim = 5;

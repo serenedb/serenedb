@@ -1,7 +1,6 @@
 #include "iresearch/arrow/ipc/codecs.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/copy_options.hpp"

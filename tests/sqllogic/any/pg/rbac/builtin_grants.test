@@ -31,14 +31,14 @@ REVOKE EXECUTE ON FUNCTION lower(text) FROM bg_user;
 
 
 skipif postgres
-statement error
+statement error (42501)
 GRANT EXECUTE ON FUNCTION lower(text) TO bg_user;
 ----
 db error: ERROR: Cannot alter entry "lower" because it is an internal system entry
 
 
 skipif postgres
-statement error
+statement error (42501)
 REVOKE EXECUTE ON FUNCTION lower(text) FROM PUBLIC;
 ----
 db error: ERROR: Cannot alter entry "lower" because it is an internal system entry
@@ -55,7 +55,7 @@ REVOKE USAGE ON TYPE int4 FROM bg_user;
 
 
 skipif postgres
-statement error
+statement error (42501)
 GRANT USAGE ON TYPE int4 TO bg_user;
 ----
 db error: ERROR: Cannot alter entry "int4" because it is an internal system entry
@@ -72,7 +72,7 @@ REVOKE SELECT ON pg_catalog.pg_authid FROM bg_user;
 
 
 skipif postgres
-statement error
+statement error (42501)
 GRANT SELECT ON pg_catalog.pg_authid TO bg_user;
 ----
 db error: ERROR: Cannot alter entry "pg_authid" because it is an internal system entry
@@ -89,7 +89,7 @@ REVOKE SELECT (rolname) ON pg_catalog.pg_authid FROM bg_user;
 
 
 skipif postgres
-statement error
+statement error (42501)
 GRANT SELECT (rolname) ON pg_catalog.pg_authid TO bg_user;
 ----
 db error: ERROR: Cannot alter entry "pg_authid" because it is an internal system entry
@@ -106,7 +106,7 @@ REVOKE USAGE ON SCHEMA information_schema FROM bg_user;
 
 
 skipif postgres
-statement error
+statement error (42501)
 GRANT USAGE ON SCHEMA information_schema TO bg_user;
 ----
 db error: ERROR: Cannot alter entry "information_schema" because it is an internal system entry

@@ -35,13 +35,12 @@ string ClickHouseStringLiteral(std::string_view value);
 //! HUGEINT/UHUGEINT/DECIMAL via to*() casts (ClickHouse parses their bare literals as
 //! Float64, losing precision); other scalar types as a quoted string ClickHouse casts
 //! to the target type. Shared by filter pushdown, UPDATE assignments and DEFAULT
-//! rendering so their exactness rules cannot drift apart. Throws
-//! NotImplementedException for nested types.
+//! rendering so their exactness rules cannot drift apart.
 string ClickHouseValueLiteral(const Value &value);
 
 //! Reverse type map: a DuckDB LogicalType rendered as a ClickHouse column type for DDL
 //! (CREATE TABLE / CREATE TABLE AS). When `nullable` is set the result is wrapped in
-//! Nullable(...). Throws NotImplementedException for types with no ClickHouse equivalent.
+//! Nullable(...).
 string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable);
 
 //! Build a ClickHouse column of the given (server-declared) type string and append the

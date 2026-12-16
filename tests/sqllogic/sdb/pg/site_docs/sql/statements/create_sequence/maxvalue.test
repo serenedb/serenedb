@@ -14,7 +14,7 @@ SELECT nextval('serial');
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (2200H)
 SELECT nextval('serial');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "serial" (3)

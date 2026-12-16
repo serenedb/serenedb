@@ -3,6 +3,9 @@
 #include "iresearch/parser/parsed_data/alter_database_info.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/enums/catalog_type.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -80,6 +83,13 @@ static void AlterRole(ClientContext &context, AlterRoleInfo &info) {
 SourceResultType PhysicalAlter::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                 OperatorSourceInput &input) const {
 	if (!info) {
+		return SourceResultType::FINISHED;
+	}
+	if (info->missing) {
+		context.client.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION,
+		                          absl::StrCat(CatalogTypeToNoun(info->GetCatalogType()), " \"",
+		                                       info->GetQualifiedName().Name().GetIdentifierName(),
+		                                       "\" does not exist, skipping"));
 		return SourceResultType::FINISHED;
 	}
 	switch (info->type) {

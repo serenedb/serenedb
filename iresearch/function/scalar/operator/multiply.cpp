@@ -114,7 +114,7 @@ template <>
 interval_t MultiplyOperator::Operation(interval_t left, double right) {
 	interval_t result;
 	if (!TryMultiplyOperator::Operation(left, right, result)) {
-		throw OutOfRangeException("Overflow in multiplication of INTERVAL.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in multiplication of INTERVAL."));
 	}
 	return result;
 }
@@ -165,9 +165,9 @@ template <>
 hugeint_t DecimalMultiplyOverflowCheck::Operation(hugeint_t left, hugeint_t right) {
 	hugeint_t result;
 	if (!TryDecimalMultiply::Operation(left, right, result)) {
-		throw OutOfRangeException("Overflow in multiplication of DECIMAL(38) (%s * %s). You might want to add an "
-		                          "explicit cast to a decimal with a smaller scale.",
-		                          left.ToString(), right.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Overflow in multiplication of DECIMAL(38) (", left.ToString(), " * ", right.ToString(),
+		                        "). You might want to add an explicit cast to a decimal with a smaller scale."));
 	}
 	return result;
 }

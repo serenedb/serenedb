@@ -40,7 +40,7 @@ void HTTPRetryBudget::Run(const std::function<HTTPRetryDecision()> &attempt) {
 void HTTPRetryBudget::Run(const std::function<HTTPRetryDecision()> &attempt,
                           const std::function<void()> &before_retry) {
 	if (!attempt) {
-		throw InternalException("HTTP retry loop requires an attempt callback");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP retry loop requires an attempt callback"));
 	}
 	for (;;) {
 		auto decision = attempt();

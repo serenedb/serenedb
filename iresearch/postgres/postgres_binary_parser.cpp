@@ -100,7 +100,7 @@ PostgresDecimalConfig PostgresBinaryParser::ReadDecimalConfig() {
 
 	if (!(sign == NUMERIC_POS || sign == NUMERIC_NAN || sign == NUMERIC_PINF || sign == NUMERIC_NINF ||
 	      sign == NUMERIC_NEG)) {
-		throw NotImplementedException("Postgres numeric NA/Inf");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Postgres numeric NA/Inf"));
 	}
 	config.sign = sign;
 	config.is_negative = sign == NUMERIC_NEG;
@@ -130,7 +130,7 @@ void PostgresBinaryParser::ReadGeometry(const LogicalType &type, const PostgresT
 		element_count = 2 * ReadInteger<uint32_t>();
 		break;
 	default:
-		throw InternalException("Unsupported type for ReadGeometry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for ReadGeometry"));
 	}
 	auto list_entries = FlatVector::GetDataMutable<list_entry_t>(out_vec);
 	auto child_offset = ListVector::GetListSize(out_vec);
@@ -231,7 +231,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 				double_value = -std::numeric_limits<double>::infinity();
 				break;
 			default:
-				throw InvalidInputException("Unsupported decimal kind");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported decimal kind"));
 			}
 			FlatVector::GetDataMutable<double>(out_vec)[output_offset] = double_value;
 			break;
@@ -247,7 +247,8 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			auto version = ReadInteger<uint8_t>();
 			value_len--;
 			if (version != 1) {
-				throw NotImplementedException("JSONB version number mismatch, expected 1, got %d", version);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("JSONB version number mismatch, expected 1, got ", static_cast<int>(version)));
 			}
 		}
 		auto str = ReadString(value_len);
@@ -266,7 +267,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 		string_t res_val;
 		auto &string_heap = StringVector::GetStringHeap(out_vec);
 		if (!Geometry::FromBinary(string_t(str, value_len), res_val, string_heap, true)) {
-			throw InvalidInputException("Failed to parse Postgres geometry data");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Failed to parse Postgres geometry data"));
 		}
 		FlatVector::GetDataMutable<string_t>(out_vec)[output_offset] = res_val;
 		break;
@@ -277,7 +278,8 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 		break;
 	case LogicalTypeId::DECIMAL: {
 		if (value_len < sizeof(uint16_t) * 4) {
-			throw InvalidInputException("Need at least 8 bytes to read a Postgres decimal. Got %d", value_len);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+			                ERR_MSG("Need at least 8 bytes to read a Postgres decimal. Got ", value_len));
 		}
 		switch (type.InternalType()) {
 		case PhysicalType::INT16: {
@@ -309,7 +311,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			break;
 		}
 		default:
-			throw InvalidInputException("Unsupported decimal storage type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported decimal storage type"));
 		}
 		break;
 	}
@@ -355,9 +357,10 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			break;
 
 		default:
-			throw InternalException("ENUM can only have unsigned integers (except "
-			                        "UINT64) as physical types, got %s",
-			                        magic_enum::enum_name(type.InternalType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ENUM can only have unsigned integers (except "
+			                        "UINT64) as physical types, got ",
+			                        magic_enum::enum_name(type.InternalType())));
 		}
 		break;
 	}
@@ -407,12 +410,12 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			expected_dimensions++;
 		}
 		if (expected_dimensions != array_dim) {
-			throw InvalidInputException(
-			    "Expected an array with %llu dimensions, but this array has %llu dimensions. The array stored in "
-			    "Postgres does not match the schema. Postgres does not enforce that arrays match the provided "
-			    "schema but reading it requires this.\nSet pg_array_as_varchar=true to read the array as a varchar "
-			    "instead.",
-			    expected_dimensions, array_dim);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+			                ERR_MSG("Expected an array with ", expected_dimensions, " dimensions, but this array has ",
+			                        array_dim,
+			                        " dimensions. The array stored in Postgres does not match the schema. Postgres "
+			                        "does not enforce that arrays match the provided schema but reading it requires "
+			                        "this.\nSet pg_array_as_varchar=true to read the array as a varchar instead."));
 		}
 		auto dimensions = unique_ptr<uint32_t[]>(new uint32_t[array_dim]);
 		for (idx_t d = 0; d < array_dim; d++) {
@@ -432,8 +435,8 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 		}
 		auto entry_count = ReadInteger<uint32_t>();
 		if (entry_count != child_entries.size()) {
-			throw InternalException("Mismatch in entry count: expected %d but got %d", child_entries.size(),
-			                        entry_count);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Mismatch in entry count: expected ", child_entries.size(), " but got ", entry_count));
 		}
 		for (idx_t c = 0; c < entry_count; c++) {
 			auto &child = child_entries[c];
@@ -443,7 +446,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 		break;
 	}
 	default:
-		throw InternalException("Unsupported Type %s", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported Type ", type.ToString()));
 	}
 }
 
@@ -457,7 +460,8 @@ PostgresDecimalKind PostgresBinaryParser::NonFiniteDecimalKindFromSign(uint16_t 
 	if (dec_sign == NUMERIC_NINF) {
 		return PostgresDecimalKind::NEGATIVE_INFINITY;
 	}
-	throw InvalidInputException("Unsupported unbound NUMERIC sign: %u", static_cast<unsigned int>(dec_sign));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+	                ERR_MSG("Unsupported unbound NUMERIC sign: ", static_cast<unsigned int>(dec_sign)));
 }
 
 string PostgresBinaryParser::NonFiniteDecimalKindToString(PostgresDecimalKind kind) {
@@ -469,7 +473,7 @@ string PostgresBinaryParser::NonFiniteDecimalKindToString(PostgresDecimalKind ki
 	case PostgresDecimalKind::NEGATIVE_INFINITY:
 		return "-Infinity";
 	default:
-		throw InvalidInputException("Unsupported unbound NUMERIC kind");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported unbound NUMERIC kind"));
 	}
 }
 
@@ -479,7 +483,7 @@ bool PostgresBinaryParser::CheckDecimalKindSetNull(Vector &out_vec, idx_t output
 	}
 	if (!type_config.numeric_nan_as_null) {
 		string kind_str = NonFiniteDecimalKindToString(dec_kind);
-		throw InvalidInputException("Unsupported NUMERIC value: %s", kind_str);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported NUMERIC value: ", kind_str));
 	}
 	FlatVector::SetNull(out_vec, output_offset, true);
 	return true;

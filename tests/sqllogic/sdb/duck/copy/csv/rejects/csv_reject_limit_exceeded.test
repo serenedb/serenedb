@@ -17,7 +17,7 @@ SELECT count(*), sum(a) FROM read_csv('${__TEST_DIR__}/reject_limit_exceeded.csv
 ----
 3	9
 
-statement error
+statement error (22P02)
 SELECT count(*), sum(a) FROM read_csv('${__TEST_DIR__}/reject_limit_exceeded.csv', header = false, auto_detect = false, columns = {'a': 'INTEGER'}, ignore_errors = true, rejects_limit = 1)
 ----
 <REGEX>:.*skipped more than REJECT_LIMIT \(1\) rows due to data type incompatibility\n.*Could not convert string 'y' to INTEGER.*

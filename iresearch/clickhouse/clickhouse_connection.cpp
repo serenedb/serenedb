@@ -26,7 +26,7 @@ namespace duckdb {
 uint16_t ParseClickHousePort(std::string_view value) {
 	uint32_t port;
 	if (!absl::SimpleAtoi(value, &port)) {
-		throw InvalidInputException("Invalid ClickHouse port: '%s'", value);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid ClickHouse port: '", value, "'"));
 	}
 	return NumericCast<uint16_t>(port);
 }
@@ -55,10 +55,12 @@ static void ApplyParam(ClickHouseConnectionParams &result, std::string_view key,
 		} else if (lvalue == "lz4") {
 			result.compression = clickhouse::CompressionMethod::LZ4;
 		} else {
-			throw InvalidInputException("Unknown ClickHouse compression method \"%s\"", value);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Unknown ClickHouse compression method \"", value, "\""));
 		}
 	} else {
-		throw InvalidInputException("Unrecognized ClickHouse connection option \"%s\"", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
+		                ERR_MSG("Unrecognized ClickHouse connection option \"", key, "\""));
 	}
 }
 
@@ -203,8 +205,9 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(std:
 			i++;
 		}
 		if (i >= s.size() || s[i] != '=') {
-			throw InvalidInputException("Invalid ClickHouse connection option \"%s\": expected key=value",
-			                            s.substr(key_start, i - key_start));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Invalid ClickHouse connection option \"", s.substr(key_start, i - key_start),
+			                        "\": expected key=value"));
 		}
 		const auto key = s.substr(key_start, i - key_start);
 		i++; // skip '='
@@ -218,8 +221,9 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(std:
 				value += s[i++];
 			}
 			if (i >= s.size()) {
-				throw InvalidInputException(
-				    "Invalid ClickHouse connection string: unterminated quoted value for \"%s\"", key);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Invalid ClickHouse connection string: unterminated quoted value for \"", key,
+				                        "\""));
 			}
 			i++; // closing quote
 		} else {

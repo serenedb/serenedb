@@ -74,7 +74,7 @@ schemas	tables	indexes	sequences
 
 
 connection s2
-statement error
+statement error (42P01)
 SELECT * FROM cst_a.t
 ----
 db error: ERROR: Table with name "cst_a.t" does not exist because schema "cst_a" does not exist.
@@ -302,7 +302,7 @@ via_view	indexes
 # A write into a table whose schema another transaction is dropping is refused
 # at its own commit, the way a write into a table under a pending DROP TABLE is.
 connection s2
-statement error
+statement error (40001)
 INSERT INTO cst_d.t VALUES (3, 'z')
 ----
 db error: ERROR: Attempting to write to table t but another transaction is dropping it
@@ -369,7 +369,7 @@ CREATE SCHEMA cst_dup
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE SCHEMA cst_dup
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cst_dup"
@@ -396,7 +396,7 @@ CREATE SCHEMA cst_dup2
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE SCHEMA cst_dup2
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cst_dup2"
@@ -408,7 +408,7 @@ COMMIT
 
 
 connection s2
-statement error
+statement error (42P06)
 CREATE SCHEMA cst_dup2
 ----
 db error: ERROR: schema "cst_dup2" already exists
@@ -441,7 +441,7 @@ statement ok
 CREATE TABLE cst_f.t(a INTEGER)
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA cst_f
 ----
 db error: ERROR: cannot drop schema cst_f because other objects depend on it
@@ -566,7 +566,7 @@ a
 
 
 connection s2
-statement error
+statement error (42P01)
 SELECT a FROM cst_g.old
 ----
 db error: ERROR: Table with name old does not exist!<slt:ignore>
@@ -636,7 +636,7 @@ DROP SCHEMA cst_j CASCADE
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cst_j" has been deleted

@@ -6,7 +6,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -182,7 +181,8 @@ bool Date::TryFromDateSlow(int32_t year, int32_t month, int32_t day, date_t &res
 date_t Date::FromDate(int32_t year, int32_t month, int32_t day) {
 	date_t result;
 	if (!Date::TryFromDate(year, month, day, result)) {
-		throw ConversionException("Date out of range: %d-%d-%d", year, month, day);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+		                ERR_MSG("Date out of range: ", year, "-", month, "-", day));
 	}
 	return result;
 }
@@ -365,8 +365,11 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 		return DateCastResult::ERROR_INCORRECT_FORMAT;
 	}
 	if (era_bc || bc) {
-		if (yearneg || year == 0) {
+		if (yearneg) {
 			return DateCastResult::ERROR_INCORRECT_FORMAT;
+		}
+		if (year == 0) {
+			return DateCastResult::ERROR_RANGE;
 		}
 		year = -year + 1;
 	}
@@ -416,9 +419,9 @@ date_t Date::FromCString(const char *buf, idx_t len, bool strict) {
 	bool special = false;
 	switch (TryConvertDate(buf, len, pos, result, special, strict)) {
 	case DateCastResult::ERROR_INCORRECT_FORMAT:
-		throw ConversionException(FormatError(std::string_view(buf, len)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(FormatError(std::string_view(buf, len))));
 	case DateCastResult::ERROR_RANGE:
-		throw ConversionException(RangeError(std::string_view(buf, len)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW), ERR_MSG(RangeError(std::string_view(buf, len))));
 	case DateCastResult::SUCCESS:
 		break;
 	}
@@ -490,7 +493,8 @@ int64_t Date::Epoch(date_t date) {
 int64_t Date::EpochMicroseconds(date_t date) {
 	int64_t result;
 	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(date.days, Interval::MICROS_PER_DAY, result)) {
-		throw ConversionException("Could not convert DATE (%s) to microseconds", Date::ToString(date));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert DATE (", Date::ToString(date), ") to microseconds"));
 	}
 	return result;
 }
@@ -499,7 +503,8 @@ int64_t Date::EpochMilliseconds(date_t date) {
 	int64_t result;
 	const auto MILLIS_PER_DAY = Interval::MICROS_PER_DAY / Interval::MICROS_PER_MSEC;
 	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(date.days, MILLIS_PER_DAY, result)) {
-		throw ConversionException("Could not convert DATE (%s) to milliseconds", Date::ToString(date));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert DATE (", Date::ToString(date), ") to milliseconds"));
 	}
 	return result;
 }

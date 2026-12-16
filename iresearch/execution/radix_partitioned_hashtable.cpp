@@ -1566,7 +1566,8 @@ SourceResultType RadixHTGlobalSourceState::AssignTask(RadixHTGlobalSinkState &si
 		lstate.scan_status = RadixHTScanStatus::INIT;
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	default:
-		throw InternalException("Unexpected AggregatePartitionState in RadixHTLocalSourceState::Finalize!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexpected AggregatePartitionState in RadixHTLocalSourceState::Finalize!"));
 	}
 }
 
@@ -1611,7 +1612,7 @@ void RadixHTLocalSourceState::ExecuteTask(RadixHTGlobalSinkState &sink, RadixHTG
 		Scan(sink, gstate, chunk);
 		break;
 	default:
-		throw InternalException("Unexpected RadixHTSourceTaskType in ExecuteTask!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected RadixHTSourceTaskType in ExecuteTask!"));
 	}
 }
 

@@ -38,7 +38,7 @@ statement ok
 USE ${__DATABASE__};
 
 
-statement error
+statement error (42704)
 CREATE TABLE dsd_other_${__DATABASE__}.public.dsd_checked (tag VARCHAR CHECK (len(ts_lexize(split_text() | 'dsd_upper', tag)) = 1));
 ----
 db error: ERROR: text search dictionary "dsd_upper" does not exist

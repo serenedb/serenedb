@@ -6,37 +6,37 @@ statement ok
 INSERT INTO ubn_t VALUES (1, 1, 'one');
 
 
-statement error
+statement error (42601)
 INSERT INTO ubn_t BY NAME (k) SELECT 3 AS k, 'secret' AS v ON CONFLICT (k) DO UPDATE SET a = 5;
 ----
 db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
 
 
-statement error
+statement error (42601)
 INSERT INTO ubn_t BY NAME (k) SELECT 3 AS k, 'secret' AS v ON CONFLICT DO UPDATE SET a = 5;
 ----
 db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
 
 
-statement error
+statement error (42601)
 INSERT INTO ubn_t BY NAME (k) SELECT 1 AS k, 'secret' AS v ON CONFLICT (k) DO NOTHING;
 ----
 db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
 
 
-statement error
+statement error (42601)
 INSERT OR REPLACE INTO ubn_t BY NAME (k) SELECT 1 AS k, 'secret' AS v;
 ----
 db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
 
 
-statement error
+statement error (42601)
 INSERT INTO ubn_t BY NAME VALUES (3, 3, 'x') ON CONFLICT (k) DO UPDATE SET a = 5;
 ----
 db error: ERROR: INSERT BY NAME can only be used when inserting from a SELECT statement
 
 
-statement error
+statement error (42601)
 INSERT INTO ubn_t BY NAME DEFAULT VALUES ON CONFLICT (k) DO UPDATE SET a = 5;
 ----
 db error: ERROR: INSERT BY NAME cannot be combined with with DEFAULT VALUES
@@ -54,7 +54,7 @@ statement ok
 SET ROLE ubn_w;
 
 
-statement error
+statement error (42501)
 INSERT INTO ubn_t BY NAME SELECT 3 AS k, 'secret' AS v ON CONFLICT (k) DO UPDATE SET a = 5;
 ----
 db error: ERROR: permission denied for table ubn_t

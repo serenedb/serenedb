@@ -17,7 +17,7 @@
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 
 namespace duckdb {
@@ -82,6 +82,7 @@ public:
 
 public:
 	virtual bool CanDeserializeProperty(const field_id_t field_id, const char *tag) = 0;
+	virtual int CorruptInputCode() const = 0;
 
 	// Read into an existing value
 	template <typename T>
@@ -638,7 +639,7 @@ public:
 	// Handle primitive types, a serializer needs to implement these.
 	virtual bool ReadBool() = 0;
 	virtual char ReadChar() {
-		throw NotImplementedException("ReadChar not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ReadChar not implemented"));
 	}
 	virtual int8_t ReadSignedInt8() = 0;
 	virtual uint8_t ReadUnsignedInt8() = 0;

@@ -27,12 +27,7 @@ public:
 		return true;
 	}
 	RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) override {
-		if (error.Type() != ExceptionType::BINDER) {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		auto &extra_info = error.ExtraInfo();
-		auto entry = extra_info.find("error_subtype");
-		if (entry == extra_info.end() || entry->second != "COLUMN_NOT_FOUND") {
+		if (error.Code() != ERRCODE_UNDEFINED_COLUMN) {
 			return RebindQueryInfo::DO_NOT_REBIND;
 		}
 		ClickHouseClearCacheFunction::ClearClickHouseCaches(context);

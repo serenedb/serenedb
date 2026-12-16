@@ -26,7 +26,8 @@ struct ExtractTimestampUuidOperator {
 		// Validate whether the given UUID is v7.
 		const uint8_t version = (static_cast<uint8_t>((input.upper) >> 8) & 0xf0) >> 4;
 		if (version != 7) {
-			throw InvalidInputException("Given UUID is with version %u, not version 7.", version);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Given UUID is with version ", version, ", not version 7."));
 		}
 
 		// UUID v7 begins with a 48 bit big-endian Unix Epoch timestamp with millisecond granularity.

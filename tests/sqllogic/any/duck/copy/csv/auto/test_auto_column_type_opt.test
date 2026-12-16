@@ -9,11 +9,11 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # Test read_csv wout auto_detect throws
-statement error Columns with names: "a" do not exist in the CSV File
+statement error (42703) Columns with names: "a" do not exist in the CSV File
 select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/multi_column_string.csv',  COLUMN_TYPES=STRUCT_PACK(a := 'INTEGER'))
 
 # Test non-struct throws
-statement error "column_types" requires a struct or list as input
+statement error (42601) "column_types" requires a struct or list as input
 select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/multi_column_string.csv',  COLUMN_TYPES=1)
 
 # An empty struct for COLUMN_TYPES provides no column type overrides (no-op)
@@ -27,15 +27,15 @@ select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/multi_column
 
 # DUCKDB_ERROR: Type with name BLA does not exist!
 skipif duckdb
-statement error
+statement error (42704)
 select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/multi_column_string.csv',  COLUMN_TYPES=STRUCT_PACK(a := 'BLA'))
 
 # Test funky name throws
-statement error Columns with names: "bla" do not exist in the CSV File
+statement error (42703) Columns with names: "bla" do not exist in the CSV File
 select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/multi_column_string.csv',  COLUMN_TYPES=STRUCT_PACK(bla := 'INTEGER'))
 
 # Test wrong type throws
-statement error
+statement error (22P02)
 select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/multi_column_string.csv',  COLUMN_TYPES=STRUCT_PACK(column3 := 'INTEGER'))
 ----
 <slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>

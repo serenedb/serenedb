@@ -16,7 +16,7 @@ CREATE TABLE tbl2 (
 );
 
 # sequence1 can not be the owner of an entry, sequence1 is already owned
-statement error
+statement error (42601)
 ALTER SEQUENCE sequence2 OWNED BY sequence1;
 ----
 db error: ERROR: invalid OWNED BY option
@@ -24,7 +24,7 @@ HINT: Specify OWNED BY table.column or OWNED BY NONE.
 
 
 # sequence1 is already owned by another entry
-statement error
+statement error (42601)
 ALTER SEQUENCE sequence1 OWNED BY tbl2;
 ----
 db error: ERROR: invalid OWNED BY option
@@ -34,7 +34,7 @@ HINT: Specify OWNED BY table.column or OWNED BY NONE.
 statement ok
 create sequence sequence3;
 
-statement error
+statement error (42601)
 alter sequence sequence3 owned by sequence1
 ----
 db error: ERROR: invalid OWNED BY option

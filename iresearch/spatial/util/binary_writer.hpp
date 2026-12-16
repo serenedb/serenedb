@@ -63,7 +63,7 @@ public:
 private:
 	void CheckSize(const size_t size) const {
 		if (ptr + size > end) {
-			throw InternalException("Buffer overflow");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Buffer overflow"));
 		}
 	}
 

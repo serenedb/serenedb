@@ -491,7 +491,7 @@ unique_ptr<FunctionData> BindDecimalFirst(BindAggregateFunctionInput &input) {
 template <bool LAST, bool SKIP_NULLS>
 AggregateFunction GetFirstOperator(const LogicalType &type) {
 	if (type.id() == LogicalTypeId::DECIMAL) {
-		throw InternalException("FIXME: this shouldn't happen...");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("FIXME: this shouldn't happen..."));
 	}
 	return GetFirstFunction<LAST, SKIP_NULLS>(type);
 }

@@ -8,5 +8,5 @@ CREATE TABLE t0 (c1 INT, CHECK (CURRENT_TIME >= TIME '00:00:00'));
 
 # DUCKDB_ERROR: Table does not contain column "CURRENT_TIME"
 skipif duckdb
-statement error
+statement error (42703)
 CREATE TABLE t0 (c1 INT, CHECK (CURRENT_TIME >= TIME '00:00:00'));

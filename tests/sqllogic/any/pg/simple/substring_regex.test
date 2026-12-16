@@ -30,7 +30,7 @@ statement ok
 DEALLOCATE substring_regex_untyped
 
 
-statement error (parentheses \(\) not balanced|missing \))
+statement error (2201B) (parentheses \(\) not balanced|missing \))
 SELECT substring('abc' from '(')
 
 

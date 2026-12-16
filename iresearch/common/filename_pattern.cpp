@@ -92,7 +92,7 @@ string FilenamePattern::CreateFilename(FileSystem &fs, const string &path, const
 			absl::StrAppend(out, offset);
 			break;
 		default:
-			throw InternalException("Unsupported type for Filename Pattern");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for Filename Pattern"));
 		}
 	});
 	return fs.JoinPath(path, absl::StrCat(name, ".", extension));

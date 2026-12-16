@@ -62,7 +62,8 @@ struct StringAggFunction {
 		if (new_size > state.alloc_size && new_size > string_t::INLINE_LENGTH) {
 			// need to (re-)allocate space
 			if (new_size > NumericLimits<uint32_t>::Maximum()) {
-				throw ObjectSizeException("string_agg string size exceeds maximum string size");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				                ERR_MSG("string_agg string size exceeds maximum string size"));
 			}
 			state.alloc_size = MinValue<idx_t>(NextPowerOfTwo(new_size), string_t::MAX_STRING_SIZE);
 			target_data = char_ptr_cast(allocator.Allocate(state.alloc_size));
@@ -129,7 +130,7 @@ unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput &input) {
 	// Check if any argument is of UNKNOWN type (parameter not yet bound)
 	for (auto &arg : arguments) {
 		if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	}
 	auto separator_val = input.GetConstant(1);

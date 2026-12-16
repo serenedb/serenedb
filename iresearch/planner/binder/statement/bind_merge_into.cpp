@@ -69,9 +69,9 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 					action.update_info->columns.push_back(col.Name());
 				}
 				if (source_names.size() != action.update_info->columns.size()) {
-					throw BinderException(
-					    "Data provided for UPDATE did not match column count in table - expected %d columns but got %d",
-					    action.update_info->columns.size(), source_names.size());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG("Data provided for UPDATE did not match column count in table - expected ",
+					                        action.update_info->columns.size(), " columns but got ", source_names.size()));
 				}
 				action.update_info->expressions = GenerateColumnReferences(*this, source_aliases, source_names);
 			}
@@ -122,7 +122,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		if (action.column_order == InsertColumnOrder::INSERT_BY_NAME) {
 			// INSERT BY NAME - get the name list from the source binder and push it into the table
 			if (!action.insert_columns.empty()) {
-				throw InternalException("INSERT BY NAME cannot be combined with a column list");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("INSERT BY NAME cannot be combined with a column list"));
 			}
 			action.insert_columns = source_names;
 		}
@@ -140,7 +140,10 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			action.expressions = GenerateColumnReferences(*this, source_aliases, source_names);
 		}
 		CheckInsertColumnCountMismatch(expected_types.size(), action.expressions.size(), !action.insert_columns.empty(),
-		                               table.name);
+		                               table.name,
+		                               expected_types.size() < action.expressions.size()
+		                                   ? action.expressions[expected_types.size()]->GetQueryLocation()
+		                                   : QueryLocation());
 		if (!inserts_checked) {
 			RequireColumns(table, target, AclMode::Insert,
 			               std::span<const LogicalIndex>(named_column_map)
@@ -197,7 +200,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		// DELETE / DO NOTHING have nothing extra to bind
 		break;
 	default:
-		throw InternalException("Unsupported merge action type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported merge action type"));
 	}
 	return result;
 }
@@ -226,9 +229,10 @@ void CheckMergeAction(MergeActionCondition condition, MergeActionType action_typ
 		switch (action_type) {
 		case MergeActionType::MERGE_UPDATE:
 		case MergeActionType::MERGE_DELETE:
-			throw ParserException("WHEN NOT MATCHED (BY TARGET) cannot be combined with UPDATE or DELETE actions - as "
-			                      "there is no corresponding row in the target to update or delete.\nDid you mean to "
-			                      "use WHEN MATCHED or WHEN NOT MATCHED BY SOURCE?");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("WHEN NOT MATCHED (BY TARGET) cannot be combined with UPDATE or DELETE actions - as "
+			                        "there is no corresponding row in the target to update or delete.\nDid you mean to "
+			                        "use WHEN MATCHED or WHEN NOT MATCHED BY SOURCE?"));
 		default:
 			break;
 		}
@@ -251,12 +255,13 @@ BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 	auto bound_table =
 	    target_binder->BindTarget(*node.target, TableRefUse::DML_TARGET, deletes ? AclMode::Delete : AclMode::NoRights);
 	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("Can only merge into base tables!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Can only merge into base tables!"));
 	}
 	auto &target_get = bound_table.plan->Cast<LogicalGet>();
 	auto table_ptr = target_get.GetTable();
 	if (!table_ptr) {
-		throw BinderException("Can only merge into base tables!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Can only merge into base tables!"));
 	}
 	if (target_get.function.verify_dml_target) {
 		target_get.function.verify_dml_target(context, target_get.bind_data.get());
@@ -273,7 +278,8 @@ BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 	table.ScanTriggers(transaction, [&](CatalogEntry &) { has_triggers = true; });
 	if (has_triggers && !global_binder_state->trigger_expanded_tables.count(table)) {
 		// if the table is not in the trigger_expanded tables, it means that we're on a top level MERGE INTO
-		throw NotImplementedException("MERGE INTO is not supported on tables with triggers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("MERGE INTO is not supported on tables with triggers"));
 	}
 
 	if (!table.temporary) {
@@ -384,8 +390,8 @@ BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 		join_ref = *join_ref.get().children[0];
 	}
 	if (join_ref.get().children.size() != 2) {
-		throw NotImplementedException("Expected a join after binding a join operator - but got a %s",
-		                              join_ref.get().type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a join after binding a join operator - but got a ",
+		                        magic_enum::enum_name(join_ref.get().type)));
 	}
 	// kind of hacky, CreatePlan turns a RIGHT join into a LEFT join so the children get reversed from what we need
 	bool inverted = join.type == JoinType::RIGHT;

@@ -19,7 +19,7 @@
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/parallel/async_result.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/enums/order_preservation_type.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
 
@@ -344,25 +344,25 @@ public:
 
 	void InsertOption(const string &name, Value value) { // NOLINT: work-around bug in clang-tidy
 		if (options.find(name) != options.end()) {
-			throw InternalException("This option already exists");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("This option already exists"));
 		}
 		options.emplace(name, std::move(value));
 	}
 	template <class T>
 	T GetOption(const string &name) {
 		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("This option does not exist"));
 		}
 		return options[name].GetValue<T>();
 	}
 	template <class T>
 	vector<T> GetOptionList(const string &name) {
 		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("This option does not exist"));
 		}
 		auto option = options[name];
 		if (option.type().id() != LogicalTypeId::LIST) {
-			throw InternalException("This option is not a list");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("This option is not a list"));
 		}
 		vector<T> result;
 		auto list_children = ListValue::GetChildren(option);

@@ -1,8 +1,8 @@
-query error
+query error (42601)
 SELECT (SELECT 1000 - 7, 'we are more than one');
 
 
-query error
+query error (42601)
 SELECT *
 FROM
 (

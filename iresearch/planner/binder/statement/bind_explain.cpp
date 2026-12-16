@@ -9,7 +9,8 @@ namespace duckdb {
 BoundStatement Binder::Bind(ExplainStatement &stmt) {
 	BoundStatement result;
 	if (stmt.explain_type == ExplainType::EXPLAIN_SQL && stmt.stmt->type != StatementType::SELECT_STATEMENT) {
-		throw NotImplementedException("EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only"));
 	}
 
 	auto output_shape = Settings::Get<ExplainOutputFormatSetting>(context);

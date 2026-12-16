@@ -8,7 +8,7 @@ CREATE TABLE test(i INTEGER, j INTEGER NOT NULL)
 statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
-statement error
+statement error (23502)
 INSERT INTO test VALUES (3, NULL)
 
 query rowsort

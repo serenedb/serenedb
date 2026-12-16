@@ -16,7 +16,7 @@ EXECUTE p1
 
 # only the conn which did the prepare can execute
 connection con1
-statement error
+statement error (26000)
 EXECUTE p1
 
 # we can drop the table though
@@ -26,7 +26,7 @@ DROP TABLE a
 
 # after dropping the table, the statement fails
 connection con2
-statement error
+statement error (42P01)
 EXECUTE p1
 
 # but when we take the statement away

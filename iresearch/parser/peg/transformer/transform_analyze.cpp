@@ -12,7 +12,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(PEGTra
 	vacuum_options.analyze = true;
 	auto result = make_uniq<VacuumStatement>(vacuum_options);
 	if (analyze_verbose) {
-		throw NotImplementedException("ANALYZE VERBOSE is not implemented yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ANALYZE VERBOSE is not implemented yet"));
 	}
 	if (analyze_target && analyze_target->ref) {
 		result->info->columns = analyze_target->columns;

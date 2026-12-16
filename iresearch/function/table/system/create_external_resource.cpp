@@ -67,8 +67,9 @@ Value RequireResourceMap(const Value &value, std::string_view function_name, std
 		return value;
 	}
 	if (value.type().id() != LogicalTypeId::MAP) {
-		throw InvalidInputException("external resource callback \"%s\" must return a MAP in its '%s' column, got %s",
-		                            function_name, column, value.type().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("external resource callback \"", function_name, "\" must return a MAP in its '", column,
+		                        "' column, got ", value.type().ToString()));
 	}
 	return value.DefaultCastAs(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
 }
@@ -88,8 +89,9 @@ Value RequireResourceMap(const Value &value, std::string_view function_name, std
 static int64_t ReadSecondsParameter(const string &key, const Value &value, int64_t minimum) {
 	auto seconds = value.GetValue<int64_t>();
 	if (seconds < minimum || seconds > MAX_READINESS_SECONDS) {
-		throw InvalidInputException("create_external_resource: '%s' must be between %lld and %lld, got %lld", key,
-		                            minimum, MAX_READINESS_SECONDS, seconds);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("create_external_resource: '", key, "' must be between ", minimum, " and ",
+		                        MAX_READINESS_SECONDS, ", got ", seconds));
 	}
 	return seconds;
 }
@@ -114,7 +116,8 @@ static unique_ptr<FunctionData> CreateExternalResourceBind(ClientContext &contex
                                                            vector<Identifier> &names) {
 	auto result = make_uniq<CreateExternalResourceBindData>();
 	if (input.inputs[0].IsNull()) {
-		throw InvalidInputException("create_external_resource: the type name must not be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("create_external_resource: the type name must not be NULL"));
 	}
 	result->type_name = StringValue::Get(input.inputs[0]);
 	result->params = Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, vector<Value>(), vector<Value>());
@@ -173,7 +176,8 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 
 	auto type = ExternalResourceTypeRegistry::Get(context).Lookup(bind_data.type_name);
 	if (!type) {
-		throw InvalidInputException("create_external_resource: unknown resource type \"%s\"", bind_data.type_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("create_external_resource: unknown resource type \"", bind_data.type_name, "\""));
 	}
 	// Separate internal connection: the current connection's context lock is held here.
 	Connection con(DatabaseInstance::GetDatabase(context));
@@ -182,9 +186,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	if (!type->search_path.empty()) {
 		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type->search_path).ToSQLString()));
 		if (set_res->HasError()) {
-			throw InvalidInputException(
-			    "create_external_resource: could not apply resource type \"%s\" registered search path (%s): %s",
-			    bind_data.type_name, type->search_path, set_res->GetError());
+			set_res->GetErrorObject().Throw(absl::StrCat("create_external_resource: could not apply resource type \"",
+			                                             bind_data.type_name, "\" registered search path (",
+			                                             type->search_path, "): "));
 		}
 	}
 
@@ -196,8 +200,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		handle = RequireResourceMap(bind_data.adopt_handle, bind_data.type_name, "handle");
 	} else {
 		if (type->create_function.empty()) {
-			throw InvalidInputException("create_external_resource: resource type \"%s\" has no create function",
-			                            bind_data.type_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("create_external_resource: resource type \"", bind_data.type_name,
+			                        "\" has no create function"));
 		}
 		auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type->create_function).ToString(), "(",
 		                        bind_data.params.ToSQLString(), ")");
@@ -210,8 +215,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 				                  result->GetError());
 			}
 			if (result->RowCount() == 0) {
-				throw InvalidInputException("create_external_resource: create function \"%s\" returned no rows",
-				                            type->create_function);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("create_external_resource: create function \"", type->create_function,
+				                        "\" returned no rows"));
 			}
 			handle = RequireResourceMap(result->Collection().GetRows().GetValue(0, 0), type->create_function, "handle");
 			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "create", string(),
@@ -264,9 +270,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	                  handle,  teardown_on_failure, deleter_returned};
 
 	if (type->status_function.empty()) {
-		throw InvalidInputException(
-		    "create_external_resource: resource type \"%s\" has no status function (required to await readiness)",
-		    bind_data.type_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("create_external_resource: resource type \"", bind_data.type_name,
+		                        "\" has no status function (required to await readiness)"));
 	}
 
 	// Blocking: poll status(handle) until `state` is terminal ('ready' / 'failed'). A synchronous type's
@@ -275,8 +281,6 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	bool has_deadline = bind_data.timeout_seconds > 0;
 	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(bind_data.timeout_seconds);
 	while (true) {
-		// Cooperative cancellation: this blocking loop never yields back to the executor, so surface a
-		// pending Ctrl-C / max_execution_time ourselves (InterruptCheck throws InterruptException on either).
 		context.InterruptCheck();
 		auto status_sql = absl::StrCat("SELECT state, result FROM ",
 		                               QualifiedName::Parse(type->status_function).ToString(), "(",
@@ -291,8 +295,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 				                  sres->GetError());
 			}
 			if (sres->RowCount() == 0) {
-				throw InvalidInputException("create_external_resource: status function \"%s\" returned no rows",
-				                            type->status_function);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("create_external_resource: status function \"", type->status_function,
+				                        "\" returned no rows"));
 			}
 			auto status_rows = sres->Collection().GetRows();
 			auto state_val = status_rows.GetValue(0, 0);
@@ -334,14 +339,14 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	bool has_type = MapTryGet(status_result, "attached_db_type", attached_db_type);
 	if (type->kind == "catalog") {
 		if (!has_uri || uri.empty()) {
-			throw InvalidInputException(
-			    "create_external_resource: catalog resource \"%s\" is missing 'uri' in its status result",
-			    bind_data.type_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("create_external_resource: catalog resource \"", bind_data.type_name,
+			                        "\" is missing 'uri' in its status result"));
 		}
 		if (!has_type || attached_db_type.empty()) {
-			throw InvalidInputException("create_external_resource: catalog resource \"%s\" is missing "
-			                            "'attached_db_type' in its status result",
-			                            bind_data.type_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("create_external_resource: catalog resource \"", bind_data.type_name,
+			                        "\" is missing 'attached_db_type' in its status result"));
 		}
 	}
 
@@ -406,7 +411,8 @@ static unique_ptr<FunctionData> DestroyExternalResourceBind(ClientContext &conte
                                                             vector<Identifier> &names) {
 	auto result = make_uniq<DestroyExternalResourceBindData>();
 	if (input.inputs[0].IsNull() || StringValue::Get(input.inputs[0]).empty()) {
-		throw InvalidInputException("destroy_external_resource: the deleter function must not be NULL or empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("destroy_external_resource: the deleter function must not be NULL or empty"));
 	}
 	result->deleter_function = StringValue::Get(input.inputs[0]);
 	result->deleter_payload = input.inputs[1];

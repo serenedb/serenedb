@@ -13,6 +13,11 @@ foreach key_len 128 192 256
 endloop
 
 # what happens if we don't try to decrypt even if the file is encrypted?
+skipif postgres
+statement error (58030)
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted128.parquet')
+
+onlyif postgres
 statement error
 SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted128.parquet')
 
@@ -20,5 +25,10 @@ SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted128.parquet')
 statement ok
 COPY (SELECT 42 i) to '${__TEST_DIR__}/unencrypted.parquet'
 
+skipif postgres
+statement error (22023)
+SELECT * FROM read_parquet('${__TEST_DIR__}/unencrypted.parquet', encryption_config={footer_key: 'key256'})
+
+onlyif postgres
 statement error
 SELECT * FROM read_parquet('${__TEST_DIR__}/unencrypted.parquet', encryption_config={footer_key: 'key256'})

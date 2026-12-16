@@ -133,6 +133,11 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
         ERRCODE_DATETIME_FIELD_OVERFLOW,
         absl::StrCat("date/time field value out of range: \"", value, "\""));
     }
+    if (parsed.failure == duckdb::TextFailure::DISPLACEMENT) {
+      return SqlError(
+        ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE,
+        absl::StrCat("time zone displacement out of range: \"", value, "\""));
+    }
     return SqlError(ERRCODE_INVALID_DATETIME_FORMAT,
                     absl::StrCat("invalid input syntax for type ", datetime,
                                  ": \"", value, "\""));

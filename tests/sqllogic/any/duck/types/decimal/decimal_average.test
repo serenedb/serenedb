@@ -172,7 +172,7 @@ INSERT INTO overflow_big VALUES (99999999999999999999999999999999999999);
 statement ok
 INSERT INTO overflow_big VALUES (99999999999999999999999999999999999999);
 
-statement error
+statement error (22003)
 SELECT decimal_average(v) FROM overflow_big;
 ----
 <REGEX>:.*intermediate sum overflowed HUGEINT range.*

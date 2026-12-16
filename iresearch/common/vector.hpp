@@ -135,7 +135,8 @@ public:
 	void erase_at(idx_t idx) { // NOLINT: not using camelcase on purpose here
 		if constexpr (MemorySafety<SAFE>::ENABLED) {
 			if (DUCKDB_UNLIKELY(idx > original::size())) {
-				throw InternalException("Can't remove offset %d from vector of size %d", idx, original::size());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Can't remove offset ", idx, " from vector of size ", original::size()));
 			}
 		}
 		unsafe_erase_at(idx);

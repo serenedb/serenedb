@@ -35,7 +35,7 @@ DETACH s
 statement ok
 SET pg_pool_max_connections = 0
 
-statement error pg_pool_max_connections > 0
+statement error (22023) pg_pool_max_connections > 0
 SET pg_pool_acquire_mode = 'wait'
 
 statement ok

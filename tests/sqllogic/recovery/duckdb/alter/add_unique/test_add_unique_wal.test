@@ -38,14 +38,14 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23505)
 INSERT INTO renamed_t VALUES (1, 20, 200);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO renamed_t VALUES (2, 10, 200);
 
 
@@ -69,11 +69,11 @@ statement ok
 INSERT INTO renamed_t VALUES (2, 20, 100);
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO renamed_t VALUES (3, 10, 300);
 
 
-statement error
+statement error (23505)
 INSERT INTO renamed_t VALUES (1, 30, 300);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -91,14 +91,14 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23505)
 INSERT INTO renamed_t VALUES (1, 30, 300);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO renamed_t VALUES (3, 10, 300);
 
 

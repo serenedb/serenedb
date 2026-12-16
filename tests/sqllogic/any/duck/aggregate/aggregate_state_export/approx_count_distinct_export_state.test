@@ -81,20 +81,20 @@ SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct(i) FROM range(1
 t
 
 # malformed states are rejected
-statement error the state fields cannot be NULL
+statement error (22004) the state fields cannot be NULL
 SELECT finalize(to_aggregate_state({'precision': NULL, 'registers': list_resize([]::UTINYINT[], 1024, 0)}, 'approx_count_distinct', ['BIGINT']));
 
-statement error expected precision 10, got 4
+statement error (22023) expected precision 10, got 4
 SELECT finalize(to_aggregate_state({'precision': 4, 'registers': list_resize([]::UTINYINT[], 16, 0)}, 'approx_count_distinct', ['BIGINT']));
 
-statement error expected 1024 registers, got 3
+statement error (22023) expected 1024 registers, got 3
 SELECT finalize(to_aggregate_state({'precision': 10, 'registers': [1, 2, 3]::UTINYINT[]}, 'approx_count_distinct', ['BIGINT']));
 
-statement error the registers cannot be NULL
+statement error (22004) the registers cannot be NULL
 SELECT finalize(to_aggregate_state({'precision': 10, 'registers': list_resize([]::UTINYINT[], 1024, NULL)}, 'approx_count_distinct', ['BIGINT']));
 
 # a register holds the position of the first set bit of a 54-bit hash remainder, so it is at most 55
-statement error register value 56 exceeds 55
+statement error (22023) register value 56 exceeds 55
 SELECT finalize(to_aggregate_state({'precision': 10, 'registers': list_resize([]::UTINYINT[], 1024, 56)}, 'approx_count_distinct', ['BIGINT']));
 
 # a state written through Parquet is re-typed with to_aggregate_state and merges as before

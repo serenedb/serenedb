@@ -299,7 +299,7 @@ AggregateFunction GetAverageAggregate(PhysicalType type) {
 		        LogicalType::INTERVAL, LogicalType::INTERVAL));
 	}
 	default:
-		throw InternalException("Unimplemented average aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented average aggregate"));
 	}
 }
 

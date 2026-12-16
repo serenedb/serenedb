@@ -18,5 +18,5 @@ SELECT C2 FROM T1;
 statement ok
 ROLLBACK;
 
-statement error c1
+statement error (42703) c1
 SELECT C2 FROM T1;

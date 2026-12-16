@@ -42,7 +42,7 @@ CREATE TABLE asl_s.asl_link_${__DATABASE__}.secret AS SELECT 42 AS x;
 
 
 connection c_alice user=asl_alice password=asl_pw
-statement error Table with name "asl_s\.asl_link_\w+\.secret" does not exist because schema "asl_s\.asl_link_\w+" does not exist\.
+statement error (42P01) Table with name "asl_s\.asl_link_\w+\.secret" does not exist because schema "asl_s\.asl_link_\w+" does not exist\.
 SELECT x FROM asl_s.asl_link_${__DATABASE__}.secret;
 
 

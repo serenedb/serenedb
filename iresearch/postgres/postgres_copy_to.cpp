@@ -29,7 +29,8 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 	auto replacement_str = StringValue::Get(replacement_value);
 	for (const auto c : replacement_str) {
 		if (c == '\0') {
-			throw InternalException("NULL byte replacement string cannot contain NULL values");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("NULL byte replacement string cannot contain NULL values"));
 		}
 	}
 	has_null_byte_replacement = true;
@@ -48,7 +49,7 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 		case PostgresCopyFormat::TEXT:
 			return "TEXT, NULL '\b')";
 		default:
-			throw InternalException("Unsupported type for postgres copy format");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for postgres copy format"));
 		}
 	}();
 	const auto query = absl::StrCat(
@@ -64,7 +65,8 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 	auto result = pg_res.res;
 	if (!result || PQresultStatus(result) != PGRES_COPY_IN) {
 		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", error));
+		THROW_SQL_ERROR(ERR_CODE(PostgresUtils::RemoteSqlState(result)),
+		                ERR_MSG("Failed to prepare COPY \"", query, "\": ", error));
 	}
 	if (state.format == PostgresCopyFormat::BINARY) {
 		// binary copy requires a header
@@ -81,7 +83,8 @@ void PostgresConnection::CopyData(data_ptr_t buffer, idx_t size) {
 		result = PQputCopyData(GetConn(), (const char *)buffer, int(size));
 	} while (result == 0);
 	if (result == -1) {
-		throw InternalException("Error during PQputCopyData: %s", PQerrorMessage(GetConn()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+		                ERR_MSG("Error during PQputCopyData: ", PQerrorMessage(GetConn())));
 	}
 }
 
@@ -109,14 +112,15 @@ void PostgresConnection::FinishCopyTo(PostgresCopyState &state) {
 	TaskScheduler::BlockingScope blocking;
 	auto result_code = PQputCopyEnd(GetConn(), nullptr);
 	if (result_code != 1) {
-		throw InternalException("Error during PQputCopyEnd: %s", PQerrorMessage(GetConn()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+		                ERR_MSG("Error during PQputCopyEnd: ", PQerrorMessage(GetConn())));
 	}
 	// fetch the query result to check for errors
 	PostgresResult pg_res(PQgetResult(GetConn()));
 	auto result = pg_res.res;
 	if (!result || PQresultStatus(result) != PGRES_COMMAND_OK) {
 		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error(absl::StrCat("Failed to copy data: ", error));
+		THROW_SQL_ERROR(ERR_CODE(PostgresUtils::RemoteSqlState(result)), ERR_MSG("Failed to copy data: ", error));
 	}
 }
 

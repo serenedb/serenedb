@@ -173,14 +173,14 @@ CREATE TABLE mt_tx (id INT, body TEXT);
 statement ok
 INSERT INTO mt_tx VALUES (1, 'x y'), (2, 'zzz');
 
-statement error
+statement error (22023)
 SELECT count(*) FROM mt_bare WHERE body @@ ts_phrase('error');
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side
 HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
 
 
-statement error
+statement error (22023)
 SELECT count(*) FROM mt_tx WHERE body @@ 'x';
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side

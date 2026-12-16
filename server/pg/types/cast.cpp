@@ -188,12 +188,12 @@ std::optional<irs::pg::SqlErrorData> TextInput::Error(duckdb::string_t text) {
   if (!_reports) {
     try {
       Cast(text, nullptr);
-    } catch (const duckdb::Exception& exception) {
-      if (duckdb::ErrorData{exception}.Type() !=
-          duckdb::ExceptionType::CONVERSION) {
+    } catch (const std::exception& exception) {
+      auto error = irs::pg::ToSqlError(exception);
+      if (ERRCODE_TO_CATEGORY(error.errcode) != ERRCODE_DATA_EXCEPTION) {
         throw;
       }
-      return irs::pg::ToSqlError(exception);
+      return error;
     }
     return std::nullopt;
   }
@@ -216,6 +216,10 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitInput(
 void InputError(irs::pg::SqlErrorData&& error,
                 duckdb::CastParameters& parameters) {
   if (!parameters.error_message) {
+    if (!error.location.IsValid()) {
+      error.location = {parameters.query_location.offset,
+                        parameters.query_location.length};
+    }
     THROW_SQL_ERROR_FROM_DATA(std::move(error));
   }
   duckdb::HandleCastError::AssignError(error.errmsg, parameters);

@@ -23,12 +23,12 @@ SELECT * FROM read_parquet(['${__TEST_DIR__}/conversion_error1.parquet', '${__TE
 
 # DUCKDB_ERROR: <slt:ignore>failed to cast column "a" from type BLOB to INTEGER: : Unimplemented type for cast (BLOB -> INTEGER)<slt:ignore>
 skipif duckdb
-statement error
+statement error (42846)
 SELECT * FROM read_parquet(['${__TEST_DIR__}/conversion_error1.parquet', '${__TEST_DIR__}/conversion_error2.parquet'])
 
 
 statement ok
 CREATE TABLE integers(i INT);
 
-statement error column "a" has type BLOB, but we are trying to load it into column "i" with type INTEGER
+statement error (42846) column "a" has type BLOB, but we are trying to load it into column "i" with type INTEGER
 COPY integers FROM '${__TEST_DIR__}/conversion_error*.parquet'

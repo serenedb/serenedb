@@ -97,9 +97,9 @@ void ClickHouseConnectionPool::ValidatePoolAcquireMode(ClientContext &context, S
 		if (context.TryGetCurrentSetting("ch_pool_max_connections", pool_size_val)) {
 			auto pool_size = pool_size_val.GetValue<uint64_t>();
 			if (pool_size == 0) {
-				throw InvalidInputException(
-				    "ch_pool_acquire_mode='%s' requires ch_pool_max_connections > 0 (pooling enabled)",
-				    dbconnector::pool::AcquireModeHelpers::ToString(mode));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("ch_pool_acquire_mode='", dbconnector::pool::AcquireModeHelpers::ToString(mode),
+				                        "' requires ch_pool_max_connections > 0 (pooling enabled)"));
 			}
 		}
 	}

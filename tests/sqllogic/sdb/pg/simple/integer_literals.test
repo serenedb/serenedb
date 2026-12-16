@@ -12,7 +12,7 @@ suggestions
 0
 
 
-statement error
+statement error (42601)
 SELECT ?0o1;
 ----
 db error: ERROR: trailing junk after parameter at or near "?0o1"

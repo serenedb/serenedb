@@ -77,7 +77,7 @@ select sum(col1) from '${__TEST_DIR__}/test_validate_cache.parquet';
 1000
 
 # Test 6: Invalid enum value should fail
-statement error
+statement error (22023)
 set validate_external_file_cache='INVALID_VALUE';
 ----
 <REGEX>:.*unrecognized value.*

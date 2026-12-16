@@ -15,13 +15,13 @@ static string_t BarScalarFunction(double x, double min, double max, double max_w
 	static const idx_t PARTIAL_BLOCKS_COUNT = UnicodeBar::PartialBlocksCount();
 
 	if (!Value::IsFinite(max_width)) {
-		throw OutOfRangeException("Max bar width must not be NaN or infinity");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Max bar width must not be NaN or infinity"));
 	}
 	if (max_width < 1) {
-		throw OutOfRangeException("Max bar width must be >= 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Max bar width must be >= 1"));
 	}
 	if (max_width > 1000) {
-		throw OutOfRangeException("Max bar width must be <= 1000");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Max bar width must be <= 1000"));
 	}
 
 	double width;
@@ -35,7 +35,7 @@ static string_t BarScalarFunction(double x, double min, double max, double max_w
 	}
 
 	if (!Value::IsFinite(width)) {
-		throw OutOfRangeException("Bar width must not be NaN or infinity");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Bar width must not be NaN or infinity"));
 	}
 
 	result.clear();

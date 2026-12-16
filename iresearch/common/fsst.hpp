@@ -39,6 +39,7 @@ private:
 	};
 
 	[[noreturn]] static void ThrowInvalidCompressedString();
+	[[noreturn]] static void ThrowInlinedStringTooLarge(idx_t decompressed_string_size);
 
 public:
 	[[noreturn]] static void ThrowDecodedStringTooLarge();
@@ -70,9 +71,7 @@ public:
 			ThrowInvalidCompressedString();
 		}
 		if (decompressed_string_size > string_t::INLINE_LENGTH) {
-			throw DataCorruptionException(
-			    "Corrupt database file: decoded FSST string of >=%llu bytes (should be <=%llu bytes)",
-			    decompressed_string_size, string_t::INLINE_LENGTH);
+			ThrowInlinedStringTooLarge(decompressed_string_size);
 		}
 		D_ASSERT(decompressed_string_size <= string_t::INLINE_LENGTH);
 		result.str.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(decompressed_string_size), string_t::INLINE_LENGTH);
@@ -117,9 +116,7 @@ public:
 			decompressed_string_size += suffix_size;
 		}
 		if (decompressed_string_size > string_t::INLINE_LENGTH) {
-			throw DataCorruptionException(
-			    "Corrupt database file: decoded FSST string of >=%llu bytes (should be <=%llu bytes)",
-			    decompressed_string_size, string_t::INLINE_LENGTH);
+			ThrowInlinedStringTooLarge(decompressed_string_size);
 		}
 		result.str.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(decompressed_string_size), string_t::INLINE_LENGTH);
 		return result.str;

@@ -23,12 +23,12 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (42P16)
 ALTER TABLE test ADD PRIMARY KEY (i)
 ----
 <REGEX>:.*table "test" can have only one primary key.*
 
 
 # DUCKDB_ERROR: <REGEX>:.*Duplicate key "j: 2" violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO test VALUES (2, 2)

@@ -24,6 +24,9 @@ public:
 
 	bool report_errors = true;
 
+	static ErrorData ColumnNotFound(const Identifier &name, const vector<Identifier> &candidates,
+	                                QueryLocation location = QueryLocation());
+
 	//! Returns the STRUCT_EXTRACT operator expression
 	unique_ptr<ParsedExpression> CreateStructExtract(unique_ptr<ParsedExpression> base, const Identifier &field_name);
 	//! Returns a STRUCT_PACK function expression

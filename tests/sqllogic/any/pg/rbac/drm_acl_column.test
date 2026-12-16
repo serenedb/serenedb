@@ -34,7 +34,7 @@ statement ok
 GRANT SELECT (payload) ON dacl_iceberg TO dacl_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it
@@ -68,7 +68,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -101,7 +101,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -134,7 +134,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -167,7 +167,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -201,7 +201,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -220,7 +220,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -259,7 +259,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -278,7 +278,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -312,7 +312,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -347,7 +347,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -366,7 +366,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -400,7 +400,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -433,7 +433,7 @@ db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects 
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

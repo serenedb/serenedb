@@ -74,30 +74,34 @@ struct S3UploadSizing {
 
 static void ValidateMultipartUploadPolicy(const S3MultipartUploadPolicy &policy) {
 	if (policy.minimum_part_size == 0) {
-		throw InvalidConfigurationException("S3 multipart upload policy requires a nonzero minimum part size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("S3 multipart upload policy requires a nonzero minimum part size"));
 	}
 	if (policy.maximum_part_size < policy.minimum_part_size) {
-		throw InvalidConfigurationException(
-		    "S3 multipart upload policy maximum part size is smaller than its minimum part size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("S3 multipart upload policy maximum part size is smaller than its minimum part size"));
 	}
 	if (policy.maximum_part_count == 0) {
-		throw InvalidConfigurationException("S3 multipart upload policy requires a nonzero maximum part count");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("S3 multipart upload policy requires a nonzero maximum part count"));
 	}
 	if (policy.maximum_object_size.IsValid() && policy.maximum_object_size.GetIndex() == 0) {
-		throw InvalidConfigurationException("S3 multipart upload policy maximum object size must be nonzero");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("S3 multipart upload policy maximum object size must be nonzero"));
 	}
 	switch (policy.part_size_strategy) {
 	case S3MultipartPartSizeStrategy::ADAPTIVE: {
 		const auto block_size = Storage::DEFAULT_BLOCK_SIZE + Storage::DEFAULT_BLOCK_HEADER_SIZE;
 		if (policy.minimum_part_size % block_size != 0 || policy.maximum_part_size % block_size != 0) {
-			throw InvalidConfigurationException("Adaptive S3 multipart upload policy part sizes must be block aligned");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Adaptive S3 multipart upload policy part sizes must be block aligned"));
 		}
 		break;
 	}
 	case S3MultipartPartSizeStrategy::FIXED:
 		break;
 	default:
-		throw InvalidConfigurationException("S3 multipart upload policy has an unknown part-size strategy");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("S3 multipart upload policy has an unknown part-size strategy"));
 	}
 }
 
@@ -105,7 +109,8 @@ static void ValidateMultipartUploadPolicy(const S3MultipartUploadPolicy &policy)
 
 static void SetS3URLStyle(ClientContext &, SetScope, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidInputException("s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, not NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, not NULL"));
 	}
 	S3AuthURLParams::ParseStyle(StringValue::Get(parameter));
 }
@@ -114,19 +119,21 @@ S3UploadConfig S3UploadConfig::Create(uint64_t max_file_size, uint64_t max_parts
                                       const S3MultipartUploadPolicy &policy) {
 	ValidateMultipartUploadPolicy(policy);
 	if (max_file_size == 0) {
-		throw InvalidInputException("s3_uploader_max_filesize must be greater than zero");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("s3_uploader_max_filesize must be greater than zero"));
 	}
 	if (max_parts == 0 || max_parts > policy.maximum_part_count) {
-		throw InvalidInputException("s3_uploader_max_parts_per_file must be between 1 and %llu",
-		                            policy.maximum_part_count);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("s3_uploader_max_parts_per_file must be between 1 and ", policy.maximum_part_count));
 	}
 	const auto required_part_size = max_file_size / max_parts + (max_file_size % max_parts != 0);
 	if (required_part_size > policy.maximum_part_size) {
-		throw InvalidInputException(
-		    "s3_uploader_max_filesize exceeds the size supported by s3_uploader_max_parts_per_file");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("s3_uploader_max_filesize exceeds the size supported by s3_uploader_max_parts_per_file"));
 	}
 	if (policy.maximum_object_size.IsValid() && max_file_size > policy.maximum_object_size.GetIndex()) {
-		throw InvalidInputException("s3_uploader_max_filesize exceeds the provider's maximum object size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("s3_uploader_max_filesize exceeds the provider's maximum object size"));
 	}
 
 	S3UploadConfig result;
@@ -218,7 +225,8 @@ void S3Settings::Register(DBConfig &config) {
 	    LogicalType::LIST(LogicalType::VARCHAR), Value::LIST(LogicalType::VARCHAR, vector<Value>()),
 	    [](ClientContext &context, SetScope scope, Value &parameter) {
 		    if (scope == SetScope::SESSION || scope == SetScope::LOCAL) {
-			    throw InvalidInputException("s3_url_scheme_aliases can only be set globally");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+			                    ERR_MSG("s3_url_scheme_aliases can only be set globally"));
 		    }
 		    // Validate only: routing reads the stored value from DBConfig
 		    parameter = S3UrlScheme::NormalizeAliases(parameter);
@@ -235,7 +243,7 @@ void S3Settings::Register(DBConfig &config) {
 	    LogicalType::UBIGINT, Value::UBIGINT(S3Settings::DEFAULT_LIST_CONCURRENCY),
 	    [](ClientContext &, SetScope, Value &parameter) {
 		    if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
-			    throw InvalidInputException("s3_list_concurrency must be at least 1");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("s3_list_concurrency must be at least 1"));
 		    }
 	    });
 	config.AddExtensionOption("s3_uploader_max_filesize", "Maximum size of an S3 upload", LogicalType::VARCHAR, "80GB");
@@ -248,7 +256,8 @@ void S3Settings::Register(DBConfig &config) {
 	    LogicalType::UBIGINT, Value::UBIGINT(S3UploadConfig::DEFAULT_PARTS_IN_FLIGHT),
 	    [](ClientContext &, SetScope, Value &parameter) {
 		    if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
-			    throw InvalidInputException("s3_uploader_parts_in_flight must be at least 1");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                    ERR_MSG("s3_uploader_parts_in_flight must be at least 1"));
 		    }
 	    });
 	config.AddExtensionOption("s3_upload_checksum",

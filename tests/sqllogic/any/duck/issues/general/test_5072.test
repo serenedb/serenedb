@@ -55,5 +55,5 @@ NULL
 statement ok
 INSERT INTO t1 VALUES (ARRAY[(7,'g'), (NULL, 'Y')]);
 
-statement error Map keys can not be NULL
+statement error (22004) Map keys can not be NULL
 SELECT CARDINALITY(MAP_FROM_ENTRIES(list)) FROM t1;

@@ -20,7 +20,7 @@ INSERT INTO target VALUES (1), (2);
 
 # the trigger inserts a duplicate key, so the statement and its trigger are rolled back
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO target VALUES (3), (3);
 
 query

@@ -64,14 +64,14 @@ count
 
 # PostgreSQL returns a zero-column result here; SereneDB rejects it cleanly.
 onlyif serenedb
-query error
+query error (0A000)
 SELECT * FROM zerocol_tbl;
 ----
 db error: ERROR: SELECT list is empty after resolving * expressions!
 
 
 onlyif serenedb
-query error
+query error (42601)
 SELECT FROM zerocol_tbl;
 ----
 db error: ERROR: SELECT clause without selection list
@@ -79,14 +79,14 @@ db error: ERROR: SELECT clause without selection list
 
 # PostgreSQL inserts an empty row; SereneDB has no column to materialize it into.
 onlyif serenedb
-statement error
+statement error (0A000)
 INSERT INTO zerocol_tbl DEFAULT VALUES;
 ----
 db error: ERROR: cannot insert into table "zerocol_tbl" with no columns
 
 
 onlyif serenedb
-statement error
+statement error (42601)
 INSERT INTO zerocol_tbl SELECT;
 ----
 db error: ERROR: SELECT clause without selection list

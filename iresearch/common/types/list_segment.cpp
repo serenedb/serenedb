@@ -510,7 +510,7 @@ static idx_t ScanVarcharData(const ListSegmentFunctions &, ListSegmentScanState 
 			idx_t current_offset = 0;
 			while (current_offset < str_length) {
 				if (!child_state.segment) {
-					throw InternalException("Insufficient data to read string");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Insufficient data to read string"));
 				}
 				auto child_data = GetStringData(child_state.segment);
 				idx_t max_copy =
@@ -588,7 +588,7 @@ static idx_t ScanListData(const ListSegmentFunctions &functions, ListSegmentScan
 		auto child_read = child_function.scan_data(child_function, child_state, offset - starting_offset, child_vector,
 		                                           starting_offset);
 		if (child_read != offset - starting_offset) {
-			throw InternalException("Insufficient data in linked list to read list entries");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Insufficient data in linked list to read list entries"));
 		}
 		ListVector::SetListSize(result, offset);
 
@@ -750,7 +750,7 @@ void SegmentPrimitiveFunction(ListSegmentFunctions &functions) {
 
 void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType &type) {
 	if (type.id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	auto physical_type = type.InternalType();
@@ -848,7 +848,7 @@ void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType 
 		break;
 	}
 	default:
-		throw InternalException(absl::StrCat("LIST aggregate not yet implemented for ", type.ToString()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LIST aggregate not yet implemented for ", type.ToString()));
 	}
 }
 

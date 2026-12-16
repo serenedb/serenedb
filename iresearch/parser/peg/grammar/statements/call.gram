@@ -1,1 +1,2 @@
-CallStatement <- 'CALL' QualifiedTableFunction TableFunctionArguments
+CallStatement <- 'CALL' CallTarget TableFunctionArguments
+CallTarget <- QualifiedTableFunction

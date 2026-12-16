@@ -29,19 +29,19 @@ select id, ST_AsText(ST_GeomFromWKB(ST_AsWKB(g))) from t1 order by id;
 8	NULL
 
 # A WKB blob encodes exactly one root geometry
-statement error Unexpected trailing data at position 21
+statement error (22P03) Unexpected trailing data at position 21
 SELECT ST_GeomFromWKB(ST_AsWKB('POINT(1 2)'::GEOMETRY) || ST_AsWKB('POINT(9 9)'::GEOMETRY));
 
 # An empty blob is not a valid geometry (previously accepted, producing a value
 # that threw when converted back to text). The octet_length wrapper forces
 # evaluation without stringifying the geometry.
-statement error Unexpected end of binary data at position 0
+statement error (22P03) Unexpected end of binary data at position 0
 SELECT octet_length(ST_AsWKB(g)) FROM (SELECT ST_GeomFromWKB(x) AS g FROM (VALUES (''::BLOB)) t(x));
 
 # A collection must contain as many children as its header declares
 # (GEOMETRYCOLLECTION claiming two children but containing one; previously
 # accepted silently)
-statement error Unexpected end of binary data at position 30
+statement error (22P03) Unexpected end of binary data at position 30
 SELECT octet_length(ST_AsWKB(g)) FROM (SELECT ST_GeomFromWKB(x) AS g FROM (VALUES (unhex('0107000000020000000101000000000000000000F03F0000000000000040'))) t(x));
 
 # Create a table with all types and all z/m combinations

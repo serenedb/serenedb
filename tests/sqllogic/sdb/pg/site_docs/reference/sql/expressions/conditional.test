@@ -56,7 +56,7 @@ total	size
 40.00	medium
 120.00	medium
 
-statement error
+statement error (42601)
 SELECT CASE WHEN 1 = 1 THEN 'one';
 ----
 db error: ERROR: syntax error at or near ";"
@@ -127,7 +127,7 @@ id	expression	exact	text_constant
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT
     CASE status
         WHEN 'shipped', 'delivered' THEN 'done'
@@ -257,7 +257,7 @@ match	match
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 SELECT CASE WHEN total > 0 THEN total ELSE 'free' END
 FROM orders;
 ----
@@ -266,7 +266,7 @@ db error: ERROR: Could not convert string "free" to DECIMAL(8,2)
 
 # DOCS_TEST_END
 
-statement error
+statement error (42804)
 SELECT CASE WHEN total > 0 THEN total ELSE status END
 FROM orders;
 ----
@@ -322,7 +322,7 @@ id	price_per_item
 
 # DOCS_TEST_END
 
-statement error
+statement error (22012)
 SELECT total / items AS price_per_item
 FROM orders;
 ----
@@ -376,14 +376,14 @@ average_price
 
 # DOCS_TEST_END
 
-statement error
+statement error (22012)
 SELECT CASE WHEN min(items) > 0 THEN avg(total / items) END AS average_price
 FROM orders;
 ----
 db error: ERROR: Division by zero in expression <slt:ignore>
 
 
-statement error
+statement error (22012)
 SELECT
     id,
     CASE WHEN items >= 0 THEN items ELSE (SELECT max(10 / items) FROM orders) END AS never_selected
@@ -522,7 +522,7 @@ id	column_default	numbers	booleans
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P10)
 SELECT switch(status, MAP {'shipped': customer})
 FROM orders;
 ----
@@ -531,14 +531,14 @@ db error: ERROR: SWITCH expected a constant map for the cases
 
 # DOCS_TEST_END
 
-statement error
+statement error (0A000)
 SELECT switch(status, MAP {'shipped': 1, 'pending': 2.5})
 FROM orders;
 ----
 db error: ERROR: Only constant expressions are supported for keys inside SWITCH
 
 
-statement error
+statement error (0A000)
 SELECT switch(DATE '2024-03-05', MAP {DATE '2024-03-05': 'Tuesday'});
 ----
 db error: ERROR: Only constant expressions are supported for keys inside SWITCH
@@ -605,7 +605,7 @@ id	status
 
 # DOCS_TEST_BODY
 
-query error
+query error (22P02)
 SELECT 'abc'::INTEGER;
 ----
 db error: ERROR: Could not convert string 'abc' to INT32
@@ -625,7 +625,7 @@ NULL
 
 # DOCS_TEST_BODY
 
-query error
+query error (22003)
 SELECT 127::TINYINT + 1::TINYINT;
 ----
 db error: ERROR: Overflow in addition of INT8 (127 + 1)!
@@ -645,7 +645,7 @@ NULL
 
 # DOCS_TEST_BODY
 
-query error
+query error (22P02)
 WITH cte AS (FROM (VALUES ('123'), ('test'), ('235')) t(a))
 SELECT a::INTEGER AS x FROM cte;
 ----
@@ -669,7 +669,7 @@ NULL
 
 # DOCS_TEST_BODY
 
-query error
+query error (0A000)
 SELECT TRY(random())
 ----
 db error: ERROR: TRY can not be used in combination with a volatile function

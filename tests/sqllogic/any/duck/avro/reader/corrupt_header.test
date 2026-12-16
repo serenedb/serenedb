@@ -22,7 +22,7 @@ Invalid Input Error: Cannot read 4 bytes from memory buffer
 
 # DUCKDB_ERROR: Invalid Input Error: Cannot read 4 bytes from memory buffer\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_three_bytes.avro')
 
 
@@ -40,7 +40,7 @@ Invalid Input Error: Cannot read file header: Cannot read map block count: Varin
 
 # DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map block count: Varint too long\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_long_number.avro')
 
 
@@ -56,7 +56,7 @@ FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
 
 # DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: Varint too long\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
 
 
@@ -74,7 +74,7 @@ Invalid Input Error: Cannot read file header: Cannot read map key: Cannot alloca
 
 # DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map key: Cannot allocate buffer for string value\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_negative_length.avro')
 
 
@@ -92,7 +92,7 @@ FROM read_avro('${__TEST_DIR__}/header_no_schema.avro')
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: File header doesn't contain a schema\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_no_schema.avro')
 
 
@@ -108,7 +108,7 @@ FROM read_avro('${__TEST_DIR__}/header_cut_in_count.avro')
 
 # DUCKDB_ERROR: <slt:ignore>Cannot read map block count<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_cut_in_count.avro')
 
 
@@ -124,7 +124,7 @@ FROM read_avro('${__TEST_DIR__}/header_cut_in_byte_size.avro')
 
 # DUCKDB_ERROR: <slt:ignore>Cannot read map block size<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_cut_in_byte_size.avro')
 
 
@@ -140,14 +140,14 @@ FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')
 
 # DUCKDB_ERROR: <slt:ignore>Cannot read map key: Cannot read string length<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')
 
 
 statement ok
 COPY (SELECT from_hex('4F626A0102166176726F2E736368656D610C226C6F6E6722005D4E1AC0')::BLOB) TO '${__TEST_DIR__}/header_cut_in_sync.avro' (FORMAT BLOB)
 
-statement error
+statement error (22P04)
 FROM read_avro('${__TEST_DIR__}/header_cut_in_sync.avro')
 ----
 <slt:ignore>

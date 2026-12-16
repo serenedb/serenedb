@@ -49,7 +49,7 @@ struct TryAbsOperator {
 template <>
 inline int8_t TryAbsOperator::Operation(int8_t input) {
 	if (input == NumericLimits<int8_t>::Minimum()) {
-		throw OutOfRangeException("Overflow on abs(%d)", input);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow on abs(", input, ")"));
 	}
 	return AbsOperator::Operation<int8_t, int8_t>(input);
 }
@@ -57,7 +57,7 @@ inline int8_t TryAbsOperator::Operation(int8_t input) {
 template <>
 inline int16_t TryAbsOperator::Operation(int16_t input) {
 	if (input == NumericLimits<int16_t>::Minimum()) {
-		throw OutOfRangeException("Overflow on abs(%d)", input);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow on abs(", input, ")"));
 	}
 	return AbsOperator::Operation<int16_t, int16_t>(input);
 }
@@ -65,7 +65,7 @@ inline int16_t TryAbsOperator::Operation(int16_t input) {
 template <>
 inline int32_t TryAbsOperator::Operation(int32_t input) {
 	if (input == NumericLimits<int32_t>::Minimum()) {
-		throw OutOfRangeException("Overflow on abs(%d)", input);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow on abs(", input, ")"));
 	}
 	return AbsOperator::Operation<int32_t, int32_t>(input);
 }
@@ -73,7 +73,7 @@ inline int32_t TryAbsOperator::Operation(int32_t input) {
 template <>
 inline int64_t TryAbsOperator::Operation(int64_t input) {
 	if (input == NumericLimits<int64_t>::Minimum()) {
-		throw OutOfRangeException("Overflow on abs(%d)", input);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow on abs(", input, ")"));
 	}
 	return AbsOperator::Operation<int64_t, int64_t>(input);
 }
@@ -81,7 +81,7 @@ inline int64_t TryAbsOperator::Operation(int64_t input) {
 template <>
 inline hugeint_t TryAbsOperator::Operation(hugeint_t input) {
 	if (input == NumericLimits<hugeint_t>::Minimum()) {
-		throw OutOfRangeException("Overflow on abs(%s)", input.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow on abs(", input.ToString(), ")"));
 	}
 	return AbsOperator::Operation<hugeint_t, hugeint_t>(input);
 }

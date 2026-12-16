@@ -171,7 +171,7 @@ public:
 	                             ClientContext *context = nullptr) {
 		for (auto &pair : provided) {
 			if (!expected.count(pair.first)) {
-				throw InvalidInputException(ExcessValuesException(expected, provided));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(ExcessValuesException(expected, provided)));
 			}
 		}
 		for (auto &pair : expected) {
@@ -184,7 +184,8 @@ public:
 			    ClientConfig::GetConfig(*context).GetUserVariable(identifier, variable_value)) {
 				continue;
 			}
-			throw InvalidInputException(MissingValuesException(expected, provided, context));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+			                ERR_MSG(MissingValuesException(expected, provided, context)));
 		}
 	}
 

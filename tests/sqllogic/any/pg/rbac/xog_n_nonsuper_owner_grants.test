@@ -102,7 +102,7 @@ n
 
 
 connection c_rd user=xog_n_reader password=xog_n_reader_pw
-statement error
+statement error (42501)
 INSERT INTO xog_n_iceberg VALUES (2, 'nope');
 ----
 db error: ERROR: permission denied for table xog_n_iceberg<slt:ignore>
@@ -138,7 +138,7 @@ t	f
 
 # And the revoke is enforced on the real path.
 connection c_wr user=xog_n_writer password=xog_n_writer_pw
-statement error
+statement error (42501)
 INSERT INTO xog_n_iceberg VALUES (3, 'gone');
 ----
 db error: ERROR: permission denied for table xog_n_iceberg<slt:ignore>

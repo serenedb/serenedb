@@ -178,8 +178,9 @@ void DBConfig::RegisterArrowExtension(const ArrowTypeExtension &extension) const
 	lock_guard<mutex> l(arrow_extensions->lock);
 	auto extension_info = extension.GetInfo();
 	if (arrow_extensions->type_extensions.find(extension_info) != arrow_extensions->type_extensions.end()) {
-		throw NotImplementedException("Arrow Extension with configuration %s is already registered",
-		                              extension_info.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+		                ERR_MSG("Arrow Extension with configuration ", extension_info.ToString(),
+		                        " is already registered"));
 	}
 	arrow_extensions->type_extensions[extension_info] = extension;
 	if (extension.HasType()) {
@@ -261,7 +262,8 @@ struct ArrowJson {
 		} else if (format == "vu") {
 			return make_uniq<ArrowType>(LogicalType::JSON(), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for arrow.json", format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Arrow extension type \"", format, "\" not supported for arrow.json"));
 	}
 
 	static void PopulateSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &schema, const LogicalType &type,
@@ -291,7 +293,8 @@ struct ArrowBit {
 		} else if (format == "vz") {
 			return make_uniq<ArrowType>(LogicalType::BIT, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for BIT type", format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Arrow extension type \"", format, "\" not supported for BIT type"));
 	}
 
 	static void PopulateSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &schema, const LogicalType &type,
@@ -324,7 +327,8 @@ struct ArrowBignum {
 		} else if (format == "vz") {
 			return make_uniq<ArrowType>(LogicalType::BIGNUM, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for Bignum", format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Arrow extension type \"", format, "\" not supported for Bignum"));
 	}
 
 	static void PopulateSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &schema, const LogicalType &type,
@@ -380,17 +384,18 @@ struct ArrowGeometry {
 			JSONParseError error;
 			auto doc = JSONDocument::TryParse(extension_metadata.data(), extension_metadata.size(), error);
 			if (!doc) {
-				throw SerializationException("Invalid JSON in GeoArrow metadata");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Invalid JSON in GeoArrow metadata"));
 			}
 
 			auto val = doc->GetRoot();
 			if (!val.IsObject()) {
-				throw SerializationException("Invalid GeoArrow metadata: not a JSON object");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("Invalid GeoArrow metadata: not a JSON object"));
 			}
 
 			auto edges = val.GetMember("edges");
 			if (edges.IsString() && edges.GetString() != "planar") {
-				throw NotImplementedException("Can't import non-planar edges");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Can't import non-planar edges"));
 			}
 
 			// Pick out the CRS if present
@@ -417,7 +422,8 @@ struct ArrowGeometry {
 		if (format == "vz") {
 			return make_uniq<ArrowType>(std::move(geo_type), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
-		throw InvalidInputException("Arrow extension type \"%s\" not supported for geoarrow.wkb", format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Arrow extension type \"", format, "\" not supported for geoarrow.wkb"));
 	}
 
 	static void WriteCRS(JSONStringWriter &writer, const CoordinateReferenceSystem &crs, ClientContext &context) {
@@ -449,7 +455,7 @@ struct ArrowGeometry {
 				writer.Key("crs");
 				writer.Value(*projjson_doc->GetRoot().GetNode());
 			} else {
-				throw SerializationException("Could not parse PROJJSON CRS for GeoArrow metadata");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Could not parse PROJJSON CRS for GeoArrow metadata"));
 			}
 		} break;
 		case CoordinateReferenceSystemType::AUTH_CODE: {
@@ -471,8 +477,8 @@ struct ArrowGeometry {
 			writer.String(crs_def);
 		} break;
 		default:
-			throw SerializationException("Could not serialize CRS of type %d for GeoArrow metadata",
-			                             static_cast<int>(crs.GetType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Could not serialize CRS of type ", static_cast<int>(crs.GetType()),
+			                        " for GeoArrow metadata"));
 		}
 	}
 
@@ -582,8 +588,9 @@ struct ArrowVariant {
 	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
 		if (!schema.format || std::string_view(schema.format) != "+s") {
-			throw InvalidInputException("arrow.parquet.variant column must have a struct storage type, got format '%s'",
-			                            schema.format ? schema.format : "(none)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("arrow.parquet.variant column must have a struct storage type, got format '",
+			                        schema.format ? schema.format : "(none)", "'"));
 		}
 		idx_t metadata_idx = DConstants::INVALID_INDEX;
 		idx_t value_idx = DConstants::INVALID_INDEX;
@@ -596,20 +603,19 @@ struct ArrowVariant {
 			} else if (name == "typed_value") {
 				// TODO: support shredded variants — the value has to be re-assembled from typed_value
 				// (and, when both are present, merged with the residual value field).
-				throw NotImplementedException(
-				    "arrow.parquet.variant column with a 'typed_value' field (a shredded variant) is not supported "
-				    "yet");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("arrow.parquet.variant column with a 'typed_value' field (a shredded "
+				                        "variant) is not supported yet"));
 			} else {
-				throw InvalidInputException(
-				    "arrow.parquet.variant column has an unexpected or duplicate field '%s' (expected 'metadata' and "
-				    "'value')",
-				    name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("arrow.parquet.variant column has an unexpected or duplicate field '", name,
+				                        "' (expected 'metadata' and 'value')"));
 			}
 		}
 		if (metadata_idx == DConstants::INVALID_INDEX || value_idx == DConstants::INVALID_INDEX) {
-			throw InvalidInputException(
-			    "arrow.parquet.variant column must have a 'metadata' and a 'value' field, got %lld children",
-			    schema.n_children);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("arrow.parquet.variant column must have a 'metadata' and a 'value' field, got ",
+			                        schema.n_children, " children"));
 		}
 		vector<shared_ptr<ArrowType>> children;
 		child_list_t<LogicalType> storage_children;
@@ -621,8 +627,9 @@ struct ArrowVariant {
 			// declared BLOB storage here and then reinterpreted as bytes by the decode.
 			const auto child_type = children.back()->GetDuckType(true);
 			if (child_type.id() != LogicalTypeId::BLOB) {
-				throw InvalidInputException("arrow.parquet.variant field '%s' must be a binary type, got %s",
-				                            schema.children[i]->name, child_type.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("arrow.parquet.variant field '", schema.children[i]->name,
+				                        "' must be a binary type, got ", child_type.ToString()));
 			}
 			storage_children.emplace_back(schema.children[i]->name, LogicalType::BLOB);
 		}

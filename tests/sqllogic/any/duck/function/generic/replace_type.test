@@ -8,7 +8,7 @@ SELECT replace_type('  42', NULL::VARCHAR, NULL::INT)
 ----
 42
 
-statement error
+statement error (22P02)
 SELECT replace_type('hello', NULL::VARCHAR, NULL::INT)
 
 statement ok
@@ -46,7 +46,7 @@ EXECUTE v1(NULL::VARCHAR)
  42
 
 # cast to NULL
-statement error cannot be used to replace type with NULL
+statement error (42804) cannot be used to replace type with NULL
 SELECT replace_type(42, NULL::INTEGER, NULL);
 
 # works within struct

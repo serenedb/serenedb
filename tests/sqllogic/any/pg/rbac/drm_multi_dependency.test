@@ -123,7 +123,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -143,7 +143,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -163,7 +163,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -171,7 +171,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 # A plain (RESTRICT) revoke of vedernikoff's own grant is itself refused while the
 # dependent grant to kostya exists -- so it cannot clear the dependency alone.
-statement error
+statement error (2BP01)
 REVOKE SELECT ON drm_mop FROM dmd_vedernikoff RESTRICT;
 ----
 db error: ERROR: dependent privileges exist
@@ -187,7 +187,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -258,7 +258,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -298,7 +298,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -319,7 +319,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -339,7 +339,7 @@ db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

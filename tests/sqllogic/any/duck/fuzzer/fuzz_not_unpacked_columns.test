@@ -3,43 +3,43 @@ show-column-names false
 statement ok
 CREATE TABLE v00 (c01 INT, c02 STRING);
 
-statement error
+statement error (0A000)
 SELECT NOT (*COLUMNS(*)) FROM v00;
 ----
 <slt:ignore>*COLUMNS() can not be used together with the 'OPERATOR_NOT' operator<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT (*COLUMNS(*) IS NOT NULL) FROM v00;
 ----
 <slt:ignore>*COLUMNS() can not be used together with the 'OPERATOR_IS_NOT_NULL' operator<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT (*COLUMNS(*) IS NULL) FROM v00;
 ----
 <slt:ignore>*COLUMNS() can not be used together with the 'OPERATOR_IS_NULL' operator<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT (*COLUMNS(*))[2] FROM v00;
 ----
 <slt:ignore>*COLUMNS() can not be used together with the 'ARRAY_EXTRACT' operator<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT (*COLUMNS(*))[2:1:0] FROM v00;
 ----
 <slt:ignore>*COLUMNS() can not be used together with the 'ARRAY_SLICE' operator<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT (*COLUMNS(*)).a FROM v00;
 ----
 <slt:ignore>*COLUMNS() can not be used together with the 'STRUCT_EXTRACT' operator<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT construct_array(*COLUMNS(*)) FROM v00;
 ----
 <slt:ignore>*COLUMNS() can not be used together with the 'ARRAY_CONSTRUCTOR' operator<slt:ignore>

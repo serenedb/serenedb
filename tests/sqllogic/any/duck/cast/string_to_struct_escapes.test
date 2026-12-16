@@ -41,11 +41,11 @@ SELECT $${first name: John, age: 30}$$::STRUCT("first name" VARCHAR, age INT);
 (John,30)
 
 # Invalid: Value contains a quote that isn't escaped
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $${name: "John "Doe"}$$::STRUCT(name VARCHAR);
 
 # second key has no ending character (:)
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $${name: John, age, 30}$$::STRUCT(name VARCHAR, age INT);
 
 # Name is free to contain `,`, only `:` is problematic
@@ -55,11 +55,11 @@ SELECT $${user,name: Alice, age: 30}$$::STRUCT("user,name" VARCHAR, age INT);
 (Alice,30)
 
 # Invalid: Contains an unescaped closing bracket
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $${name: Alice, age: 30})$$::STRUCT(name VARCHAR, age INT);
 
 # Invalid: Name contains a backslash
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $${"backslash\name": value}$$::STRUCT("backslash\name" VARCHAR);
 
 # Valid: Name contains a backslash outside of quotes, interpreted as literal
@@ -69,11 +69,11 @@ SELECT $${backslash\name: value}$$::STRUCT("backslash\name" VARCHAR) a, a::VARCH
 (value)	(value)	t
 
 # first `:` is not escaped, won't match the "name:" struct key
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $${name: test, value: 30}$$::STRUCT("name:" VARCHAR, value INT);
 
 # Invalid: Name can contain escaped `:`, but only in quotes
-statement error
+statement error (22P02)
 SELECT $${name\:: test, value: 30}$$::STRUCT("name:" VARCHAR, value INT);
 ----
 <slt:ignore>can't be cast to the destination type STRUCT("name:" VARCHAR, "value" INTEGER)<slt:ignore>
@@ -105,7 +105,7 @@ SELECT $${{\'name\'}: John, age: 3}$$::STRUCT("{'name'}" VARCHAR, age INT);
 (John,3)
 
 # Invalid: Unterminated string value
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $${name: "John, age: 30}$$::STRUCT(name VARCHAR, age INT);
 
 query
@@ -131,7 +131,7 @@ SELECT $${description: "Special characters: \\, \", \', (, )"}$$::STRUCT(descrip
 ----
 ("Special characters: \\\\, "", ', (, )")
 
-statement error
+statement error (22P02)
 SELECT $${first\ name: "John", age: 30}$$::STRUCT("first name" VARCHAR, age INT);
 ----
 <slt:ignore>can't be cast to the destination type STRUCT("first name" VARCHAR, age INTEGER)<slt:ignore>
@@ -149,7 +149,7 @@ SELECT $${\"quote at start\": "value", age: 30}$$::STRUCT("""quote at start""" V
 ----
 (value,30)
 
-statement error
+statement error (22P02)
 SELECT $${backslash\\name: "John Doe", age: 30}$$::STRUCT("backslash\name" VARCHAR, age INT);
 ----
 <slt:ignore>can't be cast to the destination type STRUCT("backslash\name" VARCHAR, age INTEGER)<slt:ignore>
@@ -161,7 +161,7 @@ SELECT $${"backslash\\name": "John Doe", age: 30}$$::STRUCT("backslash\name" VAR
 ----
 ("John Doe",30)
 
-statement error
+statement error (22P02)
 SELECT $${user\,name: "Alice", age: 25}$$::STRUCT("user,name" VARCHAR, age INT);
 ----
 <slt:ignore>can't be cast to the destination type STRUCT("user,name" VARCHAR, age INTEGER)<slt:ignore>
@@ -179,7 +179,7 @@ SELECT $${"user,name": "Alice", age: 25}$$::STRUCT("user,name" VARCHAR, age INT)
 ----
 (Alice,25)
 
-statement error
+statement error (22P02)
 SELECT $${user\(name\): "Alice", status: "active"}$$::STRUCT("user(name)" VARCHAR, status VARCHAR);
 ----
 <slt:ignore>can't be cast to the destination type STRUCT("user(name)" VARCHAR, status VARCHAR)<slt:ignore>
@@ -203,14 +203,14 @@ SELECT $${"user\ name\ ": "Alice", "age ": 25}$$::STRUCT("user name " VARCHAR, "
 ----
 (Alice,25)
 
-statement error
+statement error (22P02)
 SELECT $${user\ name\ : "Alice", age\ : 25}$$::STRUCT("user name " VARCHAR, "age " INT);
 ----
 <slt:ignore>can't be cast to the destination type STRUCT("user name " VARCHAR, "age " INTEGER)<slt:ignore>
 
 
 # Invalid: Name contains unescaped quote
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $${"quote"start": "value", age: 30}$$::STRUCT("quote""start" VARCHAR, age INT);
 
 # Valid: Name contains unescaped backslash outside of quotes
@@ -231,7 +231,7 @@ SELECT $${\": "value", age: 30}$$::STRUCT("""" VARCHAR, age INTEGER)
 ----
 (value,30)
 
-statement error
+statement error (22P02)
 SELECT $${\\: "escaped", age: 30}$$::STRUCT("\" VARCHAR, age INT);
 ----
 <slt:ignore>can't be cast to the destination type STRUCT("\" VARCHAR, age INTEGER)<slt:ignore>

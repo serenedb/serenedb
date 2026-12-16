@@ -31,21 +31,21 @@ CREATE TABLE g14_t(pk INTEGER PRIMARY KEY,
                    g  GEOMETRY('OGC:CRS84'));
 
 # (a) VARCHAR expression -- upper(v)
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_v ON g14_t USING inverted(pk) INCLUDE ((upper(v)));
 ----
 db error: ERROR: syntax error at or near "("
 
 
 # (b) INTEGER expression -- n * 2
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_n ON g14_t USING inverted(pk) INCLUDE ((n * 2));
 ----
 db error: ERROR: syntax error at or near "("
 
 
 # (c) DATE expression -- d + INTERVAL '1 day'
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_d ON g14_t USING inverted(pk)
     INCLUDE ((d + INTERVAL '1 day'));
 ----
@@ -53,7 +53,7 @@ db error: ERROR: syntax error at or near "("
 
 
 # (d) TIMESTAMP expression -- ts + INTERVAL '1 hour'
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_ts ON g14_t USING inverted(pk)
     INCLUDE ((ts + INTERVAL '1 hour'));
 ----
@@ -61,14 +61,14 @@ db error: ERROR: syntax error at or near "("
 
 
 # (e) BOOLEAN expression -- NOT bo
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_bo ON g14_t USING inverted(pk) INCLUDE ((NOT bo));
 ----
 db error: ERROR: syntax error at or near "("
 
 
 # (f) FLOAT expression -- f * 1.0::FLOAT (constant-fold-resistant cast)
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_f ON g14_t USING inverted(pk)
     INCLUDE ((f * 1.0::FLOAT));
 ----
@@ -76,7 +76,7 @@ db error: ERROR: syntax error at or near "("
 
 
 # (g) JSON-extract expression -- j->>'type'
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_j ON g14_t USING inverted(pk) INCLUDE ((j->>'type'));
 ----
 db error: ERROR: syntax error at or near "("
@@ -86,7 +86,7 @@ db error: ERROR: syntax error at or near "("
 # identity is rejected by the IncludedColumn grammar (no Parens
 # alternative), confirming the rejection is syntactic and independent of
 # the inner expression's shape or type.
-statement error
+statement error (42601)
 CREATE INDEX g14_inc_expr_g ON g14_t USING inverted(pk) INCLUDE ((g));
 ----
 db error: ERROR: syntax error at or near "("
@@ -342,7 +342,7 @@ statement ok
 CREATE INDEX g16_imp_uh ON g16_t USING inverted(pk, uh);
 
 # (c) implicit (no opclass) on BIT: bitstring is Unsupported.
-statement error
+statement error (42804)
 CREATE INDEX g16_imp_bi ON g16_t USING inverted(pk, bi);
 ----
 db error: ERROR: Column 'bi' has unsupported type BIT and can not be indexed
@@ -350,14 +350,14 @@ db error: ERROR: Column 'bi' has unsupported type BIT and can not be indexed
 
 # (d) implicit (no opclass) on ENUM: the type's alias (from CREATE TYPE) is
 #     what ToString surfaces, so the error names the user-visible type name.
-statement error
+statement error (42804)
 CREATE INDEX g16_imp_en ON g16_t USING inverted(pk, en);
 ----
 db error: ERROR: Column 'en' has unsupported type g16_enum_t and can not be indexed
 
 
 # (e) implicit (no opclass) on VARIANT: STRUCT-backed catch-all type, Unsupported.
-statement error
+statement error (42804)
 CREATE INDEX g16_imp_vr ON g16_t USING inverted(pk, vr);
 ----
 db error: ERROR: Column 'vr' has unsupported type VARIANT and can not be indexed
@@ -373,7 +373,7 @@ statement ok
 CREATE INDEX g16_imp_ld ON g16_t USING inverted(pk, ld);
 
 # (h) implicit (no opclass) on LIST<INTERVAL>.
-statement error
+statement error (42804)
 CREATE INDEX g16_imp_li ON g16_t USING inverted(pk, li);
 ----
 db error: ERROR: Column 'li' has unsupported type INTERVAL[] and can not be indexed

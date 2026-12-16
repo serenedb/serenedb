@@ -13,16 +13,16 @@ statement ok
 SET debug_verify_column_bindings = true;
 
 # Projecting the outer list through lateral UNNEST must raise Conversion Error, not INTERNAL.
-statement error Could not convert string 'x' to BOOL
+statement error (22P02) Could not convert string 'x' to BOOL
 SELECT t0.c1 FROM t0, unnest(t0.c1) AS x(c0) WHERE CAST('x' AS BOOLEAN);
 
-statement error Could not convert string 'x' to BOOL
+statement error (22P02) Could not convert string 'x' to BOOL
 SELECT t0.c1, x.c0 FROM t0, unnest(t0.c1) AS x(c0) WHERE CAST('x' AS BOOLEAN);
 
-statement error Could not convert string 'x' to BOOL
+statement error (22P02) Could not convert string 'x' to BOOL
 SELECT 1 FROM t0, unnest(t0.c1) AS x(c0) WHERE CAST('x' AS BOOLEAN);
 
-statement error Could not convert string 'x' to BOOL
+statement error (22P02) Could not convert string 'x' to BOOL
 SELECT t0.c1 FROM t0 WHERE CAST('x' AS BOOLEAN);
 
 query

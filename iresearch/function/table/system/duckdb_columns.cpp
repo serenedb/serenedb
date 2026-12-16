@@ -268,8 +268,7 @@ unique_ptr<ColumnHelper> ColumnHelper::Create(ClientContext &context, SchemaCata
 		result = make_uniq<ViewColumnHelper>(context, entry.Cast<ViewCatalogEntry>());
 		break;
 	default:
-		throw NotImplementedException({{"catalog_type", string(CatalogTypeToString(entry.type))}},
-		                              "Unsupported catalog type for duckdb_columns");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported catalog type for duckdb_columns: ", CatalogTypeToString(entry.type)));
 	}
 	result->listed_schema = schema;
 	return result;

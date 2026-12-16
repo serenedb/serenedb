@@ -5,19 +5,19 @@ unnest1	unnest2
 1	2
 
 
-statement error
+statement error (0A000)
 SELECT 1 + unnest([1], [2]);
 ----
 db error: ERROR: UNNEST() with multiple arguments can only be applied as the root element of a SELECT expression
 
 
-statement error
+statement error (0A000)
 SELECT abs(unnest([1], [2]));
 ----
 db error: ERROR: UNNEST() with multiple arguments can only be applied as the root element of a SELECT expression
 
 
-statement error
+statement error (0A000)
 SELECT unnest([[1]], recursive := unnest([true], [false]));
 ----
 db error: ERROR: UNNEST() with multiple arguments can only be applied as the root element of a SELECT expression

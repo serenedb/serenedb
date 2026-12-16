@@ -263,7 +263,7 @@ statement ok
 SET statement_timeout = '5s';
 
 
-statement error
+statement error (42704)
 SET work_mem = '8MB';
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>

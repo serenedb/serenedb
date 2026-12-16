@@ -15,7 +15,7 @@ void HTTPFSParams::PrepareTransportReuseDomain() {
 	if (!transport_reuse_config.reuse_domain.IsValid() ||
 	    transport_reuse_config.reuse_domain.GetIndex() != GetTransportReuseDomain() ||
 	    !transport_reuse_config.Matches(*this)) {
-		throw InvalidInputException("HTTP transport parameters changed after their reuse domain was captured");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP transport parameters changed after their reuse domain was captured"));
 	}
 }
 
@@ -63,7 +63,7 @@ void HTTPFSUtil::SetTransportReuseDomain(HTTPFSParams &params) {
 		}
 	}
 	if (next_transport_reuse_domain == DConstants::INVALID_INDEX) {
-		throw InternalException("HTTPFS transport reuse domain identifiers exhausted");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTPFS transport reuse domain identifiers exhausted"));
 	}
 	config.reuse_domain = next_transport_reuse_domain++;
 	if (transport_reuse_domains.size() == MAX_TRANSPORT_REUSE_DOMAINS) {

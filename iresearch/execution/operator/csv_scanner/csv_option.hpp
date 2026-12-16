@@ -117,7 +117,7 @@ private:
 
 	template <typename U>
 	std::string FormatValueInternal(const U &val) const {
-		throw InternalException("Type not accepted as CSV Option.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Type not accepted as CSV Option."));
 	}
 
 	std::string FormatValueInternal(const std::string &val) const {
@@ -146,7 +146,7 @@ private:
 		case NewLineIdentifier::NOT_SET:
 			return "Single-Line File";
 		default:
-			throw InternalException("Invalid Newline Detected.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Newline Detected."));
 		}
 	}
 

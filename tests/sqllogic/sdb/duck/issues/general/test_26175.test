@@ -6,28 +6,28 @@ control comparemode duckdb
 statement ok
 CREATE TABLE w (i INT UNIQUE, j INT, g AS (j * 2));
 
-statement error Table "w" does not have a column with name "zz"
+statement error (42703) Table "w" does not have a column with name "zz"
 INSERT INTO w (zz) SELECT 1 ON CONFLICT DO NOTHING;
 
-statement error expected 1 columns but 2 values were supplied
+statement error (42601) expected 1 columns but 2 values were supplied
 INSERT OR IGNORE INTO w (i) SELECT 5, 6;
 
-statement error expected 2 columns but 1 values were supplied
+statement error (42601) expected 2 columns but 1 values were supplied
 INSERT OR IGNORE INTO w (i, j) SELECT 5;
 
-statement error table "w" has 2 columns but 3 values were supplied
+statement error (42601) table "w" has 2 columns but 3 values were supplied
 INSERT OR IGNORE INTO w SELECT 5, 6, 7;
 
-statement error Cannot insert a non-DEFAULT value into generated column
+statement error (428C9) Cannot insert a non-DEFAULT value into generated column
 INSERT INTO w (g) VALUES (4) ON CONFLICT DO NOTHING;
 
-statement error Cannot insert into a generated column
+statement error (428C9) Cannot insert into a generated column
 INSERT INTO w (g) SELECT 4 ON CONFLICT DO NOTHING;
 
-statement error Duplicate column name
+statement error (42701) Duplicate column name
 INSERT INTO w (i, i) VALUES (1, 2) ON CONFLICT DO NOTHING;
 
-statement error expected 1 columns but 2 values were supplied
+statement error (42601) expected 1 columns but 2 values were supplied
 INSERT INTO w (i) VALUES (1, 2) ON CONFLICT DO NOTHING;
 
 query
@@ -69,13 +69,13 @@ SELECT * FROM w ORDER BY i;
 5	NULL	NULL
 
 # BY NAME takes neither a VALUES list nor a column list, as for a plain INSERT
-statement error INSERT BY NAME can only be used when inserting from a SELECT statement
+statement error (42601) INSERT BY NAME can only be used when inserting from a SELECT statement
 INSERT INTO w BY NAME VALUES (1) ON CONFLICT DO NOTHING;
 
-statement error INSERT BY NAME cannot be combined with an explicit column list
+statement error (42601) INSERT BY NAME cannot be combined with an explicit column list
 INSERT INTO w BY NAME (i) SELECT 1 AS i ON CONFLICT DO NOTHING;
 
-statement error INSERT BY NAME cannot be combined with with DEFAULT VALUES
+statement error (42601) INSERT BY NAME cannot be combined with with DEFAULT VALUES
 INSERT INTO w BY NAME DEFAULT VALUES ON CONFLICT DO NOTHING;
 
 # RETURNING from a SELECT source, and a prepared statement rebound after the table changed

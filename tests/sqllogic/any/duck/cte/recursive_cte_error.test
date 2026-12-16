@@ -12,7 +12,7 @@ INSERT INTO tag VALUES
   (9, 'Art',    NULL)
 ;
 
-statement error
+statement error (22P02)
 WITH RECURSIVE tag_hierarchy(id, source, path, target) AS (
   SELECT id, name, name AS path, NULL::INTEGER AS target -- this should be '' for correct behaviour
   FROM tag

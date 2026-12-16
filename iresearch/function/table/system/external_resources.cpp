@@ -92,9 +92,8 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	if (!type.search_path.empty()) {
 		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type.search_path).ToSQLString()));
 		if (set_res->HasError()) {
-			throw InvalidInputException("external resource discovery for type \"%s\": failed to set the type's "
-			                            "registration search path: %s",
-			                            type.name, set_res->GetError());
+			set_res->GetErrorObject().Throw(absl::StrCat("external resource discovery for type \"", type.name,
+			                                             "\": failed to set the type's registration search path: "));
 		}
 	}
 	auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type.list_function).ToString(),
@@ -106,12 +105,12 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	try {
 		res = con.Query(sql);
 	} catch (const std::exception &ex) {
-		throw InvalidInputException("external resource discovery for type \"%s\": the list callback \"%s\" failed: %s",
-		                            type.name, type.list_function, ErrorData(ex).RawMessage());
+		ErrorData(ex).Throw(absl::StrCat("external resource discovery for type \"", type.name,
+		                                 "\": the list callback \"", type.list_function, "\" failed: "));
 	}
 	if (res->HasError()) {
-		throw InvalidInputException("external resource discovery for type \"%s\": the list callback \"%s\" failed: %s",
-		                            type.name, type.list_function, res->GetError());
+		res->GetErrorObject().Throw(absl::StrCat("external resource discovery for type \"", type.name,
+		                                         "\": the list callback \"", type.list_function, "\" failed: "));
 	}
 	// Resolve the columns we consume by name; only `handle` is required.
 	idx_t handle_idx = DConstants::INVALID_INDEX, reference_idx = DConstants::INVALID_INDEX,
@@ -127,9 +126,9 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 		}
 	}
 	if (handle_idx == DConstants::INVALID_INDEX) {
-		throw InvalidInputException(
-		    "external resource discovery for type \"%s\": the list callback \"%s\" did not return a \"handle\" column",
-		    type.name, type.list_function);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("external resource discovery for type \"", type.name, "\": the list callback \"",
+		                        type.list_function, "\" did not return a \"handle\" column"));
 	}
 	auto res_rows = res->Collection().GetRows();
 	for (idx_t r = 0; r < res->RowCount(); r++) {
@@ -242,7 +241,8 @@ static unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext &cont
 	auto result = make_uniq<RegisterExternalResourceBindData>();
 	auto &resource = result->resource;
 	if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
-		throw InvalidInputException("register_external_resource: the type and name must not be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("register_external_resource: the type and name must not be NULL"));
 	}
 	resource.type = StringValue::Get(input.inputs[0]);
 	resource.name = StringValue::Get(input.inputs[1]);
@@ -325,7 +325,8 @@ static unique_ptr<FunctionData> DeregisterExternalResourceBind(ClientContext &co
                                                                vector<Identifier> &names) {
 	auto result = make_uniq<DeregisterExternalResourceBindData>();
 	if (input.inputs[0].IsNull() || StringValue::Get(input.inputs[0]).empty()) {
-		throw InvalidInputException("deregister_external_resource: the name must not be NULL or empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("deregister_external_resource: the name must not be NULL or empty"));
 	}
 	result->name = StringValue::Get(input.inputs[0]);
 	return_types.emplace_back(LogicalType::BOOLEAN);
@@ -346,7 +347,8 @@ static void DeregisterExternalResourceFunction(ClientContext &context, TableFunc
 	auto &bind_data = data_p.bind_data->Cast<DeregisterExternalResourceBindData>();
 	auto removed = ExternalResourcesManager::Get(context).Remove(bind_data.name);
 	if (!removed) {
-		throw InvalidInputException("deregister_external_resource: \"%s\" is not registered", bind_data.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("deregister_external_resource: \"", bind_data.name, "\" is not registered"));
 	}
 	output.data[0].Append(Value::BOOLEAN(true));
 	state.done = true;

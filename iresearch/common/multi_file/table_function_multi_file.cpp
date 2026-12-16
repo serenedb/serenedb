@@ -84,8 +84,9 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
                                            const MultiFileOptions &file_options, bool schema_only,
                                            optional_ptr<const FunctionData> file_bind_data) {
 	if (!function.bind) {
-		throw InternalException("Table function %s cannot be wrapped in a multi file function - it has no bind",
-		                        function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name),
+		                        " cannot be wrapped in a multi file function - it has no bind"));
 	}
 	vector<Value> inputs;
 	inputs.emplace_back(file.path);
@@ -122,8 +123,10 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
 		columns = settings.get_file_columns(context, *bind_data);
 	} else if (!file_info.columns.empty()) {
 		if (file_info.columns.size() != names.size()) {
-			throw InternalException("Table function %s described %llu columns of file \"%s\", but bound %llu",
-			                        function.name, file_info.columns.size(), file.path, names.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name), " described ",
+			                        file_info.columns.size(), " columns of file \"", file.path, "\", but bound ",
+			                        names.size()));
 		}
 		columns = std::move(file_info.columns);
 	} else {
@@ -186,7 +189,9 @@ unique_ptr<BaseStatistics> TableFunctionFileReader::GetVirtualColumnStatistics(C
 
 void TableFunctionFileReader::AddVirtualColumn(column_t virtual_column_id) {
 	if (!function.get_virtual_columns) {
-		throw NotImplementedException("Table function %s does not support reading virtual columns", function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name),
+		                        " does not support reading virtual columns"));
 	}
 	// our caller has given this virtual column an index of its own, past the columns the function bound - the
 	// function is told which virtual column that index stands for when it is initialized
@@ -479,7 +484,8 @@ TableFunctionMultiFileWrapper::TableFunctionMultiFileWrapper(TableFunction funct
 }
 
 unique_ptr<MultiFileReaderInterface> TableFunctionMultiFileWrapper::CreateInterface(ClientContext &context) {
-	throw InternalException("TableFunctionMultiFileWrapper is constructed from the function info instead");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("TableFunctionMultiFileWrapper is constructed from the function info instead"));
 }
 
 unique_ptr<MultiFileReaderInterface> TableFunctionMultiFileWrapper::Copy() {
@@ -564,12 +570,14 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(const Identifier &key, cons
 		return ConvertVectorToValue(values);
 	}
 	if (values.size() > 1) {
-		throw BinderException("COPY parameter %s expects a single argument", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key), " expects a single argument"));
 	}
 	if (values.empty()) {
 		// a bare option is a shorthand for setting a flag - only boolean parameters can be given like that
 		if (type.id() != LogicalTypeId::BOOLEAN) {
-			throw BinderException("COPY parameter %s expects a single argument", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key), " expects a single argument"));
 		}
 		return Value::BOOLEAN(true);
 	}
@@ -843,8 +851,8 @@ static unique_ptr<FunctionData> TableFunctionMultiFileBind(ClientContext &contex
 	if (!input.table_function.function_info) {
 		// the wrapped function is reached through the function info, which a caller binding the function itself has
 		// to pass along
-		throw InvalidInputException("Multi-file table function %s was bound without its function info",
-		                            input.table_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Multi-file table function ", SQLQuotedIdentifier::ToString(input.table_function.GetName()),
+		                        " was bound without its function info"));
 	}
 	auto &info = input.table_function.function_info->Cast<TableFunctionMultiFileInfo>();
 	return TableFunctionMultiFileWrapper::MultiFileBindWith(context, input, return_types, names, info.function,
@@ -992,9 +1000,10 @@ TableFunction TableFunctionMultiFileWrapper::CreateFunction(TableFunction single
 	auto &wrapped_signature = single_file_function.GetSignature();
 	if (wrapped_signature.GetPositionalParameterCount() != 1 ||
 	    wrapped_signature.GetParameter(0).GetType() != LogicalType::VARCHAR) {
-		throw InternalException("Only table functions taking a single VARCHAR file path can be wrapped in a multi "
-		                        "file function, %s does not",
-		                        single_file_function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Only table functions taking a single VARCHAR file path can be wrapped in a multi "
+		                        "file function, ",
+		                        SQLQuotedIdentifier::ToString(single_file_function.name), " does not"));
 	}
 	if (settings.reader_type.empty()) {
 		settings.reader_type = name.GetIdentifierName();

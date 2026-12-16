@@ -108,7 +108,7 @@ TokenType Tokenizer::TokenizeStateToType(TokenizeState state) {
 	case TokenizeState::DOLLAR_QUOTED_STRING:
 		return TokenType::STRING_LITERAL;
 	default:
-		throw InternalException("Unknown token type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown token type"));
 	}
 }
 
@@ -624,7 +624,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			break;
 		}
 		default:
-			throw InternalException("unrecognized tokenize state");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("unrecognized tokenize state"));
 		}
 	}
 

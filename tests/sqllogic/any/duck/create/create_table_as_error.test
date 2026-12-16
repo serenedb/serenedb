@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test incorrect usage of CREATE TABLE AS
 
-statement error
+statement error (42601)
 CREATE TABLE tbl AS EXECUTE tbl;
 ----
 <REGEX>:.*requires a SELECT clause.*

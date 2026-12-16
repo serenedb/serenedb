@@ -142,20 +142,20 @@ FROM (VALUES ([5, 10, 5, 0]), ([5, 10, 5, 0]), (NULL)) AS t(counts);
 value
 1.5
 
-statement error
+statement error (22023)
 SELECT otel_histogram_quantile(0.5, [1, 2, 3], [1, 2, 4]);
 ----
 db error: ERROR: otel_histogram_quantile(): bucket_counts must have one element more than explicit_bounds, got 3 and 3
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_quantile(0.5, counts, bounds)
 FROM (VALUES ([1, 2], [1.0]), ([1, 2], [2.0])) AS t(counts, bounds);
 ----
 db error: ERROR: otel_histogram_quantile(): all rows of a group must have the same quantile and explicit_bounds
 
 
-statement error
+statement error (22004)
 SELECT otel_histogram_quantile(0.5, [1, 2, 3], [1.0, NULL]);
 ----
 db error: ERROR: otel_histogram_quantile(): explicit_bounds must not contain NULL
@@ -283,7 +283,7 @@ WHERE i <> 999999;
 p50
 0.75
 
-statement error
+statement error (22023)
 SELECT otel_histogram_quantile(0.5, counts, bounds)
 FROM big_histograms;
 ----
@@ -430,7 +430,7 @@ ts	changes	idelta
 2026-01-01 00:00:30	1	-4
 2026-01-01 00:00:40	1	7
 
-statement error
+statement error (22023)
 SELECT otel_predict_linear(value, ts, CASE WHEN value > 5 THEN 60 ELSE 30 END)
 FROM gauges
 WHERE series = 'a';
@@ -498,39 +498,39 @@ SELECT round(otel_histogram_stddev([2, 2, 2], [-2.0, 2.0]), 6) AS nonpositive_fi
 nonpositive_first
 1.632993
 
-statement error
+statement error (22023)
 SELECT otel_histogram_fraction(0, 1, b, e)
 FROM (VALUES ([1, 1], [1.0]), ([1, 1], [2.0])) t(b, e);
 ----
 db error: ERROR: otel_histogram_fraction(): all rows of a group must have the same lower, upper and explicit_bounds
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_stddev(b, e)
 FROM (VALUES ([1, 1], [1.0]), ([1, 1], [2.0])) t(b, e);
 ----
 db error: ERROR: otel_histogram_stddev(): all rows of a group must have the same explicit_bounds
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_fraction(0, 1, [1, 1, 1], [1.0]);
 ----
 db error: ERROR: otel_histogram_fraction(): bucket_counts must have one element more than explicit_bounds, got 3 and 1
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_quantile(0.5, [1, 1, 1], [2.0, 1.0]);
 ----
 db error: ERROR: otel_histogram_quantile(): explicit_bounds must be strictly ascending numbers
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_fraction(0, 1, [1, 1, 1], [1.0, 1.0]);
 ----
 db error: ERROR: otel_histogram_fraction(): explicit_bounds must be strictly ascending numbers
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_stddev(b, e)
 FROM (VALUES ([1, 1], ['NaN'::DOUBLE]), ([1, 1], ['NaN'::DOUBLE])) t(b, e);
 ----
@@ -616,45 +616,45 @@ FROM (VALUES (otel_exponential_histogram(3, 0, 0, [1], 0, [])),
 p50
 1.189207
 
-statement error
+statement error (22023)
 SELECT otel_histogram_fraction(lower, 4, otel_exponential_histogram(0, 0, 0, [1], 0, []))
 FROM (VALUES (1.0), (2.0)) AS t(lower);
 ----
 db error: ERROR: otel_histogram_fraction(): all rows of a group must have the same lower and upper
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_quantile(q, otel_exponential_histogram(0, 0, 0, [1], 0, []))
 FROM (VALUES (0.5), (0.9)) t(q);
 ----
 db error: ERROR: otel_histogram_quantile(): all rows of a group must have the same quantile
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_quantile(0.5, otel_exponential_histogram(21, 0, 0, [1], 0, []));
 ----
 db error: ERROR: otel_histogram_quantile(): scale must be between -10 and 20, got 21
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_stddev(otel_exponential_histogram(-2147483648, 0, 0, [1], 0, []));
 ----
 db error: ERROR: otel_histogram_stddev(): scale must be between -10 and 20, got -2147483648
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_quantile(0.5, otel_exponential_histogram(0, 0, 2147483647, [1, 1], 0, []));
 ----
 db error: ERROR: otel_histogram_quantile(): buckets beyond the range of DOUBLE at scale 0
 
 
-statement error
+statement error (22023)
 SELECT otel_histogram_fraction(0, 1, otel_exponential_histogram(-10, 0, 0, [], -3, [1]));
 ----
 db error: ERROR: otel_histogram_fraction(): buckets beyond the range of DOUBLE at scale -10
 
 
-statement error
+statement error (22023)
 SELECT otel_increase(otel_exponential_histogram(0, 0, 1023, [1, 1], 0, []), ts)
 FROM (VALUES (TIMESTAMP '2026-01-01 00:00:00'), (TIMESTAMP '2026-01-01 00:00:30')) t(ts);
 ----

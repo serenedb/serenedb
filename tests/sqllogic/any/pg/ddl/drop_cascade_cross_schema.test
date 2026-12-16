@@ -41,7 +41,7 @@ INSERT INTO vedernikoff_mop_team.candidates (note) VALUES ('mop_round1');
 
 
 # Non-empty schema can't be dropped without CASCADE.
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_resumes;
 
 
@@ -116,7 +116,7 @@ count
 3
 
 
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_iceberg_source;
 
 
@@ -124,7 +124,7 @@ statement ok
 DROP SCHEMA vedernikoff_iceberg_source CASCADE;
 
 
-statement error (?i).*manifest_feed.* does not exist
+statement error (42P01) (?i).*manifest_feed.* does not exist
 SELECT * FROM vedernikoff_iceberg_consumer.manifest_feed;
 
 
@@ -362,13 +362,13 @@ c
 
 
 # DROP SCHEMA on the source must refuse (layer_1 view depends on it).
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_ml_paper_src;
 
 
 # Even the intermediate schema can't be dropped without CASCADE: layer_2
 # view references layer_1's view.
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_ml_paper_layer_1;
 
 
@@ -377,11 +377,11 @@ DROP SCHEMA vedernikoff_ml_paper_src CASCADE;
 
 
 # layer_1 and layer_2 views are gone.
-statement error (?i).*weighted.* does not exist
+statement error (42P01) (?i).*weighted.* does not exist
 SELECT * FROM vedernikoff_ml_paper_layer_1.weighted;
 
 
-statement error (?i).*aggregated.* does not exist
+statement error (42P01) (?i).*aggregated.* does not exist
 SELECT * FROM vedernikoff_ml_paper_layer_2.aggregated;
 
 
@@ -413,11 +413,11 @@ CREATE TABLE vedernikoff_clickclack_offsite.itinerary (id INT, slot TEXT);
 
 
 # Non-empty schema refuses plain / RESTRICT.
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_clickclack_offsite;
 
 
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_clickclack_offsite RESTRICT;
 
 
@@ -441,7 +441,7 @@ CREATE VIEW vedernikoff_iceberg_inspect.data_view AS
 
 
 # Plain DROP SCHEMA still refuses because the schema is non-empty.
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_iceberg_inspect;
 
 

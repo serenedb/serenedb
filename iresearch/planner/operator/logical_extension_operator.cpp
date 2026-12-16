@@ -35,12 +35,13 @@ unique_ptr<LogicalOperator> LogicalExtensionOperator::Deserialize(Deserializer &
 			return extension->Deserialize(deserializer);
 		}
 	}
-	throw SerializationException(absl::StrCat("No deserialization method exists for extension: ", extension_name));
+	THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+	                ERR_MSG("No deserialization method exists for extension: ", extension_name));
 }
 
 string LogicalExtensionOperator::GetExtensionName() const {
-	throw SerializationException("LogicalExtensionOperator::GetExtensionName not implemented which is required for "
-	                             "serializing extension operators");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LogicalExtensionOperator::GetExtensionName not implemented which is required for "
+	                        "serializing extension operators"));
 }
 
 } // namespace duckdb

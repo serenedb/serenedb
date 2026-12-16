@@ -46,6 +46,7 @@ class IndriDirichlet final : public irs::ScorerBase<IndriDirichlet, LMStats> {
   static std::unique_ptr<IndriDirichlet> Make(const Options& opts) {
     if (opts.mu < 0.f || !std::isfinite(opts.mu)) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("indri_dirichlet: mu must be a non-negative finite value"));
     }
     return std::make_unique<IndriDirichlet>(opts.mu);

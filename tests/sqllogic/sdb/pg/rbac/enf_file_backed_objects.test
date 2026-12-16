@@ -100,7 +100,7 @@ rows
 
 
 connection c_ved user=efb_vedernikoff password=efb_pw
-statement error
+statement error (42501)
 PREPARE efb_direct AS SELECT * FROM read_parquet('${__TEST_DIR__}/efb_lake.parquet');
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"
@@ -108,7 +108,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efb_vedernikoff password=efb_pw
-statement error
+statement error (42501)
 SELECT * FROM read_parquet('${__TEST_DIR__}/efb_lake.parquet');
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"
@@ -116,7 +116,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efb_vedernikoff password=efb_pw
-statement error
+statement error (42501)
 SELECT l.id FROM efb_lake AS l, read_parquet('${__TEST_DIR__}/efb_lake.parquet') AS r WHERE l.id = r.id;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"
@@ -124,7 +124,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efb_vedernikoff password=efb_pw
-statement error
+statement error (42501)
 SELECT * FROM efb_lake_invoker;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"
@@ -132,14 +132,14 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efb_vedernikoff password=efb_pw
-statement error
+statement error (42501)
 SELECT * FROM efb_lake_handed;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
 
 
-statement error
+statement error (42501)
 SELECT count(*) AS rows FROM efb_lake_handed;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"
@@ -159,7 +159,7 @@ rows
 
 
 connection c_ved user=efb_vedernikoff password=efb_pw
-statement error
+statement error (42501)
 SELECT * FROM efb_lake_invoker;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"
@@ -171,7 +171,7 @@ REVOKE pg_read_server_files FROM efb_clickclack;
 
 
 connection c_ved user=efb_vedernikoff password=efb_pw
-statement error
+statement error (42501)
 SELECT count(*) AS rows FROM efb_lake_handed;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efb_lake.parquet"

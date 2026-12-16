@@ -42,23 +42,23 @@ SELECT count(*) FROM pragma_table_info('""""')
 1
 
 # an unterminated quote is a parser error
-statement error Unterminated quote
+statement error (42602) Unterminated quote
 SELECT * FROM pragma_table_info('"unterminated')
 
 # a quote in the middle of a component is a parser error, like in the SQL parser
-statement error Unexpected quote in the middle
+statement error (42602) Unexpected quote in the middle
 SELECT * FROM pragma_table_info('abc"xyz"')
 
 # text directly after a closing quote is a parser error, like in the SQL parser
-statement error Unexpected character after a quoted identifier
+statement error (42602) Unexpected character after a quoted identifier
 SELECT * FROM pragma_table_info('"abc"xyz')
 
 statement ok
 CREATE TABLE t(i INTEGER)
 
 # an empty quoted component is a parser error, not an absent schema
-statement error Zero-length delimited identifier
+statement error (42602) Zero-length delimited identifier
 SELECT * FROM pragma_table_info('""."t"')
 
-statement error Zero-length delimited identifier
+statement error (42602) Zero-length delimited identifier
 SELECT * FROM pragma_table_info('""')

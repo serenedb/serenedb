@@ -62,7 +62,8 @@ static void ReplaceInFunction(unique_ptr<ParsedExpression> &expr, expression_lis
 			AddChild(order.expression, new_orders, star_list, star, regex);
 		}
 		if (new_orders.size() != function_expr.OrderBy()->orders.size()) {
-			throw NotImplementedException("*COLUMNS(...) is not supported in the order expression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("*COLUMNS(...) is not supported in the order expression"));
 		}
 		for (idx_t i = 0; i < new_orders.size(); i++) {
 			auto &new_order = new_orders[i];
@@ -88,8 +89,10 @@ static void ReplaceInOperator(unique_ptr<ParsedExpression> &expr, expression_lis
 		}
 	}
 	if (!allowed) {
-		throw BinderException("*COLUMNS() can not be used together with the '%s' operator",
-		                      magic_enum::enum_name(operator_expr.GetExpressionType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("*COLUMNS() can not be used together with the '",
+		                        magic_enum::enum_name(operator_expr.GetExpressionType()), "' operator"),
+		                CURSOR_POS(operator_expr.GetQueryLocation()));
 	}
 
 	// Replace children
@@ -112,7 +115,8 @@ void Binder::ReplaceUnpackedStarExpression(unique_ptr<ParsedExpression> &expr, e
 	}
 	case ExpressionClass::OPERATOR: {
 		if (StarExpression::IsColumnsUnpacked(*expr)) {
-			throw BinderException("*COLUMNS() can not be used in this place");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("*COLUMNS() can not be used in this place"),
+			                CURSOR_POS(expr->GetQueryLocation()));
 		}
 		ReplaceInOperator(expr, star_list, star, regex);
 		break;

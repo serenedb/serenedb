@@ -57,7 +57,7 @@ db error: ERROR: permission denied for table xao_oog_clickclack<slt:ignore>
 
 skipif postgres
 connection cmop user=xao_oog_mop password=xao_oog_mop_pw
-statement error
+statement error (42P01)
 GRANT INSERT ON xao_oog_clickclack TO xao_oog_babsky;
 ----
 db error: ERROR: Table with name xao_oog_clickclack does not exist!<slt:ignore>

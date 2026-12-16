@@ -37,7 +37,7 @@ statement ok
 CREATE TABLE b(i row(t int));
 
 # Binder Error: Ambiguous reference to column name "i" (use: "b.i" or "a.i")
-statement error
+statement error (42702)
 SELECT i.* FROM a, b;
 ----
 <REGEX>:.*Ambiguous reference to column name.*

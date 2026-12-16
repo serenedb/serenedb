@@ -190,7 +190,7 @@ void TakeBlockCompressionOptions(identifier_map_t<vector<Value>> &options,
 vector<pair<string, string>> CopyOptionKeyValues(const Value &kv_struct, const string &what, bool text);
 int64_t CopyOptionInteger(const Value &value, const Identifier &key);
 
-InvalidInputException CopyError(std::string_view sqlstate, std::string_view message, std::string_view context = {},
+irs::pg::SqlErrorData CopyError(std::string_view sqlstate, std::string_view message, std::string_view context = {},
                                 std::string_view detail = {}, std::string_view hint = {});
 
 [[noreturn]] void ThrowCopyError(std::string_view sqlstate, std::string_view message);

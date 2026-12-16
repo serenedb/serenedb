@@ -183,7 +183,7 @@ sales	1	-1
 sales	3	-1
 sales	4	NULL
 
-statement error
+statement error (42883)
 SELECT depname, empno,
 	nth_value(empno) OVER (
 		PARTITION BY depname ORDER BY empno ASC
@@ -191,7 +191,7 @@ SELECT depname, empno,
 		) fv
 FROM empsalary
 
-statement error
+statement error (42883)
 SELECT depname, empno,
 	nth_value(empno, 2, 3) OVER (
 		PARTITION BY depname ORDER BY empno ASC

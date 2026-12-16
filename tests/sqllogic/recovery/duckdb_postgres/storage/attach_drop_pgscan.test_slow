@@ -26,17 +26,17 @@ CREATE TABLE simple.test(i INTEGER);
 statement ok
 SELECT * FROM simple.test;
 
-statement error not a view
+statement error (42809) not a view
 DROP VIEW simple.test
 
 statement ok
 DROP TABLE simple.test
 
 # verify the drop was successful
-statement error
+statement error (42P01)
 SELECT * FROM simple.test;
 
-statement error Table with name testx does not exist
+statement error (42P01) Table with name testx does not exist
 DROP TABLE simple.testx
 
 statement ok

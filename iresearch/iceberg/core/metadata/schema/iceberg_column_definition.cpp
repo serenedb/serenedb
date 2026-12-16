@@ -35,7 +35,8 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(const LogicalType &type,
 		return Value(type);
 	}
 	if (type.IsNested() && type.id() != LogicalTypeId::STRUCT) {
-		throw InvalidConfigurationException("Can't parse default value for nested type (%s)", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't parse default value for nested type (", type.ToString(), ")"));
 	}
 
 	switch (type.id()) {
@@ -76,7 +77,8 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(const LogicalType &type,
 		return Value::BLOB(AddEscapesToBlob(default_value.binary_type_value->value));
 	}
 	default:
-		throw NotImplementedException("ParsePrimitiveValue not implemented for type: %s", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("ParsePrimitiveValue not implemented for type: ", type.ToString()));
 	}
 }
 
@@ -101,7 +103,7 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(std::string_view type_str)
 	    fast_float::from_chars_advanced(digits.second.data(), digits.second.data() + digits.second.size(), scale,
 	                                    syntax)
 	            .ec != std::errc {}) {
-		throw InvalidConfigurationException("Invalid decimal type format: %s", type_str);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Invalid decimal type format: ", type_str));
 	}
 	return LogicalType::DECIMAL(width, scale);
 }
@@ -177,12 +179,12 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 			}
 			return LogicalType::GEOMETRY(crs_str);
 		}
-		throw InvalidConfigurationException("Invalid geometry type format: %s", type_str);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Invalid geometry type format: ", type_str));
 	}
 	if (StringUtil::StartsWith(type_str, "geography")) {
-		throw NotImplementedException("Geography support");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Geography support"));
 	}
-	throw InvalidConfigurationException("Unrecognized primitive type: %s", type_str);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unrecognized primitive type: ", type_str));
 }
 
 static rest_api_objects::StructField
@@ -246,7 +248,7 @@ IcebergColumnDefinition::ParseStructField(const rest_api_objects::StructField &f
 		res->AddChild(std::move(key));
 		res->AddChild(std::move(value));
 	} else {
-		throw InvalidConfigurationException("Encountered an invalid type in JSON schema");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Encountered an invalid type in JSON schema"));
 	}
 
 	if (field.initial_default) {
@@ -401,7 +403,8 @@ ColumnDefinition IcebergColumnDefinition::GetColumnDefinition() const {
 		res.SetDefaultValue(make_uniq<FunctionExpression>(Identifier(ConstantOrNullFun::Name), std::move(arguments)));
 	} else if (!write_default.IsNull()) {
 		if (type.IsNested()) {
-			throw NotImplementedException("DEFAULT values for nested types are not supported yet");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("DEFAULT values for nested types are not supported yet"));
 		}
 		res.SetDefaultValue(ConstantExpression::FromValue(write_default));
 	}
@@ -416,7 +419,8 @@ ColumnDefinition IcebergColumnDefinition::GetColumnDefinition() const {
 void IcebergColumnDefinition::SetWriteDefault(const Value &default_value, idx_t iceberg_version) {
 	if (iceberg_version < 3) {
 		if (!default_value.IsNull()) {
-			throw InvalidInputException("non-null DEFAULT values are not supported for <V3 tables");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
 		}
 		return;
 	}
@@ -452,7 +456,8 @@ void IcebergColumnDefinition::RemoveChild(const string &name) {
 		return StringUtil::CIEquals(child->name, name);
 	});
 	if (it == children.end()) {
-		throw InternalException("Can't delete child by name '%s', no child by that name exists", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Can't delete child by name '", name, "', no child by that name exists"));
 	}
 	children.erase(it);
 	RewriteType();

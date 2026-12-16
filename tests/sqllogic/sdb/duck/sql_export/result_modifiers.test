@@ -187,7 +187,7 @@ query
 SELECT * FROM (SELECT count(x) EXPORT_STATE s FROM (VALUES(1))t(x))t WHERE false;
 ----
 
-statement error Aggregate state SQL parameters are not representable
+statement error (0A000) Aggregate state SQL parameters are not representable
 EXPLAIN (SQL) SELECT * FROM (SELECT count(x) EXPORT_STATE s FROM (VALUES(1))t(x))t WHERE false;
 
 query rowsort

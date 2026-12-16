@@ -10,7 +10,7 @@ statement ok
 ALTER TABLE dcgv_s1 DROP COLUMN b;
 
 
-statement error
+statement error (23505)
 INSERT INTO dcgv_s1 (a) VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "dcgv_s1_pkey"
@@ -37,7 +37,7 @@ statement ok
 ALTER TABLE dcgv_s2 DROP COLUMN c;
 
 
-statement error
+statement error (23505)
 INSERT INTO dcgv_s2 (a, b) VALUES (2, 100);
 ----
 db error: ERROR: duplicate key value violates unique constraint "dcgv_s2_b_key"

@@ -517,8 +517,9 @@ idx_t RecursiveCTEState::FinalizeUsingKeyDelta(bool update_partial_indexes, bool
 		const auto row_count = delta.key_scan_rows.size();
 		const auto found_count = ht->LookupGroups(delta.key_scan_rows, delta.lookup_state, delta.found_groups);
 		if (found_count != row_count) {
-			throw InternalException("USING KEY delta finalization could not find %d of %d new groups",
-			                        row_count - found_count, row_count);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("USING KEY delta finalization could not find ", row_count - found_count, " of ",
+			                        row_count, " new groups"));
 		}
 		finalize_new_groups(delta.lookup_state.addresses, row_count);
 	}

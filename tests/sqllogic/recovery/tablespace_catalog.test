@@ -42,13 +42,13 @@ t	t	t	t
 statement ok
 DROP TABLE cat_default_docs;
 
-statement error
+statement error (42704)
 SELECT pg_tablespace_size(0::oid);
 ----
 db error: ERROR: tablespace with OID 0 does not exist
 
 
-statement error
+statement error (42704)
 SELECT pg_tablespace_size('missing_${__DATABASE__}');
 ----
 db error: ERROR: tablespace "<slt:ignore>" does not exist
@@ -121,7 +121,7 @@ databases
 statement ok
 DROP TABLESPACE cat_ts_${__DATABASE__};
 
-statement error
+statement error (42704)
 SELECT pg_tablespace_size('cat_ts_${__DATABASE__}');
 ----
 db error: ERROR: tablespace "<slt:ignore>" does not exist

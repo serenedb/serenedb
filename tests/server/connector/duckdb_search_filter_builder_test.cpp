@@ -4527,7 +4527,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangePhrasePart) {
 
 // ---------------------------------------------------------------------------
 // RANGE negative cases. Mismatched min/max types and value-vs-column
-// type mismatches are bind-time errors (throw InvalidInputException).
+// type mismatches are bind-time errors.
 // ---------------------------------------------------------------------------
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedVarcharInt) {

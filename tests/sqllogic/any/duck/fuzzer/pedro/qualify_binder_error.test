@@ -12,10 +12,10 @@ SELECT * FROM (SELECT 1) t0(c0) GROUP BY c0 QUALIFY count(c0) OVER ();
 ----
 1
 
-statement error Combining QUALIFY with GROUP BY ALL is not supported yet
+statement error (0A000) Combining QUALIFY with GROUP BY ALL is not supported yet
 SELECT * FROM (SELECT 1) t0(c0) GROUP BY ALL QUALIFY count(c0) OVER ();
 
-statement error Cannot mix aggregates with non-aggregated columns
+statement error (42803) Cannot mix aggregates with non-aggregated columns
 SELECT 1 FROM (SELECT 2) t0(c0) QUALIFY (c0, dense_rank() OVER(), mode(0));
 
 query

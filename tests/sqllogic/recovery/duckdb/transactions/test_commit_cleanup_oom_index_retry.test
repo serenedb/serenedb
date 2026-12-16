@@ -82,7 +82,7 @@ statement ok
 INSERT INTO d SELECT range FROM range(5);
 
 # DUCKDB_ERROR: Duplicate key "id: 7" violates primary key constraint
-statement error
+statement error (23505)
 INSERT INTO d VALUES (7);
 
 query

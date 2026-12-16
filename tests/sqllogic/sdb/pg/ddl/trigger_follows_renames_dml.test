@@ -119,7 +119,7 @@ CREATE TRIGGER tfd_nat AFTER INSERT ON tfd_ev FOR EACH STATEMENT
   UPDATE tfd_log SET amount = 0 FROM tfd_na JOIN tfd_nb USING (k) WHERE tfd_na.id = tfd_log.id;
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE tfd_na RENAME COLUMN k TO k2;
 ----
 db error: ERROR: cannot rename column k of table tfd_na because other objects depend on it
@@ -135,7 +135,7 @@ CREATE TRIGGER tfd_natd AFTER INSERT ON tfd_ev FOR EACH STATEMENT
   DELETE FROM tfd_log USING tfd_na NATURAL JOIN tfd_nb WHERE tfd_na.id = tfd_log.id;
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE tfd_nb RENAME COLUMN k TO k2;
 ----
 db error: ERROR: cannot rename column k of table tfd_nb because other objects depend on it
@@ -163,7 +163,7 @@ CREATE TRIGGER tfd_own AFTER INSERT ON tfd_oa FOR EACH ROW
   DELETE FROM tfd_log USING tfd_oa JOIN tfd_ob USING (k) WHERE tfd_log.id = NEW.id;
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE tfd_oa RENAME COLUMN k TO k2;
 ----
 db error: ERROR: cannot rename column k of table tfd_oa because other objects depend on it
@@ -182,7 +182,7 @@ statement ok
 CREATE MACRO tfd_mac() AS TABLE SELECT * FROM tfd_ma JOIN tfd_mb USING (k);
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE tfd_ma RENAME COLUMN k TO k2;
 ----
 db error: ERROR: cannot rename column k of table tfd_ma because other objects depend on it

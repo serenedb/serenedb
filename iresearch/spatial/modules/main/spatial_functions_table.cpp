@@ -48,7 +48,7 @@ struct ST_GeneratePoints {
 		const auto &count_value = input.inputs[1];
 		const auto count = count_value.GetValue<int64_t>();
 		if (count < 0) {
-			throw BinderException("Count must be a non-negative integer");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Count must be a non-negative integer"));
 		}
 		result->count = UnsafeNumericCast<idx_t>(count);
 

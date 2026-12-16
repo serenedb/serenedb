@@ -78,7 +78,7 @@ SELECT typeof(approx_count_distinct(1) EXPORT_STATE);
 AGGREGATE_STATE
 
 # aggregate functions that are not opted-in cannot export their state
-statement error does not have a state type callback
+statement error (0A000) does not have a state type callback
 SELECT typeof(histogram(1) EXPORT_STATE);
 
 # Test with interval type

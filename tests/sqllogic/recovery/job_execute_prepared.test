@@ -14,7 +14,7 @@ statement ok
 EXECUTE jep_run_self;
 
 
-statement error
+statement error (42704)
 EXECUTE jep_run_self;
 ----
 db error: ERROR: Job with name jep_self does not exist!<slt:ignore>

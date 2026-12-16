@@ -87,7 +87,7 @@ SELECT list_reduce(['a', 'b', 'c'], lambda x, y: x || y, NULL);
 NULL
 
 #errors on simple reduce with initial value
-statement error
+statement error (42883)
 SELECT list_reduce([1, 2, 3], lambda x, y: (x * y), 'i dare you to cast me');
 
 query
@@ -95,13 +95,13 @@ SELECT list_reduce([0], lambda acc, x: if(len(acc::VARCHAR) - 1, true, false), f
 ----
 t
 
-statement error list_reduce expects a function with 2 or 3 arguments
+statement error (42601) list_reduce expects a function with 2 or 3 arguments
 SELECT list_reduce([1, 2], lambda x: x, 100);
 
-statement error Invalid lambda expression!
+statement error (42601) Invalid lambda expression!
 SELECT list_reduce([1, 2], NULL, 100);
 
-statement error syntax error at or near "AS"
+statement error (42601) syntax error at or near "AS"
 SELECt list_reduce([1, 2], (len('abc') AS x, y) - > x + y, 100)
 
 # simple reduce on a table
@@ -150,7 +150,7 @@ NULL
 statement ok
 INSERT INTO t1 VALUES ([], 100);
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(l, lambda x, y: x + y) FROM t1;
 
 query rowsort
@@ -210,7 +210,7 @@ NULL
 statement ok
 INSERT INTO t1 VALUES ([], '7:');
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(l, lambda x, y: x || ' ' || y) FROM t1;
 
 query rowsort
@@ -246,7 +246,7 @@ SELECT list_reduce([1, 2, 3], lambda x, y: list_reduce([4, 5, 6], lambda a, b: x
 ----
 28549
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce([1, 2, 3], lambda x, y: list_reduce([], lambda a, b: x + y + a + b), 1000);
 
 query
@@ -254,7 +254,7 @@ SELECT list_reduce([1, 2, 3], lambda x, y, x_i: list_reduce([4, 5, 6], lambda a,
 ----
 28681
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce([1, 2, 3], lambda x, y, x_i: list_reduce([], lambda a, b, a_i: x + y + a + b + x_i + a_i), 1000);
 
 query
@@ -319,7 +319,7 @@ NULL
 statement ok
 INSERT INTO nested VALUES ([4, 5, 6], [], -1);
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(n, lambda x, y: list_reduce(l, lambda a, b: x + y + a + b), initial) FROM nested;
 
 statement ok
@@ -342,7 +342,7 @@ NULL
 statement ok
 INSERT INTO nested VALUES ([[4, 5, 6], []], [9]);
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(n, lambda x, y: list_pack(list_reduce(x, lambda l, m: l + m) + list_reduce(y, lambda j, k: j + k)), initial) from nested;
 
 statement ok
@@ -477,7 +477,7 @@ SELECT a FROM where_clause WHERE list_reduce(a, lambda x, y: x - y, initial) > 0
 {5,4,3,2,1}
 
 # where the initial value has a different type of the list
-statement error
+statement error (42804)
 SELECT list_reduce([0], lambda x, y: x > 3, 3.1);
 ----
 <slt:ignore>No common super type between initial value type DECIMAL(2,1) and lambda return type BOOLEAN<slt:ignore>
@@ -539,7 +539,7 @@ CREATE TABLE cast_test (l int[], initial float);
 statement ok
 INSERT INTO cast_test VALUES ([1, 2, 3], 100.0), ([0], 3.1), ([3, 2, 1], 10.5);
 
-statement error No common super type between initial value type FLOAT and lambda return type BOOLEAN
+statement error (42804) No common super type between initial value type FLOAT and lambda return type BOOLEAN
 SELECT list_reduce(l, lambda x, y: x > 3, initial) FROM cast_test;
 
 query rowsort
@@ -557,13 +557,13 @@ SELECT list_reduce(l, lambda x, y: x * y, initial) FROM cast_test;
 63
 
 # Test errors with incompatible types
-statement error
+statement error (42883)
 SELECT list_reduce([1, 2, 3], lambda x, y: x + y, [1, 2]);
 ----
 <slt:ignore>No function matches the given name and argument types '+(INTEGER[], INTEGER)'<slt:ignore>
 
 
-statement error No common super type between initial value type INTEGER and lambda return type VARCHAR
+statement error (42804) No common super type between initial value type INTEGER and lambda return type VARCHAR
 SELECT list_reduce([1], lambda acc, x: 'bad', 0);
 
 query

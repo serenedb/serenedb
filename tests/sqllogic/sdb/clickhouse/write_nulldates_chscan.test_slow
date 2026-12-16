@@ -47,7 +47,7 @@ id	d
 
 # Out-of-range dates are rejected loudly: the native protocol stores raw days
 # verbatim, so ClickHouse would otherwise render garbage for them server-side.
-statement error
+statement error (22008)
 INSERT INTO chnd.default.nd_pudge VALUES (99, DATE '1099-01-01', TIMESTAMP '2021-06-19 12:00:00');
 
 statement ok

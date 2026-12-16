@@ -83,7 +83,7 @@ count	count
 30000	1000
 
 # --- 5. Unknown mode rejected at parse time -------------------------------
-statement error
+statement error (22023)
 CREATE INDEX dc_bad ON dc_t USING inverted(pk)
   INCLUDE (v included (distinct = 'banana'));
 ----
@@ -91,7 +91,7 @@ db error: ERROR: Column 'v': included option 'distinct' must be 'none', 'sampled
 
 
 # --- 6. Unknown included option still rejected ----------------------------
-statement error
+statement error (22023)
 CREATE INDEX dc_bad2 ON dc_t USING inverted(pk)
   INCLUDE (v included (ndv = true));
 

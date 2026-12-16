@@ -1,0 +1,95 @@
+statement ok
+CREATE TABLE cfr_t (a int NOT NULL, b text, c int CHECK (c > 0), d int GENERATED ALWAYS AS (c * 2) STORED);
+
+
+statement error (23502)
+INSERT INTO cfr_t (a, b, c) VALUES (NULL, 'x', 1);
+----
+db error: ERROR: NOT NULL constraint failed: cfr_t.a
+DETAIL: Failing row contains (null, x, 1, 2).
+
+
+statement error (23514)
+INSERT INTO cfr_t (a, b, c) VALUES (1, repeat('é', 70), -1);
+----
+db error: ERROR: CHECK constraint failed on table "cfr_t" with expression CHECK((c > 0))
+DETAIL: Failing row contains (1, éééééééééééééééééééééééééééééééé..., -1, -2).
+
+
+statement ok
+INSERT INTO cfr_t (a, b, c) VALUES (1, 'ok', 1);
+
+
+statement error (23502)
+UPDATE cfr_t SET a = NULL;
+----
+db error: ERROR: NOT NULL constraint failed: cfr_t.a
+DETAIL: Failing row contains (null, ok, 1, 2).
+
+
+statement error (23514)
+UPDATE cfr_t SET c = -5;
+----
+db error: ERROR: CHECK constraint failed on table "cfr_t" with expression CHECK((c > 0))
+DETAIL: Failing row contains (1, ok, -5, -10).
+
+
+statement ok
+CREATE ROLE cfr_w;
+
+
+statement ok
+GRANT INSERT, UPDATE ON cfr_t TO cfr_w;
+
+
+statement ok
+GRANT SELECT (a, c) ON cfr_t TO cfr_w;
+
+
+statement ok
+SET ROLE cfr_w;
+
+
+statement error (23502)
+INSERT INTO cfr_t (a, b, c) VALUES (NULL, 'y', 1);
+----
+db error: ERROR: NOT NULL constraint failed: cfr_t.a
+DETAIL: Failing row contains (a, c) = (null, 1).
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE ROLE cfr_n;
+
+
+statement ok
+GRANT INSERT ON cfr_t TO cfr_n;
+
+
+statement ok
+SET ROLE cfr_n;
+
+
+statement error (23502)
+INSERT INTO cfr_t (a, b, c) VALUES (NULL, 'y', 1);
+----
+db error: ERROR: NOT NULL constraint failed: cfr_t.a
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP TABLE cfr_t;
+
+
+statement ok
+DROP ROLE cfr_w;
+
+
+statement ok
+DROP ROLE cfr_n;

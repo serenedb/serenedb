@@ -747,7 +747,7 @@ array_value
 
 # DOCS_TEST: array_null_element
 # DOCS_TEST_BODY
-query error db error: ERROR: array_cosine_distance: left argument can not contain NULL values
+query error (22004) db error: ERROR: array_cosine_distance: left argument can not contain NULL values
 SELECT array_cosine_distance(array_value(1.0::FLOAT, NULL), array_value(2.0::FLOAT, 3.0::FLOAT));
 
 # DOCS_TEST: operators
@@ -1292,5 +1292,5 @@ total
 
 # DOCS_TEST: lambda_016
 # DOCS_TEST_BODY
-query error db error: ERROR: subqueries in lambda expressions are not supported
+query error (0A000) db error: ERROR: subqueries in lambda expressions are not supported
 SELECT list_transform([4, 5], lambda x: x * (SELECT 2));

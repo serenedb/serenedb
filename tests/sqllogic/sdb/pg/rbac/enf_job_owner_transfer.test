@@ -32,14 +32,14 @@ CREATE JOB ejo_job AFTER 1 HOUR AS INSERT INTO ejo_log VALUES (1, current_user);
 
 
 connection c_ejo user=ejo_owner password=ejo_pw
-statement error
+statement error (42501)
 ALTER JOB ejo_job OWNER TO ejo_target;
 ----
 db error: ERROR: must be able to SET ROLE "ejo_target"
 
 
 connection c_ejo user=ejo_owner password=ejo_pw
-statement error
+statement error (42501)
 ALTER JOB ejo_job OWNER TO postgres;
 ----
 db error: ERROR: must be able to SET ROLE "postgres"

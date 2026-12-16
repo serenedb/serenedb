@@ -24,13 +24,13 @@ public:
 	RESULT TakeResult() {
 		lock_guard<mutex> guard(lock);
 		if (!ready) {
-			throw InternalException("Iceberg request result is not ready");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Iceberg request result is not ready"));
 		}
 		if (error.HasError()) {
 			error.Throw();
 		}
 		if (!result) {
-			throw InternalException("Iceberg request result was already consumed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Iceberg request result was already consumed"));
 		}
 		auto value = std::move(*result);
 		result.reset();
@@ -78,8 +78,10 @@ public:
 
 	void ExecuteTask() override {
 		if (context.IsInterrupted()) {
-			result->SetError(ErrorData(InterruptException()));
-			throw InterruptException();
+			ErrorData error(SQL_ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+			                               ERR_MSG("canceling statement due to user request")));
+			result->SetError(error);
+			error.Throw();
 		}
 		try {
 			result->SetResult(request.Execute(context, catalog));
@@ -93,7 +95,8 @@ public:
 	}
 
 	void Cancel() override {
-		result->SetError(ErrorData(ExceptionType::INTERRUPT, "Iceberg catalog request was cancelled"));
+		result->SetError(ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"),
+		                            ERR_DETAIL("Iceberg catalog request was cancelled")));
 	}
 
 	string TaskType() const override {

@@ -17,7 +17,8 @@ const IcebergScanConfiguration &IcebergScanPlanState::Configuration() const {
 
 void IcebergScanPlanState::RequireConfigurable() const {
 	if (configuration_frozen) {
-		throw InternalException("Cannot change Iceberg scan configuration after planning or view creation has started");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot change Iceberg scan configuration after planning or view creation has started"));
 	}
 }
 
@@ -48,7 +49,7 @@ void IcebergScanPlanState::RequireRowIds() {
 
 void IcebergScanPlanState::FreezeConfiguration() {
 	if (!configuration.scan_info) {
-		throw InternalException("Cannot start Iceberg scan planning without scan metadata");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot start Iceberg scan planning without scan metadata"));
 	}
 	configuration_frozen = true;
 }

@@ -86,6 +86,7 @@ class FieldInverter : util::Noncopyable {
 
   const auto& Meta() const noexcept { return _meta; }
   std::string_view Error() const noexcept { return _error; }
+  int ErrorCode() const noexcept { return _errcode; }
   doc_id_t LastDoc() const noexcept { return _state.last_doc; }
   const TermDictionary& Dictionary() const noexcept { return _dict; }
 
@@ -313,7 +314,9 @@ class FieldInverter : util::Noncopyable {
       if (_dense_pos) {
         if (last_pos + n < last_pos || last_pos + n >= pos_limits::eof())
           [[unlikely]] {
-          _error = "the tokenizer produced invalid token positions";
+          _error = absl::StrCat("the document has more than ",
+                                pos_limits::eof() - 1, " token positions");
+          _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
           return false;
         }
       } else {
@@ -325,7 +328,14 @@ class FieldInverter : util::Noncopyable {
           len += pos[i] != pos[i - 1];
         }
         if (!monotonic || pos[n - 1] >= pos_limits::eof()) [[unlikely]] {
-          _error = "the tokenizer produced invalid token positions";
+          if (monotonic) {
+            _error = absl::StrCat("the document has more than ",
+                                  pos_limits::eof() - 1, " token positions");
+            _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
+          } else {
+            _error = "the tokenizer produced invalid token positions";
+            _errcode = ERRCODE_INTERNAL_ERROR;
+          }
           return false;
         }
       }
@@ -341,6 +351,7 @@ class FieldInverter : util::Noncopyable {
         }
         if (!valid) [[unlikely]] {
           _error = "the tokenizer produced invalid token offsets";
+          _errcode = ERRCODE_INTERNAL_ERROR;
           return false;
         }
         _fill_last_start = start[n - 1];
@@ -470,7 +481,9 @@ class FieldInverter : util::Noncopyable {
     if (_dense_pos) {
       const uint32_t last_pos = pos_base + count;
       if (last_pos < pos_base || last_pos >= pos_limits::eof()) [[unlikely]] {
-        _error = "the tokenizer produced invalid token positions";
+        _error = absl::StrCat("the document has more than ",
+                              pos_limits::eof() - 1, " token positions");
+        _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
         return {pos_limits::eof(), 0};
       }
       return {last_pos, count};
@@ -486,7 +499,14 @@ class FieldInverter : util::Noncopyable {
     const uint32_t last_pos = pos_base + pos_arr[count - 1];
     if (!monotonic || last_pos < pos_base || last_pos >= pos_limits::eof())
       [[unlikely]] {
-      _error = "the tokenizer produced invalid token positions";
+      if (monotonic) {
+        _error = absl::StrCat("the document has more than ",
+                              pos_limits::eof() - 1, " token positions");
+        _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
+      } else {
+        _error = "the tokenizer produced invalid token positions";
+        _errcode = ERRCODE_INTERNAL_ERROR;
+      }
       return {pos_limits::eof(), 0};
     }
     return {last_pos, len};
@@ -505,10 +525,18 @@ class FieldInverter : util::Noncopyable {
       valid &= end[i] >= start[i];
       max_end = std::max(max_end, end[i]);
     }
-    valid &= uint64_t{_state.value_offs} + max_end <=
-             std::numeric_limits<uint32_t>::max();
-    if (!valid) [[unlikely]] {
-      _error = "the tokenizer produced invalid token offsets";
+    const bool fits = uint64_t{_state.value_offs} + max_end <=
+                      std::numeric_limits<uint32_t>::max();
+    if (!valid || !fits) [[unlikely]] {
+      if (valid) {
+        _error =
+          absl::StrCat("the document has more than ",
+                       std::numeric_limits<uint32_t>::max(), " bytes of text");
+        _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
+      } else {
+        _error = "the tokenizer produced invalid token offsets";
+        _errcode = ERRCODE_INTERNAL_ERROR;
+      }
       return false;
     }
     return true;
@@ -541,6 +569,7 @@ class FieldInverter : util::Noncopyable {
       [[unlikely]] {
       _error = absl::StrCat("the document has more than ",
                             std::numeric_limits<int32_t>::max(), " tokens");
+      _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
       return false;
     }
     return true;
@@ -664,6 +693,7 @@ class FieldInverter : util::Noncopyable {
       if (pos >= pos_limits::eof()) [[unlikely]] {
         _error = absl::StrCat("the document has more than ",
                               pos_limits::eof() - 1, " token positions");
+        _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
         return false;
       }
       if constexpr (Log::kLayout == TokenLayout::TermsPos) {
@@ -748,6 +778,7 @@ class FieldInverter : util::Noncopyable {
   uint32_t _norm_row_group_size = 0;
   FieldMeta _meta;
   mutable std::string _error;
+  mutable int _errcode = ERRCODE_INTERNAL_ERROR;
   std::string _dict_id;
   uint32_t _dict_base = 0;
   uint32_t _dict_size = 0;

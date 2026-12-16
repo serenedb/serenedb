@@ -28,6 +28,7 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
+#include <array>
 #include <cmath>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/permissions.hpp>
@@ -299,6 +300,23 @@ void OneOfEnum(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
   RequireOneOf(std::string_view{Name}, magic_enum::enum_names<E>(), value);
 }
 
+void ClientMinMessages(duckdb::ClientContext&, duckdb::SetScope,
+                       duckdb::Value& value) {
+  static constexpr std::array<std::string_view, 9> kLevels{
+    "debug5", "debug4", "debug3",  "debug2", "debug1",
+    "log",    "notice", "warning", "error"};
+  const auto text = value.ToString();
+  if (absl::EqualsIgnoreCase(text, "debug")) {
+    value = duckdb::Value{"debug2"};
+    return;
+  }
+  if (absl::EqualsIgnoreCase(text, "info")) {
+    value = duckdb::Value{"info"};
+    return;
+  }
+  RequireOneOf("client_min_messages", kLevels, value);
+}
+
 template<irs::utils::detail::FixedString Name>
 void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
                  duckdb::Value& value) {
@@ -318,11 +336,13 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
   if (equal) {
     return;
   }
-  ConnectionContext::Get(ctx).AddNotice(SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_WARNING),
-    ERR_MSG(
-      "parameter \"", kName,
-      "\" is accepted for compatibility but is not enforced by serened")));
+  ConnectionContext::Get(ctx).AddNotice(
+    irs::pg::NoticeLevel::Warning,
+    SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_WARNING),
+      ERR_MSG(
+        "parameter \"", kName,
+        "\" is accepted for compatibility but is not enforced by serened")));
 }
 
 int64_t ParseStatementTimeout(std::string_view text) {
@@ -333,7 +353,10 @@ uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
     bytes = duckdb::DBConfig::ParseMemoryLimit(text);
-  } catch (const duckdb::Exception&) {
+  } catch (const irs::SqlException& ex) {
+    if (ex.Error().errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
+      throw;
+    }
   }
   if (bytes == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -399,12 +422,16 @@ void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
 
 const duckdb::RoleEntry& RoleNamed(duckdb::ClientContext& ctx,
                                    std::string_view name) {
-  return duckdb::CatalogEntryRetriever{ctx}
-    .GetEntry(
-      duckdb::AclMode::NoRights,
-      duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
-                              duckdb::QualifiedName{duckdb::Identifier{name}}})
-    ->Cast<duckdb::RoleEntry>();
+  const auto entry = duckdb::CatalogEntryRetriever{ctx}.GetEntry(
+    duckdb::AclMode::NoRights,
+    duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
+                            duckdb::QualifiedName{duckdb::Identifier{name}}},
+    duckdb::OnEntryNotFound::RETURN_NULL);
+  if (!entry) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("role \"", name, "\" does not exist"));
+  }
+  return entry->Cast<duckdb::RoleEntry>();
 }
 
 void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -1651,7 +1678,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "Sets the message levels that are sent to the client.",
         [] { return duckdb::Value{"notice"}; },
-        NoOverwrite<"client_min_messages">,
+        ClientMinMessages,
       },
     },
     {

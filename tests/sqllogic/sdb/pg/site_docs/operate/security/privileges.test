@@ -54,7 +54,7 @@ SELECT count(*) AS row_count FROM doc_sec_ledger;
 row_count
 0
 
-statement error db error: ERROR: permission denied for table doc_sec_ledger
+statement error (42501) db error: ERROR: permission denied for table doc_sec_ledger
 INSERT INTO doc_sec_ledger VALUES (1, 100, 'blocked');
 
 statement ok

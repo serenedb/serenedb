@@ -40,7 +40,10 @@ public:
 	static hugeint_t Convert(T value) {
 		hugeint_t result;
 		if (!TryConvert(value, result)) { // LCOV_EXCL_START
-			throw OutOfRangeException(double(value), GetTypeId<T>(), GetTypeId<hugeint_t>());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Type ", magic_enum::enum_name(GetTypeId<T>()), " with value ", double(value),
+			                        " can't be cast because the value is out of range for the destination type ",
+			                        magic_enum::enum_name(GetTypeId<hugeint_t>())));
 		} // LCOV_EXCL_STOP
 		return result;
 	}
@@ -56,7 +59,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static void NegateInPlace(hugeint_t &input) {
 		if (!TryNegate(input, input)) {
-			throw OutOfRangeException("Negation of HUGEINT is out of range!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Negation of HUGEINT is out of range!"));
 		}
 	}
 
@@ -110,7 +113,8 @@ public:
 	inline static hugeint_t Multiply(hugeint_t lhs, hugeint_t rhs) {
 		hugeint_t result;
 		if (!TryMultiply(lhs, rhs, result)) {
-			throw OutOfRangeException("Overflow in HUGEINT multiplication: %s * %s", lhs.ToString(), rhs.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in HUGEINT multiplication: ", lhs.ToString(), " * ", rhs.ToString()));
 		}
 		return result;
 	}
@@ -130,12 +134,14 @@ public:
 	inline static hugeint_t Divide(hugeint_t lhs, hugeint_t rhs) {
 		// No division by zero
 		if (rhs == 0) {
-			throw OutOfRangeException("Division of HUGEINT by zero: %s / %s", lhs.ToString(), rhs.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+			                ERR_MSG("Division of HUGEINT by zero: ", lhs.ToString(), " / ", rhs.ToString()));
 		}
 
 		// division only has one reason to overflow: MINIMUM / -1
 		if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-			throw OutOfRangeException("Overflow in HUGEINT division: %s / %s", lhs.ToString(), rhs.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in HUGEINT division: ", lhs.ToString(), " / ", rhs.ToString()));
 		}
 		return Divide<false>(lhs, rhs);
 	}
@@ -144,12 +150,14 @@ public:
 	inline static hugeint_t Modulo(hugeint_t lhs, hugeint_t rhs) {
 		// No division by zero
 		if (rhs == 0) {
-			throw OutOfRangeException("Modulo of HUGEINT by zero: %s %% %s", lhs.ToString(), rhs.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+			                ERR_MSG("Modulo of HUGEINT by zero: ", lhs.ToString(), " % ", rhs.ToString()));
 		}
 
 		// division only has one reason to overflow: MINIMUM / -1
 		if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-			throw OutOfRangeException("Overflow in HUGEINT modulo: %s %% %s", lhs.ToString(), rhs.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in HUGEINT modulo: ", lhs.ToString(), " % ", rhs.ToString()));
 		}
 		return Modulo<false>(lhs, rhs);
 	}
@@ -176,7 +184,8 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Add(hugeint_t lhs, hugeint_t rhs) {
 		if (!TryAddInPlace(lhs, rhs)) {
-			throw OutOfRangeException("Overflow in HUGEINT addition: %s + %s", lhs.ToString(), rhs.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in HUGEINT addition: ", lhs.ToString(), " + ", rhs.ToString()));
 		}
 		return lhs;
 	}
@@ -203,7 +212,8 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Subtract(hugeint_t lhs, hugeint_t rhs) {
 		if (!TrySubtractInPlace(lhs, rhs)) {
-			throw OutOfRangeException("Underflow in HUGEINT subtraction: %s - %s", lhs.ToString(), rhs.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Underflow in HUGEINT subtraction: ", lhs.ToString(), " - ", rhs.ToString()));
 		}
 		return lhs;
 	}

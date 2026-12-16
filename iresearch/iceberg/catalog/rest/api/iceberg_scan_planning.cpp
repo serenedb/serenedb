@@ -49,8 +49,8 @@ public:
 	void AddTask(string &&val) {
 		auto res = distinct_values.emplace(val);
 		if (!res.second) {
-			throw InvalidConfigurationException("Server-side scan planning produced duplicate task identifier '%s'",
-			                                    val);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+			                ERR_MSG("Server-side scan planning produced duplicate task identifier '", val, "'"));
 		}
 		values.emplace_back(std::move(val));
 	}
@@ -102,7 +102,7 @@ static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const HTTPRes
 static std::string_view GetRequiredString(JSONValue obj, const char *key) {
 	auto value = obj.GetMember(key);
 	if (!value.IsString()) {
-		throw InvalidInputException("Invalid Iceberg server-side scan-planning response: '%s' must be a string", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Invalid Iceberg server-side scan-planning response: '", key, "' must be a string"));
 	}
 	return value.GetString();
 }
@@ -112,7 +112,7 @@ static void CopyCountMap(const optional<rest_api_objects::CountMap> &source, uno
 		return;
 	}
 	if (source->keys->size() != source->values->size()) {
-		throw InvalidInputException("Iceberg server-side scan-planning returned a malformed CountMap");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned a malformed CountMap"));
 	}
 	for (idx_t i = 0; i < source->keys->size(); i++) {
 		target[(*source->keys)[i].value] = (*source->values)[i].value;
@@ -121,8 +121,7 @@ static void CopyCountMap(const optional<rest_api_objects::CountMap> &source, uno
 
 static string DecodeHexValue(const string &value, int32_t field_id) {
 	if (value.size() % 2 != 0) {
-		throw InvalidInputException(
-		    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id ", field_id));
 	}
 
 	string result(value.size() / 2, '\0');
@@ -130,8 +129,7 @@ static string DecodeHexValue(const string &value, int32_t field_id) {
 		auto high = Blob::HEX_MAP[static_cast<uint8_t>(value[i])];
 		auto low = Blob::HEX_MAP[static_cast<uint8_t>(value[i + 1])];
 		if (high < 0 || low < 0) {
-			throw InvalidInputException(
-			    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id ", field_id));
 		}
 		result[i / 2] = static_cast<char>((high << 4) | low);
 	}
@@ -144,7 +142,7 @@ static void CopyValueMap(const optional<rest_api_objects::ValueMap> &source, con
 		return;
 	}
 	if (source->keys->size() != source->values->size()) {
-		throw InvalidInputException("Iceberg server-side scan-planning returned a malformed ValueMap");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned a malformed ValueMap"));
 	}
 	for (idx_t i = 0; i < source->keys->size(); i++) {
 		auto field_id = (*source->keys)[i].value;
@@ -157,8 +155,7 @@ static void CopyValueMap(const optional<rest_api_objects::ValueMap> &source, con
 			continue;
 		}
 		if (!serialized_value.binary_type_value) {
-			throw InvalidInputException("Iceberg server-side scan-planning returned a non-binary bound for field id %d",
-			                            field_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned a non-binary bound for field id ", field_id));
 		}
 
 		// The REST API represents the Iceberg bound bytes as a hexadecimal string. Preserve the decoded bytes here;
@@ -183,14 +180,11 @@ static IcebergDataFile ConvertContentFile(const rest_api_objects::ContentFile &s
 
 	auto spec_it = metadata.partition_specs.find(source.spec_id);
 	if (spec_it == metadata.partition_specs.end()) {
-		throw InvalidInputException("Iceberg server-side scan-planning returned unknown partition spec id %d",
-		                            source.spec_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned unknown partition spec id ", source.spec_id));
 	}
 	auto &fields = spec_it->second.fields;
 	if (fields.size() != source.partition.size()) {
-		throw InvalidInputException(
-		    "Iceberg server-side scan-planning returned %d partition values for spec %d, expected %d",
-		    source.partition.size(), source.spec_id, fields.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned ", source.partition.size(), " partition values for spec ", source.spec_id, ", expected ", fields.size()));
 	}
 	for (idx_t i = 0; i < fields.size(); i++) {
 		auto column = metadata.FindColumnByFieldId(NumericCast<int32_t>(fields[i].source_id));
@@ -198,8 +192,7 @@ static IcebergDataFile ConvertContentFile(const rest_api_objects::ContentFile &s
 		auto &transform = field.transform;
 		auto &partition = source.partition[i];
 		if (!column) {
-			throw InvalidInputException(
-			    "Iceberg server-side scan-planning returned a partition for unknown field id %d", field.source_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned a partition for unknown field id ", field.source_id));
 		}
 		Value partition_value;
 		if (transform.Type() == IcebergTransformType::DAY && partition.date_type_value) {
@@ -248,7 +241,7 @@ static PlannedContentFile ConvertDeleteFile(rest_api_objects::DeleteFile &source
 		}
 		return PlannedContentFile {std::move(result), equality_delete.content_file.spec_id};
 	}
-	throw InvalidInputException("Iceberg server-side scan-planning returned an invalid delete file");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned an invalid delete file"));
 }
 
 static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMetadata &metadata,
@@ -268,12 +261,11 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
 			if (file_task.delete_file_references) {
 				for (auto reference : *file_task.delete_file_references) {
 					if (reference < 0) {
-						throw InvalidInputException("Iceberg REST delete-file reference must be non-negative");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg REST delete-file reference must be non-negative"));
 					}
 					auto local_index = NumericCast<idx_t>(reference);
 					if (local_index >= local_delete_indexes.size()) {
-						throw InvalidInputException("Iceberg REST delete-file reference %d is out of range",
-						                            local_index);
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg REST delete-file reference ", local_index, " is out of range"));
 					}
 					task.delete_file_references.push_back(local_delete_indexes[local_index]);
 				}
@@ -300,7 +292,7 @@ static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, Pla
 	// Task responses may contain further plan tasks. Drain the growing queue completely.
 	while (accumulator.plan_tasks.TryGetNextTask(task_identifier)) {
 		if (context.IsInterrupted()) {
-			throw InterruptException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 		}
 		auto endpoint = TableEndpoint(table_info);
 		endpoint.AddPathComponent(IRCPathComponent::RegularComponent("tasks"));
@@ -331,7 +323,7 @@ static void FetchCredentials(ClientContext &context, IcebergTable &table_info, c
 		return;
 	}
 	if (context.IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	// Some services scope vended credentials to the files produced by a plan.
 	auto endpoint = TableEndpoint(table_info);
@@ -370,7 +362,7 @@ static idx_t GetPollDelay(ClientContext &context, const HTTPResponse &response, 
 static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
 	while (delay_ms > 0) {
 		if (context.IsInterrupted()) {
-			throw InterruptException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 		}
 		auto step_ms = MinValue<idx_t>(delay_ms, 100);
 		std::this_thread::sleep_for(std::chrono::milliseconds(step_ms));
@@ -450,19 +442,21 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			}
 			if (status == "failed") {
 				active_plan_id.reset();
-				throw InvalidInputException("Iceberg server-side scan planning failed: %s", response->body);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+				                ERR_MSG("Iceberg server-side scan planning failed: ", response->body));
 			}
 			if (status == "cancelled") {
 				active_plan_id.reset();
-				throw InterruptException("Iceberg server-side scan planning was cancelled by the server");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"),
+				                ERR_DETAIL("Iceberg server-side scan planning was cancelled by the server"));
 			}
 			if (status != "submitted") {
-				throw InvalidInputException("Unknown Iceberg server-side scan-planning status '%s'", status);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Unknown Iceberg server-side scan-planning status '", status, "'"));
 			}
 			active_plan_id = GetRequiredString(root, "plan-id");
 			result.plan_id = active_plan_id;
 			if (context.IsInterrupted()) {
-				throw InterruptException();
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 			}
 			WaitForPoll(context, GetPollDelay(context, *response, poll_delay_ms));
 			poll_delay_ms = MinValue<idx_t>(poll_delay_ms * 2, 1000);
@@ -491,8 +485,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 				if (StringUtil::CIEquals(delete_file.file_format, "puffin")) {
 					if (delete_file.referenced_data_file &&
 					    *delete_file.referenced_data_file != task.data_file.file.file_path) {
-						throw InvalidInputException(
-						    "Iceberg REST scan plan references one Puffin deletion vector from multiple data files");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg REST scan plan references one Puffin deletion vector from multiple data files"));
 					}
 					delete_file.referenced_data_file = task.data_file.file.file_path;
 				}

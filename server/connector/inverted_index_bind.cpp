@@ -252,10 +252,12 @@ irs::DistinctStats ParseDistinctOption(duckdb::ClientContext& context,
   if (*mode != irs::DistinctStats::None &&
       (value_type.id() == duckdb::LogicalTypeId::BOOLEAN ||
        value_type.id() == duckdb::LogicalTypeId::BIT)) {
-    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_WARNING),
-      ERR_MSG("Column '", owner_label, "': distinct statistics of a ",
-              value_type.ToString(), " column do not help query planning")));
+    ConnectionContext::Get(context).AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG("Column '", owner_label, "': distinct statistics of a ",
+                value_type.ToString(), " column do not help query planning")));
   }
   return *mode;
 }

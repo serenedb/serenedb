@@ -95,7 +95,7 @@ ANALYZE sfi_copy.public.sfi_big;
 system ok
 echo 7 > $__TEST_DIR__/sfi_rows.csv
 
-statement error
+statement error (25006)
 COPY sfi_copy.public.sfi_big FROM '${__TEST_DIR__}/sfi_rows.csv';
 ----
 db error: ERROR: Cannot execute statement of type "COPY" on database "sfi_copy" which is attached in read-only mode!

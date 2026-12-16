@@ -84,7 +84,7 @@ sr_grp	sr_grp	postgres	off
 
 
 # Enforcement follows the switch: the superuser-owned table is now denied.
-statement error
+statement error (42P01)
 SELECT * FROM sr_secret;
 ----
 db error: ERROR: Table with name sr_secret does not exist!<slt:ignore>
@@ -117,7 +117,7 @@ role
 none
 
 
-statement error
+statement error (22023)
 SET ROLE no_such_role;
 ----
 db error: ERROR: role "no_such_role" does not exist<slt:ignore>
@@ -139,7 +139,7 @@ sr_grp
 
 # === a non-member SET ROLE is refused ===
 connection c_out user=sr_outsider password=pw
-statement error
+statement error (42501)
 SET ROLE sr_grp;
 ----
 db error: ERROR: permission denied to set role "sr_grp"<slt:ignore>
@@ -147,7 +147,7 @@ db error: ERROR: permission denied to set role "sr_grp"<slt:ignore>
 
 # === a non-superuser may not SET SESSION AUTHORIZATION to another role ===
 connection c_out user=sr_outsider password=pw
-statement error
+statement error (42501)
 SET SESSION AUTHORIZATION sr_member;
 ----
 db error: ERROR: permission denied to set session authorization "sr_member"<slt:ignore>

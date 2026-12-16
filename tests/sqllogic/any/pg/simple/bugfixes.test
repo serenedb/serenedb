@@ -53,11 +53,11 @@ quote_literal
 
 # Fix #3: get_bit/set_bit must reject negative offsets
 
-statement error
+statement error (2202E)
 SELECT get_bit('\xAB'::bytea, -1);
 
 
-statement error
+statement error (2202E)
 SELECT set_bit('\xAB'::bytea, -1, 1);
 
 
@@ -136,7 +136,7 @@ set_bit
 
 # Fix #4: lcm must not crash on MIN_INT
 
-statement error
+statement error (22003)
 SELECT lcm(-9223372036854775808::bigint, 1::bigint);
 
 
@@ -228,7 +228,7 @@ div
 3
 
 
-statement error
+statement error (22012)
 SELECT div(1.0, 0.0);
 
 

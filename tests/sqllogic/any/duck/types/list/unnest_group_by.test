@@ -104,19 +104,19 @@ ORDER BY g, s
 2	10	1
 2	20	1
 
-statement error Cannot group on an UNNEST or UNLIST clause
+statement error (0A000) Cannot group on an UNNEST or UNLIST clause
 SELECT unnest(['a', 'b']) AS tag, count(*) FROM range(1) GROUP BY ALL;
 
-statement error GROUP BY clause cannot contain aggregates
+statement error (42803) GROUP BY clause cannot contain aggregates
 SELECT count(*) FROM range(3) t(i) GROUP BY unnest([sum(i)]);
 
-statement error GROUP BY clause cannot contain window functions
+statement error (42P20) GROUP BY clause cannot contain window functions
 SELECT count(*) FROM range(3) t(i) GROUP BY unnest([row_number() OVER ()]);
 
-statement error UNNEST of struct cannot be used in GROUP BY clause
+statement error (0A000) UNNEST of struct cannot be used in GROUP BY clause
 SELECT count(*) FROM range(1) GROUP BY unnest({'a': 1, 'b': 2});
 
-statement error UNNEST of struct cannot be used in GROUP BY clause
+statement error (0A000) UNNEST of struct cannot be used in GROUP BY clause
 SELECT count(*) FROM range(1) GROUP BY lower(unnest({'a': 'x'}));
 
 query

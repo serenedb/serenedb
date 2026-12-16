@@ -32,7 +32,7 @@ ALTER ROLE cdb_babsky CREATEDB;
 
 # A plain role (no CREATEDB) is refused.
 connection c_ved user=cdb_vedernikoff password=cdb_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE DATABASE cdb_clickclack;
 ----
 db error: ERROR: permission denied to create database<slt:ignore>
@@ -48,7 +48,7 @@ n
 
 
 connection c_bab user=cdb_babsky password=cdb_babsky_pw
-statement error
+statement error (42501)
 CREATE DATABASE cdb_clickclack TABLESPACE pg_default;
 ----
 db error: ERROR: permission denied for tablespace pg_default

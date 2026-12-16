@@ -31,55 +31,55 @@ a	b	c	d	e	f	g
 (1,2)	(2,2),(0,0)	<(1,2),3>	{1,-1,0}	[(0,0),(1,1)]	[(0,0),(1,1)]	((0,0),(1,1))
 
 
-statement error
+statement error (22P03)
 SELECT CAST({'a': 0::DOUBLE, 'b': 0::DOUBLE, 'c': 1::DOUBLE} AS line);
 ----
 db error: ERROR: invalid line specification: A and B cannot both be zero
 
 
-statement error
+statement error (22P03)
 SELECT CAST({'x': 1::DOUBLE, 'y': 2::DOUBLE, 'radius': -3::DOUBLE} AS circle);
 ----
 db error: ERROR: invalid radius in external "circle" value
 
 
-statement error
+statement error (22P03)
 SELECT CAST({'closed': true, 'points': []::STRUCT(x DOUBLE, y DOUBLE)[]} AS path);
 ----
 db error: ERROR: invalid number of points in external "path" value
 
 
-statement error
+statement error (22P03)
 SELECT CAST({'points': []::STRUCT(x DOUBLE, y DOUBLE)[]} AS polygon);
 ----
 db error: ERROR: invalid number of points in external "polygon" value
 
 
-statement error
+statement error (22P03)
 SELECT {'a': 0, 'b': 0, 'c': 1}::line;
 ----
 db error: ERROR: invalid line specification: A and B cannot both be zero
 
 
-statement error
+statement error (22P03)
 SELECT ROW(0.0, 0.0, 1.0)::line;
 ----
 db error: ERROR: invalid line specification: A and B cannot both be zero
 
 
-statement error
+statement error (22P03)
 SELECT '{"a": 0, "b": 0, "c": 1}'::json::line;
 ----
 db error: ERROR: invalid line specification: A and B cannot both be zero
 
 
-statement error
+statement error (22P03)
 SELECT ({'a': 0.0, 'b': 0.0, 'c': 1.0}::VARIANT)::line;
 ----
 db error: ERROR: invalid line specification: A and B cannot both be zero
 
 
-statement error
+statement error (22P03)
 SELECT {'x': 1, 'y': 2, 'radius': -3}::circle;
 ----
 db error: ERROR: invalid radius in external "circle" value
@@ -209,7 +209,7 @@ b
 (2,2),(1,1)
 
 
-statement error
+statement error (42725)
 SELECT point '(1,2)' <-> '(3,4)';
 ----
 db error: ERROR: Could not choose a best candidate function for the function call "<->(point, STRING_LITERAL)". In order to select one, please add explicit type casts.<slt:ignore>

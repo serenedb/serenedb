@@ -261,7 +261,7 @@ WITH t(x) AS MATERIALIZED (SELECT 1),
 1
 2
 
-statement error
+statement error (42P01)
 WITH t0(x) AS MATERIALIZED (
   SELECT x FROM t1
 ), t1(x) AS MATERIALIZED (

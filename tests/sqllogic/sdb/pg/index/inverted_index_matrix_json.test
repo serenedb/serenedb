@@ -55,7 +55,7 @@ pk
 
 # Storing a JSON object via a text tokenizer is rejected at insert time
 # (no per-leaf path exists for objects/arrays under the text dispatch).
-statement error
+statement error (42804)
 INSERT INTO m_j_prim VALUES (99, '{"obj":1}');
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
@@ -215,13 +215,13 @@ SELECT pk FROM m_jl_kw_array WHERE ja @@ ts_like('red') ORDER BY pk;
 pk
 2
 
-statement error
+statement error (42804)
 CREATE INDEX m_jl_geo_list ON m_jl USING inverted(pk, js geo_s2_dict);
 ----
 db error: ERROR: Column 'js' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_jl_geo_array ON m_jl USING inverted(pk, ja geo_src_dict);
 ----
 db error: ERROR: Column 'ja' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY

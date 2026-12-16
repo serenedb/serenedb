@@ -289,7 +289,7 @@ n	total
 300000	44999850000
 
 
-statement error
+statement error (53100)
 COPY ctfp_src TO '/dev/full' (FORMAT text);
 ----
 db error: ERROR: Could not write file "/dev/full": No space left on device

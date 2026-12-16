@@ -224,7 +224,7 @@ protected:
 	//! Block manager for temp data
 	unique_ptr<BlockManager> temp_block_manager;
 	//! Temporary evicted memory data per tag
-	atomic<CheckedInteger<idx_t, InternalException>> evicted_data_per_tag[MEMORY_TAG_COUNT];
+	atomic<CheckedInteger<idx_t, ERRCODE_INTERNAL_ERROR>> evicted_data_per_tag[MEMORY_TAG_COUNT];
 	//! Buffers written to and read back from temporary files per tag, since start
 	array<atomic<idx_t>, MEMORY_TAG_COUNT> temporary_writes_per_tag {};
 	array<atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};

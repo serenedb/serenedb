@@ -80,7 +80,7 @@ CREATE SEQUENCE seq;
 statement ok
 BEGIN;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE r(k,v) USING KEY(k,last(CASE WHEN k=3 THEN error('payload call failure') ELSE nextval('seq') END) AS v) AS (VALUES(1,1) UNION SELECT k+1,v FROM r WHERE k<4) SELECT k,v FROM r;
 ----
 <REGEX>:.*payload call failure.*
@@ -136,7 +136,7 @@ CREATE SEQUENCE seq;
 statement ok
 BEGIN;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE r(k,v) USING KEY(k,last(CASE WHEN k=3 THEN error('payload call failure') ELSE nextval('seq') END) AS v) AS (VALUES(1,1) UNION SELECT k+1,v FROM r WHERE k<4) SELECT k,v FROM r LIMIT 1;
 ----
 <REGEX>:.*payload call failure.*
@@ -192,7 +192,7 @@ CREATE SEQUENCE seq;
 statement ok
 BEGIN;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE r(k,v) USING KEY(k,last(CASE WHEN k=3 THEN error('payload call failure') ELSE nextval('seq') END) AS v) AS (VALUES(1,1) UNION ALL SELECT k+1,v FROM r WHERE k<4) SELECT k,v FROM r;
 ----
 <REGEX>:.*payload call failure.*
@@ -248,7 +248,7 @@ CREATE SEQUENCE seq;
 statement ok
 BEGIN;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE r(k,v) USING KEY(k,last(CASE WHEN k=3 THEN error('payload call failure') ELSE nextval('seq') END) AS v) AS (VALUES(1,1) UNION ALL SELECT k+1,v FROM r WHERE k<4) SELECT k,v FROM r LIMIT 1;
 ----
 <REGEX>:.*payload call failure.*

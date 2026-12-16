@@ -44,8 +44,9 @@ PhysicalBatchCopyToFile::PhysicalBatchCopyToFile(PhysicalPlan &physical_plan, ve
                        estimated_cardinality),
       function(std::move(function_p)), bind_data(std::move(bind_data_p)) {
 	if (!function.flush_batch || !function.prepare_batch) {
-		throw InternalException("PhysicalFixedBatchCopy created for copy function that does not have "
-		                        "prepare_batch/flush_batch defined");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PhysicalFixedBatchCopy created for copy function that does not have "
+		                        "prepare_batch/flush_batch defined"));
 	}
 }
 
@@ -154,7 +155,8 @@ public:
 		    new FixedPreparedBatchData {memory_usage, std::move(new_batch), batch_analyzer});
 		auto entry = batch_data.insert(make_pair(batch_index, std::move(prepared_data)));
 		if (!entry.second) {
-			throw InternalException("Duplicate batch index %llu encountered in PhysicalFixedBatchCopy", batch_index);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Duplicate batch index ", batch_index, " encountered in PhysicalFixedBatchCopy"));
 		}
 	}
 
@@ -252,7 +254,7 @@ SinkResultType PhysicalBatchCopyToFile::Sink(ExecutionContext &context, DataChun
 		memory_manager.IncreaseUnflushedMemory(new_memory_usage - state.local_memory_usage);
 		state.local_memory_usage = new_memory_usage;
 	} else if (new_memory_usage < state.local_memory_usage) {
-		throw InternalException("PhysicalFixedBatchCopy - memory usage decreased somehow?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PhysicalFixedBatchCopy - memory usage decreased somehow?"));
 	}
 	return SinkResultType::NEED_MORE_INPUT;
 }
@@ -349,12 +351,13 @@ public:
 SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(ClientContext &context, GlobalSinkState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
 	if (gstate.task_manager.TaskCount() != 0) {
-		throw InternalException("Unexecuted tasks are remaining in PhysicalFixedBatchCopy::FinalFlush!?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexecuted tasks are remaining in PhysicalFixedBatchCopy::FinalFlush!?"));
 	}
 
 	FlushBatchData(context, gstate_p, nullptr);
 	if (gstate.scheduled_batch_index != gstate.flushed_batch_index) {
-		throw InternalException("Not all batches were flushed to disk - incomplete file?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Not all batches were flushed to disk - incomplete file?"));
 	}
 	gstate.memory_manager.FinalCheck();
 	if (function.copy_to_finalize && gstate.global_state) {
@@ -432,7 +435,8 @@ void PhysicalBatchCopyToFile::AddRawBatchData(ClientContext &context, GlobalSink
 	lock_guard<mutex> l(gstate.lock);
 	auto entry = gstate.raw_batches.insert(make_pair(batch_index, std::move(raw_batch)));
 	if (!entry.second) {
-		throw InternalException("Duplicate batch index %llu encountered in PhysicalFixedBatchCopy", batch_index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Duplicate batch index ", batch_index, " encountered in PhysicalFixedBatchCopy"));
 	}
 }
 
@@ -611,7 +615,7 @@ bool PhysicalBatchCopyToFile::FlushBatchData(ClientContext &context, GlobalSinkS
 				break;
 			}
 			if (entry->first < gstate.flushed_batch_index) {
-				throw InternalException("Batch index was out of order!?");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Batch index was out of order!?"));
 			}
 			if (gate) {
 				if (interrupt_state && interrupt_state->CanCallback()) {
@@ -761,7 +765,7 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(ExecutionContext &cont
 		break;
 	}
 	default:
-		throw NotImplementedException("Unknown CopyFunctionReturnType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown CopyFunctionReturnType"));
 	}
 
 	return SourceResultType::FINISHED;

@@ -10,14 +10,14 @@ a	b
 5	4
 
 skipif postgres
-statement error
+statement error (22008)
 SELECT pg_catalog.extract('hour', TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
 ----
 db error: ERROR: timestamp out of range
 
 
 skipif postgres
-statement error
+statement error (22008)
 SELECT pg_catalog.extract('hour', TIMESTAMPTZ '294247-01-10 03:00:54.775807+00');
 ----
 db error: ERROR: timestamp out of range

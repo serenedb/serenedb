@@ -33,7 +33,7 @@ forged	qualified
 f	forged
 
 
-statement error
+statement error (42883)
 SELECT etr_only(1);
 ----
 db error: ERROR: Scalar Function with name etr_only does not exist!
@@ -47,7 +47,7 @@ n
 2
 
 
-statement error
+statement error (42883)
 SELECT n FROM etr_rows();
 ----
 db error: ERROR: Table Function with name etr_rows does not exist!

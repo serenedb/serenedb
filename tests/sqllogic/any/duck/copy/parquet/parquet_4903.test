@@ -9,7 +9,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # file is corrupt
-statement error
+statement error (42703)
 SELECT type_param_constraints FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug4903.parquet' limit 10
 ----
 <REGEX>:.*not found in FROM clause.*

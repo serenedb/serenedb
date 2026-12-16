@@ -33,7 +33,7 @@ SELECT * FROM invoker_renamed;
 ----
 x
 
-statement error
+statement error (42P01)
 SELECT 'invoker'::regclass;
 ----
 db error: ERROR: relation "invoker" does not exist
@@ -57,7 +57,7 @@ SELECT * FROM kostya.babsky_renamed;
 a
 
 
-statement error
+statement error (42P01)
 SELECT 'kostya.babsky'::regclass;
 ----
 db error: ERROR: relation "kostya.babsky" does not exist
@@ -80,7 +80,7 @@ SELECT * FROM pudge_view_renamed;
 ----
 a	b
 
-statement error
+statement error (42P01)
 SELECT 'pudge_view'::regclass;
 ----
 db error: ERROR: relation "pudge_view" does not exist
@@ -112,7 +112,7 @@ statement ok
 ALTER INDEX deadinside RENAME TO deadinside_renamed;
 
 
-statement error
+statement error (42P01)
 SELECT 'deadinside'::regclass;
 ----
 db error: ERROR: relation "deadinside" does not exist
@@ -143,7 +143,7 @@ statement ok
 ALTER FUNCTION clickclack RENAME TO clickclack_renamed;
 
 
-statement error
+statement error (42883)
 SELECT * FROM clickclack();
 ----
 db error: ERROR: Table Function with name clickclack does not exist!
@@ -164,81 +164,81 @@ SELECT * FROM clickclack();
 a	b
 
 
-statement error
+statement error (42809)
 ALTER VIEW pudge RENAME TO something;
 
 
-statement error
+statement error (42P01)
 ALTER VIEW deadinside RENAME TO something;
 ----
 db error: ERROR: View with name deadinside does not exist!
 <slt:ignore>
 
 
-statement error
+statement error (42P01)
 ALTER TABLE nonexistent RENAME TO something;
 ----
 db error: ERROR: Table with name nonexistent does not exist!
 <slt:ignore>
 
 
-statement error
+statement error (42P01)
 ALTER VIEW nonexistent RENAME TO something;
 ----
 db error: ERROR: View with name nonexistent does not exist!
 <slt:ignore>
 
 
-statement error
+statement error (42P01)
 ALTER INDEX nonexistent RENAME TO something;
 ----
 db error: ERROR: Index with name nonexistent does not exist!
 <slt:ignore>
 
 
-statement error
+statement error (42883)
 ALTER FUNCTION nonexistent RENAME TO something;
 ----
 db error: ERROR: could not find a function named "nonexistent"
 
 
-statement error
+statement error (42P07)
 ALTER TABLE pudge RENAME TO invoker;
 ----
 db error: ERROR: relation "invoker" already exists
 
 
-statement error
+statement error (42P07)
 ALTER VIEW pudge_view RENAME TO pudge;
 ----
 db error: ERROR: relation "pudge" already exists
 
 
-statement error
+statement error (42P07)
 ALTER INDEX deadinside RENAME TO pudge;
 ----
 db error: ERROR: relation "pudge" already exists
 
 
-statement error
+statement error (42P07)
 ALTER TABLE pudge RENAME TO pudge;
 ----
 db error: ERROR: relation "pudge" already exists
 
 
-statement error
+statement error (42P07)
 ALTER VIEW pudge_view RENAME TO pudge_view;
 ----
 db error: ERROR: relation "pudge_view" already exists
 
 
-statement error
+statement error (42723)
 ALTER FUNCTION clickclack RENAME TO clickclack;
 ----
 db error: ERROR: function clickclack() already exists in schema "public"
 
 
-statement error
+statement error (42883)
 ALTER FUNCTION pudge RENAME TO something;
 ----
 db error: ERROR: could not find a function named "pudge"
@@ -273,7 +273,7 @@ SELECT a FROM pudge;
 a
 
 
-statement error
+statement error (42703)
 ALTER TABLE pudge RENAME COLUMN nonexistent TO something;
 ----
 db error: ERROR: Table "pudge" does not have a column with name "nonexistent"
@@ -281,20 +281,20 @@ db error: ERROR: Table "pudge" does not have a column with name "nonexistent"
 Did you mean: "a"
 
 
-statement error
+statement error (42701)
 ALTER TABLE pudge RENAME COLUMN a TO b;
 ----
 db error: ERROR: Column with name "b" already exists!
 
 
-statement error
+statement error (42P01)
 ALTER TABLE nonexistent RENAME COLUMN a TO b;
 ----
 db error: ERROR: Table with name nonexistent does not exist!
 <slt:ignore>
 
 
-statement error
+statement error (42701)
 ALTER TABLE pudge RENAME COLUMN a TO a;
 ----
 db error: ERROR: column "a" of relation "pudge" already exists
@@ -306,7 +306,7 @@ CREATE TABLE constr_test(a integer CONSTRAINT constr_test_pos CHECK (a > 0));
 statement ok
 ALTER TABLE constr_test RENAME CONSTRAINT constr_test_pos TO constr_test_positive;
 
-statement error
+statement error (42704)
 ALTER TABLE constr_test RENAME CONSTRAINT constr_test_pos TO something;
 ----
 db error: ERROR: constraint "constr_test_pos" of relation "constr_test" does not exist
@@ -320,25 +320,25 @@ statement ok
 CREATE TABLE constr_dup (id INT PRIMARY KEY, a INT CHECK (a > 0), CONSTRAINT constr_dup_named CHECK (a < 100));
 
 
-statement error
+statement error (42710)
 ALTER TABLE constr_dup RENAME CONSTRAINT constr_dup_named TO constr_dup_a_check;
 ----
 db error: ERROR: constraint "constr_dup_a_check" for relation "constr_dup" already exists
 
 
-statement error
+statement error (42710)
 ALTER TABLE constr_dup ADD CONSTRAINT constr_dup_named CHECK (a < 50);
 ----
 db error: ERROR: constraint "constr_dup_named" for relation "constr_dup" already exists
 
 
-statement error
+statement error (42710)
 ALTER TABLE constr_dup ADD CONSTRAINT constr_dup_pkey CHECK (a < 50);
 ----
 db error: ERROR: constraint "constr_dup_pkey" for relation "constr_dup" already exists
 
 
-statement error
+statement error (42710)
 CREATE TABLE constr_dup2 (a INT CONSTRAINT constr_dup2_c CHECK (a > 0), b INT CONSTRAINT constr_dup2_c CHECK (b > 0));
 ----
 db error: ERROR: constraint "constr_dup2_c" for relation "constr_dup2" already exists
@@ -378,13 +378,13 @@ statement ok
 ALTER TABLE IF EXISTS vedernikoff RENAME CONSTRAINT a TO b;
 
 
-statement error
+statement error (0A000)
 ALTER TABLE pudge_view RENAME COLUMN a TO a_renamed;
 ----
 db error: ERROR: cannot rename columns of a non-table relation
 
 
-statement error
+statement error (42704)
 ALTER TABLE pudge_view RENAME CONSTRAINT foo TO bar;
 ----
 db error: ERROR: constraint "foo" for table "pudge_view" does not exist
@@ -457,7 +457,7 @@ statement ok
 CREATE INDEX arc_ft_idx ON arc_ft ((arc_f(a)));
 
 
-statement error
+statement error (2BP01)
 ALTER FUNCTION arc_f RENAME TO arc_f2;
 ----
 db error: ERROR: cannot rename macro function "arc_f" because other objects depend on it
@@ -476,7 +476,7 @@ statement ok
 CREATE INDEX arc_ft_sidx ON arc_ft ((arc_s.arc_sf(a)));
 
 
-statement error
+statement error (2BP01)
 ALTER SCHEMA arc_s RENAME TO arc_s2;
 ----
 db error: ERROR: cannot rename macro function "arc_sf" because other objects depend on it

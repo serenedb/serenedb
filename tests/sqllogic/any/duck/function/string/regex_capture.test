@@ -94,34 +94,34 @@ GROUP BY ALL
 #
 # Errors
 #
-statement error name list must be non-empty
+statement error (22023) name list must be non-empty
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', []) AS groups
 FROM filenames
 
-statement error constant pattern
+statement error (42P10) constant pattern
 WITH patterns AS (
 	SELECT 'rundate_(\d+-\d+-\d+)_pass_(\d+)' AS pattern FROM range(3)
 )
 SELECT regexp_extract(filename, pattern, ['rundate', 'pass']) AS groups
 FROM filenames, patterns
 
-statement error NULL group name
+statement error (22004) NULL group name
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', NULL]) AS groups
 FROM filenames
 
-statement error Duplicate group name
+statement error (42701) Duplicate group name
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', 'rundate']) AS groups
 FROM filenames
 
-statement error Duplicate group name
+statement error (42701) Duplicate group name
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', 'RUNDATE']) AS groups
 FROM filenames
 
-statement error Not enough capturing groups
+statement error (22023) Not enough capturing groups
 SELECT regexp_extract(filename, 'rundate_(\d+-\d+-\d+)_pass_(\d+)', ['rundate', 'pass', 'overflow']) AS groups
 FROM filenames
 
-statement error constant pattern
+statement error (42P10) constant pattern
 SELECT regexp_extract(filename, NULL, ['rundate', 'pass']) AS groups
 FROM filenames
 

@@ -144,7 +144,7 @@ id
 
 
 connection after_crash
-statement error
+statement error (23503)
 INSERT INTO srd2.child VALUES (99, 99);
 ----
 db error: ERROR: insert or update on table "child" violates foreign key constraint "child_parent_id_fkey"

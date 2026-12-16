@@ -36,7 +36,8 @@ struct ReadHead {
 
 	void Fetch(CachingFileHandle &file_handle) {
 		if (GetEnd() > file_handle.GetFileSize()) {
-			throw std::runtime_error("Prefetch registered requested for bytes outside file");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Prefetch registered requested for bytes outside file"));
 		}
 		handle_group = file_handle.Read(size, location);
 		pin = 0;
@@ -98,7 +99,8 @@ private:
 		}
 		while (offset >= pin_start + pins[pin].Size()) {
 			if (pin + 1 == pins.size()) {
-				throw InternalException("ReadHead: offset %llu is outside the %llu bytes read", offset, size);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("ReadHead: offset ", offset, " is outside the ", size, " bytes read"));
 			}
 			pin_start += pins[pin].Size();
 			pin++;
@@ -180,9 +182,10 @@ struct ReadAheadBuffer {
 		}
 
 		if (read_head.GetEnd() > file_handle.GetFileSize()) {
-			throw std::runtime_error(absl::StrCat("Prefetch registered for bytes outside file: ", file_handle.GetPath(),
-			                                      ", attempted range: [", pos, ", ", read_head.GetEnd(),
-			                                      "), file size: ", file_handle.GetFileSize()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Prefetch registered for bytes outside file: ", file_handle.GetPath(),
+			                        ", attempted range: [", pos, ", ", read_head.GetEnd(),
+			                        "), file size: ", file_handle.GetFileSize()));
 		}
 	}
 

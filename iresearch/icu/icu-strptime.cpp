@@ -75,7 +75,8 @@ struct ICUStrptime : public ICUDateFunc {
 		format.format_specifier = format_specifier.AsView();
 		const auto error = StrTimeFormat::ParseFormatSpecifier(format.format_specifier, format);
 		if (!error.empty()) {
-			throw InvalidInputException("Failed to parse format specifier %s: %s", format.format_specifier, error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+			                ERR_MSG("Failed to parse format specifier ", format.format_specifier, ": ", error));
 		}
 	}
 
@@ -141,7 +142,7 @@ struct ICUStrptime : public ICUDateFunc {
 			}
 		}
 
-		throw InvalidInputException(parsed.FormatError(input, formats[0].format_specifier));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(parsed.FormatError(input, formats[0].format_specifier)));
 	}
 
 	static inline void ParseOne(Calendar *calendar, CalendarCacheState &cache, string_t input,
@@ -163,7 +164,7 @@ struct ICUStrptime : public ICUDateFunc {
 			}
 		}
 
-		throw InvalidInputException(parsed.FormatError(input, formats[0].format_specifier));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(parsed.FormatError(input, formats[0].format_specifier)));
 	}
 
 	template <typename T>
@@ -272,7 +273,7 @@ struct ICUStrptime : public ICUDateFunc {
 			format.format_specifier = format_string;
 			string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 			if (!error.empty()) {
-				throw InvalidInputException("Failed to parse format specifier %s: %s", format_string, error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG("Failed to parse format specifier ", format_string, ": ", error));
 			}
 
 			// If we have a time zone, we should use ICU for parsing and return a TSTZ instead.
@@ -290,7 +291,7 @@ struct ICUStrptime : public ICUDateFunc {
 		} else if (format_value.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
 			const auto &children = ListValue::GetChildren(format_value);
 			if (children.empty()) {
-				throw InvalidInputException("strptime format list must not be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("strptime format list must not be empty"));
 			}
 			vector<StrpTimeFormat> formats;
 			for (const auto &child : children) {
@@ -298,7 +299,7 @@ struct ICUStrptime : public ICUDateFunc {
 				format.format_specifier = format_string;
 				string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 				if (!error.empty()) {
-					throw InvalidInputException("Failed to parse format specifier %s: %s", format_string, error);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG("Failed to parse format specifier ", format_string, ": ", error));
 				}
 				// If any format has UTC offsets or names, then we have to produce TSTZ
 				has_tz = has_tz || format.HasFormatSpecifier(StrTimeSpecifier::TZ_NAME);
@@ -351,7 +352,7 @@ struct ICUStrptime : public ICUDateFunc {
 			break;
 		}
 		if (!best_index.IsValid()) {
-			throw InternalException("ICU - Function for TailPatch not found");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICU - Function for TailPatch not found"));
 		}
 		// the overloads are immutable - swap in a patched copy
 		auto patched = make_shared_ptr<ScalarFunction>(*functions[best_index.GetIndex()]);
@@ -378,9 +379,15 @@ struct ICUStrptime : public ICUDateFunc {
 		bool has_offset = false;
 		auto success = Timestamp::TryConvertTimestampTZ(str, len, us, true, has_offset, tz, nanos, parameters.strict);
 		if (success != TimestampCastResult::SUCCESS) {
-			HandleCastError::AssignError(success == TimestampCastResult::ERROR_RANGE ? Timestamp::RangeError(input)
-			                                                                         : Timestamp::FormatError(input),
-			                             parameters);
+			if (success == TimestampCastResult::ERROR_TZ_DISPLACEMENT) {
+				HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+				                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+				return nullopt;
+			}
+			const bool range = success == TimestampCastResult::ERROR_RANGE;
+			HandleCastError::AssignError(range ? Timestamp::RangeError(input) : Timestamp::FormatError(input),
+			                             parameters,
+			                             range ? ERRCODE_DATETIME_FIELD_OVERFLOW : ERRCODE_INVALID_DATETIME_FORMAT);
 			return nullopt;
 		} else if (!has_offset) {
 			// Convert parts to a TZ (default or parsed) if no offset was provided
@@ -391,7 +398,7 @@ struct ICUStrptime : public ICUDateFunc {
 				string error_msg;
 				cache.SetTimeZone(calendar, tz, &error_msg);
 				if (!error_msg.empty()) {
-					HandleCastError::AssignError(error_msg, parameters);
+					HandleCastError::AssignError(error_msg, parameters, ERRCODE_INVALID_PARAMETER_VALUE);
 					return nullopt;
 				}
 			}
@@ -437,7 +444,7 @@ struct ICUStrptime : public ICUDateFunc {
 			    timestamp_t us(ts_us->value);
 			    timestamp_ns_t result;
 			    if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-				    HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+				    HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 				    all_converted = false;
 				    return nullopt;
 			    }
@@ -465,8 +472,18 @@ struct ICUStrptime : public ICUDateFunc {
 			    string_t zone(nullptr, 0);
 			    optional<timestamp_t> local;
 			    idx_t pos = 0;
-			    if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone, local, false)) {
-				    HandleCastError::AssignError(Time::ConversionError(input), parameters);
+			    auto failure = TextFailure::SYNTAX;
+			    if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone, local, false, nullptr,
+			                                &failure)) {
+				    if (failure == TextFailure::DISPLACEMENT) {
+					    HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+					                                 ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+				    } else {
+					    HandleCastError::AssignError(
+					        Time::ConversionError(input), parameters,
+					        failure == TextFailure::RANGE ? ERRCODE_DATETIME_FIELD_OVERFLOW
+					                                      : ERRCODE_INVALID_DATETIME_FORMAT);
+				    }
 				    all_converted = false;
 				    return nullopt;
 			    }
@@ -477,12 +494,13 @@ struct ICUStrptime : public ICUDateFunc {
 			    const auto at = local ? *local : timestamp_t(today.value + result.time().value);
 			    int32_t offset;
 			    if (!tz || !TryGetTimeTZInputOffset(*tz, zone.AsView(), at, local.has_value(), offset)) {
-				    HandleCastError::AssignError(Time::ConversionError(input), parameters);
+				    HandleCastError::AssignError(Time::ConversionError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
 				    all_converted = false;
 				    return nullopt;
 			    }
 			    if (offset < dtime_tz_t::MIN_OFFSET || offset > dtime_tz_t::MAX_OFFSET) {
-				    HandleCastError::AssignError(TimeTZOffsetError(offset), parameters);
+				    HandleCastError::AssignError(TimeTZOffsetError(offset), parameters,
+				                                 ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
 				    all_converted = false;
 				    return nullopt;
 			    }
@@ -494,7 +512,7 @@ struct ICUStrptime : public ICUDateFunc {
 	static BoundCastInfo BindCastFromVarchar(BindCastInput &input, const LogicalType &source,
 	                                         const LogicalType &target) {
 		if (!input.context) {
-			throw InternalException("Missing context for VARCHAR to TIME/TIMESTAMPTZ cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for VARCHAR to TIME/TIMESTAMPTZ cast."));
 		}
 
 		auto cast_data = make_uniq<CastData>(make_uniq<BindData>(*input.context));
@@ -507,7 +525,7 @@ struct ICUStrptime : public ICUDateFunc {
 		case LogicalTypeId::TIME_TZ:
 			return BoundCastInfo(VarcharToTimeTZ, std::move(cast_data), InitCastCalendarCache);
 		default:
-			throw InternalException("Unsupported type for VARCHAR to TIME/TIMESTAMPTZ cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for VARCHAR to TIME/TIMESTAMPTZ cast."));
 		}
 	}
 
@@ -525,7 +543,8 @@ struct ICUStrftime : public ICUDateFunc {
 		const auto format_specifier = format_str.GetString();
 		const auto error = StrTimeFormat::ParseFormatSpecifier(format_specifier, format);
 		if (!error.empty()) {
-			throw InvalidInputException("Failed to parse format specifier %s: %s", format_specifier, error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+			                ERR_MSG("Failed to parse format specifier ", format_specifier, ": ", error));
 		}
 	}
 
@@ -600,7 +619,7 @@ struct ICUStrftime : public ICUDateFunc {
 		if (fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			// Common case of constant part.
 			if (ConstantVector::IsNull(fmt_arg)) {
-				throw InternalException("ICUStrfTime called with constant NULL format");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICUStrfTime called with constant NULL format"));
 			}
 			StrfTimeFormat format;
 			ParseFormatSpecifier(*ConstantVector::GetData<string_t>(fmt_arg), format);
@@ -676,7 +695,7 @@ struct ICUStrftime : public ICUDateFunc {
 
 	static BoundCastInfo BindCastToVarchar(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
 		if (!input.context) {
-			throw InternalException("Missing context for TIMESTAMPTZ to VARCHAR cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for TIMESTAMPTZ to VARCHAR cast."));
 		}
 
 		auto cast_data = make_uniq<CastData>(make_uniq<BindData>(*input.context));
@@ -687,7 +706,7 @@ struct ICUStrftime : public ICUDateFunc {
 		case LogicalTypeId::TIMESTAMP_TZ_NS:
 			return BoundCastInfo(CastToVarchar<timestamp_tz_ns_t>, std::move(cast_data));
 		default:
-			throw InternalException("Unexpected TIMESTAMPTZ type to VARCHAR cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TIMESTAMPTZ type to VARCHAR cast."));
 		}
 	}
 

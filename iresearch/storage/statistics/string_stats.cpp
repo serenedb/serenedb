@@ -110,7 +110,8 @@ bool StringStats::HasMaxStringLength(const BaseStatistics &stats) {
 
 uint32_t StringStats::MaxStringLength(const BaseStatistics &stats) {
 	if (!HasMaxStringLength(stats)) {
-		throw InternalException("MaxStringLength called on statistics that does not have a max string length");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("MaxStringLength called on statistics that does not have a max string length"));
 	}
 	return GetDataUnsafe(stats).max_string_length;
 }
@@ -138,8 +139,9 @@ bool StringStats::CanContainUnicode(const BaseStatistics &stats) {
 std::string_view StringStats::Min(const BaseStatistics &stats) {
 	auto &string_data = GetDataUnsafe(stats);
 	if (!StatsIsSet(string_data.min_type)) {
-		throw InternalException("StringStats::Min called but no string stats were found - call StringStats::HasMin or "
-		                        "StringStats::HasMinMax first");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("StringStats::Min called but no string stats were found - call StringStats::HasMin or "
+		                        "StringStats::HasMinMax first"));
 	}
 	return std::string_view(string_data.min.GetData(), string_data.min.GetSize());
 }
@@ -147,8 +149,9 @@ std::string_view StringStats::Min(const BaseStatistics &stats) {
 std::string_view StringStats::Max(const BaseStatistics &stats) {
 	auto &string_data = GetDataUnsafe(stats);
 	if (!StatsIsSet(string_data.max_type)) {
-		throw InternalException("StringStats::Max called but no string stats were found - call StringStats::HasMax or "
-		                        "StringStats::HasMinMax first");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("StringStats::Max called but no string stats were found - call StringStats::HasMax or "
+		                        "StringStats::HasMinMax first"));
 	}
 	return std::string_view(string_data.max.GetData(), string_data.max.GetSize());
 }
@@ -260,31 +263,23 @@ public:
 	}
 	void SetMinLength(idx_t min_length) {
 		if (min_length > 12) {
-			throw InternalException("StringStatsField::SetMinLength should be at most 12");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("StringStatsField::SetMinLength should be at most 12"));
 		}
 		data =
 		    (data & ~MIN_LENGTH_MASK) | ((static_cast<uint32_t>(min_length) << MIN_LENGTH_POSITION) & MIN_LENGTH_MASK);
 	}
 	uint32_t GetMinLength() const {
-		auto result = (data >> MIN_LENGTH_POSITION) & LENGTH_MASK;
-		if (result > 12) {
-			throw SerializationException("Invalid string stats - min length cannot be more than 12");
-		}
-		return result;
+		return (data >> MIN_LENGTH_POSITION) & LENGTH_MASK;
 	}
 	void SetMaxLength(idx_t max_length) {
 		if (max_length > 12) {
-			throw InternalException("StringStatsField::SetMaxLength should be at most 12");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("StringStatsField::SetMaxLength should be at most 12"));
 		}
 		data =
 		    (data & ~MAX_LENGTH_MASK) | ((static_cast<uint32_t>(max_length) << MAX_LENGTH_POSITION) & MAX_LENGTH_MASK);
 	}
 	uint32_t GetMaxLength() const {
-		auto result = (data >> MAX_LENGTH_POSITION) & LENGTH_MASK;
-		if (result > 12) {
-			throw SerializationException("Invalid string stats - min length cannot be more than 12");
-		}
-		return result;
+		return (data >> MAX_LENGTH_POSITION) & LENGTH_MASK;
 	}
 
 	uint32_t GetData() const {
@@ -313,7 +308,8 @@ public:
 			return NumericLimits<uint32_t>::Maximum();
 		}
 		if (min_str_len == 0) {
-			throw InternalException("GetMinStringLength() called but min string length is not set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("GetMinStringLength() called but min string length is not set"));
 		}
 		return min_str_len - 1;
 	}
@@ -390,9 +386,19 @@ void StringStats::Deserialize(Deserializer &deserializer, BaseStatistics &base) 
 	string_data.min_type = field.GetMinType(has_min_max);
 	string_data.max_type = field.GetMaxType(has_min_max);
 	if (has_min_max) {
-		auto min = string_t(const_char_ptr_cast(min_max_data), field.GetMinLength());
-		auto max = string_t(const_char_ptr_cast(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE),
-		                    field.GetMaxLength());
+		const auto min_length = field.GetMinLength();
+		if (min_length > 12) {
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+			                ERR_MSG("Invalid string stats - min length cannot be more than 12"));
+		}
+		const auto max_length = field.GetMaxLength();
+		if (max_length > 12) {
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+			                ERR_MSG("Invalid string stats - max length cannot be more than 12"));
+		}
+		auto min = string_t(const_char_ptr_cast(min_max_data), min_length);
+		auto max =
+		    string_t(const_char_ptr_cast(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE), max_length);
 		string_data.min = AssignString(base, min, true);
 		string_data.max = AssignString(base, max, false);
 	}
@@ -694,7 +700,8 @@ FilterPropagateResult StringStats::CheckZonemap(string_t min, StringStatsType mi
 		}
 		return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 	default:
-		throw InternalException("Expression type not implemented for string statistics zone map");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Expression type not implemented for string statistics zone map"));
 	}
 }
 
@@ -734,37 +741,41 @@ void StringStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 		auto len = value.GetSize();
 		// LCOV_EXCL_START
 		if (string_data.has_max_string_length && len > string_data.max_string_length) {
-			throw InternalException(
-			    "Statistics mismatch: string value exceeds maximum string length.\nStatistics: %s\nVector: %s",
-			    stats.ToString(), vector.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Statistics mismatch: string value exceeds maximum string length.\nStatistics: ",
+			                        stats.ToString(), "\nVector: ", vector.ToString()));
 		}
 		if (string_data.HasMinStringLength() && len < string_data.min_string_length) {
-			throw InternalException(
-			    "Statistics mismatch: string value exceeds minimum string length.\nStatistics: %s\nVector: %s",
-			    stats.ToString(), vector.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Statistics mismatch: string value exceeds minimum string length.\nStatistics: ",
+			                        stats.ToString(), "\nVector: ", vector.ToString()));
 		}
 		if (stats.GetType().id() == LogicalTypeId::VARCHAR && !string_data.has_unicode) {
 			auto unicode = Utf8Proc::Analyze(data, len);
 			if (unicode == UnicodeType::UTF8) {
-				throw InternalException("Statistics mismatch: string value contains unicode, but statistics says it "
-				                        "shouldn't.\nStatistics: %s\nVector: %s",
-				                        stats.ToString(), vector.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Statistics mismatch: string value contains unicode, but statistics says it "
+				                        "shouldn't.\nStatistics: ",
+				                        stats.ToString(), "\nVector: ", vector.ToString()));
 			} else if (unicode == UnicodeType::INVALID) {
-				throw InternalException("Invalid unicode detected in vector: %s", vector.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Invalid unicode detected in vector: ", vector.ToString()));
 			}
 		}
 		if (StatsIsSet(string_data.min_type)) {
 			auto min_cmp = CompareStringStats(value, string_data.min, string_data.min_type);
 			if (min_cmp < 0) {
-				throw InternalException("Statistics mismatch: value is smaller than min.\nStatistics: %s\nVector: %s",
-				                        stats.ToString(), vector.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Statistics mismatch: value is smaller than min.\nStatistics: ", stats.ToString(),
+				                        "\nVector: ", vector.ToString()));
 			}
 		}
 		if (StatsIsSet(string_data.max_type)) {
 			auto max_cmp = CompareStringStats(value, string_data.max, string_data.max_type);
 			if (max_cmp > 0) {
-				throw InternalException("Statistics mismatch: value is bigger than max.\nStatistics: %s\nVector: %s",
-				                        stats.ToString(), vector.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Statistics mismatch: value is bigger than max.\nStatistics: ", stats.ToString(),
+				                        "\nVector: ", vector.ToString()));
 			}
 		}
 		str_len_in_vector += len;
@@ -772,9 +783,10 @@ void StringStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 	}
 	// this is not exhaustive but it's better than nothing
 	if (string_data.has_total_string_length && str_len_in_vector > string_data.total_string_length) {
-		throw InternalException(
-		    "Statistics mismatch: string length in vector exceeds total string length reported in stats",
-		    stats.ToString(), vector.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Statistics mismatch: string length in vector exceeds total string length reported in "
+		                        "stats.\nStatistics: ",
+		                        stats.ToString(), "\nVector: ", vector.ToString()));
 	}
 }
 

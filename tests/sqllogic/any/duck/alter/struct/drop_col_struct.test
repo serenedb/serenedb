@@ -19,18 +19,18 @@ SELECT * FROM test
 (2)
 
 # we cannot drop the last column
-statement error last field
+statement error (0A000) last field
 ALTER TABLE test DROP COLUMN s.j
 
 # does not exists
-statement error does not exist
+statement error (42703) does not exist
 ALTER TABLE test DROP COLUMN s.v
 
 statement ok
 ALTER TABLE test DROP COLUMN IF EXISTS s.v
 
 # not a struct
-statement error Cannot drop field from column "s" - not a nested type
+statement error (42804) Cannot drop field from column "s" - not a nested type
 ALTER TABLE test DROP COLUMN s.j.a
 
 # field does not exist
@@ -40,9 +40,9 @@ ALTER TABLE test DROP COLUMN z.j
 
 # DUCKDB_ERROR: does not exist
 skipif duckdb
-statement error
+statement error (42703)
 ALTER TABLE test DROP COLUMN z.j
 
 # nested column does not exist
-statement error does not exist
+statement error (42703) does not exist
 ALTER TABLE test DROP COLUMN s.v1.a

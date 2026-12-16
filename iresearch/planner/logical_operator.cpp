@@ -61,12 +61,12 @@ vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
 TableIndex LogicalOperator::GetRootIndex() {
 	auto bindings = GetColumnBindings();
 	if (bindings.empty()) {
-		throw InternalException("Empty bindings in GetRootIndex");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Empty bindings in GetRootIndex"));
 	}
 	auto root_index = bindings[0].table_index;
 	for (idx_t i = 1; i < bindings.size(); i++) {
 		if (bindings[i].table_index != root_index) {
-			throw InternalException("GetRootIndex - multiple column bindings found");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetRootIndex - multiple column bindings found"));
 		}
 	}
 	return root_index;
@@ -261,8 +261,10 @@ void LogicalOperator::Verify(ClientContext &context) {
 			options.storage_compatibility = StorageCompatibility::SereneDBLatest();
 
 			BinarySerializer::Serialize(*expressions[expr_idx], stream, options);
-		} catch (NotImplementedException &ex) {
-			// ignore for now (FIXME)
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			continue;
 		}
 		// Rewind the stream
@@ -315,11 +317,12 @@ unique_ptr<LogicalOperator> LogicalOperator::Copy(ClientContext &context) const 
 		serializer.Begin();
 		this->Serialize(serializer);
 		serializer.End();
-	} catch (NotImplementedException &ex) {
-		ErrorData error(ex);
-		throw NotImplementedException("Logical Operator Copy requires the logical operator and all of its children to "
-		                              "be serializable: " +
-		                              error.RawMessage());
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
+		ErrorData(ex).Throw(
+		    "Logical Operator Copy requires the logical operator and all of its children to be serializable: ");
 	}
 	stream.Rewind();
 	bound_parameter_map_t parameters;

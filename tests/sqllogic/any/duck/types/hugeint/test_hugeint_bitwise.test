@@ -13,7 +13,7 @@ SELECT 27::HUGEINT << 0
 ----
 27
 
-statement error
+statement error (22003)
 SELECT -27::HUGEINT << 1
 
 # large shifts
@@ -34,16 +34,16 @@ select 1::HUGEINT << 64;
 18446744073709551616
 
 # out of bounds shifts
-statement error
+statement error (22003)
 select 1::HUGEINT << 200
 
-statement error
+statement error (22003)
 SELECT '1329227995784915872903807060280344576'::HUGEINT << 50;
 
-statement error
+statement error (22003)
 SELECT 27::HUGEINT << -1
 
-statement error
+statement error (22003)
 SELECT 100::HUGEINT << '1329227995784915872903807060280344576'::HUGEINT
 
 # right-shift
@@ -168,8 +168,8 @@ select 1 >> 170141183460469231731687303715884105727::hugeint;
 ----
 0
 
-statement error
+statement error (22003)
 select 1::hugeint << 1000;
 
-statement error
+statement error (22003)
 select 1 << 170141183460469231731687303715884105727::hugeint;

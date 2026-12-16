@@ -18,7 +18,7 @@ SELECT total_profit FROM unit
 20
 
 # Dependency of 'total_price' - the change is prohibited
-statement error
+statement error (2BP01)
 ALTER TABLE unit ALTER COLUMN price TYPE BOOLEAN;
 
 # Generated column isn't deleted

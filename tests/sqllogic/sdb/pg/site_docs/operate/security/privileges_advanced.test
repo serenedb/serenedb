@@ -52,7 +52,7 @@ t
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: dependent privileges exist
+statement error (2BP01) db error: ERROR: dependent privileges exist
 REVOKE SELECT ON doc_pa_docs FROM doc_pa_editor;
 
 # DOCS_TEST: example_004

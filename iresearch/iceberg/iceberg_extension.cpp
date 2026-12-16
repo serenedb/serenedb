@@ -36,22 +36,25 @@ namespace duckdb {
 
 static void SetDefaultFormatVersion(ClientContext &context, SetScope scope, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidConfigurationException("'%s' must be 2 or 3, got NULL", DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'", DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE, "' must be 2 or 3, got NULL"));
 	}
 	auto version = parameter.GetValue<uint64_t>();
 	if (version == 1) {
-		throw NotImplementedException("Writing Iceberg tables with format-version 1 is not supported, use 2 or 3");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Writing Iceberg tables with format-version 1 is not supported, use 2 or 3"));
 	}
 	if (version < 2 || version > 3) {
-		throw InvalidConfigurationException("'%s' must be 2 or 3, got %llu", DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE,
-		                                    version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'", DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE, "' must be 2 or 3, got ", version));
 	}
 }
 
 static void SetMetadataLogClockSkew(ClientContext &context, SetScope scope, Value &parameter) {
 	if (parameter.IsNull() || parameter.GetValue<int64_t>() < 0) {
-		throw InvalidConfigurationException("'%s' must be a non-negative number of milliseconds",
-		                                    METADATA_LOG_CLOCK_SKEW_CONFIG_VARIABLE);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'", METADATA_LOG_CLOCK_SKEW_CONFIG_VARIABLE,
+		                        "' must be a non-negative number of milliseconds"));
 	}
 }
 
@@ -63,8 +66,9 @@ static void SetUnsafeStructNullDefaultInterpretation(ClientContext &context, Set
 	}
 	auto interpretation = parameter.GetValue<string>();
 	if (interpretation != "{}") {
-		throw InvalidConfigurationException("'%s' must be NULL or '{}', got '%s'",
-		                                    UNSAFE_STRUCT_NULL_DEFAULT_INTERP_CONFIG_VARIABLE, interpretation);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'", UNSAFE_STRUCT_NULL_DEFAULT_INTERP_CONFIG_VARIABLE, "' must be NULL or '{}', got '",
+		                        interpretation, "'"));
 	}
 	value = true;
 }

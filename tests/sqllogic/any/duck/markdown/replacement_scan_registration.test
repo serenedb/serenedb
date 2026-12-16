@@ -73,5 +73,5 @@ Invalid Input Error: File is not a markdown file: <slt:ignore>data/markdown/data
 
 # DUCKDB_ERROR: Invalid Input Error: File is not a markdown file: <slt:ignore>data/markdown/data/vfs_decorated.png@HEAD
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/markdown/data/*.png@HEAD';

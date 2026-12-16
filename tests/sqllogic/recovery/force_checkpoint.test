@@ -54,7 +54,7 @@ count
 2
 
 
-statement error
+statement error (3D000)
 CALL force_checkpoint('fcf_missing');
 ----
 db error: ERROR: Database "fcf_missing" not found

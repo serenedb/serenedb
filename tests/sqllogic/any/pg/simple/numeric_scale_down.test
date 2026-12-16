@@ -84,31 +84,31 @@ id	a	b	c	d
 1	100.0	100000.00	1000000000000.000	10000000000000000000000000000.00000
 2	-100.0	-100000.00	-1000000000000.000	-10000000000000000000000000000.00000
 
-statement error (numeric field overflow|Casting value "99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
 SELECT a::NUMERIC(3,1) FROM numeric_scale_down_edge WHERE id = 1;
 
-statement error (numeric field overflow|Casting value "-99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
 SELECT a::NUMERIC(3,1) FROM numeric_scale_down_edge WHERE id = 2;
 
-statement error (numeric field overflow|Casting value "99999\.9950" to type DECIMAL\(7,2\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "99999\.9950" to type DECIMAL\(7,2\) failed: value is out of range!)
 SELECT b::NUMERIC(7,2) FROM numeric_scale_down_edge WHERE id = 1;
 
-statement error (numeric field overflow|Casting value "-99999\.9950" to type DECIMAL\(7,2\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-99999\.9950" to type DECIMAL\(7,2\) failed: value is out of range!)
 SELECT b::NUMERIC(7,2) FROM numeric_scale_down_edge WHERE id = 2;
 
-statement error (numeric field overflow|Casting value "999999999999\.999500" to type DECIMAL\(15,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "999999999999\.999500" to type DECIMAL\(15,3\) failed: value is out of range!)
 SELECT c::NUMERIC(15,3) FROM numeric_scale_down_edge WHERE id = 1;
 
-statement error (numeric field overflow|Casting value "-999999999999\.999500" to type DECIMAL\(15,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-999999999999\.999500" to type DECIMAL\(15,3\) failed: value is out of range!)
 SELECT c::NUMERIC(15,3) FROM numeric_scale_down_edge WHERE id = 2;
 
-statement error (numeric field overflow|Casting value "9999999999999999999999999999\.9999950000" to type DECIMAL\(33,5\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "9999999999999999999999999999\.9999950000" to type DECIMAL\(33,5\) failed: value is out of range!)
 SELECT d::NUMERIC(33,5) FROM numeric_scale_down_edge WHERE id = 1;
 
-statement error (numeric field overflow|Casting value "-9999999999999999999999999999\.9999950000" to type DECIMAL\(33,5\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-9999999999999999999999999999\.9999950000" to type DECIMAL\(33,5\) failed: value is out of range!)
 SELECT d::NUMERIC(33,5) FROM numeric_scale_down_edge WHERE id = 2;
 
-statement error (numeric field overflow|Casting value "-?99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-?99\.95" to type DECIMAL\(3,1\) failed: value is out of range!)
 SELECT a::NUMERIC(3,1) FROM numeric_scale_down_edge ORDER BY id;
 
 
@@ -153,25 +153,25 @@ INSERT INTO numeric_scale_down_narrow VALUES
   (6, 999999.999500, 999999999999999.9995000000),
   (7, -999999.999500, -999999999999999.9995000000);
 
-statement error (numeric field overflow|Casting value "999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
 SELECT c::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 6;
 
 
-statement error (numeric field overflow|Casting value "-999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-999999\.999500" to type DECIMAL\(9,3\) failed: value is out of range!)
 SELECT c::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 7;
 
 
-statement error (numeric field overflow|Casting value "999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
 SELECT d::NUMERIC(18,3) FROM numeric_scale_down_narrow WHERE id = 6;
 
 
-statement error (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(18,3\) failed: value is out of range!)
 SELECT d::NUMERIC(18,3) FROM numeric_scale_down_narrow WHERE id = 7;
 
 
-statement error (numeric field overflow|Casting value "999999999999999\.9994999999" to type DECIMAL\(9,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "999999999999999\.9994999999" to type DECIMAL\(9,3\) failed: value is out of range!)
 SELECT d::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 3;
 
 
-statement error (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(9,3\) failed: value is out of range!)
+statement error (22003) (numeric field overflow|Casting value "-999999999999999\.9995000000" to type DECIMAL\(9,3\) failed: value is out of range!)
 SELECT d::NUMERIC(9,3) FROM numeric_scale_down_narrow WHERE id = 7;

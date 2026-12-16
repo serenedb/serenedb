@@ -3,10 +3,10 @@ show-column-names false
 # description: Test the list_bool_and, list_bool_or aggregate functions
 
 # incorrect usage
-statement error
+statement error (42883)
 select list_bool_or()
 
-statement error
+statement error (42883)
 select list_bool_and()
 
 # list of booleans

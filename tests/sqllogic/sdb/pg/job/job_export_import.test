@@ -116,7 +116,7 @@ statement ok
 DROP JOB jei.jei_inner.jei_nested;
 
 
-statement error
+statement error (2BP01)
 DROP JOB jei_paused;
 ----
 db error: ERROR: cannot drop job jei_paused because other objects depend on it
@@ -124,7 +124,7 @@ DETAIL: view jei_v depends on job jei_paused
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 DROP JOB jei.jei_spread;
 ----
 db error: ERROR: cannot drop job jei_spread because other objects depend on it

@@ -32,7 +32,7 @@ SELECT typeof(bar) FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv
 ----
 VARCHAR
 
-statement error
+statement error (22023)
 SELECT typeof(bar) FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/2.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/extra/3.csv'], files_to_sniff = 0) limit 1
 ----
 <slt:ignore>Unsupported parameter for files_to_sniff: value must be -1 for all files or higher than one.<slt:ignore>
@@ -44,7 +44,7 @@ SELECT column_type FROM (DESCRIBE SELECT bar FROM read_csv(['${TEST_RESOURCES}/d
 ----
 DATE
 
-statement error
+statement error (22P04)
 FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/1.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/2.csv','${TEST_RESOURCES}/duckdb/data/csv/17451/extra/3.csv'], files_to_sniff = 5)
 ----
 <slt:ignore>Consider setting files_to_sniff to a higher value (e.g., files_to_sniff = -1)<slt:ignore>
@@ -61,7 +61,7 @@ COPY (SELECT 1 WHERE false) TO '${__TEST_DIR__}/empty_glob_1.csv' (HEADER 0)
 statement ok
 COPY (SELECT 1 WHERE false) TO '${__TEST_DIR__}/empty_glob_2.csv' (HEADER 0)
 
-statement error
+statement error (22P04)
 SELECT * FROM read_csv_auto(['${__TEST_DIR__}/empty_glob_1.csv', '${__TEST_DIR__}/empty_glob_2.csv'])
 ----
 <slt:ignore>No columns found in CSV files.<slt:ignore>

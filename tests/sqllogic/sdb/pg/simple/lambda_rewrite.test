@@ -430,7 +430,7 @@ r	s
 10414	11413
 10626	11625
 
-statement error
+statement error (22003)
 SELECT lr_bounds(i + 3037000499, i) FROM lr
 ----
 db error: ERROR: Overflow in multiplication of INT64 (3037000500 * 3037000500)!

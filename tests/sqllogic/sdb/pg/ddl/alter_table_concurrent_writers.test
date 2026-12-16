@@ -33,7 +33,7 @@ statement ok
 ALTER TABLE atcw_a ADD COLUMN c INT;
 
 connection atcw_one
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: table "atcw_a" was altered by a concurrent transaction
@@ -72,7 +72,7 @@ statement ok
 ALTER TABLE atcw_b ADD COLUMN d INT;
 
 connection atcw_one
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: table "atcw_b" was altered by a concurrent transaction

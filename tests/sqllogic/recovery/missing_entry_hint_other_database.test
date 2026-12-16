@@ -14,14 +14,14 @@ statement ok
 CREATE INDEX mehod_orders_idx ON mehod_other.public.mehod_orders (a)
 
 
-statement error
+statement error (42P01)
 SELECT * FROM mehod_order
 ----
 db error: ERROR: Table with name mehod_order does not exist!
 Did you mean "pg_trigger"?
 
 
-statement error
+statement error (42704)
 DROP INDEX mehod_orders_ix
 ----
 db error: ERROR: Index with name mehod_orders_ix does not exist!

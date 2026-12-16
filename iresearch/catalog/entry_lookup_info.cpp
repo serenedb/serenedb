@@ -1,5 +1,8 @@
 #include "iresearch/catalog/entry_lookup_info.hpp"
 
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/planner/tableref/bound_at_clause.hpp"
+
 namespace duckdb {
 
 EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, QualifiedName name_p, QueryErrorContext error_context_p)
@@ -65,6 +68,31 @@ const optional_ptr<BoundAtClause> EntryLookupInfo::GetAtClause() const {
 
 idx_t EntryLookupInfo::GetArgumentCount() const {
 	return argument_count;
+}
+
+irs::pg::SqlErrorData MissingEntryError(const EntryLookupInfo &lookup_info, std::string_view suggestion) {
+	auto type = lookup_info.GetCatalogType();
+	auto at_clause = lookup_info.GetAtClause();
+	const bool has_suggestion = !suggestion.empty();
+	return SQL_ERROR_DATA(
+	    ERR_CODE(CatalogTypeUndefinedCode(type)),
+	    ERR_MSG(CatalogTypeToString(type), " with name ", lookup_info.GetEntryName(), " does not exist",
+	            at_clause ? " at " : "",
+	            at_clause ? StringUtil::Lower(at_clause->Unit().GetIdentifierName()) : string(), at_clause ? " " : "",
+	            at_clause ? at_clause->GetValue().ToString() : string(), "!",
+	            has_suggestion ? "\nDid you mean \"" : "", suggestion, has_suggestion ? "\"?" : ""),
+	    CURSOR_POS(lookup_info.GetErrorContext().query_location));
+}
+
+irs::pg::SqlErrorData MissingObjectError(CatalogType type, const Identifier &name) {
+	return SQL_ERROR_DATA(ERR_CODE(CatalogTypeUndefinedCode(type)),
+	                      ERR_MSG(CatalogTypeToNoun(type), " \"", name.GetIdentifierName(), "\" does not exist"));
+}
+
+irs::pg::SqlErrorData EntryAlreadyExistsError(CatalogType type, const Identifier &name) {
+	return SQL_ERROR_DATA(
+	    ERR_CODE(CatalogTypeDuplicateCode(type)),
+	    ERR_MSG(CatalogTypeToString(type), " with name \"", name.GetIdentifierName(), "\" already exists!"));
 }
 
 } // namespace duckdb

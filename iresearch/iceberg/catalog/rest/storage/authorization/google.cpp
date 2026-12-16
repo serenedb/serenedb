@@ -84,26 +84,26 @@ string SignRs256(const string &private_key_pem, const string &message) {
 	std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> pkey(
 	    PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
 	if (!pkey) {
-		throw InvalidConfigurationException(
-		    "Could not parse 'private_key' (%s). Expected the PEM private key of a service-account key file; escaped "
-		    "newlines ('\\n') are accepted, E'...' quoting is not needed",
-		    OpenSslError());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Could not parse 'private_key' (", OpenSslError(),
+		                        "). Expected the PEM private key of a service-account key file; escaped newlines ('\\n') "
+		                        "are accepted, E'...' quoting is not needed"));
 	}
 	if (EVP_PKEY_base_id(pkey.get()) != EVP_PKEY_RSA) {
-		throw InvalidConfigurationException(
-		    "'private_key' is not an RSA key; Google service-account keys use RSA (RS256)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'private_key' is not an RSA key; Google service-account keys use RSA (RS256)"));
 	}
 	std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> md_ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
 	auto data = reinterpret_cast<const unsigned char *>(message.data());
 	size_t signature_length = 0;
 	if (!md_ctx || EVP_DigestSignInit(md_ctx.get(), nullptr, EVP_sha256(), nullptr, pkey.get()) != 1 ||
 	    EVP_DigestSign(md_ctx.get(), nullptr, &signature_length, data, message.size()) != 1) {
-		throw InvalidConfigurationException("Failed to sign the service-account JWT (%s)", OpenSslError());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to sign the service-account JWT (", OpenSslError(), ")"));
 	}
 	string signature(signature_length, '\0');
 	if (EVP_DigestSign(md_ctx.get(), reinterpret_cast<unsigned char *>(signature.data()), &signature_length, data,
 	                   message.size()) != 1) {
-		throw InvalidConfigurationException("Failed to sign the service-account JWT (%s)", OpenSslError());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to sign the service-account JWT (", OpenSslError(), ")"));
 	}
 	signature.resize(signature_length);
 	return signature;
@@ -111,19 +111,21 @@ string SignRs256(const string &private_key_pem, const string &message) {
 
 rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPResponse &response) {
 	if (response.status < HTTPStatusCode::OK_200 || response.status >= HTTPStatusCode::MultipleChoices_300) {
-		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    magic_enum::enum_name(response.status), response.body);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+		                ERR_MSG("Could not get token from ", uri, ": HTTP ", magic_enum::enum_name(response.status),
+		                        " - ", response.body));
 	}
 	JSONParseError parse_error;
 	auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
 	if (!doc) {
-		throw InvalidConfigurationException("Could not get token from %s: server returned invalid JSON", uri);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+		                ERR_MSG("Could not get token from ", uri, ": server returned invalid JSON"));
 	}
 	auto token_response = rest_api_objects::OAuthTokenResponse::FromJSON(doc->GetRoot());
 	if (!StringUtil::CIEquals(token_response.token_type, "bearer")) {
-		throw NotImplementedException(
-		    "token_type return value '%s' is not supported, only supports 'bearer' currently.",
-		    token_response.token_type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("token_type return value '", token_response.token_type,
+		                        "' is not supported, only supports 'bearer' currently."));
 	}
 	return token_response;
 }
@@ -135,9 +137,8 @@ MintedToken FetchToken(ClientContext &context, RequestType request_type, const s
 	try {
 		response = APIUtils::Request(request_type, context, endpoint_builder, headers, body);
 	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		throw InvalidConfigurationException("Could not get token from %s: %s%s", url, error.RawMessage(),
-		                                    transport_error_hint);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+		                ERR_MSG("Could not get token from ", url, ": ", ErrorData(ex).RawMessage(), transport_error_hint));
 	}
 	auto token_response = ParseTokenResponse(url, *response);
 	return {token_response.access_token, token_response.expires_in.value_or(0)};
@@ -203,9 +204,10 @@ Config ConfigFromSecret(const KeyValueSecret &secret) {
 		config.scope = StringUtil::Replace(scope.ToString(), ",", " ");
 	}
 	if (config.client_email.empty() != config.private_key.empty()) {
-		throw InvalidInputException(
-		    "Google service-account credentials require both 'client_email' and 'private_key'. Provide both (from the "
-		    "service-account key file), or neither to use the GCE metadata server");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Google service-account credentials require both 'client_email' and 'private_key'. "
+		                        "Provide both (from the service-account key file), or neither to use the GCE metadata "
+		                        "server"));
 	}
 	if (config.client_email.empty()) {
 		config.mode = Mode::METADATA_SERVER;
@@ -238,7 +240,8 @@ unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientCo
 	for (const auto &named_param : input.options) {
 		auto &param_name = named_param.first;
 		if (!accepted_parameters.count(param_name)) {
-			throw InvalidInputException("Unknown named parameter passed to CreateGoogleSecretFunction: %s", param_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unknown named parameter passed to CreateGoogleSecretFunction: ", param_name));
 		}
 		if (StringUtil::CIEquals(param_name, "extra_http_headers")) {
 			result->secret_map[Identifier(param_name)] = named_param.second;

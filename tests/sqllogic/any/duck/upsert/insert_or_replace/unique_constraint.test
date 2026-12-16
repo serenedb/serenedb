@@ -26,5 +26,5 @@ create table multiple_unique(
 	c int
 );
 
-statement error Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints
+statement error (42601) Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints
 insert or replace into multiple_unique values(1, 2, 3);

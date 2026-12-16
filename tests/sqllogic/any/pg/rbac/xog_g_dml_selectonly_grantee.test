@@ -53,7 +53,7 @@ n
 
 # INSERT is denied for real.
 connection c_v user=xog_g_vedernikoff password=xog_g_vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO xog_g_clickclack VALUES (3, 'nope');
 ----
 db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>
@@ -61,7 +61,7 @@ db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>
 
 # UPDATE is denied for real.
 connection c_v user=xog_g_vedernikoff password=xog_g_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE xog_g_clickclack SET payload = 'nope' WHERE id = 1;
 ----
 db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>
@@ -69,7 +69,7 @@ db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>
 
 # DELETE is denied for real.
 connection c_v user=xog_g_vedernikoff password=xog_g_vedernikoff_pw
-statement error
+statement error (42501)
 DELETE FROM xog_g_clickclack WHERE id = 1;
 ----
 db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>
@@ -96,7 +96,7 @@ n
 
 # UPDATE still denied -- INSERT did not confer it.
 connection c_v user=xog_g_vedernikoff password=xog_g_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE xog_g_clickclack SET payload = 'nope' WHERE id = 2;
 ----
 db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>
@@ -104,7 +104,7 @@ db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>
 
 # DELETE still denied.
 connection c_v user=xog_g_vedernikoff password=xog_g_vedernikoff_pw
-statement error
+statement error (42501)
 DELETE FROM xog_g_clickclack WHERE id = 2;
 ----
 db error: ERROR: permission denied for table xog_g_clickclack<slt:ignore>

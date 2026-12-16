@@ -25,14 +25,14 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.test_invalid_partition_params (
 
 # --- bucket with 0 buckets must fail ---
 
-statement error
+statement error (42P17)
 CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_zero (id int, val varchar)
 PARTITIONED BY (bucket(0, id));
 ----
 <REGEX>:.*bucket requires a positive integer argument.*
 
 
-statement error
+statement error (42P17)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_invalid_partition_params SET PARTITIONED BY (bucket(0, id));
 ----
 <REGEX>:.*bucket requires a positive integer argument.*
@@ -40,14 +40,14 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.test_invalid_partition_params SE
 
 # --- truncate with width 0 must fail ---
 
-statement error
+statement error (42P17)
 CREATE TABLE my_datalake.default_${__DATABASE__}.test_truncate_zero (id int, val varchar)
 PARTITIONED BY (truncate(0, val));
 ----
 <REGEX>:.*truncate requires a positive integer argument.*
 
 
-statement error
+statement error (42P17)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_invalid_partition_params SET PARTITIONED BY (truncate(0, val));
 ----
 <REGEX>:.*truncate requires a positive integer argument.*
@@ -55,13 +55,13 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.test_invalid_partition_params SE
 
 # --- negative values must also fail ---
 
-statement error
+statement error (42P17)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_invalid_partition_params SET PARTITIONED BY (bucket(-1, id));
 ----
 <REGEX>:.*bucket requires a positive integer argument.*
 
 
-statement error
+statement error (42P17)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_invalid_partition_params SET PARTITIONED BY (truncate(-1, val));
 ----
 <REGEX>:.*truncate requires a positive integer argument.*

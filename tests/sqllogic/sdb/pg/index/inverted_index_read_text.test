@@ -115,7 +115,7 @@ t	BLOB
 
 # read_text on the same file fails at the UTF-8 validation step when content is
 # actually projected (count(*) alone wouldn't trigger the read).
-statement error read_text: could not read content of file .* as valid UTF-8
+statement error (22021) read_text: could not read content of file .* as valid UTF-8
 SELECT content FROM read_text('${__TEST_DIR__}/binfix.parquet');
 
 
@@ -400,7 +400,7 @@ id
 2
 
 # ts_between enforces same-type bounds; mixing VARCHAR + BLOB is rejected.
-statement error ts_between bounds have mismatched types
+statement error (22023) ts_between bounds have mismatched types
 SELECT id FROM blob_kw_docs_idx
 WHERE term @@ ts_between('a', 'c'::BLOB, true, false) ORDER BY id;
 
@@ -789,11 +789,11 @@ SELECT count(*) FROM v_vanish_idx WHERE content @@ 'gargantuanpixie';
 count
 1
 
-statement error read_text: could not read content of file .* as valid UTF-8
+statement error (22021) read_text: could not read content of file .* as valid UTF-8
 SELECT ts_highlight(content, ts_offsets(content))
 FROM v_vanish_idx WHERE content @@ 'gargantuanpixie';
 
-statement error read_text: could not read content of file .* as valid UTF-8
+statement error (22021) read_text: could not read content of file .* as valid UTF-8
 SELECT content FROM v_vanish_idx WHERE content @@ 'gargantuanpixie';
 
 # A path that was never written surfaces as zero rows via the bare scan: the

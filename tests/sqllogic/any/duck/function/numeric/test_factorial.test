@@ -7,7 +7,7 @@ SELECT factorial(0);
 ----
 1
 
-statement error factorial of a negative number is undefined
+statement error (22003) factorial of a negative number is undefined
 SELECT factorial(-1);
 
 query
@@ -42,7 +42,7 @@ SELECT factorial(30);
 265252859812191058636308480000000
 
 # overflow
-statement error
+statement error (22003)
 SELECT factorial(40);
 ----
 <REGEX>:.*out of range.*

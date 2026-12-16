@@ -24,26 +24,39 @@
 #include <source_location>
 #include <string>
 
+#include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_error.hpp"
 
 namespace irs {
 
+std::string CaptureStackTracePointers();
+void CompleteSqlError(pg::SqlErrorData& data);
+
 class SqlException final : public std::exception {
  public:
   SqlException(pg::SqlErrorData&& err, std::source_location location)
-    : _location{location}, _data{std::move(err)} {}
+    : _data{std::move(err)} {
+    _data.source = location;
+  }
 
   const char* what() const noexcept final { return _data.errmsg.c_str(); }
-  const std::string& message() const noexcept { return _data.errmsg; }
-  const pg::SqlErrorData& error() const noexcept { return _data; }
-  auto location() const noexcept { return _location; }
+  const std::string& Message() const noexcept { return _data.errmsg; }
+  const pg::SqlErrorData& Error() const noexcept { return _data; }
 
  private:
-  std::source_location _location;
   pg::SqlErrorData _data;
 };
 
+template<typename Build>
+[[noreturn, gnu::cold, gnu::noinline]] void ThrowSqlError(
+  Build build, std::source_location location) {
+  auto data = build();
+  CompleteSqlError(data);
+  throw SqlException{std::move(data), location};
+}
+
 }  // namespace irs
 
-#define THROW_SQL_ERROR_FROM_DATA(sqlData) \
-  throw ::irs::SqlException { (sqlData), std::source_location::current() }
+#define THROW_SQL_ERROR_FROM_DATA(sqlData)        \
+  ::irs::ThrowSqlError([&] { return (sqlData); }, \
+                       std::source_location::current())

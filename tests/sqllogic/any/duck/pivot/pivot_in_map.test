@@ -46,13 +46,13 @@ SELECT * FROM t PIVOT (count(*) FOR col IN (CAST([map()] AS VARCHAR), CAST({'k':
 0	0
 
 # wrong number of arguments
-statement error
+statement error (42883)
 SELECT * FROM t PIVOT (count(*) FOR col IN (CAST(map([1]) AS VARCHAR)));
 ----
 <REGEX>:.*No function matches.*map\(INTEGER\[\]\).*
 
 
-statement error
+statement error (42883)
 SELECT * FROM t PIVOT (count(*) FOR col IN (CAST(map([1], [2], [3]) AS VARCHAR)));
 ----
 <REGEX>:.*No function matches.*map\(INTEGER\[\], INTEGER\[\], INTEGER\[\]\).*

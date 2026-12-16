@@ -6,11 +6,26 @@ LOAD postgres_scanner;
 
 # --- postgres_hstore_get: error cases ---
 
-statement error
+skipif postgres
+statement error (22P02)
 SELECT postgres_hstore_get(' =>null', 'x');
 
-statement error
+onlyif postgres
+statement error (42883)
+SELECT postgres_hstore_get(' =>null', 'x');
+
+skipif postgres
+statement error (22P02)
 SELECT postgres_hstore_get('a=b', 'x');
 
-statement error
+onlyif postgres
+statement error (42883)
+SELECT postgres_hstore_get('a=b', 'x');
+
+skipif postgres
+statement error (22P02)
+SELECT postgres_hstore_get('aa=>"', 'x');
+
+onlyif postgres
+statement error (42883)
 SELECT postgres_hstore_get('aa=>"', 'x');

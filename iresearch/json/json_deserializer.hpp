@@ -4,17 +4,25 @@
 
 namespace duckdb {
 
+enum class JsonDocumentSource : uint8_t { INPUT, STORAGE };
+
 class JsonDeserializer final : public Deserializer {
 public:
 	using List = TypedList<JsonDeserializer>;
 
-	explicit JsonDeserializer(const JSONNode *val) {
+	JsonDeserializer(const JSONNode *val, JsonDocumentSource source) : source(source) {
 		deserialize_enum_from_string = true;
 		stack.emplace_back(val);
 	}
 
 private:
 	friend class Deserializer;
+
+	JsonDocumentSource source;
+
+	int Code(int input_code) const {
+		return source == JsonDocumentSource::STORAGE ? ERRCODE_DATA_CORRUPTED : input_code;
+	}
 
 	struct StackFrame {
 		const JSONNode *val;
@@ -60,6 +68,9 @@ private:
 	void OnNullableEnd() final;
 
 	bool CanDeserializeProperty(const field_id_t field_id, const char *tag) final;
+	int CorruptInputCode() const final {
+		return Code(ERRCODE_INVALID_TEXT_REPRESENTATION);
+	}
 
 	//===--------------------------------------------------------------------===//
 	// Primitive Types

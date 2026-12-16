@@ -5,7 +5,7 @@ control substitution on
 
 # Test will fail on windows because byte_position is slightly different due to \r\n instead of \n
 # Test invalid arguments
-statement error STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
+statement error (22023) STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
 SELECT * FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
@@ -13,14 +13,14 @@ SELECT * FROM read_csv(
     store_rejects=true
 )
 
-statement error REJECTS_TABLE option cannot be empty
+statement error (22023) REJECTS_TABLE option cannot be empty
 SELECT * FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
     ignore_errors=true,
     rejects_table='')
 
-statement error UNION_BY_NAME is set to true
+statement error (0A000) UNION_BY_NAME is set to true
 SELECT * FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
@@ -36,7 +36,7 @@ SELECT * FROM read_csv(
     ignore_errors=true,
     rejects_limit=10)
 
-statement error REJECTS_LIMIT: cannot be negative
+statement error (22023) REJECTS_LIMIT: cannot be negative
 SELECT * FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     columns = {'col0': 'INTEGER', 'col1': 'INTEGER', 'col2': 'VARCHAR'},
@@ -45,20 +45,20 @@ SELECT * FROM read_csv(
     rejects_limit=-1)
 
 # Test invalid arguments
-statement error option is only supported when IGNORE_ERRORS is not manually set to false
+statement error (22023) option is only supported when IGNORE_ERRORS is not manually set to false
 SELECT * FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     ignore_errors=false,
     rejects_table='csv_rejects_table'
 )
 
-statement error REJECTS_TABLE option cannot be empty
+statement error (22023) REJECTS_TABLE option cannot be empty
 SELECT * FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     ignore_errors=true,
     rejects_table='')
 
-statement error UNION_BY_NAME is set to true
+statement error (0A000) UNION_BY_NAME is set to true
 SELECT * FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     ignore_errors=true,
@@ -71,7 +71,7 @@ SELECT * FROM read_csv_auto(
     ignore_errors=true,
     rejects_limit=10)
 
-statement error REJECTS_LIMIT: cannot be negative
+statement error (22023) REJECTS_LIMIT: cannot be negative
 SELECT * FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/bad.csv',
     ignore_errors=true,

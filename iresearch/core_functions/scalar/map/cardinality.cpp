@@ -27,7 +27,7 @@ static unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &input) 
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.size() != 1) {
-		throw BinderException("Cardinality must have exactly one arguments");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("Cardinality must have exactly one arguments"));
 	}
 
 	auto &context = input.GetClientContext();
@@ -42,7 +42,8 @@ static unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &input) 
 		break;
 	}
 	default:
-		throw BinderException("Cardinality can only operate on MAPs, LISTs and ARRAYs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Cardinality can only operate on MAPs, LISTs and ARRAYs"));
 	}
 
 	bound_function.SetReturnType(LogicalType::BIGINT);

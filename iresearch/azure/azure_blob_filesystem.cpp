@@ -250,6 +250,8 @@ void AzureBlobStorageFileHandle::StageBlock(const string &block_id, std::span<co
 		                  e.ErrorCode, e.ReasonPhrase);
 	} catch (const Exception &) {
 		throw;
+	} catch (const irs::SqlException &) {
+		throw;
 	} catch (const std::exception &e) {
 		throw IOException("AzureBlobStorageFileSystem staging a block of '%s' failed: %s", path, e.what());
 	}
@@ -345,16 +347,20 @@ void AzureBlobStorageFileHandle::Abort() {
 unique_ptr<AzureFileHandle> AzureBlobStorageFileSystem::CreateHandle(const OpenFileInfo &info, FileOpenFlags flags,
                                                                      optional_ptr<FileOpener> opener) {
 	if (!opener) {
-		throw InternalException("Unsupported(INTERNAL): cannot create an Azure blob Handle without FileOpener");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported(INTERNAL): cannot create an Azure blob Handle without FileOpener"));
 	}
 	if (flags.Compression() != FileCompressionType::UNCOMPRESSED) {
-		throw InternalException("Unsupported(INTERNAL): cannot open an Azure blob in compressed mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported(INTERNAL): cannot open an Azure blob in compressed mode"));
 	}
 	if (flags.OpenForReading() && (flags.OpenForWriting() || flags.OpenForAppending())) {
-		throw NotImplementedException("Unsupported: cannot open an Azure blob in read+write mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported: cannot open an Azure blob in read+write mode"));
 	}
 	if (flags.OpenForAppending()) {
-		throw NotImplementedException("Unsupported: cannot open an Azure blob in append mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported: cannot open an Azure blob in append mode"));
 	}
 
 	auto parsed_url = ParseUrl(info.path);
@@ -376,7 +382,7 @@ bool AzureBlobStorageFileSystem::CanHandleFile(const string &fpath) {
 
 vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const string &path, FileOpener *opener) {
 	if (opener == nullptr) {
-		throw InternalException("Cannot do Azure storage Glob without FileOpener");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot do Azure storage Glob without FileOpener"));
 	}
 
 	auto azure_url = ParseUrl(path);
@@ -457,7 +463,7 @@ bool AzureBlobStorageFileSystem::ListFilesExtended(const string &path_in,
                                                    const std::function<void(OpenFileInfo &info)> &callback,
                                                    optional_ptr<FileOpener> opener, const ListFilesOptions &options) {
 	if (path_in.find('*') != string::npos) {
-		throw InvalidInputException("ListFiles does not support globs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ListFiles does not support globs"));
 	}
 	auto path = DirectoryPrefix(path_in);
 	auto url = ParseUrl(path);
@@ -582,7 +588,8 @@ bool AzureBlobStorageFileSystem::CreateDirectoryExtended(const string &directory
 FileExistence AzureBlobStorageFileSystem::TryDirectoryExists(const string &dirname, optional_ptr<FileOpener> opener,
                                                              optional_ptr<ErrorData> error) {
 	if (opener == nullptr) {
-		throw InternalException("Cannot do Azure storage directory test without FileOpener");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot do Azure storage directory test without FileOpener"));
 	}
 	const auto prefix = DirectoryPrefix(dirname);
 	try {
@@ -768,7 +775,7 @@ void AzureBlobStorageFileSystem::WriteAt(FileHandle &handle, const_data_ptr_t da
 	auto &afh = handle.Cast<AzureBlobStorageFileHandle>();
 
 	if (!(afh.flags.OpenForWriting() || afh.flags.OpenForAppending())) {
-		throw InternalException("Write called on file opened in read mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Write called on file opened in read mode"));
 	}
 	if (afh.aborted) {
 		throw IOException("Cannot write to '%s': its write was aborted", afh.path);

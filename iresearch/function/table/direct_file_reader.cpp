@@ -35,18 +35,18 @@ bool DirectFileReader::TryInitializeScan(ClientContext &context, GlobalTableFunc
 static void AssertMaxFileSize(const string &file_name, idx_t file_size) {
 	const auto max_file_size = NumericLimits<uint32_t>::Maximum();
 	if (file_size > max_file_size) {
-		throw InvalidInputException(absl::StrCat("File '", file_name, "' size (",
-		                                         StringUtil::BytesToHumanReadableString(file_size),
-		                                         ") exceeds maximum allowed file (",
-		                                         StringUtil::BytesToHumanReadableString(max_file_size), ")"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("File '", file_name, "' size (", StringUtil::BytesToHumanReadableString(file_size),
+		                        ") exceeds maximum allowed file (",
+		                        StringUtil::BytesToHumanReadableString(max_file_size), ")"));
 	}
 }
 
 static inline void VERIFY(const string &filename, const string_t &content) {
 	if (!Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
-		throw InvalidInputException("read_text: could not read content of file '%s' as valid UTF-8 encoded text. You "
-		                            "may want to use read_blob instead.",
-		                            filename);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("read_text: could not read content of file '", filename,
+		                        "' as valid UTF-8 encoded text. You may want to use read_blob instead."));
 	}
 }
 
@@ -144,12 +144,10 @@ AsyncResult DirectFileReader::Scan(ClientContext &context, GlobalTableFunctionSt
 					FlatVector::GetDataMutable<timestamp_tz_t>(last_modified_vector)[out_idx] =
 					    timestamp_tz_t(timestamp_seconds);
 				} catch (std::exception &ex) {
-					ErrorData error(ex);
-					if (error.Type() == ExceptionType::CONVERSION) {
-						FlatVector::SetNull(last_modified_vector, out_idx, true);
-					} else {
+					if (ERRCODE_TO_CATEGORY(ErrorData(ex).Code()) != ERRCODE_DATA_EXCEPTION) {
 						throw;
 					}
+					FlatVector::SetNull(last_modified_vector, out_idx, true);
 				}
 			} break;
 			default:
@@ -158,13 +156,11 @@ AsyncResult DirectFileReader::Scan(ClientContext &context, GlobalTableFunctionSt
 		}
 		// Filesystems are not required to support all operations, so we just set the column to NULL if not
 		// implemented
-		catch (std::exception &ex) {
-			ErrorData error(ex);
-			if (error.Type() == ExceptionType::NOT_IMPLEMENTED) {
-				FlatVector::SetNull(output.data[col_idx], out_idx, true);
-			} else {
+		catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
 				throw;
 			}
+			FlatVector::SetNull(output.data[col_idx], out_idx, true);
 		}
 	}
 	output.SetChildCardinality(1);
@@ -198,8 +194,9 @@ double DirectFileReader::GetProgressInFile(ClientContext &context) {
 
 void DirectFileReader::AddVirtualColumn(column_t virtual_column_id) {
 	if (virtual_column_id != MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-		throw InternalException("read_text/read_blob only supports file_row_number as a virtual column (got id %llu)",
-		                        static_cast<uint64_t>(virtual_column_id));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("read_text/read_blob only supports file_row_number as a virtual column (got id ",
+		                        virtual_column_id, ")"));
 	}
 }
 

@@ -56,31 +56,31 @@ statement ok
 CREATE ROLE rsk_member;
 
 
-statement error
+statement error (42939)
 CREATE ROLE current_user;
 ----
 db error: ERROR: CURRENT_USER cannot be used as a role name here
 
 
-statement error
+statement error (42939)
 CREATE USER Session_User;
 ----
 db error: ERROR: SESSION_USER cannot be used as a role name here
 
 
-statement error
+statement error (42939)
 ALTER ROLE rsk_member RENAME TO current_role;
 ----
 db error: ERROR: CURRENT_ROLE cannot be used as a role name here
 
 
-statement error
+statement error (22023)
 DROP ROLE current_user;
 ----
 db error: ERROR: cannot use special role specifier in DROP ROLE
 
 
-statement error
+statement error (22023)
 DROP ROLE public;
 ----
 db error: ERROR: cannot use special role specifier in DROP ROLE
@@ -158,7 +158,7 @@ rsk_member	CURRENT_USER
 
 
 connection c_me user=rsk_me password=rsk_pw
-statement error
+statement error (0LP01)
 ALTER GROUP current_user ADD USER rsk_member;
 ----
 db error: ERROR: role "rsk_me" is a member of role "rsk_member"

@@ -98,7 +98,7 @@ public:
 
 		// keys cannot have null values
 		if (key_data->null_count > 0) {
-			throw std::runtime_error("Arrow doesn't accept NULL keys on Maps");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Arrow doesn't accept NULL keys on Maps"));
 		}
 	}
 };

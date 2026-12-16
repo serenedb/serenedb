@@ -49,7 +49,8 @@ void ParseRegexOptions(const string &options, duckdb_re2::RE2::Options &result, 
 			if (global_replace) {
 				*global_replace = true;
 			} else {
-				throw InvalidInputException("Option 'g' (global replace) is only valid for regexp_replace");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Option 'g' (global replace) is only valid for regexp_replace"));
 			}
 			break;
 		case 'k':
@@ -57,7 +58,8 @@ void ParseRegexOptions(const string &options, duckdb_re2::RE2::Options &result, 
 			if (no_match_returns_input) {
 				*no_match_returns_input = true;
 			} else {
-				throw InvalidInputException("Option 'k' (keep input on no match) is only valid for regexp_extract");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Option 'k' (keep input on no match) is only valid for regexp_extract"));
 			}
 			break;
 		case ' ':
@@ -66,7 +68,8 @@ void ParseRegexOptions(const string &options, duckdb_re2::RE2::Options &result, 
 			// ignore whitespace
 			break;
 		default:
-			throw InvalidInputException("Unrecognized Regex option %c", options[i]);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Unrecognized Regex option ", std::string_view(&options[i], 1)));
 		}
 	}
 }
@@ -74,10 +77,10 @@ void ParseRegexOptions(const string &options, duckdb_re2::RE2::Options &result, 
 void ParseRegexOptions(const Value &options_str, RE2::Options &target, bool *global_replace,
                        bool *no_match_returns_input) {
 	if (options_str.IsNull()) {
-		throw InvalidInputException("Regex options field must not be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Regex options field must not be NULL"));
 	}
 	if (options_str.type().id() != LogicalTypeId::VARCHAR) {
-		throw InvalidInputException("Regex options field must be a string");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Regex options field must be a string"));
 	}
 	ParseRegexOptions(StringValue::Get(options_str), target, global_replace, no_match_returns_input);
 }
@@ -86,20 +89,21 @@ void ParseGroupNameList(const string &function_name, const Value &list_val, cons
                         RE2::Options &options, bool require_constant_pattern, vector<string> &out_names,
                         child_list_t<LogicalType> &out_struct_children) {
 	if (list_val.IsNull() || list_val.type().id() != LogicalTypeId::LIST) {
-		throw BinderException("Group specification must be a non-NULL LIST");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Group specification must be a non-NULL LIST"));
 	}
 	auto &children = ListValue::GetChildren(list_val);
 	if (children.empty()) {
-		throw BinderException("Group name list must be non-empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Group name list must be non-empty"));
 	}
 	identifier_set_t name_set;
 	for (auto &child : children) {
 		if (child.IsNull()) {
-			throw BinderException("NULL group name in %s", function_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("NULL group name in ", function_name));
 		}
 		auto name = child.ToString();
 		if (name_set.find(name) != name_set.end()) {
-			throw BinderException("Duplicate group name '%s' in %s", name, function_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Duplicate group name '", name, "' in ", function_name));
 		}
 		name_set.insert(Identifier(name));
 		out_names.push_back(name);
@@ -113,8 +117,9 @@ void ParseGroupNameList(const string &function_name, const Value &list_val, cons
 			ThrowPatternError(constant_re);
 		}
 		if ((idx_t)group_cnt < out_names.size()) {
-			throw BinderException("Not enough capturing groups (%d) for provided names (%llu)", group_cnt,
-			                      NumericCast<uint64_t>(out_names.size()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Not enough capturing groups (", group_cnt, ") for provided names (",
+			                        out_names.size(), ")"));
 		}
 	}
 }
@@ -134,13 +139,14 @@ idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base) {
 
 void VerifyUTF8Result(const char *data, idx_t size) {
 	if (!Utf8Proc::IsValid(data, size)) {
-		throw InvalidInputException("Regular expression result is not valid UTF-8 - \\C matched part of a character");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("Regular expression result is not valid UTF-8 - \\C matched part of a character"));
 	}
 }
 
 void ThrowPatternError(const duckdb_re2::RE2 &pattern) {
-	throw InvalidInputException(Exception::InitializeExtraInfo("INVALID_REGULAR_EXPRESSION", optional_idx()),
-	                            absl::StrCat("invalid regular expression: ", pattern.error()));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
+	                ERR_MSG("invalid regular expression: ", pattern.error()));
 }
 
 } // namespace regexp_util

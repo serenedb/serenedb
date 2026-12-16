@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test approx_count_distinct operator
 
-statement error
+statement error (42883)
 select approx_count_distinct(*)
 
 query

@@ -198,8 +198,9 @@ auto LTTBFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result,
 	if (max_v > n) {
 		// The selected point indices must fit in the selection vector entries
 		if (max_v > NumericLimits<sel_t>::Maximum()) {
-			throw OutOfRangeException("lttb: cannot downsample a group of more than %llu points",
-			                          static_cast<uint64_t>(NumericLimits<sel_t>::Maximum()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("lttb: cannot downsample a group of more than ", NumericLimits<sel_t>::Maximum(),
+			                        " points"));
 		}
 
 		// Initialize the selection vector
@@ -346,18 +347,20 @@ auto LTTBBind(BindAggregateFunctionInput &input) -> unique_ptr<FunctionData> {
 	D_ASSERT(arguments.size() == 3);
 
 	if (arguments[2]->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (!arguments[2]->IsFoldable()) {
-		throw BinderException("lttb: the number of points (third argument) must be a constant");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("lttb: the number of points (third argument) must be a constant"));
 	}
 	const auto n_val = ExpressionExecutor::EvaluateScalar(context, *arguments[2]);
 	if (n_val.IsNull()) {
-		throw BinderException("lttb: the number of points must not be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("lttb: the number of points must not be NULL"));
 	}
 	const auto n = n_val.GetValue<int64_t>();
 	if (n < 2) {
-		throw BinderException("lttb: the number of points must be at least 2");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("lttb: the number of points must be at least 2"));
 	}
 	return make_uniq<LTTBBindData>(NumericCast<idx_t>(n));
 }

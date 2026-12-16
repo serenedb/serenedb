@@ -114,25 +114,25 @@ NULL
 statement ok
 PRAGMA default_null_order='NULLS FIRST'
 
-statement error
+statement error (42601)
 PRAGMA default_null_order())
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (22023)
 PRAGMA default_null_order='UNKNOWN'
 ----
 <REGEX>:.*Unrecognized parameter for option.*
 
 
-statement error
+statement error (42601)
 PRAGMA default_null_order=UNKNOWN)
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (42601)
 PRAGMA default_null_order=3)
 ----
 <REGEX>:.*syntax error.*

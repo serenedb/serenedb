@@ -94,13 +94,15 @@ void AddTypeMetadata(ArrowSchema *schema, const LogicalType &type, const string 
 	ArrowSchema *parent = schema;
 	if (type.id() == LogicalTypeId::MAP) {
 		if (schema->n_children != 1) {
-			throw InternalException("Arrow map for %s has no entries struct", type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Arrow map for ", type.ToString(), " has no entries struct"));
 		}
 		parent = schema->children[0];
 	}
 	const auto children = GetTypeChildren(type);
 	if (static_cast<idx_t>(parent->n_children) != children.size()) {
-		throw InternalException("Arrow children do not match the children of %s", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Arrow children do not match the children of ", type.ToString()));
 	}
 	for (idx_t child_index = 0; child_index < children.size(); child_index++) {
 		AddTypeMetadata(parent->children[child_index], children[child_index], type_metadata_namespace);
@@ -225,7 +227,7 @@ void ArrowStreamWriter::WriteFooter() {
 void ArrowStreamWriter::SetTypeMetadata(ArrowSchema &schema, const vector<LogicalType> &types,
                                         const string &type_metadata_namespace) {
 	if (static_cast<idx_t>(schema.n_children) != types.size()) {
-		throw InternalException("Arrow schema does not match the written columns");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Arrow schema does not match the written columns"));
 	}
 	for (idx_t column_index = 0; column_index < types.size(); column_index++) {
 		AddTypeMetadata(schema.children[column_index], types[column_index], type_metadata_namespace);

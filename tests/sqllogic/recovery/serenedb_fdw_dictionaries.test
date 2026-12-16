@@ -67,7 +67,7 @@ statement ok
 ATTACH '${__TEST_DIR__}/sfdc_copy' AS sfdc_snap (TYPE serenedb, READ_ONLY, DATABASE 'sfdc_shop');
 
 
-statement error
+statement error (25006)
 CREATE TEXT SEARCH DICTIONARY sfdc_snap.public.feel_more AS split_text();
 ----
 db error: ERROR: Cannot execute statement of type "CREATE" on database "sfdc_snap" which is attached in read-only mode!
@@ -107,19 +107,19 @@ statement ok
 SET search_path TO public, sfdc_snap.public;
 
 
-statement error
+statement error (0A000)
 SELECT ts_lexize(split_text() | 'feel_dict', 'ok');
 ----
 db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
 
 
-statement error
+statement error (0A000)
 CREATE TEXT SEARCH DICTIONARY public.sfdc_wrap AS split_text() | feel_dict;
 ----
 db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
 
 
-statement error
+statement error (0A000)
 CREATE INDEX sfdc_notes_idx ON public.sfdc_notes USING inverted (id, w feel_dict);
 ----
 db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"

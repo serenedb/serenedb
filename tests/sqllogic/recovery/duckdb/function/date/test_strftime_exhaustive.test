@@ -411,7 +411,7 @@ SELECT strftime(DATE '-4869706-10-11','%-yi');
 ----
 6i
 
-statement error
+statement error (42P10)
 SELECT strftime(date '-99999-01-01', random()::varchar)
 ----
 <REGEX>:.*must be a constant.*

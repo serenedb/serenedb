@@ -220,8 +220,8 @@ bool TemplatedLikeOperator(const char *sdata, idx_t slen, const char *pdata, idx
 			char schar = READER::Operation(sdata, sidx);
 			if (HAS_ESCAPE && pchar == escape) {
 				if (pidx + 1 == plen) {
-					throw SyntaxException(Exception::InitializeExtraInfo("INVALID_ESCAPE_SEQUENCE", optional_idx()),
-					                      "LIKE pattern must not end with escape character");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+					                ERR_MSG("LIKE pattern must not end with escape character"));
 				}
 				if (READER::Operation(pdata, pidx + 1) == schar) {
 					pidx += 2;
@@ -262,7 +262,55 @@ bool TemplatedLikeOperator(const char *sdata, idx_t slen, const char *pdata, idx
 	return pidx == plen && sidx == slen;
 }
 
+bool EscapeStringIsValid(std::string_view escape, bool bytes) {
+	if (escape.size() <= 1) {
+		return true;
+	}
+	int length = 0;
+	if (!bytes) {
+		Utf8Proc::UTF8ToCodepoint(escape.data(), length, escape.size());
+	}
+	return static_cast<idx_t>(length) == escape.size();
+}
+
+bool LikePatternCanError(std::string_view pattern, bool has_escape, char escape) {
+	if (!has_escape) {
+		return false;
+	}
+	for (idx_t i = 0; i < pattern.size(); i++) {
+		if (pattern[i] == escape && ++i == pattern.size()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void SetLikeErrorMode(BindScalarFunctionInput &input, bool bytes, bool escape_argument) {
+	auto pattern = input.TryGetConstant(1);
+	if (!pattern || pattern->IsNull()) {
+		return;
+	}
+	bool has_escape = true;
+	char escape = '\\';
+	if (escape_argument) {
+		auto escape_value = input.TryGetConstant(2);
+		if (!escape_value || escape_value->IsNull()) {
+			return;
+		}
+		const auto &escape_str = StringValue::Get(*escape_value);
+		if (!EscapeStringIsValid(escape_str, bytes)) {
+			return;
+		}
+		has_escape = !escape_str.empty();
+		escape = has_escape ? escape_str[0] : '\0';
+	}
+	if (!LikePatternCanError(StringValue::Get(*pattern), has_escape, escape)) {
+		input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+	}
+}
+
 unique_ptr<FunctionData> LikeBindFunction(BindScalarFunctionInput &input) {
+	SetLikeErrorMode(input, false, false);
 	auto &arguments = input.GetArguments();
 	// pattern is the second argument. If its constant, we can already prepare the pattern and store it for later.
 	D_ASSERT(arguments.size() == 2 || arguments.size() == 3);
@@ -280,6 +328,7 @@ unique_ptr<FunctionData> LikeBindFunction(BindScalarFunctionInput &input) {
 }
 
 unique_ptr<FunctionData> BlobLikeBindFunction(BindScalarFunctionInput &input) {
+	SetLikeErrorMode(input, true, false);
 	auto pattern = input.TryGetConstant(1);
 	if (pattern) {
 		return LikeMatcher::CreateLiteralMatcher(StringValue::Get(*pattern), true, '\\');
@@ -300,18 +349,21 @@ bool LikeOperatorFunction(string_t &s, string_t &pat, char escape) {
 }
 
 static void CheckEscapeString(const string_t &escape, bool bytes) {
-	if (escape.GetSize() <= 1) {
-		return;
+	if (!EscapeStringIsValid(escape.AsView(), bytes)) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid escape string"),
+		                ERR_HINT("Escape string must be empty or one character."));
 	}
-	int length = 0;
-	if (!bytes) {
-		Utf8Proc::UTF8ToCodepoint(escape.GetData(), length, escape.GetSize());
-	}
-	if (static_cast<idx_t>(length) != escape.GetSize()) {
-		auto extra_info = Exception::InitializeExtraInfo("INVALID_ESCAPE_SEQUENCE", optional_idx());
-		extra_info["hint"] = "Escape string must be empty or one character.";
-		throw SyntaxException(extra_info, "invalid escape string");
-	}
+}
+
+template <bool BYTES>
+unique_ptr<FunctionData> LikeEscapeBindFunction(BindScalarFunctionInput &input) {
+	SetLikeErrorMode(input, BYTES, true);
+	return nullptr;
+}
+
+unique_ptr<FunctionData> ILikeBindFunction(BindScalarFunctionInput &input) {
+	SetLikeErrorMode(input, false, false);
+	return nullptr;
 }
 
 char GetEscapeChar(string_t escape, bool bytes) {
@@ -786,6 +838,7 @@ ScalarFunction LikeOverload(const char *name) {
 	const auto type = BYTES ? LogicalType::BLOB : LogicalType::VARCHAR;
 	ScalarFunction like(name, {type, type}, LogicalType::BOOLEAN, RegularLikeFunction<INVERT, BYTES>,
 	                    BYTES ? BlobLikeBindFunction : LikeBindFunction, nullptr, LikeInitLocalState);
+	like.SetFallible();
 	if (!BYTES) {
 		like.SetCollationHandling(FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
 	}
@@ -797,8 +850,9 @@ ScalarFunction LikeOverload(const char *name) {
 template <bool INVERT, bool BYTES>
 ScalarFunction LikeEscapeOverload(const char *name) {
 	const auto type = BYTES ? LogicalType::BLOB : LogicalType::VARCHAR;
-	ScalarFunction like_escape(name, {}, LogicalType::BOOLEAN, LikeEscapeFunction<INVERT, BYTES>, nullptr, nullptr,
-	                           LikeInitLocalState);
+	ScalarFunction like_escape(name, {}, LogicalType::BOOLEAN, LikeEscapeFunction<INVERT, BYTES>,
+	                           LikeEscapeBindFunction<BYTES>, nullptr, LikeInitLocalState);
+	like_escape.SetFallible();
 	like_escape.GetSignature()
 	    .AddParameter("string", type)
 	    .AddParameter("like_specifier", type)
@@ -830,7 +884,9 @@ ScalarFunction GlobPatternFun::GetFunction() {
 
 ScalarFunction ILikeFun::GetFunction() {
 	ScalarFunction ilike("~~*", {LogicalType::VARCHAR, LogicalType::VARCHAR}, LogicalType::BOOLEAN,
-	                     ILikeFunction<false, false>, nullptr, ILikePropagateStats<false>, ILikeInitLocalState);
+	                     ILikeFunction<false, false>, ILikeBindFunction, ILikePropagateStats<false>,
+	                     ILikeInitLocalState);
+	ilike.SetFallible();
 	ilike.SetCollationHandling(FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
 	ilike.GetSignature().GetParameter(0).SetName("string");
 	ilike.GetSignature().GetParameter(1).SetName("pattern");
@@ -839,7 +895,9 @@ ScalarFunction ILikeFun::GetFunction() {
 
 ScalarFunction NotILikeFun::GetFunction() {
 	ScalarFunction not_ilike("!~~*", {LogicalType::VARCHAR, LogicalType::VARCHAR}, LogicalType::BOOLEAN,
-	                         ILikeFunction<true, false>, nullptr, ILikePropagateStats<true>, ILikeInitLocalState);
+	                         ILikeFunction<true, false>, ILikeBindFunction, ILikePropagateStats<true>,
+	                         ILikeInitLocalState);
+	not_ilike.SetFallible();
 	not_ilike.SetCollationHandling(FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
 	not_ilike.GetSignature().GetParameter(0).SetName("string");
 	not_ilike.GetSignature().GetParameter(1).SetName("pattern");
@@ -865,8 +923,9 @@ ScalarFunctionSet NotLikeEscapeFun::GetFunctions() {
 }
 
 ScalarFunction IlikeEscapeFun::GetFunction() {
-	ScalarFunction ilike_escape("ilike_escape", {}, LogicalType::BOOLEAN, ILikeEscapeFunction<false>, nullptr, nullptr,
-	                            ILikeInitLocalState);
+	ScalarFunction ilike_escape("ilike_escape", {}, LogicalType::BOOLEAN, ILikeEscapeFunction<false>,
+	                            LikeEscapeBindFunction<false>, nullptr, ILikeInitLocalState);
+	ilike_escape.SetFallible();
 	ilike_escape.GetSignature()
 	    .AddParameter("string", LogicalType::VARCHAR)
 	    .AddParameter("like_specifier", LogicalType::VARCHAR)
@@ -876,8 +935,9 @@ ScalarFunction IlikeEscapeFun::GetFunction() {
 }
 
 ScalarFunction NotIlikeEscapeFun::GetFunction() {
-	ScalarFunction not_ilike_escape("not_ilike_escape", {}, LogicalType::BOOLEAN, ILikeEscapeFunction<true>, nullptr,
-	                                nullptr, ILikeInitLocalState);
+	ScalarFunction not_ilike_escape("not_ilike_escape", {}, LogicalType::BOOLEAN, ILikeEscapeFunction<true>,
+	                                LikeEscapeBindFunction<false>, nullptr, ILikeInitLocalState);
+	not_ilike_escape.SetFallible();
 	not_ilike_escape.GetSignature()
 	    .AddParameter("string", LogicalType::VARCHAR)
 	    .AddParameter("like_specifier", LogicalType::VARCHAR)
@@ -995,9 +1055,9 @@ static string SimilarToRegex(const string_t &pattern_str, std::string_view escap
 				} else if (nquotes == 1) {
 					result += "){1,1}(?:";
 				} else {
-					throw InvalidInputException(
-					    Exception::InitializeExtraInfo("INVALID_USE_OF_ESCAPE_CHARACTER", optional_idx()),
-					    "SQL regular expression may not contain more than two escape-double-quote separators");
+					THROW_SQL_ERROR(
+					    ERR_CODE(ERRCODE_INVALID_USE_OF_ESCAPE_CHARACTER),
+					    ERR_MSG("SQL regular expression may not contain more than two escape-double-quote separators"));
 				}
 				nquotes++;
 			} else {

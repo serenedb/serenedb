@@ -200,7 +200,7 @@ SELECT json_set('{"a\\":1,"b":2}', '$."a\\"', '9')
 {"a\\\\":9,"b":2}
 
 # Empty quoted keys are not valid JSONPath, same as json_extract
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_set('{"":1,"a":2}', '$.""', '9')
 
 # The empty string key is addressable with a JSON Pointer
@@ -306,15 +306,15 @@ SELECT json_set('[1,2]', '$[#]', '3')
 [1,2,3]
 
 # [#-] without digits is not a valid path
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_set('[1,2]', '$[#-]', '9')
 
 # A reverse offset too large to represent is not a valid path
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_set('[1,2]', '$[#-18446744073709551617]', '9')
 
 # Malformed paths raise an error rather than falling through to the root
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_set('{"a":1}', '$not_a_path', '2')
 
 # Constant modification path errors remain catchable by TRY
@@ -329,7 +329,7 @@ SELECT TRY(json_set('{"a":1}', '$.a[*]', '1'))
 NULL
 
 # Wildcards are not supported in modification functions
-statement error not supported
+statement error (22023) not supported
 SELECT json_set('{"a":[1,2]}', '$.a[*]', '9')
 
 # A missing array leg is created
@@ -399,7 +399,7 @@ SELECT json_set('[1,2]', '$[9999999999999999999]', '9')
 [1,2]
 
 # Unterminated array index is not a valid path
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_set('[1,2]', '$[1', '9')
 
 # The empty path is the JSON Pointer for the whole document, like $
@@ -417,9 +417,9 @@ NULL
 {"x":1,"a":1}
 
 # Malformed document
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT json_set('{bad', '$.a', '1')
 
 # Malformed value
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT json_set('{}', '$.a', '{bad')

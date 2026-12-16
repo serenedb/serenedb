@@ -103,7 +103,7 @@ const S3RequestOperationInfo &S3RequestUtil::GetOperationInfo(S3RequestOperation
 	                            true}};
 	auto index = static_cast<idx_t>(operation);
 	if (index >= OPERATION_INFO.size()) {
-		throw InternalException("Unknown S3 request operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown S3 request operation"));
 	}
 	return OPERATION_INFO[index];
 }
@@ -342,12 +342,14 @@ static HTTPHeaders CreateConfiguredS3Headers(const HTTPConfiguredHeaders &config
 	for (idx_t header_idx = 0; header_idx < sorted_headers.size(); header_idx++) {
 		auto &header = sorted_headers[header_idx];
 		if (header_idx > 0 && StringUtil::CIEquals(sorted_headers[header_idx - 1].first, header.first)) {
-			throw InvalidInputException("Configured S3 headers \"%s\" and \"%s\" differ only by case",
-			                            sorted_headers[header_idx - 1].first, header.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Configured S3 headers \"", sorted_headers[header_idx - 1].first, "\" and \"",
+			                        header.first, "\" differ only by case"));
 		}
 		if (HTTPFSOwnedS3Headers::Contains(header.first, provider_type)) {
-			throw InvalidInputException("Configured S3 header \"%s\" conflicts with HTTPFS-owned header \"%s\"",
-			                            header.first, HTTPFSOwnedS3Headers::CanonicalName(header.first, provider_type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Configured S3 header \"", header.first, "\" conflicts with HTTPFS-owned header \"",
+			                        HTTPFSOwnedS3Headers::CanonicalName(header.first, provider_type), "\""));
 		}
 	}
 
@@ -411,7 +413,7 @@ HTTPHeaders S3RequestUtil::CreateHeaders(EncryptionUtil &encryption_util, const 
 		return headers;
 	}
 	}
-	throw InternalException("Unknown S3 authentication type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown S3 authentication type"));
 }
 
 static bool IsAuthRefreshErrorBody(const string &body) {
@@ -541,8 +543,9 @@ S3RequestData S3RequestExecutor::CreateRequestData(EncryptionUtil &encryption_ut
 	auto &version = spec.object_version.IsSet() ? spec.object_version : parsed_s3_url.GetObjectVersion();
 	if (version.IsSet() && spec.operation != S3RequestOperation::HEAD_OBJECT &&
 	    spec.operation != S3RequestOperation::GET_OBJECT) {
-		throw NotImplementedException("%s is only supported for reading",
-		                              S3Provider::GetVersionParameterName(version.GetType()));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG(S3Provider::GetVersionParameterName(version.GetType()), " is only supported for reading"));
 	}
 	result.display_url = S3Url::GetDisplayUrl(spec.url, result.auth_params);
 	auto query = spec.create_query ? spec.create_query(parsed_s3_url) : S3RequestQuery();
@@ -893,7 +896,7 @@ S3RequestResult S3FileSystem::PostRequest(HTTPRequestSession &session, S3Request
                                           string &result, const_data_ptr_t buffer_in, idx_t buffer_in_len,
                                           const S3RequestQuery &query, HTTPHeaders extra_headers) {
 	if (S3RequestUtil::GetOperationInfo(operation).request_type != RequestType::POST_REQUEST) {
-		throw InternalException("S3 PostRequest requires a POST operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("S3 PostRequest requires a POST operation"));
 	}
 	auto payload_hash = S3RequestUtil::GetPayloadHash(GetEncryptionUtil(), buffer_in, buffer_in_len);
 	const string content_type = "application/octet-stream";
@@ -914,7 +917,7 @@ S3RequestResult S3FileSystem::PutRequest(HTTPRequestSession &session, S3RequestO
                                          std::span<const HTTPBodyPiece> body, const S3RequestQuery &query,
                                          HTTPHeaders extra_headers) {
 	if (S3RequestUtil::GetOperationInfo(operation).request_type != RequestType::PUT_REQUEST) {
-		throw InternalException("S3 PutRequest requires a PUT operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("S3 PutRequest requires a PUT operation"));
 	}
 	string payload_hash = "UNSIGNED-PAYLOAD";
 	if (!extra_headers.HasHeader("x-amz-checksum-crc32c")) {
@@ -1041,7 +1044,7 @@ unique_ptr<HTTPResponse> S3FileSystem::DeleteRequest(FileHandle &handle, const s
 S3RequestResult S3FileSystem::DeleteRequest(HTTPRequestSession &session, S3RequestOperation operation,
                                             const string &s3_url, const S3RequestQuery &query) {
 	if (S3RequestUtil::GetOperationInfo(operation).request_type != RequestType::DELETE_REQUEST) {
-		throw InternalException("S3 DeleteRequest requires a DELETE operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("S3 DeleteRequest requires a DELETE operation"));
 	}
 	return S3RequestExecutor::RunSession(
 	    GetEncryptionUtil(), session,

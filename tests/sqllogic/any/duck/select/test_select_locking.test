@@ -6,28 +6,28 @@ statement ok
 CREATE TABLE t (t TEXT);
 
 # unsupported
-statement error
+statement error (42601)
 SELECT * FROM t FOR UPDATE;
 ----
 <REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)
 
 
 # unsupported
-statement error
+statement error (42601)
 SELECT * FROM t FOR NO KEY UPDATE;
 ----
 <REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)
 
 
 # unsupported
-statement error
+statement error (42601)
 SELECT * FROM t FOR SHARE;
 ----
 <REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)
 
 
 # unsupported
-statement error
+statement error (42601)
 SELECT * FROM t KEY SHARE;
 ----
 <REGEX>:.*syntax error.*

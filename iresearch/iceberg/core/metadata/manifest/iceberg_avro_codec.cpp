@@ -18,10 +18,10 @@ string ResolveAvroCodec(const string &property_value) {
 	    StringUtil::CIEquals(property_value, "uncompressed")) {
 		return "null";
 	}
-	throw NotImplementedException(
-	    "Unsupported value '%s' for 'write.manifest.compression-codec'; supported: 'gzip'/'deflate' and "
-	    "'none'/'uncompressed'",
-	    property_value);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Unsupported value '", property_value,
+	                        "' for 'write.manifest.compression-codec'; supported: 'gzip'/'deflate' and "
+	                        "'none'/'uncompressed'"));
 }
 
 } // namespace iceberg_avro_codec

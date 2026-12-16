@@ -39,13 +39,13 @@ SELECT test.tbl.col FROM test.tbl;
 3
 
 # schema name with alias does not work
-statement error
+statement error (42P01)
 SELECT test.t.col FROM test.tbl t;
 ----
 <REGEX>:.*table.*not found.*
 
 
-statement error
+statement error (42P01)
 SELECT test.tbl.col FROM test.tbl t;
 ----
 <REGEX>:.*table.*not found.*
@@ -173,19 +173,19 @@ SELECT s2.t1.t FROM s1.t1, s2.t1
 84
 
 # test various failures
-statement error
+statement error (42P01)
 SELECT testX.tbl.col FROM test.tbl;
 ----
 <REGEX>:.*table.*not found.*
 
 
-statement error
+statement error (42P01)
 SELECT test.tblX.col FROM test.tbl;
 ----
 <REGEX>:.*table.*not found.*
 
 
-statement error
+statement error (42703)
 SELECT test.tbl.colX FROM test.tbl;
 ----
 <REGEX>:.*does not have a column.*

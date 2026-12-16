@@ -11,7 +11,7 @@ VACUUM (FLUSH_TABLE) pk_dup;
 
 
 # A key the index already holds.
-statement error
+statement error (23505)
 INSERT INTO pk_dup VALUES (1, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_dup_pkey"
@@ -19,7 +19,7 @@ DETAIL: Key (i)=(1) already exists.
 
 
 # Two rows of one statement carrying the same key.
-statement error
+statement error (23505)
 INSERT INTO pk_dup VALUES (3, 'x'), (3, 'y');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_dup_pkey"
@@ -38,7 +38,7 @@ published
 1
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_dup VALUES (4, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_dup_pkey"
@@ -128,7 +128,7 @@ statement ok
 VACUUM (FLUSH_TABLE) pk_bool;
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_bool VALUES (1, true, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_bool_pkey"
@@ -184,7 +184,7 @@ statement ok
 TRUNCATE pk_dup;
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_dup VALUES (5, 'x'), (5, 'y');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_dup_pkey"
@@ -270,7 +270,7 @@ statement ok
 VACUUM (FLUSH_TABLE) pk_decimal;
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_decimal VALUES (1.50, 3, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_decimal_pkey"
@@ -281,7 +281,7 @@ statement ok
 INSERT INTO pk_decimal VALUES (1.51, 4, 'c');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_decimal VALUES (1.51, 5, 'unpublished');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_decimal_pkey"
@@ -316,7 +316,7 @@ statement ok
 VACUUM (FLUSH_TABLE) pk_wide;
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_wide VALUES ('00000000-0000-0000-0000-000000000001', -170141183460469231731687303715884105728, 18446744073709551615, 340282366920938463463374607431768211455, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_wide_pkey"

@@ -10,7 +10,7 @@ CALL es_create_index('slt_es_books', '{"mappings":{"properties":{"title":{"type"
 acknowledged
 t
 
-statement error (?i)index \[slt_es_books\] already exists
+statement error (42P07) (?i)index \[slt_es_books\] already exists
 CALL es_create_index('slt_es_books', '{}');
 
 # text vs keyword survives the round trip (text = inverted-indexed VARCHAR);
@@ -69,22 +69,22 @@ index
 slt_es_books
 slt_es_empty
 
-statement error (?i)invalid index name \[SLT_ES_BAD\]
+statement error (42602) (?i)invalid index name \[SLT_ES_BAD\]
 CALL es_create_index('SLT_ES_BAD', '');
 
-statement error (?i)no handler for type \[geo_shape\]
+statement error (22P02) (?i)no handler for type \[geo_shape\]
 CALL es_create_index('slt_es_badtype', '{"mappings":{"properties":{"f":{"type":"geo_shape"}}}}');
 
-statement error (?i)invalid field name \[_meta\]
+statement error (22P02) (?i)invalid field name \[_meta\]
 CALL es_create_index('slt_es_badfield', '{"mappings":{"properties":{"_meta":{"type":"long"}}}}');
 
-statement error (?i)failed to parse mapping for index \[slt_es_badjson\]
+statement error (22P02) (?i)failed to parse mapping for index \[slt_es_badjson\]
 CALL es_create_index('slt_es_badjson', 'not json');
 
-statement error (?i)no such index \[slt_es_missing\]
+statement error (42P01) (?i)no such index \[slt_es_missing\]
 CALL es_mapping('slt_es_missing');
 
-statement error (?i)no such index \[slt_es_missing\]
+statement error (42P01) (?i)no such index \[slt_es_missing\]
 CALL es_drop_index('slt_es_missing');
 
 query

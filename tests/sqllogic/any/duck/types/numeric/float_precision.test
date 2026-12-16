@@ -33,7 +33,15 @@ statement ok
 CREATE TABLE float_precision(f1 FLOAT(1), f24 FLOAT(24), f25 FLOAT(25), f53 FLOAT(53));
 
 # Non-integral precision is rejected instead of being truncated
+onlyif duckdb
 statement error
 SELECT CAST(NULL AS FLOAT(1.5));
 ----
 <REGEX>:.*does not accept type parameters.*
+
+
+skipif duckdb
+statement error (42601)
+SELECT CAST(NULL AS FLOAT(1.5));
+----
+db error: ERROR: syntax error at or near "1.5"

@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Window Order By All
 
-statement error Cannot ORDER BY ALL in a window expression
+statement error (42601) Cannot ORDER BY ALL in a window expression
 SELECT i, j, ROW_NUMBER() OVER (ORDER BY ALL) AS rn
 FROM (
     SELECT i ,j

@@ -153,7 +153,7 @@ ALTER TABLESPACE doc_nvme OWNER TO doc_ts_writer;
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (55000)
 DROP TABLESPACE doc_nvme;
 ----
 db error: ERROR: tablespace "doc_nvme" is not empty

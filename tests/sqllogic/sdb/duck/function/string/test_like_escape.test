@@ -23,7 +23,7 @@ SELECT 'abc' LIKE 'abc%%' ESCAPE '%', 'abc%' LIKE 'abc%%' ESCAPE '%'
 ----
 f	t
 
-statement error LIKE pattern must not end with escape character
+statement error (22025) LIKE pattern must not end with escape character
 SELECT 'abcd' LIKE 'abc#' ESCAPE '#';
 
 query

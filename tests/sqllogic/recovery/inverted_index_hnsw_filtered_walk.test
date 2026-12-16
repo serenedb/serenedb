@@ -42,7 +42,7 @@ count
 5
 
 
-statement error
+statement error (XX000)
 SELECT id FROM walk_docs_l2 WHERE id BETWEEN 100 AND 119
 ORDER BY emb <-> walk_vec(110) LIMIT 5;
 ----

@@ -67,7 +67,7 @@ bool HTTPHeaders::HasHeader(std::string_view key) const {
 const string &HTTPHeaders::GetHeaderValue(std::string_view key) const {
 	auto entry = headers.find(key);
 	if (entry == headers.end()) {
-		throw InternalException("Header value not found");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Header value not found"));
 	}
 	return entry->second;
 }
@@ -278,10 +278,10 @@ unique_ptr<HTTPResponse> HTTPUtil::SendRequest(BaseRequest &request, unique_ptr<
 			client = InitializeClient(request.params, request.proto_host_port);
 		}
 		if (!client) {
-			throw InvalidConfigurationException(
-			    "HTTP provider '%s' has no HTTP client for '%s', no HTTP request can be performed. Load an extension "
-			    "that provides one (such as httpfs), or build with ENABLE_BUILTIN_HTTPLIB=ON",
-			    GetName(), request.url);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("HTTP provider '", GetName(), "' has no HTTP client for '", request.url,
+			                        "', no HTTP request can be performed. Load an extension that provides one (such as "
+			                        "httpfs), or build with ENABLE_BUILTIN_HTTPLIB=ON"));
 		}
 	}
 
@@ -292,7 +292,7 @@ unique_ptr<HTTPResponse> HTTPUtil::SendRequest(BaseRequest &request, unique_ptr<
 		    client.reset();
 		    client = InitializeClientWithPolicy(request, retry_cache_policy);
 		    if (!client) {
-			    throw InvalidConfigurationException("HTTP provider returned a null client during retry");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider returned a null client during retry"));
 		    }
 	    });
 }
@@ -314,12 +314,14 @@ void HTTPUtil::ParseHTTPProxyHost(string &proxy_value, string &hostname_out, idx
 	} else if (proxy_split.size() == 2) {
 		idx_t port;
 		if (!TryCast::Operation<string_t, idx_t>(proxy_split[1], port, false)) {
-			throw InvalidInputException("Failed to parse port from http_proxy '%s'", proxy_value);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Failed to parse port from http_proxy '", proxy_value, "'"));
 		}
 		hostname_out = proxy_split[0];
 		port_out = port;
 	} else {
-		throw InvalidInputException("Failed to parse http_proxy '%s' into a host and port", proxy_value);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Failed to parse http_proxy '", proxy_value, "' into a host and port"));
 	}
 }
 
@@ -558,7 +560,7 @@ unique_ptr<HTTPResponse> HTTPClient::Request(BaseRequest &request) {
 	case RequestType::PATCH_REQUEST:
 		return Patch(request.Cast<PatchRequestInfo>());
 	default:
-		throw InternalException("Unsupported request type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported request type"));
 	}
 }
 

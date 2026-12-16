@@ -1,4 +1,3 @@
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
 #include "iresearch/catalog/catalog_search_path.hpp"
@@ -8,6 +7,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_schemas.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
+#include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -121,7 +121,8 @@ SqlCompatibility Catalog::DefaultCompatibility(ClientContext &context) {
 Catalog &Catalog::GetCatalog(CatalogEntryRetriever &retriever, const Identifier &catalog_name) {
 	auto catalog = Catalog::GetCatalogEntry(retriever, catalog_name);
 	if (!catalog) {
-		throw BinderException("Catalog %s does not exist!", catalog_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Catalog ", SQLQuotedIdentifier::ToString(catalog_name), " does not exist!"));
 	}
 	return *catalog;
 }
@@ -148,6 +149,16 @@ optional_ptr<CatalogEntry> Catalog::CreateSchema(ClientContext &context, CreateS
 		supports_create_schema.Throw();
 	}
 	return CreateSchema(GetCatalogTransaction(context), info);
+}
+
+void Catalog::NoticeSkippedCreate(ClientContext &context, const CreateInfo &info, optional_ptr<CatalogEntry> created,
+                                  const Identifier &name) {
+	if (created || info.on_conflict != OnCreateConflict::IGNORE_ON_CONFLICT) {
+		return;
+	}
+	context.NoticeUser(CatalogTypeDuplicateCode(info.type), absl::StrCat(CatalogTypeToNoun(info.type), " \"",
+	                                                                     name.GetIdentifierName(),
+	                                                                     "\" already exists, skipping"));
 }
 
 CatalogTransaction Catalog::GetCatalogTransaction(ClientContext &context) {
@@ -334,63 +345,75 @@ optional_ptr<CatalogEntry> Catalog::CreateCollation(CatalogTransaction transacti
 
 unique_ptr<LogicalOperator> Catalog::BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
                                                      unique_ptr<LogicalOperator> plan) {
-	throw NotImplementedException("BindCreateIndex not supported by this catalog");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("BindCreateIndex not supported by this catalog"));
 }
 
 unique_ptr<LogicalOperator> Catalog::BindCreateViewIndex(Binder &binder, CreateStatement &stmt, ViewCatalogEntry &view,
                                                          unique_ptr<LogicalOperator> plan) {
-	throw BinderException("can only create an index on a base table");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("can only create an index on a base table"));
 }
 
 unique_ptr<LogicalOperator> Catalog::BindAlterAddIndex(Binder &binder, TableCatalogEntry &table_entry,
                                                        unique_ptr<LogicalOperator> plan,
                                                        unique_ptr<CreateIndexInfo> create_info,
                                                        unique_ptr<AlterTableInfo> alter_info) {
-	throw NotImplementedException("BindAlterAddIndex not supported by this catalog");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("BindAlterAddIndex not supported by this catalog"));
 }
 
 unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, unique_ptr<QueryNode> node) {
-	throw NotImplementedException("RemoteExecute(QueryNode) not supported by this catalog");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("RemoteExecute(QueryNode) not supported by this catalog"));
 }
 
 unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, unique_ptr<SQLStatement> statement) {
-	throw NotImplementedException("RemoteExecute(SQLStatement) not supported by this catalog");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("RemoteExecute(SQLStatement) not supported by this catalog"));
 }
 
 unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, const string &sql) {
-	throw NotImplementedException("RemoteExecute(string) not supported by this catalog");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("RemoteExecute(string) not supported by this catalog"));
 }
 
 optional_ptr<CatalogEntry> Catalog::CreateRole(CatalogTransaction transaction, CreateRoleInfo &info) {
-	throw NotImplementedException("CREATE ROLE is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CREATE ROLE is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 optional_ptr<CatalogEntry> Catalog::CreateDatabase(CatalogTransaction transaction, CreateDatabaseInfo &info) {
-	throw NotImplementedException("CREATE DATABASE is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CREATE DATABASE is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 optional_ptr<CatalogEntry> Catalog::CreateForeignServer(CatalogTransaction transaction, CreateForeignServerInfo &info) {
-	throw NotImplementedException("CREATE SERVER is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CREATE SERVER is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 optional_ptr<CatalogEntry> Catalog::CreateTablespace(CatalogTransaction transaction, CreateTablespaceInfo &info) {
-	throw NotImplementedException("CREATE TABLESPACE is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CREATE TABLESPACE is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 void Catalog::DropTablespace(CatalogTransaction transaction, DropInfo &info) {
-	throw NotImplementedException("DROP TABLESPACE is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("DROP TABLESPACE is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 optional_ptr<CatalogEntry> Catalog::CreateSubscription(CatalogTransaction transaction, CreateSubscriptionInfo &info) {
-	throw NotImplementedException("CREATE SUBSCRIPTION is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CREATE SUBSCRIPTION is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 void Catalog::DropRole(CatalogTransaction transaction, const DropInfo &info) {
-	throw NotImplementedException("DROP ROLE is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("DROP ROLE is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 void Catalog::DropDatabase(CatalogTransaction transaction, DropInfo &info) {
-	throw NotImplementedException("DROP DATABASE is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("DROP DATABASE is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 void Catalog::Scan(CatalogTransaction transaction, CatalogType type,
@@ -407,11 +430,13 @@ optional_ptr<CatalogEntry> Catalog::LookupEntry(CatalogTransaction transaction, 
 }
 
 void Catalog::DropForeignServer(CatalogTransaction transaction, DropInfo &info) {
-	throw NotImplementedException("DROP SERVER is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("DROP SERVER is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 void Catalog::DropSubscription(CatalogTransaction transaction, DropInfo &info) {
-	throw NotImplementedException("DROP SUBSCRIPTION is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("DROP SUBSCRIPTION is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 bool Catalog::SupportsPushdown(const ParsedExpression &expression) {
@@ -547,7 +572,7 @@ Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo 
 		}
 		if (!entry) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(lookup, "");
+				THROW_SQL_ERROR_FROM_DATA(MissingEntryError(lookup, ""));
 			}
 			return nullptr;
 		}
@@ -623,7 +648,8 @@ static idx_t ListingRank(Catalog &catalog) {
 
 static void LogSkippedListing(ClientContext &context, std::string_view what, const std::exception &ex) {
 	auto message = absl::StrCat("catalog listing skipped ", what, ": ", ErrorData(ex).Message());
-	if (!context.EmitWarning(message.c_str(), {})) {
+	if (!context.EmitNotice(irs::pg::NoticeLevel::Warning,
+	                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(message)))) {
 		DUCKDB_LOG_DEBUG(context, message);
 	}
 }
@@ -643,8 +669,11 @@ vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext &cont
 		try {
 			auto transaction = schema.catalog.GetCatalogTransaction(context);
 			entry = schema.GetSimilarEntry(transaction, lookup_info);
-		} catch (const InterruptException &) {
-			throw;
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
+			continue;
 		} catch (const std::exception &) {
 			// Suggestions are best effort. Enumerating an attached remote catalog can
 			// fail on its own terms (loading table metadata, starting a transaction),
@@ -776,9 +805,10 @@ bool IsScalarFunction(CatalogType type) {
 	}
 }
 
-CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context, const Identifier &name) {
+irs::pg::SqlErrorData Catalog::UnrecognizedConfigurationError(ClientContext &context, const Identifier &name) {
 	if (Settings::IsValidCustomName(name.GetIdentifierName())) {
-		return CatalogException::MissingEntry("configuration parameter", name, vector<Identifier>());
+		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                      ERR_MSG("unrecognized configuration parameter ", SQLQuotedIdentifier::ToString(name)));
 	}
 	// get a list of all options
 	const auto visible = [&](const Identifier &setting) {
@@ -795,12 +825,18 @@ CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context,
 			potential_names.push_back(entry.first);
 		}
 	}
-	throw CatalogException::MissingEntry("configuration parameter", name, potential_names);
+	const bool has_suggestions = !potential_names.empty();
+	return SQL_ERROR_DATA(
+	    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+	    ERR_MSG("unrecognized configuration parameter ", SQLQuotedIdentifier::ToString(name), has_suggestions ? "\n" : "",
+	            has_suggestions ? StringUtil::CandidatesErrorMessage(IdentifiersToStrings(potential_names),
+	                                                                 name.GetIdentifierName(), "Did you mean")
+	                            : string()));
 }
 
-CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &retriever,
-                                                      const EntryLookupInfo &lookup_info,
-                                                      const reference_set_t<SchemaCatalogEntry> &schemas) {
+irs::pg::SqlErrorData Catalog::CreateMissingEntryError(CatalogEntryRetriever &retriever,
+                                                       const EntryLookupInfo &lookup_info,
+                                                       const reference_set_t<SchemaCatalogEntry> &schemas) {
 	auto &context = retriever.GetContext();
 	auto entries = SimilarEntriesInSchemas(context, lookup_info, schemas);
 	auto max_schema_count = Settings::Get<CatalogErrorMaxSchemasSetting>(context);
@@ -829,8 +865,11 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		vector<reference<SchemaCatalogEntry>> current_schemas;
 		try {
 			current_schemas = database->GetCatalog().GetSchemas(context);
-		} catch (const InterruptException &) {
-			throw;
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
+			continue;
 		} catch (const std::exception &) {
 			continue;
 		}
@@ -859,8 +898,12 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 			bool qualify_schema = true;
 			try {
 				FindMinimalQualification(retriever, catalog_name, schema_name, qualify_database, qualify_schema);
-			} catch (const InterruptException &) {
-				throw;
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+					throw;
+				}
+				qualify_database = true;
+				qualify_schema = true;
 			} catch (const std::exception &) {
 				qualify_database = true;
 				qualify_schema = true;
@@ -882,7 +925,7 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		did_you_mean = absl::StrJoin(suggestions, " or ");
 	}
 
-	return CatalogException::MissingEntry(lookup_info, did_you_mean);
+	return MissingEntryError(lookup_info, did_you_mean);
 }
 
 enum class SchemaAccess : uint8_t { USABLE, HIDDEN, NO_USAGE };
@@ -913,7 +956,8 @@ static SchemaAccess RestrictToRole(CatalogEntryRetriever &retriever, CatalogEntr
 
 CatalogEntryLookup Catalog::TryLookupEntryInternal(CatalogTransaction transaction, const EntryLookupInfo &lookup_info) {
 	if (lookup_info.GetAtClause() && !SupportsTimeTravel()) {
-		return {nullptr, nullptr, ErrorData(BinderException("Catalog type does not support time travel"))};
+		return {nullptr, nullptr,
+		        ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Catalog type does not support time travel"))};
 	}
 	// the (possibly nested) schema qualification is everything up to the entry name; LookupSchema resolves it
 	auto &full_path = lookup_info.GetQualifiedName().Path();
@@ -979,16 +1023,10 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
 		return {nullptr, nullptr, ErrorData(), hidden};
 	}
-	// Check if the default database is actually attached. CreateMissingEntryException will throw binder exception
-	// otherwise.
 	if (!GetCatalogEntry(context, retriever.DefaultCatalog())) {
-		auto except = CatalogException("%s with name %s does not exist!",
-		                               CatalogTypeToString(lookup_info.GetCatalogType()), lookup_info.GetEntryName());
-		return {nullptr, nullptr, ErrorData(except)};
-	} else {
-		auto except = CreateMissingEntryException(retriever, lookup_info, schemas);
-		return {nullptr, nullptr, ErrorData(except)};
+		return {nullptr, nullptr, ErrorData(MissingEntryError(lookup_info, ""))};
 	}
+	return {nullptr, nullptr, ErrorData(CreateMissingEntryError(retriever, lookup_info, schemas))};
 }
 
 CatalogEntryLookup Catalog::TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &retriever,
@@ -1004,7 +1042,8 @@ CatalogEntryLookup Catalog::TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &
 		auto catalog_entry = VisibleCatalog(retriever, lookup_path.front());
 		if (!catalog_entry) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw BinderException("Catalog %s does not exist!", lookup_path.front());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+				                ERR_MSG("Catalog ", SQLQuotedIdentifier::ToString(lookup_path.front()), " does not exist!"));
 			}
 			return {nullptr, nullptr, ErrorData()};
 		}
@@ -1028,7 +1067,8 @@ CatalogEntryLookup Catalog::TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &
 				continue;
 			}
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw BinderException("Catalog %s does not exist!", entry.GetCatalog());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+				                ERR_MSG("Catalog ", SQLQuotedIdentifier::ToString(entry.GetCatalog()), " does not exist!"));
 			}
 			return {nullptr, nullptr, ErrorData()};
 		}
@@ -1081,12 +1121,13 @@ static void ThrowDefaultTableAmbiguityException(CatalogEntryLookup &base_lookup,
 	    absl::StrCat(": '", SQLIdentifier::ToString(default_table.schema->catalog.GetName()), ".",
 	                 SQLIdentifier::ToString(default_table.schema->name), ".",
 	                 SQLIdentifier::ToString(default_table.entry->name), "'");
-	throw CatalogException(
-	    "Ambiguity detected for '%s': this could either refer to the '%s' '%s', or the "
-	    "attached catalog '%s' which has a default table. To avoid this error, either detach the catalog and "
-	    "reattach under a different name, or use a fully qualified name for the '%s'%s or for the Catalog "
-	    "Default Table%s.",
-	    name, entry_type, name, name, entry_type, fully_qualified_name_hint, fully_qualified_catalog_name_hint);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
+	                ERR_MSG("Ambiguity detected for '", name, "': this could either refer to the '", entry_type, "' '",
+	                        name, "', or the attached catalog '", name,
+	                        "' which has a default table. To avoid this error, either detach the catalog and reattach "
+	                        "under a different name, or use a fully qualified name for the '",
+	                        entry_type, "'", fully_qualified_name_hint, " or for the Catalog Default Table",
+	                        fully_qualified_catalog_name_hint, "."));
 }
 
 static bool TakesPositionalArguments(const FunctionSignature &signature, idx_t count) {
@@ -1258,25 +1299,19 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 			}
 		}
 		if (!schema_name.empty()) {
-			auto relation_name = absl::StrCat(schema_name, ".", lookup_info.GetEntryName());
-			auto except =
-			    CatalogException(lookup_info.GetErrorContext(),
-			                     "%s with name \"%s\" does not exist because schema \"%s\" does not exist.",
-			                     CatalogTypeToString(lookup_info.GetCatalogType()), relation_name, schema_name);
-			return {nullptr, nullptr, ErrorData(except)};
+			return {nullptr, nullptr,
+			        ERROR_DATA(ERR_CODE(CatalogTypeUndefinedCode(lookup_info.GetCatalogType())),
+			                   ERR_MSG(CatalogTypeToString(lookup_info.GetCatalogType()), " with name \"", schema_name,
+			                           ".", lookup_info.GetEntryName(), "\" does not exist because schema \"",
+			                           schema_name, "\" does not exist."),
+			                   CURSOR_POS(lookup_info.GetErrorContext().query_location))};
 		}
 	}
 
-	// Check if the default database is actually attached. CreateMissingEntryException will throw binder exception
-	// otherwise.
 	if (!GetCatalogEntry(context, retriever.DefaultCatalog())) {
-		auto except = CatalogException("%s with name %s does not exist!",
-		                               CatalogTypeToString(lookup_info.GetCatalogType()), lookup_info.GetEntryName());
-		return {nullptr, nullptr, ErrorData(except)};
-	} else {
-		auto except = CreateMissingEntryException(retriever, lookup_info, schemas);
-		return {nullptr, nullptr, ErrorData(except)};
+		return {nullptr, nullptr, ErrorData(MissingEntryError(lookup_info, ""))};
 	}
+	return {nullptr, nullptr, ErrorData(CreateMissingEntryError(retriever, lookup_info, schemas))};
 }
 
 CatalogEntryLookup Catalog::TryLookupDefaultTable(CatalogEntryRetriever &retriever, const EntryLookupInfo &lookup_info,
@@ -1356,7 +1391,7 @@ CatalogEntryLookup Catalog::Find(CatalogEntryRetriever &retriever, const EntryLo
 			entry = nullptr;
 		}
 		if (!entry && if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			throw CatalogException::MissingObject(type, lookup_info.GetEntryIdentifier());
+			THROW_SQL_ERROR_FROM_DATA(MissingObjectError(type, lookup_info.GetEntryIdentifier()));
 		}
 		return {nullptr, entry, ErrorData(), hidden};
 	}
@@ -1440,7 +1475,7 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 		auto result = catalog->GetSchema(retriever.GetContext(), schema_lookup, on_not_found);
 		if (result && !retriever.Shows(*result)) {
 			if (on_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(schema_lookup, "");
+				THROW_SQL_ERROR_FROM_DATA(MissingEntryError(schema_lookup, ""));
 			}
 			hidden = true;
 			continue;
@@ -1451,8 +1486,9 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 	}
 	// Catalog has not been found.
 	if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-		throw CatalogException(schema_lookup.GetErrorContext(), "Catalog with name %s does not exist!",
-		                       catalog_name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Catalog with name ", catalog_name.GetIdentifierName(), " does not exist!"),
+		                CURSOR_POS(schema_lookup.GetErrorContext().query_location));
 	}
 	return {nullptr, nullptr, ErrorData(), hidden};
 }
@@ -1477,7 +1513,8 @@ vector<reference<SchemaCatalogEntry>> Catalog::GetSchemas(CatalogEntryRetriever 
 					// the search path's default-database entry, with no database attached
 					continue;
 				}
-				throw BinderException("Catalog %s does not exist!", entry.GetCatalog());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+				                ERR_MSG("Catalog ", SQLQuotedIdentifier::ToString(entry.GetCatalog()), " does not exist!"));
 			}
 			if (inserted_catalogs.find(*catalog) != inserted_catalogs.end()) {
 				continue;
@@ -1526,11 +1563,16 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		try {
 			auto &db = meta_transaction.UseDatabase(database);
 			new_schemas = db.GetCatalog().GetSchemas(context);
-		} catch (const InterruptException &) {
-			throw;
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
+			LogSkippedListing(
+			    context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""), ex);
+			continue;
 		} catch (const std::exception &ex) {
-			LogSkippedListing(context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""),
-			                  ex);
+			LogSkippedListing(
+			    context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""), ex);
 			continue;
 		}
 		for (auto &schema : new_schemas) {
@@ -1566,8 +1608,15 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 	vector<reference<CatalogEntry>> entries;
 	try {
 		schema.Scan(context, type, [&](CatalogEntry &entry) { entries.push_back(entry); });
-	} catch (const InterruptException &) {
-		throw;
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+			throw;
+		}
+		LogSkippedListing(context,
+		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+		                               SQLQuotedIdentifier::ToString(schema.name), "\""),
+		                  ex);
+		return;
 	} catch (const std::exception &ex) {
 		LogSkippedListing(context,
 		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
@@ -1582,8 +1631,15 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 		}
 		try {
 			callback(entry.get());
-		} catch (const InterruptException &) {
-			throw;
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
+			LogSkippedListing(context,
+			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+			                               SQLQuotedIdentifier::ToString(schema.name), "\".\"",
+			                               SQLQuotedIdentifier::ToString(entry.get().name), "\""),
+			                  ex);
 		} catch (const std::exception &ex) {
 			LogSkippedListing(context,
 			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
@@ -1606,16 +1662,18 @@ vector<reference<CatalogEntry>> Catalog::GetAllEntries(const CatalogEntryRetriev
 }
 
 void Catalog::AlterSchemaEntry(CatalogTransaction transaction, SchemaCatalogEntry &schema, AlterInfo &info) {
-	throw NotImplementedException("Altering schema %s is not supported by this catalog", schema.name);
+	THROW_SQL_ERROR(
+	    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	    ERR_MSG("Altering schema ", SQLQuotedIdentifier::ToString(schema.name), " is not supported by this catalog"));
 }
 
 void Catalog::Alter(CatalogTransaction transaction, AlterInfo &info) {
 	if (info.type == AlterType::ALTER_OWNED) {
 		auto &system = GetSystemCatalog(transaction.GetContext());
 		if (&system == this) {
-			throw NotImplementedException(
-			    "%s is not supported by a %s catalog",
-			    info.Cast<AlterOwnedInfo>().new_owner.empty() ? "DROP OWNED" : "REASSIGN OWNED", GetCatalogType());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG(info.Cast<AlterOwnedInfo>().new_owner.empty() ? "DROP OWNED" : "REASSIGN OWNED",
+			                        " is not supported by a ", GetCatalogType(), " catalog"));
 		}
 		system.Alter(system.GetCatalogTransaction(transaction.GetContext()), info);
 		return;
@@ -1687,7 +1745,7 @@ void Catalog::AssignOwner(ClientContext &context, Permissions &permissions, Cata
 		return;
 	}
 	if (auto &roles = context.security.snapshot; roles && !roles->Access(owner)) {
-		throw CatalogException("role %llu was concurrently dropped", owner);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("role ", owner, " was concurrently dropped"));
 	}
 	auto &system = GetSystemCatalog(context);
 	auto entry = system.LookupEntry(system.GetCatalogTransaction(context), CatalogType::DATABASE_ENTRY, GetName());
@@ -1731,29 +1789,28 @@ void Catalog::DropEntries(ClientContext &context, const catalog_entry_vector_t &
 ErrorData Catalog::SupportsCreateTable(BoundCreateTableInfo &info) {
 	auto &base = info.Base().Cast<CreateTableInfo>();
 	if (!base.partition_keys.empty()) {
-		return ErrorData(
-		    ExceptionType::CATALOG,
-		    absl::StrCat("PARTITIONED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
+		return ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                  ERR_MSG("PARTITIONED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.sort_keys.empty()) {
-		return ErrorData(ExceptionType::CATALOG,
-		                 absl::StrCat("SORTED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
+		return ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                  ERR_MSG("SORTED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.options.empty()) {
-		return ErrorData(ExceptionType::CATALOG,
-		                 absl::StrCat("WITH clause is not supported for tables in a ", GetCatalogType(), " catalog"));
+		return ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                  ERR_MSG("WITH clause is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.tablespace.empty()) {
-		return ErrorData(ExceptionType::CATALOG,
-		                 absl::StrCat("TABLESPACE is not supported for tables in a ", GetCatalogType(), " catalog"));
+		return ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                  ERR_MSG("TABLESPACE is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	return ErrorData();
 }
 
 ErrorData Catalog::SupportsCreateSchema(CreateSchemaInfo &info) {
 	if (!info.options.empty()) {
-		return ErrorData(ExceptionType::CATALOG,
-		                 absl::StrCat("WITH clause is not supported for schemas in a ", GetCatalogType(), " catalog"));
+		return ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                  ERR_MSG("WITH clause is not supported for schemas in a ", GetCatalogType(), " catalog"));
 	}
 	return ErrorData();
 }
@@ -1761,12 +1818,13 @@ ErrorData Catalog::SupportsCreateSchema(CreateSchemaInfo &info) {
 void Catalog::AlterSchema(CatalogTransaction transaction, SchemaCatalogEntry &schema, AlterSchemaInfo &info) {
 	switch (info.alter_schema_type) {
 	case AlterSchemaType::SET_SCHEMA_OPTIONS:
-		throw NotImplementedException("SET (<options>) is not supported for schemas in a %s catalog", GetCatalogType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("SET (<options>) is not supported for schemas in a ", GetCatalogType(), " catalog"));
 	case AlterSchemaType::RESET_SCHEMA_OPTIONS:
-		throw NotImplementedException("RESET (<options>) is not supported for schemas in a %s catalog",
-		                              GetCatalogType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RESET (<options>) is not supported for schemas in a ", GetCatalogType(), " catalog"));
 	default:
-		throw InternalException("Unrecognized alter schema type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized alter schema type!"));
 	}
 }
 
@@ -1813,14 +1871,15 @@ void Catalog::FinalizeLoad(optional_ptr<ClientContext> context) {
 void Catalog::VerifyColumnCompression(ClientContext &context, const CreateTableInfo &info,
                                       const ColumnDefinition &column, const LogicalType &type) const {
 	if (column.CompressionType() != CompressionType::COMPRESSION_AUTO) {
-		throw BinderException(
-		    "Can't compress column %s using compression type '%s', compression is only available on SereneDB tables",
-		    column.Name(), CompressionTypeToString(column.CompressionType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't compress column ", SQLQuotedIdentifier::ToString(column.Name()),
+		                        " using compression type '", CompressionTypeToString(column.CompressionType()),
+		                        "', compression is only available on SereneDB tables"));
 	}
 	if (column.CompressionLevel() != 0) {
-		throw BinderException(
-		    "Can't set compression_level on column %s, compression options are only available on SereneDB tables",
-		    column.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't set compression_level on column ", SQLQuotedIdentifier::ToString(column.Name()),
+		                        ", compression options are only available on SereneDB tables"));
 	}
 }
 

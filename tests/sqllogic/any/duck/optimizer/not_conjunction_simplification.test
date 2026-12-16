@@ -77,5 +77,5 @@ CREATE TABLE throwing_t(a BOOLEAN);
 statement ok
 INSERT INTO throwing_t VALUES (false);
 
-statement error expected
+statement error (P0001) expected
 SELECT count(*) FROM throwing_t WHERE NOT (a AND error('expected'));

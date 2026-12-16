@@ -148,4 +148,4 @@ connection con2
 statement error
 commit
 ----
-<REGEX>:.*Failed to commit:.*
+<REGEX>:.*Failed to commit Iceberg transaction.*

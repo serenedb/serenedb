@@ -18,13 +18,13 @@ statement ok
 SET ROLE drko_vedernikoff;
 
 
-statement error
+statement error (42809)
 DROP PROCEDURE drko_one();
 ----
 db error: ERROR: drko_one() is not a procedure
 
 
-statement error
+statement error (42501)
 DROP FUNCTION drko_one();
 ----
 db error: ERROR: must be owner of function drko_one

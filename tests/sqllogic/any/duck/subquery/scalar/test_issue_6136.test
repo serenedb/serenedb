@@ -13,7 +13,7 @@ select
   (select {'__matches': count(*)} from r where ba = ra and bb = rb group by ra, rb) as ref1,
 from b;
 
-statement error More than one row returned by a subquery
+statement error (21000) More than one row returned by a subquery
 select
   id,
   ba,
@@ -42,7 +42,7 @@ select
 from b
 
 skipif duckdb
-statement error
+statement error (21000)
 select
   id,
   ba,

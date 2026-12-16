@@ -26,5 +26,5 @@ select sin(columns(df1.* exclude (key))) from df1 join df2 using(key)
 
 control comparemode exact
 
-statement error Referenced table "dfxx" not found
+statement error (42P01) Referenced table "dfxx" not found
 select sin(columns(dfxx.* exclude (key))) from df1 join df2 using(key)

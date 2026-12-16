@@ -37,13 +37,13 @@ static const EVP_MD *GetOpenSSLHashFunction(duckdb::CryptoHashFunction function)
 	case duckdb::CryptoHashFunction::SHA256:
 		return EVP_sha256();
 	default:
-		throw duckdb::InternalException("Unsupported crypto hash function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported crypto hash function"));
 	}
 }
 
 static void CheckOpenSSLHashLength(duckdb::CryptoHashFunction function, unsigned int actual_size) {
 	if (actual_size != duckdb::CryptoHash::GetDigestSize(function)) {
-		throw duckdb::InternalException("OpenSSL returned an unexpected hash length");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL returned an unexpected hash length"));
 	}
 }
 
@@ -52,11 +52,11 @@ public:
 	explicit OpenSSLCryptoHashState(duckdb::CryptoHashFunction function)
 	    : duckdb::CryptoHashState(function), context(EVP_MD_CTX_new()) {
 		if (!context) {
-			throw duckdb::InternalException("OpenSSL failed with initializing hash context");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL failed with initializing hash context"));
 		}
 		auto message_digest = GetOpenSSLHashFunction(function);
 		if (!EVP_DigestInit_ex(context, message_digest, nullptr)) {
-			throw duckdb::InternalException("OpenSSL failed to initialize hash");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL failed to initialize hash"));
 		}
 	}
 
@@ -68,13 +68,13 @@ public:
 	void Hash(duckdb::const_data_ptr_t input, duckdb::idx_t input_len, duckdb::data_ptr_t output) override {
 		unsigned int output_size = 0;
 		if (!EVP_DigestInit_ex(context, nullptr, nullptr)) {
-			throw duckdb::InternalException("OpenSSL failed to initialize hash");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL failed to initialize hash"));
 		}
 		if (!EVP_DigestUpdate(context, input, input_len)) {
-			throw duckdb::InternalException("OpenSSL failed to update hash");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL failed to update hash"));
 		}
 		if (!EVP_DigestFinal_ex(context, output, &output_size)) {
-			throw duckdb::InternalException("OpenSSL failed to finalize hash");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL failed to finalize hash"));
 		}
 		CheckOpenSSLHashLength(GetFunction(), output_size);
 	}
@@ -88,7 +88,7 @@ namespace duckdb {
 AESStateSSL::AESStateSSL(unique_ptr<EncryptionStateMetadata> metadata)
     : EncryptionState(std::move(metadata)), context(EVP_CIPHER_CTX_new()) {
 	if (!(context)) {
-		throw InternalException("OpenSSL AES failed with initializing context");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL AES failed with initializing context"));
 	}
 }
 
@@ -108,7 +108,7 @@ const EVP_CIPHER *AESStateSSL::GetCipher() {
 		case 32:
 			return EVP_aes_256_gcm();
 		default:
-			throw InternalException("Invalid AES key length for GCM");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid AES key length for GCM"));
 		}
 	}
 	case EncryptionTypes::CTR: {
@@ -120,7 +120,7 @@ const EVP_CIPHER *AESStateSSL::GetCipher() {
 		case 32:
 			return EVP_aes_256_ctr();
 		default:
-			throw InternalException("Invalid AES key length for CTR");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid AES key length for CTR"));
 		}
 	}
 	case EncryptionTypes::CBC: {
@@ -132,37 +132,38 @@ const EVP_CIPHER *AESStateSSL::GetCipher() {
 		case 32:
 			return EVP_aes_256_cbc();
 		default:
-			throw InternalException("Invalid AES key length for CBC");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid AES key length for CBC"));
 		}
 	}
 	default:
-		throw InternalException("Invalid Encryption/Decryption Cipher: %d", static_cast<int>(metadata->GetCipher()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid Encryption/Decryption Cipher: ", static_cast<int>(metadata->GetCipher())));
 	}
 }
 
 void AESStateSSL::GenerateRandomData(data_ptr_t data, idx_t len) {
 	auto res = RAND_bytes(data, NumericCast<int>(len));
 	if (res != 1) {
-		throw duckdb::InternalException("Failed to generate random data from RAND_bytes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to generate random data from RAND_bytes"));
 	}
 }
 
 void AESStateSSL::InitializeIVEncrypt(EncryptionNonce &nonce, const_data_ptr_t key) {
 	if (1 != EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, NumericCast<int>(nonce.total_size()), nullptr)) {
-		throw InternalException("EVP_CIPHER_CTX_ctrl failed (EVP_CTRL_GCM_SET_IVLEN)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EVP_CIPHER_CTX_ctrl failed (EVP_CTRL_GCM_SET_IVLEN)"));
 	}
 
 	if (1 != EVP_EncryptInit_ex(context, nullptr, nullptr, key, nonce.data())) {
-		throw InternalException("EncryptInit failed (attempt 2)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptInit failed (attempt 2)"));
 	}
 }
 
 void AESStateSSL::InitializeIVDecrypt(EncryptionNonce &nonce, const_data_ptr_t key) {
 	if (1 != EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, NumericCast<int>(nonce.total_size()), nullptr)) {
-		throw InternalException("EVP_CIPHER_CTX_ctrl failed to set GCM iv len");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EVP_CIPHER_CTX_ctrl failed to set GCM iv len"));
 	}
 	if (1 != EVP_DecryptInit_ex(context, nullptr, nullptr, key, nonce.data())) {
-		throw InternalException("EVP_DecryptInit_ex failed to set iv/key");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EVP_DecryptInit_ex failed to set iv/key"));
 	}
 }
 
@@ -171,7 +172,7 @@ void AESStateSSL::InitializeEncryption(EncryptionNonce &nonce, const_data_ptr_t 
 	mode = EncryptionTypes::ENCRYPT;
 
 	if (1 != EVP_EncryptInit_ex(context, GetCipher(), nullptr, nullptr, nullptr)) {
-		throw InternalException("EncryptInit failed (attempt 1)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptInit failed (attempt 1)"));
 	}
 
 	InitializeIVEncrypt(nonce, key);
@@ -179,7 +180,7 @@ void AESStateSSL::InitializeEncryption(EncryptionNonce &nonce, const_data_ptr_t 
 	int len;
 	if (aad_len > 0) {
 		if (!EVP_DecryptUpdate(context, nullptr, &len, aad, NumericCast<int>(aad_len))) {
-			throw InternalException("Setting Additional Authenticated Data  failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Setting Additional Authenticated Data  failed"));
 		}
 	}
 }
@@ -189,7 +190,7 @@ void AESStateSSL::InitializeDecryption(EncryptionNonce &nonce, const_data_ptr_t 
 	mode = EncryptionTypes::DECRYPT;
 
 	if (1 != EVP_DecryptInit_ex(context, GetCipher(), nullptr, nullptr, nullptr)) {
-		throw InternalException("EVP_DecryptInit_ex failed to set cipher");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EVP_DecryptInit_ex failed to set cipher"));
 	}
 
 	InitializeIVDecrypt(nonce, key);
@@ -197,7 +198,7 @@ void AESStateSSL::InitializeDecryption(EncryptionNonce &nonce, const_data_ptr_t 
 	int len;
 	if (aad_len > 0) {
 		if (!EVP_DecryptUpdate(context, nullptr, &len, aad, NumericCast<int>(aad_len))) {
-			throw InternalException("Setting Additional Authenticated Data  failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Setting Additional Authenticated Data  failed"));
 		}
 	}
 }
@@ -207,20 +208,20 @@ size_t AESStateSSL::Process(const_data_ptr_t in, idx_t in_len, data_ptr_t out, i
 	switch (mode) {
 	case EncryptionTypes::ENCRYPT:
 		if (1 != EVP_EncryptUpdate(context, out, &output_length, in, NumericCast<int>(in_len))) {
-			throw InternalException("EncryptUpdate failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptUpdate failed"));
 		}
 		break;
 
 	case EncryptionTypes::DECRYPT:
 		if (1 != EVP_DecryptUpdate(context, out, &output_length, in, NumericCast<int>(in_len))) {
-			throw InternalException("DecryptUpdate failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DecryptUpdate failed"));
 		}
 		break;
 	}
 
 	const auto result_length = NumericCast<idx_t>(output_length);
 	if (result_length > out_len || result_length != in_len) {
-		throw InternalException("AES GCM failed, in- and output lengths differ");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AES GCM failed, in- and output lengths differ"));
 	}
 	return result_length;
 }
@@ -232,20 +233,20 @@ size_t AESStateSSL::FinalizeGCM(data_ptr_t out, idx_t out_len, data_ptr_t tag, i
 	case EncryptionTypes::ENCRYPT: {
 		int output_length;
 		if (1 != EVP_EncryptFinal_ex(context, out + out_len, &output_length)) {
-			throw InternalException("EncryptFinal failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptFinal failed"));
 		}
 		text_len += NumericCast<idx_t>(output_length);
 
 		// The computed tag is written at the end of a chunk
 		if (1 != EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_GET_TAG, NumericCast<int>(tag_len), tag)) {
-			throw InternalException("Calculating the tag failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calculating the tag failed"));
 		}
 		return text_len;
 	}
 	case EncryptionTypes::DECRYPT: {
 		// Set expected tag value
 		if (!EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, NumericCast<int>(tag_len), tag)) {
-			throw InternalException("Finalizing tag failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Finalizing tag failed"));
 		}
 
 		// EVP_DecryptFinal() will return an error code if final block is not correctly formatted.
@@ -257,10 +258,11 @@ size_t AESStateSSL::FinalizeGCM(data_ptr_t out, idx_t out_len, data_ptr_t tag, i
 			// success
 			return text_len;
 		}
-		throw InvalidInputException("Computed AES tag differs from read AES tag, are you using the right key?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION),
+		                ERR_MSG("Computed AES tag differs from read AES tag, are you using the right key?"));
 	}
 	default:
-		throw InternalException("Unhandled encryption mode %d", static_cast<int>(mode));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unhandled encryption mode ", static_cast<int>(mode)));
 	}
 }
 
@@ -276,7 +278,7 @@ size_t AESStateSSL::Finalize(data_ptr_t out, idx_t out_len, data_ptr_t tag, idx_
 	case EncryptionTypes::ENCRYPT: {
 		int output_length;
 		if (1 != EVP_EncryptFinal_ex(context, out + out_len, &output_length)) {
-			throw InternalException("EncryptFinal failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptFinal failed"));
 		}
 		return text_len + NumericCast<idx_t>(output_length);
 	}
@@ -291,10 +293,11 @@ size_t AESStateSSL::Finalize(data_ptr_t out, idx_t out_len, data_ptr_t tag, idx_
 			return text_len;
 		}
 
-		throw InvalidInputException("Computed AES tag differs from read AES tag, are you using the right key?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION),
+		                ERR_MSG("Computed AES tag differs from read AES tag, are you using the right key?"));
 	}
 	default:
-		throw InternalException("Unhandled encryption mode %d", static_cast<int>(mode));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unhandled encryption mode ", static_cast<int>(mode)));
 	}
 }
 
@@ -325,7 +328,7 @@ void AESStateSSLFactory::Hash(duckdb::CryptoHashFunction function, duckdb::const
                               duckdb::idx_t input_len, duckdb::data_ptr_t output) const {
 	unsigned int output_size = 0;
 	if (!EVP_Digest(input, input_len, output, &output_size, GetOpenSSLHashFunction(function), nullptr)) {
-		throw duckdb::InternalException("OpenSSL failed to compute hash");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL failed to compute hash"));
 	}
 	CheckOpenSSLHashLength(function, output_size);
 }
@@ -334,16 +337,17 @@ void AESStateSSLFactory::Hmac(duckdb::CryptoHashFunction function, duckdb::const
                               duckdb::const_data_ptr_t input, duckdb::idx_t input_len,
                               duckdb::data_ptr_t output) const {
 	if (function != duckdb::CryptoHashFunction::SHA256) {
-		throw duckdb::NotImplementedException("OpenSSL HMAC currently only supports SHA256");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("OpenSSL HMAC currently only supports SHA256"));
 	}
 	if (key_len > duckdb::NumericLimits<int>::Maximum()) {
-		throw duckdb::InvalidInputException("HMAC key length exceeds OpenSSL limit");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("HMAC key length exceeds OpenSSL limit"));
 	}
 
 	unsigned int output_size = 0;
 	if (!HMAC(GetOpenSSLHashFunction(function), key, duckdb::NumericCast<int>(key_len), input, input_len, output,
 	          &output_size)) {
-		throw duckdb::InternalException("OpenSSL failed to compute HMAC");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL failed to compute HMAC"));
 	}
 	CheckOpenSSLHashLength(function, output_size);
 }

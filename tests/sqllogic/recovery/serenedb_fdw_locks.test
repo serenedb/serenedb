@@ -30,7 +30,7 @@ flock -x $__TEST_DIR__/sfl_copy/PG_VERSION sh -c 'touch $__TEST_DIR__/sfl_owner.
 system ok
 for i in $(seq 1 400); do [ -f $__TEST_DIR__/sfl_owner.locked ] && exit 0; sleep 0.05; done; exit 1
 
-statement error
+statement error (55006)
 CREATE SERVER sfl_owned FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sfl_copy', database '${__DATABASE__}');
 ----

@@ -70,7 +70,7 @@ n
 1
 
 
-statement error
+statement error (2BP01)
 DROP ROLE rdt_bob;
 ----
 db error: ERROR: role "rdt_bob" cannot be dropped because some objects depend on it

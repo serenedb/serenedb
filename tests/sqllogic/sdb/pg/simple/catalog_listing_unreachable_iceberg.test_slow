@@ -57,7 +57,7 @@ DROP SECRET clu_sec_${__DATABASE__};
 
 
 # Reaching it directly still reports the real error.
-statement error
+statement error (42704)
 SELECT count(*) AS n FROM clu_cat_${__DATABASE__}.${__DATABASE__}.t_${__DATABASE__};
 ----
 db error: ERROR: No secret by the name of '<slt:ignore>' could be found, consider changing the 'secret'
@@ -100,7 +100,7 @@ t
 
 
 # A missing table reports its own error, not the unreachable catalog's.
-statement error
+statement error (42P01)
 SELECT * FROM clu_no_such_table_${__DATABASE__};
 ----
 db error: ERROR: Table with name clu_no_such_table_<slt:ignore> does not exist!<slt:ignore>

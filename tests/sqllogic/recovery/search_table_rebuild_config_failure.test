@@ -14,7 +14,7 @@ VACUUM (FLUSH_TABLE) brc;
 statement ok
 SET sdb_faults = 'SearchTable::RebuildConfig';
 
-statement error
+statement error (XX000)
 CREATE INDEX brc_idx ON brc USING inverted (tag);
 ----
 db error: ERROR: intentional debug error<slt:ignore>

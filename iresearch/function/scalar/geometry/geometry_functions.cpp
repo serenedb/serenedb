@@ -322,8 +322,9 @@ static auto VertexExtractBind(BindScalarFunctionInput &input) -> unique_ptr<Func
 	if (vertex_str == "m") {
 		return make_uniq<VertexExtractBindData>(static_cast<idx_t>(3));
 	}
-	throw BinderException("vertex_extract: invalid vertex argument '%s', expected one of 'x', 'y', 'z', or 'm'",
-	                      vertex_str);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("vertex_extract: invalid vertex argument '", vertex_str,
+	                        "', expected one of 'x', 'y', 'z', or 'm'"));
 }
 
 static auto VertexExtractStats(ClientContext &context, FunctionStatisticsInput &input) -> unique_ptr<BaseStatistics> {

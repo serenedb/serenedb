@@ -8,7 +8,7 @@ CREATE TABLE table2 (table1_id INTEGER);
 
 # DML CTEs must use the WITH ... INSERT INTO syntax (WITH before the INSERT keyword).
 # The INSERT INTO t WITH ... SELECT form is not supported (matches Postgres).
-statement error
+statement error (0A000)
 INSERT INTO table2 WITH cte AS (INSERT INTO table1 SELECT 1, 2 RETURNING id) SELECT id FROM cte;
 ----
 <REGEX>:.*data-modifying statement must be at the top level.*

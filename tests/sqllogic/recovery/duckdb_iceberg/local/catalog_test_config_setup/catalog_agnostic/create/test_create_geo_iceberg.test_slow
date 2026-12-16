@@ -26,7 +26,7 @@ statement ok
 DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl;
 
 # Iceberg spec: geometry columns must default to null
-statement error
+statement error (0A000)
 CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
 	item_id int,
 	g GEOMETRY DEFAULT 'POINT(0 0)'::GEOMETRY
@@ -78,11 +78,11 @@ FROM my_datalake.default_${__DATABASE__}.tbl_geo_ctas;
 OGC:CRS84	OGC:CRS84	OGC:CRS84	OGC:CRS83
 
 # The default CRS is a constraint, not an unspecified CRS accepting any geometry.
-statement error Cannot cast GEOMETRY with CRS 'OGC:CRS83' to GEOMETRY with different CRS 'OGC:CRS84'
+statement error (42846) Cannot cast GEOMETRY with CRS 'OGC:CRS83' to GEOMETRY with different CRS 'OGC:CRS84'
 INSERT INTO my_datalake.default_${__DATABASE__}.tbl_geo_ctas (g)
 SELECT other_crs FROM my_datalake.default_${__DATABASE__}.tbl_geo_ctas;
 
-statement error Cannot cast GEOMETRY with CRS 'OGC:CRS84' to GEOMETRY with different CRS 'OGC:CRS83'
+statement error (42846) Cannot cast GEOMETRY with CRS 'OGC:CRS84' to GEOMETRY with different CRS 'OGC:CRS83'
 INSERT INTO my_datalake.default_${__DATABASE__}.tbl_geo_ctas (other_crs)
 SELECT explicit_default FROM my_datalake.default_${__DATABASE__}.tbl_geo_ctas;
 

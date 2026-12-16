@@ -287,19 +287,19 @@ SELECT * FROM (VALUES (4::smallint), (false)) AS kostya(pencil_size);
 db error: ERROR: VALUES types smallint and boolean cannot be matched
 
 
-query error
+query error (42804)
 SELECT * FROM (VALUES (3.14::real), (true)) AS androed(weight);
 
 
-query error
+query error (42804)
 SELECT * FROM (VALUES (2.71::double precision), (false)) AS arelav(grade);
 
 
-query error
+query error (42804)
 SELECT * FROM (VALUES ('clickclack'::text), (42)) AS lol(kostya);
 
 
-query error
+query error (42804)
 SELECT * FROM (VALUES ('deadinside'::text), (true)) AS kek(vedernikoff);
 
 
@@ -324,25 +324,25 @@ SELECT * FROM (VALUES (228), (666), (993), (true)) AS gul(vedernikoff);
 db error: ERROR: VALUES types integer and boolean cannot be matched
 
 
-query error
+query error (42601)
 SELECT * FROM (VALUES (228), (666, 993)) AS vedernikoff(iq);
 ----
 db error: ERROR: VALUES lists<slt:ignore>
 
 
-query error
+query error (42601)
 SELECT * FROM (VALUES (228, 666), (993)) AS kostya(iq, grade);
 ----
 db error: ERROR: VALUES lists<slt:ignore>
 
 
-query error
+query error (42601)
 SELECT * FROM (VALUES (1, 'clickclack'), (2, 'deadinside'), (3)) AS pudge(iq, name);
 ----
 db error: ERROR: VALUES lists<slt:ignore>
 
 
-query error
+query error (42601)
 SELECT * FROM (VALUES (228), (1, 2, 3)) AS babsky(iq);
 ----
 db error: ERROR: VALUES lists<slt:ignore>
@@ -439,29 +439,29 @@ SELECT 4::smallint AS kostya EXCEPT SELECT true;
 db error: ERROR: EXCEPT types smallint and boolean cannot be matched
 
 
-query error
+query error (42601)
 SELECT 228, 666 UNION SELECT 993;
 
 
-query error
+query error (42601)
 SELECT 228 UNION SELECT 666, 993;
 
 
-query error
+query error (42601)
 SELECT 228 AS vedernikoff, 666 AS kostya UNION SELECT 993;
 
 
-query error
+query error (42601)
 SELECT 228 INTERSECT SELECT 666, 993;
 
 
-query error
+query error (42601)
 SELECT 228 EXCEPT SELECT 666, 993;
 
 
-query error
+query error (42601)
 SELECT 228, 'vedernikoff', true UNION ALL SELECT 1, 'kostya';
 
 
-query error
+query error (42601)
 SELECT 1, 2, 3 UNION SELECT 42;

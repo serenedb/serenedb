@@ -2,5 +2,5 @@ show-column-names false
 
 # description: Negating of hugeint min leads to signed integer overflow
 
-statement error Overflow
+statement error (22003) Overflow
 select -(-170141183460469231731687303715884105728)::HUGEINT;

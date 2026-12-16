@@ -2,10 +2,10 @@ show-column-names false
 
 # description: Test that ICU TIMETZ conversions reject time zone offsets that a TIMETZ cannot represent
 
-statement error Time zone offset 18:00:00 is out of range
+statement error (22009) Time zone offset 18:00:00 is out of range
 SELECT timezone('GMT+18:00', TIMETZ '12:00:00+00');
 
-statement error Time zone offset -23:59:00 is out of range
+statement error (22009) Time zone offset -23:59:00 is out of range
 SELECT timezone('GMT-23:59', TIMETZ '12:00:00+00');
 
 query
@@ -16,19 +16,19 @@ SELECT timezone('GMT+15:59', TIMETZ '12:00:00+00');
 statement ok
 SET TimeZone = 'GMT+18:00';
 
-statement error Time zone offset 18:00:00 is out of range
+statement error (22009) Time zone offset 18:00:00 is out of range
 SELECT '12:00:00'::TIMETZ;
 
-statement error Time zone offset 18:00:00 is out of range
+statement error (22009) Time zone offset 18:00:00 is out of range
 SELECT TIME '12:00:00'::TIMETZ;
 
-statement error Time zone offset 18:00:00 is out of range
+statement error (22009) Time zone offset 18:00:00 is out of range
 SELECT TIMESTAMPTZ '2000-01-01 00:00:00+00'::TIMETZ;
 
-statement error Time zone offset 18:00:00 is out of range
+statement error (22009) Time zone offset 18:00:00 is out of range
 SELECT current_time;
 
-statement error
+statement error (22009)
 CREATE TABLE t AS SELECT '12:00:00'::TIMETZ x;
 
 query
@@ -52,7 +52,7 @@ SELECT TIMESTAMPTZ '2000-01-01 00:00:00+00';
 statement ok
 SET TimeZone = 'GMT-23:59';
 
-statement error Time zone offset -23:59:00 is out of range
+statement error (22009) Time zone offset -23:59:00 is out of range
 SELECT '12:00:00'::TIMETZ;
 
 statement ok

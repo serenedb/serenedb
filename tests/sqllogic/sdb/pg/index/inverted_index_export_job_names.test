@@ -50,7 +50,7 @@ statement ok
 USE exjn_${__DATABASE__};
 
 
-statement error
+statement error (42710)
 IMPORT DATABASE '${__TEST_DIR__}/exjn_export';
 ----
 db error: ERROR: job "exjn_b" already exists

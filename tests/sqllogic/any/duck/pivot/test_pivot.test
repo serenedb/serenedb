@@ -207,7 +207,7 @@ SELECT *
 2	MAR	12000
 2	APR	5300
 
-statement error was specified multiple times
+statement error (42701) was specified multiple times
 SELECT *
 FROM monthly_sales
 PIVOT(SUM(amount) FOR MONTH IN ('JAN', 'JAN'))
@@ -215,7 +215,7 @@ PIVOT(SUM(amount) FOR MONTH IN ('JAN', 'JAN'))
 ORDER BY EMPID;
 
 # cannot use non-aggregate functions
-statement error
+statement error (42803)
 SELECT *
 FROM monthly_sales
 PIVOT(COS(amount) FOR MONTH IN ('JAN', 'FEB', 'MAR', 'APR'))
@@ -223,7 +223,7 @@ PIVOT(COS(amount) FOR MONTH IN ('JAN', 'FEB', 'MAR', 'APR'))
 ORDER BY EMP_ID_renamed;
 
 # subqueries not allowed
-statement error cannot contain subqueries
+statement error (0A000) cannot contain subqueries
 SELECT *
 FROM monthly_sales
 PIVOT(SUM(amount + (SELECT 42)) FOR MONTH IN ('JAN', 'FEB', 'MAR', 'APR'))
@@ -231,7 +231,7 @@ PIVOT(SUM(amount + (SELECT 42)) FOR MONTH IN ('JAN', 'FEB', 'MAR', 'APR'))
 ORDER BY EMP_ID_renamed;
 
 # window functions not allowed
-statement error cannot contain window functions
+statement error (42P20) cannot contain window functions
 SELECT *
 FROM monthly_sales
 PIVOT(SUM(amount + row_number() over ()) FOR MONTH IN ('JAN', 'FEB', 'MAR', 'APR'))
@@ -249,7 +249,7 @@ SELECT *
 
 # DUCKDB_ERROR: MONTHx
 skipif duckdb
-statement error
+statement error (42703)
 SELECT *
   FROM monthly_sales
     PIVOT(SUM(amount) FOR MONTHx IN ('JAN', 'FEB', 'MAR', 'DEC'))
@@ -257,7 +257,7 @@ SELECT *
   ORDER BY EMPID;
 
 # empty IN clause
-statement error
+statement error (42601)
 SELECT *
   FROM monthly_sales
     PIVOT(SUM(amount) FOR MONTH IN ())
@@ -268,7 +268,7 @@ SELECT *
 
 
 # star
-statement error STAR expression is not supported here
+statement error (0A000) STAR expression is not supported here
 SELECT *
   FROM monthly_sales
     PIVOT(SUM(amount) FOR MONTH IN (*))

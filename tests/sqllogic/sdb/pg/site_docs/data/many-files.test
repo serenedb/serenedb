@@ -613,7 +613,7 @@ FlightDate	UniqueCarrier	OriginCityName	DestCityName
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P04)
 SELECT *
 FROM read_csv(['${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_2_flights4_csv.csv', '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_1_flights3_csv.csv']);
 ----

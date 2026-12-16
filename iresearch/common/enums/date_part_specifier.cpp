@@ -1,7 +1,6 @@
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
 
 namespace duckdb {
 
@@ -78,7 +77,8 @@ bool TryGetDatePartSpecifier(std::string_view specifier_p, DatePartSpecifier &re
 DatePartSpecifier GetDatePartSpecifier(std::string_view specifier) {
 	DatePartSpecifier result;
 	if (!TryGetDatePartSpecifier(specifier, result)) {
-		throw ConversionException("extract specifier \"%s\" not recognized", specifier);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("extract specifier \"", specifier, "\" not recognized"));
 	}
 	return result;
 }
@@ -136,7 +136,7 @@ std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
 	case DatePartSpecifier::INVALID:
 		break;
 	}
-	throw InternalException("Unrecognized DatePartSpecifier in DatePartUnaryFunctionName");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized DatePartSpecifier in DatePartUnaryFunctionName"));
 }
 
 } // namespace duckdb

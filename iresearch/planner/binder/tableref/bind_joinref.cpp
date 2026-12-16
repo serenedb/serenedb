@@ -57,14 +57,15 @@ bool Binder::TryFindBinding(const Identifier &using_column, const string &join_s
 	// find the join binding
 	for (auto &binding : bindings) {
 		if (result.IsSet()) {
-			throw BinderException(absl::StrCat(
-			    "Column name \"", using_column.GetIdentifierName(), "\" is ambiguous: it exists more than once on ",
-			    join_side, " side of join.\nCandidates:",
-			    absl::StrJoin(bindings, "", [&](string *out, const auto &binding_ref) {
-				    auto &other_binding = binding_ref.get();
-				    absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
-				                    bind_context.GetActualColumnName(other_binding, using_column));
-			    })));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
+			    ERR_MSG("Column name \"", using_column.GetIdentifierName(), "\" is ambiguous: it exists more than once on ",
+			            join_side, " side of join.\nCandidates:",
+			            absl::StrJoin(bindings, "", [&](string *out, const auto &binding_ref) {
+				            auto &other_binding = binding_ref.get();
+				            absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
+				                            bind_context.GetActualColumnName(other_binding, using_column));
+			            })));
 		} else {
 			result = binding.get().GetBindingAlias();
 		}
@@ -75,7 +76,9 @@ bool Binder::TryFindBinding(const Identifier &using_column, const string &join_s
 BindingAlias Binder::FindBinding(const Identifier &using_column, const string &join_side) {
 	BindingAlias result;
 	if (!TryFindBinding(using_column, join_side, result)) {
-		throw BinderException("Column %s does not exist on %s side of join!", using_column, join_side);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(using_column), " does not exist on ", join_side,
+		                        " side of join!"));
 	}
 	return result;
 }
@@ -237,7 +240,9 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 		if (result->lateral) {
 			// lateral join: can only be an INNER or LEFT join
 			if (result->type != JoinType::INNER && result->type != JoinType::LEFT) {
-				throw BinderException("The combining JOIN type must be INNER or LEFT for a LATERAL reference");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("The combining JOIN type must be INNER or LEFT for a LATERAL reference"),
+				                CURSOR_POS(ref.right->query_location));
 			}
 		}
 	}
@@ -290,7 +295,7 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 	case JoinRefType::DEPENDENT:
 		break;
 	case JoinRefType::NEAREST:
-		throw InternalException("NEAREST BY should have been rewritten by BindNearestJoin");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("NEAREST BY should have been rewritten by BindNearestJoin"));
 	}
 	extra_using_columns = RemoveDuplicateUsingColumns(extra_using_columns);
 

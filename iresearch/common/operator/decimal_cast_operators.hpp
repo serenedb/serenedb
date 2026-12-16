@@ -22,21 +22,21 @@ namespace duckdb {
 struct TryCastToDecimal {
 	template <class SRC, class DST>
 	static inline bool Operation(SRC input, DST &result, CastParameters &parameters, uint8_t width, uint8_t scale) {
-		throw NotImplementedException("Unimplemented type for TryCastToDecimal!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for TryCastToDecimal!"));
 	}
 };
 
 struct TryCastToDecimalCommaSeparated {
 	template <class SRC, class DST>
 	static inline bool Operation(SRC input, DST &result, CastParameters &parameters, uint8_t width, uint8_t scale) {
-		throw NotImplementedException("Unimplemented type for TryCastToDecimal!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for TryCastToDecimal!"));
 	}
 };
 
 struct TryCastFromDecimal {
 	template <class SRC, class DST>
 	static inline bool Operation(SRC input, DST &result, CastParameters &parameters, uint8_t width, uint8_t scale) {
-		throw NotImplementedException("Unimplemented type for TryCastFromDecimal!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for TryCastFromDecimal!"));
 	}
 };
 
@@ -448,7 +448,7 @@ DUCKDB_API bool TryCastToDecimalCommaSeparated::Operation(string_t input, hugein
 struct StringCastFromDecimal {
 	template <class SRC>
 	static inline string_t Operation(SRC input, uint8_t width, uint8_t scale, StringHeap &heap) {
-		throw NotImplementedException("Unimplemented type for string cast!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for string cast!"));
 	}
 };
 

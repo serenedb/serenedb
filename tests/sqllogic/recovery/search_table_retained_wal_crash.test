@@ -29,7 +29,7 @@ statement ok
 SET debug_checkpoint_abort = 'before_wal_finish';
 
 
-statement error
+statement error (XX000)
 CHECKPOINT st_rcrash;
 ----
 db error: ERROR: Checkpoint failed for database<slt:ignore>
@@ -90,7 +90,7 @@ SET debug_checkpoint_abort = 'before_header';
 
 
 connection after_wal_finish
-statement error
+statement error (XX000)
 CHECKPOINT st_rcrash;
 ----
 db error: ERROR: Checkpoint failed for database<slt:ignore>
@@ -156,7 +156,7 @@ SET debug_checkpoint_abort = 'before_truncate';
 
 
 connection checkpointer
-statement async error
+statement async error (XX000)
 CHECKPOINT st_rcrash;
 ----
 db error: ERROR: Checkpoint failed for database<slt:ignore>

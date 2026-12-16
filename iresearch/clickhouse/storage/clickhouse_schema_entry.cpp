@@ -99,7 +99,10 @@ static string RenderConstantDefault(const ColumnDefinition &col) {
 	}
 	try {
 		return ClickHouseValueLiteral(value);
-	} catch (const NotImplementedException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 		// A constant with no exact ClickHouse literal form (nested types): drop the
 		// default rather than mistranslate it.
 		return "";
@@ -173,12 +176,14 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateTable(CatalogTransaction
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateFunction(CatalogTransaction transaction,
                                                                  CreateFunctionInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create function");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create function"));
 }
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info,
                                                               TableCatalogEntry &table) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create index");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create index"));
 }
 
 // The view's parsed SELECT references ClickHouse tables via this catalog's ATTACH
@@ -222,10 +227,11 @@ static void StripCatalogFromTableRef(TableRef &ref, const string &catalog_name) 
 	// silently rewritten to run on THIS server against a same-named table --
 	// wrong data -- so refuse it instead.
 	if (!catalog.empty() && !(catalog == catalog_name)) {
-		throw BinderException("cannot create a ClickHouse view whose query references table \"%s\" in a different "
-		                      "catalog \"%s\": a ClickHouse view can only read tables in its own server (\"%s\")",
-		                      base.GetQualifiedName().Name().GetIdentifierName(), catalog.GetIdentifierName(),
-		                      catalog_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("cannot create a ClickHouse view whose query references table \"",
+		                        base.GetQualifiedName().Name().GetIdentifierName(), "\" in a different catalog \"",
+		                        catalog.GetIdentifierName(),
+		                        "\": a ClickHouse view can only read tables in its own server (\"", catalog_name, "\")"));
 	}
 	base.SetQualifiedName(Identifier(), base.GetQualifiedName().Schema(), base.GetQualifiedName().Name());
 }
@@ -255,7 +261,7 @@ static string GetCreateViewSQL(const string &catalog_name, const string &databas
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateView(CatalogTransaction transaction, CreateViewInfo &info) {
 	if (!info.query) {
-		throw BinderException("Cannot create a ClickHouse view from an empty SQL statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot create a ClickHouse view from an empty SQL statement"));
 	}
 	// Conflict handling delegated to ClickHouse, as in CreateTable.
 	RunClickHouseDDL(transaction.context, GetClickHouseCatalog(),
@@ -269,36 +275,42 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateView(CatalogTransaction 
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateSequence(CatalogTransaction transaction,
                                                                  CreateSequenceInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create sequence");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create sequence"));
 }
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateTableFunction(CatalogTransaction transaction,
                                                                       CreateTableFunctionInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create table function");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create table function"));
 }
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateCopyFunction(CatalogTransaction transaction,
                                                                      CreateCopyFunctionInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create copy function");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create copy function"));
 }
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreatePragmaFunction(CatalogTransaction transaction,
                                                                        CreatePragmaFunctionInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create pragma function");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create pragma function"));
 }
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateCollation(CatalogTransaction transaction,
                                                                   CreateCollationInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create collation");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create collation"));
 }
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateType(CatalogTransaction transaction, CreateTypeInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ClickHouse databases are read-only: cannot create type"));
 }
 
 void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) {
 	if (info.type != AlterType::ALTER_TABLE) {
-		throw NotImplementedException("ClickHouse: only ALTER TABLE is supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ClickHouse: only ALTER TABLE is supported"));
 	}
 	auto &alter = info.Cast<AlterTableInfo>();
 	const auto quoted_database = ClickHouseQuoteIdentifier(database);
@@ -329,7 +341,8 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &inf
 			                    ClickHouseQuoteIdentifier(remove.removed_column.GetIdentifierName()));
 		}
 		default:
-			throw NotImplementedException("ClickHouse: unsupported ALTER TABLE operation");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ClickHouse: unsupported ALTER TABLE operation"));
 		}
 	}();
 
@@ -388,7 +401,10 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 					bool needs_to_string = false;
 					try {
 						logical_type = ClickHouseTypeStringToLogicalType(type_str);
-					} catch (const NotImplementedException &) {
+					} catch (const irs::SqlException &ex) {
+						if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+							throw;
+						}
 						// A column type with no DuckDB mapping must not make the WHOLE
 						// table unreadable: degrade this column to VARCHAR; the scan
 						// projects toString(col) so the wire carries a plain String.
@@ -443,10 +459,11 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 	// system.columns returned no rows: the table does not exist (or was dropped
 	// concurrently), or is otherwise unreadable. Do not construct + cache a
 	// zero-column entry (which would then mis-bind); LookupEntry maps this
-	// CatalogException to its not-found result.
+	// error to its not-found result.
 	if (create_info.columns.LogicalColumnCount() == 0) {
-		throw CatalogException("ClickHouse table \"%s\".\"%s\" has no columns (it may have been dropped concurrently)",
-		                       database, table_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+		                ERR_MSG("ClickHouse table \"", database, "\".\"", table_name,
+		                        "\" has no columns (it may have been dropped concurrently)"));
 	}
 	if (!pk_columns.empty()) {
 		create_info.constraints.push_back(make_uniq<UniqueConstraint>(std::move(pk_columns), /*is_primary_key=*/true));
@@ -533,21 +550,24 @@ void ClickHouseSchemaEntry::Scan(ClientContext &context, CatalogType type,
 		try {
 			auto &entry = GetOrCreateTableEntry(&context, table_name);
 			callback(entry);
-		} catch (const CatalogException &) {
-			continue;
-		} catch (const NotImplementedException &) {
+		} catch (const std::exception &ex) {
+			const auto code = ErrorData(ex).Code();
+			if (ERRCODE_TO_CATEGORY(code) != ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION &&
+			    code != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			continue;
 		}
 	}
 }
 
 void ClickHouseSchemaEntry::Scan(CatalogType type, const std::function<void(CatalogEntry &)> &callback) {
-	throw NotImplementedException("Scan without context not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Scan without context not supported"));
 }
 
 void ClickHouseSchemaEntry::DropEntry(ClientContext &context, DropInfo &info) {
 	if (info.type != CatalogType::TABLE_ENTRY && info.type != CatalogType::VIEW_ENTRY) {
-		throw NotImplementedException("ClickHouse: cannot drop entry of this type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ClickHouse: cannot drop entry of this type"));
 	}
 	const char *kind = info.type == CatalogType::VIEW_ENTRY ? "VIEW" : "TABLE";
 	string sql = absl::StrCat("DROP ", kind, " IF EXISTS ", ClickHouseQuoteIdentifier(database), ".",
@@ -572,16 +592,12 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::LookupEntry(CatalogTransaction
 		}
 	}
 
-	// Cache miss: load directly. LoadTableEntry runs a single remote query
-	// (system.columns) and throws a CatalogException when the table has no
-	// columns -- it does not exist, or was dropped concurrently -- which is the
-	// not-found result here. A connection/protocol error (clickhouse::Error) or an
-	// unsupported column type (NotImplementedException) is not a CatalogException
-	// and propagates. This subsumes what a separate system.tables existence probe
-	// did, avoiding a second round-trip per cache miss.
 	try {
 		return &GetOrCreateTableEntry(transaction.context, table_name);
-	} catch (const CatalogException &) {
+	} catch (const std::exception &ex) {
+		if (ERRCODE_TO_CATEGORY(ErrorData(ex).Code()) != ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION) {
+			throw;
+		}
 		return nullptr;
 	}
 }

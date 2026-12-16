@@ -46,9 +46,9 @@ static void Walk(const Azure::Storage::Files::DataLake::DataLakeFileSystemClient
 	const auto double_star = path_pattern.rfind("**", end_match);
 	if (double_star != std::string::npos) {
 		if (path_pattern.length() > end_match) {
-			throw NotImplementedException("abfss do not manage recursive lookup patterns, %s is therefor illegal, only "
-			                              "pattern ending by ** are allowed.",
-			                              path_pattern);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("abfss do not manage recursive lookup patterns, ", path_pattern,
+			                        " is therefor illegal, only pattern ending by ** are allowed."));
 		}
 		// pattern end with a **, perform recursive listing from this point
 		recursive = true;
@@ -190,16 +190,20 @@ static Azure::Storage::Files::DataLake::DataLakeFileClient FileClientOf(AzureCon
 unique_ptr<AzureFileHandle> AzureDfsStorageFileSystem::CreateHandle(const OpenFileInfo &info, FileOpenFlags flags,
                                                                     optional_ptr<FileOpener> opener) {
 	if (!opener) {
-		throw InternalException("Unsupported(INTERNAL): cannot create an Azure file Handle without FileOpener");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported(INTERNAL): cannot create an Azure file Handle without FileOpener"));
 	}
 	if (flags.Compression() != FileCompressionType::UNCOMPRESSED) {
-		throw InternalException("Unsupported(INTERNAL): cannot open an Azure file in compressed mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported(INTERNAL): cannot open an Azure file in compressed mode"));
 	}
 	if (flags.OpenForAppending()) {
-		throw NotImplementedException("Unsupported: cannot open an Azure file in append mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported: cannot open an Azure file in append mode"));
 	}
 	if (flags.OpenForReading() && (flags.OpenForWriting() || flags.OpenForAppending())) {
-		throw NotImplementedException("Unsupported: cannot open an Azure file in read+write mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported: cannot open an Azure file in read+write mode"));
 	}
 
 	auto parsed_url = ParseUrl(info.path);
@@ -245,7 +249,8 @@ void AzureDfsStorageFileSystem::CreateDirectory(const string &dirname, optional_
 bool AzureDfsStorageFileSystem::CreateDirectoryExtended(const string &dirname, const CreateDirectoryOptions &options,
                                                         optional_ptr<FileOpener> opener) {
 	if (!opener) {
-		throw InternalException("Unsupported(INTERNAL): cannot create an Azure directory without FileOpener");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported(INTERNAL): cannot create an Azure directory without FileOpener"));
 	}
 	auto dir_url = ParseUrl(dirname);
 	if (dir_url.path.empty()) {
@@ -309,7 +314,7 @@ void AzureDfsStorageFileSystem::RemoveDirectory(const string &directory, optiona
 
 vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const string &path, FileOpener *opener) {
 	if (opener == nullptr) {
-		throw InternalException("Cannot do Azure storage Glob without FileOpener");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot do Azure storage Glob without FileOpener"));
 	}
 
 	auto azure_url = ParseUrl(path);
@@ -358,7 +363,7 @@ bool AzureDfsStorageFileSystem::ListFilesExtended(const string &path_in,
                                                   const std::function<void(OpenFileInfo &info)> &callback,
                                                   optional_ptr<FileOpener> opener, const ListFilesOptions &listing) {
 	if (path_in.find('*') != string::npos) {
-		throw InvalidInputException("ListFiles does not support globs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ListFiles does not support globs"));
 	}
 	// Normalize: to end with '/' so it's a clear dir prefix
 	auto url = ParseUrl(path_in);
@@ -509,14 +514,14 @@ void AzureDfsStorageFileSystem::Write(FileHandle &handle, void *buffer, int64_t 
 	D_ASSERT(afh.file_offset + nr_bytes >= afh.file_offset); // no overflow
 
 	if (!(afh.flags.OpenForWriting() || afh.flags.OpenForAppending())) {
-		throw InternalException("Write called on file opened in read mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Write called on file opened in read mode"));
 	}
 	if (afh.aborted) {
 		throw IOException("Cannot write to '%s': its write was aborted", afh.path);
 	}
 
 	if (location != afh.file_offset || location != afh.length) {
-		throw InternalException("Write supported only sequentially or at location=0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Write supported only sequentially or at location=0"));
 	}
 
 	const idx_t block_sz = afh.options.write_block_size;

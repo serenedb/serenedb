@@ -24,7 +24,6 @@
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_trigger.hpp"
-#include "iresearch/planner/operator_extension.hpp"
 #include "iresearch/planner/planner_extension.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/operator/logical_explain.hpp"
@@ -197,7 +196,8 @@ static void CheckParameterGaps(const SQLStatement &statement) {
 	while (parameters.contains(absl::StrCat(unused))) {
 		unused++;
 	}
-	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+	                ERR_MSG("could not determine data type of parameter $", unused));
 }
 
 void Planner::CreatePlan(SQLStatement &statement) {
@@ -220,34 +220,14 @@ void Planner::CreatePlan(SQLStatement &statement) {
 		this->names = bound_statement.names;
 		this->types = bound_statement.types;
 		this->plan = std::move(bound_statement.plan);
-	} catch (const std::exception &ex) {
-		ErrorData error(ex);
-		this->plan = nullptr;
-		if (error.Type() == ExceptionType::PARAMETER_NOT_RESOLVED) {
-			// parameter types could not be resolved
-			this->names = {"unknown"};
-			this->types = {LogicalTypeId::UNKNOWN};
-			parameters_resolved = false;
-		} else if (error.Type() != ExceptionType::INVALID) {
-			// different exception type - try operator_extensions
-			for (auto &extension_op : OperatorExtension::Iterate(context)) {
-				auto bound_statement =
-				    extension_op->Bind(context, *this->binder, extension_op->operator_info.get(), statement);
-				if (bound_statement.plan != nullptr) {
-					RunPostBindExtensions(context, *this->binder, bound_statement);
-
-					this->names = bound_statement.names;
-					this->types = bound_statement.types;
-					this->plan = std::move(bound_statement.plan);
-					break;
-				}
-			}
-			if (!this->plan) {
-				throw;
-			}
-		} else {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_INDETERMINATE_DATATYPE || statement.named_param_map.empty()) {
 			throw;
 		}
+		this->plan = nullptr;
+		this->names = {"unknown"};
+		this->types = {LogicalTypeId::UNKNOWN};
+		parameters_resolved = false;
 	}
 	CheckParameterGaps(statement);
 	if (this->plan) {
@@ -331,7 +311,8 @@ void Planner::CreatePlan(unique_ptr<SQLStatement> statement) {
 		CreatePlan(*statement);
 		break;
 	default:
-		throw NotImplementedException("Cannot plan statement of type %s!", StatementTypeToString(statement->type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot plan statement of type ", StatementTypeToString(statement->type), "!"));
 	}
 }
 
@@ -375,12 +356,8 @@ void Planner::VerifyPlan(ClientContext &context, unique_ptr<LogicalOperator> &op
 			*map = std::move(parameters);
 		}
 		op = std::move(new_plan);
-	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		switch (error.Type()) {
-		case ExceptionType::NOT_IMPLEMENTED: // NOLINT: explicitly allowing these errors (for now)
-			break;                           // pass
-		default:
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
 			throw;
 		}
 	}

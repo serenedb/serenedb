@@ -30,25 +30,25 @@ statement ok
 SET ROLE repro_ret_writer;
 
 
-statement error
+statement error (42P01)
 SELECT setval('repro_ret_seq', 1000);
 ----
 db error: ERROR: Sequence with name repro_ret_seq does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 INSERT INTO repro_ret_t VALUES (1) RETURNING setval('repro_ret_seq', 1000);
 ----
 db error: ERROR: Sequence with name repro_ret_seq does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 INSERT INTO repro_ret_t VALUES (2) RETURNING nextval('repro_ret_seq');
 ----
 db error: ERROR: Sequence with name repro_ret_seq does not exist!<slt:ignore>
 
 
-statement error
+statement error (42883)
 INSERT INTO repro_ret_t VALUES (3) RETURNING repro_ret_fn();
 ----
 db error: ERROR: Scalar Function with name repro_ret_fn does not exist!<slt:ignore>

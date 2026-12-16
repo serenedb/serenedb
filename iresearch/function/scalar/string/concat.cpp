@@ -345,7 +345,7 @@ unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalarFunct
 		LogicalType next_type = LogicalTypeId::INVALID;
 		switch (return_type.id()) {
 		case LogicalTypeId::UNKNOWN:
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		case LogicalTypeId::LIST:
 			next_type = ListType::GetChildType(return_type);
 			break;
@@ -361,13 +361,16 @@ unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalarFunct
 				                                                    : ", ",
 				                arguments[arg_idx]->GetReturnType().ToString());
 			}
-			throw BinderException(*arg, "Cannot concatenate types %s - an explicit cast is required", type_list);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Cannot concatenate types ", type_list, " - an explicit cast is required"),
+			                CURSOR_POS(arg->GetQueryLocation()));
 		}
 		}
 		if (!LogicalType::TryGetMaxLogicalType(context, child_type, next_type, child_type)) {
-			throw BinderException(*arg,
-			                      "Cannot concatenate lists of types %s[] and %s[] - an explicit cast is required",
-			                      child_type.ToString(), next_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Cannot concatenate lists of types ", child_type.ToString(), "[] and ",
+			                        next_type.ToString(), "[] - an explicit cast is required"),
+			                CURSOR_POS(arg->GetQueryLocation()));
 		}
 	}
 	if (all_null) {
@@ -413,7 +416,7 @@ unique_ptr<FunctionData> BindConcatFunctionInternal(ClientContext &context, Boun
 	}
 	if (list_concat) {
 		if (has_unknown) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 		return BindListConcat(context, bound_function, arguments, is_operator);
 	}

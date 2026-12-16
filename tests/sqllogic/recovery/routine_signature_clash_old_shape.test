@@ -55,7 +55,7 @@ CREATE FUNCTION rsco_fresh() RETURNS INT LANGUAGE sql AS 'SELECT 1';
 
 
 connection after_crash
-statement error
+statement error (42723)
 CREATE PROCEDURE rsco_fresh() LANGUAGE sql AS 'SELECT 1';
 ----
 db error: ERROR: function rsco_fresh() already exists in schema "public"

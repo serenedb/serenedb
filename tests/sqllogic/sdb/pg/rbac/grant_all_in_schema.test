@@ -127,7 +127,7 @@ statement ok
 GRANT SELECT ON ALL TABLES IN SCHEMA gais_empty TO gais_reader;
 
 
-statement error
+statement error (3F000)
 GRANT SELECT ON ALL TABLES IN SCHEMA gais_nope TO gais_reader;
 
 

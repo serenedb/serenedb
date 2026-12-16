@@ -32,7 +32,7 @@ REVOKE CREATE ON SCHEMA public FROM edsp_vedernikoff;
 
 
 connection c_edsp user=edsp_vedernikoff password=edsp_pw
-statement error
+statement error (42501)
 ALTER FUNCTION edsp_f RENAME TO edsp_g;
 ----
 db error: ERROR: permission denied for schema public

@@ -58,14 +58,14 @@ FROM read_text('${__TEST_DIR__}/json_partition_dateformat/*/*.json') ORDER BY fi
 <slt:ignore>/json_partition_dateformat/val=1/data_0.json	{"d":"2024/01/01"}
 
 # PARTITION_BY all columns matches generic COPY and requires WRITE_PARTITION_COLUMNS
-statement error
+statement error (0A000)
 COPY (SELECT 1 AS a, 2 AS b)
 TO '${__TEST_DIR__}/json_partition_all' (FORMAT JSON, PARTITION_BY (a, b));
 ----
 <slt:ignore>No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.<slt:ignore>
 
 
-statement error
+statement error (0A000)
 COPY (SELECT 1 AS a, 2 AS b)
 TO '${__TEST_DIR__}/json_partition_star' (FORMAT JSON, PARTITION_BY '*');
 ----
@@ -103,6 +103,6 @@ Invalid Input Error: Copy option "write_partition_columns" did not expect a list
 
 # DUCKDB_ERROR: Invalid Input Error: Copy option "write_partition_columns" did not expect a list as argument
 skipif duckdb
-statement error
+statement error (42601)
 COPY (SELECT 1 AS a, 2 AS b)
 TO '${__TEST_DIR__}/json_partition_bad_wpc' (FORMAT JSON, PARTITION_BY (a), WRITE_PARTITION_COLUMNS (true, false));

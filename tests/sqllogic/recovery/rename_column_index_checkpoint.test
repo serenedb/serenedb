@@ -35,7 +35,7 @@ c	b
 2	20
 
 connection after_crash
-statement error (?i)duplicate key
+statement error (23505) (?i)duplicate key
 INSERT INTO rcc_t VALUES (1, 30);
 
 connection after_crash

@@ -111,7 +111,7 @@ NULL
 1
 
 # subquery returning multiple results
-statement error More than one row returned by a subquery
+statement error (21000) More than one row returned by a subquery
 SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j FROM integers) SELECT j FROM i2) AS j FROM integers i1 ORDER BY i;
 
 # subquery with LIMIT

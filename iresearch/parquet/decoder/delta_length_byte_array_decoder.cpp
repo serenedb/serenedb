@@ -1,7 +1,6 @@
 #include "iresearch/parquet/decoder/delta_length_byte_array_decoder.hpp"
 
 #include <memory>
-#include <stdexcept>
 
 #include "iresearch/parquet/decoder/delta_byte_array_decoder.hpp"
 #include "iresearch/parquet/column_reader.hpp"
@@ -24,7 +23,8 @@ DeltaLengthByteArrayDecoder::DeltaLengthByteArrayDecoder(ColumnReader &reader)
 
 void DeltaLengthByteArrayDecoder::InitializePage() {
 	if (reader.Type().InternalType() != PhysicalType::VARCHAR) {
-		throw std::runtime_error("Delta Length Byte Array encoding is only supported for string/blob data");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Delta Length Byte Array encoding is only supported for string/blob data"));
 	}
 	// read the binary packed lengths
 	auto &block = *reader.block;

@@ -12,7 +12,7 @@ CREATE DATABASE database;
 statement ok
 CREATE SCHEMA database.schema;
 
-statement error Attached database name "temp" cannot be used because it is a reserved name
+statement error (42939) Attached database name "temp" cannot be used because it is a reserved name
 CREATE DATABASE temp;
 
 statement ok

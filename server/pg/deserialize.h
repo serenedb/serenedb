@@ -137,7 +137,8 @@ struct VectorSink {
 
   // `bits` is the "0101" bit-char form; the cast packs it into the bitstring.
   bool Bit(std::string_view bits) {
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
+    std::string error;
+    duckdb::CastParameters params(/*strict=*/true, &error);
     duckdb::string_t result;
     if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
                                          vec, params)) {
@@ -198,7 +199,8 @@ struct ValueSink {
   // the bit-packing logic non-throwing here.
   bool Bit(std::string_view bits) {
     duckdb::Vector scratch{duckdb::LogicalType::BIT, 1};
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
+    std::string error;
+    duckdb::CastParameters params(/*strict=*/true, &error);
     duckdb::string_t result;
     if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
                                          scratch, params)) {

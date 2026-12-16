@@ -2,6 +2,7 @@
 
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
+#include "iresearch/function/window/window_boundaries_state.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -310,7 +311,8 @@ void ApplyFunctionalDependencies::VisitWindowExpression(BoundWindowExpression &w
 	//	so there is only one peer group, which is the same as having no ORDER BY clause.
 	auto &partition_bys = wexpr.Partitions();
 	auto &order_bys = wexpr.OrderByMutable();
-	if (!partition_bys.empty() && order_bys.size() == 1) {
+	if (!partition_bys.empty() && order_bys.size() == 1 && !WindowBoundariesState::HasPrecedingRange(wexpr) &&
+	    !WindowBoundariesState::HasFollowingRange(wexpr)) {
 		vector<reference<Expression>> refs;
 		for (auto &arg : partition_bys) {
 			refs.emplace_back(*arg);

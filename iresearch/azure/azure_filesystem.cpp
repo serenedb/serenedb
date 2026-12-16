@@ -318,7 +318,8 @@ AzureOptions AzureStorageFileSystem::ParseAzureOptions(optional_ptr<FileOpener> 
 	if (FileOpener::TryGetCurrentSetting(opener, "azure_write_block_size", write_block_size_val)) {
 		auto size = write_block_size_val.GetValue<idx_t>();
 		if (size > AzureOptions::WRITE_BLOCK_SIZE_MAX) {
-			throw InvalidInputException("azure_write_block_size must be at most 4000 MiB");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("azure_write_block_size must be at most 4000 MiB"));
 		}
 		options.write_block_size = (size > 0) ? size : AzureOptions::WRITE_BLOCK_SIZE_DEFAULT;
 	}

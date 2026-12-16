@@ -174,7 +174,7 @@ SAOffset DuckDBShapefileSeek(SAFile file, SAOffset offset, int whence) {
 		file_handle->Seek(file_handle->GetFileSize() + offset);
 		break;
 	default:
-		throw InternalException("Unknown seek type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown seek type"));
 	}
 	return 0;
 }
@@ -347,7 +347,7 @@ struct ST_ReadSHP {
 			}
 		}
 		if (!is_valid_type) {
-			throw InvalidInputException("Invalid shape type %d", result->shape_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Invalid shape type ", result->shape_type));
 		}
 
 		const auto base_name = file_name.substr(0, file_name.find_last_of('.'));
@@ -381,7 +381,7 @@ struct ST_ReadSHP {
 				} else {
 					vector<string> candidates = {"utf-8", "iso-8859-1", "blob"};
 					auto msg = StringUtil::CandidatesErrorMessage(candidates, encoding, "encoding");
-					throw InvalidInputException("Invalid encoding %s", encoding.c_str());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid encoding ", encoding));
 				}
 			}
 			if (kv.first == "spatial_filter_box") {
@@ -426,7 +426,8 @@ struct ST_ReadSHP {
 				case FTLogical:
 					return LogicalType::BOOLEAN;
 				default:
-					throw InvalidInputException("DBF field type %d not supported", field_type);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("DBF field type ", static_cast<int>(field_type), " not supported"));
 				}
 			}();
 			names.emplace_back(field_name);
@@ -710,7 +711,7 @@ struct ST_ReadSHP {
 			ConvertGeomLoop<ConvertMultiPoint>(result, record_start, count, shp_handle, arena);
 			break;
 		default:
-			throw InvalidInputException("Shape type %d not supported", geom_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Shape type ", geom_type, " not supported"));
 		}
 	}
 
@@ -808,8 +809,9 @@ struct ST_ReadSHP {
 					result_str = StringVector::AddString(result, const_char_ptr_cast(string_bytes));
 				}
 				if (!Utf8Proc::IsValid(result_str.GetDataUnsafe(), result_str.GetSize())) {
-					throw InvalidInputException("Could not decode VARCHAR field as valid UTF-8, try passing "
-					                            "encoding='blob' to skip decoding of string attributes");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+					                ERR_MSG("Could not decode VARCHAR field as valid UTF-8, try passing "
+					                        "encoding='blob' to skip decoding of string attributes"));
 				}
 				FlatVector::GetDataMutable<string_t>(result)[row_idx] = result_str;
 			}
@@ -842,7 +844,8 @@ struct ST_ReadSHP {
 			ConvertAttributeLoop<ConvertBooleanAttribute>(result, record_start, count, dbf_handle, field_idx);
 			break;
 		default:
-			throw InvalidInputException("Attribute type %s not supported", result.GetType().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Attribute type ", result.GetType().ToString(), " not supported"));
 		}
 	}
 

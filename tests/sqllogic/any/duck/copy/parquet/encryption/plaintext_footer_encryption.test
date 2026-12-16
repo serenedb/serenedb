@@ -4,5 +4,5 @@ control substitution on
 
 # description: Test unsupported plaintext-footer Parquet encryption
 
-statement error File is encrypted but no file crypto metadata is set
+statement error (22P04) File is encrypted but no file crypto metadata is set
 SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/plaintext_footer_crypto_metadata.parquet')

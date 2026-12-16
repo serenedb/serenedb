@@ -65,11 +65,11 @@ statement ok
 SET sdb_faults = 'irs::PruningIterator';
 
 connection after_crash
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM rk WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk.tableoid) DESC LIMIT 3;
 
 connection after_crash
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM rk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk_idx.tableoid) DESC LIMIT 3;
 
 connection after_crash

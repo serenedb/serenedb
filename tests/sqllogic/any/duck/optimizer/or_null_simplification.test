@@ -51,7 +51,7 @@ SELECT currval('s');
 2
 
 # preserve throwing expressions
-statement error expected
+statement error (P0001) expected
 SELECT count(*) FROM volatile_t WHERE error('expected')::BOOLEAN OR NULL;
 
 # a comparison join operand is not itself a predicate root

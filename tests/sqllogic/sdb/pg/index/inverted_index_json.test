@@ -198,7 +198,7 @@ id
 # The -> form returns JSON; the binder rejects it because @@ requires the
 # column-side argument to be a TEXT (or TSQUERY-coercible) expression. The
 # user must use ->> (which returns VARCHAR) instead.
-query error
+query error (42883)
 SELECT id FROM jonly_idx WHERE content->'host' @@ ts_like('server-0_') ORDER BY id;
 ----
 db error: ERROR: No function matches the given name and argument types 'json_extract(JSON, BOOLEAN)'. You might need to add explicit type casts.
@@ -262,14 +262,14 @@ statement ok
 INSERT INTO prim_types VALUES (7, '{"other":"x"}'::json);
 
 # Object leaf -- rejected.
-statement error
+statement error (42804)
 INSERT INTO prim_types VALUES (8, '{"val":{"x":1}}'::json);
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
 
 
 # Array leaf -- rejected.
-statement error
+statement error (42804)
 INSERT INTO prim_types VALUES (9, '{"val":["a","b"]}'::json);
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
@@ -277,7 +277,7 @@ db error: ERROR: JSON expression indexed by an inverted index must point to a pr
 
 # Malformed JSON must fail loudly so we never end up with a row that's in
 # row storage but missing from the index.
-statement error
+statement error (22P02)
 INSERT INTO prim_types VALUES (10, 'this is not json at all'::json);
 ----
 db error: ERROR: Malformed JSON at byte 0 of input: invalid literal, expected 'true'.  Input: "this is not json at all"
@@ -316,7 +316,7 @@ id
 
 # Any other cast is checked on the rows with the cast's own rules, so the
 # string leaf fails it as it does on the table.
-statement error
+statement error (22023)
 SELECT id FROM prim_types_idx WHERE (content->'val')::int = 42;
 ----
 db error: ERROR: Could not convert string '"hello"' to INTEGER
@@ -669,7 +669,7 @@ id
 statement ok
 CREATE TABLE dup_expr_err (id INTEGER PRIMARY KEY, content JSON);
 
-statement error
+statement error (22023)
 CREATE INDEX dup_expr_err_idx ON dup_expr_err
 USING inverted(id, (content->'v') verbatim_dict, (content->'v') en_text);
 ----
@@ -1120,7 +1120,7 @@ CREATE INDEX jmix_idx ON jmix USING inverted(id, doc, (doc->'a'));
 statement ok
 INSERT INTO jmix VALUES (1, '{"a":"x"}');
 
-statement error
+statement error (42804)
 INSERT INTO jmix VALUES (2, '{"a":{"b":1}}');
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array

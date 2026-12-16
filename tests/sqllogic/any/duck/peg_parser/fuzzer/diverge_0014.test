@@ -21,7 +21,7 @@ Not implemented Error: RESET LOCAL is not implemented.
 
 # DUCKDB_ERROR: Not implemented Error: RESET LOCAL is not implemented.
 skipif duckdb
-statement error
+statement error (55P02)
 RESET LOCAL allowed_paths
 
 

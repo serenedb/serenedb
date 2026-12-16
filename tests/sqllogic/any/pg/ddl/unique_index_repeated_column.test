@@ -12,7 +12,7 @@ CREATE UNIQUE INDEX uirc_v3 ON uirc_v0
   v2, v2, v2, v2, v1, v1, v2, v2, v1, v1, v2, v1);
 
 
-statement error
+statement error (23505)
 INSERT INTO uirc_v0 (v2, v1) VALUES ('a%', 1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "uirc_v3"
@@ -53,7 +53,7 @@ statement ok
 INSERT INTO uirc_dup VALUES (1, 'x'), (2, 'x');
 
 
-statement error
+statement error (23505)
 CREATE UNIQUE INDEX uirc_dup_cc ON uirc_dup (c, c);
 ----
 db error: ERROR: could not create unique index "uirc_dup_cc"
@@ -68,7 +68,7 @@ statement ok
 CREATE UNIQUE INDEX uirc_dup_cc ON uirc_dup (c, c);
 
 
-statement error
+statement error (23505)
 INSERT INTO uirc_dup VALUES (2, 'x');
 ----
 db error: ERROR: duplicate key value violates unique constraint "uirc_dup_cc"
@@ -83,7 +83,7 @@ statement ok
 CREATE UNIQUE INDEX uirc_dup_lower ON uirc_dup (lower(c), lower(c));
 
 
-statement error
+statement error (23505)
 INSERT INTO uirc_dup VALUES (6, 'X');
 ----
 db error: ERROR: duplicate key value violates unique constraint "uirc_dup_lower"
@@ -120,7 +120,7 @@ statement ok
 CREATE UNIQUE INDEX uirc_oc_ab ON uirc_oc (a, b);
 
 
-statement error
+statement error (23505)
 INSERT INTO uirc_oc VALUES (1, 'w') ON CONFLICT (a, b) DO NOTHING;
 ----
 db error: ERROR: duplicate key value violates unique constraint "uirc_oc_aa"

@@ -63,15 +63,15 @@ SELECT * FROM entry
 1
 
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM entry2
 
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM entry3
 
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM entry4
 
 connection con1
@@ -79,7 +79,7 @@ statement ok
 COMMIT
 
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM entry
 
 connection con2

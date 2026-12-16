@@ -66,8 +66,8 @@ SELECT '12345678-9abc-def0-1234-56789abcdef0'::UUID::UHUGEINT::UUID;
 12345678-9abc-def0-1234-56789abcdef0
 
 # HUGEINT casts to/from UUID should not be available
-statement error
+statement error (42846)
 SELECT '00000000-0000-0000-0000-000000000000'::UUID::HUGEINT;
 
-statement error
+statement error (42846)
 SELECT 0::HUGEINT::UUID;

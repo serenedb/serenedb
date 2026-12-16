@@ -262,7 +262,7 @@ zero	nan
 Infinity	NaN
 
 
-statement error
+statement error (22003)
 SELECT cotd('Infinity'::float8);
 ----
 db error: ERROR: input is out of range

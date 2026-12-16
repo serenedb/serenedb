@@ -60,7 +60,7 @@ r2	r102
 # A root record can collide with the Iceberg-style name of a nested record that
 # has a field ID. Reject the collision before producing an invalid Avro schema:
 # named types must be unique across the entire schema.
-statement error Avro schema by the name of 'r2' already exists, names of 'record', 'enum' and 'fixed' types have to be distinct
+statement error (42710) Avro schema by the name of 'r2' already exists, names of 'record', 'enum' and 'fixed' types have to be distinct
 COPY (
 	SELECT {'value': 84} data_file
 ) TO '${__TEST_DIR__}/field_id_record_name_collision.avro' (

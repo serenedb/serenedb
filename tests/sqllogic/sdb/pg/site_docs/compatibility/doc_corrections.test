@@ -58,7 +58,7 @@ SELECT COALESCE(NULL, 1, 2);
 statement ok
 SELECT NULL::timestamp with time zone;
 
-statement error
+statement error (55000)
 SELECT lastval();
 
 statement ok

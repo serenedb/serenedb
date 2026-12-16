@@ -120,7 +120,7 @@ a
 2
 
 
-statement error depend
+statement error (2BP01) depend
 DROP TABLE snd_${__DATABASE__}.t;
 
 

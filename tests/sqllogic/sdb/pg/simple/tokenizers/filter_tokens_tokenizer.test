@@ -1,37 +1,37 @@
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY ft_err1 AS
     filter_tokens(min_length := -1)
 ----
 db error: ERROR: "min_length" must not be negative
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY ft_err2 AS
     filter_tokens(min_length := 5, max_length := 3)
 ----
 db error: ERROR: "max_length" must be >= "min_length"
 
 
-statement error
+statement error (42804)
 CREATE TEXT SEARCH DICTIONARY ft_err3 AS
     split_text() | filter_tokens(lambda x: length(x))
 ----
 db error: ERROR: filter_tokens: the lambda must return BOOLEAN, got BIGINT
 
 
-statement error
+statement error (0A000)
 CREATE TEXT SEARCH DICTIONARY ft_err4 AS
     split_text() | filter_tokens(lambda x: x IN (SELECT 'a'))
 ----
 db error: ERROR: filter_tokens: subqueries are not allowed
 
 
-statement error the lambda takes exactly one parameter
+statement error (42601) the lambda takes exactly one parameter
 CREATE TEXT SEARCH DICTIONARY ft_err5 AS
     split_text() | filter_tokens(lambda x, y: x = y)
 
 
-statement error option "predicate" must be a lambda
+statement error (42601) option "predicate" must be a lambda
 CREATE TEXT SEARCH DICTIONARY ft_err6 AS
     split_text() | filter_tokens(predicate := 'x')
 
@@ -47,7 +47,7 @@ SELECT ts_lexize('ft_named', 'a bb ccc') AS stored,
 stored	value
 {ccc}	{ccc}
 
-statement error
+statement error (42601)
 SELECT split_text() | filter_tokens(predicate := 'x');
 ----
 db error: ERROR: filter_tokens(): option "predicate" must be a lambda
@@ -61,14 +61,14 @@ SELECT filter_tokens(split_text('a bb ccc'), predicate := lambda x: length(x) > 
 named_predicate	named_value
 {bb,ccc}	{ccc}
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY ft_twice AS
     split_text() | filter_tokens(lambda x: length(x) > 1, predicate := lambda x: length(x) > 2)
 ----
 db error: ERROR: filter_tokens(): option "predicate" given more than once
 
 
-statement error does not use its parameter
+statement error (42601) does not use its parameter
 CREATE TEXT SEARCH DICTIONARY ft_err7 AS
     split_text() | filter_tokens(lambda x: true)
 
@@ -129,7 +129,7 @@ t
 {a,abc}
 
 
-statement error the lambda must return BOOLEAN
+statement error (22023) the lambda must return BOOLEAN
 SELECT filter_tokens(['a'], lambda x: length(x));
 
 

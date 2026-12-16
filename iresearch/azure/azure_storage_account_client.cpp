@@ -50,7 +50,7 @@ static bool ConnectionStringMatchStorageAccountName(std::string_view connection_
                                                     std::string_view provided_storage_account) {
 	auto storage_account_name_pos = connection_string.find("AccountName=");
 	if (storage_account_name_pos == std::string::npos) {
-		throw InvalidInputException("A invalid connection string has been provided.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("A invalid connection string has been provided."));
 	}
 	return 0 == connection_string.compare(storage_account_name_pos + 12, provided_storage_account.size(),
 	                                      provided_storage_account);
@@ -176,7 +176,7 @@ CreateChainedTokenCredential(const std::string &chain,
 		} else if (item == "default") {
 			sources.push_back(std::make_shared<Azure::Identity::DefaultAzureCredential>(credential_options));
 		} else {
-			throw InvalidInputException(absl::StrCat("Unknown credential provider found: ", item));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unknown credential provider found: ", item));
 		}
 	}
 	return std::make_shared<Azure::Identity::ChainedTokenCredential>(sources);
@@ -207,8 +207,9 @@ CreateClientCredential(const std::string &tenant_id, const std::string &client_i
 		    tenant_id, client_id, client_certificate_path, credential_options);
 	}
 
-	throw InvalidInputException("Failed to fetch key 'client_secret' or 'client_certificate_path' from secret "
-	                            "'service_principal' of type 'azure'");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Failed to fetch key 'client_secret' or 'client_certificate_path' from secret "
+	                        "'service_principal' of type 'azure'"));
 }
 
 static std::shared_ptr<Azure::Core::Credentials::TokenCredential>
@@ -299,8 +300,9 @@ GetBlobStorageAccountClientFromConfigProvider(optional_ptr<FileOpener> opener, c
 		auto connection_string = connection_string_val.ToString();
 		if (azure_parsed_url.is_fully_qualified &&
 		    !ConnectionStringMatchStorageAccountName(connection_string, azure_parsed_url.storage_account_name)) {
-			throw InvalidInputException("The provided connection string does not match the storage account named %s",
-			                            azure_parsed_url.storage_account_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("The provided connection string does not match the storage account named ",
+			                        azure_parsed_url.storage_account_name));
 		}
 
 		auto blob_options = ToBlobClientOptions(transport_options, opener);
@@ -325,8 +327,9 @@ GetDfsStorageAccountClientFromConfigProvider(optional_ptr<FileOpener> opener, co
 		auto connection_string = connection_string_val.ToString();
 		if (azure_parsed_url.is_fully_qualified &&
 		    !ConnectionStringMatchStorageAccountName(connection_string, azure_parsed_url.storage_account_name)) {
-			throw InvalidInputException("The provided connection string does not match the storage account named %s",
-			                            azure_parsed_url.storage_account_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("The provided connection string does not match the storage account named ",
+			                        azure_parsed_url.storage_account_name));
 		}
 
 		auto dfs_options = ToDfsClientOptions(transport_options, opener);
@@ -383,8 +386,9 @@ GetManagedIdentityCredential(optional_ptr<FileOpener> opener, const KeyValueSecr
 	// check that max 1 of client, object or resource ID is specified
 	auto id_count = int(!client_id.IsNull()) + int(!object_id.IsNull()) + int(!resource_id.IsNull());
 	if (id_count > 1) {
-		throw InvalidInputException(
-		    "Only 1 of client_id, object_id, or resource_id, may be specified with provider managed_identity");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Only 1 of client_id, object_id, or resource_id, may be specified with provider "
+		                        "managed_identity"));
 	}
 
 	// https://github.com/Azure/azure-sdk-for-cpp/tree/main/sdk/identity/azure-identity#managed-identity-support
@@ -496,7 +500,8 @@ static Azure::Storage::Blobs::BlobServiceClient GetBlobStorageAccountClient(opti
 		return GetBlobStorageAccountClientFromAccessTokenProvider(opener, secret, azure_parsed_url);
 	}
 
-	throw InvalidInputException("Unsupported provider type %s for azure", provider);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unsupported provider type ", SQLQuotedIdentifier::ToString(provider), " for azure"));
 }
 
 static Azure::Storage::Files::DataLake::DataLakeServiceClient
@@ -516,7 +521,8 @@ GetDfsStorageAccountClient(optional_ptr<FileOpener> opener, const KeyValueSecret
 		return GetDfsStorageAccountClientFromAccessTokenProvider(opener, secret, azure_parsed_url);
 	}
 
-	throw InvalidInputException("Unsupported provider type %s for azure", provider);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unsupported provider type ", SQLQuotedIdentifier::ToString(provider), " for azure"));
 }
 
 static Azure::Core::Http::Policies::TransportOptions GetTransportOptions(optional_ptr<FileOpener> opener) {
@@ -556,7 +562,8 @@ static Azure::Storage::Blobs::BlobServiceClient GetBlobStorageAccountClient(opti
 		azure_account_name = account_name_setting;
 	}
 	if (azure_account_name.empty()) {
-		throw InvalidInputException("No valid Azure credentials found!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+		                ERR_MSG("No valid Azure credentials found!"));
 	}
 
 	auto account_url = AccountUrl(azure_account_name, endpoint);
@@ -606,10 +613,10 @@ ConnectToDfsStorageAccount(optional_ptr<FileOpener> opener, const std::string &p
 	}
 
 	if (!azure_parsed_url.is_fully_qualified) {
-		throw InvalidInputException(
-		    "Cannot identify the storage account from path '%s'. To connect anonymously to a "
-		    "storage account easier a fully qualified path has to be provided or secret must be created.",
-		    path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot identify the storage account from path '", path,
+		                        "'. To connect anonymously to a storage account easier a fully qualified path has to "
+		                        "be provided or secret must be created."));
 	}
 
 	// No secret but FQDN has been provided, connect to a public storage account

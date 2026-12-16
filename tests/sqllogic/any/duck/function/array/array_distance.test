@@ -24,13 +24,13 @@ SELECT array_distance(l, [1, 2, 3]::${type}[3]) FROM arrays;
 7.483315
 NULL
 
-statement error left argument can not contain NULL values
+statement error (22004) left argument can not contain NULL values
 SELECT array_distance([1, NULL, 3]::${type}[3], [1, 2, 3]::${type}[3]);
 
-statement error right argument can not contain NULL values
+statement error (22004) right argument can not contain NULL values
 SELECT array_distance([1, 2, 3]::${type}[3], [1, NULL, 3]::${type}[3]);
 
-statement error array_distance: Array arguments must be of the same size
+statement error (42804) array_distance: Array arguments must be of the same size
 SELECT array_distance([1, 2, 3]::${type}[3], [1, 2, 3, 4]::${type}[4]);
 
 endloop

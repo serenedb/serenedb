@@ -71,7 +71,8 @@ private:
 	char *GetValueInternal(idx_t row, idx_t col) {
 		auto val = PQgetvalue(res, row, col);
 		if (!val) {
-			throw InternalException("Postgres scanner - failed to fetch value for row %llu col %llu", row, col);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Postgres scanner - failed to fetch value for row ", row, " col ", col));
 		}
 		return val;
 	}

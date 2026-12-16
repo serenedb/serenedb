@@ -11,7 +11,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/serializer/varint.hpp"
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/checked_integer.hpp"
 
 namespace duckdb {
@@ -37,10 +37,13 @@ public:
 	static void AddBlobOffset(uint32_t &offset, uint32_t len) {
 		try {
 			offset = uinteger_t(offset) += len;
-		} catch (OutOfRangeException &) {
-			throw InvalidInputException(
-			    "Cannot convert value to VARIANT: encoded row size exceeds the maximum supported %u bytes",
-			    NumericLimits<uint32_t>::Maximum());
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE) {
+				throw;
+			}
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("Cannot convert value to VARIANT: encoded row size exceeds the maximum supported ",
+			                        NumericLimits<uint32_t>::Maximum(), " bytes"));
 		}
 	}
 };

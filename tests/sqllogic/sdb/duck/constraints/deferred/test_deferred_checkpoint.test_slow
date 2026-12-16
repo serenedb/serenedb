@@ -36,7 +36,7 @@ statement ok
 SELECT sum(hash(i)) FROM range(15000000) t(i);
 
 onlyif role=0
-statement error duplicate key
+statement error (23505) duplicate key
 COMMIT;
 
 # role 2: delete a key and insert it once
@@ -77,10 +77,10 @@ SELECT count(*) FILTER (WHERE i = ${run}), count(*) FILTER (WHERE i = ${run} + 1
 1	1
 
 # the merged index still enforces both keys
-statement error duplicate key
+statement error (23505) duplicate key
 INSERT INTO t VALUES (${run});
 
-statement error duplicate key
+statement error (23505) duplicate key
 INSERT INTO t VALUES (${run} + 10);
 
 endloop

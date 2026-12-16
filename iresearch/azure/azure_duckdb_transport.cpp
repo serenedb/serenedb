@@ -233,7 +233,7 @@ std::shared_ptr<Azure::Core::Http::HttpTransport> CreateDuckDBTransport(optional
                                                                         const std::string &proxy_password) {
 	auto db = FileOpener::TryGetDatabase(opener);
 	if (!db) {
-		throw InternalException("azure transport requires a database instance");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("azure transport requires a database instance"));
 	}
 	auto &http_util = HTTPUtil::Get(*db);
 	auto params = http_util.InitializeParameters(opener, nullptr);

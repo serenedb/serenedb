@@ -13,13 +13,13 @@ select '170141183460469231731687303715884105727e0'::hugeint
 ----
 170141183460469231731687303715884105727
 
-statement error
+statement error (22P02)
 select '170141183460469231731687303715884105735e0'::hugeint
 
-statement error
+statement error (22P02)
 select '1.7e39'::hugeint
 
-statement error
+statement error (22P02)
 select '2e38'::hugeint
 
 query

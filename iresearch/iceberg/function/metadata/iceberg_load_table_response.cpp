@@ -72,8 +72,8 @@ static unique_ptr<FunctionData> IcebergLoadTableResponseBind(ClientContext &cont
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 
 	if (qualified_name.size() != 3) {
-		throw InvalidInputException("Expected fully qualified table name (catalog.schema.table), got: %s",
-		                            input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+		                ERR_MSG("Expected fully qualified table name (catalog.schema.table), got: ", input_string));
 	}
 
 	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY,
@@ -83,11 +83,12 @@ static unique_ptr<FunctionData> IcebergLoadTableResponseBind(ClientContext &cont
 	auto catalog_entry = retriever.GetEntry(AclMode::NoRights, table_lookup, OnEntryNotFound::THROW_EXCEPTION);
 
 	if (catalog_entry->type != CatalogType::TABLE_ENTRY) {
-		throw InvalidInputException("'%s' is not a table", input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("'", input_string, "' is not a table"));
 	}
 	auto &table = catalog_entry->Cast<TableCatalogEntry>();
 	if (table.catalog.GetCatalogType() != "iceberg") {
-		throw InvalidInputException("Table '%s' is not an Iceberg REST catalog table", input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Table '", input_string, "' is not an Iceberg REST catalog table"));
 	}
 
 	auto &table_entry = catalog_entry->Cast<IcebergTableSchemaVersion>();

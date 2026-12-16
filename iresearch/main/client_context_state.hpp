@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/enums/prepared_statement_mode.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"

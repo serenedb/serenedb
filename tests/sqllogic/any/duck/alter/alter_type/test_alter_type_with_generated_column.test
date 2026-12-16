@@ -9,7 +9,7 @@ statement ok
 INSERT INTO test VALUES (1), (2)
 
 # Alter generated column
-statement error
+statement error (0A000)
 ALTER TABLE test ALTER i TYPE VARCHAR
 
 # Alter normal column

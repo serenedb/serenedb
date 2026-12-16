@@ -50,7 +50,7 @@ logo.png	\\x89504e470d0a1a0a	8
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 CREATE TABLE hashes (digest VARBINARY(32));
 ----
 db error: ERROR: Type "varbinary" does not take any type parameters
@@ -84,7 +84,7 @@ hex	escaped	text	literal
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SELECT '\x4'::BYTEA;
 ----
 db error: ERROR: invalid hexadecimal data: odd number of digits
@@ -94,7 +94,7 @@ db error: ERROR: invalid hexadecimal data: odd number of digits
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SELECT '\xZZ'::BYTEA;
 ----
 db error: ERROR: invalid hexadecimal digit: "Z"
@@ -104,7 +104,7 @@ db error: ERROR: invalid hexadecimal digit: "Z"
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SELECT '\xAA\xAB\xAC'::BYTEA;
 ----
 db error: ERROR: invalid hexadecimal digit: "\"
@@ -114,7 +114,7 @@ db error: ERROR: invalid hexadecimal digit: "\"
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 SELECT 'C:\temp'::BYTEA;
 ----
 db error: ERROR: invalid input syntax for type bytea
@@ -267,7 +267,7 @@ writer	110	3
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 SELECT '102'::BIT;
 ----
 db error: ERROR: Invalid character encountered in string -> bit conversion: '2'
@@ -309,7 +309,7 @@ bit_varying	bitstring	longer
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT '101'::VARBIT(8);
 ----
 db error: ERROR: Type "varbit" does not take any type parameters
@@ -343,7 +343,7 @@ padded	from_bits
 
 # DOCS_TEST_END
 
-statement error
+statement error (22023)
 SELECT bitstring('101', 2);
 ----
 db error: ERROR: Length must be equal or larger than input string
@@ -367,7 +367,7 @@ from_integer	from_tinyint	to_integer	to_tinyint
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22003)
 SELECT B'111111111'::TINYINT;
 ----
 db error: ERROR: Bitstring doesn't fit inside of INT8
@@ -405,7 +405,7 @@ SELECT
 upper_digit	lower_digit	short	sign_bit
 1111	1111	15	-128
 
-statement error
+statement error (22P02)
 SELECT 'X1F'::BIT;
 ----
 db error: ERROR: Invalid character encountered in string -> bit conversion: 'X'

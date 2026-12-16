@@ -14,7 +14,7 @@ namespace duckdb {
 
 static void RequireGlobalScope(SetScope scope, const char *setting) {
 	if (scope == SetScope::SESSION) {
-		throw InvalidInputException("%s can only be set globally", setting);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG(setting, " can only be set globally"));
 	}
 }
 
@@ -28,7 +28,7 @@ static bool ConnectionCachingEnabled(const DBConfig &config) {
 
 static void SetCACertFile(ClientContext &context, SetScope, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidInputException("NULL is not a valid option for ca_cert_file");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("NULL is not a valid option for ca_cert_file"));
 	}
 	auto value = StringValue::Get(parameter);
 	if (value.empty()) {
@@ -42,13 +42,15 @@ static void SetCACertFile(ClientContext &context, SetScope, Value &parameter) {
 
 static void SetExtraHTTPHeaders(ClientContext &, SetScope, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidInputException("NULL is not a valid option for extra_http_headers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("NULL is not a valid option for extra_http_headers"));
 	}
 	for (const auto &entry : MapValue::GetChildren(parameter)) {
 		auto key_value = StructValue::GetChildren(entry);
 		if (key_value[1].IsNull()) {
-			throw InvalidInputException("extra_http_headers value for \"%s\" must not be NULL",
-			                            key_value[0].GetValue<string>());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("extra_http_headers value for \"", key_value[0].GetValue<string>(),
+			                        "\" must not be NULL"));
 		}
 	}
 }

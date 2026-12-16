@@ -60,7 +60,7 @@ uneven	last_comma
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 SELECT [1, 'two'];
 ----
 db error: ERROR: Could not convert string 'two' to INT32
@@ -152,7 +152,7 @@ statement ok
 CREATE TABLE untagged AS
 SELECT name, [] AS tags FROM products;
 
-statement error
+statement error (42846)
 INSERT INTO untagged VALUES ('sofa', ['home']);
 ----
 db error: ERROR: Unimplemented type for cast (VARCHAR -> "NULL")
@@ -334,13 +334,13 @@ SELECT
 appended	first_replaced	joined_to_null	appended_to_null
 {1,2,3}	{x,b,c}	{new}	{new}
 
-statement error
+statement error (42883)
 UPDATE products SET tags = tags || 'new' WHERE name = 'rug';
 ----
 db error: ERROR: Cannot concatenate types VARCHAR[] and VARCHAR - an explicit cast is required
 
 
-statement error
+statement error (42601)
 UPDATE products SET tags[1] = 'sale' WHERE name = 'rug';
 ----
 db error: ERROR: syntax error at or near "["
@@ -398,13 +398,13 @@ SELECT typeof([1, 2]::INTEGER[2]) AS fixed_length, typeof([1, 2]) AS any_length;
 fixed_length	any_length
 INTEGER[2]	INTEGER[]
 
-statement error
+statement error (22P02)
 SELECT '{{1,2},{3,4}}'::INTEGER[];
 ----
 db error: ERROR: Could not convert string '{1,2}' to INT32
 
 
-statement error
+statement error (22P02)
 SELECT '[0:2]={1,2,3}'::INTEGER[];
 ----
 db error: ERROR: Type VARCHAR with value '[0:2]={1,2,3}' can't be cast to the destination type INTEGER[]

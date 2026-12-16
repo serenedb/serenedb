@@ -173,8 +173,8 @@ static void Revoke(vector<AclItem> &acl, idx_t grantee, idx_t grantor, AclMode p
 			return;
 		}
 		if (!cascade) {
-			throw Exception(unordered_map<string, string> {{"hint", "Use CASCADE to revoke them too."}},
-			                ExceptionType::DEPENDENCY, "dependent privileges exist");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST), ERR_MSG("dependent privileges exist"),
+			                ERR_HINT("Use CASCADE to revoke them too."));
 		}
 		Revoke(acl, dependent->grantee, grantee, lost, false, cascade, roles);
 	}
@@ -196,8 +196,8 @@ static void CheckCircularity(const vector<AclItem> &acl, idx_t grantee, idx_t gr
 		Revoke(independent, held->grantee, held->grantor, held->privs | held->grant_option, false, true, roles);
 	}
 	if ((options & ~roles.GrantOptions(independent, grantor)) != AclMode::NoRights) {
-		throw Exception({{"error_subtype", "INVALID_GRANT_OPERATION"}}, ExceptionType::INVALID_INPUT,
-		                "grant options cannot be granted back to your own grantor");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+		                ERR_MSG("grant options cannot be granted back to your own grantor"));
 	}
 }
 
@@ -265,7 +265,8 @@ static void ApplyGrant(const AlterPermissionsInfo &info, Permissions &permission
 	const AclRoles roles {owner, info.inheriting_roles, info.inherited_roles};
 
 	if (!info.column_privileges.empty() && !columns) {
-		throw InvalidInputException("column privileges are only valid for relations");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+		                ERR_MSG("column privileges are only valid for relations"));
 	}
 	if (columns) {
 		for (auto &column_privilege : info.column_privileges) {

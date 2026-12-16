@@ -19,7 +19,7 @@ i
 100
 999
 
-statement error
+statement error (42P01)
 SELECT * FROM tbl
 
 statement ok
@@ -32,7 +32,7 @@ i
 100
 999
 
-statement error
+statement error (42P01)
 SELECT * FROM tbl2
 
 statement ok
@@ -51,7 +51,7 @@ i
 100
 999
 
-statement error
+statement error (42P01)
 SELECT * FROM tbl
 
 query rowsort
@@ -85,7 +85,7 @@ i
 100
 999
 
-statement error
+statement error (42P01)
 SELECT * FROM tbl5
 
 statement ok
@@ -104,7 +104,7 @@ statement ok
 COMMIT
 
 # everything was committed
-statement error
+statement error (42P01)
 SELECT * FROM tbl2
 
 query rowsort

@@ -24,7 +24,7 @@ ALTER TABLE crd_t ADD COLUMN c INTEGER;
 
 
 connection t1
-statement error
+statement error (40001)
 INSERT INTO crd_t VALUES (3, 3);
 ----
 db error: ERROR: table "crd_t" was altered by a concurrent transaction

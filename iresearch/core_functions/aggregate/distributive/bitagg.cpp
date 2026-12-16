@@ -55,7 +55,7 @@ AggregateFunction GetBitfieldUnaryAggregate(const LogicalType &type) {
 		return NameArgParameter(
 		    AggregateFunction::UnaryAggregate<BitState<uhugeint_t>, uhugeint_t, uhugeint_t, OP>(type, type));
 	default:
-		throw InternalException("Unimplemented bitfield type for unary aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented bitfield type for unary aggregate"));
 	}
 }
 

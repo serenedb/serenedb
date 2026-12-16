@@ -2,7 +2,7 @@
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P01)
 PIVOT ⟨dataset⟩
 ON ⟨columns⟩
 USING ⟨values⟩
@@ -226,7 +226,7 @@ US	8579	8783	9510	NULL	24962	1910
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT *
 FROM ⟨dataset⟩
 PIVOT (

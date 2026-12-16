@@ -2,25 +2,25 @@ show-column-names false
 
 # description: to_base tests
 
-statement error 'to_base' number must be greater than or equal to 0
+statement error (22023) 'to_base' number must be greater than or equal to 0
 SELECT to_base(-10, 2)
 
-statement error 'to_base' number must be greater than or equal to 0
+statement error (22023) 'to_base' number must be greater than or equal to 0
 SELECT to_base(-10, 2, 64)
 
-statement error radix must be between 2 and 36
+statement error (22023) radix must be between 2 and 36
 SELECT to_base(10, 1)
 
-statement error radix must be between 2 and 36
+statement error (22023) radix must be between 2 and 36
 SELECT to_base(10, 37)
 
-statement error radix must be between 2 and 36
+statement error (22023) radix must be between 2 and 36
 SELECT to_base(10, 0, 10)
 
-statement error radix must be between 2 and 36
+statement error (22023) radix must be between 2 and 36
 SELECT to_base(10, 37, 10)
 
-statement error min_length must be between 0 and 64
+statement error (22023) min_length must be between 0 and 64
 SELECT to_base(10, 2, -10)
 
 # Basic checks

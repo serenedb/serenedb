@@ -47,7 +47,7 @@ db error: ERROR: role "dr_vedernikoff" cannot be dropped because some objects de
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dr_vedernikoff;
 ----
 db error: ERROR: role "dr_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

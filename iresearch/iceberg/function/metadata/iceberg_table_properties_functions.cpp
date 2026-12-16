@@ -63,7 +63,8 @@ static void VerifyInputIsNotAFile(ClientContext &context, string &input_string, 
 	if (qualified_name.size() == 1) {
 		auto &fs = FileSystem::GetFileSystem(context);
 		if (fs.DirectoryExists(input_string) || fs.FileExists(input_string)) {
-			throw InvalidInputException("Cannot call %s() on a file/directory", function_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Cannot call ", function_name, "() on a file/directory"));
 		}
 	}
 }
@@ -81,12 +82,13 @@ static void VerifyNotReservedProperty(const string &key, const string &function_
 		return;
 	}
 	if (StringUtil::CIEquals(key, "format-version")) {
-		throw InvalidInputException("Cannot change 'format-version' with %s(), use ALTER TABLE ... SET "
-		                            "('format-version' = ...) to upgrade the table",
-		                            function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot change 'format-version' with ", function_name,
+		                        "(), use ALTER TABLE ... SET ('format-version' = ...) to upgrade the table"));
 	}
-	throw InvalidInputException("'%s' is a reserved Iceberg table property and can't be changed with %s()", key,
-	                            function_name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+	                ERR_MSG("'", key, "' is a reserved Iceberg table property and can't be changed with ", function_name,
+	                        "()"));
 }
 
 static unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext &context, TableFunctionBindInput &input,
@@ -101,7 +103,7 @@ static unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext &con
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
 	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Cannot call set_iceberg_table_properties on non-iceberg table"));
 	}
 	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
@@ -138,7 +140,7 @@ static unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientContext &
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
 	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Cannot call set_iceberg_table_properties on non-iceberg table"));
 	}
 	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
@@ -173,7 +175,7 @@ static unique_ptr<FunctionData> GetIcebergTablePropertiesBind(ClientContext &con
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string);
 	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Cannot call set_iceberg_table_properties on non-iceberg table"));
 	}
 	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
 

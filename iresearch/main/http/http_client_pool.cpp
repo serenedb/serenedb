@@ -65,13 +65,14 @@ bool HTTPClientPool::HasAdmissionResource() const {
 
 void HTTPClientPool::WaitForAdmission(annotated_unique_lock<annotated_mutex> &guard, bool owns_capacity) {
 	if (closed) {
-		throw InvalidInputException("HTTP transport manager is closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("HTTP transport manager is closed"));
 	}
 	if (admission_waiters.empty() && HasAdmissionResource()) {
 		return;
 	}
 	if (owns_capacity) {
-		throw InvalidInputException("Nested HTTP client acquisition would wait for manager capacity");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_RESOURCES),
+		                ERR_MSG("Nested HTTP client acquisition would wait for manager capacity"));
 	}
 	AdmissionWaiter waiter;
 	admission_waiters.emplace_back(waiter);
@@ -81,7 +82,7 @@ void HTTPClientPool::WaitForAdmission(annotated_unique_lock<annotated_mutex> &gu
 	guard.mutex()->Await(absl::Condition(&admitted));
 	if (closed) {
 		RemoveAdmissionWaiter(waiter);
-		throw InvalidInputException("HTTP transport manager is closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("HTTP transport manager is closed"));
 	}
 	D_ASSERT(admission_waiters.front().get() == &waiter);
 	admission_waiters.pop_front();

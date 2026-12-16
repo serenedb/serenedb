@@ -1,6 +1,11 @@
 # description: Test scanning many big varchar strings with limited memory
 
-statement error
+skipif postgres
+statement error (22023)
+PRAGMA memory_limit=100000000
+
+onlyif postgres
+statement error (42601)
 PRAGMA memory_limit=100000000
 
 statement ok

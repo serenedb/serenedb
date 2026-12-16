@@ -11,10 +11,10 @@ INSERT INTO test VALUES(1,'a','a_value','b','b_value','c','c_value');
 statement ok
 INSERT INTO test VALUES(2,'d','d_value','e','e_value','f','f_value');
 
-statement error UNPIVOT value count mismatch
+statement error (42601) UNPIVOT value count mismatch
 UNPIVOT test ON (metric_1, value_x), metric_2, metric_3;
 
-statement error UNPIVOT name count mismatch
+statement error (42601) UNPIVOT name count mismatch
 UNPIVOT test ON (metric_1, value_x), (metric_2, value_q), (metric_3, value_j) INTO NAME metric VALUE metric_value;
 
 query rowsort

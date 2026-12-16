@@ -16,7 +16,7 @@ CREATE VIEW t AS SELECT x.k FROM l1 AS x ASOF LEFT JOIN l1 AS y ON x.k >= y.k;
 
 loop i 0 3
 
-statement maybe AsOf joins are not supported in recursive CTEs yet
+statement maybe (0A000) AsOf joins are not supported in recursive CTEs yet
 WITH RECURSIVE q(n) AS (SELECT min(k) FROM t UNION ALL SELECT n+1 FROM q WHERE n < (SELECT max(k) FROM t)) SELECT count(*) FROM q;
 
 endloop

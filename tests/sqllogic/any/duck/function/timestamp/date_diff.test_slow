@@ -85,7 +85,7 @@ FROM (SELECT '2021-07-30'::DATE + INTERVAL (d) DAY AS startdate FROM range(0, 5)
 
 endloop
 
-statement error
+statement error (22008)
 SELECT datediff('microseconds',DATE '4151706-4-6',DATE '-5559461-6-26');
 
 query
@@ -152,7 +152,7 @@ SELECT '23:59:59.9999999'::TIME AS enddate, '00:00:00.0000000'::TIME AS startdat
 
 foreach datepart year quarter month day dayofyear decade century millennium week yearweek isoyear julian
 
-statement error
+statement error (0A000)
 SELECT DATEDIFF('${datepart}', startdate, enddate) FROM time1
 
 endloop
@@ -332,7 +332,7 @@ endloop
 #
 
 # Issue #5239: Overflow
-statement error
+statement error (22003)
 SELECT datediff('microseconds',TIMESTAMP '276858-10-21 9:36:33',TIMESTAMP '-222154-6-30 5:19:49');----
 
 #
@@ -377,6 +377,6 @@ yearweek	0
 statement ok
 INSERT into parts VALUES('duck');
 
-statement error
+statement error (22023)
 SELECT datepart, DATEDIFF(datepart, '2005-12-31 23:59:59.9999999'::TIMESTAMP, '2006-01-01 00:00:00.0000000'::TIMESTAMP)
 FROM parts;

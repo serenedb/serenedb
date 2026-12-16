@@ -35,7 +35,7 @@ NULL
 1 day
 1 mon
 
-statement error
+statement error (0A000)
 COPY (SELECT -interval '1 day') TO '${__TEST_DIR__}/intervals.parquet'
 ----
 <REGEX>:.*do not support negative intervals.*

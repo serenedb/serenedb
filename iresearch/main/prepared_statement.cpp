@@ -97,13 +97,14 @@ PreparedStatement::CreateExecuteStatement(const identifier_map_t<BoundParameterD
 unique_ptr<QueryResult> PreparedStatement::Execute(identifier_map_t<BoundParameterData> &named_values,
                                                    const QueryParameters &query_parameters) {
 	if (!success) {
-		return make_uniq<QueryResult>(
-		    ErrorData(InvalidInputException("Attempting to execute an unsuccessfully prepared statement!")));
+		return make_uniq<QueryResult>(ERROR_DATA(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                                         ERR_MSG("Attempting to execute an unsuccessfully prepared statement!")));
 	}
 	auto client_context = context.lock();
 	if (!client_context) {
-		return make_uniq<QueryResult>(ErrorData(
-		    InvalidInputException("Attempting to execute a prepared statement after its connection was closed!")));
+		return make_uniq<QueryResult>(
+		    ERROR_DATA(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST),
+		               ERR_MSG("Attempting to execute a prepared statement after its connection was closed!")));
 	}
 	return client_context->RunInternalStatement(CreateExecuteStatement(named_values), query_parameters);
 }
@@ -128,14 +129,14 @@ unique_ptr<QueryResult> PreparedStatement::Submit(vector<Value> &values, const Q
 unique_ptr<QueryResult> PreparedStatement::Submit(identifier_map_t<BoundParameterData> &named_values,
                                                   const QueryParameters &query_parameters) {
 	if (!success) {
-		auto exception = InvalidInputException("Attempting to execute an unsuccessfully prepared statement!");
-		return make_uniq<QueryResult>(ErrorData(exception));
+		return make_uniq<QueryResult>(ERROR_DATA(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                                         ERR_MSG("Attempting to execute an unsuccessfully prepared statement!")));
 	}
 	auto client_context = context.lock();
 	if (!client_context) {
-		auto exception =
-		    InvalidInputException("Attempting to execute a prepared statement after its connection was closed!");
-		return make_uniq<QueryResult>(ErrorData(exception));
+		return make_uniq<QueryResult>(
+		    ERROR_DATA(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST),
+		               ERR_MSG("Attempting to execute a prepared statement after its connection was closed!")));
 	}
 	return client_context->SubmitInternalStatement(CreateExecuteStatement(named_values), query_parameters);
 }

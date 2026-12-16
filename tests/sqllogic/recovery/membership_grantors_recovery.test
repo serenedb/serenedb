@@ -117,7 +117,7 @@ mgr_r	mgr_m	mgr_a1	f	t	t
 
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP ROLE mgr_a1;
 ----
 db error: ERROR: role "mgr_a1" cannot be dropped because some objects depend on it<slt:ignore>

@@ -321,6 +321,8 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
         index_entry.CreateReindexJob(transaction, reindex_interval);
       }
     }
+    duckdb::Catalog::NoticeSkippedCreate(context, *_info, entry,
+                                         _info->GetIndexName());
     created = entry ? &entry->Cast<duckdb::IndexCatalogEntry>() : nullptr;
     created_id = created ? created->oid : 0;
   }

@@ -55,7 +55,7 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 				result += c;
 			}
 		}
-		throw InvalidInputException("syntax error in hstore: unexpected end of string");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("syntax error in hstore: unexpected end of string"));
 	}
 
 	// unquoted
@@ -68,7 +68,7 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 		if (c == '\\') {
 			++pos;
 			if (pos >= input.size()) {
-				throw InvalidInputException("syntax error in hstore: unexpected end of string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("syntax error in hstore: unexpected end of string"));
 			}
 			result += input[pos];
 		} else {
@@ -78,8 +78,8 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 	}
 
 	if (is_key && result.empty()) {
-		throw InvalidInputException("syntax error in hstore, near \"%c\" at position %d", input[pos],
-		                            static_cast<int>(pos));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("syntax error in hstore, near \"", input.substr(pos, 1), "\" at position ", pos));
 	}
 	if (!is_key && absl::EqualsIgnoreCase(result, "NULL")) {
 		return nullptr;
@@ -90,8 +90,9 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 void ExpectArrow(std::string_view input, size_t &pos) {
 	SkipWhitespace(input, pos);
 	if (pos + 1 >= input.size() || input[pos] != '=' || input[pos + 1] != '>') {
-		throw InvalidInputException("syntax error in hstore, near \"%c\" at position %d",
-		                            pos < input.size() ? input[pos] : '?', static_cast<int>(pos));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("syntax error in hstore, near \"", pos < input.size() ? input.substr(pos, 1) : "?",
+		                        "\" at position ", pos));
 	}
 	pos += 2;
 }
@@ -114,8 +115,8 @@ std::vector<HstorePair> ParseHstore(std::string_view input) {
 			break;
 		}
 		if (input[pos] != ',') {
-			throw InvalidInputException("syntax error in hstore, near \"%c\" at position %d", input[pos],
-			                            static_cast<int>(pos));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("syntax error in hstore, near \"", input.substr(pos, 1), "\" at position ", pos));
 		}
 		++pos;
 		SkipWhitespace(input, pos);

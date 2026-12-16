@@ -39,9 +39,11 @@ static void WarnUngranted(ClientContext &context, const AlterPermissionsInfo &in
 	}
 	const auto amount = applied == AclMode::NoRights ? "no" : "not all";
 	if (info.revoke) {
-		context.WarnUser(absl::StrCat(amount, " privileges could be revoked for ", object), "PRIVILEGE_NOT_REVOKED");
+		context.WarnUser(absl::StrCat(amount, " privileges could be revoked for ", object),
+		                 ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED);
 	} else {
-		context.WarnUser(absl::StrCat(amount, " privileges were granted for ", object), "PRIVILEGE_NOT_GRANTED");
+		context.WarnUser(absl::StrCat(amount, " privileges were granted for ", object),
+		                 ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED);
 	}
 }
 
@@ -103,8 +105,9 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 	for (auto &privilege : info.column_privileges) {
 		if (absl::c_none_of(columns,
 		                    [&](const RelationColumn &column) { return column.name.get() == privilege.column; })) {
-			throw CatalogException("column \"%s\" of relation \"%s\" does not exist",
-			                       privilege.column.GetIdentifierName(), name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("column \"", privilege.column.GetIdentifierName(), "\" of relation \"", name,
+			                        "\" does not exist"));
 		}
 	}
 	if (!checked) {
@@ -126,7 +129,8 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 		const LogicalIndex index(i);
 		if (options == AclMode::NoRights && !Check<ACL_COLUMN_PRIVILEGES | AclMode::Any>(context, role, entry) &&
 		    !Check<ACL_COLUMN_PRIVILEGES | AclMode::Any>(context, role, PrivilegeTarget::Columns(entry, {&index, 1}))) {
-			throw PermissionException("permission denied for column \"%s\" of relation \"%s\"", column_name, name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+			                ERR_MSG("permission denied for column \"", column_name, "\" of relation \"", name, "\""));
 		}
 		WarnUngranted(context, info, requested, options, requested == ACL_COLUMN_PRIVILEGES,
 		              absl::StrCat("column \"", column_name, "\" of relation \"", name, "\""));
@@ -142,9 +146,9 @@ static optional_ptr<CatalogEntry> OwnedRelationOfOtherKind(Binder &binder, Catal
 	for (const auto kind : RELATION_KINDS) {
 		if (kind != declared &&
 		    binder.GetCatalogEntry(AclMode::NoRights, EntryLookupInfo(kind, name), OnEntryNotFound::RETURN_NULL)) {
-			throw CatalogException(
-			    Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-			    absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not a ", ObjectKindOf(declared).noun));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			    ERR_MSG("\"", name.Name().GetIdentifierName(), "\" is not a ", ObjectKindOf(declared).noun));
 		}
 	}
 	return nullptr;
@@ -192,11 +196,11 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return nullptr;
 		}
-		throw CatalogException::MissingEntry(EntryLookupInfo(object.type, name), "");
+		THROW_SQL_ERROR_FROM_DATA(MissingEntryError(EntryLookupInfo(object.type, name), ""));
 	}
 	if (object.type == CatalogType::VIEW_ENTRY && entry->type != CatalogType::VIEW_ENTRY) {
-		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-		                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not a view"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("\"", name.Name().GetIdentifierName(), "\" is not a view"));
 	}
 	object.type = entry->type == CatalogType::VIEW_ENTRY ? CatalogType::TABLE_ENTRY : entry->type;
 	object.name = QualifiedName::FromCatalogSchema(
@@ -212,10 +216,9 @@ static void RefuseOwnedSequence(ClientContext &context, CatalogEntry &sequence) 
 		return;
 	}
 	auto &name = sequence.name.GetIdentifierName();
-	throw NotImplementedException(
-	    unordered_map<string, string> {{"detail", absl::StrCat("Sequence \"", name, "\" is linked to table \"",
-	                                                           table->name.GetIdentifierName(), "\".")}},
-	    absl::StrCat("cannot change owner of sequence \"", name, "\""));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("cannot change owner of sequence \"", name, "\""),
+	                ERR_DETAIL("Sequence \"", name, "\" is linked to table \"", table->name.GetIdentifierName(),
+	                           "\"."));
 }
 
 static vector<idx_t> GrantorRoles(ClientContext &context, const RoleAccess &acting, std::string_view database) {
@@ -229,19 +232,19 @@ static vector<idx_t> GrantorRoles(ClientContext &context, const RoleAccess &acti
 static const RoleAccess &GrantingRole(Binder &binder, const AlterPermissionsInfo &info) {
 	auto &role = binder.CheckAs();
 	if (auto &roles = binder.context.security.snapshot; !role.IsSystem() && roles && !roles->Access(role.role)) {
-		throw CatalogException("role %llu was concurrently dropped", role.role);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("role ", role.role, " was concurrently dropped"));
 	}
 	if (info.granted_by.empty()) {
 		return role;
 	}
 	auto &granted_by = *binder.BindRole(info.granted_by);
 	if (!Check<AclMode::Usage>(binder.context, role, granted_by)) {
-		throw PermissionException("must be member of role \"%s\"", granted_by.name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("must be member of role \"", granted_by.name.GetIdentifierName(), "\""));
 	}
 	auto &grantor = duckdb::Role(binder.context, granted_by.oid);
 	if (grantor.is_superuser && !role.is_superuser) {
-		throw BinderException(Exception::InitializeExtraInfo("FEATURE_NOT_SUPPORTED", optional_idx()),
-		                      "grantor must be current user");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("grantor must be current user"));
 	}
 	return grantor;
 }
@@ -273,27 +276,29 @@ static void ResolveGrant(Binder &binder, AlterPermissionsInfo &info, const RoleA
 	auto &target = *ResolvePermissionsTarget(binder, info, object, AclMode::NoRights);
 	Binder::RefuseSystemTablespace(target);
 	if (target.internal) {
-		throw PermissionException("Cannot alter entry \"%s\" because it is an internal system entry",
-		                          target.name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("Cannot alter entry \"", target.name.GetIdentifierName(),
+		                        "\" because it is an internal system entry"));
 	}
 	if (!role.is_superuser && PermissionsOf(target).owner == 0) {
-		throw PermissionException("permission denied for %s %s", ObjectKindOf(object.type).noun,
-		                          target.name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("permission denied for ", ObjectKindOf(object.type).noun, " ",
+		                        target.name.GetIdentifierName()));
 	}
 	auto &database = ObjectKindOf(target.type).container == ObjectContainer::CLUSTER
 	                     ? ClientData::Get(binder.context).default_database
 	                     : target.ParentCatalog().GetName();
 	auto grantors = ObjectGrantors(binder.context, info, role, database.GetIdentifierName());
 	if (&object != &info.objects.front() && grantors != info.grantors) {
-		throw NotImplementedException("GRANT and REVOKE cannot name objects of databases with different grantors");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("GRANT and REVOKE cannot name objects of databases with different grantors"));
 	}
 	info.grantors = std::move(grantors);
 	RequireGrantable(binder, info, object, role, target);
 	RecordInheritance(binder.context, info, TargetPermissions(object.overload_oid, target), target,
 	                  database.GetIdentifierName());
 	if (GrantsPublicAnOption(info)) {
-		throw Exception({{"error_subtype", "INVALID_GRANT_OPERATION"}}, ExceptionType::INVALID_INPUT,
-		                "grant options can only be granted to roles");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION), ERR_MSG("grant options can only be granted to roles"));
 	}
 }
 
@@ -333,7 +338,8 @@ static void RequireNewOwner(Binder &binder, CatalogEntry &entry, const RoleEntry
 		auto &schema = entry.ParentSchema(context);
 		if ((!reassigned_schemas || !reassigned_schemas->count(schema.oid)) &&
 		    !Check<AclMode::Create>(context, duckdb::Role(binder.context, new_owner.oid), schema)) {
-			throw PermissionException("permission denied for schema %s", schema.name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+			                ERR_MSG("permission denied for schema ", schema.name.GetIdentifierName()));
 		}
 	}
 }
@@ -369,17 +375,17 @@ static void ResolveDefaultPrivileges(Binder &binder, AlterPermissionsInfo &info)
 		info.grantee_ids.push_back(GranteeId(binder, grantee));
 	}
 	if (GrantsPublicAnOption(info)) {
-		throw Exception({{"error_subtype", "INVALID_GRANT_OPERATION"}}, ExceptionType::INVALID_INPUT,
-		                "grant options can only be granted to roles");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION), ERR_MSG("grant options can only be granted to roles"));
 	}
 	const auto database = DatabaseManager::GetDefaultDatabase(context);
 	auto &acting = context.security.AccessIn(binder.CheckAs(), database.GetIdentifierName());
 	const auto add_role = [&](idx_t role) {
 		if (auto &roles = context.security.snapshot; roles && !roles->Access(role)) {
-			throw CatalogException("role %llu was concurrently dropped", role);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("role ", role, " was concurrently dropped"));
 		}
 		if (!Check<AclMode::Usage>(context, acting, PrivilegeTarget::Role(role))) {
-			throw PermissionException("permission denied to change default privileges");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+			                ERR_MSG("permission denied to change default privileges"));
 		}
 		info.target_roles.push_back(role);
 	};
@@ -409,10 +415,10 @@ static vector<idx_t> ResolveOwnedRoles(Binder &binder, const RoleAccess &acting,
 	for (auto &name : names) {
 		auto &role = *binder.BindRole(name);
 		if (!Check<AclMode::Usage>(binder.context, acting, role)) {
-			throw PermissionException::WithDetail(
-			    absl::StrCat("Only roles with privileges of role \"", role.name.GetIdentifierName(), "\" may ", action,
-			                 " objects owned by it."),
-			    "permission denied to %s objects", action);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+			                ERR_MSG("permission denied to ", action, " objects"),
+			                ERR_DETAIL("Only roles with privileges of role \"", role.name.GetIdentifierName(), "\" may ",
+			                           action, " objects owned by it."));
 		}
 		result.push_back(role.oid);
 	}
@@ -421,8 +427,9 @@ static vector<idx_t> ResolveOwnedRoles(Binder &binder, const RoleAccess &acting,
 
 static void RefuseBootstrapRole(Binder &binder, const vector<idx_t> &roles, const string &action) {
 	if (absl::c_linear_search(roles, BOOTSTRAP_ROLE_OID)) {
-		throw DependencyException("cannot %s owned by role %s because they are required by the database system", action,
-		                          binder.RoleName(BOOTSTRAP_ROLE_OID));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+		                ERR_MSG("cannot ", action, " owned by role ", binder.RoleName(BOOTSTRAP_ROLE_OID),
+		                        " because they are required by the database system"));
 	}
 }
 

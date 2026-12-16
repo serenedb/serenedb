@@ -178,7 +178,7 @@ SELECT a-10 AS k FROM test UNION SELECT a-11 AS l FROM test ORDER BY a-11;
 3
 
 # order by non-integer literal
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a FROM test ORDER BY 'hello world', a
 
 statement ok

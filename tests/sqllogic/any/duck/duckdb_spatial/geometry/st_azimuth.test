@@ -66,8 +66,8 @@ SELECT ST_Azimuth('POINT(1 1)'::geometry, 'POINT EMPTY'::geometry) IS NULL;
 t
 
 # Non-point geometries should error
-statement error ST_Azimuth only accepts POINT geometries
+statement error (22023) ST_Azimuth only accepts POINT geometries
 SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
 
-statement error ST_Azimuth only accepts POINT geometries
+statement error (22023) ST_Azimuth only accepts POINT geometries
 SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);

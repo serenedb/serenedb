@@ -198,7 +198,7 @@ SELECT json_replace('{"a":1}', '', '2')
 2
 
 # Malformed paths raise an error rather than falling through to the root
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_replace('{"a":1}', '$not_a_path', '2')
 
 # Negative indexes count from the back, same as json_extract

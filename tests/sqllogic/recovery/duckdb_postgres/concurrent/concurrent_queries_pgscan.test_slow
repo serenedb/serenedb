@@ -45,7 +45,7 @@ SELECT SUM(i), COUNT(*) FROM s.concurrent
 # query a non-existent table concurrently
 concurrentloop i 0 10
 
-statement error xxxxxxzzz
+statement error (42P01) xxxxxxzzz
 SELECT * FROM s.xxxxxxzzz
 
 endloop

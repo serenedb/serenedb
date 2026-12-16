@@ -68,7 +68,8 @@ SinkResultType ClickHouseUpdate::Sink(ExecutionContext &context, DataChunk &chun
 
 	for (idx_t i = 0; i < expressions.size(); i++) {
 		if (expressions[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-			throw BinderException("SET DEFAULT is not supported for updates of a ClickHouse table");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("SET DEFAULT is not supported for updates of a ClickHouse table"));
 		}
 		D_ASSERT(expressions[i]->GetExpressionType() == ExpressionType::BOUND_REF);
 		auto &binding = expressions[i]->Cast<BoundReferenceExpression>();
@@ -108,10 +109,11 @@ SinkFinalizeType ClickHouseUpdate::Finalize(Pipeline &pipeline, Event &event, Cl
 		}
 		for (idx_t c = 0; c < gstate.column_names.size(); c++) {
 			if (gstate.values[c][r] != gstate.values[c][it->second]) {
-				throw InvalidInputException(
-				    "Cannot UPDATE ClickHouse table \"%s\": the key \"%s\" used as the row identifier is not "
-				    "unique, and rows sharing key value %lld would receive different new values",
-				    gstate.table.table, pk_column, static_cast<long long>(gstate.ids[r]));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+				                ERR_MSG("Cannot UPDATE ClickHouse table \"", gstate.table.table, "\": the key \"",
+				                        pk_column,
+				                        "\" used as the row identifier is not unique, and rows sharing key value ",
+				                        static_cast<long long>(gstate.ids[r]), " would receive different new values"));
 			}
 		}
 	}
@@ -180,14 +182,15 @@ InsertionOrderPreservingMap<string> ClickHouseUpdate::ParamsToString() const {
 PhysicalOperator &ClickHouseCatalog::PlanUpdate(ClientContext &context, PhysicalPlanGenerator &planner,
                                                 LogicalUpdate &op, PhysicalOperator &plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not supported for updates of a ClickHouse table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not supported for updates of a ClickHouse table"));
 	}
 	auto &ch_table = op.table.Cast<ClickHouseTableEntry>();
 	string pk_column;
 	if (!ch_table.TryGetRowIdColumn(pk_column)) {
-		throw BinderException("Cannot UPDATE ClickHouse table %s: it has no single integer PRIMARY KEY to use as "
-		                      "a row identifier",
-		                      ch_table.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot UPDATE ClickHouse table ", SQLQuotedIdentifier::ToString(ch_table.name),
+		                        ": it has no single integer PRIMARY KEY to use as a row identifier"));
 	}
 	auto &update = planner.Make<ClickHouseUpdate>(op, op.table, std::move(op.columns), std::move(op.expressions),
 	                                              std::move(pk_column));

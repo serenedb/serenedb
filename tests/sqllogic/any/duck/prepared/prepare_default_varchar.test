@@ -46,7 +46,7 @@ EXECUTE v2([1, 2, 3], '[1, 2, 3]')
 ----
 t
 
-statement error
+statement error (42846)
 EXECUTE v2([[1, 2, 3]], [1, 2, 3])
 
 # unbound parameter in scalar subquery
@@ -134,7 +134,7 @@ EXECUTE v7('time', 27)
 ----
 time: 27
 
-statement error
+statement error (22023)
 EXECUTE v7('hello world', [1, 2, 3])
 
 # unbound parameter with lists

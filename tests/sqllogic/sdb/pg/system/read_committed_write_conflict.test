@@ -35,7 +35,7 @@ k	v
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update

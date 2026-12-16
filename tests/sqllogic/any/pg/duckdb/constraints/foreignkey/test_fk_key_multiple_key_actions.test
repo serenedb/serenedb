@@ -18,7 +18,7 @@ CREATE TABLE sibling (
 );
 
 # Duplicate actions are not allowed.
-statement error syntax error at or near
+statement error (42601) syntax error at or near
 CREATE TABLE elders (
     parent_id INT REFERENCES parent(id)
         ON UPDATE NO ACTION
@@ -26,7 +26,7 @@ CREATE TABLE elders (
         ON DELETE NO ACTION
 );
 
-statement error syntax error at or near
+statement error (42601) syntax error at or near
 CREATE TABLE relatives (
     parent_id INT REFERENCES parent(id)
         ON UPDATE NO ACTION
@@ -46,7 +46,7 @@ CREATE TABLE nephew (
     FOREIGN KEY (parent_id) REFERENCES parent(id) ON UPDATE RESTRICT ON DELETE NO ACTION
 );
 
-statement error syntax error at or near
+statement error (42601) syntax error at or near
 CREATE TABLE niece (
     parent_id INT,
     FOREIGN KEY (parent_id) REFERENCES parent(id) ON DELETE RESTRICT ON DELETE RESTRICT

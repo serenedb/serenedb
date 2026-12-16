@@ -11,7 +11,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT * FROM (VALUES (1, 2), (3, 4)) t(a, b)) TO '${__TEST_DIR__}/two_rows.csv' (HEADER);
 
-statement error It was not possible to automatically detect the CSV parsing types
+statement error (22P04) It was not possible to automatically detect the CSV parsing types
 SELECT * FROM read_csv('${__TEST_DIR__}/two_rows.csv', skip = 10);
 
 query

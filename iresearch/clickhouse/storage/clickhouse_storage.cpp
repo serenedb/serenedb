@@ -44,7 +44,7 @@ static unique_ptr<SecretEntry> GetSecretEntry(ClientContext &context, const stri
 	}
 	auto secret_entry = GetSecret(context, name);
 	if (!secret_entry && explicit_secret) {
-		throw BinderException("Secret with name \"%s\" not found", secret_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Secret with name \"", secret_name, "\" not found"));
 	}
 	return secret_entry;
 }
@@ -151,7 +151,8 @@ static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> s
                                             AttachedDatabase &db, const string &name, AttachInfo &info,
                                             AttachOptions &attach_options) {
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
-		throw PermissionException("Attaching ClickHouse databases is disabled through configuration");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("Attaching ClickHouse databases is disabled through configuration"));
 	}
 
 	string secret_name;
@@ -170,7 +171,8 @@ static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> s
 			secure_override = entry.second.GetValue<bool>();
 			secure_overridden = true;
 		} else {
-			throw BinderException("Unrecognized option for ClickHouse attach: %s", entry.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
+			                ERR_MSG("Unrecognized option for ClickHouse attach: ", entry.first));
 		}
 	}
 

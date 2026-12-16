@@ -16,7 +16,7 @@ statement ok
 COPY FROM DATABASE db1 TO db2;
 
 # DUCKDB_ERROR: Table with name "tbl1" already exists!
-statement error
+statement error (42P07)
 COPY FROM DATABASE db1 TO db2;
 
 query rowsort

@@ -13,22 +13,22 @@ CREATE TABLE T (a INTEGER USING COMPRESSION RLE)
 statement ok
 DROP TABLE T
 
-statement error unrecognized value
+statement error (22023) unrecognized value
 CREATE TABLE T (a INTEGER USING COMPRESSION 'bla')
 
-statement error
+statement error (42601)
 CREATE TABLE T (a INTEGER USING COMPRESSION )
 ----
 <slt:ignore>syntax error at or near ")"<slt:ignore>
 
 
-statement error
+statement error (42601)
 CREATE TABLE T (a INTEGER NOT NULL USING COMPRESSION )
 ----
 <slt:ignore>syntax error at or near ")"<slt:ignore>
 
 
-statement error unrecognized value
+statement error (22023) unrecognized value
 CREATE TABLE T (a INTEGER USING COMPRESSION bla)
 
 statement ok

@@ -36,7 +36,7 @@ ALTER TABLE crx_local ADD COLUMN c INTEGER;
 
 
 connection t1
-statement error
+statement error (40001)
 INSERT INTO crx_local VALUES (3, 3);
 ----
 db error: ERROR: table "crx_local" was altered by a concurrent transaction

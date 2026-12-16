@@ -39,7 +39,8 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
 		return_types = res->arrow_table.GetTypes();
 		res->all_types = return_types;
 		if (return_types.empty()) {
-			throw InvalidInputException("Provided table/dataframe must have at least one column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Provided table/dataframe must have at least one column"));
 		}
 
 		return std::move(res);

@@ -4,26 +4,26 @@ show-column-names false
 
 # Issue #25829: the fractional months cascade into days without an overflow check
 
-statement error
+statement error (22008)
 SELECT INTERVAL '1952257854 days 3 months' * 1.1;
 ----
 <REGEX>:.*Overflow in multiplication of INTERVAL.*
 
 
-statement error
+statement error (22008)
 SELECT 1.1 * INTERVAL '1952257854 days 3 months';
 ----
 <REGEX>:.*Overflow in multiplication of INTERVAL.*
 
 
-statement error
+statement error (22008)
 SELECT INTERVAL '-1952257855 days -3 months' * 1.1;
 ----
 <REGEX>:.*Overflow in multiplication of INTERVAL.*
 
 
 # division by a double runs through the same code path
-statement error
+statement error (22008)
 SELECT INTERVAL '1952257854 days 3 months' / 0.9090909090909091;
 ----
 <REGEX>:.*Overflow in INTERVAL division.*

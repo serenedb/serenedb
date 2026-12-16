@@ -444,7 +444,7 @@ class HttpSession final
     try {
       _connection_ctx->SetSettingChecked("role", _run_as);
     } catch (const std::exception& e) {
-      if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
+      if (irs::pg::ToSqlError(e).errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
         throw;
       }
       THROW_SQL_ERROR(
@@ -795,7 +795,7 @@ auto HttpSession<Kind>::DecodeRequestBody(HttpRequest& request)
     request.body = _decoded.Written();
     return {};
   } catch (const irs::SqlException& error) {
-    switch (error.error().errcode) {
+    switch (error.Error().errcode) {
       case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
         return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
       case ERRCODE_DATA_EXCEPTION:
@@ -960,7 +960,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           }
           if (_connection_ctx) {
             _connection_ctx->ConsumeNotices(
-              [](const irs::pg::SqlErrorData&) {});
+              [](const irs::pg::SqlErrorData&, irs::pg::NoticeLevel) {});
             _connection_ctx->ReportIdle();
           }
           if (writer.HeadWritten() && !writer.Finished()) {

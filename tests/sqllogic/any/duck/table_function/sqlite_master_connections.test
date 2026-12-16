@@ -29,7 +29,7 @@ ROLLBACK
 statement ok
 SELECT * FROM sqlite_master;
 
-statement error
+statement error (2BP01)
 DROP VIEW sqlite_master
 ----
 <REGEX>:.*Cannot drop internal catalog entry.*

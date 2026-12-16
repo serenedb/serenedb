@@ -72,19 +72,19 @@ SELECT (c).a FROM b
 (1,hello)
 
 # nested struct mismatch on insertion
-statement error
+statement error (42846)
 INSERT INTO a VALUES (1)
 ----
 <REGEX>:.*Unimplemented type for cast.*
 
 
-statement error
+statement error (42846)
 INSERT INTO a VALUES (ROW(1, 2))
 ----
 <REGEX>:.*Unimplemented type for cast.*
 
 
-statement error
+statement error (42846)
 INSERT INTO a VALUES (ROW(ROW(1, 2, 3), 1))
 ----
 <REGEX>:.*Cannot cast STRUCTs of different size.*

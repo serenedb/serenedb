@@ -18,5 +18,5 @@ ALTER TABLE t1 ALTER c0 SET DEFAULT 0;
 
 # DUCKDB_ERROR: Cannot SET DEFAULT for generated column "c0"
 skipif duckdb
-statement error
+statement error (0A000)
 ALTER TABLE t1 ALTER c0 SET DEFAULT 0;

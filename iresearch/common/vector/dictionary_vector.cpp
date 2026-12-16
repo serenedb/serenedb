@@ -33,8 +33,9 @@ void DictionaryBuffer::VerifyInternal(const LogicalType &type, const SelectionVe
 	D_ASSERT(vector_type == VectorType::DICTIONARY_VECTOR);
 	auto &child = GetEntry().data;
 	if (type != child.GetType()) {
-		throw InternalException("Dictionary expression type mismatch - type %s does not match child type %s", type,
-		                        child.GetType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Dictionary expression type mismatch - type ", type.ToString(),
+		                        " does not match child type ", child.GetType().ToString()));
 	}
 	// consumers may read any entry in [0, dictionary size), not only the ones the selection vector references - e.g.
 	// ColumnDataCollection copies the whole dictionary to keep it compressed - so verify the entire child
@@ -87,7 +88,7 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(SelCache &cache, const
 buffer_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	// dictionary vector slice: slice the dictionary instead of stacking dictionaries
 	if (type.InternalType() == PhysicalType::STRUCT) {
-		throw InternalException("Struct vectors cannot be dictionary vectors");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Struct vectors cannot be dictionary vectors"));
 	}
 	auto count = end - offset;
 	auto &sel_data = GetSelVector().sel_data();
@@ -113,7 +114,7 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type
                                                          idx_t count) {
 	// dictionary vector slice: slice the dictionary instead of stacking dictionaries
 	if (type.InternalType() == PhysicalType::STRUCT) {
-		throw InternalException("Struct vectors cannot be dictionary vectors");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Struct vectors cannot be dictionary vectors"));
 	}
 	auto sliced_dictionary = GetSelVector().Slice(sel, count);
 	auto new_buffer = make_buffer<DictionaryBuffer>(std::move(sliced_dictionary), count, entry);
@@ -122,7 +123,7 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type
 
 Value DictionaryBuffer::GetValue(const LogicalType &type, idx_t index) const {
 	if (index >= Size()) {
-		throw InternalException("DictionaryBuffer::GetValue out of range for selection vector");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DictionaryBuffer::GetValue out of range for selection vector"));
 	}
 	auto resolved_index = sel_vector.get_index(index);
 	return entry->data.GetValue(resolved_index);

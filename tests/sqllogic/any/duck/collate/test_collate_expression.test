@@ -36,7 +36,7 @@ SELECT * FROM collate_test WHERE s COLLATE NOCASE='hello'
 ----
 hEllO
 
-statement error
+statement error (42P21)
 SELECT * FROM collate_test WHERE s COLLATE NOCASE='hello' COLLATE NOACCENT
 
 query

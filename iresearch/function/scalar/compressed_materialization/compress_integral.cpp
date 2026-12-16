@@ -77,7 +77,8 @@ scalar_function_t GetIntegralCompressFunctionResultSwitch(const LogicalType &inp
 	case LogicalTypeId::UBIGINT:
 		return GetIntegralCompressFunction<INPUT_TYPE, uint64_t>(input_type, result_type);
 	default:
-		throw InternalException("Unexpected result type in GetIntegralCompressFunctionResultSwitch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexpected result type in GetIntegralCompressFunctionResultSwitch"));
 	}
 }
 
@@ -101,7 +102,8 @@ scalar_function_t GetIntegralCompressFunctionInputSwitch(const LogicalType &inpu
 	case LogicalTypeId::UHUGEINT:
 		return GetIntegralCompressFunctionResultSwitch<uhugeint_t>(input_type, result_type);
 	default:
-		throw InternalException("Unexpected input type in GetIntegralCompressFunctionInputSwitch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexpected input type in GetIntegralCompressFunctionInputSwitch"));
 	}
 }
 
@@ -172,7 +174,8 @@ scalar_function_t GetIntegralDecompressFunctionResultSwitch(const LogicalType &i
 	case LogicalTypeId::UHUGEINT:
 		return GetIntegralDecompressFunction<INPUT_TYPE, uhugeint_t>(input_type, result_type);
 	default:
-		throw InternalException("Unexpected input type in GetIntegralDecompressFunctionSetSwitch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexpected input type in GetIntegralDecompressFunctionSetSwitch"));
 	}
 }
 
@@ -188,7 +191,8 @@ scalar_function_t GetIntegralDecompressFunctionInputSwitch(const LogicalType &in
 	case LogicalTypeId::UBIGINT:
 		return GetIntegralDecompressFunctionResultSwitch<uint64_t>(input_type, result_type);
 	default:
-		throw InternalException("Unexpected result type in GetIntegralDecompressFunctionInputSwitch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexpected result type in GetIntegralDecompressFunctionInputSwitch"));
 	}
 }
 

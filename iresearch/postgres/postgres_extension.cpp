@@ -36,15 +36,7 @@ public:
 		return true;
 	}
 	RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) override {
-		if (error.Type() != ExceptionType::BINDER) {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		auto &extra_info = error.ExtraInfo();
-		auto entry = extra_info.find("error_subtype");
-		if (entry == extra_info.end()) {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		if (entry->second != "COLUMN_NOT_FOUND") {
+		if (error.Code() != ERRCODE_UNDEFINED_COLUMN) {
 			return RebindQueryInfo::DO_NOT_REBIND;
 		}
 		// clear caches and rebind
@@ -62,7 +54,8 @@ public:
 
 static void SetPostgresConnectionLimit(ClientContext &context, SetScope scope, Value &parameter) {
 	if (scope == SetScope::LOCAL) {
-		throw InvalidInputException("pg_connection_limit can only be set globally");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("pg_connection_limit can only be set globally"));
 	}
 	auto databases = DatabaseManager::Get(context).GetDatabases(context);
 	for (auto &db_ref : databases) {
@@ -86,7 +79,8 @@ static void SetPostgresConnectionLimit(ClientContext &context, SetScope scope, V
 
 static void DisablePool(ClientContext &context, SetScope scope, Value &parameter) {
 	if (scope == SetScope::LOCAL) {
-		throw InvalidInputException("pg_connection_cache can only be set globally");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("pg_connection_cache can only be set globally"));
 	}
 	if (parameter.IsNull() || BooleanValue::Get(parameter)) {
 		Value def_size = Value::UBIGINT(dbconnector::pool::ConnectionPoolConfig().max_connections);
@@ -103,7 +97,8 @@ void SetPostgresNullByteReplacement(ClientContext &context, SetScope scope, Valu
 	}
 	for (const auto c : StringValue::Get(parameter)) {
 		if (c == '\0') {
-			throw BinderException("NULL byte replacement string cannot contain NULL values");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("NULL byte replacement string cannot contain NULL values"));
 		}
 	}
 }
@@ -112,7 +107,8 @@ static void SetPostgresStalenessQuery(ClientContext &context, SetScope scope, Va
 	if (!parameter.IsNull()) {
 		const auto &query = StringValue::Get(parameter);
 		if (!query.empty() && query.find("${SCHEMA}") == string::npos) {
-			throw InvalidInputException("pg_staleness_query must contain a ${SCHEMA} placeholder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("pg_staleness_query must contain a ${SCHEMA} placeholder"));
 		}
 	}
 	PostgresClearCacheFunction::ClearCacheOnSetting(context, scope, parameter);

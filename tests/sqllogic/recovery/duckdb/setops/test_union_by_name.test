@@ -47,7 +47,7 @@ NULL	5
 
 # Ambiguous name
 
-statement error
+statement error (42702)
 SELECT x AS a FROM t1 UNION BY NAME SELECT x AS b FROM t1 ORDER BY t1.x;
 ----
 <REGEX>:.*Ambiguous reference to column.*
@@ -90,7 +90,7 @@ SELECT x, y FROM t1 UNION BY NAME SELECT y, z FROM t2 ORDER BY 3, 1;
 NULL	2	2
 NULL	4	4
 
-statement error
+statement error (42P10)
 SELECT x, y FROM t1 UNION BY NAME SELECT y, z FROM t2 ORDER BY 4;
 ----
 <REGEX>:.*out of range.*

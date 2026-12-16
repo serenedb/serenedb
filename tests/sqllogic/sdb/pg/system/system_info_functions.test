@@ -62,7 +62,7 @@ negative
 NULL
 
 
-statement error
+statement error (42704)
 SELECT pg_database_collation_actual_version(-1);
 ----
 db error: ERROR: database with OID -1 does not exist
@@ -147,7 +147,7 @@ valid
 f
 
 
-statement error
+statement error (22023)
 SELECT ts_dict_count(relname), count(*) FROM pg_class;
 ----
 db error: ERROR: ts_dict_count() requires an inverted index scan in the same sub-query

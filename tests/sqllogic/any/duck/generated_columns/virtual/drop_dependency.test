@@ -8,7 +8,7 @@ CREATE TABLE unit (price INTEGER, amount_sold INTEGER);
 statement ok
 INSERT INTO unit VALUES (5,4)
 
-statement error
+statement error (0A000)
 ALTER TABLE unit ADD COLUMN total_profit INTEGER GENERATED ALWAYS AS (price * amount_sold) VIRTUAL;
 ----
 <REGEX>:.*not supported.*
@@ -26,7 +26,7 @@ CREATE TABLE tbl (
 );
 
 # total_profit depends on this
-statement error
+statement error (2BP01)
 ALTER TABLE tbl DROP COLUMN price;
 ----
 <REGEX>:.*Cannot drop column.*

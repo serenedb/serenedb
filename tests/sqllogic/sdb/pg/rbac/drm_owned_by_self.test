@@ -56,14 +56,14 @@ DROP ROLE IF EXISTS obs_never_existed;
 
 
 # Without IF EXISTS, dropping a missing role is an error.
-statement error
+statement error (42704)
 DROP ROLE obs_never_existed;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
 # The current user (the default superuser) can never drop itself.
-statement error
+statement error (55006)
 DROP ROLE postgres;
 ----
 db error: ERROR: current user cannot be dropped
@@ -83,7 +83,7 @@ statement ok
 ALTER TABLE obs_clickclack OWNER TO obs_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE obs_vedernikoff;
 ----
 db error: ERROR: role "obs_vedernikoff" cannot be dropped because some objects depend on it
@@ -109,7 +109,7 @@ statement ok
 ALTER TABLE obs_clickclack OWNER TO obs_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE obs_vedernikoff;
 ----
 db error: ERROR: role "obs_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -146,7 +146,7 @@ ALTER TABLE obs_t2 OWNER TO obs_vedernikoff;
 
 
 # Owns two tables -> refused.
-statement error
+statement error (2BP01)
 DROP ROLE obs_vedernikoff;
 ----
 db error: ERROR: role "obs_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -157,7 +157,7 @@ statement ok
 ALTER TABLE obs_t1 OWNER TO postgres;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE obs_vedernikoff;
 ----
 db error: ERROR: role "obs_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -199,14 +199,14 @@ ALTER TABLE obs_clickclack OWNER TO obs_vedernikoff;
 
 
 # The role still owns the table -> DROP ROLE refused.
-statement error
+statement error (2BP01)
 DROP ROLE obs_vedernikoff;
 ----
 db error: ERROR: role "obs_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 # A plain DROP TABLE (RESTRICT) is itself blocked: the view depends on it.
-statement error
+statement error (2BP01)
 DROP TABLE obs_clickclack;
 ----
 db error: ERROR: cannot drop table obs_clickclack because other objects depend on it<slt:ignore>
@@ -234,7 +234,7 @@ CREATE ROLE obs_mop LOGIN;
 # A plain (non-CREATEROLE) role cannot drop itself: the role-admin check fires
 # before the current-user check, with the generic DETAIL.
 connection c_ved user=obs_vedernikoff password=obs_vedernikoff_pw
-statement error
+statement error (42501)
 DROP ROLE obs_vedernikoff;
 ----
 db error: ERROR: permission denied to drop role
@@ -243,7 +243,7 @@ DETAIL: Only roles with the CREATEROLE attribute and the ADMIN option on the tar
 
 # The same plain role cannot drop a different role either.
 connection c_ved2 user=obs_vedernikoff password=obs_vedernikoff_pw
-statement error
+statement error (42501)
 DROP ROLE obs_mop;
 ----
 db error: ERROR: permission denied to drop role
@@ -286,7 +286,7 @@ ALTER TABLE obs_clickclack OWNER TO obs_clickclack;
 # babsky may administer clickclack, so it gets past the permission check, but
 # clickclack owns the table -> blocked by the dependency, same as a superuser.
 connection c_bab2 user=obs_babsky password=obs_babsky_pw
-statement error
+statement error (2BP01)
 DROP ROLE obs_clickclack;
 ----
 db error: ERROR: role "obs_clickclack" cannot be dropped because some objects depend on it<slt:ignore>

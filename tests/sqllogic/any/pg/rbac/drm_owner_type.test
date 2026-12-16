@@ -59,7 +59,7 @@ db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some object
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dotype_vedernikoff;
 ----
 db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -95,7 +95,7 @@ db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some object
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dotype_vedernikoff;
 ----
 db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -127,7 +127,7 @@ db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some object
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dotype_vedernikoff;
 ----
 db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -192,7 +192,7 @@ db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some object
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dotype_vedernikoff;
 ----
 db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -211,7 +211,7 @@ db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some object
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dotype_vedernikoff;
 ----
 db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -252,7 +252,7 @@ db error: ERROR: role "dotype_kostya" cannot be dropped because some objects dep
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dotype_kostya;
 ----
 db error: ERROR: role "dotype_kostya" cannot be dropped because some objects depend on it<slt:ignore>
@@ -280,14 +280,14 @@ db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some object
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dotype_vedernikoff;
 ----
 db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 # Plain DROP TYPE fails: the table column depends on the type.
-statement error
+statement error (2BP01)
 DROP TYPE dot_mop;
 ----
 <slt:ignore>

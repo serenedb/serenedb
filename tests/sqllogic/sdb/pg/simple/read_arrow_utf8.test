@@ -24,11 +24,11 @@ id	s	characters
 3	日本	2
 
 
-statement error Invalid string encoding found in Arrow data: value "ok\\xC3" is not valid UTF8!
+statement error (22021) Invalid string encoding found in Arrow data: value "ok\\xC3" is not valid UTF8!
 SELECT id, octet_length(s::bytea) FROM read_arrow('${__TEST_DIR__}/split.arrow');
 
 
-statement error Invalid string encoding found in Arrow data: value "\\xFF\\xFE" is not valid UTF8!
+statement error (22021) Invalid string encoding found in Arrow data: value "\\xFF\\xFE" is not valid UTF8!
 SELECT id, octet_length(s::bytea) FROM read_arrow('${__TEST_DIR__}/bad.arrow');
 
 
@@ -44,7 +44,7 @@ COPY (SELECT decode('4152524f57310000ffffffffa80000001000000000000a000c000600050
 TO '${__TEST_DIR__}/large_bad.arrow' (FORMAT BLOB, COMPRESSION 'none');
 
 
-statement error Invalid string encoding found in Arrow data: value "\\xFF\\xFE" is not valid UTF8!
+statement error (22021) Invalid string encoding found in Arrow data: value "\\xFF\\xFE" is not valid UTF8!
 SELECT id, octet_length(s::bytea) FROM read_arrow('${__TEST_DIR__}/large_bad.arrow');
 
 

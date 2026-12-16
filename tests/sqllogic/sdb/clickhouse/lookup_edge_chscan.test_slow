@@ -91,11 +91,11 @@ t
 
 # Materialising real source columns through the generic view is not wired:
 # clickhouse_query is not a recognised fast-path source, so the lookup declines.
-statement error
+statement error (0A000)
 SELECT id, val FROM chlke_q_idx WHERE val @@ ts_phrase('vedernikoff') ORDER BY id;
 
 # Even a single non-key column triggers the same materialisation path / error.
-statement error
+statement error (0A000)
 SELECT val FROM chlke_q_idx WHERE val @@ ts_phrase('pudge') ORDER BY val;
 
 

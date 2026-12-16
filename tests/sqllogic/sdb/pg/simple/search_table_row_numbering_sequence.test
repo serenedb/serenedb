@@ -6,19 +6,19 @@ statement ok
 INSERT INTO strn VALUES (1), (2), (3);
 
 
-statement error
+statement error (42P01)
 ALTER SEQUENCE strn_pk_seq RESTART WITH 1;
 ----
 db error: ERROR: Sequence with name strn_pk_seq does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 SELECT setval('strn_pk_seq', 1);
 ----
 db error: ERROR: Sequence with name strn_pk_seq does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 SELECT setval('strn_pk_seq', 1, false);
 ----
 db error: ERROR: Sequence with name strn_pk_seq does not exist!<slt:ignore>
@@ -82,7 +82,7 @@ statement ok
 ALTER SEQUENCE strn_other.strn_far_pk_seq RESTART WITH 7;
 
 
-statement error
+statement error (42P01)
 ALTER SEQUENCE strn_far_pk_seq RESTART WITH 7;
 ----
 db error: ERROR: Sequence with name strn_far_pk_seq does not exist!<slt:ignore>

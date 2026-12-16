@@ -66,7 +66,8 @@ unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(ClientContext &
 	for (idx_t col_index = 0; col_index < columns.LogicalColumnCount(); col_index++) {
 		result->column_names.push_back(columns.GetColumn(LogicalIndex(col_index)).GetName().GetIdentifierName());
 		if (col_index >= insert_table->clickhouse_types.size()) {
-			throw InternalException("ClickHouse INSERT: column index out of range for type metadata");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ClickHouse INSERT: column index out of range for type metadata"));
 		}
 		result->column_types.push_back(insert_table->clickhouse_types[col_index]);
 		result->expected_types.push_back(ClickHouseTypeStringToLogicalType(insert_table->clickhouse_types[col_index]));
@@ -155,7 +156,8 @@ InsertionOrderPreservingMap<string> ClickHouseInsert::ParamsToString() const {
 PhysicalOperator &ClickHouseCatalog::PlanInsert(ClientContext &context, PhysicalPlanGenerator &planner,
                                                 LogicalInsert &op, optional_ptr<PhysicalOperator> plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not supported for insertion into ClickHouse table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not supported for insertion into ClickHouse table"));
 	}
 	D_ASSERT(plan);
 	auto &insert = planner.Make<ClickHouseInsert>(op, op.table);

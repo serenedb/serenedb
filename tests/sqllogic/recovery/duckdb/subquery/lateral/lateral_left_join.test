@@ -93,9 +93,9 @@ ORDER BY i;
 2	4
 
 # full-outer join not supported
-statement error LATERAL
+statement error (42P10) LATERAL
 SELECT * FROM (SELECT * FROM integers WHERE i=2) t(i) FULL JOIN LATERAL (SELECT t.i WHERE t.i IN (1, 3)) t2(b) ON (i=b) ORDER BY i, b;
 
 # right-join not supported
-statement error LATERAL
+statement error (42P10) LATERAL
 SELECT * FROM (SELECT * FROM integers WHERE i=2) t(i) RIGHT JOIN LATERAL (SELECT t.i WHERE t.i IN (1, 3)) t2(b) ON (i=b) ORDER BY i, b;

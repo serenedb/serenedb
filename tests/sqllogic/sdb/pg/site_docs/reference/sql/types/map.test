@@ -69,7 +69,7 @@ map
 
 # DOCS_TEST_BODY
 
-query error
+query error (42804)
 SELECT MAP {'key1': 5, 'key2': 43}[123];
 ----
 db error: ERROR: Cannot deduce template type 'K' in function: 'map_extract_value(MAP(K, V), K) -> V'

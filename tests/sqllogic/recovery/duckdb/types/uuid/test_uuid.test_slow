@@ -64,11 +64,11 @@ SELECT 'a0ee-bc99-9c0b-4ef8-bb6d-6bb9-bd38-0a11'::uuid::varchar::uuid::varchar;
 a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 
 # braces need to match
-statement error
+statement error (22P02)
 SELECT uuid '{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
 
 # char length should be 32
-statement error
+statement error (22P02)
 SELECT uuid '47183823-2574-4bfd-b411-99ed177d3e4';
 
 query
@@ -247,35 +247,35 @@ query rowsort uuid_eq_join
 SELECT COUNT(*) FROM uuid_generated u1, uuid_generated u2 WHERE u1.uuid::UUID = u2.uuid::UUID;
 ----
 
-statement error
+statement error (42883)
 SELECT SUM(u) FROM uuid
 
-statement error
+statement error (42883)
 SELECT AVG(u) FROM uuid
 
-statement error
+statement error (42883)
 SELECT u+u FROM uuid
 
-statement error
+statement error (42883)
 SELECT u*u FROM uuid
 
-statement error
+statement error (42883)
 SELECT u/u FROM uuid
 
-statement error
+statement error (42883)
 SELECT u%u FROM uuid
 
-statement error
+statement error (42883)
 SELECT u-u FROM uuid
 
-statement error
+statement error (42846)
 SELECT 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid::hugeint;
 
-statement error
+statement error (22P02)
 SELECT ''::uuid
 
-statement error
+statement error (22P02)
 SELECT 'aaaa'::uuid
 
-statement error
+statement error (22P02)
 SELECT 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380Z11'::uuid

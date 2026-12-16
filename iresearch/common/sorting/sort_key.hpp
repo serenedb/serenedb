@@ -119,11 +119,11 @@ public:
 	static constexpr bool HAS_PAYLOAD = false;
 
 	data_ptr_t GetPayload() const {
-		throw InternalException("GetPayload() called on a SortKeyNoPayload");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetPayload() called on a SortKeyNoPayload"));
 	}
 
 	void SetPayload(const data_ptr_t &payload) {
-		throw InternalException("SetPayload() called on a SortKeyNoPayload");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SetPayload() called on a SortKeyNoPayload"));
 	}
 };
 
@@ -210,15 +210,15 @@ public:
 	}
 
 	data_ptr_t GetData() const {
-		throw InternalException("GetData() called on a FixedSortKey");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetData() called on a FixedSortKey"));
 	}
 
 	idx_t GetSize() const {
-		throw InternalException("GetSize() called on a FixedSortKey");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetSize() called on a FixedSortKey"));
 	}
 
 	idx_t GetHeapSize() const {
-		throw InternalException("GetHeapSize() called on a FixedSortKey");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetHeapSize() called on a FixedSortKey"));
 	}
 
 	friend bool operator<(const SORT_KEY &lhs, const SORT_KEY &rhs) {
@@ -275,7 +275,8 @@ public:
 	}
 
 	void Construct(const int64_t &, data_ptr_t &) {
-		throw InternalException("VariableSortKey::Construct() called with an int64_t");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("VariableSortKey::Construct() called with an int64_t"));
 	}
 
 	void Deconstruct(string_t &val) {
@@ -289,7 +290,8 @@ public:
 	}
 
 	void Deconstruct(int64_t &) {
-		throw InternalException("VariableSortKey::Deconstruct() called with an int64_t");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("VariableSortKey::Deconstruct() called with an int64_t"));
 	}
 
 	data_ptr_t GetData() const {
@@ -323,7 +325,7 @@ public:
 		case 2:
 			return 2 * TernaryCompare(lhs[0], rhs[0]) + TernaryCompare(lhs[1], rhs[1]);
 		default:
-			throw NotImplementedException("VariableSortKey::LessThan for %llu parts", SORT_KEY::PARTS);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VariableSortKey::LessThan for ", SORT_KEY::PARTS, " parts"));
 		}
 	}
 
@@ -476,7 +478,7 @@ struct SortKeyUtils {
 		case SortKeyType::PAYLOAD_VARIABLE_32:
 			return SortKey<SortKeyType::PAYLOAD_VARIABLE_32>::INLINE_LENGTH;
 		default:
-			throw NotImplementedException("SortKeyUtils::GetInlineLength for %s", magic_enum::enum_name(sort_key_type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortKeyUtils::GetInlineLength for ", magic_enum::enum_name(sort_key_type)));
 		}
 	}
 
@@ -501,7 +503,7 @@ struct SortKeyUtils {
 		case SortKeyType::PAYLOAD_VARIABLE_32:
 			return SortKey<SortKeyType::PAYLOAD_VARIABLE_32>::CONSTANT_SIZE;
 		default:
-			throw NotImplementedException("SortKeyUtils::IsConstantSize for %s", magic_enum::enum_name(sort_key_type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortKeyUtils::IsConstantSize for ", magic_enum::enum_name(sort_key_type)));
 		}
 	}
 
@@ -526,7 +528,7 @@ struct SortKeyUtils {
 		case SortKeyType::PAYLOAD_VARIABLE_32:
 			return SortKey<SortKeyType::PAYLOAD_VARIABLE_32>::HAS_PAYLOAD;
 		default:
-			throw NotImplementedException("SortKeyUtils::HasPayload for %s", magic_enum::enum_name(sort_key_type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortKeyUtils::HasPayload for ", magic_enum::enum_name(sort_key_type)));
 		}
 	}
 };

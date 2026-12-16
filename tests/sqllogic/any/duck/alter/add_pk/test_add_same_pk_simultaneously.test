@@ -30,7 +30,7 @@ ALTER TABLE test ADD PRIMARY KEY (j)
 # DUCKDB_ERROR: <REGEX>:.*cannot add an index to a table that has been altered.*
 skipif duckdb
 connection tran2
-statement error
+statement error (55006)
 ALTER TABLE test ADD PRIMARY KEY (j)
 
 
@@ -63,5 +63,5 @@ INSERT INTO test VALUES (1, 1), (1, 1)
 
 # DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
 skipif duckdb
-statement error
+statement error (23505)
 INSERT INTO test VALUES (1, 1), (1, 1)

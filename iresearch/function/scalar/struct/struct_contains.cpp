@@ -171,8 +171,9 @@ static void StructSearchOp(const Vector &input_vector, const vector<Vector> &mem
 	case PhysicalType::ARRAY:
 		return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members, target, count, result);
 	default:
-		throw NotImplementedException("This function has not been implemented for logical type %s",
-		                              magic_enum::enum_name(target_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("This function has not been implemented for logical type ", magic_enum::enum_name(target_type)));
 	}
 }
 
@@ -198,7 +199,7 @@ static unique_ptr<FunctionData> StructContainsBind(BindScalarFunctionInput &inpu
 	D_ASSERT(bound_function.GetArguments().size() == 2);
 	auto &child_type = arguments[0]->GetReturnType();
 	if (child_type.id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	if (child_type.id() == LogicalTypeId::SQLNULL) {
@@ -215,7 +216,9 @@ static unique_ptr<FunctionData> StructContainsBind(BindScalarFunctionInput &inpu
 		return nullptr;
 	}
 	if (child_type.id() != LogicalTypeId::TUPLE) {
-		throw BinderException("%s can only be used on unnamed structs", bound_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+		                        " can only be used on unnamed structs"));
 	}
 	bound_function.GetArguments()[0] = child_type;
 

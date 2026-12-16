@@ -105,7 +105,10 @@ void S3Url::ReadQueryParams(std::string_view url_query_param, S3AuthConfig &conf
 			absl::c_replace(sse_c_key, ' ', '+');
 			try {
 				request_options.sse_customer_key = S3SSECustomerKey::Create(sse_c_key);
-			} catch (InvalidInputException &) {
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
+					throw;
+				}
 				throw IOException("Incorrect setting found for s3_sse_c_key, expected a base64-encoded 256-bit key "
 				                  "(percent-encode '+' as %2B, '/' as %2F and '=' as %3D)");
 			}
@@ -202,7 +205,7 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 	auto url_style = url_params.style;
 	bool use_vhost = url_style == S3URLStyle::VIRTUAL_HOSTED;
 	if (use_vhost && url_params.endpoint.IsIPv6()) {
-		throw InvalidInputException("IPv6 S3 endpoints require path-style URLs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("IPv6 S3 endpoints require path-style URLs"));
 	}
 	// A bucket name containing periods (.) is not addressable vhost-style over TLS. Fallback to path style url
 	bool use_path = url_style == S3URLStyle::PATH ||

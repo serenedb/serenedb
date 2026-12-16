@@ -15,7 +15,7 @@ create table tbl${i} (
 );
 
 # Cant drop the sequence because we just added a dependency
-statement error
+statement error (2BP01)
 drop sequence seq;
 ----
 <slt:ignore>CASCADE to drop the dependent objects too.<slt:ignore>

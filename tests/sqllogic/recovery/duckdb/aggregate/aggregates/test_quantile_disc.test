@@ -204,25 +204,25 @@ SELECT quantile_disc(r, 0.1) FROM quantile WHERE 1=0
 NULL
 
 # Invalid usage
-statement error
+statement error (22003)
 SELECT quantile_disc(r, -1.1) FROM quantile
 
-statement error
+statement error (22003)
 SELECT quantile_disc(r, 1.1) FROM quantile
 
-statement error
+statement error (42703)
 SELECT quantile_disc(r, "string") FROM quantile
 
-statement error
+statement error (22004)
 SELECT quantile_disc(r, NULL) FROM quantile
 
-statement error
+statement error (42883)
 SELECT quantile_disc(r) FROM quantile
 
-statement error
+statement error (42883)
 SELECT quantile_disc(r, 0.1, 50) FROM quantile
 
-statement error
+statement error (42P10)
 SELECT quantile_cont(r, q) FROM quantile
 
 statement ok

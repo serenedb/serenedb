@@ -208,7 +208,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCTERef &op) {
 
 		auto cte = recursive_cte_tables.find(op.cte_index);
 		if (cte == recursive_cte_tables.end()) {
-			throw InvalidInputException("Referenced materialized CTE does not exist.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Referenced materialized CTE does not exist."));
 		}
 
 		auto &cast_chunk_scan = chunk_scan.Cast<PhysicalColumnDataScan>();
@@ -233,7 +233,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCTERef &op) {
 	// CreatePlan of a LogicalRecursiveCTE must have happened before.
 	auto cte = recursive_cte_tables.find(op.cte_index);
 	if (cte == recursive_cte_tables.end()) {
-		throw InvalidInputException("Referenced recursive CTE does not exist.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Referenced recursive CTE does not exist."));
 	}
 	auto planning_entry = recursive_cte_planning.find(op.cte_index);
 	if (op.is_recurring && planning_entry != recursive_cte_planning.end() && planning_entry->second.using_key) {
@@ -252,7 +252,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCTERef &op) {
 	if (op.is_recurring) {
 		cte = recurring_cte_tables.find(op.cte_index);
 		if (cte == recurring_cte_tables.end()) {
-			throw InvalidInputException("RECURRING can only be used with USING KEY in recursive CTE.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_RECURSION),
+			                ERR_MSG("RECURRING can only be used with USING KEY in recursive CTE."));
 		}
 	}
 

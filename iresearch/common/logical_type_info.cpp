@@ -233,7 +233,8 @@ PhysicalType EnumTypeInfo::DictType(idx_t size) {
 	} else if (size <= NumericLimits<uint32_t>::Maximum()) {
 		return PhysicalType::UINT32;
 	} else {
-		throw InternalException(absl::StrCat("Enum size must be lower than ", NumericLimits<uint32_t>::Maximum()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Enum size must be lower than ", NumericLimits<uint32_t>::Maximum()));
 	}
 }
 
@@ -264,7 +265,7 @@ unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(const Vector &ordered_d
 	case PhysicalType::UINT32:
 		return make_uniq<EnumTypeInfoTemplated<uint32_t>>(ordered_data, size);
 	default:
-		throw InternalException("Invalid Physical Type for ENUMs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Physical Type for ENUMs"));
 	}
 }
 
@@ -291,7 +292,8 @@ int64_t EnumType::GetPos(const LogicalType &type, const string_t &key) {
 	case PhysicalType::UINT32:
 		return TemplatedGetPos(info.Cast<EnumTypeInfoTemplated<uint32_t>>().GetValues(), key);
 	default:
-		throw InternalException("ENUM can only have unsigned integers (except UINT64) as physical types");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ENUM can only have unsigned integers (except UINT64) as physical types"));
 	}
 }
 
@@ -303,8 +305,8 @@ string_t EnumType::GetString(const LogicalType &type, idx_t pos) {
 unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(Deserializer &deserializer) {
 	auto values_count = deserializer.ReadProperty<idx_t>(200, "values_count");
 	if (values_count > NumericLimits<uint32_t>::Maximum()) {
-		throw SerializationException("Corrupted enum: enum size %llu exceeds maximum %llu", values_count,
-		                             static_cast<idx_t>(NumericLimits<uint32_t>::Maximum()));
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Corrupted enum: enum size ", values_count, " exceeds maximum ",
+		                        NumericLimits<uint32_t>::Maximum()));
 	}
 	auto enum_internal_type = EnumTypeInfo::DictType(values_count);
 	switch (enum_internal_type) {
@@ -315,7 +317,7 @@ unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(Deserializer &deserializer
 	case PhysicalType::UINT32:
 		return EnumTypeInfoTemplated<uint32_t>::Deserialize(deserializer, NumericCast<uint32_t>(values_count));
 	default:
-		throw InternalException("Invalid Physical Type for ENUMs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Physical Type for ENUMs"));
 	}
 }
 
@@ -405,7 +407,7 @@ IntegerLiteralTypeInfo::IntegerLiteralTypeInfo() : LogicalTypeInfo(LogicalTypeIn
 IntegerLiteralTypeInfo::IntegerLiteralTypeInfo(Value constant_value_p)
     : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO), constant_value(std::move(constant_value_p)) {
 	if (constant_value.IsNull()) {
-		throw InternalException("Integer literal cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Integer literal cannot be NULL"));
 	}
 }
 

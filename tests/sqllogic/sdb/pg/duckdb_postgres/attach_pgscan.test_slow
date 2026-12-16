@@ -16,7 +16,7 @@ n
 1
 
 
-query error
+query error (42883)
 SELECT d > '1992-01-01'::VARCHAR
 FROM (VALUES (DATE '1992-01-01')) t(d);
 ----
@@ -60,7 +60,7 @@ x
 7
 8
 
-query error
+query error (42883)
 SELECT d > '1992-01-01'::VARCHAR
 FROM (VALUES (DATE '1992-01-01')) t(d);
 ----

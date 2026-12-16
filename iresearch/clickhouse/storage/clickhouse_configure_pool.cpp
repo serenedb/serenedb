@@ -82,8 +82,9 @@ struct ConfigurePoolBindData : public TableFunctionData {
 		if (catalog_name.second && !(acquire_mode.second && max_connections.second && wait_timeout_millis.second &&
 		                             enable_thread_local_cache.second && max_lifetime_millis.second &&
 		                             idle_timeout_millis.second && enable_reaper_thread.second)) {
-			throw BinderException("'catalog_name' argument must be specified to change any option value on the "
-			                      "connection pool of this catalog");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("'catalog_name' argument must be specified to change any option value on the "
+			                        "connection pool of this catalog"));
 		}
 	}
 };
@@ -160,7 +161,8 @@ static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &in
 	}
 
 	if (!bdata.catalog_name.second && pools.size() == 0) {
-		throw InvalidInputException("Catalog not found, name: '%s'", bdata.catalog_name.first);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Catalog not found, name: '", bdata.catalog_name.first, "'"));
 	}
 
 	// configure the single pool if specified

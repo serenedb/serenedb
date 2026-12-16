@@ -10,6 +10,7 @@ BoundStatement Binder::Bind(CallStatement &stmt) {
 	SelectStatement select_statement;
 	auto select_node = make_uniq<SelectNode>();
 	auto table_function = make_uniq<TableFunctionRef>();
+	table_function->query_location = stmt.function->GetQueryLocation();
 	table_function->function = std::move(stmt.function);
 	select_node->select_list.push_back(make_uniq<StarExpression>());
 	select_node->from_table = std::move(table_function);

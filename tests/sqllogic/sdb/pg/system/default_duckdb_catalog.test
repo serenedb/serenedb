@@ -13,7 +13,7 @@ SELECT has_table_privilege(999999::oid, 'SELECT') AS t,
 t	s	i
 NULL	t	NULL
 
-statement error
+statement error (3F000)
 SELECT pg_schema_size(999999::BIGINT);
 ----
 db error: ERROR: schema with OID 999999 does not exist

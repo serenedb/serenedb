@@ -148,7 +148,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator &op) {
 		}
 		SetBindings(std::move(any_join_bindings), std::move(any_join_types));
 		if (any_join.join_type == JoinType::RIGHT_SEMI || any_join.join_type == JoinType::RIGHT_ANTI) {
-			throw InternalException("RIGHT SEMI/ANTI any join not supported yet");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("RIGHT SEMI/ANTI any join not supported yet"));
 		}
 		VisitOperatorExpressions(op);
 
@@ -259,15 +259,17 @@ unique_ptr<Expression> ColumnBindingResolver::VisitReplace(BoundColumnRefExpress
 		if (!types.empty()) {
 			// LCOV_EXCL_START
 			if (bindings.size() != types.size()) {
-				throw InternalException(
-				    "Failed to bind column reference %s [%d.%d]: inequal num bindings/types (%llu != %llu)",
-				    expr.GetAlias(), expr.Binding().table_index.index, expr.Binding().column_index, bindings.size(),
-				    types.size());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Failed to bind column reference ", SQLQuotedIdentifier::ToString(expr.GetAlias()),
+				                        " [", expr.Binding().table_index.index, ".", expr.Binding().column_index.GetIndex(),
+				                        "]: inequal num bindings/types (", bindings.size(), " != ", types.size(), ")"));
 			}
 			if (expr.GetReturnType() != types[i]) {
-				throw InternalException("Failed to bind column reference %s [%d.%d]: inequal types (%s != %s)",
-				                        expr.GetAlias(), expr.Binding().table_index.index, expr.Binding().column_index,
-				                        expr.GetReturnType().ToString(), types[i].ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Failed to bind column reference ", SQLQuotedIdentifier::ToString(expr.GetAlias()),
+				                        " [", expr.Binding().table_index.index, ".", expr.Binding().column_index.GetIndex(),
+				                        "]: inequal types (", expr.GetReturnType().ToString(), " != ", types[i].ToString(),
+				                        ")"));
 			}
 			// LCOV_EXCL_STOP
 		}
@@ -280,9 +282,10 @@ unique_ptr<Expression> ColumnBindingResolver::VisitReplace(BoundColumnRefExpress
 	// LCOV_EXCL_START
 	// could not bind the column reference, this should never happen and indicates a bug in the code
 	// generate an error message
-	throw InternalException("Failed to bind column reference %s [%d.%d] (bindings: %s)", expr.GetAlias(),
-	                        expr.Binding().table_index.index, expr.Binding().column_index,
-	                        LogicalOperator::ColumnBindingsToString(bindings));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Failed to bind column reference ", SQLQuotedIdentifier::ToString(expr.GetAlias()), " [",
+	                        expr.Binding().table_index.index, ".", expr.Binding().column_index.GetIndex(), "] (bindings: ",
+	                        LogicalOperator::ColumnBindingsToString(bindings), ")"));
 	// LCOV_EXCL_STOP
 }
 

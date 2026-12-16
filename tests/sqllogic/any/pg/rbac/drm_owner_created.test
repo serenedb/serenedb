@@ -77,7 +77,7 @@ db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE doc_vedernikoff;
 ----
 db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -133,7 +133,7 @@ db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE doc_vedernikoff;
 ----
 db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -188,7 +188,7 @@ db error: ERROR: role "doc_kostya" cannot be dropped because some objects depend
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE doc_kostya;
 ----
 db error: ERROR: role "doc_kostya" cannot be dropped because some objects depend on it<slt:ignore>
@@ -252,7 +252,7 @@ db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE doc_vedernikoff;
 ----
 db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -296,7 +296,7 @@ db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE doc_vedernikoff;
 ----
 db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

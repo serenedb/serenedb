@@ -175,15 +175,23 @@ class ConnectionContext final : public duckdb::ClientContext {
   }
   void PreventInTransactionBlock(std::string_view statement) const;
 
-  void AddNotice(irs::pg::SqlErrorData notice) {
-    auto* node = new NoticeNode{std::move(notice), nullptr};
+  void AddNotice(irs::pg::NoticeLevel level, irs::pg::SqlErrorData notice) {
+    auto* node = new NoticeNode{std::move(notice), level, nullptr};
     node->next = _notices.load(std::memory_order_relaxed);
     while (!_notices.compare_exchange_weak(
       node->next, node, std::memory_order_release, std::memory_order_relaxed)) {
     }
   }
 
+  bool EmitNotice(irs::pg::NoticeLevel level,
+                  irs::pg::SqlErrorData notice) final {
+    AddNotice(level, std::move(notice));
+    return true;
+  }
+
   bool HasNotices() const { return _notices.load(std::memory_order_relaxed); }
+
+  bool SendsNotice(irs::pg::NoticeLevel level);
 
   template<typename Fn>
   void ConsumeNotices(Fn&& fn) {
@@ -200,7 +208,7 @@ class ConnectionContext final : public duckdb::ClientContext {
     };
     while (fifo) {
       std::unique_ptr<NoticeNode> current{std::exchange(fifo, fifo->next)};
-      fn(current->data);
+      fn(current->data, current->level);
     }
   }
 
@@ -262,7 +270,6 @@ class ConnectionContext final : public duckdb::ClientContext {
   std::unique_ptr<replication::OriginSession> replication_origin;
 
   void ValidateIsolationLevel(duckdb::TransactionIsolationLevel level) final;
-  bool EmitWarning(const char* message, std::string_view subtype) final;
   void OnSettingChange(const std::string& name, duckdb::SetScope scope,
                        const duckdb::Value& previous) final;
   void OnQueryBegin() final;
@@ -283,6 +290,7 @@ class ConnectionContext final : public duckdb::ClientContext {
  private:
   struct NoticeNode {
     irs::pg::SqlErrorData data;
+    irs::pg::NoticeLevel level;
     NoticeNode* next;
   };
 

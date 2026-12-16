@@ -24,14 +24,15 @@ const char *S3Provider::GetVersionParameterName(HTTPObjectVersionType type) {
 	case HTTPObjectVersionType::GCS_GENERATION:
 		return "gcs_generation";
 	default:
-		throw InternalException("Object version is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Object version is not set"));
 	}
 }
 
 HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, const string &value) {
 	if (type == HTTPObjectVersionType::S3_VERSION_ID) {
 		if (value.empty()) {
-			throw InvalidInputException("%s cannot be empty", GetVersionParameterName(type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG(GetVersionParameterName(type), " cannot be empty"));
 		}
 		return HTTPObjectVersion(type, value);
 	}
@@ -40,7 +41,8 @@ HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, cons
 	const auto end = value.data() + value.size();
 	const auto [parsed_end, error] = fast_float::from_chars(value.data(), end, generation);
 	if (error != std::errc {} || parsed_end != end || generation == 0) {
-		throw InvalidInputException("%s must be a positive uint64 decimal", GetVersionParameterName(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(GetVersionParameterName(type), " must be a positive uint64 decimal"));
 	}
 	return HTTPObjectVersion(type, absl::StrCat(generation));
 }
@@ -54,11 +56,11 @@ HTTPObjectVersion S3Provider::ParseObjectVersion(S3ProviderType provider, unorde
 			continue;
 		}
 		if (type == HTTPObjectVersionType::GCS_GENERATION && provider != S3ProviderType::GCS) {
-			throw InvalidInputException("%s is only supported for GCS URLs", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(name, " is only supported for GCS URLs"));
 		}
 		if (result.IsSet()) {
-			throw InvalidInputException("%s and %s cannot be combined", name,
-			                            GetVersionParameterName(result.GetType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG(name, " and ", GetVersionParameterName(result.GetType()), " cannot be combined"));
 		}
 		result = ParseVersionValue(type, entry->second);
 		query_params.erase(entry);
@@ -91,11 +93,12 @@ const char *S3Provider::GetVersionQueryParameter(const HTTPObjectVersion &versio
 		return "versionId";
 	case HTTPObjectVersionType::GCS_GENERATION:
 		if (GetType() != S3ProviderType::GCS) {
-			throw InvalidInputException("GCS generation selection requires a GCS provider");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("GCS generation selection requires a GCS provider"));
 		}
 		return "generation";
 	default:
-		throw InternalException("Object version is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Object version is not set"));
 	}
 }
 
@@ -116,7 +119,8 @@ void S3Provider::ApplyReadCondition(const HTTPReadCondition &condition, HTTPHead
 		return;
 	}
 	if (GetType() != S3ProviderType::GCS) {
-		throw InvalidInputException("GCS generation checks require a GCS provider");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("GCS generation checks require a GCS provider"));
 	}
 	headers["x-goog-if-generation-match"] = condition.value;
 }
@@ -178,19 +182,21 @@ Value S3UrlScheme::NormalizeAliases(const Value &aliases) {
 	}
 	for (auto &element : ListValue::GetChildren(aliases)) {
 		if (element.IsNull()) {
-			throw InvalidInputException("s3_url_scheme_aliases does not accept NULL elements");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("s3_url_scheme_aliases does not accept NULL elements"));
 		}
 		auto alias = StringUtil::Lower(element.ToString());
 		StringUtil::Trim(alias);
 		if (!SchemeSyntaxIsValid(alias)) {
-			throw InvalidInputException("Invalid URL scheme alias '%s': provide bare scheme names such as 'oss'",
-			                            element.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid URL scheme alias '", element.ToString(),
+			                        "': provide bare scheme names such as 'oss'"));
 		}
 		if (SchemeIsReserved(alias)) {
-			throw InvalidInputException(
-			    "Scheme '%s' is already handled by a built-in filesystem and cannot be added to "
-			    "'s3_url_scheme_aliases'",
-			    alias);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Scheme '", alias,
+			                        "' is already handled by a built-in filesystem and cannot be added to "
+			                        "'s3_url_scheme_aliases'"));
 		}
 		if (absl::c_linear_search(seen, alias)) {
 			continue;
@@ -297,7 +303,8 @@ vector<string> S3SecretConfig::DefaultSecretScope(const string &secret_type) {
 	if (secret_type == AWS_SECRET_TYPE) {
 		return {""};
 	}
-	throw InternalException("Unknown secret type found in httpfs extension: '%s'", secret_type);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Unknown secret type found in httpfs extension: '", secret_type, "'"));
 }
 
 void S3SecretConfig::SetSecretNamedParameters(const string &secret_type, CreateSecretFunction &function) {

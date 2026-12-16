@@ -29,9 +29,16 @@ struct VectorStringCastOperator {
 template <class RESULT_TYPE, class INPUT_TYPE>
 [[gnu::noinline]] RESULT_TYPE VectorTryCastFailure(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
                                                    VectorTryCastData &data) {
+	const bool out_of_range = TypeIsNumber<INPUT_TYPE>() && TypeIsNumber<RESULT_TYPE>();
+	const bool datetime_text = std::is_same_v<INPUT_TYPE, string_t> && TypeIsDateTime<RESULT_TYPE>();
+	const bool datetime_out_of_range = TypeIsDateTime<INPUT_TYPE>() || TypeIsDateTime<RESULT_TYPE>();
 	return HandleVectorCastError::Operation<RESULT_TYPE>(
 	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(), mask,
-	    idx, data);
+	    idx, data,
+	    out_of_range            ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
+	    : datetime_text         ? ERRCODE_INVALID_DATETIME_FORMAT
+	    : datetime_out_of_range ? ERRCODE_DATETIME_VALUE_OUT_OF_RANGE
+	                            : ERRCODE_INVALID_TEXT_REPRESENTATION);
 }
 
 template <class RESULT_TYPE, class INPUT_TYPE>
@@ -183,7 +190,7 @@ struct VectorCastHelpers {
 			return TemplatedDecimalCast<T, hugeint_t, TryCastToDecimal>(source, result, count, parameters, width,
 			                                                            scale);
 		default:
-			throw InternalException("Unimplemented internal type for decimal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented internal type for decimal"));
 		}
 	}
 

@@ -177,7 +177,7 @@ IcebergLoadTableResult IcebergLoadTableRequest::Execute(ClientContext &context, 
 		unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result->body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(result->body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(result->body));
 		}
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
 		return ret;
@@ -221,7 +221,7 @@ IRCAPI::GetTableCredentials(ClientContext &context, IcebergCatalog &catalog, con
 		unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result->body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(result->body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(result->body));
 		}
 		ret.status_ = result->status;
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
@@ -237,7 +237,8 @@ IRCAPI::GetTableCredentials(ClientContext &context, IcebergCatalog &catalog, con
 APIResult<unique_ptr<const rest_api_objects::GetNamespaceResponse>>
 IRCAPI::GetNamespace(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema) {
 	if (catalog.supported_urls.find("GET /v1/{prefix}/namespaces/{namespace}") == catalog.supported_urls.end()) {
-		throw NotImplementedException("This Iceberg REST catalog server does not support this operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This Iceberg REST catalog server does not support this operation"));
 	}
 
 	auto ret = APIResult<unique_ptr<const rest_api_objects::GetNamespaceResponse>>();
@@ -258,7 +259,7 @@ IRCAPI::GetNamespace(ClientContext &context, IcebergCatalog &catalog, const Iceb
 		unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result->body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(result->body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(result->body));
 		}
 		ret.status_ = result->status;
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
@@ -325,7 +326,8 @@ IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context
 		auto list_tables_response = rest_api_objects::ListTablesResponse::FromJSON(root);
 
 		if (!list_tables_response.identifiers) {
-			throw NotImplementedException("List of 'identifiers' is missing, missing support for Iceberg V1");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("List of 'identifiers' is missing, missing support for Iceberg V1"));
 		}
 		auto &identifiers = *list_tables_response.identifiers;
 
@@ -549,7 +551,8 @@ void IRCAPI::CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCata
                                              const vector<string> &namespace_items) {
 	if (catalog.supported_urls.find("POST /v1/{prefix}/namespaces/{namespace}/properties") ==
 	    catalog.supported_urls.end()) {
-		throw NotImplementedException("This Iceberg REST catalog server does not support this operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This Iceberg REST catalog server does not support this operation"));
 	}
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
@@ -602,7 +605,7 @@ rest_api_objects::LoadTableResult IRCAPI::CommitNewTable(ClientContext &context,
 		// Non-200 already classified by HTTP status; rethrow so the status survives.
 		throw;
 	} catch (const std::exception &e) {
-		throw InvalidConfigurationException("Request to '%s' failed: %s", url_builder.GetURLEncoded(), e.what());
+		ErrorData(e).Throw(absl::StrCat("Request to '", url_builder.GetURLEncoded(), "' failed: "));
 	}
 }
 
@@ -695,7 +698,7 @@ IcebergLoadViewResult IcebergLoadViewRequest::Execute(ClientContext &context, Ic
 		unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(response->body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(response->body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(response->body));
 		}
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
 		return ret;
@@ -719,9 +722,10 @@ void IRCAPI::CommitNewView(ClientContext &context, IcebergCatalog &catalog, cons
 	headers.Insert("Content-Type", "application/json");
 	auto response = catalog.auth_handler->Request(RequestType::POST_REQUEST, context, url_builder, headers, json_body);
 	if (response->status != HTTPStatusCode::OK_200) {
-		throw InvalidConfigurationException(
-		    "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		    url_builder.GetURLEncoded(), magic_enum::enum_name(response->status), response->reason, response->body);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(response->status), "), with reason: ", response->reason,
+		                        ", body: ", response->body));
 	}
 }
 
@@ -737,9 +741,10 @@ void IRCAPI::CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, c
 	HTTPHeaders headers(*context.db);
 	auto response = catalog.auth_handler->Request(RequestType::DELETE_REQUEST, context, url_builder, headers);
 	if (response->status != HTTPStatusCode::NoContent_204 && response->status != HTTPStatusCode::OK_200) {
-		throw InvalidConfigurationException(
-		    "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		    url_builder.GetURLEncoded(), magic_enum::enum_name(response->status), response->reason, response->body);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(response->status), "), with reason: ", response->reason,
+		                        ", body: ", response->body));
 	}
 }
 
@@ -754,10 +759,9 @@ rest_api_objects::CatalogConfig IRCAPI::GetCatalogConfig(ClientContext &context,
 	HTTPHeaders headers(*context.db);
 	auto response = catalog.auth_handler->Request(RequestType::GET_REQUEST, context, url_builder, headers, body);
 	if (response->status != HTTPStatusCode::OK_200) {
-		// Attach-time config read (not a commit path), so this keeps InvalidConfigurationException.
-		throw InvalidConfigurationException("Request to '%s' returned a non-200 status code (%s), with reason: %s",
-		                                    url_builder.GetURLEncoded(), magic_enum::enum_name(response->status),
-		                                    response->reason);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(response->status), "), with reason: ", response->reason));
 	}
 	auto doc = ICUtils::APIResultToDoc(response->body);
 	auto root = doc->GetRoot();

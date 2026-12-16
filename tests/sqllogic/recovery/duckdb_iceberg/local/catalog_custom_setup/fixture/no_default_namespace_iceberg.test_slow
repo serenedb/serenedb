@@ -47,7 +47,7 @@ SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
 
 # creating an unqualified name has no namespace to resolve to. duckdb resolves the target namespace up front,
 # so it reports the missing default schema itself
-statement error
+statement error (3F000)
 CREATE TABLE my_datalake.T2 AS SELECT 43;
 ----
 <REGEX>:.*has no default schema.*
@@ -55,31 +55,31 @@ CREATE TABLE my_datalake.T2 AS SELECT 43;
 
 # an unqualified reference is not resolved against this catalog at all - duckdb never probes a catalog that
 # reports no default schema, so the name simply does not resolve
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.T;
 ----
 <REGEX>:.*does not exist.*
 
 
-statement error
+statement error (42P01)
 INSERT INTO my_datalake.T VALUES (1);
 ----
 <REGEX>:.*does not exist.*
 
 
-statement error
+statement error (42P01)
 DELETE FROM my_datalake.T;
 ----
 <REGEX>:.*does not exist.*
 
 
-statement error
+statement error (42P01)
 DROP TABLE my_datalake.T;
 ----
 <REGEX>:.*does not exist.*
 
 
-statement error
+statement error (42P01)
 DESCRIBE my_datalake.T;
 ----
 <REGEX>:.*does not exist.*

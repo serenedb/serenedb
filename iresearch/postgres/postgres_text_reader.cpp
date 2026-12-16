@@ -70,8 +70,9 @@ struct PostgresStructParser {
 
 	void AddString(const string &str, bool &quoted) {
 		if (column_offset >= data.ColumnCount()) {
-			throw InvalidInputException("Too many columns in data for parsing struct - string %s - expected %d", str,
-			                            data.ColumnCount());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Too many columns in data for parsing struct - string ", str, " - expected ",
+			                        data.ColumnCount()));
 		}
 		auto &col = data.data[column_offset];
 		if (!quoted && str == "NULL") {
@@ -84,8 +85,9 @@ struct PostgresStructParser {
 
 	void Finish() {
 		if (column_offset != data.ColumnCount()) {
-			throw InvalidInputException("Missing columns in data for parsing struct - expected %d but got %d",
-			                            data.ColumnCount(), column_offset);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Missing columns in data for parsing struct - expected ", data.ColumnCount(),
+			                        " but got ", column_offset));
 		}
 		row_offset++;
 	}
@@ -108,7 +110,8 @@ struct PostgresCTIDParser {
 
 	void Finish() {
 		if (values.size() != 2) {
-			throw InvalidInputException("CTID mismatch - expected (page_index, row_in_page)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("CTID mismatch - expected (page_index, row_in_page)"));
 		}
 	}
 
@@ -120,8 +123,9 @@ void ParsePostgresNested(T &parser, string_t list, char start, char end) {
 	auto str = list.GetData();
 	auto size = list.GetSize();
 	if (size == 0 || str[0] != start || str[size - 1] != end) {
-		throw InvalidInputException("Invalid Postgres list - expected %s...%s - got %s", std::string_view(&start, 1),
-		                            std::string_view(&end, 1), list.AsView());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Invalid Postgres list - expected ", std::string_view(&start, 1), "...",
+		                        std::string_view(&end, 1), " - got ", list.AsView()));
 	}
 	parser.Initialize();
 	bool quoted = false;
@@ -161,7 +165,8 @@ void ParsePostgresNested(T &parser, string_t list, char start, char end) {
 		case '}':
 		case ')':
 			if (delims.empty() || delims.back() != c) {
-				throw InvalidInputException("Failed to convert list %s - mismatch in brackets", list.AsView());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("Failed to convert list ", list.AsView(), " - mismatch in brackets"));
 			}
 			delims.pop_back();
 			current_string += c;
@@ -312,10 +317,11 @@ void PostgresTextReader::ConvertBlob(Vector &source, Vector &target, idx_t count
 		auto str = blob_str.GetData();
 		auto size = blob_str.GetSize();
 		if (size < 2 || str[0] != '\\' || str[1] != 'x') {
-			throw InvalidInputException("Incorrect blob format - expected \\x... for blob");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Incorrect blob format - expected \\x... for blob"));
 		}
 		if (size % 2 != 0) {
-			throw InvalidInputException("Blob size must be modulo 2 (\\xAA)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Blob size must be modulo 2 (\\xAA)"));
 		}
 		string result_blob;
 		for (idx_t i = 2; i < size; i += 2) {
@@ -349,7 +355,7 @@ static void ConvertGeometry(Vector &source, Vector &target, idx_t count) {
 		const auto data = blob_str.GetData();
 		const auto size = blob_str.GetSize();
 		if (size % 2 != 0) {
-			throw InvalidInputException("Blob size must be modulo 2 (\\xAA)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Blob size must be modulo 2 (\\xAA)"));
 		}
 
 		// Reset buffer
@@ -360,7 +366,8 @@ static void ConvertGeometry(Vector &source, Vector &target, idx_t count) {
 			int byte_a = Blob::HEX_MAP[static_cast<uint8_t>(data[i])];
 			int byte_b = Blob::HEX_MAP[static_cast<uint8_t>(data[i + 1])];
 			if (byte_a == -1 || byte_b == -1) {
-				throw InvalidInputException("Invalid character in HEX WKB string: '%c%c'", byte_a, byte_b);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("Invalid character in HEX WKB string: '", std::string_view(data + i, 2), "'"));
 			}
 
 			result_blob += UnsafeNumericCast<data_t>((byte_a << 4) + byte_b);
@@ -368,14 +375,15 @@ static void ConvertGeometry(Vector &source, Vector &target, idx_t count) {
 
 		// Finally convert from WKB (which will handle big-endian format too)
 		if (!Geometry::FromBinary(result_blob, result[out_idx], StringVector::GetStringHeap(target), true)) {
-			throw InvalidInputException("Failed to parse geometry from WKB - invalid format");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+			                ERR_MSG("Failed to parse geometry from WKB - invalid format"));
 		}
 	}
 }
 
 void PostgresTextReader::ConvertVector(Vector &source, Vector &target, const PostgresType &postgres_type, idx_t count) {
 	if (source.GetType().id() != LogicalTypeId::VARCHAR) {
-		throw InternalException("Source needs to be VARCHAR");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Source needs to be VARCHAR"));
 	}
 	if (postgres_type.info == PostgresTypeAnnotation::CTID) {
 		ConvertCTID(source, target, count);

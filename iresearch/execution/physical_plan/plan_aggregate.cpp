@@ -195,7 +195,8 @@ static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate 
 			case PhysicalType::UINT64:
 				return GetRangeHugeint<uint64_t>(nstats);
 			default:
-				throw InternalException("Unsupported type for perfect hash (should be caught before)");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Unsupported type for perfect hash (should be caught before)"));
 			}
 		}();
 

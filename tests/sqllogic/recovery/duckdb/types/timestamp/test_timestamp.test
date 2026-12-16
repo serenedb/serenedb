@@ -35,13 +35,13 @@ SELECT timestamp '    2017-07-23     13:10:11    ';
 2017-07-23 13:10:11
 
 # other trailing, preceding, or middle gunk is not accepted
-statement error
+statement error (22007)
 SELECT timestamp '    2017-07-23     13:10:11    AA';
 
-statement error
+statement error (22007)
 SELECT timestamp 'AA2017-07-23 13:10:11';
 
-statement error
+statement error (22007)
 SELECT timestamp '2017-07-23A13:10:11';
 
 query
@@ -66,7 +66,7 @@ SELECT MAX(t) FROM timestamp;
 ----
 2008-02-01 00:00:01
 
-statement error
+statement error (42883)
 SELECT SUM(t) FROM timestamp
 
 query
@@ -74,16 +74,16 @@ SELECT AVG(t) FROM timestamp
 ----
 2007-11-14 11:44:19.142857
 
-statement error
+statement error (42883)
 SELECT t+t FROM timestamp
 
-statement error
+statement error (42883)
 SELECT t*t FROM timestamp
 
-statement error
+statement error (42883)
 SELECT t/t FROM timestamp
 
-statement error
+statement error (42883)
 SELECT t%t FROM timestamp
 
 query rowsort
@@ -150,5 +150,5 @@ SELECT TIMESTAMP '100000-01-01 00:00:01.5'::VARCHAR
 100000-01-01 00:00:01.5
 
 # Avoid infinite recursion.
-statement error invalid timestamp field format
+statement error (22007) invalid timestamp field format
 SELECT CAST(REPEAT('1992-02-02 ', 100000) AS TIMESTAMP);

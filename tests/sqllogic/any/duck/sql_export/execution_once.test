@@ -18,7 +18,7 @@ SELECT nextval('exported_calls')
 ----
 4
 
-statement error generated execution failed
+statement error (P0001) generated execution failed
 SELECT CASE WHEN nextval('exported_calls')=5 THEN error('generated execution failed') ELSE 0 END
 
 query

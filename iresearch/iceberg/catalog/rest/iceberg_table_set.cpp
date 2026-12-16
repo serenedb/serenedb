@@ -158,7 +158,7 @@ void IcebergTableSet::ScanEagerEntries(ClientContext &context, const std::functi
 				ApplyLoadResult(context, load->table, executor.WaitAndTakeResult(*load->result), *load->publication);
 			} catch (std::exception &ex) {
 				ErrorData error(ex);
-				if (error.Type() == ExceptionType::INTERRUPT || executor.HasError()) {
+				if (error.Code() == ERRCODE_QUERY_CANCELED || executor.HasError()) {
 					throw;
 				}
 				context.InterruptCheck();
@@ -204,7 +204,7 @@ IcebergTableSchemaVersion &IcebergTableSet::GetOrCreateDummy(IcebergTable &table
 	}
 	auto result = table_entry.get();
 	if (result->name.empty()) {
-		throw InternalException("IcebergTableSet::CreateEntry called with empty name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergTableSet::CreateEntry called with empty name"));
 	}
 	table_info.dummy_entry = std::move(table_entry);
 	return *table_info.dummy_entry;
@@ -241,10 +241,12 @@ void IcebergTableSet::DropEntry(ClientContext &context, DropInfo &info, bool del
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return;
 		}
-		throw CatalogException("Table %s does not exist", table_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+		                ERR_MSG("Table ", SQLQuotedIdentifier::ToString(table_name), " does not exist"));
 	}
 	if (info.cascade) {
-		throw NotImplementedException("DROP TABLE <table_name> CASCADE is not supported for Iceberg tables currently");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DROP TABLE <table_name> CASCADE is not supported for Iceberg tables currently"));
 	}
 	if (delete_entry) {
 		entries.erase(entry);
@@ -262,7 +264,7 @@ void IcebergTableSet::RenameEntry(const string &name, const string &new_name, Ic
 	annotated_lock_guard<annotated_mutex> lock(entry_lock);
 	auto source = entries.find(name);
 	if (source == entries.end()) {
-		throw CatalogException("Table %s does not exist", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE), ERR_MSG("Table ", name, " does not exist"));
 	}
 	entries.erase(source);
 	shared_ptr<IcebergTable> old_version;
@@ -284,7 +286,7 @@ void IcebergTableSet::LoadEntriesInternal(ClientContext &context) {
 	auto result = executor.Schedule(IcebergListTablesRequest(schema.namespace_items));
 	auto tables = executor.WaitAndTakeResult(*result);
 	if (context.IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	ApplyListResult(std::move(tables));
 	{
@@ -319,17 +321,18 @@ static Value ParseTableProperty(TableFunctionBinder &binder, ClientContext &cont
 	auto expr = expr_ref.Copy();
 	auto bound_expr = binder.Bind(expr);
 	if (bound_expr->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
 	if (val.IsNull()) {
-		throw BinderException("NULL is not supported as a valid option for '%s'", property_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("NULL is not supported as a valid option for '", property_name, "'"));
 	}
 	auto casted_val = val.DefaultTryCastAs(type, nullptr, true);
 	if (!casted_val) {
-		throw InvalidInputException("Can't cast '%s' property (%s) to %s", property_name, val.ToString(),
-		                            type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Can't cast '", property_name, "' property (",
+		                                                        val.ToString(), ") to ", type.ToString()));
 	}
 	return std::move(*casted_val);
 }
@@ -362,10 +365,12 @@ IcebergTable &IcebergTableSet::CreateNewEntry(ClientContext &context, IcebergCat
 		                                     LogicalType::INTEGER)
 		                      .GetValue<int32_t>();
 		if (iceberg_version.GetIndex() < 1) {
-			throw InvalidInputException("The lowest supported iceberg version is 1!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("The lowest supported iceberg version is 1!"));
 		}
 		if (iceberg_version.GetIndex() > MAX_ICEBERG_FORMAT_VERSION) {
-			throw InvalidInputException("The highest supported iceberg version is %d!", MAX_ICEBERG_FORMAT_VERSION);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("The highest supported iceberg version is ", MAX_ICEBERG_FORMAT_VERSION, "!"));
 		}
 	} else {
 		Value default_version_value;
@@ -661,8 +666,13 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 		auto parser = Parser::GetBuiltinParser();
 		try {
 			parser.ParseQuery(view_sql);
-		} catch (const ParserException &ex) {
-			const auto parser_error = ErrorData(ex).RawMessage();
+		} catch (const irs::SqlException &ex) {
+			const auto category = ERRCODE_TO_CATEGORY(ex.Error().errcode);
+			if (category != ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION && category != ERRCODE_DATA_EXCEPTION &&
+			    category != ERRCODE_FEATURE_NOT_SUPPORTED && category != ERRCODE_PROGRAM_LIMIT_EXCEEDED) {
+				throw;
+			}
+			const auto &parser_error = ex.Message();
 			unsupported_reason = absl::StrCat("its SQL cannot be parsed: ", parser_error);
 			DUCKDB_LOG_DEBUG(context, "View '%s' SQL could not be parsed: %s", view_name, parser_error);
 		}

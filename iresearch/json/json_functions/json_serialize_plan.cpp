@@ -44,11 +44,12 @@ public:
 static unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
-		throw BinderException("json_serialize_plan takes at least one argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("json_serialize_plan takes at least one argument"));
 	}
 
 	if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
-		throw InvalidTypeException("json_serialize_plan first argument must be a VARCHAR");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("json_serialize_plan first argument must be a VARCHAR"));
 	}
 
 	// Optional arguments
@@ -63,32 +64,37 @@ static unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &i
 		auto &alias = arg->GetAlias();
 		if (alias == "skip_null") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_plan: 'skip_null' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_plan: 'skip_null' argument must be a boolean"));
 			}
 			skip_if_null = BooleanValue::Get(input.GetConstant(i));
 		} else if (alias == "skip_empty") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_plan: 'skip_empty' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_plan: 'skip_empty' argument must be a boolean"));
 			}
 			skip_if_empty = BooleanValue::Get(input.GetConstant(i));
 		} else if (alias == "skip_default") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_plan: 'skip_default' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_plan: 'skip_default' argument must be a boolean"));
 			}
 			skip_if_default = BooleanValue::Get(input.GetConstant(i));
 		} else if (alias == "format") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_plan: 'format' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_plan: 'format' argument must be a boolean"));
 			}
 			format = BooleanValue::Get(input.GetConstant(i));
 		} else if (alias == "optimize") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("json_serialize_plan: 'optimize' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("json_serialize_plan: 'optimize' argument must be a boolean"));
 			}
 			optimize = BooleanValue::Get(input.GetConstant(i));
 		} else {
-			throw BinderException(
-			    absl::StrCat("json_serialize_plan: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("json_serialize_plan: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
 		}
 	}
 	return make_uniq<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
@@ -115,7 +121,7 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 	const auto &info = func_expr.BindInfo()->Cast<JsonSerializePlanBindData>();
 
 	if (!state.HasContext()) {
-		throw InvalidInputException("json_serialize_plan: No client context available");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("json_serialize_plan: No client context available"));
 	}
 	auto &context = state.GetContext();
 
@@ -152,7 +158,8 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 
 					string operator_name;
 					if (!OperatorSupportsSerialization(*plan, operator_name)) {
-						throw InvalidInputException("Operator '%s' does not support serialization", operator_name);
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+						                ERR_MSG("Operator '", operator_name, "' does not support serialization"));
 					}
 
 					auto plan_json = JsonSerializer::Serialize(*plan, builder, info.skip_if_null, info.skip_if_empty,
@@ -169,13 +176,17 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 				writer.Boolean(true);
 				// error type and message
 				writer.Key("error_type");
-				writer.String(StringUtil::Lower(Exception::ExceptionTypeToString(error.Type())));
+				writer.String(SqlState(error.Code()).c_str());
 				writer.Key("error_message");
 				writer.String(error.RawMessage().c_str());
 				// add extra info
 				for (auto &entry : error.ExtraInfo()) {
 					writer.Key(entry.first.c_str());
 					writer.String(entry.second.c_str());
+				}
+				if (error.Error().location.IsValid() && !error.ExtraInfo().contains("position")) {
+					writer.Key("position");
+					writer.String(absl::StrCat(error.Error().location.offset).c_str());
 				}
 				writer.EndObject();
 			}

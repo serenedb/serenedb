@@ -36,9 +36,9 @@ from (select sum(total_compressed_size) total_size from parquet_metadata('${__TE
 t
 
 # cannot be 0
-statement error
+statement error (22023)
 copy (select 42) to '${__TEST_DIR__}/zero.parquet' (format parquet, data_page_size_limit 0);
 
 # cannot exceed the 100MB maximum
-statement error
+statement error (22023)
 copy (select 42) to '${__TEST_DIR__}/too_big.parquet' (format parquet, data_page_size_limit 104857601);

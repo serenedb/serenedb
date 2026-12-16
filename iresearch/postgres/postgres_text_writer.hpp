@@ -64,9 +64,11 @@ public:
 			break;
 		case '\0':
 			if (!state.has_null_byte_replacement) {
-				throw InvalidInputException("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not "
-				                            "support NULL-bytes in VARCHAR values.\n* SET pg_null_byte_replacement='' "
-				                            "to remove NULL bytes or replace them with another character");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+				                ERR_MSG("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not support "
+				                        "NULL-bytes in VARCHAR values."),
+				                ERR_HINT("SET pg_null_byte_replacement='' to remove NULL bytes or replace them with "
+				                         "another character"));
 			}
 			for (const auto replacement_chr : state.null_byte_replacement) {
 				WriteChar(replacement_chr);
@@ -88,7 +90,7 @@ public:
 
 	void WriteValue(Vector &col, idx_t r) {
 		if (col.GetType().id() != LogicalTypeId::VARCHAR) {
-			throw InternalException("Text format can only write VARCHAR columns");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Text format can only write VARCHAR columns"));
 		}
 		if (FlatVector::IsNull(col, r)) {
 			WriteNull();

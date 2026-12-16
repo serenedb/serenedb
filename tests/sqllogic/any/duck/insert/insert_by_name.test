@@ -44,18 +44,18 @@ FROM "My Table"
 NULL	1
 
 # name does not exist
-statement error xxx
+statement error (42703) xxx
 INSERT INTO integers BY NAME SELECT 1 AS xxx
 
 # duplicate names
-statement error i
+statement error (42701) i
 INSERT INTO integers BY NAME SELECT 1 AS i, 2 AS i
 
-statement error i
+statement error (42701) i
 INSERT INTO integers (i, i) SELECT 1, 2
 
 # rowid
-statement error rowid
+statement error (42703) rowid
 INSERT INTO integers BY NAME SELECT 1 AS rowid
 
 # generated column
@@ -65,15 +65,15 @@ CREATE TABLE tbl (
 	total_price AS ((price)::DATE)
 );
 
-statement error generated
+statement error (428C9) generated
 INSERT INTO tbl BY NAME SELECT 1 AS total_price
 
 # insert by name with values list
-statement error INSERT BY NAME
+statement error (42601) INSERT BY NAME
 INSERT INTO integers BY NAME VALUES (42, 84);
 
 # insert by name with columns list
-statement error explicit column list
+statement error (42601) explicit column list
 INSERT INTO integers BY NAME (i) SELECT 1 AS j
 
 statement ok

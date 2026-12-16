@@ -36,13 +36,13 @@ COMMIT;
 
 # This fails because the schema has been dropped
 connection con1
-statement error
+statement error (40001)
 COMMIT;
 
-statement error Schema with name foo does not exist!
+statement error (3F000) Schema with name foo does not exist!
 DROP SCHEMA foo CASCADE;
 
-statement error
+statement error (42P01)
 select * from foo.bar;
 ----
 <slt:ignore>Table with name "foo.bar" does not exist because schema "foo" does not exist.<slt:ignore>

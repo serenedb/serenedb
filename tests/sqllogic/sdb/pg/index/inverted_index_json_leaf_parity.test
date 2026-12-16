@@ -29,7 +29,7 @@ count
 
 
 # An object leaf is refused at commit.
-statement error
+statement error (42804)
 INSERT INTO jlp VALUES (9991, '{"nested":{"a":1}}'::json);
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
@@ -63,7 +63,7 @@ count
 
 # A later object leaf is still refused -- the recovery above did not make the
 # check permissive.
-statement error
+statement error (42804)
 INSERT INTO jlp VALUES (9992, '{"nested":[1,2]}'::json);
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
@@ -77,7 +77,7 @@ CREATE TABLE jlp_build(id INTEGER, doc JSON);
 statement ok
 INSERT INTO jlp_build VALUES (1, '{"nested":{"a":1}}'::json);
 
-statement error
+statement error (42804)
 CREATE INDEX jlp_build_idx ON jlp_build USING inverted(id, (doc->'nested'));
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array

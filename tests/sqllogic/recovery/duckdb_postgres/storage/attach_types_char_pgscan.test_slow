@@ -35,7 +35,7 @@ foreach plain FALSE TRUE
 statement ok
 SET pg_use_text_protocol = ${plain}
 
-statement error value too long
+statement error (22001) value too long
 INSERT INTO chars VALUES ('this string is too long')
 
 statement ok
@@ -88,7 +88,7 @@ world	5
 statement ok
 SET pg_use_text_protocol = ${plain}
 
-statement error value too long
+statement error (22001) value too long
 INSERT INTO varchars_fixed_len VALUES ('this string is too long')
 
 endloop

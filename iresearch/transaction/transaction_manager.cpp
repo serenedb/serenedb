@@ -11,7 +11,7 @@ TransactionManager::~TransactionManager() {
 }
 
 void TransactionManager::PushAttach(Transaction &transaction, AttachedDatabase &attached_db) {
-	throw InternalException("This transaction manager cannot attach databases");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("This transaction manager cannot attach databases"));
 }
 
 } // namespace duckdb

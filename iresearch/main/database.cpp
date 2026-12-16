@@ -49,7 +49,7 @@
 
 #ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/settings.hpp"
 #endif
@@ -115,21 +115,21 @@ DatabaseInstance &DatabaseInstance::GetDatabase(ClientContext &context) {
 
 DatabaseManager &DatabaseInstance::GetDatabaseManager() {
 	if (!db_manager) {
-		throw InternalException("Missing DB manager");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing DB manager"));
 	}
 	return *db_manager;
 }
 
 ExternalResourceTypeRegistry &DatabaseInstance::GetExternalResourceTypeRegistry() {
 	if (!external_resource_type_registry) {
-		throw InternalException("Missing external resource type registry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing external resource type registry"));
 	}
 	return *external_resource_type_registry;
 }
 
 ExternalResourcesManager &DatabaseInstance::GetExternalResourcesManager() {
 	if (!external_resources_manager) {
-		throw InternalException("Missing external resources manager");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing external resources manager"));
 	}
 	return *external_resources_manager;
 }
@@ -176,9 +176,11 @@ ConnectionManager &ConnectionManager::Get(ClientContext &context) {
 
 [[noreturn]] static void RefuseDuckDBDatabase(const string &path) {
 	if (DBConfig::IsInMemoryDatabase(path.c_str())) {
-		throw NotImplementedException("Cannot attach \"%s\": DuckDB in-memory databases are not supported", path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot attach \"", path, "\": DuckDB in-memory databases are not supported"));
 	}
-	throw NotImplementedException("Cannot open \"%s\": DuckDB database files are not supported", path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Cannot open \"", path, "\": DuckDB database files are not supported"));
 }
 
 shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientContext &context, AttachInfo &info,
@@ -192,7 +194,8 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 		// Find the storage extension for this database file.
 		auto storage_extension = StorageExtension::Find(config, options.db_type);
 		if (!storage_extension) {
-			throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("Unrecognized storage type \"", options.db_type, "\""));
 		}
 
 		if (storage_extension->attach != nullptr && storage_extension->create_transaction_manager != nullptr) {
@@ -207,9 +210,10 @@ void DatabaseInstance::CheckUnrecognizedOptions() {
 	if (config.options.unrecognized_options.empty()) {
 		return;
 	}
-	throw InvalidInputException(absl::StrCat(
-	    "The following options were not recognized: ",
-	    absl::StrJoin(std::views::keys(config.options.unrecognized_options), ", ", IdentifierNameFormatter())));
+	THROW_SQL_ERROR(
+	    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+	    ERR_MSG("The following options were not recognized: ",
+	            absl::StrJoin(std::views::keys(config.options.unrecognized_options), ", ", IdentifierNameFormatter())));
 }
 
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
@@ -275,7 +279,8 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 
 	if (!config.options.database_type.empty() && !StringUtil::CIEquals(config.options.database_type, "duckdb") &&
 	    !StorageExtension::Find(config, config.options.database_type)) {
-		throw BinderException("Unrecognized storage type \"%s\"", config.options.database_type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("Unrecognized storage type \"", config.options.database_type, "\""));
 	}
 
 	CheckUnrecognizedOptions();
@@ -410,12 +415,17 @@ public:
 			try {
 				SDB_IF_FAILURE("remote_write_cache_block") {
 					if (appender->Size() > 0) {
-						throw OutOfMemoryException("Injected failure to get an external file cache block");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+						                ERR_MSG("Injected failure to get an external file cache block"),
+						                ERR_HINT(OUT_OF_MEMORY_HINT));
 					}
 				}
 				window = appender->Window();
 				return window;
-			} catch (const OutOfMemoryException &) {
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode != ERRCODE_OUT_OF_MEMORY) {
+					throw;
+				}
 				appender->Abandon();
 				appender.reset();
 			}
@@ -594,7 +604,8 @@ LocalDatabaseFileSystem::LocalDatabaseFileSystem(DatabaseInstance &db_p)
 
 FileSystem &LocalDatabaseFileSystem::GetFileSystem() const {
 	if (db.config.file_system->SubSystemIsDisabled(local_fs.GetName())) {
-		throw PermissionException("File system %s has been disabled by configuration", local_fs.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("File system ", local_fs.GetName(), " has been disabled by configuration"));
 	}
 	return local_fs;
 }
@@ -770,9 +781,9 @@ shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
 		return GetMbedTLSUtil(force_mbedtls);
 	}
 
-	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded. To write an "
-	                                    "encrypted parquet file that is NOT securely encrypted, one can "
-	                                    "use SET force_mbedtls_unsafe = 'true'.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+	                ERR_MSG("SereneDB currently has a read-only crypto module loaded. To write an encrypted parquet "
+	                        "file that is NOT securely encrypted, one can use SET force_mbedtls_unsafe = 'true'."));
 }
 
 ValidChecker &DatabaseInstance::GetValidChecker() {

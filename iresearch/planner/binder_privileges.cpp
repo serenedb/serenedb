@@ -298,7 +298,7 @@ idx_t Binder::CreationOwner(const CreateInfo &info, const Catalog &catalog) {
 	auto &database = catalog.GetName().GetIdentifierName();
 	auto &owner = context.security.AccessIn(CheckAs(), database);
 	if (owner.role == DConstants::INVALID_INDEX) {
-		throw PermissionException("permission denied for database %s", database);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied for database ", database));
 	}
 	return owner.role;
 }
@@ -329,9 +329,10 @@ void Binder::RequireReplacedOwner(SchemaCatalogEntry &schema, const CreateInfo &
 
 void Binder::RequireUserSchema(const SchemaCatalogEntry &schema, const Identifier &name) {
 	if (schema.internal) {
-		throw PermissionException::WithDetail("System catalog modifications are currently disallowed.",
-		                                      "permission denied to create \"%s.%s\"", schema.name.GetIdentifierName(),
-		                                      name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("permission denied to create \"", schema.name.GetIdentifierName(), ".",
+		                        name.GetIdentifierName(), "\""),
+		                ERR_DETAIL("System catalog modifications are currently disallowed."));
 	}
 }
 
@@ -345,10 +346,9 @@ void Binder::RequireParentCreate(SchemaCatalogEntry &schema) {
 
 void Binder::RefuseSystemTablespace(const CatalogEntry &entry) {
 	if (entry.type == CatalogType::TABLESPACE_ENTRY && entry.internal) {
-		throw NotImplementedException(
-		    unordered_map<string, string> {
-		        {"detail", "A system tablespace cannot be renamed, given to another owner or granted on."}},
-		    absl::StrCat("tablespace \"", entry.name.GetIdentifierName(), "\" is a system tablespace"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("tablespace \"", entry.name.GetIdentifierName(), "\" is a system tablespace"),
+		                ERR_DETAIL("A system tablespace cannot be renamed, given to another owner or granted on."));
 	}
 }
 

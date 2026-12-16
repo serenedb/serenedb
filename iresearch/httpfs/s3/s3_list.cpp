@@ -5,7 +5,7 @@
 
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -154,7 +154,7 @@ S3GlobResult::S3GlobResult(S3FileSystem &fs_p, const string &glob_pattern_p, opt
     : LazyMultiFileList(FileOpener::TryGetClientContext(opener)), fs(fs_p), glob_pattern(glob_pattern_p),
       opener(opener) {
 	if (!opener) {
-		throw InternalException("Cannot S3 Glob without FileOpener");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot S3 Glob without FileOpener"));
 	}
 	Value list_concurrency;
 	if (FileOpener::TryGetCurrentSetting(opener, "s3_list_concurrency", list_concurrency)) {
@@ -183,8 +183,10 @@ S3GlobResult::S3GlobResult(S3FileSystem &fs_p, const string &glob_pattern_p, opt
 		return;
 	}
 	if (parsed_s3_url->GetObjectVersion().IsSet()) {
-		throw NotImplementedException("The %s parameter cannot be used with glob patterns",
-		                              S3Provider::GetVersionParameterName(parsed_s3_url->GetObjectVersion().GetType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("The ",
+		                        S3Provider::GetVersionParameterName(parsed_s3_url->GetObjectVersion().GetType()),
+		                        " parameter cannot be used with glob patterns"));
 	}
 
 	shared_path = parsed_glob_url.substr(0, first_wildcard_pos);
@@ -218,7 +220,7 @@ bool S3GlobResult::ExpandNextPath() const {
 S3ListObjectsV2Result S3GlobResult::Request(const string &path, const string &continuation_token, S3ListMode mode,
                                             optional_ptr<const string> prefix) const {
 	if (context && context->IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	return AWSListObjectV2::Request(fs.GetEncryptionUtil(), *request_session, path, continuation_token, mode, {},
 	                                prefix);
@@ -351,7 +353,8 @@ void S3GlobResult::ScanPrefix() const {
 
 void S3GlobResult::ScanTopLevel() const {
 	if (!entries.empty()) {
-		throw InternalException("Cannot perform a top-level S3 list request with pending entries");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot perform a top-level S3 list request with pending entries"));
 	}
 	const auto list_mode = glob_type == GlobType::HIERARCHICAL ? S3ListMode::HIERARCHICAL : S3ListMode::FLAT;
 	auto response = Request(shared_path, main_continuation_token, list_mode);
@@ -450,7 +453,7 @@ bool S3FileSystem::ListDirectory(const string &directory, const std::function<vo
 	string continuation_token;
 	do {
 		if (context && context->IsInterrupted()) {
-			throw InterruptException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 		}
 		auto response = AWSListObjectV2::Request(GetEncryptionUtil(), *session, path, continuation_token, mode);
 		vector<OpenFileInfo> files;
@@ -580,9 +583,10 @@ void AWSListObjectV2::AppendFileList(const S3ListObjectsV2Result &response, vect
 			}
 			result_file.extended_info = std::move(extra_info);
 			result.push_back(std::move(result_file));
-		} catch (const InvalidInputException &exception) {
-			throw IOException("Malformed S3 list response for key \"%s\": %s", object.key, exception.what());
-		} catch (const ConversionException &exception) {
+		} catch (const irs::SqlException &exception) {
+			if (!Exception::IsExecutionError(exception.Error().errcode)) {
+				throw;
+			}
 			throw IOException("Malformed S3 list response for key \"%s\": %s", object.key, exception.what());
 		}
 	}

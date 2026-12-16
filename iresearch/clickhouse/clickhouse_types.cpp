@@ -68,8 +68,9 @@ static int64_t FloorDiv(int64_t value, int64_t divisor) {
 // ClickHouse String carries raw bytes while DuckDB VARCHAR requires UTF-8.
 static void VerifyStringUtf8(const char *data, size_t size) {
 	if (!Utf8Proc::IsValid(data, size)) {
-		throw InvalidInputException("ClickHouse String value contains invalid UTF-8; set "
-		                            "ch_binary_as_blob=true to read String columns as BLOB");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("ClickHouse String value contains invalid UTF-8; set "
+		                        "ch_binary_as_blob=true to read String columns as BLOB"));
 	}
 }
 
@@ -134,8 +135,9 @@ static LogicalType ClickHouseToLogicalType(const clickhouse::Type &type) {
 			// No native read: clickhouse-cpp stores decimals as Int128 and would read
 			// 16 bytes/row of a 32-byte Decimal256, desyncing the whole block. The
 			// scanner catches this and degrades the column to a toString() projection.
-			throw NotImplementedException("ClickHouse Decimal precision %d exceeds DuckDB's maximum of 38",
-			                              static_cast<int>(precision));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ClickHouse Decimal precision ", static_cast<int>(precision),
+			                        " exceeds DuckDB's maximum of 38"));
 		}
 		return LogicalType::DECIMAL(static_cast<uint8_t>(precision), static_cast<uint8_t>(decimal_type.GetScale()));
 	}
@@ -180,7 +182,8 @@ static LogicalType ClickHouseToLogicalType(const clickhouse::Type &type) {
 	case clickhouse::Type::Void:
 		return LogicalType::SQLNULL;
 	default:
-		throw NotImplementedException("Unsupported ClickHouse type: %s", type.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported ClickHouse type: ", type.GetName()));
 	}
 }
 
@@ -198,7 +201,7 @@ LogicalType ClickHouseTypeStringToLogicalType(const string &type_str) {
 	}
 	auto column = clickhouse::CreateColumnByType(type_str);
 	if (!column) {
-		throw NotImplementedException("Unsupported ClickHouse type: %s", type_str);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported ClickHouse type: ", type_str));
 	}
 	return ClickHouseToLogicalType(*column->Type());
 }
@@ -321,8 +324,8 @@ static void CopyLowCardinality(const clickhouse::Column &col, Vector &out, idx_t
 	default:
 		for (idx_t row = 0; row < count; row++) {
 			if (lc->GetItem(src_offset + row).type != clickhouse::Type::Void) {
-				throw NotImplementedException("Unsupported ClickHouse LowCardinality nested type: %s",
-				                              nested_type->GetName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Unsupported ClickHouse LowCardinality nested type: ", nested_type->GetName()));
 			}
 			FlatVector::SetNull(out, dst_offset + row, true);
 		}
@@ -367,7 +370,7 @@ static void CopyAddresses(const clickhouse::Column &col, Vector &out, idx_t src_
 		const auto address = typed->At(src_offset + row);
 		const auto text = inet_ntop(FAMILY, &address, buffer, SIZE);
 		if (!text) {
-			throw InternalException("Failed to format a ClickHouse IP address");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to format a ClickHouse IP address"));
 		}
 		data[dst_offset + row] = StringVector::AddString(out, text);
 	}
@@ -528,7 +531,8 @@ void ClickHouseColumnToVector(const clickhouse::Column &col, Vector &out, idx_t 
 	case clickhouse::Type::Tuple:
 		return CopyTuple(col, out, src_offset, count, dst_offset);
 	default:
-		throw NotImplementedException("Unsupported ClickHouse type: %s", col.Type()->GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported ClickHouse type: ", col.Type()->GetName()));
 	}
 }
 
@@ -586,8 +590,9 @@ string ClickHouseValueLiteral(const Value &value) {
 		// outside 1900..2299, and the write path rejects that range loudly.
 		auto days = value.GetValue<date_t>().days;
 		if (days < -25567 || days > 120529) {
-			throw InvalidInputException(
-			    "Date value out of range for a ClickHouse Date32 cast (representable: 1900-01-01..2299-12-31)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Date value out of range for a ClickHouse Date32 cast (representable: "
+			                        "1900-01-01..2299-12-31)"));
 		}
 		return absl::StrCat("toDate32(", days, ")");
 	}
@@ -602,7 +607,8 @@ string ClickHouseValueLiteral(const Value &value) {
 		// UTC. fromUnixTimestamp64Micro is time-zone independent.
 		auto ts = value.DefaultCastAs(LogicalType::TIMESTAMP).GetValue<timestamp_t>();
 		if (!ts.IsFinite()) {
-			throw InvalidInputException("Infinite TIMESTAMP is not representable as a ClickHouse DateTime64");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Infinite TIMESTAMP is not representable as a ClickHouse DateTime64"));
 		}
 		return absl::StrCat("fromUnixTimestamp64Micro(", ts.value, ")");
 	}
@@ -613,7 +619,8 @@ string ClickHouseValueLiteral(const Value &value) {
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::MAP:
 		// DuckDB's nested-value text is not valid ClickHouse literal syntax.
-		throw NotImplementedException("Cannot render a %s value as a ClickHouse literal", value.type().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot render a ", value.type().ToString(), " value as a ClickHouse literal"));
 	default:
 		// VARCHAR, DATE/TIMESTAMP, UUID, ENUM labels, ...: a quoted string literal that
 		// ClickHouse casts to the column / comparison type.
@@ -723,7 +730,8 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 			                    absl::StrJoin(std::views::iota(idx_t {0}, size), ", ", member), ")");
 		}
 		default:
-			throw NotImplementedException("Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Cannot map DuckDB type ", type.ToString(), " to a ClickHouse type"));
 		}
 	}();
 	if (nullable) {
@@ -796,7 +804,8 @@ static void AppendEnumColumn(const clickhouse::ColumnRef &col, Vector &vec, idx_
 		}
 		string label(data[row].GetData(), data[row].GetSize());
 		if (!enum_type || !enum_type->HasEnumName(label)) {
-			throw InvalidInputException("Unknown label \"%s\" for a ClickHouse Enum column", label);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Unknown label \"", label, "\" for a ClickHouse Enum column"));
 		}
 		typed->Append(label);
 	}
@@ -878,9 +887,9 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 			}
 			auto days = data[row].days;
 			if (days < 0 || days > 65535) {
-				throw InvalidInputException(
-				    "Date value out of range for a ClickHouse Date column (representable: 1970-01-01..2149-06-06); "
-				    "use a Date32 column for wider dates");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Date value out of range for a ClickHouse Date column (representable: "
+				                        "1970-01-01..2149-06-06); use a Date32 column for wider dates"));
 			}
 			typed->AppendRaw(static_cast<uint16_t>(days));
 		}
@@ -900,8 +909,9 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 			// land outside the range too.
 			auto days = data[row].days;
 			if (days < -25567 || days > 120529) {
-				throw InvalidInputException(
-				    "Date value out of range for a ClickHouse Date32 column (representable: 1900-01-01..2299-12-31)");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Date value out of range for a ClickHouse Date32 column (representable: "
+				                        "1900-01-01..2299-12-31)"));
 			}
 			typed->AppendRaw(days);
 		}
@@ -919,9 +929,9 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 			}
 			int64_t seconds = FloorDiv(data[row].value, 1000000);
 			if (seconds < 0 || seconds > static_cast<int64_t>(UINT32_MAX)) {
-				throw InvalidInputException(
-				    "Timestamp out of range for a ClickHouse DateTime column (representable: 1970..2106); "
-				    "use a DateTime64 column for wider timestamps");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Timestamp out of range for a ClickHouse DateTime column (representable: "
+				                        "1970..2106); use a DateTime64 column for wider timestamps"));
 			}
 			typed->AppendRaw(static_cast<uint32_t>(seconds));
 		}
@@ -939,8 +949,8 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 			if (!data[row].IsFinite()) {
 				// DuckDB's -infinity sentinel is -INT64_MAX, not INT64_MIN, so an explicit
 				// INT64_MIN check misses it; IsFinite() rejects both infinities correctly.
-				throw InvalidInputException("Infinite TIMESTAMP is not representable in a ClickHouse "
-				                            "DateTime64 column");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Infinite TIMESTAMP is not representable in a ClickHouse DateTime64 column"));
 			}
 			int64_t micros = data[row].value;
 			// ClickHouse DateTime64 covers 1900-01-01..2299-12-31; like Date32, the
@@ -948,16 +958,17 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 			// renders garbage.
 			int64_t seconds = FloorDiv(micros, 1000000);
 			if (seconds < -2208988800 || seconds > 10413791999) {
-				throw InvalidInputException(
-				    "Timestamp out of range for a ClickHouse DateTime64 column (representable: 1900..2299)");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Timestamp out of range for a ClickHouse DateTime64 column (representable: "
+				                        "1900..2299)"));
 			}
 			int64_t ticks;
 			if (precision <= 6) {
 				ticks = FloorDiv(micros, Pow10(6 - precision));
 			} else if (__builtin_mul_overflow(micros, Pow10(precision - 6), &ticks)) {
-				throw InvalidInputException(
-				    "Timestamp out of range for a ClickHouse DateTime64(%d) column (tick count overflows int64)",
-				    precision);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Timestamp out of range for a ClickHouse DateTime64(", precision,
+				                        ") column (tick count overflows int64)"));
 			}
 			typed->Append(ticks);
 		}
@@ -983,7 +994,7 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 			return;
 		}
 		default:
-			throw NotImplementedException("Unsupported DuckDB decimal storage for ClickHouse INSERT");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported DuckDB decimal storage for ClickHouse INSERT"));
 		}
 	}
 	case clickhouse::Type::Enum8:
@@ -1049,8 +1060,9 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 		return;
 	}
 	default:
-		throw NotImplementedException("INSERT into ClickHouse column of type %s is not yet supported",
-		                              col->Type()->GetName());
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("INSERT into ClickHouse column of type ", col->Type()->GetName(), " is not yet supported"));
 	}
 }
 
@@ -1068,8 +1080,8 @@ static void AppendColumnFromVector(const clickhouse::ColumnRef &col, Vector &vec
 	}
 	auto &validity = FlatVector::Validity(vec);
 	if (!validity.CannotHaveNull()) {
-		throw InvalidInputException("Cannot insert NULL into non-Nullable ClickHouse column of type %s",
-		                            col->Type()->GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+		                ERR_MSG("Cannot insert NULL into non-Nullable ClickHouse column of type ", col->Type()->GetName()));
 	}
 	AppendScalarColumn(col, vec, count);
 }
@@ -1077,7 +1089,8 @@ static void AppendColumnFromVector(const clickhouse::ColumnRef &col, Vector &vec
 clickhouse::ColumnRef ClickHouseColumnFromVector(const string &ch_type, Vector &vec, idx_t count) {
 	auto col = clickhouse::CreateColumnByType(ch_type);
 	if (!col) {
-		throw NotImplementedException("Unsupported ClickHouse column type for INSERT: %s", ch_type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported ClickHouse column type for INSERT: ", ch_type));
 	}
 	AppendColumnFromVector(col, vec, count);
 	return col;

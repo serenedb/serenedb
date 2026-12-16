@@ -284,8 +284,9 @@ idx_t ListSearchOp(const Vector &list_v, const Vector &source_v, const Vector &t
 	case PhysicalType::ARRAY:
 		return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(list_v, source_v, target_v, result_v, target_count);
 	default:
-		throw NotImplementedException("This function has not been implemented for logical type %s",
-		                              magic_enum::enum_name(type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("This function has not been implemented for logical type ", magic_enum::enum_name(type)));
 	}
 }
 

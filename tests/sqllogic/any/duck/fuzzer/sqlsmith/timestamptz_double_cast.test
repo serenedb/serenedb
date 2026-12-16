@@ -23,7 +23,7 @@ FROM main.all_types AS ref_0
 
 # DUCKDB_ERROR: Type INT64 with value
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT 
 	arg_min(CAST(ref_0.timestamp_tz AS TIMESTAMP WITH TIME ZONE), 
 	CAST(make_timestamptz(

@@ -65,7 +65,7 @@ statement ok
 USE cdns_dst_${__DATABASE__};
 
 
-statement error
+statement error (23505)
 INSERT INTO cdns_o.cdns_i.cdns_t VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "cdns_t_a"

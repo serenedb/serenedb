@@ -4,7 +4,7 @@ control substitution on
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22012)
 SELECT 1.0 / 0.0 AS x;
 ----
 db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
@@ -38,19 +38,19 @@ Infinity
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (2201E)
 SELECT ln(0) AS ln_zero;
 ----
 db error: ERROR: cannot take logarithm of zero
 
 
-statement error
+statement error (2201F)
 SELECT sqrt(-1) AS sqrt_negative;
 ----
 db error: ERROR: cannot take square root of a negative number
 
 
-statement error
+statement error (22003)
 SELECT exp(1000) AS exp_overflow;
 ----
 db error: ERROR: value out of range: overflow
@@ -111,7 +111,7 @@ SET preserve_identifier_case = 'lowercase';
 statement ok
 CREATE TABLE MyTaBLe (x INTEGER);
 
-query error
+query error (42P01)
 SELECT * FROM "MyTaBLe";
 ----
 db error: ERROR: Table with name MyTaBLe does not exist!
@@ -125,7 +125,7 @@ Did you mean "mytable"?
 statement ok
 CREATE TABLE "PreservedCase" (x INTEGER);
 
-query error
+query error (42P01)
 SELECT * FROM PreservedCase;
 ----
 db error: ERROR: Table with name preservedcase does not exist!

@@ -190,12 +190,11 @@ void VerifyRowIdCoverage(ClientContext &context, ClickHouseConnection &connectio
 		throw IOException("ClickHouse error verifying row identity for %s: %s", op, e.what());
 	}
 	if (table_count > distinct_keys) {
-		throw InvalidInputException(
-		    "Refusing to %s ClickHouse table \"%s\": the key \"%s\" used as the row identifier is not "
-		    "unique (a MergeTree ORDER BY key is a sorting prefix, not a uniqueness constraint), so this "
-		    "statement could %s row(s) sharing a key value that it did not match. Use a table whose key "
-		    "is unique.",
-		    op, table_name, pk_column, op);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Refusing to ", op, " ClickHouse table \"", table_name, "\": the key \"", pk_column,
+		                        "\" used as the row identifier is not unique (a MergeTree ORDER BY key is a sorting "
+		                        "prefix, not a uniqueness constraint), so this statement could ",
+		                        op, " row(s) sharing a key value that it did not match. Use a table whose key is unique."));
 	}
 }
 

@@ -80,7 +80,7 @@ unique_ptr<Expression> ArithmeticSimplificationRule::Apply(LogicalOperator &op, 
 			}
 		}
 	} else {
-		throw InternalException("Unrecognized function name in ArithmeticSimplificationRule");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized function name in ArithmeticSimplificationRule"));
 	}
 	return nullptr;
 }

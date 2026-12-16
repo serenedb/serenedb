@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/query_location.hpp"
 #include "iresearch/common/types/hash.hpp"
 
 namespace duckdb {
@@ -51,10 +52,8 @@ public:
 	//! Classifies the number text as INTEGER or NUMERIC
 	static Literal Number(std::string_view text);
 	static Literal String(string text);
-	//! Validates the hex digits (throws ParserException)
-	static Literal Hex(string text);
-	//! Validates the bit digits (throws ParserException)
-	static Literal Bit(string text);
+	static Literal Hex(string text, QueryLocation location);
+	static Literal Bit(string text, QueryLocation location);
 	//! Wraps a host-program address; only reachable programmatically
 	static Literal Pointer(uintptr_t address);
 

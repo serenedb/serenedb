@@ -30,7 +30,7 @@ SELECT url_decode('%'), url_decode('%5'), url_decode('%X'), url_decode('%%')
 %	%5	%X	%%
 
 # check invalid UTF8
-statement error decoded value is invalid UTF8
+statement error (22021) decoded value is invalid UTF8
 select url_decode('%FF%FF%FF');
 
 # invalid UTF8 through TRY() on a dictionary-encoded column must not crash
@@ -45,5 +45,5 @@ SELECT COUNT(*) FROM t24268 WHERE TRY(url_decode(c)) IS NULL
 ----
 4096
 
-statement error decoded value is invalid UTF8
+statement error (22021) decoded value is invalid UTF8
 SELECT url_decode(c) FROM t24268

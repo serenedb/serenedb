@@ -160,7 +160,8 @@ FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
       gFetchedRows.fetch_add(hits.size(), std::memory_order_relaxed) +
       hits.size();
     if (fetched > t.limit) {
-      THROW_SQL_ERROR(ERR_MSG("top-k read columns for ", fetched,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("top-k read columns for ", fetched,
                               " rows against a limit of ", t.limit));
     }
   }
@@ -257,7 +258,8 @@ class FetchTask final : public duckdb::BaseExecutorTask {
 
   void ExecuteTask() final {
     SDB_IF_FAILURE("topk_fetch_task_fails") {
-      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("intentional debug error"));
     }
     FetchUnits(_ctx, _g, _fetch, _tmp);
   }

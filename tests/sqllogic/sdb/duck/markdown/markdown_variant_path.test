@@ -25,5 +25,5 @@ SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/mar
 ----
 t
 
-statement error reader can only take a list of strings, structs or variants as a parameter
+statement error (42804) reader can only take a list of strings, structs or variants as a parameter
 SELECT * FROM read_markdown_sections(42::VARIANT);

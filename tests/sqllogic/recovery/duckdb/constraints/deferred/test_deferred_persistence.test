@@ -73,7 +73,7 @@ SELECT count(*) FROM checkpointed WHERE i = 1;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
@@ -88,7 +88,7 @@ SELECT count(*) FROM altered WHERE i = 1;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
@@ -103,7 +103,7 @@ SELECT count(*) FROM created;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 query
@@ -136,7 +136,7 @@ SELECT count(*) FROM checkpointed WHERE i = 1;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
@@ -151,7 +151,7 @@ SELECT count(*) FROM altered WHERE i = 1;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
@@ -166,7 +166,7 @@ SELECT count(*) FROM created;
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 query

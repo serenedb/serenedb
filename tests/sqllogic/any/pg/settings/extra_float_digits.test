@@ -38,11 +38,11 @@ f
 0.30000000000000004
 
 
-statement error parameter "extra_float_digits"
+statement error (22023) parameter "extra_float_digits"
 SET extra_float_digits = 4;
 
 
-statement error parameter "extra_float_digits"
+statement error (22023) parameter "extra_float_digits"
 SET extra_float_digits = -16;
 
 

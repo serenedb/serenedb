@@ -46,26 +46,26 @@ id	name
 
 
 # Both keywords are required, and only SYSTEM or USER are accepted.
-statement error
+statement error (42601)
 INSERT INTO iov(id) OVERRIDING VALUE VALUES (6);
 ----
 db error: ERROR: syntax error at or near "VALUE"
 
 
-statement error
+statement error (42601)
 INSERT INTO iov(id) OVERRIDING BOGUS VALUE VALUES (6);
 ----
 db error: ERROR: syntax error at or near "BOGUS"
 
 
-statement error
+statement error (42601)
 INSERT INTO iov(id) OVERRIDING SYSTEM VALUES (6);
 ----
 db error: ERROR: syntax error at or near "VALUES"
 
 
 # It belongs before the values, not after.
-statement error
+statement error (42601)
 INSERT INTO iov(id) VALUES (6) OVERRIDING SYSTEM VALUE;
 ----
 db error: ERROR: syntax error at or near "OVERRIDING"

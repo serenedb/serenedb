@@ -20,7 +20,7 @@ FROM db1.integers
 ----
 42
 
-statement error transaction is launched in read-only mode
+statement error (25006) transaction is launched in read-only mode
 INSERT INTO db1.integers VALUES (48)
 
 statement ok

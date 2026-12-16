@@ -110,7 +110,7 @@ INSERT INTO babsky_expr_unique VALUES (3, 0);
 
 
 # (1, 10) recomputes to 110, duplicating the first row -- rejected.
-statement error
+statement error (23505)
 INSERT INTO babsky_expr_unique VALUES (1, 10);
 
 

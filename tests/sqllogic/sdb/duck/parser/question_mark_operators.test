@@ -12,7 +12,7 @@ SELECT 7 ?- 2
 5
 
 # DUCKDB_ERROR: <REGEX>:.*Scalar Function with name \?# does not exist.*
-statement error
+statement error (42883)
 SELECT 7 ?# 2
 
 

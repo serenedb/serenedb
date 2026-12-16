@@ -42,7 +42,7 @@ statement ok
 COPY (SELECT line FROM (VALUES ('{"p":"nope"}')) t(line)) TO '${__TEST_DIR__}/aliased_bad.ndjson' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/aliased_bad.ndjson', columns = {'p': 'point'});
 ----
 db error: ERROR: JSON transform error in file "<slt:ignore>", in line 1: invalid input syntax for type point: "nope"

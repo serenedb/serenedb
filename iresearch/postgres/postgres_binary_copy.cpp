@@ -164,8 +164,9 @@ static unique_ptr<FunctionData> ReadPostgresBinaryBind(ClientContext &context, T
 	context.CheckFileAccess(result->file_path, RoleCapability::ReadServerFiles);
 
 	if (!input.named_parameters.contains("columns")) {
-		throw BinderException("read_postgres_binary requires a 'columns' parameter, "
-		                      "e.g. columns={col1: 'INTEGER', col2: 'VARCHAR'}");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("read_postgres_binary requires a 'columns' parameter, e.g. columns={col1: 'INTEGER', "
+		                        "col2: 'VARCHAR'}"));
 	}
 	auto &columns = input.named_parameters.at("columns");
 	auto &column_map = StructValue::GetChildren(columns);

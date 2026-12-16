@@ -420,12 +420,14 @@ std::vector<duckdb::SubscriptionRelation> FetchRelations(
     }
   }
   if (!missing.empty()) {
-    conn_ctx.AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG(missing.size() == 1 ? "publication " : "publications ",
-              absl::StrJoin(missing, ", "),
-              missing.size() == 1 ? " does not exist on the publisher"
-                                  : " do not exist on the publisher")));
+    conn_ctx.AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG(missing.size() == 1 ? "publication " : "publications ",
+                absl::StrJoin(missing, ", "),
+                missing.size() == 1 ? " does not exist on the publisher"
+                                    : " do not exist on the publisher")));
   }
   std::vector<std::string> origin_publications;
   for (const auto& row : other_origins) {
@@ -435,22 +437,25 @@ std::vector<duckdb::SubscriptionRelation> FetchRelations(
   }
   if (!origin_publications.empty()) {
     const bool one = origin_publications.size() == 1;
-    conn_ctx.AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-      ERR_MSG("subscription \"", name,
-              "\" requested copy_data with origin = NONE but might copy data "
-              "that had a different origin"),
-      ERR_DETAIL(one ? "The subscription being created subscribes to a "
-                       "publication ("
-                     : "The subscription being created subscribes to "
-                       "publications (",
-                 absl::StrJoin(origin_publications, ", "),
-                 one ? ") that contains tables that are written to by other "
-                       "subscriptions."
-                     : ") that contain tables that are written to by other "
-                       "subscriptions."),
-      ERR_HINT("Verify that initial data copied from the publisher tables did "
-               "not come from other origins.")));
+    conn_ctx.AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+        ERR_MSG("subscription \"", name,
+                "\" requested copy_data with origin = NONE but might copy data "
+                "that had a different origin"),
+        ERR_DETAIL(one ? "The subscription being created subscribes to a "
+                         "publication ("
+                       : "The subscription being created subscribes to "
+                         "publications (",
+                   absl::StrJoin(origin_publications, ", "),
+                   one ? ") that contains tables that are written to by other "
+                         "subscriptions."
+                       : ") that contain tables that are written to by other "
+                         "subscriptions."),
+        ERR_HINT(
+          "Verify that initial data copied from the publisher tables did "
+          "not come from other origins.")));
   }
   auto& context = conn_ctx;
   const auto database = duckdb::DatabaseManager::GetDefaultDatabase(context);
@@ -512,9 +517,11 @@ void CreateSlot(ConnectionContext& conn_ctx,
                     ERR_MSG("could not create replication slot \"",
                             info.slot_name, "\": ", result.error.errmsg));
   }
-  conn_ctx.AddNotice(SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-    ERR_MSG("created replication slot \"", info.slot_name, "\" on publisher")));
+  conn_ctx.AddNotice(
+    irs::pg::NoticeLevel::Notice,
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                   ERR_MSG("created replication slot \"", info.slot_name,
+                           "\" on publisher")));
 }
 
 void DropSlot(ConnectionContext& conn_ctx,
@@ -542,9 +549,11 @@ void DropSlot(ConnectionContext& conn_ctx,
       ERR_MSG("could not drop replication slot \"", info.slot_name,
               "\" on publisher: ", result.error.errmsg));
   }
-  conn_ctx.AddNotice(SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-    ERR_MSG("dropped replication slot \"", info.slot_name, "\" on publisher")));
+  conn_ctx.AddNotice(
+    irs::pg::NoticeLevel::Notice,
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                   ERR_MSG("dropped replication slot \"", info.slot_name,
+                           "\" on publisher")));
 }
 
 void AlterSlotFailover(ConnectionContext& conn_ctx,
@@ -770,12 +779,14 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::CreateSubscription(
                      info.on_conflict);
   SDB_ASSERT(entry);
   if (!connect) {
-    conn_ctx.AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_WARNING),
-      ERR_MSG("subscription was created, but is not connected"),
-      ERR_HINT("To initiate replication, you must manually create the "
-               "replication slot, enable the subscription, and refresh the "
-               "subscription.")));
+    conn_ctx.AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG("subscription was created, but is not connected"),
+        ERR_HINT("To initiate replication, you must manually create the "
+                 "replication slot, enable the subscription, and refresh the "
+                 "subscription.")));
   } else if (info.create_slot) {
     CreateSlot(conn_ctx, info);
   }
@@ -790,6 +801,11 @@ void SereneDBCatalog::DropSubscription(duckdb::CatalogTransaction transaction,
     *this, transaction, info.GetQualifiedName().Name(),
     info.if_not_found != duckdb::OnEntryNotFound::THROW_EXCEPTION);
   if (!subscription) {
+    transaction.GetContext().NoticeUser(
+      ERRCODE_SUCCESSFUL_COMPLETION,
+      absl::StrCat("subscription \"",
+                   info.GetQualifiedName().Name().GetIdentifierName(),
+                   "\" does not exist, skipping"));
     return;
   }
   if (!subscription->Config().slot_name.empty()) {
@@ -843,7 +859,7 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
       const bool enable = alter.alter_subscription_type == ENABLE;
       if (enable && definition->slot_name.empty()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
           ERR_MSG("cannot enable subscription that does not have a slot name"));
       }
       definition->enabled = enable;
@@ -875,7 +891,7 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
         for (const auto& publication : publications) {
           auto it = absl::c_find(current, publication);
           if (it == current.end()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
                             ERR_MSG("publication \"", publication,
                                     "\" is not in subscription \"",
                                     name.GetIdentifierName(), "\""));
@@ -884,14 +900,14 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
         }
         if (current.empty()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
             ERR_MSG("cannot drop all the publications from a subscription"));
         }
       }
       if (options.refresh.value_or(true)) {
         if (!definition->enabled) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
             ERR_MSG("ALTER SUBSCRIPTION with refresh is not allowed for "
                     "disabled subscriptions"),
             ERR_HINT("Use ALTER SUBSCRIPTION ... SET PUBLICATION ... WITH "
@@ -906,7 +922,7 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
     case REFRESH_PUBLICATION: {
       const auto options = ParseOptions(alter.options, Allowed::CopyData);
       if (!definition->enabled) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                         ERR_MSG("ALTER SUBSCRIPTION ... REFRESH is not allowed "
                                 "for disabled subscriptions"));
       }

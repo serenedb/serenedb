@@ -86,7 +86,7 @@ p4
 statement ok
 DEALLOCATE vsl_q;
 
-statement error intentional debug error
+statement error (XX000) intentional debug error
 SELECT pepe_id, doge_tenant FROM vsl_lookup_idx WHERE stonks_text @@ 'hodl';
 
 statement ok

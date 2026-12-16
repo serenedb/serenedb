@@ -52,7 +52,7 @@ Alter table my_datalake.default_${__DATABASE__}.alter_table_conflict SET PARTITI
 
 # con1 should error since the partition spec id has updated before con1 could commit;
 connection con1
-statement error
+statement error (40001)
 commit;
 ----
 <REGEX>:.*Conflict.*

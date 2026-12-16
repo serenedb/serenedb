@@ -3,7 +3,7 @@ show-column-names false
 # description: Test basic interval usage
 
 # FIXME: or this format
-statement error
+statement error (22007)
 SELECT INTERVAL 'P00-02-00T01:00:01';
 ----
 <REGEX>:.*Could not convert string.*
@@ -45,21 +45,21 @@ SELECT INTERVAL '90' HOUR;
 90:00:00
 
 # but not multiply
-statement error
+statement error (42883)
 SELECT INTERVAL '2 month' * INTERVAL '1 month 3 days';
 ----
 <REGEX>:.*No function matches.*
 
 
 # division cannot!
-statement error
+statement error (42883)
 SELECT 2 / INTERVAL '1 year 2 days 2 seconds';
 ----
 <REGEX>:.*No function matches.*
 
 
 # division by zero
-statement error
+statement error (22012)
 SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
 ----
 <REGEX>:.*Division by zero.*
@@ -76,7 +76,7 @@ SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
 ----
 db error: ERROR: Division by zero in expression ('1 year 2 days 00:00:02'::INTERVAL // 0). Use TRY(...) to return NULL for this expression.
@@ -96,7 +96,7 @@ Invalid Input Error: Type INT64 with value 100000000000000000 can't be cast beca
 
 # DUCKDB_ERROR: Invalid Input Error: Type INT64 with value 100000000000000000 can't be cast because the value is out of range for the destination type INT32
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '100000000000000000months';
 
 
@@ -109,7 +109,7 @@ Invalid Input Error: Type INT64 with value 4294967296 can't be cast because the 
 
 # DUCKDB_ERROR: Invalid Input Error: Type INT64 with value 4294967296 can't be cast because the value is out of range for the destination type INT32
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '4294967296months';
 
 
@@ -127,7 +127,7 @@ Out of Range Error: interval value is out of range
 
 # DUCKDB_ERROR: Out of Range Error: interval value is out of range
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '1294967296months 1294967296months';
 
 
@@ -145,7 +145,7 @@ Out of Range Error: interval value is out of range
 
 # DUCKDB_ERROR: Out of Range Error: interval value is out of range
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '-1294967296months -1294967296months';
 
 
@@ -159,7 +159,7 @@ Invalid Input Error: Could not convert string '100000000000000000000' to INT64
 
 # DUCKDB_ERROR: Invalid Input Error: Could not convert string '100000000000000000000' to INT64
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '100000000000000000000msecs';
 
 
@@ -172,7 +172,7 @@ Out of Range Error: interval value is out of range
 
 # DUCKDB_ERROR: Out of Range Error: interval value is out of range
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '100000000000000000hours';
 
 
@@ -190,7 +190,7 @@ Out of Range Error: interval value is out of range
 
 # DUCKDB_ERROR: Out of Range Error: interval value is out of range
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '2562047788 hours 2562047788 hours';
 
 
@@ -248,7 +248,7 @@ Invalid Input Error: Could not convert string '9223372036854775810' to INT64
 
 # DUCKDB_ERROR: Invalid Input Error: Could not convert string '9223372036854775810' to INT64
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '9223372036854775810msecs';
 
 
@@ -261,18 +261,18 @@ Invalid Input Error: Could not convert string '9223372036854775810' to INT64
 
 # DUCKDB_ERROR: Invalid Input Error: Could not convert string '9223372036854775810' to INT64
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '-9223372036854775810msecs';
 
 
 # need a number here
-statement error
+statement error (22P02)
 SELECT INTERVAL 'aa' DAY;
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22P02)
 SELECT INTERVAL '100 months' DAY;
 ----
 <REGEX>:.*Could not convert string.*
@@ -283,31 +283,31 @@ SELECT '100'::INTERVAL;
 ----
 00:01:40
 
-statement error
+statement error (22007)
 SELECT '100 unknowns'::INTERVAL;
 ----
 <REGEX>:.*not recognized.*
 
 
-statement error
+statement error (22007)
 SELECT '100 months a'::INTERVAL;
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22007)
 SELECT '100 months axo'::INTERVAL;
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22007)
 SELECT '100 months agb'::INTERVAL;
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22007)
 SELECT '100 months agob'::INTERVAL;
 ----
 <REGEX>:.*Could not convert string.*

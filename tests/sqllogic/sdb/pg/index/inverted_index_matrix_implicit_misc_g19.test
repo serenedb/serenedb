@@ -77,31 +77,31 @@ CREATE INDEX g19_imp_list_ubig ON g19_t USING inverted(pk, list_ubig);
 statement ok
 CREATE INDEX g19_imp_list_uhuge ON g19_t USING inverted(pk, list_uhuge);
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_list_bit ON g19_t USING inverted(pk, list_bit);
 ----
 db error: ERROR: Column 'list_bit' has unsupported type BIT[] and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_list_enum ON g19_t USING inverted(pk, list_enum);
 ----
 db error: ERROR: Column 'list_enum' has unsupported type g19_enum_t[] and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_list_struct ON g19_t USING inverted(pk, list_struct);
 ----
 db error: ERROR: Column 'list_struct' has unsupported type STRUCT(a INTEGER)[] and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_list_map ON g19_t USING inverted(pk, list_map);
 ----
 db error: ERROR: Column 'list_map' has unsupported type MAP(VARCHAR, INTEGER)[] and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_list_variant ON g19_t USING inverted(pk, list_variant);
 ----
 db error: ERROR: Column 'list_variant' has unsupported type VARIANT[] and can not be indexed
@@ -122,7 +122,7 @@ CREATE INDEX g19_imp_arr_uhuge ON g19_t USING inverted(pk, arr_uhuge);
 statement ok
 CREATE INDEX g19_imp_arr_uuid ON g19_t USING inverted(pk, arr_uuid);
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_arr_intv ON g19_t USING inverted(pk, arr_intv);
 ----
 db error: ERROR: Column 'arr_intv' has unsupported type INTERVAL[3] and can not be indexed
@@ -132,7 +132,7 @@ db error: ERROR: Column 'arr_intv' has unsupported type INTERVAL[3] and can not 
 # special-case at inverted_index.cpp:263 (the GEOMETRY child is String-kind
 # and would otherwise be accepted, but the container branch carves it out).
 # Also pinned by g7_ga; repeated under g19_ for self-contained coverage.
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_arr_geom ON g19_t USING inverted(pk, arr_geom);
 ----
 db error: ERROR: Column 'arr_geom' has unsupported type GEOMETRY('OGC:CRS84')[3] and can not be indexed
@@ -143,19 +143,19 @@ db error: ERROR: Column 'arr_geom' has unsupported type GEOMETRY('OGC:CRS84')[3]
 # replayed here as part of the g19_ self-contained implicit-role grid).
 # ----------------------------------------------------------------------------
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_bit_s ON g19_t USING inverted(pk, bit_s);
 ----
 db error: ERROR: Column 'bit_s' has unsupported type BIT and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_enum_s ON g19_t USING inverted(pk, enum_s);
 ----
 db error: ERROR: Column 'enum_s' has unsupported type g19_enum_t and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_vr ON g19_t USING inverted(pk, vr);
 ----
 db error: ERROR: Column 'vr' has unsupported type VARIANT and can not be indexed
@@ -167,7 +167,7 @@ db error: ERROR: Column 'vr' has unsupported type VARIANT and can not be indexed
 # inverted_index_expressions.test; replayed here under g19_ for completeness).
 # ----------------------------------------------------------------------------
 
-statement error
+statement error (42804)
 CREATE INDEX g19_imp_expr_nested ON g19_t USING inverted(pk, ([[pk]]));
 ----
 db error: ERROR: Column 'list_value(list_value(pk))' has unsupported type INTEGER[][] and can not be indexed

@@ -1,5 +1,10 @@
 # description: Test inet type with nested functions
 
 # unsupported cast from int to inet
-statement error
+skipif postgres
+statement error (42846)
+SELECT [INET '127.0.0.1/17', 3, INET '255.255.255.255/31']::VARCHAR[]
+
+onlyif postgres
+statement error (42601)
 SELECT [INET '127.0.0.1/17', 3, INET '255.255.255.255/31']::VARCHAR[]

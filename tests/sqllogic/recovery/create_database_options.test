@@ -56,23 +56,23 @@ opt_rows	plain_rows	opt_cuts_text_finer
 300000	122880	t
 
 
-statement error option "storage_version" not recognized
+statement error (42601) option "storage_version" not recognized
 CREATE DATABASE bad_db WITH (STORAGE_VERSION = 'sdb_v1');
 
 
-statement error CREATE DATABASE option "row_group_size" must be a constant
+statement error (42601) CREATE DATABASE option "row_group_size" must be a constant
 CREATE DATABASE bad_db WITH (ROW_GROUP_SIZE = big);
 
 
-statement error CREATE DATABASE option "row_group_size" needs a value
+statement error (42601) CREATE DATABASE option "row_group_size" needs a value
 CREATE DATABASE bad_db WITH (ROW_GROUP_SIZE);
 
 
-statement error invalid value for parameter "block_size": "1000" \(must be a power of two from 16384 to 262144\)
+statement error (22023) invalid value for parameter "block_size": "1000" \(must be a power of two from 16384 to 262144\)
 CREATE DATABASE bad_db WITH (BLOCK_SIZE = 1000);
 
 
-statement error invalid value for parameter "row_group_size": "3000" \(must be a positive multiple of the vector size 2048\)
+statement error (22023) invalid value for parameter "row_group_size": "3000" \(must be a positive multiple of the vector size 2048\)
 CREATE DATABASE bad_db WITH (ROW_GROUP_SIZE = 3000);
 
 

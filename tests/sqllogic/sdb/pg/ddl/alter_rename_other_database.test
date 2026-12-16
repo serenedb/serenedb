@@ -46,7 +46,7 @@ statement ok
 INSERT INTO rnm.s2.t2 VALUES (1, 1);
 
 
-statement error violates unique constraint
+statement error (23505) violates unique constraint
 INSERT INTO rnm.s2.t2 VALUES (1, 2);
 
 

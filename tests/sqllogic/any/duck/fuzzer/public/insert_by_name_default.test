@@ -5,5 +5,5 @@ show-column-names false
 statement ok
 CREATE TABLE t0(i INT)
 
-statement error INSERT BY NAME cannot be combined with with DEFAULT VALUES
+statement error (42601) INSERT BY NAME cannot be combined with with DEFAULT VALUES
 INSERT INTO t0 BY NAME DEFAULT VALUES;

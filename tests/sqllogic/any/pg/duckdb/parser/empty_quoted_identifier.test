@@ -1,10 +1,10 @@
 # description: Empty quoted identifiers should fail during parsing
 
-statement error zero-length delimited identifier
+statement error (42601) zero-length delimited identifier
 SELECT a."";
 
-statement error zero-length delimited identifier
+statement error (42601) zero-length delimited identifier
 SELECT "";
 
-statement error zero-length delimited identifier
+statement error (42601) zero-length delimited identifier
 CREATE TABLE t("");

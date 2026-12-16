@@ -6,13 +6,13 @@ statement ok
 ALTER SUBSCRIPTION seor_sub ENABLE;
 
 
-statement error
+statement error (42601)
 ALTER SUBSCRIPTION seor_sub SET (slot_name = NONE);
 ----
 db error: ERROR: cannot set slot_name = NONE for enabled subscription
 
 
-statement error
+statement error (55000)
 ALTER SUBSCRIPTION seor_sub SET (failover = true);
 ----
 db error: ERROR: cannot set option "failover" for enabled subscription
@@ -22,7 +22,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (25001)
 ALTER SUBSCRIPTION seor_sub SET PUBLICATION seor_pub2;
 ----
 db error: ERROR: ALTER SUBSCRIPTION with refresh cannot run inside a transaction block

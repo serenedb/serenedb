@@ -125,8 +125,8 @@ bool Finish(duckdb::Vector& vector, duckdb::idx_t row, uint8_t flags) {
   };
   auto range = FromFlags<T>(flags, value(kRangeLowerChild, kRangeLowerInfinite),
                             value(kRangeUpperChild, kRangeUpperInfinite));
-  if (MakeRange<Traits>(range)) {
-    return false;
+  if (auto error = MakeRange<Traits>(range)) {
+    THROW_SQL_ERROR_FROM_DATA(std::move(*error));
   }
   StoreValue(vector, row, range);
   return true;

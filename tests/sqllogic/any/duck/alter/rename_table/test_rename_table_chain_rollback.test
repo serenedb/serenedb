@@ -59,15 +59,15 @@ SELECT * FROM entry
 1
 
 connection con2
-statement error Table with name entry2 does not exist
+statement error (42P01) Table with name entry2 does not exist
 SELECT * FROM entry2
 
 connection con2
-statement error Table with name entry3 does not exist
+statement error (42P01) Table with name entry3 does not exist
 SELECT * FROM entry3
 
 connection con2
-statement error Table with name entry4 does not exist
+statement error (42P01) Table with name entry4 does not exist
 SELECT * FROM entry4
 
 connection con1
@@ -81,5 +81,5 @@ SELECT * FROM entry
 1
 
 connection con2
-statement error Table with name entry4 does not exist
+statement error (42P01) Table with name entry4 does not exist
 SELECT * FROM entry4

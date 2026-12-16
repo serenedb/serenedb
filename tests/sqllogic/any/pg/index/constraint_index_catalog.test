@@ -119,35 +119,35 @@ statement count 2
 INSERT INTO dml VALUES (1, 10, 100, 1), (2, 20, 200, 1);
 
 # INSERT: CHECK / UNIQUE / NOT NULL / PK all reject.
-statement error
+statement error (23514)
 INSERT INTO dml VALUES (3, -1, 300, 1);
 
-statement error
+statement error (23505)
 INSERT INTO dml VALUES (3, 30, 100, 1);
 
-statement error
+statement error (23502)
 INSERT INTO dml VALUES (3, 30, 300, NULL);
 
-statement error
+statement error (23505)
 INSERT INTO dml VALUES (1, 30, 300, 1);
 
 # UPDATE hits the same constraints.
-statement error
+statement error (23514)
 UPDATE dml SET q = -5 WHERE id = 1;
 
-statement error
+statement error (23505)
 UPDATE dml SET u = 200 WHERE id = 1;
 
-statement error
+statement error (23502)
 UPDATE dml SET r = NULL WHERE id = 1;
 
 # MERGE (INSERT branch) is constrained.
-statement error
+statement error (23514)
 MERGE INTO dml USING (SELECT 3 AS id) s ON dml.id = s.id
 WHEN NOT MATCHED THEN INSERT VALUES (3, -9, 999, 1);
 
 # MERGE (UPDATE branch) is constrained.
-statement error
+statement error (23514)
 MERGE INTO dml USING (SELECT 1 AS id) s ON dml.id = s.id
 WHEN MATCHED THEN UPDATE SET q = -9;
 
@@ -158,7 +158,7 @@ COPY (SELECT 10 AS id, 5 AS q, 500 AS u, 1 AS r
       UNION ALL SELECT 12, 7, 501, 1)
 TO '${__TEST_DIR__}/dml_dup.csv' WITH (FORMAT CSV, HEADER TRUE);
 
-statement error
+statement error (23505)
 COPY dml FROM '${__TEST_DIR__}/dml_dup.csv' WITH (FORMAT CSV, HEADER TRUE);
 
 # The rejected writes left the table unchanged.
@@ -215,7 +215,7 @@ life_pk2 p
 life_uq2 u
 
 # renaming a missing constraint errors
-statement error
+statement error (42704)
 ALTER TABLE life RENAME CONSTRAINT nope TO whatever;
 
 statement ok
@@ -237,7 +237,7 @@ life_nn2 n
 life_pk2 p
 
 # dropping a missing constraint errors
-statement error
+statement error (42704)
 ALTER TABLE life DROP CONSTRAINT nope;
 
 statement ok

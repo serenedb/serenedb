@@ -51,7 +51,8 @@ void VirtualFileSystem::Compact(const vector<string> &paths) {
 FileSystem &VirtualFileSystem::GetDefaultFileSystem() {
 	auto &fs = *default_file_system.file_system.load();
 	if (default_file_system.disabled) {
-		throw PermissionException("File system %s has been disabled by configuration", fs.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("File system ", fs.GetName(), " has been disabled by configuration"));
 	}
 	return fs;
 }
@@ -97,9 +98,10 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 	if (resolved == FileCompressionType::ZSTD) {
 		hint = "\nConsider explicitly \"INSTALL parquet; LOAD parquet;\" to support this compression scheme";
 	}
-	throw NotImplementedException(
-	    "Attempting to open a compressed file, but the compression type is not supported (compression type \"%s\")%s",
-	    resolved.ToString(), hint);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Attempting to open a compressed file, but the compression type is not supported "
+	                        "(compression type \"",
+	                        resolved.ToString(), "\")", hint));
 }
 
 unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
@@ -322,12 +324,14 @@ void VirtualFileSystem::RegisterSubSystem(unique_ptr<FileSystem> fs) {
 	annotated_lock_guard<annotated_mutex> guard(registry_lock);
 	auto name = fs->GetName();
 	if (FindRegistered(name)) {
-		throw InvalidInputException("Filesystem with name %s has already been registered, cannot re-register!", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+		                ERR_MSG("Filesystem with name ", name, " has already been registered, cannot re-register!"));
 	}
 	const idx_t count = sub_system_count;
 	if (count == MAX_SUB_SYSTEMS) {
-		throw InvalidInputException("Filesystem %s cannot be registered: at most %d filesystems can be registered",
-		                            name, MAX_SUB_SYSTEMS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Filesystem ", name, " cannot be registered: at most ", MAX_SUB_SYSTEMS,
+		                        " filesystems can be registered"));
 	}
 	auto &sub_system = sub_systems[count];
 	sub_system.disabled = disabled_file_systems.contains(name);
@@ -347,9 +351,9 @@ void VirtualFileSystem::RegisterCompressionFilesystem(unique_ptr<CompressedFileS
 	auto compression = fs->GetCompressionType().ToString();
 	const idx_t count = compression_system_count;
 	if (count == MAX_COMPRESSION_SYSTEMS) {
-		throw InvalidInputException(
-		    "Compression filesystem %s cannot be registered: at most %d compression filesystems can be registered",
-		    compression, MAX_COMPRESSION_SYSTEMS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Compression filesystem ", compression, " cannot be registered: at most ",
+		                        MAX_COMPRESSION_SYSTEMS, " compression filesystems can be registered"));
 	}
 	auto &compression_system = compression_systems[count];
 	compression_system.compression = compression;
@@ -407,13 +411,14 @@ void VirtualFileSystem::SetDisabledFileSystems(const vector<string> &names) {
 			continue;
 		}
 		if (!new_disabled_file_systems.insert(name).second) {
-			throw InvalidInputException("Duplicate disabled file system \"%s\"", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Duplicate disabled file system \"", name, "\""));
 		}
 	}
 	for (auto &disabled_fs : disabled_file_systems) {
 		if (!new_disabled_file_systems.contains(disabled_fs)) {
-			throw InvalidInputException("File system \"%s\" has been disabled previously, it cannot be re-enabled",
-			                            disabled_fs);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+			                ERR_MSG("File system \"", disabled_fs, "\" has been disabled previously, it cannot be re-enabled"));
 		}
 	}
 	disabled_file_systems = std::move(new_disabled_file_systems);
@@ -468,7 +473,8 @@ FileSystem &VirtualFileSystem::FindFileSystem(const string &path) {
 	auto match = FindSubSystem(path);
 	auto &fs = match.file_system.get();
 	if (match.sub_system.get().disabled) {
-		throw PermissionException("File system %s has been disabled by configuration", fs.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("File system ", fs.GetName(), " has been disabled by configuration"));
 	}
 	return fs;
 }

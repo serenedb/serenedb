@@ -3,15 +3,15 @@ show-column-names false
 # description: Test unsupported collations
 
 # unrecognized collation
-statement error Collation with name blabla does not exist!
+statement error (42704) Collation with name blabla does not exist!
 CREATE TABLE collate_test(s VARCHAR COLLATE blabla)
 
 # non-varchar columns cannot have collations
-statement error Only VARCHAR columns can have collations!
+statement error (42804) Only VARCHAR columns can have collations!
 CREATE TABLE collate_test(s INTEGER COLLATE blabla)
 
 # a collation requires an explicit VARCHAR type
-statement error
+statement error (42601)
 CREATE TABLE collate_test(s COLLATE nocase)
 ----
 <slt:ignore>Column s must have a type or be defined as a GENERATED column.<slt:ignore>
@@ -22,17 +22,17 @@ statement ok
 CREATE TABLE collate_test(s VARCHAR COLLATE NOACCENT.NOACCENT)
 
 # multiple COLLATE clauses are not allowed
-statement error multiple COLLATE clauses not allowed
+statement error (42601) multiple COLLATE clauses not allowed
 CREATE TABLE collate_test_duplicate(s VARCHAR COLLATE NOCASE COLLATE NOACCENT)
 
-statement error
+statement error (42601)
 CREATE TABLE collate_test(s VARCHAR COLLATE 1)
 ----
 <REGEX>:(.*syntax error at or near "1".*|.*Collation with name 1 does not exist.*)
 
 
-statement error syntax error at or near "'hello'"
+statement error (42601) syntax error at or near "'hello'"
 CREATE TABLE collate_test(s VARCHAR COLLATE 'hello')
 
-statement error Collation with name blabla does not exist!
+statement error (42704) Collation with name blabla does not exist!
 PRAGMA default_collation='blabla'

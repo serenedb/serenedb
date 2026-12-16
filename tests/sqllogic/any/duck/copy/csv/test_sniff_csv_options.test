@@ -10,7 +10,7 @@ SET SESSION preserve_insertion_order = true;
 
 # requires notwindows because tests will return \r\n to be used in the parameters
 # Test user giving wrong option
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error (22P04) It was not possible to automatically detect the CSV parsing dialect
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim = ',');
 
 # Test user giving options that are also sniffed
@@ -91,7 +91,7 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yyyy.m
 123	TEST2	12:12:12	2000-01-01	2000-01-01 12:12:00
 
 # test auto_detect=false (that's illegal sir)
-statement error sniff_csv function does not accept auto_detect variable set to false
+statement error (22023) sniff_csv function does not accept auto_detect variable set to false
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, auto_detect = false);
 
 query
@@ -111,11 +111,11 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/autotypecandidates.csv', auto_d
 1	1.1	bla
 
 # don't accept globs
-statement error sniff_csv does not operate on more than one file yet
+statement error (0A000) sniff_csv does not operate on more than one file yet
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/hive-partitioning/simple/*/*/test.csv');
 
 # don't accept madeup options
-statement error Invalid named parameter "oop" for function sniff_csv
+statement error (42883) Invalid named parameter "oop" for function sniff_csv
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/autotypecandidates.csv', oop = True);
 
 # Ignore multi-partitioning options (maybe even error on them?)

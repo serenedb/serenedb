@@ -60,7 +60,7 @@ SELECT year, month, SUM(value) FROM '${__TEST_DIR__}/partitioned_append/**/*.par
 2000	2	100
 2000	3	1100
 
-statement error
+statement error (22023)
 COPY (SELECT YEAR(ts) AS year, MONTH(ts) AS month, * FROM sensor_data)
 TO '${__TEST_DIR__}/partitioned_append' (FORMAT PARQUET, PARTITION_BY (year, month), APPEND, FILENAME_PATTERN 'my_pattern_without_uuid');
 ----

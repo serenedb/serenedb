@@ -126,7 +126,7 @@ CREATE VIEW v1 AS PIVOT monthly_sales ON MONTH USING SUM(AMOUNT)
 
 # DUCKDB_ERROR: <slt:ignore>PIVOT ... ON "MONTH" IN (val1, val2, ...)<slt:ignore>
 skipif duckdb
-statement error
+statement error (0A000)
 CREATE VIEW v1 AS PIVOT monthly_sales ON MONTH USING SUM(AMOUNT)
 
 

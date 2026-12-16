@@ -334,8 +334,9 @@ struct VariantBuilder {
 				VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<hugeint_t>());
 				break;
 			default:
-				throw InternalException("Unexpected physical type for Decimal value: %s",
-				                        magic_enum::enum_name(type.InternalType()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Unexpected physical type for Decimal value: ",
+				                        magic_enum::enum_name(type.InternalType())));
 			}
 			break;
 		}
@@ -361,8 +362,8 @@ struct VariantBuilder {
 			break;
 		}
 		default:
-			throw InternalException("Encountered unrecognized LogicalType in EmitPrimitive: %s",
-			                        primitive.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Encountered unrecognized LogicalType in EmitPrimitive: ", primitive.type().ToString()));
 		}
 		type_ids.push_back(static_cast<uint8_t>(variant_type));
 		byte_offsets.push_back(byte_offset);
@@ -482,7 +483,8 @@ struct VariantBuilder {
 			break;
 		}
 		default:
-			throw InternalException("EmitPrimitiveNode: unhandled VariantLogicalType (%d)", static_cast<int>(type_id));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("EmitPrimitiveNode: unhandled VariantLogicalType (", static_cast<int>(type_id), ")"));
 		}
 	}
 
@@ -600,7 +602,7 @@ void EmitIterator(const NODE &root, VariantBuilder &builder) {
 			count = frame.object_children.size();
 		} else {
 			if (!frame.array_children) {
-				throw InternalException("Variant array frame has no children");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Variant array frame has no children"));
 			}
 			count = frame.array_children->size();
 		}
@@ -620,7 +622,7 @@ void EmitIterator(const NODE &root, VariantBuilder &builder) {
 			ProcessNode(entry.value);
 		} else {
 			if (!frame.array_children) {
-				throw InternalException("Variant array frame has no children");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Variant array frame has no children"));
 			}
 			builder.AssignArrayChild(block, i);
 			ProcessNode((*frame.array_children)[i]);
@@ -661,9 +663,9 @@ void BuildVariant(SOURCE &source, idx_t count, Vector &result) {
 		bool is_null = source.Emit(row, builder);
 		size_t temp = builder.blob.size();
 		if (temp > NumericLimits<uint32_t>::Maximum()) {
-			throw InvalidInputException(
-			    "Cannot convert value to VARIANT: encoded row size exceeds the maximum supported %u bytes",
-			    NumericLimits<uint32_t>::Maximum());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("Cannot convert value to VARIANT: encoded row size exceeds the maximum supported ",
+			                        NumericLimits<uint32_t>::Maximum(), " bytes"));
 		}
 		blob_writer.WriteValue(string_t(builder.blob.data(), NumericCast<uint32_t>(builder.blob.size())));
 		if (is_null) {

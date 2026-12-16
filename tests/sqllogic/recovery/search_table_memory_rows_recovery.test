@@ -269,7 +269,7 @@ t	34000
 
 
 connection after_log
-statement error
+statement error (23505)
 INSERT INTO mrr VALUES (100, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "mrr_pkey"
@@ -349,7 +349,7 @@ n	first	last
 
 
 connection after_snapshot
-statement error
+statement error (23505)
 INSERT INTO mri VALUES (199, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "mri_pkey"

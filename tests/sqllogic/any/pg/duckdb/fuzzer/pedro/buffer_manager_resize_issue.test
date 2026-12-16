@@ -12,7 +12,7 @@ START TRANSACTION;
 statement ok
 CREATE INDEX i1 ON t2 (c1);
 
-statement error
+statement error (42P07)
 CREATE INDEX i1 ON t1 (c0);
 ----
 db error: ERROR: relation "i1" already exists
@@ -27,7 +27,7 @@ CREATE UNIQUE INDEX i1 ON t2 (c1);
 statement ok
 INSERT INTO t2(c1,c0) VALUES (235,36), (43,81), (246,187), (28,149), (206,20), (135,11), (170,205), (202,63), (69,78), (160,50), (6,34), (207,28);
 
-statement error
+statement error (23505)
 INSERT INTO t2(c1,c0) VALUES (86,98), (96,107), (237,190), (253,242), (229,9), (6,147);
 ----
 db error: ERROR: duplicate key value violates unique constraint "i1"

@@ -53,7 +53,7 @@ SELECT c0, c1, ((t0.c0)::varchar!~(((t0.c0)/(t0.c1)))::varchar) FROM t0;
 0.5	NULL	NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT c0, c1, ((t0.c0)::varchar!~(((t0.c0)/(t0.c1)))::varchar) FROM t0;
 ----
 db error: ERROR: Division by zero in expression (c0 // CAST(c1 AS DOUBLE)). Use TRY(...) to return NULL for this expression.

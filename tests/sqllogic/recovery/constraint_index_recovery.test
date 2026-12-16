@@ -81,11 +81,11 @@ con_usec
 
 # enforcement still active after recovery: CHECK and UNIQUE reject
 connection after_crash
-statement error
+statement error (23514)
 INSERT INTO con VALUES (2, -1, 5, 11, 21, 31, 41, 1, 1);
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO con VALUES (2, 5, 5, 10, 21, 31, 41, 1, 1);
 
 # RENAME / DROP CONSTRAINT by name work after recovery

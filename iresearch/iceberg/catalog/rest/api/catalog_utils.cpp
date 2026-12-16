@@ -55,14 +55,9 @@ unique_ptr<JSONDocument> ICUtils::APIResultToDoc(const string &api_result) {
 	auto root = doc->GetRoot();
 	auto error = root.GetMember("error");
 	if (error.IsValid()) {
-		try {
-			auto message = error.GetMember("message");
-			throw InvalidInputException(message.IsString() ? message.GetString() : "No message available");
-		} catch (InvalidConfigurationException &e) {
-			// keep going, we will throw the whole api result as an error message
-			throw InvalidConfigurationException(api_result);
-		}
-		throw InvalidConfigurationException("Could not parse api_result");
+		auto message = error.GetMember("message");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+		                ERR_MSG(message.IsString() ? message.GetString() : "No message available"));
 	}
 	return doc;
 }

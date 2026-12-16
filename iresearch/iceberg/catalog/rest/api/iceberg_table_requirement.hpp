@@ -32,7 +32,8 @@ public:
 	template <class TARGET>
 	TARGET &Cast() {
 		if (type != TARGET::TYPE) {
-			throw InternalException("Failed to cast IcebergTableRequirement to type - type mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to cast IcebergTableRequirement to type - type mismatch"));
 		}
 		return reinterpret_cast<TARGET &>(*this);
 	}

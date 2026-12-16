@@ -2095,6 +2095,10 @@ void StoreDouble(uint8_t* data, double value) {
 template<typename T>
 bool RecvFixed(std::string_view data, T& value) {
   std::array<double, sizeof(T) / sizeof(double)> fields{};
+  if (data.size() < sizeof(fields)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
+  }
   if (data.size() != sizeof(fields)) {
     return false;
   }
@@ -2105,14 +2109,24 @@ bool RecvFixed(std::string_view data, T& value) {
   return true;
 }
 
-bool RecvPoints(std::string_view data, std::vector<Point>& points) {
+bool RecvPoints(std::string_view data, std::vector<Point>& points,
+                std::string_view type_name) {
   if (data.size() < sizeof(int32_t)) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
   }
   const auto count = absl::big_endian::Load<int32_t>(data.data());
   data.remove_prefix(sizeof(int32_t));
-  if (count <= 0 || count >= kMaxBinaryPoints ||
-      data.size() != static_cast<size_t>(count) * sizeof(Point)) {
+  if (count <= 0 || count >= kMaxBinaryPoints) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("invalid number of points in external \"",
+                            type_name, "\" value"));
+  }
+  if (data.size() < static_cast<size_t>(count) * sizeof(Point)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("insufficient data left in message"));
+  }
+  if (data.size() != static_cast<size_t>(count) * sizeof(Point)) {
     return false;
   }
   points.resize(count);
@@ -2140,14 +2154,15 @@ bool Recv(std::string_view data, Circle& value) {
 
 bool Recv(std::string_view data, Path& value) {
   if (data.empty()) {
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("no data left in message"));
   }
   value.closed = data[0] != 0;
-  return RecvPoints(data.substr(1), value.points);
+  return RecvPoints(data.substr(1), value.points, "path");
 }
 
 bool Recv(std::string_view data, Polygon& value) {
-  return RecvPoints(data, value.points);
+  return RecvPoints(data, value.points, "polygon");
 }
 
 // Text and binary output.
@@ -3022,8 +3037,11 @@ bool RecvGeometric(Geometric kind, std::string_view data,
                    duckdb::Vector& result, duckdb::idx_t row) {
   return irs::Resolve(kind, [&]<Geometric K>() {
     typename geo::Kind<K>::Value value{};
-    if (!geo::Recv(data, value) || geo::Check(value)) {
+    if (!geo::Recv(data, value)) {
       return false;
+    }
+    if (auto error = geo::Check(value)) {
+      THROW_SQL_ERROR_FROM_DATA(std::move(*error));
     }
     geo::StoreValue(result, row, value);
     return true;

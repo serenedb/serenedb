@@ -46,19 +46,19 @@ select array[1] || cast(NULL as int array);
 ----
 {1}
 
-statement error
+statement error (42883)
 select concat([1], 'hello');
 ----
 <slt:ignore>Cannot concatenate types INTEGER[] and VARCHAR<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT list_concat([1, 2], ['3', '4'])
 ----
 <slt:ignore>Cannot concatenate lists of types INTEGER[] and VARCHAR[]<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT list_concat([1, 2], 4)
 ----
 <slt:ignore>No function matches the given name and argument types 'list_concat(INTEGER[], INTEGER_LITERAL)'. You might need to add explicit type casts.<slt:ignore>

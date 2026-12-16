@@ -35,28 +35,28 @@ GRANT CREATE ON SCHEMA public TO etn_r;
 
 
 connection c_etn user=etn_r password=etn_pw
-statement error
+statement error (42501)
 CREATE TABLE etn_list AS SELECT l FROM etn_src;
 ----
 db error: ERROR: permission denied for type etn_mood
 
 
 connection c_etn user=etn_r password=etn_pw
-statement error
+statement error (42501)
 CREATE TABLE etn_map AS SELECT m FROM etn_src;
 ----
 db error: ERROR: permission denied for type etn_mood
 
 
 connection c_etn user=etn_r password=etn_pw
-statement error
+statement error (42501)
 CREATE TABLE etn_struct AS SELECT s FROM etn_src;
 ----
 db error: ERROR: permission denied for type etn_mood
 
 
 connection c_etn user=etn_r password=etn_pw
-statement error
+statement error (42501)
 CREATE TABLE etn_union AS SELECT u FROM etn_src;
 ----
 db error: ERROR: permission denied for type etn_mood

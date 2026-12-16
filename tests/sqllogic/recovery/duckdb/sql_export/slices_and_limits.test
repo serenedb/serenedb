@@ -98,7 +98,7 @@ EXPLAIN (SQL) SELECT b[CASE WHEN id=1 THEN error('slice bound')::BIGINT ELSE 1 E
 ----
 sql	<!REGEX>:.*array_slice.*
 
-statement error
+statement error (P0001)
 SELECT b[CASE WHEN id=1 THEN error('slice bound')::BIGINT ELSE 1 END:] FROM slice_input ORDER BY id;
 ----
 <REGEX>:.*slice bound.*
@@ -153,12 +153,12 @@ statement ok
 SET search_path = slice_shadow, main;
 
 # DUCKDB_ERROR: <REGEX>:.*array_slice is not a scalar function.*
-statement error
+statement error (42P01)
 SELECT b[:] FROM slice_input ORDER BY id;
 
 
 # DUCKDB_ERROR: <REGEX>:.*array_slice is not a scalar function.*
-statement error
+statement error (42P01)
 EXPLAIN (SQL) SELECT b[:] FROM slice_input ORDER BY id;
 
 

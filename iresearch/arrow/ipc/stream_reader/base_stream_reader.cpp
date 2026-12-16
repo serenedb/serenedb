@@ -65,7 +65,7 @@ bool IPCStreamReader::GetNextBatch(ArrowArray *out) {
 
 void IPCStreamReader::SetColumnProjection(const vector<idx_t> &column_indexes) {
 	if (column_indexes.empty()) {
-		throw InternalException("Can't request zero fields projected from IpcStreamReader");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Can't request zero fields projected from IpcStreamReader"));
 	}
 	// Ensure we have a file schema to work with
 	GetBaseSchema();

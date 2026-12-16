@@ -27,31 +27,31 @@ GRANT SELECT ON corv TO corv_reader;
 statement ok
 CREATE TABLE corv_before AS SELECT oid FROM pg_class WHERE relname = 'corv';
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corv AS SELECT a FROM corv_t;
 ----
 db error: ERROR: cannot drop columns from view
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corv AS SELECT a, b AS bb FROM corv_t;
 ----
 db error: ERROR: cannot change name of view column "b" to "bb"
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corv AS SELECT a, c AS b FROM corv_t;
 ----
 db error: ERROR: cannot change data type of view column "b" from VARCHAR to INTEGER
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corv AS SELECT b, a FROM corv_t;
 ----
 db error: ERROR: cannot change name of view column "a" to "b"
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corv_t AS SELECT 1 AS a;
 ----
 db error: ERROR: Existing object "corv_t" is of type Table, trying to replace with type View
@@ -98,7 +98,7 @@ SELECT a FROM corv_child;
 a
 1
 
-statement error
+statement error (2BP01)
 DROP VIEW corv;
 ----
 db error: ERROR: cannot drop view corv because other objects depend on it
@@ -140,7 +140,7 @@ r
 3
 
 # A function stays a function.
-statement error
+statement error (42809)
 CREATE OR REPLACE PROCEDURE corv_f(x INT) AS x + 5;
 ----
 db error: ERROR: cannot change routine kind

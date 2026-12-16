@@ -44,11 +44,14 @@ void PhysicalSet::SetExtensionVariable(ClientContext &context, ExtensionOption &
 	// SESSION-only option can't be set locally.
 	if ((extension_option.default_scope == SetScope::GLOBAL && effective_scope != SetScope::GLOBAL) ||
 	    (extension_option.default_scope == SetScope::SESSION && effective_scope == SetScope::LOCAL)) {
-		throw InvalidInputException("parameter %s cannot be set locally", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("parameter ", SQLQuotedIdentifier::ToString(name), " cannot be set locally"));
 	}
 	// Global writes are DB-wide and shouldn't land mid-transaction.
 	if (effective_scope == SetScope::GLOBAL && !context.transaction.IsAutoCommit()) {
-		throw InvalidInputException("parameter %s is global and cannot be set inside a transaction", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+		                ERR_MSG("parameter ", SQLQuotedIdentifier::ToString(name),
+		                        " is global and cannot be set inside a transaction"));
 	}
 
 	Value target_value = value.CastAs(context, extension_option.type);
@@ -63,7 +66,8 @@ void PhysicalSet::SetExtensionVariable(ClientContext &context, ExtensionOption &
 void PhysicalSet::SetCustomVariable(ClientContext &context, const Identifier &name, SetScope scope,
                                     const Value &value) {
 	if (scope == SetScope::GLOBAL) {
-		throw CatalogException("option %s cannot be set globally", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("option ", SQLQuotedIdentifier::ToString(name), " cannot be set globally"));
 	}
 	Value text(value.IsNull() ? string() : value.ToString());
 	auto &custom_settings = ClientConfig::GetConfig(context).custom_settings;
@@ -86,14 +90,15 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 				SetCustomVariable(context, name, scope, value);
 				return;
 			}
-			throw Catalog::UnrecognizedConfigurationError(context, name);
+			THROW_SQL_ERROR_FROM_DATA(Catalog::UnrecognizedConfigurationError(context, name));
 		}
 		const auto variable_scope = GetSettingScope(extension_option, scope);
 		if (check_access) {
 			Settings::CheckChange(checked_as, name, extension_option.access, variable_scope);
 		}
 		if (value.IsNull() && extension_option.refuses_null) {
-			throw InvalidInputException("%s setting cannot be NULL", name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG(name.GetIdentifierName(), " setting cannot be NULL"));
 		}
 		SetExtensionVariable(context, extension_option, name, scope, value);
 		if (extension_option.rebind) {
@@ -107,10 +112,12 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 	}
 	if (!option->default_value) {
 		if (variable_scope == SetScope::GLOBAL && !option->set_global) {
-			throw CatalogException("option %s cannot be set globally", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+			                ERR_MSG("option ", SQLQuotedIdentifier::ToString(name), " cannot be set globally"));
 		}
 		if ((variable_scope == SetScope::LOCAL || variable_scope == SetScope::SESSION) && !option->set_local) {
-			throw CatalogException("option %s cannot be set locally", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+			                ERR_MSG("option ", SQLQuotedIdentifier::ToString(name), " cannot be set locally"));
 		}
 	}
 	Value input_val = value.CastAs(context, DBConfig::ParseLogicalType(option->parameter_type));
@@ -142,7 +149,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 		option->set_local(context, input_val);
 		break;
 	default:
-		throw InternalException("Unsupported SetScope for variable");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported SetScope for variable"));
 	}
 	if (option->rebind) {
 		Rebind(context, variable_scope);
@@ -170,16 +177,18 @@ SetScope PhysicalSet::GetSettingScope(const ConfigurationOption &option, SetScop
 		case SettingScopeTarget::GLOBAL_DEFAULT:
 			return SetScope::GLOBAL;
 		default:
-			throw InvalidInputException("Setting \"%s\" does not have a valid scope defined", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Setting \"", option.name, "\" does not have a valid scope defined"));
 		}
 	}
 	if (variable_scope == SetScope::SESSION && option.scope == SettingScopeTarget::GLOBAL_ONLY) {
-		throw InvalidInputException("Setting \"%s\" cannot be set as a session variable - it can only be set globally",
-		                            option.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("Setting \"", option.name,
+		                        "\" cannot be set as a session variable - it can only be set globally"));
 	}
 	if (variable_scope == SetScope::GLOBAL && option.scope == SettingScopeTarget::LOCAL_ONLY) {
-		throw InvalidInputException(
-		    "Setting \"%s\" cannot be set as a global variable - it can only be set per session", option.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("Setting \"", option.name,
+		                        "\" cannot be set as a global variable - it can only be set per session"));
 	}
 	return variable_scope;
 }
@@ -196,8 +205,9 @@ void PhysicalSet::WarnOutsideTransaction(ClientContext &context, SetScope scope,
 		return;
 	}
 	const auto msg = absl::StrCat(statement, " can only be used in transaction blocks");
-	if (!context.EmitWarning(msg.c_str(), "NO_ACTIVE_SQL_TRANSACTION")) {
-		throw InvalidInputException(msg);
+	if (!context.EmitNotice(irs::pg::NoticeLevel::Warning,
+	                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION), ERR_MSG(msg)))) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION), ERR_MSG(msg));
 	}
 }
 

@@ -100,7 +100,7 @@ statement ok
 DROP TABLE like_multibyte_escape;
 
 
-statement error
+statement error (22025)
 SELECT like_escape('ab', 'xy');
 ----
 db error: ERROR: invalid escape string
@@ -331,11 +331,11 @@ id	m	n
 5	t	f
 
 
-statement error (?i)like pattern must not end with escape character
+statement error (22025) (?i)like pattern must not end with escape character
 SELECT 'abc' ILIKE 'abX' ESCAPE 'X'
 
 
-statement error
+statement error (22025)
 SELECT 'abc' LIKE 'a' ESCAPE '##'
 ----
 db error: ERROR: invalid escape string

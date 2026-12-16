@@ -6,7 +6,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/pair.hpp"
 #include "iresearch/common/vector.hpp"
@@ -61,13 +61,15 @@ struct VectorTextParseOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
-		if (DUCKDB_LIKELY(
-		        TextParse::Number<FORM>(input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output).Ok())) {
+		const auto parsed =
+		    TextParse::Number<FORM>(input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output);
+		if (DUCKDB_LIKELY(parsed.Ok())) {
 			return output;
 		}
 		return HandleVectorCastError::Operation<RESULT_TYPE>(
 		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(),
-		    mask, idx, data);
+		    mask, idx, data,
+		    parsed.OutOfRange() ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE : ERRCODE_INVALID_TEXT_REPRESENTATION);
 	}
 };
 
@@ -92,7 +94,8 @@ static BoundCastInfo VectorStringCastNumericSwitch(BindCastInput &input, const L
 		case PhysicalType::UINT32:
 			return StringEnumCast<uint32_t>;
 		default:
-			throw InternalException("ENUM can only have unsigned integers (except UINT64) as physical types");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ENUM can only have unsigned integers (except UINT64) as physical types"));
 		}
 	}
 	case LogicalTypeId::BOOLEAN:
@@ -453,7 +456,7 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(const string_t *source_data
 				                        "' can't be cast to the destination type ", result.GetType().ToString(),
 				                        ", the size of the array must match the destination type");
 				if (parameters.strict) {
-					throw ConversionException(msg);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(msg));
 				}
 				HandleCastError::AssignError(msg, parameters);
 			}
@@ -570,11 +573,14 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput &input, const Logical
 		return BoundCastInfo(
 		    &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_tz_ns_t, duckdb::TryCastErrorMessage>);
 	case LogicalTypeId::TIMESTAMP_NS:
-		return BoundCastInfo(&VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_ns_t, duckdb::TryCast>);
+		return BoundCastInfo(
+		    &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ns_t, duckdb::TryCastErrorMessage>);
 	case LogicalTypeId::TIMESTAMP_SEC:
-		return BoundCastInfo(&VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_sec_t, duckdb::TryCast>);
+		return BoundCastInfo(
+		    &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_sec_t, duckdb::TryCastErrorMessage>);
 	case LogicalTypeId::TIMESTAMP_MS:
-		return BoundCastInfo(&VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_ms_t, duckdb::TryCast>);
+		return BoundCastInfo(
+		    &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ms_t, duckdb::TryCastErrorMessage>);
 	case LogicalTypeId::BLOB:
 		return BoundCastInfo(&VectorCastHelpers::TryCastStringLoop<string_t, string_t, duckdb::TryCastToBlob>);
 	case LogicalTypeId::BIT:

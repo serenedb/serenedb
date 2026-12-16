@@ -15,7 +15,7 @@ Binder Error: Constraints on generated columns are not supported yet
 
 # DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
 skipif duckdb
-statement error
+statement error (0A000)
 CREATE TABLE unit (
 	price INTEGER,
 	amount_sold AS (price) NOT NULL,
@@ -34,7 +34,7 @@ statement ok
 INSERT INTO tbl VALUES (5);
 
 # Violates not null constraint
-statement error
+statement error (23502)
 INSERT INTO tbl VALUES (null);
 ----
 <REGEX>:.*constraint failed.*

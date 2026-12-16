@@ -110,5 +110,5 @@ SELECT ST_AsGeoJSON('LINESTRING ZM (1 2 3 4, 4 5 6 7)');
 ----
 {"type":"LineString","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}
 
-statement error Invalid GeoJSON: geometry must be an object
+statement error (22P02) Invalid GeoJSON: geometry must be an object
 select st_geomfromgeojson('null');

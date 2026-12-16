@@ -88,10 +88,10 @@ SELECT count(*) FROM chwr.default.wr_anchin;
 count
 2
 
-statement error
+statement error (0A000)
 UPDATE chwr.default.wr_anchin SET handle = 'zhidky' WHERE mmr = 1000;
 
-statement error
+statement error (0A000)
 DELETE FROM chwr.default.wr_anchin WHERE mmr = 1000;
 
 statement ok

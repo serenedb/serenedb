@@ -77,7 +77,8 @@ void CachedFileDownload::Append(const_data_ptr_t data, idx_t length) {
 		return;
 	}
 	if (length > NumericLimits<idx_t>::Maximum() - size) {
-		throw OutOfMemoryException("Cached file size exceeds the maximum allocation size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Cached file size exceeds the maximum allocation size"));
 	}
 	const auto required_capacity = size + length;
 	if (required_capacity > capacity) {
@@ -164,7 +165,7 @@ void HTTPState::RecordRequest(RequestType request_type) {
 		patch_count++;
 		break;
 	default:
-		throw InternalException("Unsupported HTTP request type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported HTTP request type"));
 	}
 }
 

@@ -20,10 +20,7 @@
 
 #include "connector/primary_key.h"
 
-#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "connector/term_dict.h"
 
@@ -53,23 +50,6 @@ std::vector<KeySlot> KeySlots(const duckdb::TableCatalogEntry& entry,
       term_dict::LayoutOf(column.Type(), field && field->HasJsonLeafFields()));
   }
   return slots;
-}
-
-void VerifyNotNull(duckdb::DataChunk& chunk, std::span<const KeySlot> slots,
-                   duckdb::idx_t count) {
-  if (count == 0) {
-    return;
-  }
-  duckdb::UnifiedVectorFormat format;
-  for (const auto& slot : slots) {
-    chunk.data[slot.input_col_idx].ToUnifiedFormat(format);
-    if (format.validity.CheckAllValid(count)) {
-      continue;
-    }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
-                    ERR_MSG("null value in column \"", slot.name,
-                            "\" violates not-null constraint"));
-  }
 }
 
 }  // namespace sdb::connector::primary_key

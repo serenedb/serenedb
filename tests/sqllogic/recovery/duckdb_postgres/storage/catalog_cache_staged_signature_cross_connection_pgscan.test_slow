@@ -85,7 +85,7 @@ statement ok
 ROLLBACK
 
 connection con1
-statement error not found
+statement error (42703) not found
 SELECT j FROM s.staged_sig_test
 
 # con1's cache must still correctly see con2's committed, unrelated change on the next access

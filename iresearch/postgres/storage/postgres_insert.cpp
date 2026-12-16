@@ -210,9 +210,10 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 			case LogicalTypeId::ARRAY:
 			case LogicalTypeId::LIST:
 			case LogicalTypeId::STRUCT:
-				throw InvalidInputException("Insertion of '%s' columns is not supported with compatibility mode "
-				                            "enabled ('pg_use_text_protocol' option)",
-				                            chunk.data[c].GetType().ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Insertion of '", chunk.data[c].GetType().ToString(),
+				                        "' columns is not supported with compatibility mode enabled "
+				                        "('pg_use_text_protocol' option)"));
 			default:
 				return true;
 			}
@@ -385,7 +386,8 @@ void PostgresCatalog::MaterializePostgresScans(PhysicalOperator &op) {
 PhysicalOperator &PostgresCatalog::PlanInsert(ClientContext &context, PhysicalPlanGenerator &planner, LogicalInsert &op,
                                               optional_ptr<PhysicalOperator> plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not yet supported for insertion into Postgres table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not yet supported for insertion into Postgres table"));
 	}
 
 	D_ASSERT(plan);

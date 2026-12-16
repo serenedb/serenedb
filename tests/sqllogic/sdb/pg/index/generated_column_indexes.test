@@ -10,7 +10,7 @@ statement ok
 CREATE INDEX gci_inv ON gci USING inverted (id, b, v, s, v included(), s included());
 
 
-statement error
+statement error (0A000)
 CREATE UNIQUE INDEX gci_art_v ON gci (v);
 ----
 db error: ERROR: indexes on virtual generated columns are not supported
@@ -38,7 +38,7 @@ statement ok
 INSERT INTO gci (id, a, b) VALUES (4, 4, 'red');
 
 
-statement error
+statement error (23505)
 INSERT INTO gci (id, a, b) VALUES (5, 4, 'dup');
 ----
 db error: ERROR: duplicate key value violates unique constraint "gci_art_s"

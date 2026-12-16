@@ -42,7 +42,7 @@ statement ok
 SET ROLE etrc_vedernikoff;
 
 
-statement error
+statement error (42P01)
 SELECT * FROM etrc_secret;
 ----
 db error: ERROR: Table with name etrc_secret does not exist!<slt:ignore>
@@ -72,7 +72,7 @@ statement ok
 SET ROLE etrc_vedernikoff;
 
 
-statement error
+statement error (42P01)
 SELECT * FROM etrc_secret;
 ----
 db error: ERROR: Table with name etrc_secret does not exist!<slt:ignore>

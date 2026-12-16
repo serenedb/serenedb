@@ -94,7 +94,8 @@ PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, con
 
 unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const string &query,
                                                         optional_ptr<string> error_message,
-                                                        const PostgresParameters &params, int result_format) {
+                                                        const PostgresParameters &params, int result_format,
+                                                        optional_ptr<int> error_code) {
 	TaskScheduler::BlockingScope blocking;
 	lock_guard<mutex> guard(connection->connection_lock);
 	auto result = PQExecute(context, query.c_str(), params, result_format);
@@ -103,6 +104,9 @@ unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientConte
 		if (error_message) {
 			auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
 			*error_message = absl::StrCat("Failed to execute query \"", query, "\": ", error);
+		}
+		if (error_code) {
+			*error_code = PostgresUtils::RemoteSqlState(result);
 		}
 		PQclear(result);
 		return nullptr;
@@ -113,9 +117,10 @@ unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientConte
 unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const string &query,
                                                      const PostgresParameters &params, int result_format) {
 	string error_msg;
-	auto result = TryQuery(context, query, &error_msg, params, result_format);
+	int error_code = 0;
+	auto result = TryQuery(context, query, &error_msg, params, result_format, &error_code);
 	if (!result) {
-		throw std::runtime_error(error_msg);
+		THROW_SQL_ERROR(ERR_CODE(error_code), ERR_MSG(error_msg));
 	}
 	return result;
 }
@@ -131,10 +136,12 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 	auto res = PQsendQuery(GetConn(), queries.c_str());
 	if (res == 0) {
 		LogQuery(context, queries, start);
-		throw std::runtime_error(absl::StrCat("Failed to execute query \"", queries, "\": ", PQerrorMessage(GetConn())));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+		                ERR_MSG("Failed to execute query \"", queries, "\": ", PQerrorMessage(GetConn())));
 	}
 	vector<unique_ptr<PostgresResult>> results;
 	string error_message;
+	int error_code = 0;
 	while (true) {
 		auto res = PQgetResult(GetConn());
 		if (!res) {
@@ -144,6 +151,7 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 		if (ResultHasError(res)) {
 			if (error_message.empty()) {
 				error_message = absl::StrCat("Failed to execute query \"", queries, "\": ", PQresultErrorMessage(res));
+				error_code = PostgresUtils::RemoteSqlState(res);
 			}
 			continue;
 		}
@@ -154,7 +162,7 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 	}
 	LogQuery(context, queries, start);
 	if (!error_message.empty()) {
-		throw std::runtime_error(error_message);
+		THROW_SQL_ERROR(ERR_CODE(error_code), ERR_MSG(error_message));
 	}
 	return results;
 }
@@ -207,7 +215,7 @@ bool PostgresConnection::PingServer(const std::string &health_check_query) {
 
 void PostgresConnection::Reset(const std::string &health_check_query) {
 	if (!IsOpen()) {
-		throw InternalException("Cannot reset a connection that is not open");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot reset a connection that is not open"));
 	}
 	TaskScheduler::BlockingScope blocking;
 	PGconn *conn = GetConn();
@@ -225,7 +233,7 @@ void PostgresConnection::Reset(const std::string &health_check_query) {
 	}
 	PQreset(conn);
 	if (!PingServer(health_check_query)) {
-		throw InternalException("Connection reset failure");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE), ERR_MSG("Connection reset failure"));
 	}
 }
 

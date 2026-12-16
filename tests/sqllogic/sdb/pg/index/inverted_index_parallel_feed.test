@@ -28,7 +28,7 @@ SELECT id FROM ipf_idx WHERE (doc->'nested') @@ ts_like('199999');
 id
 199999
 
-statement error
+statement error (42804)
 INSERT INTO ipf SELECT g, CASE WHEN g = 399000 THEN '{"nested":{"a":1}}'::JSON ELSE ('{"nested": ' || g || '}')::JSON END, 'late' FROM generate_series(200001, 400000) g;
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
@@ -210,7 +210,7 @@ SELECT count(*) FROM ipn_d WHERE body @@ 'word7';
 count
 0
 
-statement error
+statement error (42804)
 INSERT INTO ipn SELECT g, CASE WHEN g = 399000 THEN '{"nested":{"a":1}}'::JSON ELSE ('{"nested": ' || g || '}')::JSON END, 'late', 'late' FROM generate_series(200001, 400000) g;
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array

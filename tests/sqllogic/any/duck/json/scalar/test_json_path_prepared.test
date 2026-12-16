@@ -47,7 +47,7 @@ EXECUTE remove_stmt('$.c')
 {"a":1,"b":2}
 
 # Malformed path through a parameter still raises the path error
-statement error JSON path error
+statement error (22P02) JSON path error
 EXECUTE set_stmt('$not_a_path')
 
 # Constant folding still works when the path comes from a scalar subquery

@@ -861,7 +861,7 @@ unique_ptr<AlterInfo> AlterForeignKeyInfo::Copy() const {
 }
 
 string AlterForeignKeyInfo::ToString() const {
-	throw NotImplementedException("NOT PARSABLE CURRENTLY");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("NOT PARSABLE CURRENTLY"));
 }
 
 //===--------------------------------------------------------------------===//

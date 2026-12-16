@@ -73,7 +73,7 @@ t	{""}
 # A sql tokenizer expression may not call text-search functions: they would
 # re-enter the tokenizer machinery (unbounded recursion when self-referencing).
 
-statement error is not allowed in a sql tokenizer expression
+statement error (42P17) is not allowed in a sql tokenizer expression
 CREATE TEXT SEARCH DICTIONARY sql_recurse AS
     (lambda x: ts_lexize('sql_recurse', x));
 

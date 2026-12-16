@@ -10,7 +10,7 @@ SELECT current_setting('ca_cert_file');
 statement ok
 SET enable_server_cert_verification = true;
 
-statement error NULL is not a valid option for ca_cert_file
+statement error (22023) NULL is not a valid option for ca_cert_file
 SET ca_cert_file = NULL;
 
 statement ok

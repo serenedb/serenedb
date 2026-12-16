@@ -33,6 +33,6 @@ main	t	1	4
 sub	t	3	4
 
 # Test invalid content_mode is an error
-statement error content_mode must be
+statement error (22023) content_mode must be
 SELECT count(*)
 FROM (SELECT UNNEST(md_extract_sections(E'# H1\n## H2', 1, 6, 'invalid_mode')) as section);

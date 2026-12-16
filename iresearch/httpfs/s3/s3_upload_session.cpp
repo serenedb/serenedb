@@ -112,9 +112,12 @@ void S3UploadSession::ThrowFailure(const FailureSnapshot &failure) {
 	if (!failure.abort_error) {
 		failure.primary_error->Throw();
 	}
-	throw Exception(failure.primary_error->ExtraInfo(), failure.primary_error->Type(),
-	                absl::StrCat(failure.primary_error->RawMessage(), "\n\nAdditionally, ",
-	                             failure.abort_error->RawMessage()));
+	auto message =
+	    absl::StrCat(failure.primary_error->RawMessage(), "\n\nAdditionally, ", failure.abort_error->RawMessage());
+	if (failure.primary_error->Type() == ExceptionType::INVALID) {
+		THROW_SQL_ERROR(ERR_CODE(failure.primary_error->Code()), ERR_MSG(std::move(message)));
+	}
+	throw Exception(failure.primary_error->ExtraInfo(), failure.primary_error->Type(), message);
 }
 
 void S3UploadSession::BeginWriteOperation() DUCKDB_EXCLUDES(state_lock) {
@@ -298,7 +301,7 @@ void S3UploadSession::RunCleanup(const string &upload_id) noexcept DUCKDB_EXCLUD
 void S3UploadSession::FailOperation(ErrorData error, FailureDisposition disposition) DUCKDB_EXCLUDES(state_lock) {
 	LatchFailure(std::move(error), disposition);
 	ReleaseOperation();
-	throw InternalException("Failed S3 operation did not rethrow its error");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed S3 operation did not rethrow its error"));
 }
 
 shared_ptr<const ErrorData> S3UploadSession::AbortMultipartUpload(const string &upload_id) {

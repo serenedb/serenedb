@@ -144,7 +144,8 @@ struct DecimalConversionInteger {
 		                                      100000000000000000,
 		                                      1000000000000000000};
 		if (index >= 19) {
-			throw InternalException("DecimalConversionInteger::GetPowerOfTen - Out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DecimalConversionInteger::GetPowerOfTen - Out of range"));
 		}
 		return POWERS_OF_TEN[index];
 	}
@@ -198,7 +199,8 @@ struct DecimalConversionHugeint {
 		    hugeint_t(1000000000000000000) * hugeint_t(1000000000000000000) * hugeint_t(10),
 		    hugeint_t(1000000000000000000) * hugeint_t(1000000000000000000) * hugeint_t(100)};
 		if (index >= 39) {
-			throw InternalException("DecimalConversionHugeint::GetPowerOfTen - Out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DecimalConversionHugeint::GetPowerOfTen - Out of range"));
 		}
 		return POWERS_OF_TEN[index];
 	}

@@ -531,7 +531,7 @@ t
 statement ok
 SET sdb_ai_max_api_calls_per_query = 2;
 
-statement error query exceeded sdb_ai_max_api_calls_per_query
+statement error (53400) query exceeded sdb_ai_max_api_calls_per_query
 SELECT ai_classify(body, ['positive', 'negative'], secret_name := 'local_chat_${__DATABASE__}')
 FROM reviews WHERE body IS NOT NULL;
 
@@ -552,10 +552,10 @@ RESET sdb_ai_max_api_calls_per_query;
 statement ok
 RESET sdb_ai_throw_on_quota_exceeded;
 
-statement error returned HTTP 404
+statement error (42704) returned HTTP 404
 SELECT ai_generate('x', model := 'no-such-model', secret_name := 'local_chat_${__DATABASE__}');
 
-statement error model reply was cut off at max_tokens \(1\)
+statement error (38000) model reply was cut off at max_tokens \(1\)
 SELECT ai_generate('Count from 1 to 50, separated by commas.', max_tokens := 1,
                    secret_name := 'local_chat_${__DATABASE__}');
 
@@ -565,7 +565,7 @@ SET sdb_ai_max_concurrent_requests = 1;
 statement ok
 SET sdb_ai_max_output_tokens_per_query = 1;
 
-statement error query exceeded sdb_ai_max_output_tokens_per_query \(1\)
+statement error (53400) query exceeded sdb_ai_max_output_tokens_per_query \(1\)
 SELECT ai_classify(body, ['positive', 'negative'], secret_name := 'local_chat_${__DATABASE__}')
 FROM reviews WHERE body IS NOT NULL;
 
@@ -599,7 +599,7 @@ SELECT ai_generate('Count from 1 to 50, separated by commas.', max_tokens := 1,
 cut
 t
 
-statement error returned HTTP 404
+statement error (42704) returned HTTP 404
 SELECT ai_generate('x', model := 'no-such-model', secret_name := 'local_chat_${__DATABASE__}');
 
 statement ok

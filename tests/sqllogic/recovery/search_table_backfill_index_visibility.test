@@ -34,7 +34,7 @@ n
 1000
 
 connection default
-statement error
+statement error (55006)
 CREATE INDEX biv_id_idx ON biv USING inverted (tag, id);
 ----
 db error: ERROR: table "biv" is being changed by another transaction

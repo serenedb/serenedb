@@ -230,11 +230,11 @@ SELECT len([{'x': 'hello' COLLATE NOCASE}, {'x': 'hello' COLLATE NOACCENT}])
 ----
 2
 
-statement error Cannot combine types with different collation
+statement error (42P21) Cannot combine types with different collation
 SELECT list_contains([{'x': 'hello' COLLATE NOCASE}], {'x': 'hello' COLLATE NOACCENT})
 
-statement error Cannot combine types with different collation
+statement error (42P21) Cannot combine types with different collation
 SELECT list_position([{'x': 'hello' COLLATE NOACCENT}], {'x': 'hello' COLLATE NOCASE})
 
-statement error Cannot combine types with different collation
+statement error (42P21) Cannot combine types with different collation
 SELECT list_contains([{'x': ['hello' COLLATE NOCASE]}], {'x': ['hello' COLLATE NOACCENT]})

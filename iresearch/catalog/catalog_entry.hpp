@@ -16,7 +16,6 @@
 #include "iresearch/catalog/acl.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/common/types/value.hpp"
 #include <memory>
 

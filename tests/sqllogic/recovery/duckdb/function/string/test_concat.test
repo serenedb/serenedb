@@ -49,7 +49,7 @@ NULL
 NULL
 
 # concat requires at least one argument
-statement error
+statement error (42883)
 SELECT CONCAT()
 
 # concat with one argument works

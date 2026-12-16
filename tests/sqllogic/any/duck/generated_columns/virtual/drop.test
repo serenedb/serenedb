@@ -17,7 +17,7 @@ statement ok
 ALTER TABLE unit DROP COLUMN total_profit;
 
 # We can now no longer select it
-statement error
+statement error (42703)
 SELECT total_profit FROM unit;
 ----
 <REGEX>:.*not found .*

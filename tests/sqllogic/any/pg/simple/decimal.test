@@ -100,36 +100,44 @@ numeric
 
 
 
-query error
+query error (22P02)
 SELECT 1::numeric('true');
 
 
-query error
+query error (22P02)
 SELECT 1::numeric(10, 'true');
 
 
-query error
+query error (22P02)
 SELECT 1::numeric('aboba');
 
 
-query error
+query error (22P02)
 SELECT 1::numeric(10, 'aboba');
 
 
-query error
+query error (22P02)
 SELECT 1::numeric(1.1);
+----
+db error: ERROR: invalid input syntax for type integer: "1.1"
 
 
-query error
+query error (22P02)
 SELECT 1::numeric(10, 1.1);
+----
+db error: ERROR: invalid input syntax for type integer: "1.1"
 
 
-query error
+query error (42601)
 SELECT 1::numeric(true);
+----
+db error: ERROR: type modifiers must be simple constants or identifiers
 
 
-query error
+query error (42601)
 SELECT 1::numeric(10, true);
+----
+db error: ERROR: type modifiers must be simple constants or identifiers
 
 
 query

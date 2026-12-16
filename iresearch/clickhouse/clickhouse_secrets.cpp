@@ -55,8 +55,8 @@ unique_ptr<BaseSecret> ClickHouseSecrets::CreateFunction(ClientContext &context,
 		auto input_name = StringUtil::Lower(named_param.first);
 		const auto name = ResolveAlias(input_name);
 		if (!absl::c_linear_search(connection_option_names, name) && !absl::c_linear_search(other_option_names, name)) {
-			throw InternalException(
-			    absl::StrCat("Unknown named parameter for a ClickHouse secret: '", named_param.first, "'"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unknown named parameter for a ClickHouse secret: '", named_param.first, "'"));
 		}
 		result->secret_map[Identifier(name)] = named_param.second.ToString();
 	}

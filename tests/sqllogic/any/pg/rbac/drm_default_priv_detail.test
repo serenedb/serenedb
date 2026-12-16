@@ -44,7 +44,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE ddpd_owner GRANT SELECT ON TABLES TO ddpd_gran
 
 
 connection default
-statement error
+statement error (2BP01)
 DROP ROLE ddpd_grantee;
 ----
 db error: ERROR: role "ddpd_grantee" cannot be dropped because some objects depend on it
@@ -58,7 +58,7 @@ privileges for default privileges on new relations belonging to role ddpd_owner 
 
 
 connection default
-statement error
+statement error (2BP01)
 DROP ROLE ddpd_owner;
 ----
 db error: ERROR: role "ddpd_owner" cannot be dropped because some objects depend on it

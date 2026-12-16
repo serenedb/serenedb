@@ -38,7 +38,7 @@ SELECT CAST(CAST('2020-01-02 03:04:05.123456789+00' AS TIMESTAMPTZ_NS) AS DATE)
 statement ok
 SET disable_timestamptz_casts=true
 
-statement error
+statement error (42846)
 SELECT CAST(CAST('2020-01-02 03:04:05.123456789+00' AS TIMESTAMPTZ_NS) AS DATE)
 ----
 <REGEX>:.*AT TIME ZONE.*

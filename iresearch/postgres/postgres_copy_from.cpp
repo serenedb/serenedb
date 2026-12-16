@@ -12,7 +12,8 @@ void PostgresConnection::BeginCopyFrom(ClientContext &context, const string &que
 	auto result = pg_res.res;
 	if (!result || PQresultStatus(result) != expected_result) {
 		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", error));
+		THROW_SQL_ERROR(ERR_CODE(PostgresUtils::RemoteSqlState(result)),
+		                ERR_MSG("Failed to prepare COPY \"", query, "\": ", error));
 	}
 }
 

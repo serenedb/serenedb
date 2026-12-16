@@ -133,7 +133,7 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 	if (!default_value.empty()) {
 		auto expressions = Parser::GetBuiltinParser().ParseExpressionList(default_value);
 		if (expressions.empty()) {
-			throw InternalException("Expression list is empty");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expression list is empty"));
 		}
 		column.SetDefaultValue(std::move(expressions[0]));
 	}
@@ -289,7 +289,8 @@ unique_ptr<PostgresTableInfo> PostgresTableSet::GetTableInfo(ClientContext &cont
 	auto result = connection.Query(context, query);
 	auto rows = result->Count();
 	if (rows == 0) {
-		throw InvalidInputException("Table %s does not contain any columns.", table_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Table ", table_name, " does not contain any columns."));
 	}
 	auto table_info = make_uniq<PostgresTableInfo>(schema_name, table_name);
 	auto type_config = PostgresTypeConfig::FromContext(context);
@@ -459,8 +460,9 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 	if (has_default) {
 		const ParsedExpression &default_expr = info.new_column.DefaultValue();
 		if (default_expr.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-			throw BinderException("Unsupported ALTER TABLE DEFAULT expression type - "
-			                      "only constant DEFAULT expressions are supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported ALTER TABLE DEFAULT expression type - only constant DEFAULT "
+			                        "expressions are supported"));
 		}
 		const ConstantExpression &default_const_expr = default_expr.Cast<ConstantExpression>();
 		default_value = default_const_expr.GetLiteral().ToValue().ToSQLString();
@@ -495,9 +497,9 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 		AlterTable(context, transaction, alter.Cast<RemoveColumnInfo>());
 		break;
 	default:
-		throw BinderException("Unsupported ALTER TABLE type - Postgres tables only "
-		                      "support RENAME TABLE, RENAME COLUMN, "
-		                      "ADD COLUMN and DROP COLUMN");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported ALTER TABLE type - Postgres tables only support RENAME TABLE, RENAME "
+		                        "COLUMN, ADD COLUMN and DROP COLUMN"));
 	}
 	ClearEntries();
 }

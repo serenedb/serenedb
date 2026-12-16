@@ -60,11 +60,11 @@ id	ok
 
 
 # mu must be non-negative.
-statement error
+statement error (22023)
 SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox')
   ORDER BY indri_dirichlet(docs_idx.tableoid, -1.0) DESC, id;
 
 
 # Outside an inverted index scan: stub error.
-statement error
+statement error (0A000)
 SELECT indri_dirichlet(42::BIGINT);

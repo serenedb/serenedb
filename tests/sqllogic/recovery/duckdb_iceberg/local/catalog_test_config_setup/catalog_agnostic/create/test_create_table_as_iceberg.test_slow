@@ -38,7 +38,7 @@ statement ok
 EXPLAIN create table should_not_exist as select range a from range(10);
 
 # table does not exist
-statement error
+statement error (42P01)
 select * from should_not_exist;
 ----
 <REGEX>:.*does not exist.*
@@ -126,7 +126,7 @@ map from test_all_types();
 
 # fixed length array types will be supported later
 # They can be supported if cast to list
-statement error
+statement error (0A000)
 create table fixed_array_table as select
 fixed_int_array,
 fixed_varchar_array,
@@ -171,7 +171,7 @@ select * from fixed_array_table_as_list;
 ----
 
 # DUCKDB_ERROR: <REGEX>:.*Invalid Input.*Column type BIT is not a valid Iceberg Type.*
-statement error
+statement error (0A000)
 create table bit_table as select bit from test_all_types();
 
 

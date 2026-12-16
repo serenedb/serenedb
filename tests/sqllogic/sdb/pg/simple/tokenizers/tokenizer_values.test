@@ -169,14 +169,14 @@ SELECT ts_lexize(generate_shingles([(lambda x: string_split(x, ' '))], output_un
 tokens
 {"a b","b c"}
 
-statement error
+statement error (42601)
 SELECT ts_lexize([split_text(), (lambda x, y: x)], 'a');
 ----
 db error: ERROR: a lambda stage takes exactly one parameter
 HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
 
 
-statement error
+statement error (42804)
 SELECT split_text([split_text(), keyword()]);
 ----
 db error: ERROR: split_text(): takes text or bytes, not a tokenizer
@@ -188,38 +188,38 @@ SELECT ts_lexize(encode_geojson(), '{"type": "Point", "coordinates": [1, 2]}'::J
 same
 t
 
-statement error
+statement error (22023)
 SELECT ts_lexize('split_text(), keyword()'::tokenizer, 'a');
 ----
 db error: ERROR: "split_text(), keyword()" is not a tokenizer
 
 
-statement error
+statement error (42601)
 SELECT ts_lexize('42'::tokenizer, 'a');
 ----
 db error: ERROR: "42" is not a stage
 HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
 
 
-statement error
+statement error (42P10)
 SELECT ts_lexize(CASE WHEN random() > 2 THEN split_text() ELSE keyword() END, 'a');
 ----
 db error: ERROR: ts_lexize(): the tokenizer must be a constant
 
 
-statement error
+statement error (22004)
 SELECT ts_lexize(NULL::tokenizer, 'a');
 ----
 db error: ERROR: ts_lexize(): the tokenizer must not be NULL
 
 
-statement error
+statement error (42703)
 SELECT ts_lexize(filter_tokens(lambda x: length(x) > 1, min_length := nope), 'a');
 ----
 db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
 
 
-statement error
+statement error (42601)
 SELECT ts_lexize(filter_tokens(lambda x: length(x) > 1, bogus := 1), 'a');
 ----
 db error: ERROR: filter_tokens(): unknown option "bogus"
@@ -235,7 +235,7 @@ SELECT stem_words(['running'], 'en_US.UTF-8') AS tokens;
 tokens
 {run}
 
-statement error
+statement error (22023)
 SELECT ts_lexize(stem_words('en_US.UTF-8'), 'running');
 ----
 db error: ERROR: <slt:ignore>
@@ -243,88 +243,88 @@ db error: ERROR: <slt:ignore>
 
 # A tokenizer is not text: no function silently takes one as a string.
 
-statement error
+statement error (42883)
 SELECT upper(split_text());
 ----
 db error: ERROR: <slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT split_text(split_text());
 ----
 db error: ERROR: split_text(): takes text or bytes, not a tokenizer
 
 
-statement error
+statement error (42601)
 SELECT ts_lexize((lambda x, y: x), 'a');
 ----
 db error: ERROR: a lambda stage takes exactly one parameter
 HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
 
 
-statement error
+statement error (42601)
 SELECT ts_lexize((lambda x: 'constant'), 'a');
 ----
 db error: ERROR: <slt:ignore>
 
 
-statement error
+statement error (42601)
 SELECT split_text(cas := 'lower');
 ----
 db error: ERROR: split_text(): unknown option "cas"
 HINT: did you mean "case"?
 
 
-statement error
+statement error (42601)
 SELECT split_text_csv();
 ----
 db error: ERROR: split_text_csv(): required option "delimiter" not given
 
 
-statement error
+statement error (42601)
 SELECT keyword(1);
 ----
 db error: ERROR: keyword() takes at most 0 positional arguments
 
 
-statement error
+statement error (42601)
 SELECT generate_shingles(min_gram := 2);
 ----
 db error: ERROR: generate_shingles() requires a nested analyzer as its first argument
 HINT: generate_shingles(split_text(...), ...)
 
 
-statement error
+statement error (42804)
 SELECT split_text(case := 1);
 ----
 db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
 
 
-statement error
+statement error (42804)
 SELECT split_text(case := split_text());
 ----
 db error: ERROR: split_text(): option "case" takes VARCHAR, not tokenizer
 
 
-statement error
+statement error (42804)
 SELECT split_text(value := 'a', case := 1);
 ----
 db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
 
 
-statement error
+statement error (42804)
 SELECT filter_tokens(predicate := lambda x: length(x) > 1, min_length := [1]);
 ----
 db error: ERROR: filter_tokens(): option "min_length" takes INTEGER, not INTEGER[]
 
 
-statement error
+statement error (42601)
 SELECT split_by_pattern(group := 1);
 ----
 db error: ERROR: split_by_pattern(): required option "pattern" not given
 
 
-statement error
+statement error (42883)
 SELECT split_text_csv(delimiter := ',', delimiter := ';');
 ----
 db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
@@ -333,13 +333,13 @@ db error: ERROR: No function matches the given name and argument types 'split_te
 	split_text_csv("delimiter" VARCHAR) -> tokenizer
 
 
-statement error
+statement error (42804)
 SELECT generate_shingles(split_text(), min_gram := [1]);
 ----
 db error: ERROR: generate_shingles(): option "min_gram" takes INTEGER, not INTEGER[]
 
 
-statement error
+statement error (42883)
 SELECT generate_wildcard_ngrams(split_text(), [1]);
 ----
 db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
@@ -348,7 +348,7 @@ db error: ERROR: No function matches the given name and argument types 'generate
 	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
 
 
-statement error
+statement error (42P10)
 PREPARE tv_param AS SELECT ts_lexize($1::tokenizer, 'a');
 ----
 db error: ERROR: ts_lexize(): the tokenizer must be a constant
@@ -369,7 +369,7 @@ tokens
 statement ok
 DROP TEXT SEARCH DICTIONARY tv_prepared;
 
-statement error
+statement error (42704)
 EXECUTE tv_dictionary_plan;
 ----
 db error: ERROR: text search dictionary "tv_prepared" does not exist
@@ -396,13 +396,13 @@ SELECT ts_lexize(tv_upper_words(), 'a b') AS tokens;
 tokens
 {A,B}
 
-statement error
+statement error (42P10)
 CREATE MACRO tv_case_words(c) AS split_text(case := c);
 ----
 db error: ERROR: split_text(): option "case" must be a constant
 
 
-statement error
+statement error (42601)
 SELECT ts_lexize((42::VARCHAR)::tokenizer, 'a');
 ----
 db error: ERROR: "42" is not a stage
@@ -439,19 +439,19 @@ SELECT split_text([NULL]) AS tokens;
 tokens
 {}
 
-statement error
+statement error (42703)
 SELECT [split_text(), nope, (lambda x: x)]::tokenizer;
 ----
 db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
 
 
-statement error
+statement error (42703)
 SELECT ts_lexize([split_text(), nope, (lambda x: x)], 'a');
 ----
 db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
 
 
-statement error
+statement error (42883)
 SELECT ts_lexize((lambda x: upper(x)));
 ----
 db error: ERROR: No function matches the given name and argument types 'ts_lexize(lambda)'. You might need to add explicit type casts.
@@ -464,7 +464,7 @@ db error: ERROR: No function matches the given name and argument types 'ts_lexiz
 	ts_lexize(col0 lambda, col1 ANY, /) -> VARCHAR[]
 
 
-statement error
+statement error (42704)
 SELECT (lambda x: x) | 'x';
 ----
 db error: ERROR: text search dictionary "x" does not exist
@@ -524,27 +524,27 @@ SELECT ts_lexize('tv_derived', 'Running Dogs') AS tokens;
 tokens
 {run}
 
-statement error
+statement error (42704)
 CREATE TEXT SEARCH DICTIONARY tv_missing AS tv_nope | keyword();
 ----
 db error: ERROR: text search dictionary "tv_nope" does not exist
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY tv_text AS 'split_text()';
 ----
 db error: ERROR: "'split_text()'" is not a stage
 HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY tv_concat AS list_concat([split_text()], [keyword()]);
 ----
 db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
 HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY tv_empty AS [];
 ----
 db error: ERROR: a list stage must hold analyzers: [split_text(...), generate_ngrams(...)]

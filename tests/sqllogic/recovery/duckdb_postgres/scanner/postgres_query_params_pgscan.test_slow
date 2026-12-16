@@ -86,7 +86,7 @@ FROM postgres_query('s1', 'SELECT $1::SMALLINT', params=row(32767::USMALLINT))
 32767
 
 # Out of range for the server's type is still refused, and loudly.
-statement error out of range for the destination type INT16
+statement error (22023) out of range for the destination type INT16
 FROM postgres_query('s1', 'SELECT $1::SMALLINT', params=row(65535::USMALLINT))
 
 query
@@ -104,7 +104,7 @@ FROM postgres_query('s1', 'SELECT $1::INTEGER', params=row(2147483647::UINTEGER)
 ----
 2147483647
 
-statement error out of range for the destination type INT32
+statement error (22023) out of range for the destination type INT32
 FROM postgres_query('s1', 'SELECT $1::INTEGER', params=row(4294967295::UINTEGER))
 
 query

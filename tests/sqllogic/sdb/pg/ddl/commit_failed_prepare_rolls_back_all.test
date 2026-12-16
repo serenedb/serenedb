@@ -31,7 +31,7 @@ INSERT INTO cfpr_b.public.t VALUES (1);
 
 
 connection t1
-statement error duplicate key
+statement error (23505) duplicate key
 COMMIT;
 
 

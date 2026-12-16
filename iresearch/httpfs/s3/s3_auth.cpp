@@ -21,11 +21,16 @@ S3SSECustomerKey S3SSECustomerKey::Create(const string &key) {
 	string decoded_key;
 	try {
 		decoded_key = Blob::FromBase64(key);
-	} catch (std::exception &) {
-		throw InvalidInputException("SSE_C_KEY must be a valid base64-encoded 256-bit key");
+	} catch (const irs::SqlException &e) {
+		if (e.Error().errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
+			throw;
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("SSE_C_KEY must be a valid base64-encoded 256-bit key"));
 	}
 	if (decoded_key.size() != 32 || Blob::ToBase64(decoded_key) != key) {
-		throw InvalidInputException("SSE_C_KEY must be a valid base64-encoded 256-bit key");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("SSE_C_KEY must be a valid base64-encoded 256-bit key"));
 	}
 
 	MD5Context md5_context;
@@ -174,8 +179,9 @@ S3URLStyle S3AuthURLParams::ParseStyle(const string &url_style) {
 	if (url_style == "path") {
 		return S3URLStyle::PATH;
 	}
-	throw InvalidInputException("Invalid S3 URL style '%s': expected 'vhost', 'virtual', 'path', or an empty string",
-	                            url_style);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Invalid S3 URL style '", url_style,
+	                        "': expected 'vhost', 'virtual', 'path', or an empty string"));
 }
 
 S3AuthParams S3AuthResolver::Resolve(S3AuthConfig config, const string &file_path) {
@@ -210,9 +216,9 @@ S3AuthParams S3AuthResolver::Resolve(S3AuthConfig config, const string &file_pat
 	auto style = S3AuthURLParams::ParseStyle(config.url_style);
 	if (config.route.type == S3ProviderType::GCS && request_options.requester_pays &&
 	    request_options.user_project.empty()) {
-		throw InvalidInputException(
-		    "GCS Requester Pays requires a billing project; set USER_PROJECT in the GCS secret, "
-		    "set gcs_user_project, or pass gcs_user_project in the URL.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("GCS Requester Pays requires a billing project; set USER_PROJECT in the GCS secret, "
+		                        "set gcs_user_project, or pass gcs_user_project in the URL."));
 	}
 	if ((config.route.IsAlias() || config.route.type == S3ProviderType::R2) && EndpointIsUnresolved(config.endpoint)) {
 		if (config.route.type == S3ProviderType::R2) {
@@ -251,16 +257,19 @@ S3AuthParams S3AuthResolver::Resolve(S3AuthConfig config, const string &file_pat
 	result.refresh_identity = {config.use_ssl};
 	if (result.request_options.sse_customer_key) {
 		if (!result.request_options.kms_key_id.empty()) {
-			throw InvalidInputException("SSE_C_KEY and KMS_KEY_ID cannot be configured together");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("SSE_C_KEY and KMS_KEY_ID cannot be configured together"));
 		}
 		if (!result.provider.SupportsSSECustomerKey()) {
-			throw InvalidInputException("SSE_C_KEY is only supported for S3-compatible endpoints");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("SSE_C_KEY is only supported for S3-compatible endpoints"));
 		}
 		if (!result.url.endpoint.UsesSSL()) {
-			throw InvalidInputException("SSE_C_KEY requires an HTTPS endpoint");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("SSE_C_KEY requires an HTTPS endpoint"));
 		}
 		if (result.credentials.access_key_id.empty() || result.credentials.secret_access_key.empty()) {
-			throw InvalidInputException("SSE_C_KEY requires both KEY_ID and SECRET for signed S3 requests");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("SSE_C_KEY requires both KEY_ID and SECRET for signed S3 requests"));
 		}
 	}
 	return result;

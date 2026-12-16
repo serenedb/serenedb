@@ -121,5 +121,5 @@ SELECT right_grapheme('a', 9223372036854775808);
 
 # DUCKDB_ERROR: <REGEX>:^Binder Error: No function matches.*
 skipif duckdb
-statement error
+statement error (42883)
 SELECT right_grapheme('a', 9223372036854775808);

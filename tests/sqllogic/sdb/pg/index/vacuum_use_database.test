@@ -69,7 +69,7 @@ statement ok
 USE ${__DATABASE__};
 
 
-statement error
+statement error (42P01)
 VACUUM (COMPACT_TABLE) docs;
 ----
 db error: ERROR: relation "docs" does not exist

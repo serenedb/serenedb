@@ -45,7 +45,7 @@ SELECT count(*), sum(id), sum(length(word)) FROM read_avro('${__TEST_DIR__}/stre
 statement ok
 COPY (SELECT from_hex(substr(hex(content), 1, 2 * (octet_length(content) - 100))) FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/big_block.avro')) TO '${__TEST_DIR__}/stream_truncated.avro.gz' (FORMAT BLOB)
 
-statement error
+statement error (22P04)
 SELECT count(*) FROM read_avro('${__TEST_DIR__}/stream_truncated.avro.gz')
 ----
 <REGEX>:.*stream_truncated\.avro\.gz" is corrupt at the block at offset \d+: a block is truncated or does not end with the file's sync marker.*

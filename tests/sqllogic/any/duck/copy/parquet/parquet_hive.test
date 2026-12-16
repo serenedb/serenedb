@@ -68,13 +68,13 @@ select id, value, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-
 2	value2	2013-01-01
 
 # If the key names don't add up, there's nothing we can do
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/mismatching_names/*/*/test.parquet', HIVE_PARTITIONING=1)
 
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/mismatching_count/*/*/test.parquet', HIVE_PARTITIONING=1) WHERE part=b
 
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/mismatching_names/*/*/test.parquet', HIVE_PARTITIONING=1, UNION_BY_NAME=1)
 
 # Complex filter filtering first file

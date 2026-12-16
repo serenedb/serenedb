@@ -23,13 +23,13 @@ SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/empty_no_newlin
 ----
 
 # malformed files
-statement error Missing closing brace
+statement error (22P04) Missing closing brace
 SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/malformed/empty_array_malformed.json')
 
-statement error Empty array with trailing data when parsing JSON array
+statement error (22P04) Empty array with trailing data when parsing JSON array
 SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/malformed/empty_array_trailing.json', format='array')
 
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/malformed/array_comma_malformed.json', format='array')
 
 query rowsort

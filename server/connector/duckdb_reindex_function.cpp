@@ -103,7 +103,7 @@ namespace sdb::connector {
 namespace {
 
 [[noreturn]] void ThrowSourceMoved() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
                   ERR_MSG("REINDEX delta: the source moved during the pass"));
 }
 
@@ -159,7 +159,9 @@ duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
 ReindexTarget ResolveTarget(duckdb::ClientContext& context,
                             const std::string& name,
                             duckdb::vector<duckdb::Identifier> schema_path,
-                            const std::string& catalog_p) {
+                            const std::string& catalog_p,
+                            duckdb::OnEntryNotFound if_not_found =
+                              duckdb::OnEntryNotFound::THROW_EXCEPTION) {
   if (name.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("sdb_reindex requires an index name"));
@@ -184,10 +186,19 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
     duckdb::EntryLookupInfo{duckdb::CatalogType::INDEX_ENTRY,
                             QualifiedIn(target, duckdb::Identifier{name})},
     duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!index_entry ||
-      index_entry->Cast<duckdb::IndexCatalogEntry>().index_type != "inverted") {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+  if (!index_entry) {
+    if (if_not_found == duckdb::OnEntryNotFound::RETURN_NULL) {
+      return target;
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("index \"", name, "\" does not exist"));
+  }
+  if (index_entry->Cast<duckdb::IndexCatalogEntry>().index_type != "inverted") {
+    if (if_not_found == duckdb::OnEntryNotFound::RETURN_NULL) {
+      return target;
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("REINDEX is only supported for inverted indexes"));
   }
   target.index = &index_entry->Cast<catalog::InvertedIndexEntry>();
   const auto transaction = target.index->catalog.GetCatalogTransaction(context);
@@ -310,12 +321,14 @@ bool CollectDeadRows(duckdb::ClientContext& context,
     // The caller demotes to a full rescan either way; without this the reason
     // is invisible, and a road that cannot be planned looks like one that
     // simply had nothing to remove.
-    conn_ctx.AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_WARNING),
-      ERR_MSG(
-        "reindex \"", target.name,
-        "\": removing dead rows by key failed, falling back to a rescan: ",
-        error)));
+    conn_ctx.AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG(
+          "reindex \"", target.name,
+          "\": removing dead rows by key failed, falling back to a rescan: ",
+          error)));
     return false;
   };
   if (result->HasError()) {
@@ -954,7 +967,7 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
     ResolveTarget(context, name, std::move(schema_path), catalog_p);
   const auto storage = target.index->Storage();
   if (!storage) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("index \"", name, "\" does not exist"));
   }
   catalog::ThrowIfReadOnly(target.index->catalog, "REINDEX");
@@ -977,17 +990,17 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
     const auto current = ResolveTarget(session.Context(), target.name,
                                        target.schema_path, target.database);
     if (current.index->Storage() != storage) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                       ERR_MSG("index \"", name, "\" does not exist"));
     }
     try {
       return RunClaimed(session.Context(), session.Conn(), current, storage);
     } catch (const irs::SqlException& ex) {
-      if (ex.error().errcode != ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
+      if (ex.Error().errcode != ERRCODE_T_R_SERIALIZATION_FAILURE) {
         throw;
       }
       SDB_DEBUG(SEARCH, "reindex \"", name, "\" attempt ", attempt,
-                " retried: ", ex.message());
+                " retried: ", ex.Message());
     }
   }
 }
@@ -1123,18 +1136,18 @@ void ReindexByIdPragma(duckdb::ClientContext& context,
     session.Begin();
     const auto target =
       ResolveTarget(session.Context(), index_name, index->ParentSchemaPath(trx),
-                    database_name);
-    if (target.index->Storage() != storage) {
+                    database_name, duckdb::OnEntryNotFound::RETURN_NULL);
+    if (!target.index || target.index->Storage() != storage) {
       return;
     }
     RunClaimed(session.Context(), session.Conn(), target, storage);
   } catch (const irs::SqlException& ex) {
-    if (ex.error().errcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
+    if (ex.Error().errcode == ERRCODE_T_R_SERIALIZATION_FAILURE) {
       SDB_DEBUG(SEARCH, "periodic reindex of \"", index_name,
-                "\" retried: ", ex.message());
+                "\" retried: ", ex.Message());
       return;
     }
-    if (ex.error().errcode != ERRCODE_UNDEFINED_OBJECT) {
+    if (ex.Error().errcode != ERRCODE_UNDEFINED_OBJECT) {
       throw;
     }
   }

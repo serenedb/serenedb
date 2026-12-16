@@ -5,7 +5,7 @@ max	sixty_seven
 18446744073709551615	67
 
 
-statement error (out of range|Could not convert)
+statement error (22003) (out of range|Could not convert)
 SELECT '18446744073709551616'::xid8;
 
 

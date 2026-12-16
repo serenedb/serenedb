@@ -1041,7 +1041,7 @@ SELECT '123' + 123;
 
 
 # TODO better error message
-query error
+query error (42725)
 SELECT '123' + '123';
 
 

@@ -13,7 +13,7 @@ SET sdb_faults = 'session_transaction_before_snapshot';
 
 
 connection executor
-statement async error
+statement async error (42601)
 EXECUTE ppa_insert;
 ----
 db error: ERROR: table "ppa_rows" has 1 columns but 2 values were supplied

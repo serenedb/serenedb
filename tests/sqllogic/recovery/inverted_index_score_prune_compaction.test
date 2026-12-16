@@ -84,7 +84,7 @@ statement ok
 SET sdb_faults = 'irs::PruningIterator';
 
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_cons_idx
 WHERE body @@ ts_phrase('fox')
 ORDER BY BM25(prune_cons_idx.tableoid) DESC LIMIT 3;
@@ -119,7 +119,7 @@ statement ok
 SET sdb_faults = 'irs::PruningIterator';
 
 
-statement error db error: ERROR: intentional debug error
+statement error (XX000) db error: ERROR: intentional debug error
 SELECT id FROM prune_cons_idx
 WHERE body @@ ts_phrase('fox')
 ORDER BY BM25(prune_cons_idx.tableoid) DESC LIMIT 3;

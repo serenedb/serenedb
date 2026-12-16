@@ -98,7 +98,7 @@ commit
 # SET DEFAULT is supported only in v3. con1 must still behave as a v2 table;
 # accepting this statement would prove that catalog-head metadata leaked in.
 connection con1
-statement error non-null DEFAULT values are not supported for <V3 tables
+statement error (0A000) non-null DEFAULT values are not supported for <V3 tables
 alter table my_datalake.default_${__DATABASE__}.metadata_log_format_version alter column a set default 42;
 
 connection con1

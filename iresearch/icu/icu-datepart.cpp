@@ -202,7 +202,7 @@ struct ICUDatePart : public ICUDateFunc {
 		case DatePartSpecifier::TIMEZONE_MINUTE:
 			return ExtractTimezoneMinute;
 		default:
-			throw InternalException("Unsupported ICU BIGINT extractor");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported ICU BIGINT extractor"));
 		}
 	}
 
@@ -213,7 +213,7 @@ struct ICUDatePart : public ICUDateFunc {
 		case DatePartSpecifier::JULIAN_DAY:
 			return ExtractJulianDay;
 		default:
-			throw InternalException("Unsupported ICU DOUBLE extractor");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported ICU DOUBLE extractor"));
 		}
 	}
 
@@ -226,7 +226,7 @@ struct ICUDatePart : public ICUDateFunc {
 
 		const auto dd = calendar->GetActualMaximum(CAL_DATE);
 		if (calendar->HasFailed()) {
-			throw InternalException("Unable to extract last day.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unable to extract last day."));
 		}
 
 		calendar->Set(CAL_DATE, dd);
@@ -513,19 +513,24 @@ struct ICUDatePart : public ICUDateFunc {
 		if (parts_list.type().id() == LogicalTypeId::LIST) {
 			auto &list_children = ListValue::GetChildren(parts_list);
 			if (list_children.empty()) {
-				throw BinderException("%s requires non-empty lists of part names", bound_function.GetName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+				                        " requires non-empty lists of part names"));
 			}
 
 			for (size_t col = 0; col < list_children.size(); ++col) {
 				const auto &part_value = list_children[col];
 				if (part_value.IsNull()) {
-					throw BinderException("NULL struct entry name in %s", bound_function.GetName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+					                ERR_MSG("NULL struct entry name in ",
+					                        SQLQuotedIdentifier::ToString(bound_function.GetName())));
 				}
 				const auto part_name = part_value.ToString();
 				const auto part_code = GetDatePartSpecifier(part_name);
 				if (name_collision_set.find(part_name) != name_collision_set.end()) {
-					throw BinderException("Duplicate struct entry name \"%s\" in %s", part_name,
-					                      bound_function.GetName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+					                ERR_MSG("Duplicate struct entry name \"", part_name, "\" in ",
+					                        SQLQuotedIdentifier::ToString(bound_function.GetName())));
 				}
 				name_collision_set.insert(part_name);
 				part_codes.emplace_back(part_code);
@@ -536,7 +541,9 @@ struct ICUDatePart : public ICUDateFunc {
 				}
 			}
 		} else {
-			throw BinderException("%s can only take constant lists of part names", bound_function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+			                        " can only take constant lists of part names"));
 		}
 
 		bound_function.SetReturnType(LogicalType::STRUCT(std::move(struct_children)));

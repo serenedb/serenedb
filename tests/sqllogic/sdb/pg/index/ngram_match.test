@@ -81,7 +81,7 @@ CREATE INDEX test_ngram_mixed_idx ON test_ngram_mixed USING inverted(a, b test_n
 statement ok
 INSERT INTO test_ngram_mixed VALUES (1, 'hello');
 
-statement error
+statement error (22023)
 SELECT a FROM test_ngram_mixed_idx WHERE b @@ ts_ngram('hello');
 ----
 db error: ERROR: ts_ngram needs a dictionary that emits one token per position

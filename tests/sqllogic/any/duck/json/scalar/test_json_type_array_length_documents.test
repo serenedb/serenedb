@@ -47,17 +47,17 @@ SELECT count(*) FROM generated WHERE json_array_length(j) <> i OR json_type(j) <
 ----
 0
 
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT json_type('[1, 2, "padding padding padding padding padding"')
 
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT json_array_length('[1, 2,, 3, "padding padding padding padding padding"]')
 
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT json_array_length('{"a": 1} {"b": 2, "padding": "padding padding padding"}')
 
-statement error Malformed JSON at byte 0 of input: input data is empty
+statement error (22P02) Malformed JSON at byte 0 of input: input data is empty
 SELECT json_type('  ')
 
-statement error Malformed JSON at byte 0 of input: input length is 0
+statement error (22P02) Malformed JSON at byte 0 of input: input length is 0
 SELECT json_array_length('')

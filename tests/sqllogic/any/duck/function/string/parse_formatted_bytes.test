@@ -111,38 +111,38 @@ SELECT value, parse_formatted_bytes(value) AS bytes FROM data;
 NULL	NULL
 
 # Error cases
-statement error
+statement error (22023)
 SELECT parse_formatted_bytes('5');
 ----
 <slt:ignore>Unknown unit for memory: '' (expected: KB, MB, GB, TB for 1000^i units or KiB, MiB, GiB, TiB for 1024^i units)<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT parse_formatted_bytes('abc');
 ----
 <slt:ignore>Memory must have a number (e.g. 1GB)<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT parse_formatted_bytes('1 Ki');
 ----
 <slt:ignore>Unknown unit for memory: 'ki' (expected: KB, MB, GB, TB for 1000^i units or KiB, MiB, GiB, TiB for 1024^i units)<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT parse_formatted_bytes(1933);
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_formatted_bytes(INTEGER_LITERAL)'. You might need to add explicit type casts.<slt:ignore>
 
 
-statement error Memory value out of range: value is too large
+statement error (22023) Memory value out of range: value is too large
 SELECT parse_formatted_bytes('10000000000 TiB');
 
 # Negative values are mapped to max uint64
-statement error Memory cannot be negative
+statement error (22023) Memory cannot be negative
 SELECT parse_formatted_bytes('-5 MB');
 
-statement error Memory cannot be negative
+statement error (22023) Memory cannot be negative
 SELECT parse_formatted_bytes(' -1 KiB');
 
 # Using try() to return NULL on failure
@@ -197,7 +197,7 @@ SELECT parse_formatted_bytes('17179869183 GiB');
 ----
 18446744072635809792
 
-statement error Memory value out of range: value is too large
+statement error (22023) Memory value out of range: value is too large
 SELECT parse_formatted_bytes('17179869184 GiB');
 
 query
@@ -205,7 +205,7 @@ SELECT parse_formatted_bytes('18014398509481982 KiB');
 ----
 18446744073709549568
 
-statement error Memory value out of range: value is too large
+statement error (22023) Memory value out of range: value is too large
 SELECT parse_formatted_bytes('18014398509481984 KiB');
 
 query

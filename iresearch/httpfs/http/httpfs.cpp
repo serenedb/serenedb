@@ -45,7 +45,7 @@ HTTPUtil &HTTPFSUtil::GetHTTPUtil(optional_ptr<FileOpener> opener) {
 	if (opener) {
 		return opener->GetHTTPUtil();
 	}
-	throw InternalException("FileOpener not provided, can't get HTTPUtil");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("FileOpener not provided, can't get HTTPUtil"));
 }
 
 void HTTPFSUtil::LogRequest(BaseRequest &request, optional_ptr<HTTPResponse> response) {
@@ -136,14 +136,16 @@ private:
 			return;
 		}
 		if (headers.type().id() != LogicalTypeId::MAP) {
-			throw InvalidInputException("extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"%s\"",
-			                            headers.type().ToString());
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			    ERR_MSG("extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"", headers.type().ToString(), "\""));
 		}
 		for (const auto &child : MapValue::GetChildren(headers)) {
 			auto key_value = StructValue::GetChildren(child);
 			if (key_value[1].IsNull()) {
-				throw InvalidInputException("extra_http_headers value for \"%s\" must not be NULL",
-				                            key_value[0].GetValue<string>());
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				    ERR_MSG("extra_http_headers value for \"", key_value[0].GetValue<string>(), "\" must not be NULL"));
 			}
 			result->extra_headers[key_value[0].GetValue<string>()] = key_value[1].GetValue<string>();
 		}
@@ -531,7 +533,7 @@ int64_t HTTPFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes)
 }
 
 void HTTPFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
-	throw NotImplementedException("Writing to HTTP files not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Writing to HTTP files not implemented"));
 }
 
 int64_t HTTPFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
@@ -546,7 +548,7 @@ int64_t HTTPFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes
 }
 
 void HTTPFileSystem::FileSync(FileHandle &handle) {
-	throw NotImplementedException("FileSync for HTTP files not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FileSync for HTTP files not implemented"));
 }
 
 int64_t HTTPFileSystem::GetFileSize(FileHandle &handle) {
@@ -602,8 +604,9 @@ vector<OpenFileInfo> HTTPFileSystem::Glob(const string &path, FileOpener *opener
 		Value setting_val;
 		if (FileOpener::TryGetCurrentSetting(opener, "allow_asterisks_in_http_paths", setting_val) &&
 		    !setting_val.GetValue<bool>()) {
-			throw InvalidInputException("Globs (`*`) for generic HTTP file is are not supported.\nConsider `SET "
-			                            "allow_asterisks_in_http_paths = true;` to allow this behaviour");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Globs (`*`) for generic HTTP file is are not supported."),
+			                ERR_HINT("Consider `SET allow_asterisks_in_http_paths = true;` to allow this behaviour"));
 		}
 	}
 	return {path}; // FIXME

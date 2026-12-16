@@ -12,7 +12,8 @@ namespace duckdb {
 UpdateSetInfo::UpdateSetInfo() {
 }
 
-UpdateSetInfo::UpdateSetInfo(const UpdateSetInfo &other) : columns(other.columns) {
+UpdateSetInfo::UpdateSetInfo(const UpdateSetInfo &other)
+    : columns(other.columns), column_locations(other.column_locations) {
 	if (other.condition) {
 		condition = other.condition->Copy();
 	}

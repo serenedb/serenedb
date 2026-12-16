@@ -12,13 +12,13 @@ SELECT regexp_extract_all('a1 b2 c', '(\w)(\d)?', ['c','d']) AS res;
 ----
 {"(a,1)","(b,2)","(c,)"}
 
-statement error
+statement error (22023)
 SELECT regexp_extract_all('abc', '(a)(b)(c)', []);
 
-statement error
+statement error (42701)
 SELECT regexp_extract_all('abc', '(a)(b)(c)', ['x','x']);
 
-statement error
+statement error (22023)
 SELECT regexp_extract_all('abc', '(a)(b)', ['g1','g2','g3']);
 
 query
@@ -31,7 +31,7 @@ SELECT regexp_extract_all(NULL, '(a)', ['g']);
 ----
 NULL
 
-statement error
+statement error (42P10)
 SELECT regexp_extract_all('abc', NULL, ['g']);
 
 query
@@ -313,20 +313,20 @@ SELECT regexp_extract_all('', '()', ['empty']) AS res;
 # Group list binding errors
 # ---------------------------------------------------------------------------
 
-statement error must be a constant expression
+statement error (42P10) must be a constant expression
 WITH params(name_list) AS (SELECT ['g1','g2'])
 SELECT regexp_extract_all('abc', '(a)(b)', name_list) FROM params;
 
-statement error Group specification must be a non-NULL LIST
+statement error (22023) Group specification must be a non-NULL LIST
 SELECT regexp_extract_all('abc', '(a)', NULL::VARCHAR[]);
 
-statement error Group name list must be non-empty
+statement error (22023) Group name list must be non-empty
 SELECT regexp_extract_all('abc', '(a)(b)', []::VARCHAR[]);
 
-statement error NULL group name in regexp_extract_all
+statement error (22004) NULL group name in regexp_extract_all
 SELECT regexp_extract_all('abc', '(a)', ['g1', NULL::VARCHAR]);
 
-statement error Duplicate group name 'dup' in regexp_extract_all
+statement error (42701) Duplicate group name 'dup' in regexp_extract_all
 SELECT regexp_extract_all('abc', '(a)', ['dup','dup']);
 
 onlyif duckdb
@@ -338,9 +338,9 @@ SELECT regexp_extract_all('abc', '(', ['g1']);
 
 # DUCKDB_ERROR: <slt:ignore>inder Error: Pattern failed to parse: missing )<slt:ignore>
 skipif duckdb
-statement error
+statement error (2201B)
 SELECT regexp_extract_all('abc', '(', ['g1']);
 
 
-statement error Not enough capturing groups
+statement error (22023) Not enough capturing groups
 SELECT regexp_extract_all('abc', '(a)', ['g1','g2']);

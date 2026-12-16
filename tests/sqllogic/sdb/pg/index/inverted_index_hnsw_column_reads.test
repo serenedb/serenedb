@@ -36,7 +36,7 @@ statement ok
 SET sdb_hnsw_filter_mode = 'walk';
 
 
-statement error invalid value for parameter "sdb_hnsw_column_filter"
+statement error (22023) invalid value for parameter "sdb_hnsw_column_filter"
 SET sdb_hnsw_column_filter = 'point';
 
 

@@ -28,7 +28,7 @@ select j, s, string_agg(s, '|') over (partition by j order by s) from a order by
 2	5	2|5
 
 # different separator per group
-statement error
+statement error (42P10)
 select j, s, string_agg(s, sep) over (partition by j order by s) from a order by j, s;
 ----
 <REGEX>:.*must be a constant expression.*

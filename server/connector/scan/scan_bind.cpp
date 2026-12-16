@@ -660,7 +660,8 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
   SDB_IF_FAILURE("connector::ScanBind") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   duckdb::vector<duckdb::Identifier> path;
   for (const auto& part : input.inputs) {
@@ -724,7 +725,8 @@ duckdb::TableFunction BindSearchTableScan(
   duckdb::ClientContext& context, catalog::SearchTableEntry& entry,
   duckdb::unique_ptr<duckdb::FunctionData>& bind_data) {
   SDB_IF_FAILURE("connector::ScanBind") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   bind_data = BindSearchTable(context, entry);
   return CreateIResearchScanFunction();

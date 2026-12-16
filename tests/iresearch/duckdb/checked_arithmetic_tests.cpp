@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/limits.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/multiply.hpp>
@@ -200,9 +199,9 @@ TEST(checked_arithmetic_test, timestamp_from_date_and_time_stays_in_range) {
   ASSERT_EQ(-9223372022400000000, result.value);
   ASSERT_FALSE(duckdb::Timestamp::TryFromDatetime(duckdb::date_t{-kLastDay - 1},
                                                   duckdb::dtime_t{0}, result));
-  ASSERT_THROW(duckdb::Timestamp::FromDatetime(duckdb::date_t{kLastDay + 1},
-                                               duckdb::dtime_t{0}),
-               duckdb::ConversionException);
+  ASSERT_SQL_ERROR(duckdb::Timestamp::FromDatetime(duckdb::date_t{kLastDay + 1},
+                                                   duckdb::dtime_t{0}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
 }
 
 TEST(checked_arithmetic_test, timestamp_from_epoch_stays_in_range) {
@@ -214,12 +213,12 @@ TEST(checked_arithmetic_test, timestamp_from_epoch_stays_in_range) {
   ASSERT_EQ(
     9223372036854000000,
     duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(9223372036854).value);
-  ASSERT_THROW(
+  ASSERT_SQL_ERROR(
     duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(9223372036855),
-    duckdb::ConversionException);
-  ASSERT_THROW(
+    ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(
     duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(-9223372036855),
-    duckdb::ConversionException);
+    ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
   ASSERT_EQ(duckdb::timestamp_t::infinity(),
             duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(kMax));
   ASSERT_EQ(duckdb::timestamp_t::ninfinity(),
@@ -230,8 +229,9 @@ TEST(checked_arithmetic_test, timestamp_from_epoch_stays_in_range) {
   ASSERT_EQ(
     9223372036854775000,
     duckdb::Timestamp::FromEpochMsPossiblyInfinite(9223372036854775).value);
-  ASSERT_THROW(duckdb::Timestamp::FromEpochMsPossiblyInfinite(9223372036854776),
-               duckdb::ConversionException);
+  ASSERT_SQL_ERROR(
+    duckdb::Timestamp::FromEpochMsPossiblyInfinite(9223372036854776),
+    ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
   ASSERT_EQ(duckdb::timestamp_t::infinity(),
             duckdb::Timestamp::FromEpochMsPossiblyInfinite(kMax));
   ASSERT_EQ(duckdb::timestamp_t::ninfinity(),
@@ -252,18 +252,18 @@ TEST(checked_arithmetic_test, interval_invert_stops_at_the_minimum) {
   ASSERT_EQ(std::numeric_limits<int32_t>::max(), extreme.days);
   ASSERT_EQ(std::numeric_limits<int64_t>::max(), extreme.micros);
 
-  ASSERT_THROW(duckdb::Interval::Invert({kMin32, 0, 0}),
-               duckdb::OutOfRangeException);
-  ASSERT_THROW(duckdb::Interval::Invert({0, kMin32, 0}),
-               duckdb::OutOfRangeException);
-  ASSERT_THROW(duckdb::Interval::Invert({0, 0, kMin64}),
-               duckdb::OutOfRangeException);
+  ASSERT_SQL_ERROR(duckdb::Interval::Invert({kMin32, 0, 0}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(duckdb::Interval::Invert({0, kMin32, 0}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(duckdb::Interval::Invert({0, 0, kMin64}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
 
   const auto message = [](duckdb::interval_t interval) -> std::string {
     try {
       duckdb::Interval::Invert(interval);
-    } catch (const duckdb::OutOfRangeException& e) {
-      return e.what();
+    } catch (const irs::SqlException& e) {
+      return e.Message();
     }
     return {};
   };
@@ -289,15 +289,15 @@ TEST(checked_arithmetic_test, timestamp_difference_stays_in_range) {
   ASSERT_EQ(-1, backward.days);
   ASSERT_EQ(-1, backward.micros);
 
-  ASSERT_THROW(duckdb::Interval::GetDifference(duckdb::timestamp_t{kMax - 1},
-                                               duckdb::timestamp_t{-10}),
-               duckdb::ConversionException);
-  ASSERT_THROW(duckdb::Interval::GetDifference(duckdb::timestamp_t::infinity(),
-                                               duckdb::timestamp_t{0}),
-               duckdb::InvalidInputException);
-  ASSERT_THROW(duckdb::Interval::GetDifference(
-                 duckdb::timestamp_t{0}, duckdb::timestamp_t::ninfinity()),
-               duckdb::InvalidInputException);
+  ASSERT_SQL_ERROR(duckdb::Interval::GetDifference(
+                     duckdb::timestamp_t{kMax - 1}, duckdb::timestamp_t{-10}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(duckdb::Interval::GetDifference(
+                     duckdb::timestamp_t::infinity(), duckdb::timestamp_t{0}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(duckdb::Interval::GetDifference(
+                     duckdb::timestamp_t{0}, duckdb::timestamp_t::ninfinity()),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
 }
 
 TEST(checked_arithmetic_test, timestamp_plus_interval_at_the_fast_path_bounds) {
@@ -325,9 +325,12 @@ TEST(checked_arithmetic_test, timestamp_plus_interval_at_the_fast_path_bounds) {
             add((int64_t{1} << 62) - kDay + 5, {0, 1, 0}));
   ASSERT_EQ(-(int64_t{1} << 62), add(-(int64_t{1} << 62) + 7, {0, 0, -7}));
 
-  ASSERT_THROW(add(0, {0, std::numeric_limits<int32_t>::max(), 0}),
-               duckdb::OutOfRangeException);
-  ASSERT_THROW(add(0, {0, kLastDay, kMax}), duckdb::ConversionException);
-  ASSERT_THROW(add(kMax - 1, {0, 1, 0}), duckdb::ConversionException);
-  ASSERT_THROW(add(kMax - 1, {0, 0, 1}), duckdb::ConversionException);
+  ASSERT_SQL_ERROR(add(0, {0, std::numeric_limits<int32_t>::max(), 0}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(add(0, {0, kLastDay, kMax}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(add(kMax - 1, {0, 1, 0}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  ASSERT_SQL_ERROR(add(kMax - 1, {0, 0, 1}),
+                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
 }

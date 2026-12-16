@@ -47,7 +47,7 @@ string BaseSecret::ToString(SecretDisplayType display_type) const {
 }
 
 void BaseSecret::Serialize(Serializer &serializer) const {
-	throw InternalException("Attempted to serialize secret without serialize");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempted to serialize secret without serialize"));
 }
 
 string KeyValueSecret::ToString(SecretDisplayType mode) const {
@@ -93,7 +93,9 @@ Value KeyValueSecret::TryGetValue(const Identifier &key, bool error_on_missing) 
 	auto lookup = secret_map.find(key);
 	if (lookup == secret_map.end()) {
 		if (error_on_missing) {
-			throw InternalException("Failed to fetch key %s from secret %s of type %s", key, name, type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Failed to fetch key ", SQLQuotedIdentifier::ToString(key), " from secret ",
+			                        SQLQuotedIdentifier::ToString(name), " of type ", SQLQuotedIdentifier::ToString(type)));
 		}
 		return Value();
 	}
@@ -195,13 +197,14 @@ bool CreateSecretFunctionSet::ProviderExists(const Identifier &provider_name) {
 void CreateSecretFunctionSet::AddFunction(CreateSecretFunction &function, OnCreateConflict on_conflict) {
 	if (ProviderExists(function.provider)) {
 		if (on_conflict == OnCreateConflict::ERROR_ON_CONFLICT) {
-			throw InternalException(
-			    "Attempted to override a Create Secret Function with OnCreateConflict::ERROR_ON_CONFLICT for: %s",
-			    function.provider);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Attempted to override a Create Secret Function with "
+			                        "OnCreateConflict::ERROR_ON_CONFLICT for: ",
+			                        SQLQuotedIdentifier::ToString(function.provider)));
 		} else if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 			functions[function.provider] = function;
 		} else if (on_conflict == OnCreateConflict::ALTER_ON_CONFLICT) {
-			throw NotImplementedException("ALTER_ON_CONFLICT not implemented for CreateSecretFunctionSet");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ALTER_ON_CONFLICT not implemented for CreateSecretFunctionSet"));
 		}
 	} else {
 		functions[function.provider] = function;
@@ -212,7 +215,8 @@ CreateSecretFunction &CreateSecretFunctionSet::GetFunction(const string &provide
 	const auto &lookup = functions.find(provider);
 
 	if (lookup == functions.end()) {
-		throw InternalException("Could not find Create Secret Function with provider %s");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Could not find Create Secret Function with provider ", provider));
 	}
 
 	return lookup->second;

@@ -65,7 +65,7 @@ NULL	5
 3	NULL
 3	NULL
 
-statement error
+statement error (42702)
 SELECT x AS a FROM t1 UNION ALL BY NAME SELECT x AS b FROM t1 ORDER BY t1.x;
 ----
 <REGEX>:.*Ambiguous reference to column.*
@@ -133,7 +133,7 @@ SELECT x, y FROM t1 UNION ALL BY NAME SELECT y, z FROM t2 ORDER BY 3;
 NULL	2	2
 NULL	4	4
 
-statement error
+statement error (42P10)
 SELECT x, y FROM t1 UNION ALL BY NAME SELECT y, z FROM t2 ORDER BY 4;
 ----
 <REGEX>:.*ORDER term out of range.*
@@ -168,7 +168,7 @@ SELECT 1 AS "1", 2 AS "2" FROM t1 UNION SELECT x, y FROM t1 UNION ALL BY NAME SE
 NULL	NULL	2	2
 NULL	NULL	4	4
 
-statement error
+statement error (42601)
 SELECT 1, 2 FROM t1 UNION (SELECT x, y FROM t1 UNION ALL BY NAME SELECT y, z FROM t2);
 ----
 <REGEX>:.*Set operations can only apply.*
@@ -181,7 +181,7 @@ SELECT x, y FROM t1 UNION ALL BY NAME SELECT y, z FROM t2 INTERSECT SELECT 2, 2 
 3	3	NULL
 NULL	2	2
 
-statement error
+statement error (42601)
 SELECT x, y FROM t1 UNION ALL BY NAME SELECT y, z FROM t2 EXCEPT SELECT 2, 2 FROM t1;
 ----
 <REGEX>:.*Set operations can only apply.*
@@ -197,7 +197,7 @@ NULL	4	4
 
 ########## same name in select list
 
-statement error
+statement error (42701)
 SELECT x, x FROM t1 UNION ALL BY NAME SELECT y FROM t2;
 ----
 <REGEX>:.*doesn't support duplicate names.*

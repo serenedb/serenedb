@@ -4805,7 +4805,7 @@ t	d1	d7	m1	m90
 1995-01-01 20:23:00+00	1995-01-01 15:00:00+00	1995-01-01 15:00:00+00	1994-12-31 15:00:00+00	1995-01-01 19:30:00+00
 1995-01-02 02:34:00+00	1995-01-01 15:00:00+00	1995-01-01 15:00:00+00	1994-12-31 15:00:00+00	1995-01-02 01:30:00+00
 
-statement error
+statement error (22023)
 SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') FROM dst LIMIT 1;
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!

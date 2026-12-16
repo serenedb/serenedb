@@ -15,7 +15,7 @@ select m[0] from (select MAP(LIST_VALUE(1, 2, 3, 4,5),LIST_VALUE(10, 9, 8, 7,11)
 NULL
 
 # Keys of a MAP can not be NULL
-statement error
+statement error (22004)
 select m[NULL] from (select MAP(LIST_VALUE(1, 2, 3, 4,5, NULL),LIST_VALUE(10, 9, 8, 7,11,42)) as m) as T
 
 # Null not present on map
@@ -25,7 +25,7 @@ select m[NULL] from (select MAP(LIST_VALUE(1, 2, 3, 4,5),LIST_VALUE(10, 9, 8, 7,
 NULL
 
 # Keys of a MAP have to be unique
-statement error
+statement error (22023)
 select m[2] from (select MAP(LIST_VALUE(1, 2, 3, 4,2),LIST_VALUE(10, 9, 8, 7,11)) as m) as T
 
 # Empty maps
@@ -46,7 +46,7 @@ select m[2::TINYINT] from (select MAP(LIST_VALUE(1, 2, 3, 4,5),LIST_VALUE(10, 9,
 9
 
 # Keys of a MAP have to be unique
-statement error
+statement error (22023)
 select m['Jon Lajoie'] from (select MAP(LIST_VALUE('Jon Lajoie', 'Backstreet Boys', 'Tenacious D','Jon Lajoie' ),LIST_VALUE(10,9,10,11)) as m) as T
 
 query
@@ -64,7 +64,7 @@ select m['Tenacious D'] from (select MAP(LIST_VALUE('Jon Lajoie', 'Backstreet Bo
 ----
 1
 
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 select m[0] from (select MAP(LIST_VALUE('Jon Lajoie', 'Backstreet Boys', 'Tenacious D' ),LIST_VALUE(10,9,10)) as m) as T
 
 query
@@ -104,11 +104,11 @@ select m[10] from (select MAP(lst,lst) as m from (SELECT LIST(i) as lst FROM ran
 10
 
 #Duplicate keys in a map
-statement error
+statement error (22023)
 select m[1] from (select MAP(LIST_VALUE(1, 1, 1, 4),LIST_VALUE(10, 9, 8, 7)) as m) as T
 
 #String search with a bunch of NULL values in the map
-statement error
+statement error (22004)
 select m[NULL] from (select MAP(LIST_VALUE('Jon Lajoie', NULL, 'Tenacious D',NULL,NULL ),LIST_VALUE(10,9,10,11,13)) as m) as T
 
 query
@@ -122,10 +122,10 @@ select m[10] from (select MAP(LIST_VALUE(10,9,1,11,13),LIST_VALUE(NULL, NULL, NU
 ----
 NULL
 
-statement error
+statement error (22004)
 select m[NULL] from (select MAP(LIST_VALUE(NULL, NULL, NULL,NULL,NULL ),LIST_VALUE(10,9,10,11,13)) as m) as T
 
-statement error
+statement error (22004)
 select m[NULL] from (select MAP(LIST_VALUE(NULL, NULL, NULL,NULL, NULL),LIST_VALUE(NULL, NULL, NULL,NULL,NULL )) as m) as T
 
 #Searching using a non-constant value (e.g. select m[a] from ...)

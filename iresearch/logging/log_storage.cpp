@@ -49,7 +49,7 @@ vector<LogicalType> LogStorage::GetSchema(LoggingTargetTable table) {
 		    LogicalType::UBIGINT, // thread
 		};
 	default:
-		throw NotImplementedException("Unknown logging target table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown logging target table"));
 	}
 }
 
@@ -68,29 +68,34 @@ vector<Identifier> LogStorage::GetColumnNames(LoggingTargetTable table) {
 		    "context_id", "scope", "connection_id", "transaction_id", "query_id", "thread_id",
 		};
 	default:
-		throw NotImplementedException("Unknown logging target table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown logging target table"));
 	}
 }
 
 unique_ptr<LogStorageScanState> LogStorage::CreateScanState(LoggingTargetTable table) const {
-	throw NotImplementedException("Not implemented for this LogStorage: CreateScanEntriesState");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Not implemented for this LogStorage: CreateScanEntriesState"));
 }
 bool LogStorage::Scan(LogStorageScanState &state, DataChunk &result) const {
-	throw NotImplementedException("Not implemented for this LogStorage: ScanEntries");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Not implemented for this LogStorage: ScanEntries"));
 }
 void LogStorage::InitializeScan(LogStorageScanState &state) const {
-	throw NotImplementedException("Not implemented for this LogStorage: InitializeScanEntries");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Not implemented for this LogStorage: InitializeScanEntries"));
 }
 optional_idx LogStorage::GetScanRowCount(LoggingTargetTable table) const {
 	return optional_idx();
 }
 void LogStorage::Truncate() {
-	throw NotImplementedException("Not implemented for this LogStorage: TruncateLogStorage");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Not implemented for this LogStorage: TruncateLogStorage"));
 }
 
 void LogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	if (!config.empty()) {
-		throw InvalidInputException("Log storage '%s' does not support passing configuration", GetStorageName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Log storage '", GetStorageName(), "' does not support passing configuration"));
 	}
 }
 
@@ -247,11 +252,10 @@ void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insens
 		} else if (StringUtil::Lower(it.first) == "only_flush_on_full_buffer") {
 			// This is a debug option used during testing. It disables the manual
 			only_flush_on_full_buffer = it.second.GetValue<bool>();
-		} else if (StringUtil::Lower(it.first) == "normalize") {
-			throw InternalException("'normalize' setting should be handled in child class");
 		} else {
-			throw InvalidInputException("Unrecognized log storage config option for storage: '%s': '%s'",
-			                            GetStorageName(), it.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Unrecognized log storage config option for storage: '", GetStorageName(), "': '",
+			                        it.first, "'"));
 		}
 	}
 }
@@ -382,7 +386,8 @@ void FileLogStorage::Initialize(LoggingTargetTable table) {
 	auto &table_writer = tables[table];
 	if (!table_writer.initialized) {
 		if (table_writer.path.empty()) {
-			throw InvalidConfigurationException("Failed to initialize file log storage table, path wasn't set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("Failed to initialize file log storage table, path wasn't set"));
 		}
 
 		InitializeFile(db, table);
@@ -441,11 +446,11 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 	}
 
 	if (StringUtil::EndsWith(new_path, ".csv") && normalize_contexts_new_value) {
-		throw InvalidConfigurationException(
-		    "Can not set path to '%s' while normalize is true. Normalize writes multiple log files to more "
-		    "efficiently store log entries. Please specify a directory path instead of a csv file path, or set "
-		    "normalize to false.",
-		    new_path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Can not set path to '", new_path,
+		                        "' while normalize is true. Normalize writes multiple log files to more efficiently "
+		                        "store log entries. Please specify a directory path instead of a csv file path, or set "
+		                        "normalize to false."));
 	}
 
 	// If any writer is initialized, we flush first:
@@ -513,10 +518,12 @@ unique_ptr<TableRef> FileLogStorage::BindReplace(ClientContext &context, TableFu
 	FlushInternal(table);
 
 	if (normalize_contexts && table == LoggingTargetTable::ALL_LOGS) {
-		throw InvalidConfigurationException("Can not scan ALL_LOGS table when logs are normalized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Can not scan ALL_LOGS table when logs are normalized"));
 	}
 	if (!normalize_contexts && table != LoggingTargetTable::ALL_LOGS) {
-		throw InvalidConfigurationException("Can only scan ALL_LOGS table when logs are normalized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Can only scan ALL_LOGS table when logs are normalized"));
 	}
 
 	string select = "SELECT *";
@@ -538,7 +545,7 @@ unique_ptr<TableRef> FileLogStorage::BindReplace(ClientContext &context, TableFu
 		          "'type': "
 		          "'VARCHAR', 'log_level': 'VARCHAR' , 'message': 'VARCHAR'";
 	} else {
-		throw InternalException("Invalid logging target table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid logging target table"));
 	}
 
 	return BindReplaceInternal(context, input, path, select, columns);
@@ -596,7 +603,7 @@ void InMemoryLogStorage::ResetAllBuffers() {
 ColumnDataCollection &InMemoryLogStorage::GetBuffer(LoggingTargetTable table) const {
 	auto res = log_storage_buffers.find(table);
 	if (res == log_storage_buffers.end()) {
-		throw InternalException("Failed to find table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to find table"));
 	}
 	return *res->second;
 }
@@ -708,7 +715,7 @@ void BufferingLogStorage::WriteLogEntry(timestamp_t timestamp, LogLevel level, s
 }
 
 void BufferingLogStorage::WriteLogEntries(DataChunk &chunk, const RegisteredLoggingContext &context) {
-	throw NotImplementedException("BufferingLogStorage::WriteLogEntries(DataChunk &chunk) not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("BufferingLogStorage::WriteLogEntries(DataChunk &chunk) not implemented"));
 }
 
 void BufferingLogStorage::FlushAll() {
@@ -746,7 +753,8 @@ void BufferingLogStorage::FlushAllInternal() {
 
 void BufferingLogStorage::FlushInternal(LoggingTargetTable table) {
 	if (!IsEnabledInternal(table)) {
-		throw InvalidConfigurationException("Cannot flush disabled logging target");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot flush disabled logging target"));
 	}
 	if (buffers[table]->size() == 0) {
 		// Nothing buffered -- skip the cast + CSV write of an empty chunk.

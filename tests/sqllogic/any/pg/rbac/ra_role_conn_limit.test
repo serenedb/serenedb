@@ -77,11 +77,23 @@ rolconnlimit
 -1
 
 
-statement error (syntax error|invalid connection limit)
+skipif postgres
+statement error (22023) invalid connection limit
 ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 0x8000_0000;
 
 
-statement error (syntax error|invalid connection limit)
+onlyif postgres
+statement error (42601) syntax error
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 0x8000_0000;
+
+
+skipif postgres
+statement error (22023) invalid connection limit
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 1.5;
+
+
+onlyif postgres
+statement error (42601) syntax error
 ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 1.5;
 
 
@@ -113,7 +125,7 @@ rolconnlimit
 
 
 # An out-of-range limit (< -1) is refused.
-statement error
+statement error (22023)
 CREATE ROLE rarcl_bad CONNECTION LIMIT -5;
 ----
 db error: ERROR: invalid connection limit: -5<slt:ignore>

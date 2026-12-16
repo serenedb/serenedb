@@ -152,7 +152,8 @@ void StreamWrapper::FinalizeRead(StreamData &) {
 }
 
 void StreamWrapper::Write(CompressedFile &file, StreamData &, data_ptr_t, int64_t) {
-	throw NotImplementedException("Writing is not supported for compressed file \"%s\"", file.path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Writing is not supported for compressed file \"", file.path, "\""));
 }
 
 void StreamWrapper::AbortWrite() {

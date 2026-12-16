@@ -6,7 +6,6 @@
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -140,9 +139,10 @@ static void ParseConfigOptions(const case_insensitive_map_t<string> &config, cas
 			const string region = RetrieveRegion(DBConfig::GetConfig(context));
 
 			if (region.empty()) {
-				throw InvalidConfigurationException(
-				    "No region was provided via the vended credentials, and no region could be found via "
-				    "environment variables. Please provide a default_region for the Iceberg Catalog when attaching");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("No region was provided via the vended credentials, and no region could be found "
+				                        "via environment variables. Please provide a default_region for the Iceberg "
+				                        "Catalog when attaching"));
 			}
 			options["region"] = Value(region);
 		}
@@ -156,8 +156,9 @@ static void ParseConfigOptions(const case_insensitive_map_t<string> &config, cas
 		} else if (it->second == "false") {
 			path_style = false;
 		} else {
-			throw InvalidInputException("Unexpected value ('%s') for 's3.path-style-access' in 'config' property",
-			                            it->second);
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+			    ERR_MSG("Unexpected value ('", it->second, "') for 's3.path-style-access' in 'config' property"));
 		}
 
 		options["use_ssl"] = Value(!path_style);
@@ -320,7 +321,7 @@ optional_ptr<CatalogEntry> IcebergTable::CreateSchemaVersion(const IcebergTableS
 	}
 	auto result = table_entry.get();
 	if (result->name.empty()) {
-		throw InternalException("IcebergTableSet::CreateEntry called with empty name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergTableSet::CreateEntry called with empty name"));
 	}
 
 	schema_versions.emplace(table_schema.schema_id, std::move(table_entry));
@@ -330,7 +331,7 @@ optional_ptr<CatalogEntry> IcebergTable::CreateSchemaVersion(const IcebergTableS
 idx_t IcebergTable::GetMaxSchemaId() {
 	idx_t max_schema_id = 0;
 	if (schema_versions.empty()) {
-		throw CatalogException("No schema versions found for table '%s.%s'", schema.name.GetIdentifierName(), name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No schema versions found for table '", schema.name.GetIdentifierName(), ".", name, "'"));
 	}
 	for (auto &schema : schema_versions) {
 		if (schema.first > max_schema_id) {
@@ -406,7 +407,8 @@ IcebergPartitionSpec IcebergTable::BuildPartitionSpec(const vector<unique_ptr<Pa
 		vector<reference<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*key, schema, source_columns);
 		if (source_columns.size() != 1) {
-			throw InvalidInputException("Multi-argument transforms are not supported yet!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Multi-argument transforms are not supported yet!"));
 		}
 		auto source_id = source_columns[0].get().id;
 		auto column_name = source_columns[0].get().name;
@@ -432,7 +434,8 @@ IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context, const vect
 		vector<reference<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*order.expression, schema, source_columns);
 		if (source_columns.size() != 1) {
-			throw InvalidInputException("Multi-argument transforms are not supported yet!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Multi-argument transforms are not supported yet!"));
 		}
 		auto source_id = source_columns[0].get().id;
 
@@ -751,11 +754,12 @@ IcebergTableMetadata IcebergTable::CreateMetadataFromLog(ClientContext &context,
 	}
 	if (!log_item_index.IsValid()) {
 		auto timestamp = duckdb::Cast::Operation<timestamp_ms_t, timestamp_t>(transaction_start_ms);
-		throw InvalidConfigurationException(
-		    "Cannot reconstruct table '%s' at the transaction start (%s) because its metadata-log has no entry from "
-		    "that time or earlier, including the clock-skew allowance. Set iceberg_use_metadata_log = false to accept "
-		    "the latest table state resolved by this transaction instead",
-		    GetTableKey(), Timestamp::ToString(timestamp));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot reconstruct table '", GetTableKey(), "' at the transaction start (",
+		                        Timestamp::ToString(timestamp),
+		                        ") because its metadata-log has no entry from that time or earlier, including the "
+		                        "clock-skew allowance. Set iceberg_use_metadata_log = false to accept the latest table "
+		                        "state resolved by this transaction instead"));
 	}
 
 	auto fs = make_shared_ptr<CachingFileSystemWrapper>(FileSystem::GetFileSystem(context), *context.db);
@@ -795,11 +799,11 @@ IcebergTable IcebergTable::Copy(IcebergTransaction &iceberg_transaction) const {
 		return ret;
 	}
 	if (table_metadata.metadata_log.empty()) {
-		throw InvalidConfigurationException(
-		    "Cannot reconstruct table '%s' at the transaction start because iceberg_use_metadata_log is enabled, "
-		    "but the table metadata does not contain a metadata-log. Set iceberg_use_metadata_log = false to "
-		    "accept the latest table state resolved by this transaction instead",
-		    GetTableKey());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot reconstruct table '", GetTableKey(),
+		                        "' at the transaction start because iceberg_use_metadata_log is enabled, but the table "
+		                        "metadata does not contain a metadata-log. Set iceberg_use_metadata_log = false to "
+		                        "accept the latest table state resolved by this transaction instead"));
 	}
 
 	LoadCredentials(context);

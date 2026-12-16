@@ -143,21 +143,21 @@ SELECT id, geom.x, geom.y, geom.z, geom.m FROM geometries ORDER BY id;
 # ------------------------------------------------------------------------------
 
 # An unknown ordinate name is rejected at bind time
-statement error
+statement error (22023)
 SELECT vertex_extract('POINT(1 2)'::GEOMETRY, 'w');
 ----
 <REGEX>:.*invalid vertex argument.*
 
 
 # A NULL ordinate is rejected at bind time (special null handling lets the bind run)
-statement error
+statement error (22004)
 SELECT vertex_extract('POINT(1 2)'::GEOMETRY, NULL::VARCHAR);
 ----
 <REGEX>:.*must not be NULL.*
 
 
 # The ordinate must be a constant, not a per-row value
-statement error
+statement error (42P10)
 SELECT geom.x, vertex_extract(geom, ord) FROM (SELECT 'POINT(1 2)'::GEOMETRY AS geom, 'x' AS ord);
 ----
 <REGEX>:.*must be a constant.*

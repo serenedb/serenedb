@@ -1,5 +1,5 @@
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/typedefs.hpp"
@@ -30,7 +30,7 @@ idx_t GetBitSize(const string_t &str) {
 	string error_message;
 	idx_t str_len;
 	if (!Bit::TryGetBitStringSize(str, str_len, &error_message)) {
-		throw ConversionException(error_message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(error_message));
 	}
 	return str_len;
 }
@@ -38,7 +38,7 @@ idx_t GetBitSize(const string_t &str) {
 void ToBitThrow(string_t str, bitstring_t &output_str) {
 	string error_message;
 	if (!Bit::ToBit(str, output_str, &error_message)) {
-		throw ConversionException(error_message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(error_message));
 	}
 }
 
@@ -447,7 +447,8 @@ void Bit::LeftShift(const bitstring_t &bit_string, idx_t shift, bitstring_t &res
 
 void Bit::BitwiseAnd(const bitstring_t &rhs, const bitstring_t &lhs, bitstring_t &result) {
 	if (Bit::BitLength(lhs) != Bit::BitLength(rhs)) {
-		throw InvalidInputException("Cannot AND bit strings of different sizes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+		                ERR_MSG("Cannot AND bit strings of different sizes"));
 	}
 
 	uint8_t *buf = reinterpret_cast<uint8_t *>(result.GetDataWriteable());
@@ -463,7 +464,8 @@ void Bit::BitwiseAnd(const bitstring_t &rhs, const bitstring_t &lhs, bitstring_t
 
 void Bit::BitwiseOr(const bitstring_t &rhs, const bitstring_t &lhs, bitstring_t &result) {
 	if (Bit::BitLength(lhs) != Bit::BitLength(rhs)) {
-		throw InvalidInputException("Cannot OR bit strings of different sizes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+		                ERR_MSG("Cannot OR bit strings of different sizes"));
 	}
 
 	uint8_t *buf = reinterpret_cast<uint8_t *>(result.GetDataWriteable());
@@ -479,7 +481,8 @@ void Bit::BitwiseOr(const bitstring_t &rhs, const bitstring_t &lhs, bitstring_t 
 
 void Bit::BitwiseXor(const bitstring_t &rhs, const bitstring_t &lhs, bitstring_t &result) {
 	if (Bit::BitLength(lhs) != Bit::BitLength(rhs)) {
-		throw InvalidInputException("Cannot XOR bit strings of different sizes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+		                ERR_MSG("Cannot XOR bit strings of different sizes"));
 	}
 
 	uint8_t *buf = reinterpret_cast<uint8_t *>(result.GetDataWriteable());

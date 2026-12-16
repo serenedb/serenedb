@@ -1,0 +1,68 @@
+query error (42601)
+SELECT CAST(NULL AS float(1.5));
+----
+db error: ERROR: syntax error at or near "1.5"
+
+
+query error (42601)
+SELECT CAST(NULL AS varchar(1.5));
+----
+db error: ERROR: syntax error at or near "1.5"
+
+
+query error (42601)
+SELECT CAST(NULL AS char(1.5));
+----
+db error: ERROR: syntax error at or near "1.5"
+
+
+query error (42601)
+SELECT CAST(NULL AS timestamp(1.5));
+----
+db error: ERROR: syntax error at or near "1.5"
+
+
+skipif postgres
+query error (42601)
+SELECT CAST(NULL AS interval(1.5));
+----
+db error: ERROR: syntax error at or near "("
+
+
+onlyif postgres
+query error (42601)
+SELECT CAST(NULL AS interval(1.5));
+----
+db error: ERROR: syntax error at or near "1.5"
+
+
+query error (42601)
+SELECT CAST(NULL AS float('x'));
+----
+db error: ERROR: syntax error at or near "'x'"
+
+
+query error (42601)
+SELECT CAST(NULL AS float(NULL));
+----
+db error: ERROR: syntax error at or near "NULL"
+
+
+query error (22P02)
+SELECT CAST(NULL AS bit(1.5));
+----
+db error: ERROR: invalid input syntax for type integer: "1.5"
+
+
+skipif postgres
+query error (22P02)
+SELECT CAST(NULL AS numeric('x'));
+----
+db error: ERROR: Type parameter "width" for type "decimal" must be of type UTINYINT, but x could not be converted: Could not convert string 'x' to UINT8
+
+
+onlyif postgres
+query error (22P02)
+SELECT CAST(NULL AS numeric('x'));
+----
+db error: ERROR: invalid input syntax for type integer: "x"

@@ -22,12 +22,12 @@ public:
 public:
 	template <class T>
 	void BeginWrite(Allocator &, WriteStream &, const T &) {
-		throw InternalException("DlbaEncoder should only be used with strings");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DlbaEncoder should only be used with strings"));
 	}
 
 	template <class T>
 	void WriteValue(WriteStream &, const T &) {
-		throw InternalException("DlbaEncoder should only be used with strings");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DlbaEncoder should only be used with strings"));
 	}
 
 	void FinishWrite(WriteStream &writer) {

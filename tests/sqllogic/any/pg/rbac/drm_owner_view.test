@@ -86,7 +86,7 @@ db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dov_vedernikoff;
 ----
 db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -106,7 +106,7 @@ db error: ERROR: role "dov_kostya" cannot be dropped because some objects depend
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dov_kostya;
 ----
 db error: ERROR: role "dov_kostya" cannot be dropped because some objects depend on it<slt:ignore>
@@ -139,7 +139,7 @@ db error: ERROR: role "dov_clickclack" cannot be dropped because some objects de
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dov_clickclack;
 ----
 db error: ERROR: role "dov_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -192,7 +192,7 @@ db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dov_vedernikoff;
 ----
 db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -200,7 +200,7 @@ db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects d
 
 # DROP VIEW v1 RESTRICT is refused because v2 (a view) depends on it. This is an
 # object-vs-object dependency, independent of role ownership. DETAIL/HINT vary.
-statement error
+statement error (2BP01)
 DROP VIEW dov_mop_v1 RESTRICT;
 ----
 <slt:ignore>
@@ -221,7 +221,7 @@ db error: ERROR: role "dov_clickclack" cannot be dropped because some objects de
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dov_clickclack;
 ----
 db error: ERROR: role "dov_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -236,7 +236,7 @@ db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects d
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dov_vedernikoff;
 ----
 db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

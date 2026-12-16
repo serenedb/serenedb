@@ -35,7 +35,7 @@ create table my_datalake.default_${__DATABASE__}.drop_default(
 	'format-version'='3'
 );
 
-statement error Only foldable expressions are allowed as DEFAULT values
+statement error (0A000) Only foldable expressions are allowed as DEFAULT values
 ALTER TABLE my_datalake.default_${__DATABASE__}.drop_default ALTER COLUMN b SET DEFAULT uuid()
 
 statement ok

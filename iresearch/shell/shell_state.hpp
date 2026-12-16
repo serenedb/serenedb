@@ -43,8 +43,6 @@ using duckdb::SQLString;
 using duckdb::unordered_map;
 using duckdb::unordered_set;
 struct ShellState;
-using duckdb::InternalException;
-using duckdb::InvalidInputException;
 using duckdb::to_string;
 struct Prompt;
 struct ShellProgressBar;

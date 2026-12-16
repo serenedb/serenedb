@@ -580,6 +580,9 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {.option = RoleOption::CreateRole,
      .message = "permission denied to drop role",
      .detail = "Only roles with the CREATEROLE attribute and the ADMIN option on the target roles may drop roles."},
+    {.capability = RoleCapability::Checkpoint,
+     .message = "permission denied to execute CHECKPOINT command",
+     .detail = "Only roles with privileges of the \"pg_checkpoint\" role may execute this command."},
     {.message = "permission denied to set session authorization \"$0\"", .named = true},
 };
 

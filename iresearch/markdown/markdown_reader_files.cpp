@@ -277,8 +277,7 @@ MarkdownReader::ProcessSections(std::string_view content, const MarkdownReadOpti
 // Replacement Scan Support
 //===--------------------------------------------------------------------===//
 
-std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
-                                                             optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto &table_name = input.table_name;
 	if (!IsMarkdownFileName(table_name)) {
 		return nullptr;
@@ -304,7 +303,7 @@ std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext 
 // Copy Support
 //===--------------------------------------------------------------------===//
 
-void RegisterMarkdownCopyFunctions(ExtensionLoader &loader) {
+void RegisterMarkdownCopyFunctions(BuiltinFunctions &loader) {
 	MarkdownCopyFunction::Register(loader);
 }
 

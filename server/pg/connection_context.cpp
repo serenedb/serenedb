@@ -39,11 +39,10 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iresearch/parser/parsed_data/extra_drop_info.hpp>
-#include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/parser/statement/discard_statement.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
-#include <iresearch/planner/operator/logical_drop.hpp>
+#include <iresearch/planner/operator/logical_discard.hpp>
 #include <iresearch/planner/operator/logical_execute.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -370,9 +369,7 @@ void ConnectionContext::SetSetting(std::string_view key, std::string value) {
   }
   config.user_settings.SetUserSetting(setting_index.GetIndex(),
                                       duckdb::Value{std::move(value)});
-  duckdb::ExtensionOption ext;
-  if (option ? option->rebind
-             : db_config.TryGetExtensionOption(setting, ext) && ext.rebind) {
+  if (option->rebind) {
     BumpBindingGeneration();
   }
 }
@@ -472,7 +469,21 @@ void ConnectionContext::RestoreValue(std::string_view key,
     duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
     auto setting_index = db_config.TryGetSettingIndex(setting, option);
     if (option) {
-      if (is_reset) {
+      if (const auto* desc = FindVariable(key)) {
+        if (is_reset) {
+          if (desc->reset_callback) {
+            desc->reset_callback(*this, duckdb::SetScope::SESSION);
+          }
+          config.user_settings.ClearSetting(setting_index.GetIndex());
+        } else {
+          auto typed = value.CastAs(*this, duckdb::LogicalType{desc->type});
+          if (desc->set_callback) {
+            desc->set_callback(*this, duckdb::SetScope::SESSION, typed);
+          }
+          config.user_settings.SetUserSetting(setting_index.GetIndex(),
+                                              std::move(typed));
+        }
+      } else if (is_reset) {
         if (option->reset_local) {
           option->reset_local(*this);
         } else if (setting_index.IsValid()) {
@@ -492,33 +503,9 @@ void ConnectionContext::RestoreValue(std::string_view key,
       }
       return;
     }
-    duckdb::ExtensionOption ext;
-    if (!db_config.TryGetExtensionOption(setting, ext)) {
-      if (duckdb::Settings::IsValidCustomName(key)) {
-        config.custom_settings[key] =
-          is_reset ? duckdb::Value{std::string{}} : std::move(value);
-      }
-      return;
-    }
-    if (is_reset) {
-      if (ext.reset_function) {
-        ext.reset_function(*this, duckdb::SetScope::SESSION);
-      }
-      if (ext.setting_index.IsValid()) {
-        config.user_settings.ClearSetting(ext.setting_index.GetIndex());
-      }
-    } else {
-      auto typed = value.CastAs(*this, ext.type);
-      if (ext.set_function) {
-        ext.set_function(*this, duckdb::SetScope::SESSION, typed);
-      }
-      if (ext.setting_index.IsValid()) {
-        config.user_settings.SetUserSetting(ext.setting_index.GetIndex(),
-                                            std::move(typed));
-      }
-    }
-    if (ext.rebind) {
-      BumpBindingGeneration();
+    if (duckdb::Settings::IsValidCustomName(key)) {
+      config.custom_settings[key] =
+        is_reset ? duckdb::Value{std::string{}} : std::move(value);
     }
   } catch (const std::exception& e) {
     WarnUser(absl::StrCat("could not restore setting \"", key,
@@ -730,12 +717,6 @@ void ConnectionContext::OnTransactionRollback(duckdb::MetaTransaction&) {
 void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan) {
   connector::FilterPartialIndexScans(*this, plan);
-  const auto discard_all = [](const duckdb::DropInfo& info) {
-    return info.type == duckdb::CatalogType::PREPARED_STATEMENT &&
-           info.extra_drop_info &&
-           info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target ==
-             duckdb::DiscardTarget::ALL;
-  };
   auto* root = &plan;
   if ((plan.type == duckdb::LogicalOperatorType::LOGICAL_PREPARE ||
        plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) &&
@@ -752,16 +733,19 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
         *this,
         root->Cast<duckdb::LogicalCreate>().info->GetQualifiedName().Name());
       break;
-    case duckdb::LogicalOperatorType::LOGICAL_DROP:
-      if (discard_all(*root->Cast<duckdb::LogicalDrop>().info)) {
+    case duckdb::LogicalOperatorType::LOGICAL_DISCARD:
+      if (root->Cast<duckdb::LogicalDiscard>().target ==
+          duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_EXECUTE: {
       const auto& unbound =
         root->Cast<duckdb::LogicalExecute>().prepared->unbound_statement;
-      if (unbound && unbound->type == duckdb::StatementType::DROP_STATEMENT &&
-          discard_all(*unbound->Cast<duckdb::DropStatement>().info)) {
+      if (unbound &&
+          unbound->type == duckdb::StatementType::DISCARD_STATEMENT &&
+          unbound->Cast<duckdb::DiscardStatement>().target ==
+            duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;

@@ -36,9 +36,9 @@
 #include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_queue.hpp>
@@ -113,8 +113,8 @@ duckdb::Value CurrentThreads(duckdb::Connection& con) {
 }
 
 void Register(duckdb::Connection& con, duckdb::ScalarFunction function) {
-  duckdb::ExtensionLoader loader{*con.context->db, "duckdb_threads_test"};
-  loader.RegisterFunction(std::move(function));
+  duckdb::BuiltinFunctions builtins{*con.context->db};
+  builtins.AddFunction(std::move(function));
 }
 
 TEST(DuckDBThreads, SessionValueCapsItsQueries) {

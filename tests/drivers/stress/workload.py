@@ -100,7 +100,7 @@ def backend_sql(backend, env):
                     f"EXTRA_HTTP_HEADERS MAP {{'x-goog-user-project': {lit(project)}}}")
         bootstrap = f"CREATE OR REPLACE PERSISTENT SECRET iceberg_ci_catalog ({body})"
         options = (f"warehouse {lit(f'bl://projects/{project}/catalogs/{catalog}')}, "
-                   f"endpoint 'https://biglake.googleapis.com/iceberg/v1/restcatalog', "
+                   f"uri 'https://biglake.googleapis.com/iceberg/v1/restcatalog', "
                    f"secret 'iceberg_ci_catalog'")
         return bootstrap, options
     bootstrap = (f"CREATE OR REPLACE PERSISTENT SECRET iceberg_ci_storage (TYPE S3, "
@@ -303,10 +303,12 @@ class Workload:
             action = None
             for _ in range(60):
                 try:
-                    action = one(cur, f"SELECT action FROM sdb_reindex({lit(self.index)})")
+                    cur.execute(f"REINDEX INDEX {self.index}")
                 except psycopg.errors.ObjectInUse:
                     time.sleep(0.5)
                     continue
+                action = one(cur, "SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() "
+                                  f"AND index_name = {lit(self.index)} ORDER BY finish_time DESC LIMIT 1")
                 if action == "up_to_date":
                     return
                 time.sleep(0.5)

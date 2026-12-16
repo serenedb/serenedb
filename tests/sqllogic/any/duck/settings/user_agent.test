@@ -14,10 +14,10 @@ SELECT current_setting('custom_user_agent')
 ----
 (empty)
 
-statement error Cannot change duckdb_api setting while database is running
+statement error unrecognized configuration parameter "duckdb_api"
 SET duckdb_api='something else'
 
 query
-SELECT regexp_matches(user_agent, '^duckdb/.*(.*)') FROM pragma_user_agent()
+SELECT regexp_matches(user_agent, '^serenedb/.*(.*) server') FROM pragma_user_agent()
 ----
 t

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 
 # description: Test the TIMESTAMP cast functions
@@ -112,11 +111,17 @@ SELECT CAST(TIMESTAMP 'infinity' AS TIME);
 statement error Can't get TIME of infinite TIMESTAMP
 SELECT CAST(TIMESTAMP 'infinity' AS TIMETZ);
 
-statement error Can't get TIME of infinite TIMESTAMP
+# serened casts an infinite TIMESTAMPTZ to a NULL TIMETZ, as PostgreSQL does
+query
 SELECT CAST(TIMESTAMPTZ 'infinity' AS TIMETZ);
+----
+NULL
 
-statement error Can't get TIME of infinite TIMESTAMP
+# as above
+query
 SELECT CAST('infinity'::TIMESTAMPTZ_NS AS TIMETZ);
+----
+NULL
 
 statement error Can't get TIME of infinite TIMESTAMP
 SELECT CAST(TIMESTAMP_MS 'infinity' AS TIME);
@@ -200,11 +205,12 @@ SELECT TRY_CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMPTZ_NS);
 ----
 NULL
 
+# the TIMESTAMP_NS is read as text: PostgreSQL's binary timestamp, which the extended protocol sends, holds microseconds
 query
 SELECT
 	CAST(TIMESTAMPTZ '2026-04-09 11:48:07.123456+00' AS TIMESTAMP_MS),
 	CAST(TIMESTAMPTZ '2026-04-09 11:48:07.123456+00' AS TIMESTAMP_S),
-	CAST(TIMESTAMPTZ_NS '2026-04-09 11:48:07.123456789+00' AS TIMESTAMP_NS);
+	CAST(TIMESTAMPTZ_NS '2026-04-09 11:48:07.123456789+00' AS TIMESTAMP_NS)::VARCHAR;
 ----
 2026-04-09 11:48:07.123	2026-04-09 11:48:07	2026-04-09 11:48:07.123456789
 

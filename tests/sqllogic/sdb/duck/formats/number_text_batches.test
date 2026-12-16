@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3018
 show-column-names false
 
 control substitution on
@@ -25,27 +24,29 @@ SELECT i,
 	CASE WHEN i % 5 = 0 THEN NULL ELSE i * 7919 END AS with_nulls
 FROM range(5000) t(i)
 
+# serened's format() is PostgreSQL's, which takes %s placeholders
 query
 SELECT count(*) FROM batches
-WHERE mixed_signed::VARCHAR <> format('{}', mixed_signed)
-	OR mixed_positive::VARCHAR <> format('{}', mixed_positive)
-	OR uniform_positive::VARCHAR <> format('{}', uniform_positive)
-	OR uniform_negative::VARCHAR <> format('{}', uniform_negative)
-	OR wide::VARCHAR <> format('{}', wide)
-	OR tiny::VARCHAR <> format('{}', tiny)
-	OR with_nulls::VARCHAR <> format('{}', with_nulls)
+WHERE mixed_signed::VARCHAR <> format('%s', mixed_signed)
+	OR mixed_positive::VARCHAR <> format('%s', mixed_positive)
+	OR uniform_positive::VARCHAR <> format('%s', uniform_positive)
+	OR uniform_negative::VARCHAR <> format('%s', uniform_negative)
+	OR wide::VARCHAR <> format('%s', wide)
+	OR tiny::VARCHAR <> format('%s', tiny)
+	OR with_nulls::VARCHAR <> format('%s', with_nulls)
 ----
 0
 
+# format() takes PostgreSQL's %s placeholders
 query
 SELECT count(*) FROM batches
-WHERE to_json(mixed_signed)::VARCHAR <> format('{}', mixed_signed)
-	OR to_json(mixed_positive)::VARCHAR <> format('{}', mixed_positive)
-	OR to_json(uniform_positive)::VARCHAR <> format('{}', uniform_positive)
-	OR to_json(uniform_negative)::VARCHAR <> format('{}', uniform_negative)
-	OR to_json(wide)::VARCHAR <> format('{}', wide)
-	OR to_json(tiny)::VARCHAR <> format('{}', tiny)
-	OR to_json(with_nulls)::VARCHAR <> coalesce(format('{}', with_nulls), 'null')
+WHERE to_json(mixed_signed)::VARCHAR <> format('%s', mixed_signed)
+	OR to_json(mixed_positive)::VARCHAR <> format('%s', mixed_positive)
+	OR to_json(uniform_positive)::VARCHAR <> format('%s', uniform_positive)
+	OR to_json(uniform_negative)::VARCHAR <> format('%s', uniform_negative)
+	OR to_json(wide)::VARCHAR <> format('%s', wide)
+	OR to_json(tiny)::VARCHAR <> format('%s', tiny)
+	OR to_json(with_nulls)::VARCHAR <> coalesce(format('%s', with_nulls), 'null')
 ----
 0
 
@@ -64,9 +65,10 @@ SELECT count(*) FROM (
 statement ok
 COPY (SELECT mixed_signed, uniform_positive, wide FROM batches ORDER BY i) TO '${__TEST_DIR__}/batches.md' (FORMAT markdown)
 
+# format() takes PostgreSQL's %s placeholders
 query
 SELECT trim(content, chr(10)) = '| mixed_signed | uniform_positive | wide |' || chr(10) || '|---:|---:|---:|' || chr(10)
-	|| (SELECT string_agg(format('| {} | {} | {} |', mixed_signed, uniform_positive, wide), chr(10) ORDER BY i) FROM batches)
+	|| (SELECT string_agg(format('| %s | %s | %s |', mixed_signed, uniform_positive, wide), chr(10) ORDER BY i) FROM batches)
 FROM read_text('${__TEST_DIR__}/batches.md')
 ----
 t

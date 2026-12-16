@@ -2016,6 +2016,51 @@ id
 1
 
 statement ok
+CREATE TABLE inc_e_float(id INT PRIMARY KEY, f DOUBLE);
+
+statement ok
+CREATE INDEX inc_e_float_idx ON inc_e_float USING inverted(id, (f::TEXT), (list_value(f)::TEXT));
+
+statement ok
+SET extra_float_digits = 0;
+
+statement ok
+INSERT INTO inc_e_float VALUES (1, 0.1::DOUBLE + 0.2::DOUBLE);
+
+statement ok
+RESET extra_float_digits;
+
+statement ok
+INSERT INTO inc_e_float VALUES (2, 0.1::DOUBLE + 0.2::DOUBLE);
+
+query
+SELECT id FROM inc_e_float WHERE f::TEXT = '0.30000000000000004' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM inc_e_float WHERE list_value(f)::TEXT = '[0.30000000000000004]' ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+SET extra_float_digits = 0;
+
+query
+SELECT id FROM inc_e_float WHERE f::TEXT = '0.3' ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+RESET extra_float_digits;
+
+statement ok
 CREATE TABLE inc_e_dict(id INT PRIMARY KEY, cat VARCHAR, title VARCHAR);
 
 statement ok

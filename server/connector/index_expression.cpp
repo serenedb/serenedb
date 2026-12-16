@@ -179,6 +179,15 @@ bool DependsOnSession(const duckdb::LogicalType& type) {
   });
 }
 
+bool TextDependsOnSession(const duckdb::LogicalType& source) {
+  return duckdb::TypeVisitor::Contains(
+    source, [](const duckdb::LogicalType& t) {
+      return t.id() == duckdb::LogicalTypeId::BLOB ||
+             t.id() == duckdb::LogicalTypeId::FLOAT ||
+             t.id() == duckdb::LogicalTypeId::DOUBLE;
+    });
+}
+
 bool PinsTimeZone(const duckdb::BoundFunctionExpression& func) {
   return func.GetChildren().size() == 2 &&
          func.Function().GetName().GetIdentifierName() == "timezone";
@@ -201,9 +210,7 @@ bool ComputedFromRowAlone(const duckdb::Expression& expr) {
       return false;
     }
     if (duckdb::BoundCastExpression::IsCast(func) &&
-        duckdb::TypeVisitor::Contains(
-          duckdb::BoundCastExpression::SourceType(func),
-          duckdb::LogicalTypeId::BLOB) &&
+        TextDependsOnSession(duckdb::BoundCastExpression::SourceType(func)) &&
         duckdb::TypeVisitor::Contains(func.GetReturnType(),
                                       duckdb::LogicalTypeId::VARCHAR)) {
       return false;

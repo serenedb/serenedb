@@ -176,16 +176,13 @@ public:
 		states.pop_back();
 		return state;
 	}
-	//! Take every pooled state
-	std::vector<std::unique_ptr<STATE>> TakeAll() {
-		absl::MutexLock guard(lock);
-		return std::move(states);
-	}
 
 private:
 	absl::Mutex lock;
 	std::vector<std::unique_ptr<STATE>> states ABSL_GUARDED_BY(lock);
 };
+
+enum class ScanReadAheadProduce : uint8_t { DONE, SKIPPED };
 
 //! Outcome of ScanReadAhead::AcquireJob
 enum class ScanReadAheadAcquire : uint8_t {
@@ -210,9 +207,9 @@ public:
 
 public:
 	//! Claims the next job and schedules its I/O, filling io_tasks when the I/O was detached to the pool.
-	//! Returns null when there are no more jobs to produce.
 	//! The callback must assign the job's batch index, densely from 0 in claim order.
-	using ProduceJobCallback = std::function<std::unique_ptr<ScanReadAheadJob>(std::vector<std::unique_ptr<AsyncTask>> &io_tasks)>;
+	using ProduceJobCallback = std::function<std::unique_ptr<ScanReadAheadJob>(
+	    std::vector<std::unique_ptr<AsyncTask>> &io_tasks, ScanReadAheadProduce &outcome)>;
 
 	//! Settle the claimed job's scheduled I/O, blocking until it completed, and release its budget charge
 	void WaitForJob(ScanReadAheadJob &job);
@@ -239,6 +236,7 @@ public:
 	//! Cancel the tasks that have not started yet and wait for the ones that are running. The scheduled closures
 	//! reference the scan they were scheduled for, so they must not outlive it
 	void CancelAndDrain();
+	void SkipBatch(idx_t batch_index);
 
 private:
 	//! Settles the reservation taken by TryReserveSlot
@@ -257,7 +255,8 @@ private:
 	};
 
 	//! Try to produce one job into the queue.
-	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule);
+	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule, bool &produced_ready);
+	void AdmitPendingJobs() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Check if scan is done, i.e., no more jobs to do
 	bool IsDone() const;
 	//! Whether any thread holds a reserved slot it has not pushed a job for yet

@@ -53,6 +53,7 @@ public:
 	DUCKDB_API virtual void Advise(MappedFileAccess access);
 	//! Starts reading [location, location + nr_bytes) of the file into the page cache
 	DUCKDB_API virtual void Prefetch(idx_t location, idx_t nr_bytes);
+	DUCKDB_API virtual void Populate(idx_t location, idx_t nr_bytes);
 	//! Drops the whole pages of [location, location + nr_bytes) from the mapping and the page cache
 	DUCKDB_API virtual void Evict(idx_t location, idx_t nr_bytes);
 	DUCKDB_API virtual void Release(idx_t location, idx_t nr_bytes);

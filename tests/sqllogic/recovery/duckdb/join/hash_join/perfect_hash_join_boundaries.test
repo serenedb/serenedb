@@ -93,7 +93,7 @@ SELECT count(*) FROM null_keys p FULL OUTER JOIN null_keys b ON p.k IS NOT DISTI
 
 # Cross both the signed boundary and the lower limb of a 128-bit key.
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 statement ok
 CREATE TABLE signed_crossing(k HUGEINT);

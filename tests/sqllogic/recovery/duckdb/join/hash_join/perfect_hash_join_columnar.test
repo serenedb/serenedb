@@ -18,7 +18,7 @@ statement ok
 INSERT INTO b VALUES (0,NULL,10),(2,'two',NULL),(NULL,'null',30);
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT p.k,b.v,b.n FROM (VALUES (0::BIGINT),(1),(2),(NULL)) p(k) JOIN b ON p.k=b.k ORDER BY p.k;

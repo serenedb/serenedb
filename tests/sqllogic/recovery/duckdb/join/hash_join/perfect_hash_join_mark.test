@@ -24,7 +24,7 @@ statement ok
 INSERT INTO b VALUES (0,-1),(0,NULL),(1,5),(2,0),(NULL,0);
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT k, k IN (SELECT k FROM b) FROM p ORDER BY k NULLS LAST;

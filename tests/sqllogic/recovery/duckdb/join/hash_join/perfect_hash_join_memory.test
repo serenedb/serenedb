@@ -36,7 +36,7 @@ statement ok
 SET memory_limit='32MB';
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 # The rows and bitmap fit, while an ordinary whole-build directory would spill.
 query
@@ -59,7 +59,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 # Optional dictionary arrays must not force an otherwise in-memory join to spill.
 statement ok
@@ -95,7 +95,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT count(*),sum(u.v) FROM p JOIN u USING(k);
@@ -122,7 +122,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 # Parallel producers retain partially filled blocks; logical row bytes alone do not fit the build.
 query
@@ -147,7 +147,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 # All producer bounds participate in the global directory estimate.
 query

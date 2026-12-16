@@ -36,7 +36,7 @@ statement ok
 INSERT INTO probe VALUES (0),(1),(1),(4);
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT p.probe_key,b.build_key,b.label

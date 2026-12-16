@@ -13,7 +13,7 @@ statement ok
 SET disabled_optimizers='compressed_materialization,join_filter_pushdown,join_order,build_side_probe_side';
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 foreach type INTEGER UINTEGER BIGINT UBIGINT HUGEINT UHUGEINT
 

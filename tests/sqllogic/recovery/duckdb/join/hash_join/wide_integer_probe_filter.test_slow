@@ -21,7 +21,7 @@ statement ok
 CREATE TABLE probe_keys AS SELECT i * 20 AS k FROM range(3500000) t(i);
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT count(*), sum(b.k) FROM probe_keys p JOIN build_keys b ON p.k=b.k;
@@ -53,7 +53,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT count(*), sum(b.k) FROM range(3500002) p(i) JOIN build_keys b ON p.i % 3500000 * 20 = b.k;
@@ -81,7 +81,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT count(*), sum(b.k) FROM range(2000000) p(i) JOIN sparse_keys b ON p.i % 1000000007=b.k;

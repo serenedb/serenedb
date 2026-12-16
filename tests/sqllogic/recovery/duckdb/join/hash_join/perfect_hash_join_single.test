@@ -35,7 +35,7 @@ EXPLAIN SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) FROM p;
 physical_plan	<REGEX>:.*Join Type: SINGLE.*v != v.*
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 statement error More than one row returned by a subquery used as an expression
 SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) FROM p;

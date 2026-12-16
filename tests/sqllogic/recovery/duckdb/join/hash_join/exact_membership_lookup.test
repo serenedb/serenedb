@@ -44,7 +44,7 @@ SELECT i AS id, CASE WHEN i % 41 = 0 THEN NULL
 FROM range(110000) t(i);
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 foreach table probe all_hit all_miss selected mixed
 
@@ -83,7 +83,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 SELECT count(*), sum(b.k) FROM range(262144) p(i) JOIN spaced_keys b ON (p.i % 65536) * 32 + p.i // 65536 = b.k;
@@ -175,7 +175,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 WITH actual AS MATERIALIZED (

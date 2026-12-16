@@ -38,7 +38,7 @@ SELECT NOT getvariable('check_activation') OR bool_and(vector_type(target)='DICT
 true
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 # Resolving unreferenced dictionary entries would incorrectly mark odd build keys.
 query
@@ -136,7 +136,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-CALL enable_logging('PhysicalOperator');
+CALL enable_logging('PhysicalOperator', storage='memory');
 
 query
 WITH RECURSIVE r(iter,k,id) AS (

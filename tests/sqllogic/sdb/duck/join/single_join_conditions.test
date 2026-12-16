@@ -1,0 +1,56 @@
+# An explicit SINGLE join runs on an equality key, with or without a residual
+# condition. Without one, whichever side is larger, it is refused with an
+# error: no nested loop join implements SINGLE.
+
+statement ok
+CREATE TABLE single_join_l AS SELECT * FROM (VALUES (1), (2), (3)) t(a);
+
+
+statement ok
+CREATE TABLE single_join_r AS SELECT * FROM (VALUES (1), (2)) t(b);
+
+
+statement ok
+CREATE TABLE single_join_big AS SELECT * FROM range(0, 100) t(b);
+
+
+query
+SELECT a, b FROM single_join_l JOIN BY (TYPE SINGLE) single_join_r ON a = b ORDER BY a;
+----
+a	b
+1	1
+2	2
+3	NULL
+
+
+query
+SELECT a, b FROM single_join_l JOIN BY (TYPE SINGLE) single_join_r ON a = b AND b % 2 = 0 ORDER BY a;
+----
+a	b
+1	NULL
+2	2
+3	NULL
+
+
+statement error
+SELECT a, b FROM single_join_l JOIN BY (TYPE SINGLE) single_join_r ON a = b OR a = b + 10;
+----
+db error: ERROR: Unimplemented type SINGLE for blockwise nested loop join!
+
+
+statement error
+SELECT a, b FROM single_join_l JOIN BY (TYPE SINGLE) single_join_big ON a = b OR a = b + 10;
+----
+db error: ERROR: Unimplemented type SINGLE for blockwise nested loop join!
+
+
+statement error
+SELECT a, b FROM single_join_l JOIN BY (TYPE SINGLE) single_join_big ON true;
+----
+db error: ERROR: Unimplemented type SINGLE for blockwise nested loop join!
+
+
+statement error
+SELECT a, b FROM single_join_l JOIN BY (TYPE SINGLE) single_join_r ON a < b;
+----
+db error: ERROR: Unimplemented type SINGLE for nested loop join!

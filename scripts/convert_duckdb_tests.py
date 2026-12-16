@@ -167,6 +167,18 @@ AREAS = [
     ("avro/*", "duck", "read_avro and COPY to Avro"),
     ("arrow/*", "duck", "Arrow"),
     ("markdown/*", "duck", "the markdown extension"),
+    ("formats/number_text.test", "sdb",
+     "serened prints an infinite DOUBLE, and a boolean in CSV, as PostgreSQL does"),
+    ("formats/number_text_batches.test", "sdb",
+     "serened's `format()` is PostgreSQL's, which takes `%s` placeholders"),
+    ("formats/number_text_wide.test", "sdb",
+     "serened prints a zero before the point of a DECIMAL(38,38), as PostgreSQL does"),
+    ("formats/value_text.test", "sdb",
+     "serened prints decimals and intervals as PostgreSQL does, and its CSV and Markdown differ from its casts "
+     "(serenedb/serenedb#2684)"),
+    ("formats/value_text_timetz_tzns.test", "sdb",
+     "serened's cast to VARCHAR drops the seconds of a historical zone offset, which its CSV keeps "
+     "(serenedb/serenedb#1965)"),
     ("formats/*", "duck", "DuckDB's file formats"),
     ("multi_file/*", "duck", "DuckDB's multi-file reader"),
     ("table_function/duckdb_constraints_issue12863.test", "sdb",

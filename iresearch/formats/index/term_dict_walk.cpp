@@ -550,7 +550,7 @@ class AcceptorIterator : public SeekTermIterator {
       return false;
     }
     auto& entries = _cursor.Entries();
-    const size_t lcp = _filter.Active() ? entries.Skip() : entries.Next();
+    const size_t lcp = _filter.Defers() ? entries.Skip() : entries.Next();
     _check = lcp <= _valid;
     _valid = std::min(_valid, lcp);
     _filter.Share(lcp);

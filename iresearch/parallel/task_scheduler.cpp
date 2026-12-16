@@ -53,6 +53,7 @@ struct SchedulerWorker {
 	int64_t blocked_ticks = 0;
 	int64_t blocked_since = 0;
 	idx_t blocking_depth = 0;
+	std::optional<std::shared_ptr<SchedulerAccount>> interrupts;
 	bool in_task = false;
 	bool holds_slot = false;
 	bool released_slot = false;
@@ -121,6 +122,18 @@ TaskScheduler::BlockingScope::~BlockingScope() {
 	}
 	if (worker->released_slot) {
 		worker->scheduler.ReacquireSlot(*worker);
+	}
+}
+
+TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account) : worker(current_worker) {
+	if (worker) {
+		previous = std::exchange(worker->interrupts, std::move(account));
+	}
+}
+
+TaskScheduler::InterruptScope::~InterruptScope() {
+	if (worker) {
+		worker->interrupts = std::move(previous);
 	}
 }
 
@@ -810,7 +823,13 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 
 std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
 	auto worker = current_worker;
-	return worker && worker->in_task ? worker->account : nullptr;
+	if (!worker) {
+		return nullptr;
+	}
+	if (worker->interrupts) {
+		return *worker->interrupts;
+	}
+	return worker->in_task ? worker->account : nullptr;
 }
 
 bool TaskScheduler::ShouldYield() {

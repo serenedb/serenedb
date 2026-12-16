@@ -333,6 +333,7 @@ std::string Upload::ClaimCleanup() {
 void Upload::RunCleanup(const std::string& upload) noexcept {
   std::shared_ptr<const duckdb::ErrorData> error;
   try {
+    duckdb::TaskScheduler::InterruptScope held;
     _store->UploadAbort(_key, upload);
   } catch (std::exception& ex) {
     duckdb::ErrorData data{ex};
@@ -911,6 +912,7 @@ bool Upload::Abort() {
   std::shared_ptr<const duckdb::ErrorData> abort_error;
   if (owner) {
     try {
+      duckdb::TaskScheduler::InterruptScope held;
       _store->UploadAbort(_key, upload);
     } catch (std::exception& ex) {
       abort_error = std::make_shared<const duckdb::ErrorData>(ex);

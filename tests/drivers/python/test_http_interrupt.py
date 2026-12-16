@@ -72,3 +72,5 @@ def test_a_cancelled_query_stops_waiting_out_a_slowdown(own_server) -> None:
             canceller.join()
             assert throttled_at
             assert returned - throttled_at[0] < 2
+            assert fake.requests["ABORT_UPLOAD"] == 1, dict(fake.requests)
+            assert not fake.uploads

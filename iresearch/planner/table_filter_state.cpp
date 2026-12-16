@@ -1,4 +1,5 @@
 #include "iresearch/planner/table_filter_state.hpp"
+#include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -19,6 +20,7 @@
 
 #include <bit>
 #include <memory>
+#include "iresearch/optimizer/expression_heuristics.hpp"
 
 namespace duckdb {
 
@@ -1619,15 +1621,28 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Exp
 			return nullptr;
 		}
 		auto &conjunction = expression.Cast<BoundConjunctionExpression>();
-		std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
+		struct FilterCost {
+			std::unique_ptr<ExpressionFilterExecutor> executor;
+			idx_t cost;
+		};
+		std::vector<FilterCost> filters;
+		const auto is_and = expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
 		for (auto &child_expr : conjunction.GetChildren()) {
 			auto child_executor = TryCreateFastExecutor(*child_expr, inside_selectivity_optional);
 			if (!child_executor) {
 				return nullptr;
 			}
-			children.push_back(std::move(child_executor));
+			filters.push_back({std::move(child_executor), is_and ? ExpressionHeuristics::Cost(*child_expr) : 0});
 		}
-		if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+		if (is_and) {
+			std::stable_sort(filters.begin(), filters.end(),
+			                 [](const FilterCost &left, const FilterCost &right) { return left.cost < right.cost; });
+		}
+		std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
+		for (auto &filter : filters) {
+			children.push_back(std::move(filter.executor));
+		}
+		if (is_and) {
 			return std::make_unique<ConjunctionAndFilterExecutor>(std::move(children));
 		}
 		return std::make_unique<ConjunctionOrFilterExecutor>(std::move(children));

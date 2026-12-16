@@ -634,7 +634,7 @@ void EmitAs(const duckdb::BaseStatistics& stats, State& state,
       using Out = decltype(ScanColumn::Derive<O>(duckdb::string_t{},
                                                  OutputArgs{}, ascii));
       auto* out = duckdb::FlatVector::GetDataMutable<Out>(result);
-      auto& heap = std::is_same_v<Out, duckdb::string_t>
+      auto& heap = ScanColumn::Borrows(O)
                      ? result
                      : Scratch(state.values, duckdb::LogicalType::VARCHAR);
       emit(heap, [out, args = state.column.Args(), ascii](

@@ -151,6 +151,10 @@ class ScanColumn {
            output == ColumnOutput::Emptiness;
   }
 
+  static constexpr bool Borrows(ColumnOutput output) noexcept {
+    return output == ColumnOutput::Values || output == ColumnOutput::Substring;
+  }
+
   static constexpr ColumnOutput ForSegment(ColumnOutput output,
                                            bool ascii) noexcept {
     return output == ColumnOutput::Utf8Length && ascii
@@ -167,7 +171,7 @@ class ScanColumn {
   void Apply(const duckdb::Vector& values, duckdb::idx_t count, From from,
              To to, duckdb::Vector& out, bool ascii) const {
     SDB_ASSERT(IsDerived(_output));
-    if (_output == ColumnOutput::Substring) {
+    if (Borrows(_output)) {
       duckdb::StringVector::AddHeapReference(out, values);
     }
     irs::Resolve<ScannedAxis>(

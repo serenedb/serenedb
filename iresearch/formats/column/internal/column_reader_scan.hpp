@@ -33,8 +33,7 @@ inline bool BorrowsBlockStrings(const codecs::ColumnSegment& segment,
                                 ColumnOutput produced) {
   return segment.codec == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED &&
          segment.type.InternalType() == duckdb::PhysicalType::VARCHAR &&
-         (produced == ColumnOutput::Values ||
-          produced == ColumnOutput::Substring);
+         ScanColumn::Borrows(produced);
 }
 
 inline void FetchSegmentRows(const codecs::ColumnSegment& segment,

@@ -19,6 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -391,6 +393,55 @@ TEST(PgScramServer, TheFinalMessageEchoesTheExchange) {
   EXPECT_EQ(
     server.ClientFinal("c=biws,r=" + nonce + ",p=" + proof, server_final),
     ScramServer::Proof::Invalid);
+}
+
+TEST(PgScramServer, TheFinalMessageMayCarryExtensionsBeforeTheProof) {
+  ScramSecret secret;
+  ScramServer server{VerifierOf("pw", secret), false};
+  constexpr std::string_view kFirstBare = "n=,r=nonce";
+  const auto server_first = server.ClientFirst(
+    ScramClient::kMechanism, absl::StrCat("n,,", kFirstBare), NoBinding);
+  ASSERT_TRUE(server_first) << server.Error().errmsg;
+  const auto without_proof =
+    absl::StrCat("c=biws,r=", ServerNonce(*server_first), ",x=extension");
+  const auto auth =
+    absl::StrCat(kFirstBare, ",", *server_first, ",", without_proof);
+  const auto signature = irs::HmacSha256(secret.stored_key, auth);
+  std::string proof(kScramKeyLen, '\0');
+  for (size_t i = 0; i != kScramKeyLen; ++i) {
+    proof[i] = static_cast<char>(secret.client_key[i] ^ signature[i]);
+  }
+  const auto proof_text = absl::Base64Escape(proof);
+  struct Case {
+    std::string final;
+    std::string_view detail;
+  };
+  for (const auto& [final, detail] : {
+         Case{without_proof, "Attribute expected, but found end of string."},
+         Case{absl::StrCat(without_proof, ",p=", proof_text, ",y"),
+              "Garbage found at the end of client-final-message."},
+       }) {
+    ScramServer rejecting{VerifierOf("pw", secret), false};
+    const auto first = rejecting.ClientFirst(
+      ScramClient::kMechanism, absl::StrCat("n,,", kFirstBare), NoBinding);
+    ASSERT_TRUE(first);
+    const auto rewritten = absl::StrReplaceAll(
+      final, {{ServerNonce(*server_first), ServerNonce(*first)}});
+    std::string server_final;
+    EXPECT_EQ(rejecting.ClientFinal(rewritten, server_final),
+              ScramServer::Proof::Malformed)
+      << rewritten;
+    EXPECT_EQ(rejecting.Error().errmsg, "malformed SCRAM message") << rewritten;
+    EXPECT_EQ(rejecting.Error().errdetail, detail) << rewritten;
+  }
+  std::string server_final;
+  ASSERT_EQ(server.ClientFinal(absl::StrCat(without_proof, ",p=", proof_text),
+                               server_final),
+            ScramServer::Proof::Valid)
+    << server.Error().errmsg;
+  EXPECT_EQ(server_final,
+            absl::StrCat("v=", absl::Base64Escape(Chars(
+                                 irs::HmacSha256(secret.server_key, auth)))));
 }
 
 }  // namespace

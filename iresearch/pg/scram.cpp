@@ -400,27 +400,50 @@ std::optional<std::string> ScramServer::ClientFirst(
 
 ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
                                             std::string& server_final) {
-  const auto proof_at = message.rfind(",p=");
-  const auto without_proof =
-    message.substr(0, proof_at == std::string_view::npos ? 0 : proof_at);
-  const auto nonce_at = without_proof.find(",r=");
-  if (proof_at == std::string_view::npos || !message.starts_with("c=") ||
-      nonce_at == std::string_view::npos) {
-    _error = Malformed();
+  auto rest = message;
+  const auto binding_text = TakeAttribute(rest, 'c', _error);
+  if (!binding_text) {
     return Proof::Malformed;
   }
-  if (without_proof.substr(nonce_at + 3) != _nonce) {
+  const auto nonce = TakeAttribute(rest, 'r', _error);
+  if (!nonce) {
+    return Proof::Malformed;
+  }
+  std::string_view without_proof;
+  std::optional<std::string_view> proof_text;
+  while (!proof_text) {
+    if (rest.empty()) {
+      _error = Malformed("Attribute expected, but found end of string.");
+      return Proof::Malformed;
+    }
+    if (rest.front() != 'p') {
+      if (!TakeAnyAttribute(rest, _error)) {
+        return Proof::Malformed;
+      }
+      continue;
+    }
+    without_proof = message.substr(0, rest.data() - message.data() - 1);
+    proof_text = TakeAttribute(rest, 'p', _error);
+    if (!proof_text) {
+      return Proof::Malformed;
+    }
+  }
+  if (!rest.empty()) {
+    _error = Malformed("Garbage found at the end of client-final-message.");
+    return Proof::Malformed;
+  }
+  if (*nonce != _nonce) {
     _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                             ERR_MSG("SCRAM nonce mismatch"));
     return Proof::Malformed;
   }
-  const auto binding = Base64Decode(without_proof.substr(2, nonce_at - 2));
+  const auto binding = Base64Decode(*binding_text);
   if (!binding || *binding != _binding) {
     _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                             ERR_MSG("SCRAM channel binding check failed"));
     return Proof::Malformed;
   }
-  const auto proof = Base64Decode(message.substr(proof_at + 3));
+  const auto proof = Base64Decode(*proof_text);
   if (!proof || proof->size() != kScramKeyLen) {
     _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                             ERR_MSG("malformed SCRAM proof"));

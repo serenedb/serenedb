@@ -143,6 +143,11 @@ AREAS = [
      "`sqlite_master` lists every database of serened's server"),
     ("show_select/show_settings.test", "pg",
      "serened's `SHOW` reads a setting, as PostgreSQL's does, and serened has no `show_behavior`"),
+    ("show_select/test_describe_all.test", "sdb",
+     "serened's `DESCRIBE` lists every database of the server, and its tables are in `public`"),
+    ("show_select/test_summarize.test", "sdb",
+     "serened writes a BLOB in hex and a whole DOUBLE without `.0`, as PostgreSQL does, and its TIMETZ quantiles "
+     "are wrong (serenedb/serenedb#3577)"),
     ("parquet/*", "duck", "DuckDB's Parquet reader and writer"),
     ("geoparquet/*", "duck", "DuckDB's GeoParquet"),
     ("avro/*", "duck", "read_avro and COPY to Avro"),

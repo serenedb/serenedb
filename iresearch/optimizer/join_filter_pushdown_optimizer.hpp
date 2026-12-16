@@ -25,6 +25,7 @@ public:
 
 public:
 	void VisitOperator(LogicalOperator &op) override;
+	//! Find scan targets independently for each column, allowing both NULL-retaining and NULL-rejecting filters.
 	static void GetPushdownFilterTargets(LogicalOperator &op, std::vector<JoinFilterPushdownColumn> columns,
 	                                     std::vector<PushdownFilterTarget> &targets, bool for_scan_order = false);
 

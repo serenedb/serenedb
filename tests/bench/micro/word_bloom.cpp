@@ -1416,7 +1416,7 @@ struct TableFind {
     return map.MemoryBytes() + bytes.Used();
   }
 
-  irs::SharedBudget bytes{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget bytes{irs::gRootBudget, irs::SharedBudget::kUnlimited - 1};
   irs::analysis::dict::StringMap<uint32_t> map;
 };
 

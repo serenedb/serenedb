@@ -1512,7 +1512,7 @@ TEST(clustering_test, nearest_centroid_transpose_over_the_budget_throws) {
   const auto centroids = RandomRows(k, d, 7);
   auto data = RandomRows(n, d, 8);
   std::vector<size_t> ids(n);
-  SharedBudget account{3 * kMiB / 2};
+  SharedBudget account{gRootBudget, 3 * kMiB / 2};
   {
     LocalBudget budget{account};
     EXPECT_THROW(
@@ -1535,9 +1535,9 @@ TEST(clustering_test, lloyd_centroids_and_index_over_the_budget_throw) {
                              /*nredo=*/2, ClusteringAlgo::Lloyd)
       .size();
   };
-  SharedBudget roomy{4 * kMiB};
+  SharedBudget roomy{gRootBudget, 4 * kMiB};
   EXPECT_EQ(size_t{k} * d, train(roomy));
-  SharedBudget tight{640 * 1024};
+  SharedBudget tight{gRootBudget, 640 * 1024};
   EXPECT_THROW(train(tight), duckdb::OutOfMemoryException);
   EXPECT_EQ(0u, tight.Used());
 }
@@ -1548,7 +1548,7 @@ TEST(clustering_test, superkmeans_random_rotation_over_the_budget_throws) {
   constexpr size_t n = 64;
   const auto data = RandomRows(n, d, 10);
   const auto rotation = MakeRotation(TestAlloc(), d, 11);
-  SharedBudget account{2 * kMiB};
+  SharedBudget account{gRootBudget, 2 * kMiB};
   {
     LocalBudget budget{account};
     const TrackedAllocator<> alloc{budget};
@@ -1567,7 +1567,7 @@ TEST(clustering_test, superkmeans_random_rotation_over_the_budget_throws) {
 
 TEST(matrix_qr_test, rotation_over_the_budget_throws) {
   constexpr uint32_t d = 512;
-  SharedBudget account{3 * kMiB / 2};
+  SharedBudget account{gRootBudget, 3 * kMiB / 2};
   {
     LocalBudget budget{account};
     EXPECT_THROW(MakeRotation(TrackedAllocator<>{budget}, d, /*seed=*/1),

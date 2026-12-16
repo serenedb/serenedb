@@ -661,7 +661,8 @@ TEST_P(ExplainTest, rows_explained_backwards_reuse_the_plan_memory) {
   }
   ASSERT_NE(prepared.size(), segment);
   const auto docs = backwards(segment);
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     const auto plan =
@@ -705,7 +706,8 @@ TEST_P(ExplainTest, a_scaled_constant_is_explained_without_growing_the_plan) {
   const auto rows = Execute(prepared);
   ASSERT_FALSE(rows.empty());
   const auto& row = rows.front();
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     const auto plan =

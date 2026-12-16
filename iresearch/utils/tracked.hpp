@@ -54,7 +54,6 @@ class SharedBudget {
   static constexpr size_t kUnlimited = std::numeric_limits<size_t>::max();
 
   constexpr SharedBudget() noexcept = default;
-  explicit SharedBudget(size_t limit) noexcept;
   SharedBudget(SharedBudget& parent, size_t limit) noexcept
     : _parent{&parent}, _limit{limit} {}
 
@@ -113,9 +112,6 @@ class SharedBudget {
 };
 
 inline constinit SharedBudget gRootBudget;
-
-inline SharedBudget::SharedBudget(size_t limit) noexcept
-  : _parent{&gRootBudget}, _limit{limit} {}
 
 template<typename T = void, typename Base = std::allocator<T>>
 class TrackedAllocator;
@@ -188,21 +184,9 @@ class BudgetRef {
     }
   }
 
-  bool IsLocal() const noexcept { return (_bits & kShared) == 0; }
-  bool IsShared() const noexcept { return !IsLocal(); }
-
-  LocalBudget& Local() const noexcept {
-    SDB_ASSERT(IsLocal());
-    return *std::bit_cast<LocalBudget*>(_bits);
-  }
-
-  SharedBudget& Shared() const noexcept {
-    SDB_ASSERT(IsShared());
-    return *std::bit_cast<SharedBudget*>(_bits & ~kShared);
-  }
-
   SharedBudget& Account() const noexcept {
-    return IsShared() ? Shared() : Local().Parent();
+    return IsLocal() ? Local().Parent()
+                     : *std::bit_cast<SharedBudget*>(_bits & ~kShared);
   }
 
   void* Opaque() const noexcept { return std::bit_cast<void*>(_bits); }
@@ -219,6 +203,11 @@ class BudgetRef {
   static_assert(alignof(SharedBudget) > kShared);
 
   explicit BudgetRef(uintptr_t bits) noexcept : _bits{bits} {}
+
+  bool IsLocal() const noexcept { return (_bits & kShared) == 0; }
+  LocalBudget& Local() const noexcept {
+    return *std::bit_cast<LocalBudget*>(_bits);
+  }
 
   uintptr_t _bits;
 };
@@ -245,8 +234,6 @@ class TrackedAllocator {
   };
 
   explicit TrackedAllocator(BudgetRef budget) noexcept : _budget{budget} {}
-  explicit TrackedAllocator(LocalBudget& budget) noexcept : _budget{budget} {}
-  explicit TrackedAllocator(SharedBudget& budget) noexcept : _budget{budget} {}
 
   template<typename U, typename Other>
   TrackedAllocator(const TrackedAllocator<U, Other>& other) noexcept
@@ -307,7 +294,6 @@ inline TrackedAllocator<> GlobalAccount() noexcept {
 }
 
 void* TrackedAllocate(TrackedAllocator<> alloc, size_t size);
-void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept;
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept;
 
 void* TrackedMallocHook(void* budget, size_t size) noexcept;
@@ -425,29 +411,12 @@ TrackedUniquePtr<T> MakeTrackedUniqueForOverwrite(TrackedAllocator<> alloc,
     p, TrackedArrayDelete{.budget = alloc.Budget().Opaque(), .count = count}};
 }
 
-template<typename T, typename... Args>
-T* NewTracked(TrackedAllocator<> alloc, Args&&... args) {
-  static_assert(!std::is_polymorphic_v<T> || std::is_final_v<T>);
-  TrackedAllocator<T> typed{alloc};
-  auto* p = typed.allocate(1);
-  absl::Cleanup release = [&] { typed.deallocate(p, 1); };
-  std::construct_at(p, std::forward<Args>(args)...);
-  std::move(release).Cancel();
-  return p;
-}
-
-template<typename T>
-void DeleteTracked(TrackedAllocator<> alloc, T* p) noexcept {
-  if (p) {
-    std::destroy_at(p);
-    TrackedAllocator<T>{alloc}.deallocate(p, 1);
-  }
-}
-
 struct TrackedOwnDelete {
   template<typename T>
   void operator()(T* p) const noexcept {
-    DeleteTracked(TrackedAllocator<>{p->get_allocator()}, p);
+    TrackedAllocator<T> alloc{p->get_allocator()};
+    std::destroy_at(p);
+    alloc.deallocate(p, 1);
   }
 };
 
@@ -456,9 +425,14 @@ using TrackedOwnedPtr = std::unique_ptr<T, TrackedOwnDelete>;
 
 template<typename T, typename... Args>
 TrackedOwnedPtr<T> MakeTrackedOwned(TrackedAllocator<> alloc, Args&&... args) {
-  TrackedOwnedPtr<T> p{NewTracked<T>(alloc, std::forward<Args>(args)...)};
+  static_assert(!std::is_polymorphic_v<T> || std::is_final_v<T>);
+  TrackedAllocator<T> typed{alloc};
+  auto* p = typed.allocate(1);
+  absl::Cleanup release = [&] { typed.deallocate(p, 1); };
+  std::construct_at(p, std::forward<Args>(args)...);
+  std::move(release).Cancel();
   SDB_ASSERT(TrackedAllocator<>{p->get_allocator()} == alloc);
-  return p;
+  return TrackedOwnedPtr<T>{p};
 }
 
 template<typename T, typename... Args>

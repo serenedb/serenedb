@@ -1487,7 +1487,7 @@ TEST(pq_quantizer_test, training_over_the_budget_throws_and_trains_again) {
 
 TEST(pq_quantizer_test, row_major_writer_charges_the_faiss_table) {
   constexpr uint32_t d = 1024;
-  SharedBudget account{512 * 1024};
+  SharedBudget account{gRootBudget, 512 * 1024};
   {
     LocalBudget budget{account};
     EXPECT_THROW(

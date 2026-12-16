@@ -371,7 +371,7 @@ TEST_F(TrackedTest, ArenaGivesBackOnlyItsNewestAllocation) {
   EXPECT_EQ(0, arena.SizeInBytes());
   auto* older = arena.Allocate<uint64_t>(2);
   arena.Allocate<uint64_t>(1);
-  arena.Deallocate(older, 2 * sizeof(uint64_t));
+  arena.Shrink(older, 2 * sizeof(uint64_t), 0);
   EXPECT_EQ(3 * sizeof(uint64_t), arena.SizeInBytes());
 }
 
@@ -471,7 +471,7 @@ TEST_F(TrackedTest, ArenaResizesOnlyItsNewestAllocationInPlace) {
   arena.AllocateAligned(8, 8);
   EXPECT_EQ(first, arena.Reallocate(first, 32, 16, 8));
   EXPECT_EQ(40, arena.SizeInBytes());
-  arena.Deallocate(first, 32);
+  arena.Shrink(first, 32, 0);
   EXPECT_EQ(40, arena.SizeInBytes());
   auto* moved = static_cast<char*>(arena.Reallocate(first, 32, 128, 8));
   EXPECT_NE(first, moved);
@@ -499,7 +499,7 @@ TEST_F(TrackedTest, ArenaLargeAllocationKeepsTheCurrentChunk) {
   auto* first = static_cast<char*>(arena.Allocate(16));
   auto* large = arena.AllocateAligned(64 * 1024, 8);
   EXPECT_EQ(16 + 64 * 1024, arena.SizeInBytes());
-  arena.Deallocate(large, 64 * 1024);
+  arena.Shrink(large, 64 * 1024, 0);
   EXPECT_EQ(16 + 64 * 1024, arena.SizeInBytes());
   EXPECT_EQ(first + 16, arena.Allocate(16));
 }
@@ -955,7 +955,8 @@ TEST_F(TrackedTest, BudgetOverflowChargesThePool) {
 
 TEST_F(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
   const auto base = TrackedMemory();
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     budget.Charge(2 * kMiB);
@@ -976,7 +977,8 @@ TEST_F(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
 
 TEST_F(TrackedTest, MovedBudgetTakesOverWhatItHolds) {
   const auto base = TrackedMemory();
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget moved{session};
     {
@@ -1006,7 +1008,7 @@ TEST_F(TrackedTest, MovedBudgetTakesOverWhatItHolds) {
 TEST_F(TrackedTest, SessionRefusesPastItsLimit) {
   const auto base = TrackedMemory();
   {
-    irs::SharedBudget session{kMiB};
+    irs::SharedBudget session{irs::gRootBudget, kMiB};
     irs::LocalBudget budget{session};
     budget.Charge(kMiB);
     EXPECT_THROW(budget.Charge(1), duckdb::OutOfMemoryException);
@@ -1023,7 +1025,7 @@ TEST_F(TrackedTest, SessionRefusesPastItsLimit) {
 TEST_F(TrackedTest, OverdrawPassesTheLimitUntilFreed) {
   const auto base = TrackedMemory();
   {
-    irs::SharedBudget session{kMiB};
+    irs::SharedBudget session{irs::gRootBudget, kMiB};
     session.Overdraw(2 * kMiB);
     EXPECT_EQ(2 * kMiB, session.Used());
     EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
@@ -1039,7 +1041,7 @@ TEST_F(TrackedTest, OverdrawPassesTheLimitUntilFreed) {
 TEST_F(TrackedTest, ChildChargesTheParentItIsGiven) {
   const auto base = TrackedMemory();
   {
-    irs::SharedBudget parent{kMiB};
+    irs::SharedBudget parent{irs::gRootBudget, kMiB};
     irs::SharedBudget child{parent, irs::SharedBudget::kUnlimited};
     child.Charge(kMiB);
     EXPECT_EQ(kMiB, child.Used());
@@ -1075,7 +1077,7 @@ struct CacheReclaimer final : irs::MemoryReclaimer {
 TEST_F(TrackedTest, BudgetReclaimsBeforeRefusing) {
   const auto base = TrackedMemory();
   {
-    irs::SharedBudget account{2 * kMiB};
+    irs::SharedBudget account{irs::gRootBudget, 2 * kMiB};
     CacheReclaimer cache{account};
     ASSERT_TRUE(account.ReplaceReclaimer(nullptr, &cache));
     EXPECT_FALSE(account.ReplaceReclaimer(nullptr, &cache));
@@ -1452,7 +1454,7 @@ TEST_F(TrackedTest, BudgetGrowsItsReserveByWhatItHoldsUpToAStep) {
 }
 
 TEST_F(TrackedTest, BudgetTakesOnlyItsShortfallAtTheLimit) {
-  irs::SharedBudget session{2 * kMiB};
+  irs::SharedBudget session{irs::gRootBudget, 2 * kMiB};
   {
     irs::LocalBudget budget{session};
     budget.Charge(3 * kMiB / 2);
@@ -1506,7 +1508,7 @@ void FailMapAllocations() {
   size_t refused = 0;
   size_t refused_copies = 0;
   for (size_t bytes = 0; bytes < 32 * 1024; bytes += 64) {
-    irs::SharedBudget budget{bytes};
+    irs::SharedBudget budget{irs::gRootBudget, bytes};
     const irs::TrackedAllocator<> alloc{budget};
     {
       Map map{typename Map::allocator_type{alloc}};
@@ -1581,11 +1583,11 @@ TEST_F(TrackedTest, MallocChargesItsBudget) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
-    const irs::TrackedAllocator<> alloc{budget};
-    auto* p = irs::TrackedMalloc(alloc, kMiB);
+    void* const account = irs::BudgetRef{budget}.Opaque();
+    auto* p = irs::TrackedMallocHook(account, kMiB);
     ASSERT_NE(nullptr, p);
     EXPECT_LE(base + static_cast<int64_t>(kMiB), TrackedMemory());
-    irs::TrackedFree(alloc, p);
+    irs::TrackedFreeHook(account, p);
   }
   EXPECT_EQ(base, TrackedMemory());
 }
@@ -1595,8 +1597,8 @@ TEST_F(TrackedTest, MallocOverTheLimitReturnsNull) {
   {
     irs::LocalBudget budget{TestAccount()};
     MemoryLimit limit{16 * kMiB};
-    EXPECT_EQ(nullptr,
-              irs::TrackedMalloc(irs::TrackedAllocator<>{budget}, 1024 * kMiB));
+    EXPECT_EQ(nullptr, irs::TrackedMallocHook(irs::BudgetRef{budget}.Opaque(),
+                                              1024 * kMiB));
     EXPECT_EQ(base, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
@@ -2244,7 +2246,7 @@ TEST_F(TrackedTest, TrackedUniquePtrFreesTheMostDerivedObjectThroughAnyBase) {
   struct Both final : First, Second {
     std::array<uint64_t, 16> values{};
   };
-  irs::SharedBudget account{irs::SharedBudget::kUnlimited};
+  irs::SharedBudget account{irs::gRootBudget, irs::SharedBudget::kUnlimited};
   {
     irs::TrackedUniquePtr<Second> second =
       irs::MakeTrackedUnique<Both>(irs::TrackedAllocator<>{account});
@@ -2265,7 +2267,7 @@ TEST_F(TrackedTest, TrackedObjectsChargeTheAccountTheyAreCreatedOn) {
   struct alignas(128) Aligned final : Base {
     uint64_t value = 0;
   };
-  irs::SharedBudget account{irs::SharedBudget::kUnlimited};
+  irs::SharedBudget account{irs::gRootBudget, irs::SharedBudget::kUnlimited};
   const irs::TrackedAllocator<> alloc{account};
   const auto root = TrackedMemory();
   {
@@ -2289,7 +2291,7 @@ TEST_F(TrackedTest, TrackedObjectsGiveTheirBytesBackWhenConstructionThrows) {
     Throwing() { throw std::runtime_error{"constructor"}; }
     std::array<uint64_t, 64> values{};
   };
-  irs::SharedBudget account{irs::SharedBudget::kUnlimited};
+  irs::SharedBudget account{irs::gRootBudget, irs::SharedBudget::kUnlimited};
   const irs::TrackedAllocator<> alloc{account};
   EXPECT_THROW(std::ignore = new (alloc) Throwing, std::runtime_error);
   EXPECT_EQ(0U, account.Used());
@@ -2300,7 +2302,7 @@ TEST_F(TrackedTest, SharedAndTrackedObjectsOutliveTheLocalBudgetTheyCameFrom) {
   struct Owned : irs::Tracked {
     Values values{};
   };
-  irs::SharedBudget account{irs::SharedBudget::kUnlimited};
+  irs::SharedBudget account{irs::gRootBudget, irs::SharedBudget::kUnlimited};
   std::shared_ptr<const Values> shared;
   std::unique_ptr<Owned> tracked;
   {
@@ -2317,7 +2319,7 @@ TEST_F(TrackedTest, SharedAndTrackedObjectsOutliveTheLocalBudgetTheyCameFrom) {
 
 TEST_F(TrackedTest, TrackedSharedObjectsChargeObjectAndControlBlock) {
   using Values = std::array<uint64_t, 64>;
-  irs::SharedBudget account{irs::SharedBudget::kUnlimited};
+  irs::SharedBudget account{irs::gRootBudget, irs::SharedBudget::kUnlimited};
   {
     auto shared =
       irs::MakeTrackedShared<const Values>(irs::TrackedAllocator<>{account});

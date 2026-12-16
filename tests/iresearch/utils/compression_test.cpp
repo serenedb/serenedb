@@ -617,7 +617,8 @@ TEST(Compression, ReadPackedRejectsBytesThatDoNotMatchItsFrames) {
 }
 
 TEST(Compression, CompressedBytesOutliveTheBudgetTheyWereChargedFrom) {
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   const auto raw = Text(size_t{kFrame} * 3);
   {
     compression::Compressed moved;

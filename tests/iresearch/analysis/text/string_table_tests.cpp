@@ -302,7 +302,8 @@ TEST(string_map_tests, get_or_insert) {
 }
 
 TEST(string_map_tests, emplace_owns_long_keys) {
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   const irs::TrackedAllocator<> words{session};
   StringMap<int> map;
   map.Emplace(words, std::string{kBeyondSso}) += 1;
@@ -360,7 +361,8 @@ TEST(string_map_tests, equality) {
 }
 
 TEST(string_map_tests, size_and_erase_half) {
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   const irs::TrackedAllocator<> words{session};
   StringMap<int> map;
   EXPECT_EQ(0u, map.Size());

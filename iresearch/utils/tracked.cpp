@@ -301,14 +301,6 @@ void* TrackedAllocate(TrackedAllocator<> alloc, size_t size) {
   return p;
 }
 
-void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept {
-  try {
-    return TrackedAllocate(alloc, size);
-  } catch (const duckdb::OutOfMemoryException&) {
-    return nullptr;
-  }
-}
-
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept {
   if (!p) {
     return;
@@ -318,7 +310,12 @@ void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept {
 }
 
 void* TrackedMallocHook(void* budget, size_t size) noexcept {
-  return TrackedMalloc(TrackedAllocator<>{BudgetRef::FromOpaque(budget)}, size);
+  try {
+    return TrackedAllocate(TrackedAllocator<>{BudgetRef::FromOpaque(budget)},
+                           size);
+  } catch (const duckdb::OutOfMemoryException&) {
+    return nullptr;
+  }
 }
 
 void TrackedFreeHook(void* budget, void* p) noexcept {

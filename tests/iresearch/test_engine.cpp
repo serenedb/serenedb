@@ -45,7 +45,7 @@ void tests::CloseEngineContext() { gEngineConnection.reset(); }
 duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
   static std::deque<irs::SharedBudget> accounts;
   config.allocator = irs::TrackedAllocator<>{
-    accounts.emplace_back(irs::SharedBudget::kUnlimited)};
+    accounts.emplace_back(irs::gRootBudget, irs::SharedBudget::kUnlimited)};
   return sdb::app::NewInstance(config);
 }
 

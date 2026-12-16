@@ -1246,7 +1246,7 @@ TEST(AnnQueryCacheTest, UncachedRotationIsChargedToTheCallerAndGivenBack) {
 }
 
 TEST(HnswStripeSyncTest, StripesAreRefusedOverTheLimit) {
-  irs::SharedBudget session{0};
+  irs::SharedBudget session{irs::gRootBudget, 0};
   irs::LocalBudget budget{session};
   EXPECT_THROW((irs::HnswStripeSync{64, irs::TrackedAllocator<>{budget}}),
                duckdb::OutOfMemoryException);

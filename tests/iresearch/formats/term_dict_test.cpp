@@ -2907,7 +2907,7 @@ TEST_P(TermDictTest, walks_are_charged_to_their_account) {
     EXPECT_EQ(1, found);
   }
   EXPECT_EQ(base, TrackedMemory());
-  irs::SharedBudget session{0};
+  irs::SharedBudget session{irs::gRootBudget, 0};
   irs::LocalBudget limited{session};
   irs::ArenaAllocator limited_arena{limited};
   EXPECT_THROW(reader->iterator(acceptor, limited_arena),

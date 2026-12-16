@@ -118,7 +118,8 @@ TEST_F(StemCacheTest, memory_grows_and_respects_caps) {
 }
 
 TEST(StemCacheBudgetTest, charges_its_account) {
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -132,7 +133,7 @@ TEST(StemCacheBudgetTest, charges_its_account) {
 }
 
 TEST(StemCacheBudgetTest, refused_insert_leaves_no_entry) {
-  irs::SharedBudget session{kMiB};
+  irs::SharedBudget session{irs::gRootBudget, kMiB};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -149,7 +150,7 @@ TEST(StemCacheBudgetTest, refused_insert_leaves_no_entry) {
 }
 
 TEST(StemCacheBudgetTest, long_word_keys_charge_its_account) {
-  irs::SharedBudget session{kMiB};
+  irs::SharedBudget session{irs::gRootBudget, kMiB};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -171,7 +172,8 @@ TEST(StemCacheBudgetTest, evicted_long_word_keys_are_freed) {
   const auto word = [](size_t i) {
     return absl::StrCat(std::string(32, 'w'), i);
   };
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -189,7 +191,8 @@ TEST(StemCacheBudgetTest, failed_compaction_empties_the_cache) {
   constexpr size_t kEntries = size_t{1} << 16;
   const std::string stem(32, 's');
   const auto word = [](size_t i) { return absl::StrCat("w", i); };
-  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::gRootBudget,
+                            irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};

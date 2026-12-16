@@ -125,8 +125,6 @@ class ArenaAllocator {
     return {Allocate<T>(count), count};
   }
 
-  void Deallocate(const void* p, size_t bytes) noexcept { Shrink(p, bytes, 0); }
-
   void* Reallocate(void* p, size_t old_bytes, size_t bytes, size_t alignment) {
     auto* data = static_cast<byte_type*>(p);
     if (data && data + old_bytes == _pos &&
@@ -338,7 +336,7 @@ class ArenaStlAllocator {
   T* allocate(size_t n) { return _arena->Allocate<T>(n); }
 
   void deallocate(T* p, size_t n) noexcept {
-    _arena->Deallocate(p, n * sizeof(T));
+    _arena->Shrink(p, n * sizeof(T), 0);
   }
 
   ArenaAllocator& Arena() const noexcept { return *_arena; }
@@ -447,7 +445,7 @@ inline duckdb::string_t ArenaString(ArenaAllocator& arena, bytes_view value) {
 inline void ForgetString(ArenaAllocator& arena,
                          const duckdb::string_t& value) noexcept {
   if (!value.IsInlined()) {
-    arena.Deallocate(value.GetData(), value.GetSize());
+    arena.Shrink(value.GetData(), value.GetSize(), 0);
   }
 }
 

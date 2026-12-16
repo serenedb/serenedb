@@ -787,7 +787,7 @@ string S3XMLWriter::WriteDeleteObjectsRequest(const vector<string> &keys, idx_t 
 string S3XMLWriter::WriteCompleteMultipartUploadRequest(const vector<S3CompletedPart> &parts) {
 	return absl::StrCat(
 	    "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
-	    absl::StrJoin(std::views::iota(idx_t {0}, parts.size()), "",
+	    absl::StrJoin(std::views::iota(size_t {0}, parts.size()), "",
 	                  [&](string *out, idx_t part_index) {
 		                  auto &part = parts[part_index];
 		                  const bool has_checksum = !part.checksum_crc32c.empty();

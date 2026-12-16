@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Python driver harness: psycopg3 (D1), psycopg2 + asyncpg (D3).
 # Consumes SDB_DRV_* env from tests/drivers/run.sh.
 

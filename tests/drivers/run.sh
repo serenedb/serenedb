@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Driver-test runner.
 #
@@ -22,7 +22,7 @@ declare -A defaults=(
 	[protocols]='simple,extended-noparam,extended-text,extended-binary'
 	[types]='.*'
 	[junit]="${SCRIPT_DIR}/../../out/drivers-tests"
-	[jobs]=$(nproc)
+	[jobs]=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)
 	[debug]=false
 	[run_id]=''
 	[repro]=''
@@ -49,7 +49,7 @@ usage() {
 
 		Output:
 		  --junit DIR          JUnit XML output dir (default ${defaults[junit]})
-		  --jobs N             parallel jobs across languages (default nproc)
+		  --jobs N             parallel jobs across languages (default: available CPUs)
 
 		Other:
 		  --debug              verbose, slow, no JUnit aggregation

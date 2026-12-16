@@ -212,13 +212,13 @@ public:
 				    file_string, return_types.size(), result->types.size(),
 				    absl::StrCat(
 				        "Table schema: ",
-				        absl::StrJoin(std::views::iota(idx_t {0}, return_types.size()), ", ",
+				        absl::StrJoin(std::views::iota(size_t {0}, return_types.size()), ", ",
 				                      [&](string *out, idx_t col_idx) {
 					                      absl::StrAppend(out, names[col_idx].GetIdentifierName(), " ",
 					                                      return_types[col_idx].ToString());
 				                      }),
 				        "\nFile schema: ",
-				        absl::StrJoin(std::views::iota(idx_t {0}, result->types.size()), ", ",
+				        absl::StrJoin(std::views::iota(size_t {0}, result->types.size()), ", ",
 				                      [&](string *out, idx_t col_idx) {
 					                      absl::StrAppend(out, result->names[col_idx].GetIdentifierName(), " ",
 					                                      result->types[col_idx].ToString());

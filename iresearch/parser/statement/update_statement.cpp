@@ -24,7 +24,7 @@ UpdateSetInfo::UpdateSetInfo(const UpdateSetInfo &other) : columns(other.columns
 string UpdateSetInfo::ToString() const {
 	D_ASSERT(columns.size() == expressions.size());
 	return absl::StrCat("SET ",
-	                    absl::StrJoin(std::views::iota(idx_t {0}, columns.size()), ", ", [&](string *out, idx_t i) {
+	                    absl::StrJoin(std::views::iota(size_t {0}, columns.size()), ", ", [&](string *out, idx_t i) {
 		                    absl::StrAppend(out, SQLIdentifier::ToString(columns[i]), " = ", expressions[i]->ToString());
 	                    }));
 }

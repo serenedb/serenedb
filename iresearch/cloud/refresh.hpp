@@ -53,6 +53,12 @@ class Refreshing {
   }
 
   std::shared_ptr<const T> Get(const T* stale, bool force) {
+    if (!force) {
+      absl::ReaderMutexLock lock{&_mutex};
+      if (_current && Lasts(*_current, UnixNow(), kRefreshBefore)) {
+        return _current;
+      }
+    }
     while (true) {
       std::shared_ptr<const T> previous;
       {

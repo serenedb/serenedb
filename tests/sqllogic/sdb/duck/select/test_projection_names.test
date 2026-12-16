@@ -19,12 +19,7 @@ statement ok
 DROP TABLE tbl
 
 # col1, col2
-onlyif duckdb
-statement ok
-CREATE TABLE tbl AS SELECT COL1, COL2 FROM integers
-
 # serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-skipif duckdb
 statement error
 CREATE TABLE tbl AS SELECT COL1, COL2 FROM integers
 ----
@@ -33,7 +28,6 @@ Candidate bindings: "COL1"
 
 
 # quoted, the names match and keep their case
-skipif duckdb
 statement ok
 CREATE TABLE tbl AS SELECT "COL1", "COL2" FROM integers
 
@@ -47,12 +41,7 @@ statement ok
 DROP TABLE tbl
 
 # explicit table reference
-onlyif duckdb
-statement ok
-CREATE TABLE tbl AS SELECT integers.COL1, integers.COL2 FROM integers
-
 # serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-skipif duckdb
 statement error
 CREATE TABLE tbl AS SELECT integers.COL1, integers.COL2 FROM integers
 ----
@@ -61,7 +50,6 @@ Candidate bindings: "COL1", "COL2"
 
 
 # quoted, the names match and keep their case
-skipif duckdb
 statement ok
 CREATE TABLE tbl AS SELECT integers."COL1", integers."COL2" FROM integers
 
@@ -81,12 +69,7 @@ CREATE SCHEMA s1;
 statement ok
 CREATE TABLE s1.integers("COL1" INTEGER, "COL2" INTEGER)
 
-onlyif duckdb
-statement ok
-CREATE TABLE tbl AS SELECT s1.integers.COL1, s1.integers.COL2 FROM s1.integers
-
 # serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-skipif duckdb
 statement error
 CREATE TABLE tbl AS SELECT s1.integers.COL1, s1.integers.COL2 FROM s1.integers
 ----
@@ -95,7 +78,6 @@ Candidate bindings: "COL1", "COL2"
 
 
 # quoted, the names match and keep their case
-skipif duckdb
 statement ok
 CREATE TABLE tbl AS SELECT s1.integers."COL1", s1.integers."COL2" FROM s1.integers
 

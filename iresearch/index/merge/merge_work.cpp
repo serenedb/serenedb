@@ -51,8 +51,8 @@ MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
         _columns.push_back(unit);
         _columns_rem += work.cost;
         break;
-      case MergeUnitKind::ColumnsFooter:
-        _footer = unit;
+      case MergeUnitKind::ColumnsCommit:
+        _columns_commit = unit;
         break;
       case MergeUnitKind::NormsCommit:
         _norms_commit = unit;
@@ -77,7 +77,8 @@ MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
         break;
     }
   }
-  SDB_ASSERT(_footer != kNone && _norms_commit != kNone && _index != kNone);
+  SDB_ASSERT(_columns_commit != kNone && _norms_commit != kNone &&
+             _index != kNone);
   SDB_ASSERT(!_links.empty());
   SDB_ASSERT(_part_of.empty() || _part_of.size() == _links.size());
   _norms_left = _norms.size();
@@ -116,7 +117,8 @@ uint64_t MergeWork::PartsTail() const noexcept {
 }
 
 uint64_t MergeWork::AfterColumns() const noexcept {
-  return CostOf(_footer) + CostOf(_ann) + (_ivf ? PartsTail() : CostOf(_index));
+  return CostOf(_columns_commit) + CostOf(_ann) +
+         (_ivf ? PartsTail() : CostOf(_index));
 }
 
 std::optional<size_t> MergeWork::FirstFitting(std::span<const size_t> ranked,
@@ -167,13 +169,13 @@ std::optional<size_t> MergeWork::Pick(UnitFits fits) const {
     consider(*column, std::max(CostOf(*column), _columns_rem / _threads) +
                         AfterColumns());
   }
-  if (Is(_footer, State::Waiting) && _columns_left == 0) {
-    consider(_footer, AfterColumns());
+  if (Is(_columns_commit, State::Waiting) && _columns_left == 0) {
+    consider(_columns_commit, AfterColumns());
   }
   if (Is(_norms_commit, State::Waiting) && _norms_left == 0) {
     consider(_norms_commit, CostOf(_norms_commit) + PartsTail());
   }
-  if (Is(_ann, State::Waiting) && Is(_footer, State::Done)) {
+  if (Is(_ann, State::Waiting) && Is(_columns_commit, State::Done)) {
     consider(_ann, CostOf(_ann) + (_ivf ? PartsTail() : CostOf(_index)));
   }
   if (PostingsOpen()) {
@@ -217,7 +219,7 @@ void MergeWork::Start(size_t unit) {
       ++_link_next;
       _link_running = true;
       break;
-    case MergeUnitKind::ColumnsFooter:
+    case MergeUnitKind::ColumnsCommit:
     case MergeUnitKind::NormsCommit:
     case MergeUnitKind::Ann:
     case MergeUnitKind::Index:
@@ -251,7 +253,7 @@ void MergeWork::Finish(size_t unit) {
       _link_running = false;
       _links_rem -= work.cost;
       break;
-    case MergeUnitKind::ColumnsFooter:
+    case MergeUnitKind::ColumnsCommit:
     case MergeUnitKind::NormsCommit:
     case MergeUnitKind::Ann:
     case MergeUnitKind::Index:

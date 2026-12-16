@@ -331,8 +331,7 @@ TEST_P(MergeWriterTestCase, MergeReportsStepTimes) {
   for (size_t step = 0; step < irs::kMergeStepCount; ++step) {
     const auto id = static_cast<irs::MergeStep>(step);
     SCOPED_TRACE(irs::SnakeCaseName(id));
-    if (id == irs::MergeStep::Norms || id == irs::MergeStep::Columns ||
-        id == irs::MergeStep::Ann) {
+    if (id == irs::MergeStep::Columns || id == irs::MergeStep::Ann) {
       EXPECT_EQ(0, profile.Nanos(id));
     } else {
       EXPECT_GT(profile.Nanos(id), 0);

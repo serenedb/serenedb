@@ -70,8 +70,8 @@ TEST(MergeWorkTest, LargestColumnsAndPartsGoFirst) {
   const auto small = units.Add(MergeUnitKind::Column, 5);
   const auto large = units.Add(MergeUnitKind::Column, 50);
   const auto middle = units.Add(MergeUnitKind::Column, 20);
-  units.Add(MergeUnitKind::ColumnsFooter);
-  const auto commit = units.Add(MergeUnitKind::NormsCommit);
+  units.Add(MergeUnitKind::ColumnsCommit);
+  const auto norms_commit = units.Add(MergeUnitKind::NormsCommit);
   const auto part0 = units.Add(MergeUnitKind::TermPart, 7, 0);
   const auto part1 = units.Add(MergeUnitKind::TermPart, 9, 1);
   const auto part2 = units.Add(MergeUnitKind::TermPart, 9, 2);
@@ -80,9 +80,9 @@ TEST(MergeWorkTest, LargestColumnsAndPartsGoFirst) {
   const auto link2 = units.Add(MergeUnitKind::Postings, 1, 2);
   units.Add(MergeUnitKind::Index);
   irs::MergeWork work{units.Get(), false, 1};
-  EXPECT_EQ((std::vector<size_t>{large, middle, small, commit}),
+  EXPECT_EQ((std::vector<size_t>{large, middle, small, norms_commit}),
             StartAll(work));
-  work.Finish(commit);
+  work.Finish(norms_commit);
   EXPECT_EQ((std::vector<size_t>{part1, part2, part0}), StartAll(work));
   work.Finish(part2);
   work.Finish(part1);
@@ -102,14 +102,14 @@ TEST(MergeWorkTest, OneCopyRunsFromTheStartBesideTheEncoding) {
   const auto middle = units.Add(MergeUnitKind::Column, 30);
   const auto large_copy = units.Add(MergeUnitKind::ColumnCopy, 5);
   const auto small = units.Add(MergeUnitKind::Column, 20);
-  units.Add(MergeUnitKind::ColumnsFooter);
-  const auto commit = units.Add(MergeUnitKind::NormsCommit);
+  units.Add(MergeUnitKind::ColumnsCommit);
+  const auto norms_commit = units.Add(MergeUnitKind::NormsCommit);
   units.Add(MergeUnitKind::Postings, 1);
   units.Add(MergeUnitKind::Index);
   {
     irs::MergeWork work{units.Get(), false, 4};
     EXPECT_EQ((std::vector<size_t>{large_copy, large, middle, small, small_copy,
-                                   commit}),
+                                   norms_commit}),
               StartAll(work));
   }
   irs::MergeWork work{units.Get(), false, 2};
@@ -133,7 +133,7 @@ TEST(MergeWorkTest, TheLongestTailStartsFirst) {
     const auto norm1 = units.Add(MergeUnitKind::Norms, norm_cost);
     const auto column0 = units.Add(MergeUnitKind::Column, column_cost);
     const auto column1 = units.Add(MergeUnitKind::Column, column_cost);
-    units.Add(MergeUnitKind::ColumnsFooter);
+    units.Add(MergeUnitKind::ColumnsCommit);
     units.Add(MergeUnitKind::NormsCommit);
     units.Add(MergeUnitKind::Postings, 1);
     units.Add(MergeUnitKind::Index);
@@ -153,8 +153,8 @@ TEST(MergeWorkTest, IvfPartsWaitForTheVectorsAndOthersDoNot) {
   for (const bool ivf : {true, false}) {
     Units units;
     const auto column = units.Add(MergeUnitKind::Column, 10);
-    const auto footer = units.Add(MergeUnitKind::ColumnsFooter);
-    const auto commit = units.Add(MergeUnitKind::NormsCommit);
+    const auto columns_commit = units.Add(MergeUnitKind::ColumnsCommit);
+    const auto norms_commit = units.Add(MergeUnitKind::NormsCommit);
     const auto ann = units.Add(MergeUnitKind::Ann, 10);
     const auto part0 = units.Add(MergeUnitKind::TermPart, 5, 0);
     const auto part1 = units.Add(MergeUnitKind::TermPart, 5, 1);
@@ -162,20 +162,21 @@ TEST(MergeWorkTest, IvfPartsWaitForTheVectorsAndOthersDoNot) {
     units.Add(MergeUnitKind::Postings, 1, 1);
     units.Add(MergeUnitKind::Index);
     irs::MergeWork work{units.Get(), ivf, 2};
-    EXPECT_EQ((std::vector<size_t>{column, commit}), StartAll(work)) << ivf;
-    work.Finish(commit);
+    EXPECT_EQ((std::vector<size_t>{column, norms_commit}), StartAll(work))
+      << ivf;
+    work.Finish(norms_commit);
     if (ivf) {
       EXPECT_EQ(std::vector<size_t>{}, StartAll(work));
       work.Finish(column);
-      EXPECT_EQ(std::vector<size_t>{footer}, StartAll(work));
-      work.Finish(footer);
+      EXPECT_EQ(std::vector<size_t>{columns_commit}, StartAll(work));
+      work.Finish(columns_commit);
       EXPECT_EQ(std::vector<size_t>{ann}, StartAll(work));
       work.Finish(ann);
     } else {
       EXPECT_EQ((std::vector<size_t>{part0, part1}), StartAll(work));
       work.Finish(column);
-      EXPECT_EQ(std::vector<size_t>{footer}, StartAll(work));
-      work.Finish(footer);
+      EXPECT_EQ(std::vector<size_t>{columns_commit}, StartAll(work));
+      work.Finish(columns_commit);
       EXPECT_EQ(std::vector<size_t>{ann}, StartAll(work));
       work.Finish(ann);
       continue;
@@ -187,20 +188,20 @@ TEST(MergeWorkTest, IvfPartsWaitForTheVectorsAndOthersDoNot) {
 TEST(MergeWorkTest, TheIndexWaitsForEveryOtherUnit) {
   Units units;
   const auto column = units.Add(MergeUnitKind::Column, 10);
-  const auto footer = units.Add(MergeUnitKind::ColumnsFooter);
-  const auto commit = units.Add(MergeUnitKind::NormsCommit);
+  const auto columns_commit = units.Add(MergeUnitKind::ColumnsCommit);
+  const auto norms_commit = units.Add(MergeUnitKind::NormsCommit);
   const auto link = units.Add(MergeUnitKind::Postings, 1);
   const auto index = units.Add(MergeUnitKind::Index);
   irs::MergeWork work{units.Get(), false, 1};
-  EXPECT_EQ((std::vector<size_t>{column, commit}), StartAll(work));
-  work.Finish(commit);
+  EXPECT_EQ((std::vector<size_t>{column, norms_commit}), StartAll(work));
+  work.Finish(norms_commit);
   EXPECT_EQ(std::vector<size_t>{link}, StartAll(work));
   work.Finish(link);
   EXPECT_EQ(std::vector<size_t>{}, StartAll(work));
   work.Finish(column);
-  EXPECT_EQ(std::vector<size_t>{footer}, StartAll(work));
+  EXPECT_EQ(std::vector<size_t>{columns_commit}, StartAll(work));
   EXPECT_TRUE(work.Running());
-  work.Finish(footer);
+  work.Finish(columns_commit);
   EXPECT_FALSE(work.Running());
   EXPECT_FALSE(work.Done());
   EXPECT_EQ(std::vector<size_t>{index}, StartAll(work));
@@ -214,8 +215,8 @@ TEST(MergeWorkTest, AUnitThatDoesNotFitGivesWayToTheNextRankedOne) {
   const auto small = units.Add(MergeUnitKind::Column, 5, 0, 30);
   const auto large = units.Add(MergeUnitKind::Column, 50, 0, 100);
   const auto middle = units.Add(MergeUnitKind::Column, 20, 0, 10);
-  const auto footer = units.Add(MergeUnitKind::ColumnsFooter);
-  const auto commit = units.Add(MergeUnitKind::NormsCommit);
+  const auto columns_commit = units.Add(MergeUnitKind::ColumnsCommit);
+  const auto norms_commit = units.Add(MergeUnitKind::NormsCommit);
   const auto part0 = units.Add(MergeUnitKind::TermPart, 9, 0, 100);
   const auto part1 = units.Add(MergeUnitKind::TermPart, 7, 1, 1);
   units.Add(MergeUnitKind::Postings, 1, 0);
@@ -231,12 +232,12 @@ TEST(MergeWorkTest, AUnitThatDoesNotFitGivesWayToTheNextRankedOne) {
   work.Start(middle);
   EXPECT_EQ(small, work.Pick(under(40)));
   work.Start(small);
-  EXPECT_EQ(commit, work.Pick(under(40)));
-  work.Start(commit);
+  EXPECT_EQ(norms_commit, work.Pick(under(40)));
+  work.Start(norms_commit);
   EXPECT_FALSE(work.Pick(under(40)));
   EXPECT_EQ(large, work.Pick(AnyUnitFits));
   work.Start(large);
-  work.Finish(commit);
+  work.Finish(norms_commit);
   EXPECT_EQ(part1, work.Pick(under(40)));
   work.Start(part1);
   EXPECT_FALSE(work.Pick(under(40)));
@@ -246,14 +247,14 @@ TEST(MergeWorkTest, AUnitThatDoesNotFitGivesWayToTheNextRankedOne) {
     EXPECT_FALSE(work.Pick(AnyUnitFits));
     work.Finish(unit);
   }
-  EXPECT_EQ(footer, work.Pick(under(0)));
+  EXPECT_EQ(columns_commit, work.Pick(under(0)));
 }
 
 TEST(MergeWorkTest, NormsWaitForTheirTurnWhenTheHeadDoesNotFit) {
   Units units;
   const auto norm0 = units.Add(MergeUnitKind::Norms, 10, 0, 100);
   units.Add(MergeUnitKind::Norms, 10, 0, 1);
-  const auto footer = units.Add(MergeUnitKind::ColumnsFooter);
+  const auto columns_commit = units.Add(MergeUnitKind::ColumnsCommit);
   units.Add(MergeUnitKind::NormsCommit);
   units.Add(MergeUnitKind::Postings, 1);
   units.Add(MergeUnitKind::Index);
@@ -261,8 +262,8 @@ TEST(MergeWorkTest, NormsWaitForTheirTurnWhenTheHeadDoesNotFit) {
   const auto under = [&](size_t unit) {
     return units.Get()[unit].memory <= 40;
   };
-  EXPECT_EQ(footer, work.Pick(under));
-  work.Start(footer);
+  EXPECT_EQ(columns_commit, work.Pick(under));
+  work.Start(columns_commit);
   EXPECT_FALSE(work.Pick(under));
   EXPECT_EQ(norm0, work.Pick(AnyUnitFits));
 }
@@ -286,12 +287,12 @@ class Rules {
       case MergeUnitKind::Column:
       case MergeUnitKind::ColumnCopy:
         return true;
-      case MergeUnitKind::ColumnsFooter:
+      case MergeUnitKind::ColumnsCommit:
         return All(MergeUnitKind::Column) && All(MergeUnitKind::ColumnCopy);
       case MergeUnitKind::NormsCommit:
         return All(MergeUnitKind::Norms);
       case MergeUnitKind::Ann:
-        return All(MergeUnitKind::ColumnsFooter);
+        return All(MergeUnitKind::ColumnsCommit);
       case MergeUnitKind::TermPart:
         return PostingsOpen();
       case MergeUnitKind::Postings:
@@ -357,7 +358,7 @@ std::vector<MergeUnit> RandomUnits(std::mt19937& rng) {
        .cost = cost(rng),
        .memory = cost(rng)});
   }
-  units.push_back({.kind = MergeUnitKind::ColumnsFooter, .cost = cost(rng)});
+  units.push_back({.kind = MergeUnitKind::ColumnsCommit, .cost = cost(rng)});
   units.push_back({.kind = MergeUnitKind::NormsCommit, .cost = cost(rng)});
   if (rng() % 2) {
     units.push_back(

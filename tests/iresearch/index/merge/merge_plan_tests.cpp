@@ -176,7 +176,7 @@ TEST_F(MergePlanTest, UnitsComeInDependencyOrder) {
   EXPECT_FALSE(norms.empty());
   EXPECT_TRUE(std::ranges::is_sorted(norms));
   EXPECT_EQ(7, std::ranges::count(kinds, MergeUnitKind::Column));
-  EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::ColumnsFooter));
+  EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::ColumnsCommit));
   EXPECT_EQ(0, std::ranges::count(kinds, MergeUnitKind::Ann));
   EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::Postings));
   EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::Index));
@@ -307,13 +307,14 @@ TEST_F(MergePlanTest, NormAndColumnUnitsMergeInAnyOrder) {
     auto plan = MakePlan(out);
     ASSERT_TRUE(PreparePlan(plan, 1));
     const auto units = plan.Units();
-    const auto footer = std::ranges::find(units, MergeUnitKind::ColumnsFooter,
-                                          &irs::MergeUnit::kind);
-    ASSERT_NE(units.end(), footer);
+    const auto columns_commit = std::ranges::find(
+      units, MergeUnitKind::ColumnsCommit, &irs::MergeUnit::kind);
+    ASSERT_NE(units.end(), columns_commit);
     std::vector<size_t> order(units.size());
     std::iota(order.begin(), order.end(), 0);
     std::mt19937_64 rng{seed};
-    std::shuffle(order.begin(), order.begin() + (footer - units.begin()), rng);
+    std::shuffle(order.begin(),
+                 order.begin() + (columns_commit - units.begin()), rng);
     for (const auto unit : order) {
       ASSERT_TRUE(RunUnit(plan, unit)) << "unit " << unit;
     }
@@ -333,12 +334,13 @@ TEST_F(MergePlanTest, ColumnsKeepThePlanOrderWhateverOrderTheyMergeIn) {
     }
   }
   ASSERT_LT(1, planned.size());
-  const auto footer = std::ranges::find(units, MergeUnitKind::ColumnsFooter,
-                                        &irs::MergeUnit::kind);
-  ASSERT_NE(units.end(), footer);
+  const auto columns_commit = std::ranges::find(
+    units, MergeUnitKind::ColumnsCommit, &irs::MergeUnit::kind);
+  ASSERT_NE(units.end(), columns_commit);
   std::vector<size_t> order(units.size());
   std::iota(order.begin(), order.end(), 0);
-  std::reverse(order.begin(), order.begin() + (footer - units.begin()));
+  std::reverse(order.begin(),
+               order.begin() + (columns_commit - units.begin()));
   for (const auto unit : order) {
     ASSERT_TRUE(RunUnit(plan, unit)) << "unit " << unit;
   }

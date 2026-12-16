@@ -206,7 +206,7 @@ TEST_F(MergeExecutorTest,
   const auto columns = UnitsOf(*plan, MergeUnitKind::Column);
   ASSERT_GE(norms.size(), 2);
   ASSERT_EQ(7, columns.size());
-  const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
+  const auto columns_commit = Find(*plan, MergeUnitKind::ColumnsCommit);
   const auto norms_commit = Find(*plan, MergeUnitKind::NormsCommit);
   const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto index = Find(*plan, MergeUnitKind::Index);
@@ -224,8 +224,8 @@ TEST_F(MergeExecutorTest,
   for (const auto column : columns) {
     work.Finish(column);
   }
-  EXPECT_EQ(std::vector<size_t>{footer}, StartReady(work));
-  work.Finish(footer);
+  EXPECT_EQ(std::vector<size_t>{columns_commit}, StartReady(work));
+  work.Finish(columns_commit);
   EXPECT_EQ(std::vector<size_t>{index}, StartReady(work));
   work.Finish(index);
   EXPECT_TRUE(work.Done());
@@ -245,12 +245,12 @@ TEST_F(MergeExecutorTest, ColumnsAndPostingsCarryTheirCost) {
   EXPECT_NE(0, units[Find(*plan, MergeUnitKind::Postings)].cost);
 }
 
-TEST_F(MergeExecutorTest, VectorsBuildAfterTheFooterBeforePostings) {
+TEST_F(MergeExecutorTest, VectorsBuildAfterTheColumnsCommitBeforePostings) {
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, _vectors);
   const auto norms = UnitsOf(*plan, MergeUnitKind::Norms);
   const auto columns = UnitsOf(*plan, MergeUnitKind::Column);
-  const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
+  const auto columns_commit = Find(*plan, MergeUnitKind::ColumnsCommit);
   const auto norms_commit = Find(*plan, MergeUnitKind::NormsCommit);
   const auto ann = Find(*plan, MergeUnitKind::Ann);
   const auto postings = Find(*plan, MergeUnitKind::Postings);
@@ -269,8 +269,8 @@ TEST_F(MergeExecutorTest, VectorsBuildAfterTheFooterBeforePostings) {
   for (const auto column : columns) {
     work.Finish(column);
   }
-  EXPECT_EQ(std::vector<size_t>{footer}, StartReady(work));
-  work.Finish(footer);
+  EXPECT_EQ(std::vector<size_t>{columns_commit}, StartReady(work));
+  work.Finish(columns_commit);
   EXPECT_EQ(std::vector<size_t>{ann}, StartReady(work));
   work.Finish(ann);
   EXPECT_EQ(std::vector<size_t>{postings}, StartReady(work));

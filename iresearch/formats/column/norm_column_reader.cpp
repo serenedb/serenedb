@@ -58,7 +58,7 @@ uint32_t NormRegion::Overflow(uint32_t row) const {
 void NormRegion::Corrupt(doc_id_t doc) const {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-    ERR_MSG(".col reader: norm exception for doc ", doc, " is missing"));
+    ERR_MSG(".nrm reader: norm exception for doc ", doc, " is missing"));
 }
 
 const byte_type* NormColumnReader::Map(const duckdb::InputFile& file,
@@ -148,7 +148,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     for (uint64_t b = 0; b != buckets; ++b) {
       const auto at = absl::little_endian::Load32(r.bases + b * 4);
       SDB_ENSURE(at >= prev && at <= r.direct,
-                 ".col reader: norm exceptions index on column id ", _id,
+                 ".nrm reader: norm exceptions index on column id ", _id,
                  " is corrupt at bucket ", b);
       prev = at;
     }
@@ -158,7 +158,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
       SDB_ENSURE(row < m.stats.rows &&
                    (k == 0 || row > absl::little_endian::Load32(
                                       r.overflow_rows + size_t{k - 1} * 4)),
-                 ".col reader: norm overflow exceptions on column id ", _id,
+                 ".nrm reader: norm overflow exceptions on column id ", _id,
                  " are corrupt at ", k);
     }
   }

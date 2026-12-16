@@ -616,7 +616,7 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
     });
   }
   const auto column_bytes = AddColumns();
-  AddUnit({.kind = MergeUnitKind::ColumnsFooter});
+  AddUnit({.kind = MergeUnitKind::ColumnsCommit});
   AddUnit({.kind = MergeUnitKind::NormsCommit});
   if (_field_options) {
     uint64_t vector_bytes = 0;
@@ -1038,14 +1038,14 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
                   done);
     }
     case MergeUnitKind::NormsCommit:
-      return make(MergeStep::Postings, nullptr, [this] {
+      return make(MergeStep::Norms, nullptr, [this] {
         _norms = _norms_writer->Commit(_docs);
         return true;
       });
     case MergeUnitKind::Column:
     case MergeUnitKind::ColumnCopy:
       return make(MergeStep::Columns, MergeColumn(work), done);
-    case MergeUnitKind::ColumnsFooter:
+    case MergeUnitKind::ColumnsCommit:
       return make(MergeStep::ColumnsCommit, nullptr, [this] {
         if (!_col_writer->Commit(_docs, _progress)) {
           return false;

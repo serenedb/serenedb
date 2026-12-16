@@ -81,7 +81,7 @@ class MergeWork {
   std::vector<size_t> _parts;
   std::vector<size_t> _part_of;
   std::vector<size_t> _links;
-  size_t _footer = kNone;
+  size_t _columns_commit = kNone;
   size_t _norms_commit = kNone;
   size_t _ann = kNone;
   size_t _index = kNone;

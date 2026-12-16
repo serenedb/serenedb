@@ -64,7 +64,7 @@ enum class MergeUnitKind : uint8_t {
   Norms,
   Column,
   ColumnCopy,
-  ColumnsFooter,
+  ColumnsCommit,
   NormsCommit,
   Ann,
   TermPart,

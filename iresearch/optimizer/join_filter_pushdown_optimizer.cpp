@@ -901,7 +901,8 @@ static void ProveValuePreservingInput(ClientContext &context, LogicalGet &get, J
 static void SimplifyJoinFilterCastChain(ClientContext &context, JoinFilterPushdownColumn &column,
                                         ExpressionType comparison) {
 	if (comparison != ExpressionType::COMPARE_EQUAL || column.mode != JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION ||
-	    !IsJoinFilterPushdownIntegralType(column.storage_type) || !column.input_expression) {
+	    !IsJoinFilterPushdownIntegralType(column.storage_type) || !column.input_expression ||
+	    column.value_preserving_input) {
 		return;
 	}
 	auto &cast_functions = CastFunctionSet::Get(context);

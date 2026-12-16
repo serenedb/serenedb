@@ -396,8 +396,6 @@ static void PublishDeferredRuntimeFilters(ClientContext &context, JoinHashTable 
 		           {{"kind", GetRuntimeFilterTypeName(deferred.type)},
 		            {"storage_type", deferred.column.storage_type.ToString()},
 		            {"reconstruction_mode", GetRuntimeFilterReconstructionModeName(deferred.column.mode)},
-		            {"input_expression",
-		             deferred.column.input_expression ? deferred.column.input_expression->ToString() : std::string()},
 		            {"uses_try_cast",
 		             absl::StrCat(RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(deferred.column))}});
 	}

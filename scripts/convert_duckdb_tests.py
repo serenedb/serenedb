@@ -140,7 +140,7 @@ AREAS = [
     ("generated_columns/virtual/create_table.test", "sdb",
      "serened creates a table whose only column is generated, as PostgreSQL 18 does"),
     ("generated_columns/virtual/group_by.test", "sdb",
-     "`sqlite_master` lists every database of serened's server"),
+     "serened has no `sqlite_master`, and its `sdb_tables()` lists every database of the server, with the schema in each definition"),
     ("show_select/show_settings.test", "pg",
      "serened's `SHOW` reads a setting, as PostgreSQL's does, and serened has no `show_behavior`"),
     ("show_select/test_describe_all.test", "sdb",

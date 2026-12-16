@@ -1042,11 +1042,15 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &sc
 	case LogicalTypeId::UINTEGER:
 	case LogicalTypeId::BIGINT:
 	case LogicalTypeId::UBIGINT:
+	case LogicalTypeId::DATE:
+		if (schema.parquet_type != duckdb_parquet::Type::INT32 && schema.parquet_type != duckdb_parquet::Type::INT64) {
+			return std::nullopt;
+		}
+		return ParquetBloomFilterHashStrategy::STANDARD;
 	case LogicalTypeId::FLOAT:
 	case LogicalTypeId::DOUBLE:
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::BLOB:
-	case LogicalTypeId::DATE:
 		return ParquetBloomFilterHashStrategy::STANDARD;
 	case LogicalTypeId::INTERVAL:
 		if (interval_bloom_filter_version == ParquetIntervalBloomFilterVersion::NORMALIZED_V1 &&

@@ -11,11 +11,11 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 
 namespace duckdb {
 class Optimizer;
-struct JoinFilterPushdownColumn;
-struct PushdownFilterTarget;
+class LogicalCTERef;
 
 enum class EqualityPropagation { DISABLED, ENABLED };
 
@@ -26,6 +26,7 @@ public:
 	explicit JoinFilterPushdownOptimizer(Optimizer &optimizer);
 
 public:
+	void Optimize(LogicalOperator &op);
 	void VisitOperator(LogicalOperator &op) override;
 	//! Find scan targets independently for each column, allowing both NULL-retaining and NULL-rejecting filters.
 	//! Equality propagation can return multiple equivalent columns per scan; single-column callers leave it disabled.
@@ -37,10 +38,16 @@ public:
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
 
 private:
+	void CollectCTEFilters(LogicalOperator &op);
+	void GenerateCTEFilters(LogicalMaterializedCTE &cte);
 	void GenerateJoinFilters(LogicalComparisonJoin &join);
+	static bool CanGenerateJoinFilters(const LogicalComparisonJoin &join);
+	static void GetCTEFilterTargets(LogicalOperator &op, std::vector<JoinFilterPushdownColumn> columns,
+	                                reference_map_t<LogicalCTERef, std::vector<JoinFilterPushdownColumn>> &targets);
 
 private:
 	Optimizer &optimizer;
 	reference_map_t<const LogicalOperator, bool> filtering;
+	reference_map_t<LogicalComparisonJoin, std::vector<JoinFilterPushdownFilter>> cte_filters;
 };
 } // namespace duckdb

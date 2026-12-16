@@ -451,10 +451,8 @@ TEST_P(CountSingleValuedTest, term_filters_count_from_terms) {
     return filter;
   };
   const auto check = [&]<typename F> {
-    EXPECT_TRUE(
-      make.template operator()<F>(kSingle)->CountsFromTerms(segment));
-    EXPECT_FALSE(
-      make.template operator()<F>(kMulti)->CountsFromTerms(segment));
+    EXPECT_TRUE(make.template operator()<F>(kSingle)->CountsFromTerms(segment));
+    EXPECT_FALSE(make.template operator()<F>(kMulti)->CountsFromTerms(segment));
     EXPECT_FALSE(
       make.template operator()<F>(kHead + 1)->CountsFromTerms(segment));
     irs::BooleanFilter wrapped;
@@ -469,8 +467,7 @@ TEST_P(CountSingleValuedTest, term_filters_count_from_terms) {
   check.operator()<irs::AutomatonFilter>();
   check.operator()<irs::LevenshteinAutomatonFilter>();
 
-  EXPECT_TRUE(
-    make.operator()<irs::ByTerm>(kMulti)->CountsFromTerms(segment));
+  EXPECT_TRUE(make.operator()<irs::ByTerm>(kMulti)->CountsFromTerms(segment));
   EXPECT_FALSE(irs::All{}.CountsFromTerms(segment));
   EXPECT_FALSE(Range(kSingle, 100, 4100)->CountsFromTerms(segment));
 

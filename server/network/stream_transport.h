@@ -313,7 +313,7 @@ class StreamTransport : public TransportBase {
     _read_ahead.store(true, std::memory_order_release);
   }
 
-  void SetReader(CpuResumer* reader) noexcept {
+  void SetReader(Resumable* reader) noexcept {
     _reader.store(reader, std::memory_order_release);
   }
 
@@ -824,7 +824,7 @@ class StreamTransport : public TransportBase {
   std::atomic<bool> _timer_running{false};
   std::atomic<bool> _read_failed{false};
   std::atomic<bool> _closed{false};
-  std::atomic<CpuResumer*> _reader{nullptr};
+  std::atomic<Resumable*> _reader{nullptr};
   std::atomic<size_t> _read_block{kReadBlock};
   std::atomic<size_t> _read_chunk{0};
   std::atomic<bool> _read_ahead{false};

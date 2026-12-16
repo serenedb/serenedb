@@ -1357,8 +1357,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
                       irs::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
   if (!_feeder_task) {
-    _feeder_task = std::make_shared<CpuResumer>(
-      duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
+    _feeder_task = std::make_shared<IoResumer>(this->Lowest().get_executor());
   }
   irs::pg::CopyInBatches batches{window};
   batches.OnWake([task = _feeder_task] { task->RequestRun(); });

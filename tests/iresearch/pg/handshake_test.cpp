@@ -33,6 +33,7 @@
 #include <iresearch/pg/handshake.hpp>
 #include <iresearch/pg/protocol.hpp>
 #include <iresearch/pg/wire.hpp>
+#include <iresearch/utils/hmac.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <string>
@@ -127,7 +128,7 @@ struct ScramServer {
     const auto bare = client_first.substr(client_first.find("n=,"));
     const auto message = absl::StrCat(
       bare, ",", first, ",", client_final.substr(0, client_final.find(",p=")));
-    const auto signature = ScramHmac(secret.server_key, message);
+    const auto signature = irs::HmacSha256(secret.server_key, message);
     return "v=" +
            absl::Base64Escape(std::string_view{
              reinterpret_cast<const char*>(signature.data()), kScramKeyLen});

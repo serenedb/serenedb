@@ -59,8 +59,6 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b);
 
 std::string SaslPrep(std::string_view password);
 
-ScramKey ScramHmac(std::span<const uint8_t> key, std::string_view message);
-
 ScramKey ScramHash(std::span<const uint8_t> data);
 
 bool DeriveScramSecret(std::string_view password, std::span<const uint8_t> salt,

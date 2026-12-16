@@ -26,8 +26,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
 
 #include <cstdlib>
 #include <iresearch/cloud/azure/credentials.hpp>
@@ -35,6 +33,7 @@
 #include <iresearch/http/settings.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/utils/hmac.hpp>
 
 namespace irs::httpfs::azure {
 namespace {
@@ -374,13 +373,10 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
 }
 
 std::string Sign(std::string_view key, std::string_view text) {
-  unsigned char digest[EVP_MAX_MD_SIZE];
-  unsigned int size = 0;
-  HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-       reinterpret_cast<const unsigned char*>(text.data()), text.size(), digest,
-       &size);
+  const auto digest = HmacSha256(
+    {reinterpret_cast<const uint8_t*>(key.data()), key.size()}, text);
   return absl::Base64Escape(
-    {reinterpret_cast<const char*>(digest), static_cast<size_t>(size)});
+    {reinterpret_cast<const char*>(digest.data()), digest.size()});
 }
 
 }  // namespace irs::httpfs::azure

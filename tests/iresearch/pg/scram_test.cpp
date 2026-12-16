@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <iresearch/pg/scram.hpp>
+#include <iresearch/utils/hmac.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <string>
 #include <string_view>
@@ -71,7 +72,7 @@ struct FakeServer {
       Base64Decode(client_final.substr(proof_at + 3)).value_or("");
     const auto message = std::string{bare} + "," + std::string{first} + "," +
                          std::string{without_proof};
-    const auto signature = ScramHmac(secret.stored_key, message);
+    const auto signature = irs::HmacSha256(secret.stored_key, message);
     ScramKey client_key{};
     for (size_t i = 0; i != kScramKeyLen && i < proof.size(); ++i) {
       client_key[i] = static_cast<uint8_t>(proof[i]) ^ signature[i];
@@ -80,8 +81,8 @@ struct FakeServer {
         !ConstantTimeEqual(ScramHash(client_key), secret.stored_key)) {
       return "e=invalid-proof";
     }
-    return "v=" +
-           absl::Base64Escape(Chars(ScramHmac(secret.server_key, message)));
+    return "v=" + absl::Base64Escape(
+                    Chars(irs::HmacSha256(secret.server_key, message)));
   }
 };
 

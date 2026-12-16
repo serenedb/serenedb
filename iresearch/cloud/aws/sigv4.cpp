@@ -25,27 +25,18 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <openssl/evp.h>
-#include <openssl/hmac.h>
 #include <openssl/sha.h>
 
 #include <algorithm>
 #include <iresearch/common/string_util.hpp>
+#include <iresearch/utils/hmac.hpp>
 #include <memory>
 #include <vector>
 
 namespace irs::aws {
 namespace {
 
-using Digest = std::array<uint8_t, 32>;
-
-Digest Hmac(std::span<const uint8_t> key, std::string_view message) {
-  Digest out;
-  unsigned int size = 0;
-  HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-       reinterpret_cast<const unsigned char*>(message.data()), message.size(),
-       out.data(), &size);
-  return out;
-}
+using Digest = Sha256Digest;
 
 void AppendHex(std::string& out, std::span<const uint8_t> bytes) {
   static constexpr char kDigits[] = "0123456789abcdef";
@@ -92,10 +83,10 @@ Digest DeriveKey(std::string_view secret, std::string_view date,
                  std::string_view region, std::string_view service) {
   const auto seed = absl::StrCat("AWS4", secret);
   const auto* bytes = reinterpret_cast<const uint8_t*>(seed.data());
-  auto key = Hmac({bytes, seed.size()}, date);
-  key = Hmac(key, region);
-  key = Hmac(key, service);
-  return Hmac(key, "aws4_request");
+  auto key = HmacSha256({bytes, seed.size()}, date);
+  key = HmacSha256(key, region);
+  key = HmacSha256(key, service);
+  return HmacSha256(key, "aws4_request");
 }
 
 }  // namespace
@@ -178,7 +169,7 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
                                     input.region, input.service)
                         : DeriveKey(credentials.secret_access_key, date,
                                     input.region, input.service);
-  const auto signature = Hmac(key, to_sign);
+  const auto signature = HmacSha256(key, to_sign);
   auto& authorization = result.authorization;
   authorization.reserve(200 + names.size());
   absl::StrAppend(&authorization,

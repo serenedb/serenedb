@@ -27,11 +27,11 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <openssl/evp.h>
-#include <openssl/hmac.h>
 #include <openssl/rand.h>
 #include <openssl/sha.h>
 
 #include <cstring>
+#include <iresearch/utils/hmac.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -171,15 +171,6 @@ std::string SaslPrep(std::string_view password) {
   return std::string{password};
 }
 
-ScramKey ScramHmac(std::span<const uint8_t> key, std::string_view message) {
-  ScramKey out{};
-  unsigned int length = 0;
-  HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-       reinterpret_cast<const uint8_t*>(message.data()), message.size(),
-       out.data(), &length);
-  return out;
-}
-
 ScramKey ScramHash(std::span<const uint8_t> data) {
   ScramKey out{};
   SHA256(data.data(), data.size(), out.data());
@@ -196,9 +187,9 @@ bool DeriveScramSecret(std::string_view password, std::span<const uint8_t> salt,
                         salted.data()) != 1) {
     return false;
   }
-  secret.client_key = ScramHmac(salted, "Client Key");
+  secret.client_key = HmacSha256(salted, "Client Key");
   secret.stored_key = ScramHash(secret.client_key);
-  secret.server_key = ScramHmac(salted, "Server Key");
+  secret.server_key = HmacSha256(salted, "Server Key");
   return true;
 }
 
@@ -275,12 +266,12 @@ std::optional<std::string> ScramClient::ServerFirst(
                  ",r=", *nonce);
   const auto auth_message =
     absl::StrCat(_client_first_bare, ",", server_first, ",", without_proof);
-  const auto signature = ScramHmac(secret.stored_key, auth_message);
+  const auto signature = HmacSha256(secret.stored_key, auth_message);
   ScramKey proof{};
   for (size_t i = 0; i != kScramKeyLen; ++i) {
     proof[i] = secret.client_key[i] ^ signature[i];
   }
-  _expected_server_signature = ScramHmac(secret.server_key, auth_message);
+  _expected_server_signature = HmacSha256(secret.server_key, auth_message);
   return absl::StrCat(without_proof, ",p=", absl::Base64Escape(Chars(proof)));
 }
 
@@ -437,7 +428,7 @@ ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
   }
   const auto auth_message =
     absl::StrCat(_client_first_bare, ",", _server_first, ",", without_proof);
-  const auto signature = ScramHmac(_verifier.stored_key, auth_message);
+  const auto signature = HmacSha256(_verifier.stored_key, auth_message);
   for (size_t i = 0; i != kScramKeyLen; ++i) {
     _client_key[i] = static_cast<uint8_t>((*proof)[i]) ^ signature[i];
   }
@@ -446,7 +437,7 @@ ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
   }
   server_final = absl::StrCat(
     "v=",
-    absl::Base64Escape(Chars(ScramHmac(_verifier.server_key, auth_message))));
+    absl::Base64Escape(Chars(HmacSha256(_verifier.server_key, auth_message))));
   return Proof::Valid;
 }
 

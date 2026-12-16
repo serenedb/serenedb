@@ -26,21 +26,25 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
+#include <iresearch/search/detail/vector_slots.hpp>
 #include <memory>
 #include <span>
 
-namespace duckdb {
+#include "connector/score_emit.h"
 
-class ClientContext;
-
-}  // namespace duckdb
 namespace sdb::connector {
+
+struct ScanGlobalState;
 
 class ColFilterVerify : public irs::detail::TableFilter {
  public:
-  void Begin(const irs::SegmentView& seg,
+  void Begin(const ScanGlobalState& g, const irs::SegmentView& seg,
              std::span<const irs::ColFilterSpec> active,
-             duckdb::ClientContext& context, irs::ColFilterStateCache& states);
+             irs::ColFilterStateCache& states);
+
+  void SetRescorer(irs::detail::RawVectorReader* rescorer) noexcept {
+    _rescorer = rescorer;
+  }
 
   bool Empty() const noexcept {
     return _chain.Empty() && _score_filter == nullptr;
@@ -62,6 +66,11 @@ class ColFilterVerify : public irs::detail::TableFilter {
 
   uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
                   irs::score_t* scores, uint32_t words) final;
+
+  uint32_t NarrowScores(irs::doc_id_t* docs, irs::score_t* scores,
+                        uint32_t n) final;
+
+  bool MayPassBelow(irs::score_t score) final;
 
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
@@ -94,6 +103,9 @@ class ColFilterVerify : public irs::detail::TableFilter {
   std::span<const irs::ColFilterSpec> _active;
   const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
+  const VectorScorerOptions* _vector_scorer = nullptr;
+  ScoreSource _source = ScoreSource::Exact;
+  irs::detail::RawVectorReader* _rescorer = nullptr;
 };
 
 }  // namespace sdb::connector

@@ -1,0 +1,118 @@
+# With sdb_ann_rescore_width = 0 a nearest-neighbour query answers from the
+# vector codes alone, and their estimate can fall outside what the metric
+# allows. The distance returned is never NaN, never negative and, for cosine,
+# never above 2.
+
+statement ok
+CREATE TABLE near_l2 (id INT, emb FLOAT[8]);
+
+statement ok
+INSERT INTO near_l2
+SELECT i, list_transform(range(8), lambda x: 10 + ((i * 31 + x * 17) % 11 - 5) / 100.0)::FLOAT[8]
+FROM range(400) t(i);
+
+statement ok
+CREATE TABLE near_cosine AS SELECT * FROM near_l2;
+
+statement ok
+CREATE INDEX near_l2_idx ON near_l2 USING inverted (emb ivf (metric = 'l2', quant = 'tq'));
+
+statement ok
+CREATE INDEX near_cosine_idx ON near_cosine USING inverted (emb ivf (metric = 'cosine', quant = 'tq'));
+
+query
+SELECT round(min(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]), 2) AS lo,
+       round(max(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]), 2) AS hi
+FROM near_l2;
+----
+lo	hi
+0.08	0.09
+
+statement ok
+SET sdb_ann_rescore_width = 0;
+
+query
+SELECT count(*) FILTER (WHERE isnan(d)) AS nan, count(*) FILTER (WHERE d < 0) AS negative, min(d) AS lo, count(*) AS n
+FROM (
+  SELECT emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] AS d
+  FROM near_l2
+  ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+  LIMIT 10
+) s;
+----
+nan	negative	lo	n
+0	0	0	10
+
+query
+SELECT count(*) FILTER (WHERE d < 0) AS negative, min(d) AS lo, count(*) AS n
+FROM (
+  SELECT l2_sqr_distance(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]) AS d
+  FROM near_l2
+  ORDER BY l2_sqr_distance(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8])
+  LIMIT 10
+) s;
+----
+negative	lo	n
+0	0	10
+
+query
+SELECT count(*) FILTER (WHERE d < 0) AS negative, min(d) AS lo, count(*) AS n
+FROM (
+  SELECT emb <=> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] AS d
+  FROM near_cosine
+  ORDER BY emb <=> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+  LIMIT 10
+) s;
+----
+negative	lo	n
+0	0	10
+
+query
+SELECT count(*) FILTER (WHERE s > 1) AS above_one, max(s) AS hi, count(*) AS n
+FROM (
+  SELECT cosine_similarity(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]) AS s
+  FROM near_cosine
+  ORDER BY cosine_similarity(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]) DESC
+  LIMIT 10
+) s;
+----
+above_one	hi	n
+0	1	10
+
+query
+SELECT count(*) FILTER (WHERE d > 2) AS above_two, max(d) AS hi, count(*) AS n
+FROM (
+  SELECT emb <=> [-10, -10, -10, -10, -10, -10, -10, -10]::FLOAT[8] AS d
+  FROM near_cosine
+  ORDER BY emb <=> [-10, -10, -10, -10, -10, -10, -10, -10]::FLOAT[8]
+  LIMIT 400
+) s;
+----
+above_two	hi	n
+0	2	400
+
+query
+SELECT count(*) FILTER (WHERE (e::JSON->>'value')::FLOAT = d) AS explained, count(*) AS n
+FROM (
+  SELECT ts_explain(near_l2.tableoid) AS e, emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] AS d
+  FROM near_l2
+  ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+  LIMIT 10
+) s;
+----
+explained	n
+10	10
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids
+FROM (
+  (SELECT id FROM near_l2 ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] LIMIT 10)
+  UNION ALL
+  (SELECT id FROM near_l2 ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] LIMIT 10 OFFSET 10)
+) s;
+----
+n	ids
+20	20
+
+statement ok
+RESET sdb_ann_rescore_width;

@@ -49,7 +49,6 @@ class LazyBitset {
       _filled{_set.End()} {
     Drop(0, _set.WordCount());
     if (table) {
-      SDB_ASSERT(table->Foldable());
       _set.Trim();
       auto* const words = _set.Words();
       for (uint32_t first = 0, n = _set.WordCount(); first < n;
@@ -69,16 +68,13 @@ class LazyBitset {
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
       _table{table} {
     SDB_ASSERT(_node);
-    SDB_ASSERT(!_table || _table->Foldable());
   }
 
   LazyBitset(doc_id_t docs_count, GenericDocsMask&& mask, TableFilter* table)
     : _set{docs_count, memory::kAllocateOnly},
       _mask{std::move(mask)},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
-      _table{table} {
-    SDB_ASSERT(!_table || _table->Foldable());
-  }
+      _table{table} {}
 
   const uint64_t* Words() const noexcept { return _set.Words(); }
 

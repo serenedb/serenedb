@@ -55,6 +55,13 @@ struct TableFilter {
   virtual uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
                           score_t* scores, uint32_t words) = 0;
 
+  virtual uint32_t NarrowScores(doc_id_t* /*docs*/, score_t* /*scores*/,
+                                uint32_t n) {
+    return n;
+  }
+
+  virtual bool MayPassBelow(score_t /*score*/) { return true; }
+
   virtual void Rewind() {}
 
   virtual PointRead PointReads() const noexcept { return PointRead::None; }

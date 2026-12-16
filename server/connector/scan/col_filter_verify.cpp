@@ -20,23 +20,30 @@
 
 #include "connector/scan/col_filter_verify.h"
 
+#include <algorithm>
+#include <array>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
 
 #include "connector/scan/col_filter_share.h"
 #include "connector/scan/scan_state.h"
 
 namespace sdb::connector {
 
-void ColFilterVerify::Begin(const irs::SegmentView& seg,
+void ColFilterVerify::Begin(const ScanGlobalState& g,
+                            const irs::SegmentView& seg,
                             std::span<const irs::ColFilterSpec> active,
-                            duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states) {
+  auto& context = *g.client_context;
   _chain.Clear();
   _active = active;
   _score_filter = nullptr;
   _score_state = nullptr;
+  _vector_scorer = g.vector_scorer;
+  _rescorer = nullptr;
   bool any_col = false;
   for (const auto& spec : active) {
     if (spec.is_score) {
@@ -44,6 +51,14 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
       _score_state = &states.State(context, *spec.filter);
     } else {
       any_col = true;
+    }
+  }
+  if (_score_filter && _vector_scorer) {
+    _source = _vector_scorer->Source();
+    const auto* column = seg.Column(_vector_scorer->field_id);
+    if (_source == ScoreSource::ExactOrMissing &&
+        (!column || !irs::detail::MayHaveNullRows(*column))) {
+      _source = ScoreSource::Exact;
     }
   }
   if (!any_col) {
@@ -60,30 +75,78 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   _chain.FinishBind();
 }
 
+uint32_t ColFilterVerify::NarrowScores(irs::doc_id_t* docs,
+                                       irs::score_t* scores, uint32_t n) {
+  SDB_ASSERT(n <= STANDARD_VECTOR_SIZE);
+  if (_rescorer) {
+    _rescorer->ComputeDistances({docs, n}, {scores, n});
+  }
+  const auto filter = [&](duckdb::Vector& values) {
+    return static_cast<uint32_t>(irs::ColFilterChain::FilterDocsScores(
+      values, *_score_state, docs, scores, n));
+  };
+  duckdb::Vector raw{duckdb::LogicalType::FLOAT,
+                     reinterpret_cast<duckdb::data_ptr_t>(scores), n};
+  if (!_vector_scorer) {
+    return filter(raw);
+  }
+  std::array<float, STANDARD_VECTOR_SIZE> buffer;
+  duckdb::Vector distances{duckdb::LogicalType::FLOAT,
+                           reinterpret_cast<duckdb::data_ptr_t>(buffer.data()),
+                           n};
+  EmitDistances(*_vector_scorer, _source, raw, n, distances);
+  return filter(distances);
+}
+
 uint32_t ColFilterVerify::Narrow(irs::doc_id_t* docs, irs::score_t* scores,
                                  uint32_t n) {
   if (n == 0) {
     return 0;
   }
   SDB_ASSERT(_score_filter == nullptr || scores != nullptr);
-  duckdb::idx_t left = n;
-  if (_score_filter != nullptr) {
-    left = irs::ColFilterChain::FilterDocsScores(*_score_filter, *_score_state,
-                                                 docs, scores, left);
+  if (_rescorer) {
+    n = static_cast<uint32_t>(_chain.FilterDocs(docs, scores, n));
+    return NarrowScores(docs, scores, n);
   }
-  return static_cast<uint32_t>(_chain.FilterDocs(docs, scores, left));
+  if (_score_filter != nullptr) {
+    n = NarrowScores(docs, scores, n);
+  }
+  return static_cast<uint32_t>(_chain.FilterDocs(docs, scores, n));
 }
 
 uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
                                  uint64_t* out, irs::score_t* scores,
                                  uint32_t words) {
-  SDB_ASSERT(_score_filter == nullptr || scores != nullptr);
-  if (_score_filter != nullptr) {
+  SDB_ASSERT(_score_filter == nullptr ||
+             (scores != nullptr) == (_vector_scorer == nullptr));
+  if (_score_filter != nullptr && scores != nullptr) {
     irs::ColFilterChain::FilterMaskScores(*_score_filter, *_score_state, in,
                                           out, scores, words);
     in = out;
   }
   return static_cast<uint32_t>(_chain.FilterMask(base, in, out, words));
+}
+
+bool ColFilterVerify::MayPassBelow(irs::score_t score) {
+  SDB_ASSERT(_score_filter && _vector_scorer);
+  constexpr float kFarthestScore = std::numeric_limits<float>::lowest() / 4;
+  std::array<float, 2> raw{score, kFarthestScore};
+  std::array<float, 2> range;
+  const auto& type = duckdb::LogicalType::FLOAT;
+  duckdb::Vector scores{type, reinterpret_cast<duckdb::data_ptr_t>(raw.data()),
+                        raw.size()};
+  duckdb::Vector distances{
+    type, reinterpret_cast<duckdb::data_ptr_t>(range.data()), range.size()};
+  EmitDistances(*_vector_scorer, ScoreSource::Estimated, scores, range.size(),
+                distances);
+  const auto [min, max] = std::minmax(range[0], range[1]);
+  auto stats = duckdb::NumericStats::CreateEmpty(type);
+  stats.SetHasNoNullFast();
+  duckdb::NumericStats::SetMin(stats, duckdb::Value::FLOAT(min));
+  duckdb::NumericStats::SetMax(stats, duckdb::Value::FLOAT(max));
+  return !irs::ZoneDead(
+    _score_filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
+      stats, *_score_state));
 }
 
 uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,
@@ -217,7 +280,7 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
                                       const irs::SegmentView& seg,
                                       ScanGlobalState& g, ScanLocalState& l) {
-  verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states);
+  verify.Begin(g, seg, l.seg_cls.active, l.filter_states);
   return verify.Empty() ? nullptr : &verify;
 }
 
@@ -235,8 +298,7 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
   l.column_specs.insert(l.column_specs.end(), l.seg_cls.active.begin(),
                         l.seg_cls.active.end());
-  l.column_verify.Begin(seg, l.column_specs, *g.client_context,
-                        l.filter_states);
+  l.column_verify.Begin(g, seg, l.column_specs, l.filter_states);
   return l.column_verify.Empty() ? nullptr : &l.column_verify;
 }
 

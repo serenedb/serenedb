@@ -258,6 +258,15 @@ class ProfiledChecks final : public detail::TableFilter {
     return kept;
   }
 
+  uint32_t NarrowScores(doc_id_t* docs, score_t* scores, uint32_t n) final {
+    const auto kept =
+      _batches.Time([&] { return _inner.NarrowScores(docs, scores, n); });
+    Add(n, kept);
+    return kept;
+  }
+
+  bool MayPassBelow(score_t score) final { return _inner.MayPassBelow(score); }
+
   void Rewind() final { _inner.Rewind(); }
 
   detail::PointRead PointReads() const noexcept final {

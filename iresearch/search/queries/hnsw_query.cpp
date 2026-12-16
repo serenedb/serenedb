@@ -490,8 +490,9 @@ auto AdmitIn(detail::LazyBitset& set) {
   };
 }
 
-template<typename Dist>
-void HnswAdmit(Dist& dist, uint32_t ef, HnswSearchScratch& s) {
+template<typename Dist, typename Accept>
+void HnswAdmit(Dist& dist, uint32_t ef, HnswSearchScratch& s,
+               const Accept& accept) {
   auto& nearest = s.nearest;
   s.scores.resize(s.batch.size());
   dist.Batch(s.batch, s.scores.data(),
@@ -501,7 +502,9 @@ void HnswAdmit(Dist& dist, uint32_t ef, HnswSearchScratch& s) {
     if (nearest.size() >= ef && cand.score <= nearest.front().score) {
       continue;
     }
-    HnswKeepNearest(nearest, cand, ef);
+    if (accept(cand.node)) {
+      HnswKeepNearest(nearest, cand, ef);
+    }
   }
   s.batch.clear();
 }
@@ -558,9 +561,9 @@ auto IndexDocs(const QueryBuilder& inner, detail::TableFilter* table,
   };
 }
 
-template<typename Dist, typename Docs>
+template<typename Dist, typename Docs, typename Accept = HnswAcceptAll>
 void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
-                  HnswSearchScratch& s) {
+                  HnswSearchScratch& s, const Accept& accept = {}) {
   constexpr size_t kBatch = 256;
   s.nearest.clear();
   s.batch.clear();
@@ -571,15 +574,149 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
     if (graph.LevelOf(node) != 0) {
       s.batch.push_back(node);
       if (s.batch.size() == limit) {
-        HnswAdmit(dist, ef, s);
+        HnswAdmit(dist, ef, s, accept);
         limit = std::min(kBatch, 2 * limit);
       }
     }
   });
   if (!s.batch.empty()) {
-    HnswAdmit(dist, ef, s);
+    HnswAdmit(dist, ef, s, accept);
   }
 }
+
+struct NearerHit {
+  bool operator()(const ScoreDoc& l, const ScoreDoc& r) const noexcept {
+    return l.score > r.score;
+  }
+};
+
+void CheckHits(detail::TableFilter& filter, std::span<const ScoreDoc> hits,
+               std::vector<ScoreDoc>& passed) {
+  doc_id_t docs[kScoreBlock];
+  score_t scores[kScoreBlock];
+  filter.Rewind();
+  for (size_t first = 0; first < hits.size(); first += kScoreBlock) {
+    const auto block =
+      hits.subspan(first, std::min<size_t>(kScoreBlock, hits.size() - first));
+    for (size_t i = 0; i < block.size(); ++i) {
+      docs[i] = block[i].doc;
+      scores[i] = block[i].score;
+    }
+    const auto n =
+      filter.Narrow(docs, scores, static_cast<uint32_t>(block.size()));
+    for (uint32_t i = 0; i < n; ++i) {
+      passed.push_back({.score = scores[i], .doc = docs[i]});
+    }
+  }
+}
+
+size_t CheckNearestFirst(detail::TableFilter& filter, size_t k,
+                         std::span<ScoreDoc> hits,
+                         std::vector<ScoreDoc>& passed) {
+  SDB_ASSERT(k != 0);
+  for (size_t checked = 0;;) {
+    const auto rest = hits.subspan(checked);
+    size_t n = 0;
+    if (passed.size() < k) {
+      n = std::min(rest.size(), std::max(k - passed.size(), checked));
+    } else {
+      const auto kth = passed.begin() + (k - 1);
+      absl::c_nth_element(passed, kth, NearerHit{});
+      n = static_cast<size_t>(absl::c_count_if(
+        rest,
+        [bar = kth->score](const ScoreDoc& hit) { return hit.score > bar; }));
+    }
+    if (n == 0) {
+      return checked;
+    }
+    absl::c_nth_element(rest, rest.begin() + (n - 1), NearerHit{});
+    const auto next = rest.first(n);
+    absl::c_sort(
+      next, [](const ScoreDoc& l, const ScoreDoc& r) { return l.doc < r.doc; });
+    CheckHits(filter, next, passed);
+    checked += n;
+  }
+}
+
+template<typename Dist>
+class HnswPassingDist {
+ public:
+  HnswPassingDist(Dist& dist, detail::LazyBitset& set,
+                  detail::TableFilter& filter, float width, size_t nodes,
+                  size_t visits)
+    : _dist{&dist}, _set{&set}, _filter{&filter}, _width{width} {
+    _passed.Reset(nodes, visits, HnswWalks::One);
+  }
+
+  bool Passed(uint32_t node) const noexcept { return _passed.Test(node); }
+
+  void Prefetch(uint32_t id) const noexcept { _dist->Prefetch(id); }
+
+  score_t One(uint32_t id) {
+    score_t out;
+    Batch({&id, 1}, &out);
+    return out;
+  }
+
+  void Batch(std::span<const uint32_t> ids, score_t* out,
+             score_t threshold = kHnswNoThreshold) {
+    if constexpr (requires { _dist->qr; }) {
+      if (_width > 0.f) {
+        _dist->Batch(ids, out);
+        _errors.resize(ids.size());
+        _dist->qr->ScoreErrors(_dist->codes, _dist->record_size, ids,
+                               {out, ids.size()}, _errors.data());
+        Check<true>(ids, out, threshold);
+        return;
+      }
+    }
+    _dist->Batch(ids, out, threshold);
+    Check<false>(ids, out, threshold);
+  }
+
+ private:
+  static constexpr size_t kBlock = 256;
+
+  template<bool Estimates>
+  void Check(std::span<const uint32_t> ids, score_t* out, score_t threshold) {
+    doc_id_t docs[kBlock];
+    score_t scores[kBlock];
+    for (size_t first = 0; first < ids.size(); first += kBlock) {
+      const auto block =
+        ids.subspan(first, std::min(kBlock, ids.size() - first));
+      uint32_t n = 0;
+      for (size_t i = 0; i < block.size(); ++i) {
+        auto reach = out[first + i];
+        if constexpr (Estimates) {
+          reach += _width * _errors[first + i];
+        }
+        const auto doc = static_cast<doc_id_t>(block[i]) + doc_limits::min();
+        if (reach > threshold && _set->Contains(doc)) {
+          docs[n] = doc;
+          scores[n++] = out[first + i];
+        }
+      }
+      n = _filter->NarrowScores(docs, scores, n);
+      for (size_t i = 0, j = 0; j < n; ++i) {
+        if (block[i] != docs[j] - doc_limits::min()) {
+          continue;
+        }
+        _passed.Set(block[i]);
+        if constexpr (Estimates) {
+          out[first + i] = scores[j];
+        }
+        ++j;
+      }
+    }
+  }
+
+  Dist* _dist;
+  detail::LazyBitset* _set;
+  detail::TableFilter* _filter;
+  HnswVisited _passed;
+  std::vector<score_t> _errors;
+  float _width;
+};
 
 }  // namespace
 
@@ -759,6 +896,35 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   }
 }
 
+template<typename Dist>
+void HnswQuery::WalkPassing(Dist& dist, detail::TableFilter& filter,
+                            HnswSearchScratch& scratch) const {
+  const auto& graph = _data->graph;
+  const auto record = HnswCandidateBytes(_record_size, _d, _data->stats.get());
+  const auto ef = std::max(_ef, _top_k);
+  filter.Rewind();
+  auto set = detail::MakeDocSet(
+    _inner.get(), static_cast<doc_id_t>(_segment.Docs()), &filter);
+  const auto matches = set.Count();
+  HnswPassingDist passing{dist,         set,
+                          filter,       _rescore_width,
+                          graph.Size(), HnswWalkVisits(ef, graph.M0())};
+  const auto accept = [&](uint32_t node) { return passing.Passed(node); };
+  const auto budget = static_cast<uint64_t>(static_cast<double>(matches) *
+                                            ScanCandidateCost(record));
+  const bool walks = PlanHnswFilter(_filter_mode, _column_filter, graph, record,
+                                    ef, matches, nullptr)
+                       .walks;
+  if (walks && HnswSearchTopK(graph, passing, ef, scratch, accept, budget) &&
+      scratch.nearest.size() >= ef) {
+    return;
+  }
+  SDB_IF_FAILURE("irs::HnswFilteredScan") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  HnswScanTopK(SetDocs(set), graph, passing, ef, scratch, accept);
+}
+
 const HnswQuery::PreparedDistance& HnswQuery::Distance() const {
   return _distance.Get([&] {
     PreparedDistance prepared;
@@ -811,7 +977,7 @@ void HnswQuery::ScanColumn(HnswSearchScratch& s) const {
 }
 
 void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
-                      std::vector<score_t>& spreads) const {
+                      std::vector<score_t>& spreads, uint32_t top_k) const {
   auto& nearest = scratch.nearest;
   const size_t n = nearest.size();
   if (n == 0) {
@@ -830,12 +996,12 @@ void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
   reader.ScoreErrors(_data->codes.data(), _record_size, ids, estimates, errors);
   const auto z = _rescore_width;
   auto floor = std::numeric_limits<score_t>::lowest();
-  if (_top_k != 0 && n > _top_k) {
+  if (top_k != 0 && n > top_k) {
     const std::span<score_t> lower{scores.data() + 2 * n, n};
     for (size_t i = 0; i < n; ++i) {
       lower[i] = estimates[i] - z * errors[i];
     }
-    const auto kth = lower.begin() + (_top_k - 1);
+    const auto kth = lower.begin() + (top_k - 1);
     absl::c_nth_element(lower, kth, std::greater{});
     floor = *kth;
   }
@@ -858,8 +1024,10 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
   HnswSearchScratch scratch;
   std::vector<score_t> widened;
   bool wide = false;
+  auto top_k = _top_k;
   if (table && !table->Foldable()) {
     table = nullptr;
+    top_k = 0;
   }
   if (!_has_column_part || (columns && !columns->Foldable())) {
     columns = nullptr;
@@ -880,7 +1048,7 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
                  }
                  if constexpr (requires { dist.qr; }) {
                    if (spreads && _ef != 0 && _rescore_width > 0.f) {
-                     Widen(*dist.qr, scratch, widened);
+                     Widen(*dist.qr, scratch, widened, top_k);
                      wide = true;
                    }
                  }
@@ -894,6 +1062,61 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
     });
   }
   return hits;
+}
+
+score_t HnswQuery::BestLeftOut(std::span<const ScoreDoc> hits) const {
+  if (_ef != 0 && hits.size() >= _ef) {
+    return std::ranges::min(hits, {}, &ScoreDoc::score).score;
+  }
+  const auto levels = _data->graph.Levels();
+  const bool whole =
+    _ef == 0 || _inner ||
+    hits.size() + absl::c_count(levels, uint8_t{0}) >= levels.size();
+  return whole ? std::numeric_limits<score_t>::lowest()
+               : std::numeric_limits<score_t>::infinity();
+}
+
+score_t HnswQuery::KeepPassing(detail::TableFilter& filter,
+                               std::span<const score_t> spreads,
+                               std::vector<ScoreDoc>& hits) const {
+  std::vector<ScoreDoc> passed;
+  passed.reserve(hits.size());
+  auto checked = hits.size();
+  if (spreads.empty()) {
+    CheckHits(filter, hits, passed);
+  } else {
+    for (size_t i = 0; i < hits.size(); ++i) {
+      hits[i].score += spreads[i];
+    }
+    checked = CheckNearestFirst(filter, _top_k, hits, passed);
+  }
+  const auto rejected = checked - passed.size();
+  const bool enough =
+    passed.size() >= _top_k && (spreads.empty() || 2 * rejected <= hits.size());
+  auto left_out = std::numeric_limits<score_t>::lowest();
+  if (rejected != 0 && !enough) {
+    const auto best = BestLeftOut(hits);
+    const auto nearer = absl::c_count_if(
+      passed, [best](const ScoreDoc& hit) { return hit.score >= best; });
+    if (static_cast<size_t>(nearer) < _top_k && filter.MayPassBelow(best)) {
+      left_out = best;
+    }
+  }
+  hits = std::move(passed);
+  return left_out;
+}
+
+std::vector<ScoreDoc> HnswQuery::SearchPassing(
+  detail::TableFilter& filter) const {
+  SDB_IF_FAILURE("irs::HnswSearchesPassing") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  HnswSearchScratch scratch;
+  const auto& distance = Distance();
+  WithHnswDist(*_data, _query, distance.codebook, distance.panorama.get(),
+               _metric, _d, _record_size,
+               [&](auto& dist) { WalkPassing(dist, filter, scratch); });
+  return CollectHits(scratch.nearest, _segment);
 }
 
 }  // namespace irs

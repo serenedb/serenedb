@@ -1,0 +1,331 @@
+control substitution on
+
+# A nearest-neighbour query on an hnsw index whose filter on the distance
+# rejects the rows nearest to the query returns the nearest rows that pass, as
+# the same query without the index does.
+
+statement ok
+CREATE TABLE hdf (pk INTEGER PRIMARY KEY, emb FLOAT[2], grp INTEGER, rare INTEGER, plain INTEGER);
+
+statement ok
+INSERT INTO hdf
+SELECT i, [i, 0]::FLOAT[2], CASE WHEN i >= 900 THEN 1 ELSE 0 END, i % 100, i % 7
+FROM range(1000) t(i);
+
+statement ok
+CREATE INDEX hdf_none ON hdf
+  USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none')) INCLUDE (grp, rare);
+
+statement ok
+CREATE INDEX hdf_sq8 ON hdf
+  USING inverted (pk, emb hnsw (metric = 'l2')) INCLUDE (grp, rare);
+
+statement ok
+CREATE INDEX hdf_tq ON hdf
+  USING inverted (pk, emb hnsw (metric = 'l2', quant = 'tq')) INCLUDE (grp, rare);
+
+foreach mode auto walk scan
+
+statement ok
+SET sdb_hnsw_filter_mode = '${mode}';
+
+foreach idx hdf_none hdf_sq8 hdf_tq
+
+query
+SELECT pk, emb <-> [0, 0]::FLOAT[2] AS d FROM ${idx}
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk	d
+501	501
+502	502
+503	503
+
+query
+SELECT pk FROM ${idx}
+WHERE emb <-> [0, 0]::FLOAT[2] >= 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3 OFFSET 2;
+----
+pk
+502
+503
+504
+
+query
+SELECT pk FROM ${idx}
+WHERE emb <-> [0, 0]::FLOAT[2] BETWEEN 700 AND 701
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 10;
+----
+pk
+700
+701
+
+query
+SELECT pk FROM ${idx}
+WHERE emb <-> [0, 0]::FLOAT[2] < 1 OR emb <-> [0, 0]::FLOAT[2] > 600
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+0
+601
+602
+
+query
+SELECT pk FROM ${idx}
+WHERE emb <-> [0, 0]::FLOAT[2] > 996
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 10;
+----
+pk
+997
+998
+999
+
+query
+SELECT pk FROM ${idx}
+WHERE emb <-> [0, 0]::FLOAT[2] > 5000
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 10;
+----
+pk
+
+query
+SELECT pk FROM ${idx}
+WHERE grp = 1 AND emb <-> [0, 0]::FLOAT[2] > 0.5
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+900
+901
+902
+
+query
+SELECT pk FROM ${idx}
+WHERE rare = 7 AND emb <-> [0, 0]::FLOAT[2] > 250
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+307
+407
+507
+
+query
+SELECT pk FROM ${idx}
+WHERE pk % 2 = 0 AND pk < 700 AND emb <-> [0, 0]::FLOAT[2] > 400
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+402
+404
+406
+
+query
+SELECT pk FROM ${idx}
+WHERE plain = 3 AND emb <-> [0, 0]::FLOAT[2] > 400
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+402
+409
+416
+
+endloop
+
+endloop
+
+statement ok
+RESET sdb_hnsw_filter_mode;
+
+statement ok
+PREPARE hdf_beyond AS SELECT pk FROM hdf_sq8
+WHERE emb <-> $1::FLOAT[2] > $2
+ORDER BY emb <-> $1::FLOAT[2]
+LIMIT $3;
+
+query
+EXECUTE hdf_beyond([0, 0], 500, 3);
+----
+pk
+501
+502
+503
+
+statement ok
+DELETE FROM hdf WHERE pk IN (501, 503, 505);
+
+query
+SELECT pk FROM hdf_sq8
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+502
+504
+506
+
+# The nearest rows that pass lie in the last segments, and the rows near the
+# query in the first ones.
+statement ok
+CREATE TABLE hdf_seg (pk INTEGER PRIMARY KEY, emb FLOAT[2]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX hdf_seg_none ON hdf_seg USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+CREATE INDEX hdf_seg_sq8 ON hdf_seg USING inverted (pk, emb hnsw (metric = 'l2'));
+
+foreach part 0 1 2 3
+
+statement ok
+INSERT INTO hdf_seg SELECT i, [i, 0]::FLOAT[2] FROM range(${part} * 500, (${part} + 1) * 500) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hdf_seg;
+
+endloop
+
+foreach ef 5 200
+
+statement ok
+SET sdb_hnsw_ef_search = ${ef};
+
+foreach idx hdf_seg_none hdf_seg_sq8
+
+query
+SELECT pk FROM ${idx}
+WHERE emb <-> [0, 0]::FLOAT[2] > 1498
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 4;
+----
+pk
+1499
+1500
+1501
+1502
+
+query
+SELECT count(*) AS rows, min(pk) AS nearest, max(pk) AS farthest FROM (
+  SELECT pk FROM ${idx}
+  WHERE emb <-> [0, 0]::FLOAT[2] > 700
+  ORDER BY emb <-> [0, 0]::FLOAT[2]
+  LIMIT 400) t;
+----
+rows	nearest	farthest
+400	701	1100
+
+endloop
+
+endloop
+
+statement ok
+RESET sdb_hnsw_ef_search;
+
+statement ok
+CREATE TABLE hdf_cos (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+INSERT INTO hdf_cos SELECT i, [cos(i / 1000.0), sin(i / 1000.0)]::FLOAT[2] FROM range(3000) t(i);
+
+statement ok
+CREATE INDEX hdf_cos_idx ON hdf_cos USING inverted (pk, emb hnsw (metric = 'cosine'));
+
+statement ok
+CREATE INDEX hdf_ip_idx ON hdf_cos USING inverted (pk, emb hnsw (metric = 'ip'));
+
+query
+SELECT pk FROM hdf_cos_idx
+WHERE emb <=> [1, 0]::FLOAT[2] > 1 - cos(1.5005)
+ORDER BY emb <=> [1, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+1501
+1502
+1503
+
+query
+SELECT pk FROM hdf_cos_idx
+WHERE cosine_similarity(emb, [1, 0]::FLOAT[2]) < cos(1.5005)
+ORDER BY cosine_similarity(emb, [1, 0]::FLOAT[2]) DESC
+LIMIT 3;
+----
+pk
+1501
+1502
+1503
+
+query
+SELECT pk FROM hdf_ip_idx
+WHERE inner_product(emb, [1, 0]::FLOAT[2]) < cos(1.5005)
+ORDER BY inner_product(emb, [1, 0]::FLOAT[2]) DESC
+LIMIT 3;
+----
+pk
+1501
+1502
+1503
+
+statement ok
+COPY (SELECT i AS pk, [i, 0]::FLOAT[] AS emb FROM range(1000) t(i))
+TO '${__TEST_DIR__}/hdf.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW hdf_view AS
+  SELECT pk, emb::FLOAT[2] AS emb FROM read_parquet('${__TEST_DIR__}/hdf.parquet');
+
+statement ok
+CREATE INDEX hdf_view_idx ON hdf_view USING inverted (pk, emb hnsw (metric = 'l2'));
+
+query
+SELECT pk FROM hdf_view_idx
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+501
+502
+503
+
+# The walk over an inner product graph doesn't get to every row, and the rows it
+# misses are still in the answer.
+statement ok
+CREATE TABLE hdf_ip (pk INTEGER, emb FLOAT[4]);
+
+statement ok
+INSERT INTO hdf_ip SELECT i, list_transform(range(4), lambda x:
+  ((hash((i % 5) * 1000 + x) % 2000) / 1000.0 - 1) + ((hash(i * 1000 + x + 7) % 2000) / 1000.0 - 1) * 0.05)::FLOAT[4]
+FROM range(1500) t(i);
+
+statement ok
+CREATE INDEX hdf_ip_none ON hdf_ip USING inverted (pk, emb hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX hdf_ip_sq8 ON hdf_ip USING inverted (pk, emb hnsw (metric = 'ip'));
+
+foreach idx hdf_ip_none hdf_ip_sq8
+
+query
+SELECT pk % 5 AS cluster, count(*) AS rows FROM (
+  SELECT pk FROM ${idx}
+  WHERE emb <#> [0.5, 0.5, 0.5, 0.5]::FLOAT[4] > -0.33
+  ORDER BY emb <#> [0.5, 0.5, 0.5, 0.5]::FLOAT[4]
+  LIMIT 2000) t
+GROUP BY 1 ORDER BY 1;
+----
+cluster	rows
+0	300
+2	300
+3	300
+4	300
+
+endloop

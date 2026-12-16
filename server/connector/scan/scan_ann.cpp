@@ -209,14 +209,20 @@ void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
     l.score_fetcher.Clear();
     const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
     auto* table = BeginVerify(l.col_verify, seg, g, l);
+    auto* columns = BeginColumnVerify(seg, g, l);
+    if (g.ann.rescore && g.vector_scorer->RanksByCodes() &&
+        !l.col_verify.Foldable()) {
+      auto* rescorer = SegmentRescorer(g, l, unit.seg);
+      l.col_verify.SetRescorer(rescorer);
+      l.column_verify.SetRescorer(rescorer);
+    }
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that ranks by score has a scorer to rank with");
-    auto plan =
-      irs::ann::MakeRoot(seg_query, {.scorer = *g.scorer_obj,
-                                     .fetcher = l.score_fetcher,
-                                     .table = table,
-                                     .columns = BeginColumnVerify(seg, g, l),
-                                     .k = l.collector->K()});
+    auto plan = irs::ann::MakeRoot(seg_query, {.scorer = *g.scorer_obj,
+                                               .fetcher = l.score_fetcher,
+                                               .table = table,
+                                               .columns = columns,
+                                               .k = l.collector->K()});
     EnsurePlanned(plan != nullptr);
     l.root = std::move(plan);
   }

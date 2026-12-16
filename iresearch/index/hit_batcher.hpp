@@ -47,17 +47,19 @@ class HitBatcher {
   HitBatcher& operator=(const HitBatcher&) = delete;
   ~HitBatcher();
 
-  // `filters` are this segment's ACTIVE pushed `.col`/score table filters,
-  // applied in-scan (RowGroup::Scan-style: codec Filter narrows survivors,
+  // `filters` are this segment's ACTIVE pushed `.col` table filters, applied
+  // in-scan (RowGroup::Scan-style: codec Filter narrows survivors,
   // decoded once into the projected output slot then Sliced). The caller has
   // already classified them against the segment's whole-file statistics
   // (ClassifySegmentColFilters) -- no re-check here, and `states` is the
-  // worker's filter-state cache backing them. Both empty/null on the
-  // count/top-k paths, where the plan applies the filters instead.
+  // worker's filter-state cache backing them. `score_filter` filters the
+  // staged scores before the `.col` pass. All empty/null on the count/top-k
+  // paths, where the plan applies the filters instead.
   void BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                     duckdb::ClientContext* context,
                     ColFilterStateCache* states = nullptr,
-                    std::span<const ColFilterSpec> filters = {});
+                    std::span<const ColFilterSpec> filters = {},
+                    detail::TableFilter* score_filter = nullptr);
 
   void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
                      uint64_t last, std::vector<duckdb::FileRange>& out) const;
@@ -197,11 +199,9 @@ class HitBatcher {
 
   // Pushed table filters: the per-segment chain rebuilt by BeginSegment from
   // the segment's active specs. `_score_filter` is the (computed) score-column
-  // filter, applied on `_scores` before the `.col` pass; its state is owned by
-  // the worker's ColFilterStateCache.
+  // filter, applied on `_scores` before the `.col` pass.
   ColFilterChain _filters;
-  const duckdb::TableFilter* _score_filter = nullptr;
-  duckdb::TableFilterState* _score_state = nullptr;
+  detail::TableFilter* _score_filter = nullptr;
 
   duckdb::buffer_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;

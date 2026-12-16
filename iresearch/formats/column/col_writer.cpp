@@ -105,7 +105,7 @@ ColWriter::Column& ColWriter::AddColumn(field_id id, uint32_t parts,
   SDB_ASSERT(whole || !_deferred);
   const bool added = _by_id.try_emplace(id, _columns.size()).second;
   SDB_ASSERT(added);
-  return *_columns.emplace_back(std::make_unique<Column>(parts, whole));
+  return _columns.emplace_back(parts, whole);
 }
 
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
@@ -113,7 +113,7 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
   SDB_ASSERT(options.row_group_size != 0);
   options.codec_params.tier = _tier;
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
-    auto& column = *_columns[it->second];
+    auto& column = _columns[it->second];
     SDB_ASSERT(column.whole && column.parts.front().writer);
     auto& existing = *column.parts.front().writer;
     SDB_ASSERT(existing.Type() == type && existing.Options() == options);
@@ -159,7 +159,7 @@ void ColWriter::PlanParts(field_id id, uint32_t parts) {
 ColWriter::Column& ColWriter::ColumnOf(field_id id) {
   const auto it = _by_id.find(id);
   SDB_ASSERT(it != _by_id.end());
-  return *_columns[it->second];
+  return _columns[it->second];
 }
 
 ColWriter::ColumnEntry& ColWriter::PartOf(field_id id, uint32_t part) {
@@ -214,7 +214,7 @@ void ColWriter::Rollback() noexcept { _reader.reset(); }
 void ColWriter::Reorder(uint64_t rows, std::span<const uint32_t> new2old) {
   SDB_ASSERT(new2old.empty() || new2old.size() == rows);
   for (auto& column : _columns) {
-    auto& writer = *column->parts.front().writer;
+    auto& writer = *column.parts.front().writer;
     writer.PadNullsTo(rows);
     writer.Reorder(new2old);
   }
@@ -224,8 +224,8 @@ std::vector<irs::StagedColumn> ColWriter::Snapshot(uint64_t rows) const {
   std::vector<irs::StagedColumn> columns;
   columns.reserve(_columns.size());
   for (const auto& column : _columns) {
-    const auto& entry = column->parts.front();
-    SDB_ASSERT(column->whole && entry.writer);
+    const auto& entry = column.parts.front();
+    SDB_ASSERT(column.whole && entry.writer);
     const auto& writer = *entry.writer;
     columns.push_back(irs::StagedColumn{.id = writer.Id(),
                                         .type = writer.Type(),
@@ -239,7 +239,7 @@ ColWriter::StagedSize ColWriter::Staged() const noexcept {
   StagedSize size;
   for (const auto& column : _columns) {
     size_t bytes = 0;
-    for (const auto& part : column->parts) {
+    for (const auto& part : column.parts) {
       if (part.writer) {
         bytes += part.writer->StagedBytes();
       }
@@ -279,8 +279,8 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
     return true;
   }
   for (auto& column : _columns) {
-    auto& entry = column->parts.front();
-    if (!column->whole || !entry.writer) {
+    auto& entry = column.parts.front();
+    if (!column.whole || !entry.writer) {
       continue;
     }
     if (!progress()) {
@@ -295,7 +295,7 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
                                _row_group_starts.begin() + row_groups);
   meta.columns.reserve(_columns.size());
   for (auto& column : _columns) {
-    meta.columns.push_back(Assemble(*column));
+    meta.columns.push_back(Assemble(column));
   }
   const auto out = _file.Finish();
   auto file =

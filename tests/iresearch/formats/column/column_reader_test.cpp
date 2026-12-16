@@ -55,6 +55,7 @@
 #include <iresearch/formats/column/norm_column_reader.hpp>
 #include <iresearch/formats/column/norm_writer.hpp>
 #include <iresearch/formats/column/norms_writer.hpp>
+#include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_norms.hpp>
 #include <iresearch/formats/column/variant_column_reader.hpp>
 #include <iresearch/formats/format_utils.hpp>
@@ -8727,6 +8728,37 @@ TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
             src.Column(kFull)->DataBlocks().size());
 }
 
+TEST_F(ColumnReaderTest, OnlyColumnsWithoutListsStreamTheirFrames) {
+  const duckdb::LogicalType number = duckdb::LogicalType::BIGINT;
+  const duckdb::LogicalType text = duckdb::LogicalType::VARCHAR;
+  const auto list = duckdb::LogicalType::LIST(text);
+  const auto variant = duckdb::LogicalType::VARIANT();
+  const duckdb::LogicalType streamed[] = {
+    number,
+    text,
+    duckdb::LogicalType::STRUCT({{"a", number}, {"b", text}}),
+    duckdb::LogicalType::ARRAY(text, 3),
+  };
+  for (const auto& type : streamed) {
+    EXPECT_TRUE(irs::StreamsFrames(type)) << type.ToString();
+  }
+  const duckdb::LogicalType walked[] = {
+    list,
+    variant,
+    duckdb::LogicalType::MAP(text, text),
+    duckdb::LogicalType::STRUCT({{"b", text}, {"tags", list}}),
+    duckdb::LogicalType::STRUCT({{"b", text}, {"any", variant}}),
+    duckdb::LogicalType::TUPLE(std::vector<duckdb::LogicalType>{text, list}),
+    duckdb::LogicalType::UNION({{"n", number}, {"tags", list}}),
+    duckdb::LogicalType::ARRAY(list, 3),
+    duckdb::LogicalType::STRUCT(
+      {{"b", text}, {"c", duckdb::LogicalType::ARRAY(list, 3)}}),
+  };
+  for (const auto& type : walked) {
+    EXPECT_FALSE(irs::StreamsFrames(type)) << type.ToString();
+  }
+}
+
 TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
   constexpr irs::field_id kId = 1;
   constexpr uint64_t kFirstRows = 3000;
@@ -8743,6 +8775,11 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
                                   {"b", duckdb::LogicalType::VARCHAR}}),
      "CASE WHEN i % 6 = 0 THEN NULL ELSE {'a': i, 'b': 'permuted-field-' || "
      "i} END"},
+    {duckdb::LogicalType::STRUCT(
+       {{"tags", duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)},
+        {"b", duckdb::LogicalType::VARCHAR}}),
+     "CASE WHEN i % 6 = 0 THEN NULL ELSE {'tags': ['permuted-tag-' || (i % 5), "
+     "NULL], 'b': 'permuted-field-' || i} END"},
   };
   for (const auto& [type, expr] : cases) {
     SCOPED_TRACE(type.ToString());

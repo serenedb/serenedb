@@ -78,7 +78,7 @@ class ColWriter final {
     return it == self._by_id.end()
              ? static_cast<Writer*>(nullptr)
              : static_cast<Writer*>(
-                 self._columns[it->second]->parts.front().writer.get());
+                 self._columns[it->second].parts.front().writer.get());
   }
 
   void Reorder(uint64_t rows, std::span<const uint32_t> new2old);
@@ -154,7 +154,7 @@ class ColWriter final {
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;
-  std::vector<std::unique_ptr<Column>> _columns;
+  std::vector<Column> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;
   bool _committed = false;

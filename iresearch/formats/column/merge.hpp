@@ -125,8 +125,8 @@ class ColumnMerger {
   class OrderedCursor;
   class PermutedCursor;
   class DistinctMerger;
-  class FillItem;
-  class CopyItem;
+  class Filler;
+  class Copier;
   class ColumnItem;
   class PartItem;
 

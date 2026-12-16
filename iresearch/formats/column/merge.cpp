@@ -39,6 +39,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/formats/column/col_writer.hpp"
@@ -775,17 +776,17 @@ class ColumnMerger::DistinctMerger {
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
 
-class ColumnMerger::FillItem final : public MergeItem {
+class ColumnMerger::Filler {
  public:
-  FillItem(std::unique_ptr<Cursor> cursor, ColumnWriter& cw, uint64_t end,
-           DistinctMerger* distinct = nullptr, std::vector<bool> stored = {})
+  Filler(std::unique_ptr<Cursor> cursor, ColumnWriter& cw, uint64_t end,
+         DistinctMerger* distinct = nullptr, std::vector<bool> stored = {})
     : _cursor{std::move(cursor)},
       _cw{&cw},
       _end{end},
       _distinct{distinct},
       _stored{std::move(stored)} {}
 
-  bool Step() final {
+  bool Step() {
     if (!_pending.values && _cursor) {
       if (!_cursor->Next(_pending)) {
         _cursor.reset();
@@ -820,10 +821,10 @@ class ColumnMerger::FillItem final : public MergeItem {
   Batch _pending;
 };
 
-class ColumnMerger::CopyItem final : public MergeItem {
+class ColumnMerger::Copier {
  public:
-  CopyItem(ColumnMerger& merger, field_id column, const ColumnRange& range,
-           ColumnWriter& cw)
+  Copier(ColumnMerger& merger, field_id column, const ColumnRange& range,
+         ColumnWriter& cw)
     : _first{range.first},
       _begin{range.begin},
       _end{range.end},
@@ -837,7 +838,7 @@ class ColumnMerger::CopyItem final : public MergeItem {
                                 _starts.begin());
   }
 
-  bool Step() final {
+  bool Step() {
     const auto rows =
       std::min(_first + (_end - _begin), _from.Column().RowCount());
     if (_at < rows) {
@@ -895,7 +896,7 @@ class ColumnMerger::ColumnItem final : public MergeItem {
   ColWriter* _output;
   ColumnWriter* _cw;
   std::optional<DistinctMerger> _distinct;
-  FillItem _fill;
+  Filler _fill;
 };
 
 class ColumnMerger::PartItem final : public MergeItem {
@@ -920,14 +921,15 @@ class ColumnMerger::PartItem final : public MergeItem {
       }
       const auto& range = _ranges[_next++];
       if (range.input == ColumnRange::kEncode) {
-        _run = std::make_unique<FillItem>(
-          _merger->RangeCursor(_column, range.begin, range.end), *_cw,
-          range.end);
+        _run.emplace(std::in_place_type<Filler>,
+                     _merger->RangeCursor(_column, range.begin, range.end),
+                     *_cw, range.end);
       } else {
-        _run = std::make_unique<CopyItem>(*_merger, _column, range, *_cw);
+        _run.emplace(std::in_place_type<Copier>, *_merger, _column, range,
+                     *_cw);
       }
     }
-    if (!_run->Step()) {
+    if (!std::visit([](auto& run) { return run.Step(); }, *_run)) {
       _run.reset();
     }
     return true;
@@ -940,7 +942,7 @@ class ColumnMerger::PartItem final : public MergeItem {
   std::span<const ColumnRange> _ranges;
   ColWriter* _output;
   ColumnWriter* _cw;
-  std::unique_ptr<MergeItem> _run;
+  std::optional<std::variant<Filler, Copier>> _run;
   size_t _next = 0;
 };
 

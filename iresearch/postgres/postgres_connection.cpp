@@ -54,7 +54,6 @@ void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const std
 
 bool PostgresConnection::Run(optional_ptr<ClientContext> context, const std::string &query,
                              const PostgresParameters &params, int result_format, irs::pg::Result &result) {
-	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	auto &conn = GetConn();
 	const bool ok = params.Empty() && result_format == 0
@@ -95,7 +94,6 @@ void PostgresConnection::Execute(optional_ptr<ClientContext> context, const std:
 }
 
 std::vector<std::unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const std::string &queries) {
-	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	std::vector<irs::pg::Result> collected;
 	const bool ok = GetConn().Execute(queries, collected);

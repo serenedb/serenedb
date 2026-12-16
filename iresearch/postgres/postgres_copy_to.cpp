@@ -12,7 +12,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/pg/copy_binary.hpp"
 #include "iresearch/pg/protocol.hpp"
 #include "iresearch/pg/serialize.hpp"
@@ -74,7 +73,6 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 		irs::pg::SetCopyText(*state.context, '\t', "\\N");
 	}
 	state.header = state.format == PostgresCopyFormat::BINARY;
-	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	const bool ok = GetConn().StartCopyIn(query);
 	LogQuery(context, query, start);
@@ -223,7 +221,6 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 
 void PostgresConnection::FinishCopyTo(PostgresCopyState &state) {
 	auto &conn = GetConn();
-	TaskScheduler::BlockingScope blocking;
 	if (state.format == PostgresCopyFormat::BINARY) {
 		std::string trailer;
 		if (state.header) {

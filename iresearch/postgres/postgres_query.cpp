@@ -9,7 +9,6 @@
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/postgres/storage/postgres_table_entry.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
@@ -192,11 +191,7 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 		auto &conn = con.GetConn();
 		irs::pg::Result described;
 		auto start = std::chrono::steady_clock::now();
-		bool prepared;
-		{
-			TaskScheduler::BlockingScope blocking;
-			prepared = conn.Describe(schema_sql, described);
-		}
+		const bool prepared = conn.Describe(schema_sql, described);
 		PostgresConnection::LogQuery(context, schema_sql, start);
 		if (!prepared) {
 			throw BinderException("Failed to prepare query \"%s\": %s", schema_sql, conn.ErrorText());

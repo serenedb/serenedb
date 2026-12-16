@@ -170,9 +170,10 @@ optional_ptr<LogicalGet> RowGroupPruner::FindLogicalGet(LogicalOperator &child, 
                                                         ColumnIndex &column_index) {
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = key.Binding();
-	std::vector<JoinFilterPushdownColumn> columns {std::move(column)};
+	std::vector<JoinFilterPushdownColumn> columns;
+	columns.push_back(std::move(column));
 	std::vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets,
+	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, columns, pushdown_targets,
 	                                                      EqualityPropagation::DISABLED, false, true);
 
 	if (pushdown_targets.size() != 1) {

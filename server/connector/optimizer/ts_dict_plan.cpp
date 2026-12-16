@@ -900,6 +900,26 @@ connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
   return walk(expr) ? col : connector::kInvalidColumnId;
 }
 
+const duckdb::BoundColumnRefExpression* OnlyColumn(
+  const duckdb::Expression& expr) {
+  const duckdb::BoundColumnRefExpression* column = nullptr;
+  const auto walk = [&](this auto& self, const duckdb::Expression& e) -> bool {
+    if (e.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+      const auto& ref = e.Cast<duckdb::BoundColumnRefExpression>();
+      if (column && column->Binding() != ref.Binding()) {
+        return false;
+      }
+      column = &ref;
+      return true;
+    }
+    bool one = true;
+    duckdb::ExpressionIterator::EnumerateChildren(
+      e, [&](const duckdb::Expression& child) { one = one && self(child); });
+    return one;
+  };
+  return walk(expr) ? column : nullptr;
+}
+
 bool IsIncludedColumn(connector::ColumnId col, const PlannedScan& scan) {
   const auto* info = scan.Bind().relation.inverted_config->FindColumnInfo(col);
   return info && info->IsStored();
@@ -2412,40 +2432,21 @@ void ClaimTsDictFilter(
   });
 }
 
-void PushTsDictColumnFilters(std::unique_ptr<duckdb::LogicalOperator>& op) {
-  for (auto& child : op->children) {
-    PushTsDictColumnFilters(child);
+bool IResearchPushdownRemainingFilter(
+  duckdb::LogicalGet& get, std::unique_ptr<duckdb::Expression>& filter) {
+  if (!get.bind_data->Cast<connector::ScanBindData>().ts_dict.Active()) {
+    return false;
   }
-  if (op->type != duckdb::LogicalOperatorType::LOGICAL_FILTER) {
-    return;
+  const PlannedScan scan{get};
+  const auto* column = OnlyColumn(*filter);
+  if (!column || !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
+    return false;
   }
-  auto& filter = op->Cast<duckdb::LogicalFilter>();
-  const auto* bind = SearchBindOf(*op->children[0]);
-  if (!bind || !bind->ts_dict.Active() || !filter.projection_map.empty()) {
-    return;
-  }
-  PlannedScan scan{op->children[0]->Cast<duckdb::LogicalGet>()};
-  auto& exprs = filter.expressions;
-  size_t out = 0;
-  for (auto& expr : exprs) {
-    if (!IsReadableColumn(ColumnFilterTarget(*expr, scan), scan)) {
-      exprs[out++] = std::move(expr);
-      continue;
-    }
-    duckdb::ProjectionIndex column;
-    duckdb::ExpressionIterator::VisitExpression<
-      duckdb::BoundColumnRefExpression>(
-      *expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-        column = ref.Binding().column_index;
-      });
-    scan.Get().table_filters.PushFilter(
-      column, std::make_unique<duckdb::ExpressionFilter>(
-                ColumnFormOf(std::move(expr))));
-  }
-  exprs.erase(exprs.begin() + out, exprs.end());
-  if (exprs.empty()) {
-    op = std::move(op->children[0]);
-  }
+  const auto column_index = column->Binding().column_index;
+  get.table_filters.PushFilter(column_index,
+                               std::make_unique<duckdb::ExpressionFilter>(
+                                 ColumnFormOf(std::move(filter))));
+  return true;
 }
 
 }  // namespace sdb::optimizer

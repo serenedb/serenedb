@@ -189,12 +189,11 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
     return handle;
   }
   bool download = false;
-  std::string etag;
-  duckdb::idx_t known_size = 0;
   if (file.extended_info) {
     file.extended_info->TryGetOption("force_full_download", download);
-    if (file.extended_info->TryGetOption("etag", etag) &&
-        file.extended_info->TryGetOption("file_size", known_size)) {
+    if (file.extended_info->etag && file.extended_info->file_size.IsValid()) {
+      const auto& etag = *file.extended_info->etag;
+      const auto known_size = file.extended_info->file_size.GetIndex();
       uint64_t version = 0;
       const auto [end, ec] =
         fast_float::from_chars(etag.data(), etag.data() + etag.size(), version);
@@ -411,16 +410,16 @@ bool SimulatedObjectStore::ListFilesExtended(
   for (const auto& [name, object] : listed) {
     duckdb::OpenFileInfo file{name};
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
-    auto& info = file.extended_info->options;
-    info.emplace("file_size", duckdb::Value::UBIGINT(object->bytes.size()));
-    info.emplace("etag", duckdb::Value{absl::StrCat(object->version)});
-    info.emplace("last_modified", duckdb::Value::TIMESTAMP(object->written));
+    auto& info = *file.extended_info;
+    info.file_size = object->bytes.size();
+    info.etag = absl::StrCat(object->version);
+    info.last_modified = object->written;
     callback(file);
   }
   for (const auto& name : directories) {
     duckdb::OpenFileInfo file{name};
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
-    file.extended_info->options.emplace("type", duckdb::Value{"directory"});
+    file.extended_info->directory = true;
     callback(file);
   }
   return !listed.empty() || !directories.empty();

@@ -7,6 +7,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/thread.hpp"
 #include "iresearch/storage/block_allocator.hpp"
+#include "lightweightsemaphore.h"
 
 #ifndef DUCKDB_NO_THREADS
 #include <functional>
@@ -120,6 +121,7 @@ struct TaskSchedulerSpare {
 	std::unique_ptr<TaskSchedulerThread> thread;
 	std::atomic<bool> marker {true};
 	std::atomic<bool> done {false};
+	duckdb_moodycamel::LightweightSemaphore wake;
 };
 
 TaskSchedulerPool::TaskSchedulerPool(DatabaseInstance &db_p)
@@ -203,6 +205,21 @@ void TaskSchedulerPool::ReapSpares() {
 #endif
 }
 
+bool TaskSchedulerPool::Rest(TaskScheduler &scheduler, TaskSchedulerSpare &spare) {
+	{
+		absl::MutexLock guard(spare_lock);
+		if (spares_stopped || !spare.marker.load()) {
+			return false;
+		}
+		resting.push_back(&spare);
+	}
+	if (!spare.wake.wait(TaskScheduler::INITIAL_FLUSH_WAIT)) {
+		scheduler.FlushThread();
+		spare.wake.wait();
+	}
+	return spare.marker.load();
+}
+
 void TaskSchedulerPool::StopSpares(TaskScheduler &scheduler) {
 #ifndef DUCKDB_NO_THREADS
 	std::vector<std::unique_ptr<TaskSchedulerSpare>> stopped;
@@ -212,6 +229,10 @@ void TaskSchedulerPool::StopSpares(TaskScheduler &scheduler) {
 		for (auto &spare : spares) {
 			spare->marker = false;
 		}
+		for (auto *spare : resting) {
+			spare->wake.signal();
+		}
+		resting.clear();
 		stopped = std::move(spares);
 		spares.clear();
 	}
@@ -228,11 +249,19 @@ bool TaskSchedulerPool::SpawnSpare(TaskScheduler &scheduler) {
 	if (spares_stopped) {
 		return false;
 	}
+	if (!resting.empty()) {
+		resting.back()->wake.signal();
+		resting.pop_back();
+		return true;
+	}
 	ReapSpares();
 	auto spare = std::make_unique<TaskSchedulerSpare>();
 	try {
-		spare->thread = std::make_unique<TaskSchedulerThread>([&scheduler, spare_ptr = spare.get()] {
-			scheduler.ExecuteSpare(&spare_ptr->marker);
+		spare->thread = std::make_unique<TaskSchedulerThread>([&scheduler, this, spare_ptr = spare.get()] {
+			do {
+				scheduler.ExecuteSpare(&spare_ptr->marker);
+			} while (Rest(scheduler, *spare_ptr));
+			scheduler.FlushThread();
 			spare_ptr->done = true;
 		});
 	} catch (std::exception &ex) {

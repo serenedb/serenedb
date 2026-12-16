@@ -35,8 +35,8 @@ public:
 	}
 
 public:
-	std::vector<std::reference_wrapper<Matcher>> matchers;
 	bool dispatch_on_literal = false;
+	std::vector<std::reference_wrapper<Matcher>> matchers;
 };
 
 } // namespace duckdb

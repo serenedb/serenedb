@@ -98,6 +98,7 @@ public:
 	}
 	//! Reads the blocks left to scan into memory from any thread, whole bodies if asked
 	void FetchBlocks(bool whole = false);
+	bool TryFetchBlocksWithoutWaiting();
 	//! The most bytes FetchBlocks reads, for budgeting reads scheduled ahead
 	idx_t BlockBytes() const;
 	//! Whether batch lengths can be read from the headers alone
@@ -177,7 +178,9 @@ private:
 	//! Plans the body ranges a projection needs once the block header is in memory
 	void PlanProjectedBlock(const ArrowIpcBlock &block, FetchedBlock &fetched, std::vector<FileRead> &reads);
 	//! Runs planned reads, at the same time when the file is remote
-	void ReadAll(const std::vector<FileRead> &reads);
+	bool ReadAll(const std::vector<FileRead> &reads, bool without_waiting);
+	bool FetchBlocks(bool whole, bool without_waiting);
+	bool BlocksResident() const;
 	void ReadInPlace(idx_t location, idx_t size);
 	const_data_ptr_t Mapped(idx_t location, idx_t size) const;
 	std::shared_ptr<void> MappedOwner(idx_t begin, idx_t end) const;

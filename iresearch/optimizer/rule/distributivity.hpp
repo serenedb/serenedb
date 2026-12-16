@@ -22,7 +22,7 @@ public:
 	                             bool is_root) override;
 
 private:
-	void AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set);
+	idx_t AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set, bool merge_volatile);
 	std::unique_ptr<Expression> ExtractExpression(BoundConjunctionExpression &conj, idx_t idx, const Expression &expr);
 };
 

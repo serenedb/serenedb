@@ -22,6 +22,8 @@
 namespace duckdb {
 class TableFunction;
 class TableFunctionSet;
+class TableFunctionFileReaderOptions;
+class TableFunctionMultiFileWrapper;
 class TableFilterSet;
 class LogicalGet;
 class Expression;
@@ -215,22 +217,24 @@ public:
 	                                                            optional_ptr<FunctionData> bind_data);
 
 	MultiFileReaderBindData BindUnionReader(ClientContext &context, std::vector<LogicalType> &return_types,
-	                                        std::vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
-	                                        BaseFileReaderOptions &options, MultiFileOptions &file_options);
+	                                        std::vector<Identifier> &names, MultiFileList &files,
+	                                        MultiFileBindData &result, TableFunctionFileReaderOptions &options,
+	                                        MultiFileOptions &file_options);
 
 	//! Bind the schema on the first file only
 	MultiFileReaderBindData BindFirstReader(ClientContext &context, std::vector<LogicalType> &return_types,
-	                                        std::vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
-	                                        BaseFileReaderOptions &options, MultiFileOptions &file_options);
+	                                        std::vector<Identifier> &names, MultiFileList &files,
+	                                        MultiFileBindData &result, TableFunctionFileReaderOptions &options,
+	                                        MultiFileOptions &file_options);
 	//! Bind the schema on the first "maximum_sample_files" files, combining the schemas of the sampled files
 	MultiFileReaderBindData BindSampledReader(ClientContext &context, std::vector<LogicalType> &return_types,
 	                                          std::vector<Identifier> &names, MultiFileList &files,
-	                                          MultiFileBindData &result, BaseFileReaderOptions &options,
+	                                          MultiFileBindData &result, TableFunctionFileReaderOptions &options,
 	                                          MultiFileOptions &file_options);
 
 	MultiFileReaderBindData BindReader(ClientContext &context, std::vector<LogicalType> &return_types,
 	                                   std::vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
-	                                   BaseFileReaderOptions &options, MultiFileOptions &file_options);
+	                                   TableFunctionFileReaderOptions &options, MultiFileOptions &file_options);
 
 	DUCKDB_API virtual ReaderInitializeType InitializeReader(MultiFileReaderData &reader_data,
 	                                                         const MultiFileBindData &bind_data,
@@ -255,9 +259,9 @@ public:
 	                                                           const OpenFileInfo &file, idx_t file_idx,
 	                                                           const MultiFileBindData &bind_data);
 	DUCKDB_API virtual std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
-	                                                           BaseFileReaderOptions &options,
-	                                                           const MultiFileOptions &file_options,
-	                                                           MultiFileReaderInterface &interface);
+	                                                                TableFunctionFileReaderOptions &options,
+	                                                                const MultiFileOptions &file_options,
+	                                                                TableFunctionMultiFileWrapper &interface);
 
 	//! Get partition info
 	DUCKDB_API virtual TablePartitionInfo GetPartitionInfo(ClientContext &context,
@@ -277,7 +281,7 @@ public:
 
 	DUCKDB_API virtual std::unique_ptr<MultiFileReader> Copy() const;
 
-	DUCKDB_API virtual FileGlobInput GetGlobInput(MultiFileReaderInterface &interface);
+	DUCKDB_API virtual FileGlobInput GetGlobInput(TableFunctionMultiFileWrapper &interface);
 
 protected:
 	//! Used in errors to report which function is using this MultiFileReader

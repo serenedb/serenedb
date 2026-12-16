@@ -8,7 +8,7 @@ split: page
 sidebar_position: 3
 ---
 
-This page contains SereneDB's built-in limit values. To check the value of a setting on your system, use the `current_setting` function.
+This page contains SereneDB's built-in limit values. To check the value of a setting on your system, use the `current_setting` function. [Error codes](./error-codes.md#class-54-program-limit-exceeded) lists the codes of the errors a query gets past a limit.
 
 ## Limit Values
 

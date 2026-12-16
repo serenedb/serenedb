@@ -12,6 +12,7 @@
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
+#include <absl/base/call_once.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/query_context.hpp"
@@ -54,10 +55,10 @@ public:
 public:
 	//! Get shared ownership of the underlying FileHandle
 	DUCKDB_API std::shared_ptr<FileHandle> GetFileHandle();
-	DUCKDB_API void MapLocalFile();
 	//! Read [nr_bytes] bytes at the requested [location].
 	//! Returns a buffer handle group that keeps the data pinned in memory.
 	DUCKDB_API FileBufferHandleGroup Read(idx_t nr_bytes, idx_t location);
+	DUCKDB_API std::optional<FileBufferHandleGroup> TryReadResident(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool ReadAhead(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool CacheAllowed() const;
 	DatabaseInstance &GetDatabase() const {
@@ -84,6 +85,8 @@ private:
 	std::shared_ptr<InputFile> GetInputFile();
 	FileBufferHandleGroup ReadUncached(idx_t nr_bytes, idx_t location);
 	FileBufferHandleGroup ReadMapped(idx_t nr_bytes, idx_t location);
+	FileBufferHandleGroup PinMapped(idx_t nr_bytes, idx_t location);
+	void Map();
 	//! Record a timed read of a local file into the throughput estimate
 	void RecordReadThroughput(double total_seconds, idx_t bytes);
 
@@ -113,6 +116,7 @@ private:
 
 	//! Current position (if non-seeking reads)
 	idx_t position;
+	absl::once_flag mapped;
 	std::shared_ptr<MappedRowSource> rows;
 
 	//! Throughput fitted from this handle's own uncached reads, used for local files (remote files measure their
@@ -137,12 +141,11 @@ public:
 	DUCKDB_API std::unique_ptr<CachingFileHandle> OpenFile(QueryContext context, const OpenFileInfo &path,
 	                                                  const FileOpenFlags &flags,
 	                                                  optional_ptr<FileOpener> opener = nullptr);
-
-private:
 	//! Whether reads of [path] go through the external file cache: remote files, and local ones when
 	//! cache_local_files is set
 	static bool ShouldCacheFile(DatabaseInstance &db, const std::string &path);
 
+private:
 	//! The Client FileSystem (needs to be client-specific so we can do, e.g., HTTPFS profiling)
 	FileSystem &file_system;
 	//! The DatabaseInstance.

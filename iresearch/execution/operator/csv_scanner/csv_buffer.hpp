@@ -113,6 +113,8 @@ private:
 	std::shared_ptr<CSVBufferHandle> CreatePin();
 
 private:
+	//! If this is a random access buffer
+	bool random_access = false;
 	ClientContext &context;
 	//! Serializes loading and pinning of this buffer, so concurrent loads read the byte range only once
 	absl::Mutex load_lock;
@@ -121,8 +123,6 @@ private:
 	idx_t requested_size;
 	//! Global position from the CSV File where this buffer starts
 	idx_t global_csv_start = 0;
-	//! If this is a random access buffer
-	bool random_access = false;
 	//! Buffer Index, used as a batch index for insertion-order preservation
 	idx_t buffer_idx = 0;
 	//! -------- Allocated Block ---------//

@@ -169,8 +169,12 @@ public:
 	RowRanges(Allocator &allocator, RowSource &source, idx_t start, idx_t size, idx_t range_bytes,
 	          bool piece_aligned = false);
 
-	static idx_t RangeBytes(idx_t data_size, idx_t threads, idx_t min_bytes, idx_t max_bytes) {
-		return MinValue(MaxValue(data_size / (MaxValue<idx_t>(threads, 1) * RANGES_PER_THREAD), min_bytes), max_bytes);
+	static constexpr idx_t MIN_RANGE_BYTES = idx_t(1) << 20;
+	static constexpr idx_t MAX_RANGE_BYTES = idx_t(1) << 23;
+
+	static idx_t RangeBytes(idx_t data_size, idx_t threads, idx_t max_bytes = MAX_RANGE_BYTES) {
+		return MinValue(MaxValue(data_size / (MaxValue<idx_t>(threads, 1) * RANGES_PER_THREAD), MIN_RANGE_BYTES),
+		                max_bytes);
 	}
 
 	bool Claim(idx_t &range);
@@ -201,6 +205,7 @@ public:
 	idx_t RangeCount() const {
 		return range_count.load(std::memory_order_acquire);
 	}
+	idx_t MaxThreads(ClientContext &context) const;
 	bool Intake() const {
 		return intake;
 	}

@@ -34,7 +34,14 @@ void PostgresTransaction::Start() {
 void PostgresTransaction::Commit() {
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_FINISHED;
-		GetConnectionRaw().Execute(GetContext(), "COMMIT");
+		auto &con = GetConnectionRaw();
+		try {
+			con.Execute(GetContext(), "COMMIT");
+		} catch (const std::exception &) {
+			if (!IsReadOnly() || con.GetConn().IsOpen()) {
+				throw;
+			}
+		}
 	}
 	std::vector<std::pair<std::reference_wrapper<PostgresCatalogSet>, std::string>> to_promote;
 	{

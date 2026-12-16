@@ -58,7 +58,6 @@
 #include "mock_tokenizer.hpp"
 #include "test_alloc.hpp"
 #include "test_resources.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace {
 

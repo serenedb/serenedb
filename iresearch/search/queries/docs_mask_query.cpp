@@ -31,7 +31,6 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 namespace {

@@ -878,7 +878,7 @@ std::unique_ptr<duckdb::TableAppend> SearchTableEntry::BeginAppend(
   transaction.SearchTxn().RegisterWriter(_storage, *this);
   RequireCurrentSchema();
   return std::make_unique<SearchAppend>(context, *this, _storage,
-                                         transaction.SearchTxn());
+                                        transaction.SearchTxn());
 }
 
 namespace {
@@ -1233,10 +1233,8 @@ void VerifyExistingChunk(duckdb::ClientContext& context,
 
 }  // namespace
 
-std::unique_ptr<duckdb::CreateTableInfo> SearchTableEntry::Definition()
-  const {
-  return irs::utils::downCast<duckdb::CreateTableInfo>(
-    GetInfo());
+std::unique_ptr<duckdb::CreateTableInfo> SearchTableEntry::Definition() const {
+  return irs::utils::downCast<duckdb::CreateTableInfo>(GetInfo());
 }
 
 std::unique_ptr<SearchTableEntry> SearchTableEntry::Successor(
@@ -1251,8 +1249,7 @@ std::unique_ptr<SearchTableEntry> SearchTableEntry::Successor(
 std::unique_ptr<SearchTableEntry> SearchTableEntry::Altered(
   duckdb::ClientContext& context, const duckdb::AlterInfo& info,
   std::unique_ptr<duckdb::CreateTableInfo> definition,
-  std::vector<std::unique_ptr<duckdb::Expression>>* bound_defaults)
-  const {
+  std::vector<std::unique_ptr<duckdb::Expression>>* bound_defaults) const {
   const auto transaction = catalog.GetCatalogTransaction(context);
   RefreshTypeNames(transaction, catalog, definition->dependencies);
   auto binder = duckdb::Binder::CreateBinder(context);
@@ -1284,10 +1281,9 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::ChangeColumns(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry>
-SearchTableEntry::AddVerifiedConstraint(duckdb::ClientContext& context,
-                                        duckdb::AlterInfo& info,
-                                        const duckdb::Constraint& constraint) {
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraint(
+  duckdb::ClientContext& context, duckdb::AlterInfo& info,
+  const duckdb::Constraint& constraint) {
   auto definition = Definition();
   definition->constraints.push_back(constraint.Copy());
   auto altered = Altered(context, info, std::move(definition));
@@ -1595,9 +1591,8 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropConstraint(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry>
-SearchTableEntry::AlterRenameConstraint(duckdb::ClientContext& context,
-                                        duckdb::RenameConstraintInfo& info) {
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterRenameConstraint(
+  duckdb::ClientContext& context, duckdb::RenameConstraintInfo& info) {
   auto definition = Definition();
   auto& constraints = definition->constraints;
   const auto it = FindConstraint(constraints, info.old_name);
@@ -1738,8 +1733,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterOptions(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry>
-SearchTableEntry::AlterColumnCompression(
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnCompression(
   duckdb::ClientContext& context, duckdb::SetColumnCompressionInfo& info) {
   auto definition = Definition();
   auto& column =

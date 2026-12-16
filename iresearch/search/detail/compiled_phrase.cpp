@@ -346,10 +346,9 @@ CompiledPhrase::CompiledPhrase(ArenaAllocator& arena,
                                ExpandedTerms expanded,
                                std::span<const PhraseWordStat> words)
   : slop{.max = phrase.slop()},
-    open{absl::c_any_of(phrase,
-                        [](const auto& info) {
-                          return pos_limits::IsOpenGap(info.offs_max);
-                        })},
+    open{absl::c_any_of(
+      phrase,
+      [](const auto& info) { return pos_limits::IsOpenGap(info.offs_max); })},
     accept{ArenaStlAllocator<char>{arena}} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
   SDB_ASSERT(!open || slop.max == 0);

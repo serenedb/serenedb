@@ -52,7 +52,6 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/std.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 namespace {

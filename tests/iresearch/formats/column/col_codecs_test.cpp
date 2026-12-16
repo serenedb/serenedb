@@ -3305,8 +3305,8 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
       if (cmp == Cmp::COMPARE_GREATERTHAN) {
         absl::c_reverse(bounds);
       }
-      auto bound = std::make_shared<duckdb::DynamicFilterData>(
-        cmp, duckdb::Value{""});
+      auto bound =
+        std::make_shared<duckdb::DynamicFilterData>(cmp, duckdb::Value{""});
       const duckdb::ExpressionFilter filter{
         std::make_unique<duckdb::BoundConjunctionExpression>(
           Cmp::CONJUNCTION_AND,
@@ -5998,7 +5998,7 @@ TEST_F(ColCodecsTest, DictionaryInListsMatchTheValues) {
       }
     }
     std::vector<duckdb::Value> constants{duckdb::Value{"tenant-0/item"},
-                                            duckdb::Value{"missing"}};
+                                         duckdb::Value{"missing"}};
     const duckdb::ExpressionFilter over_a_constant{
       duckdb::ExpressionFilter::CreateInExpression(
         std::make_unique<duckdb::BoundConstantExpression>(
@@ -6100,7 +6100,7 @@ constexpr duckdb::CompressionType kSortedDictionaryCodecs[] = {
 bool EveryRow(uint64_t) { return true; }
 
 std::unique_ptr<duckdb::Expression> Compared(duckdb::ExpressionType cmp,
-                                                const duckdb::Value& key) {
+                                             const duckdb::Value& key) {
   return duckdb::BoundComparisonExpression::Create(
     cmp, std::make_unique<duckdb::BoundReferenceExpression>(key.type(), 0),
     std::make_unique<duckdb::BoundConstantExpression>(key));

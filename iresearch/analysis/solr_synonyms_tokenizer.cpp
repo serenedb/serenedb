@@ -114,9 +114,8 @@ SolrSynonymsTokenizer::SolrSynonymsTokenizer(
   SDB_ASSERT(_state);
 }
 
-std::unique_ptr<SolrSynonymsTokenizer::State>
-SolrSynonymsTokenizer::MakeState(TrackedAllocator<> account,
-                                 std::string_view text) {
+std::unique_ptr<SolrSynonymsTokenizer::State> SolrSynonymsTokenizer::MakeState(
+  TrackedAllocator<> account, std::string_view text) {
   std::unique_ptr<State> state{new (account) State{account}};
   const TrackedAllocator<> alloc{state->budget};
 

@@ -30,7 +30,6 @@
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 

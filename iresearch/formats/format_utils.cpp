@@ -138,9 +138,11 @@ void UnpackMeta(MetaName what, std::string_view meta, TrackedAllocator<> alloc,
   }
 }
 
-std::shared_ptr<duckdb::InputFile> OpenInput(
-  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
-  uint64_t size, duckdb::MappedFileAccess access) {
+std::shared_ptr<duckdb::InputFile> OpenInput(duckdb::FileSystem& fs,
+                                             std::string_view root,
+                                             std::string_view name,
+                                             uint64_t size,
+                                             duckdb::MappedFileAccess access) {
   if (size == 0) {
     return nullptr;
   }
@@ -172,8 +174,9 @@ std::shared_ptr<duckdb::InputFile> CloseOutput(
   return out.fs.OpenInputFile(out.path, duckdb::MappedFileAccess::RANDOM);
 }
 
-std::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind) {
+std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out,
+                                               FileTracker& tracker,
+                                               uint8_t kind) {
   SDB_ASSERT(out.Position() != 0);
   tracker.Closed(kind, out.Position());
   return CloseOutput(out);

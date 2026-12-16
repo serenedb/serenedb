@@ -255,8 +255,8 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
     auto collection = std::make_unique<duckdb::ColumnDataCollection>(
       irs::GlobalAccount(), types);
     return std::make_unique<duckdb::QueryResult>(statement_type, properties,
-                                                  names, std::move(collection),
-                                                  duckdb::ClientProperties{});
+                                                 names, std::move(collection),
+                                                 duckdb::ClientProperties{});
   }
 
   bool ParallelSink() const override {

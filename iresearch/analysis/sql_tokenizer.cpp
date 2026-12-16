@@ -452,9 +452,9 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   };
 }
 
-BoundSqlExpression::BoundSqlExpression(
-  TrackedAllocator<> alloc, std::string_view bytes,
-  std::unique_ptr<duckdb::Expression> expr)
+BoundSqlExpression::BoundSqlExpression(TrackedAllocator<> alloc,
+                                       std::string_view bytes,
+                                       std::unique_ptr<duckdb::Expression> expr)
   : _bytes{bytes, TrackedAllocator<char>{alloc}}, _expr{std::move(expr)} {}
 
 BoundSqlExpression::~BoundSqlExpression() = default;

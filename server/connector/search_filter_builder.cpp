@@ -89,10 +89,10 @@
 #include "functions/ts_query_codec.h"
 #include "geo_filter_builder.hpp"
 #include "inet_filter_builder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/types/logical.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace magic_enum {
 
@@ -1807,10 +1807,9 @@ std::unique_ptr<duckdb::Expression> TryParseFoldedOrChain(
 
 using TSQueryOperands = absl::InlinedVector<const duckdb::Expression*, 2>;
 
-void CollectOrChain(
-  duckdb::ClientContext& context, const duckdb::Expression& expr,
-  TSQueryOperands& out,
-  std::vector<std::unique_ptr<duckdb::Expression>>& parsed) {
+void CollectOrChain(duckdb::ClientContext& context,
+                    const duckdb::Expression& expr, TSQueryOperands& out,
+                    std::vector<std::unique_ptr<duckdb::Expression>>& parsed) {
   if (const auto* func = AsTSQueryOr(expr)) {
     for (const auto& child : func->GetChildren()) {
       CollectOrChain(context, *child, out, parsed);

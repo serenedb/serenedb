@@ -509,11 +509,11 @@ struct DictionaryScan final : SegmentScanState {
     }
     const auto bytes = entries.CacheBytes();
     if (HasRoom(cache_slot, bytes)) {
-      cache_slot.cache->Put(SegmentCacheKey<DecodedDictionary>(
-                              cache_slot.cache_id, cache_slot.file_offset),
-                            std::shared_ptr<DecodedDictionary>{
-                              MakeTrackedShared<DecodedDictionary>(
-                                GlobalAccount(), entries.dictionary, bytes)});
+      cache_slot.cache->Put(
+        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
+                                           cache_slot.file_offset),
+        std::shared_ptr<DecodedDictionary>{MakeTrackedShared<DecodedDictionary>(
+          GlobalAccount(), entries.dictionary, bytes)});
     }
   }
 
@@ -638,9 +638,8 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  bool ResolveIn(
-    std::span<const std::unique_ptr<duckdb::Expression>> children,
-    EntryRanges& out) {
+  bool ResolveIn(std::span<const std::unique_ptr<duckdb::Expression>> children,
+                 EntryRanges& out) {
     const uint64_t n = entries.header.entry_count;
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*children[0]) ||
         (children.size() - 1) * kInListProbeCost * std::bit_width(n) > n) {

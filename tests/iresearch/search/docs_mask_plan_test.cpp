@@ -52,7 +52,6 @@
 #include "index/index_tests.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "tests_shared.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace {
 

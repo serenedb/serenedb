@@ -44,7 +44,6 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "search.h"
 #include "ts_common.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 

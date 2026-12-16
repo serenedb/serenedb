@@ -182,8 +182,7 @@ bool ParameterShapesConjunction(const duckdb::Expression& expr) {
 }
 
 bool TryClaimIResearchConjunctImpl(
-  irs::BooleanFilter& root,
-  const std::unique_ptr<duckdb::Expression>& conjunct,
+  irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,
   const connector::ExpressionGetter& expr_getter,
   duckdb::ClientContext& context, connector::FilterScorers* scorers,
@@ -251,8 +250,7 @@ bool TryClaimIResearchConjunctImpl(
 }  // namespace
 
 bool TryClaimIResearchConjunct(
-  irs::BooleanFilter& root,
-  const std::unique_ptr<duckdb::Expression>& conjunct,
+  irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,
   const connector::ExpressionGetter& expr_getter,
   duckdb::ClientContext& context, connector::FilterScorers* scorers) {
@@ -651,8 +649,8 @@ std::unique_ptr<duckdb::Expression> MakeVirtualRef(
 }
 
 std::unique_ptr<duckdb::Expression> MakeScoreRef(PlanIndex& index,
-                                                    PlannedScan& scan,
-                                                    duckdb::TableIndex anchor) {
+                                                 PlannedScan& scan,
+                                                 duckdb::TableIndex anchor) {
   return MakeVirtualRef(index, scan, anchor, connector::kInvertedIndexScoreId,
                         duckdb::LogicalType::FLOAT, connector::kScoreName);
 }
@@ -1226,9 +1224,9 @@ std::optional<duckdb::ColumnBinding> ScoreSideBinding(
   return e->Cast<duckdb::BoundColumnRefExpression>().Binding();
 }
 
-bool TryClaimAnnRange(
-  std::vector<std::unique_ptr<duckdb::Expression>>& filters,
-  const PlannedScan& planned, duckdb::ClientContext& context) {
+bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
+                      const PlannedScan& planned,
+                      duckdb::ClientContext& context) {
   auto& scan = planned.Bind();
   if (!scan.score.vector ||
       scan.score.vector->natural_order != duckdb::OrderType::ASCENDING ||
@@ -1433,8 +1431,8 @@ bool ClaimSearchConjuncts(
 }
 
 bool TryClaimSearchFilter(
-  std::vector<std::unique_ptr<duckdb::Expression>>& filters,
-  PlannedScan& scan, duckdb::ClientContext& context) {
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context) {
   return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
     return ClaimSearchConjuncts(filters, scan.Bind(), getters, context);
   });
@@ -1676,8 +1674,7 @@ bool TakesColumnConjunct(const PlannedScan& scan,
 }
 
 void TakeColumnConjuncts(
-  PlannedScan& scan,
-  std::vector<std::unique_ptr<duckdb::Expression>>& filters,
+  PlannedScan& scan, std::vector<std::unique_ptr<duckdb::Expression>>& filters,
   duckdb::ClientContext& context) {
   if (absl::c_none_of(filters, [&](const auto& e) {
         return TakesColumnConjunct(scan, *e);
@@ -2159,8 +2156,7 @@ void MinMatchRows(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }
 
 std::unique_ptr<duckdb::Expression> MinMatchRowsOf(
-  uint32_t needed,
-  std::vector<std::unique_ptr<duckdb::Expression>> branches) {
+  uint32_t needed, std::vector<std::unique_ptr<duckdb::Expression>> branches) {
   duckdb::ScalarFunction fn(duckdb::Identifier{"sdb_min_match"},
                             {duckdb::LogicalType::UINTEGER},
                             duckdb::LogicalType::BOOLEAN, MinMatchRows, nullptr,

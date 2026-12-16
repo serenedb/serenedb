@@ -75,8 +75,7 @@ class SegmentReader final {
                 duckdb::FileSystem& fs, std::string_view root,
                 const SegmentFiles& files, SegmentMeta&& meta, HnswBases& hnsw);
   SegmentReader(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
-                std::shared_ptr<duckdb::InputFile>&& file,
-                SegmentMeta&& meta);
+                std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta);
   SegmentReader(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
                 Build build);
   SegmentReader(const SegmentReader&) = delete;

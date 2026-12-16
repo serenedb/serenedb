@@ -319,8 +319,7 @@ Shape Make(std::vector<LogicalType> types, uint64_t seed) {
       *shape.chunks.emplace_back(std::make_unique<duckdb::DataChunk>());
     chunk.Initialize(
       irs::GlobalAccount(),
-      std::vector<LogicalType>{shape.types.begin(), shape.types.end()},
-      kRows);
+      std::vector<LogicalType>{shape.types.begin(), shape.types.end()}, kRows);
     for (size_t column = 0; column < shape.types.size(); ++column) {
       for (idx_t row = 0; row < kRows; ++row) {
         chunk.data[column].SetValue(row, Generate(shape.types[column], rng));

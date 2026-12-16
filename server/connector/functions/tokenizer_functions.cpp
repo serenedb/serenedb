@@ -566,8 +566,7 @@ struct TokenizerValueBindData final : public duckdb::FunctionData {
 };
 
 const std::shared_ptr<duckdb::ScalarFunctionInfo>& ConstructorInfo() {
-  static const auto kInfo =
-    std::make_shared<duckdb::ScalarFunctionInfo>();
+  static const auto kInfo = std::make_shared<duckdb::ScalarFunctionInfo>();
   return kInfo;
 }
 
@@ -858,10 +857,10 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
   };
 }
 
-TokenizerValue BindTokenizer(
-  duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> parent,
-  std::unique_ptr<duckdb::ParsedExpression> parsed,
-  std::string_view operation);
+TokenizerValue BindTokenizer(duckdb::ClientContext& context,
+                             duckdb::optional_ptr<duckdb::Binder> parent,
+                             std::unique_ptr<duckdb::ParsedExpression> parsed,
+                             std::string_view operation);
 
 TokenizerValue BindDefinition(duckdb::ClientContext& context,
                               duckdb::optional_ptr<duckdb::Binder> binder,
@@ -1624,21 +1623,19 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
       entry->Cast<catalog::TokenizerCatalogEntry>().Definition(), _operation);
     duckdb::BoundScalarFunction constructor{ConstructorFunction({}, nullptr)};
     constructor.SetName(entry->name);
-    return duckdb::BindResult{
-      std::make_unique<duckdb::BoundFunctionExpression>(
-        std::move(constructor),
-        std::vector<std::unique_ptr<duckdb::Expression>>{},
-        std::move(bind))};
+    return duckdb::BindResult{std::make_unique<duckdb::BoundFunctionExpression>(
+      std::move(constructor),
+      std::vector<std::unique_ptr<duckdb::Expression>>{}, std::move(bind))};
   }
 
  private:
   std::string_view _operation;
 };
 
-TokenizerValue BindTokenizer(
-  duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> parent,
-  std::unique_ptr<duckdb::ParsedExpression> parsed,
-  std::string_view operation) {
+TokenizerValue BindTokenizer(duckdb::ClientContext& context,
+                             duckdb::optional_ptr<duckdb::Binder> parent,
+                             std::unique_ptr<duckdb::ParsedExpression> parsed,
+                             std::string_view operation) {
   if (parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
     return LambdaStage(context, parent,
                        parsed->Cast<duckdb::LambdaExpression>());
@@ -1673,8 +1670,8 @@ CompiledTokenizer CompileTokenizerDefinition(
     parsed =
       duckdb::Parser::GetBuiltinParser().ParseSingleExpression(definition);
   }
-  context.registered_state->Insert(
-    DictionaryHomeKey(), std::make_shared<DictionaryHome>(catalog));
+  context.registered_state->Insert(DictionaryHomeKey(),
+                                   std::make_shared<DictionaryHome>(catalog));
   absl::Cleanup forget = [&] {
     context.registered_state->Remove(DictionaryHomeKey());
   };

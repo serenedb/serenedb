@@ -872,6 +872,7 @@ class Converter:
         text = text.replace("{CATALOG_DIR}", "${__TEST_DIR__}/catalog")
         text = re.sub(r"\{(?:WORKING_DIRECTORY|WORKING_DIR)\}/(?:\.\./duckdb/)?|__WORKING_DIRECTORY__/",
                       "", text)
+        text = re.sub(r"\{(?:WORKING_DIRECTORY|WORKING_DIR)\}|__WORKING_DIRECTORY__", DATA, text)
         text = re.sub(r"\{(?:DATA_DIR|LOCAL_DATA_DIR)\}/?", "data/", text)
         if re.search(r"\{(?:BUILD_DIRECTORY|BUILD_DIR)\}|__BUILD_DIRECTORY__", text):
             self.drop(line, "reads DuckDB's build directory")

@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 
+#include <absl/algorithm/container.h>
 #include <bit>
 #include <memory>
 #include "iresearch/optimizer/expression_heuristics.hpp"
@@ -288,15 +289,16 @@ static void FilterConjunction(AdaptiveFilter &adaptive_filter, std::vector<std::
 
 class ConjunctionAndFilterExecutor final : public ExpressionFilterExecutor {
 public:
-	ConjunctionAndFilterExecutor(AdaptiveFilter adaptive_filter_p,
+	ConjunctionAndFilterExecutor(const Expression &expression, FilterReorder reorder,
 	                             std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
-	    : children(std::move(children_p)), adaptive_filter(std::move(adaptive_filter_p)) {
-		filters_values = true;
-		filters_masks = true;
-		for (auto &child : children) {
-			filters_values = filters_values && child->FiltersValues();
-			filters_masks = filters_masks && child->FiltersMasks();
-		}
+	    : children(std::move(children_p)),
+	      adaptive_filter(expression, expression.CanThrow() ? FilterReorder::NEVER : reorder),
+	      filters_values(AllChildrenFilterValues(children)), filters_masks(AllChildrenFilterMasks(children)) {
+	}
+
+	explicit ConjunctionAndFilterExecutor(std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
+	    : children(std::move(children_p)), adaptive_filter(children.size()),
+	      filters_values(AllChildrenFilterValues(children)), filters_masks(AllChildrenFilterMasks(children)) {
 	}
 
 	bool CanCache() const override {
@@ -367,6 +369,13 @@ public:
 
 private:
 	static constexpr idx_t MASKED_SHARE = 4;
+
+	static bool AllChildrenFilterValues(const std::vector<std::unique_ptr<ExpressionFilterExecutor>> &children) {
+		return absl::c_all_of(children, [](const auto &child) { return child->FiltersValues(); });
+	}
+	static bool AllChildrenFilterMasks(const std::vector<std::unique_ptr<ExpressionFilterExecutor>> &children) {
+		return absl::c_all_of(children, [](const auto &child) { return child->FiltersMasks(); });
+	}
 
 	std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
 	AdaptiveFilter adaptive_filter;
@@ -1530,7 +1539,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(const 
 	    !add(BoundBetweenExpression::UpperBound(func), BoundBetweenExpression::UpperComparisonType(func))) {
 		return nullptr;
 	}
-	return std::make_unique<ConjunctionAndFilterExecutor>(AdaptiveFilter(children.size()), std::move(children));
+	return std::make_unique<ConjunctionAndFilterExecutor>(std::move(children));
 }
 
 static std::unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(const BoundOperatorExpression &expr) {
@@ -1670,8 +1679,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Exp
 			children.push_back(std::move(filter.executor));
 		}
 		if (is_and) {
-			return std::make_unique<ConjunctionAndFilterExecutor>(
-			    AdaptiveFilter(expression, expression.CanThrow() ? FilterReorder::NEVER : reorder), std::move(children));
+			return std::make_unique<ConjunctionAndFilterExecutor>(expression, reorder, std::move(children));
 		}
 		return std::make_unique<ConjunctionOrFilterExecutor>(std::move(children));
 	}

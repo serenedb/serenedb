@@ -23,21 +23,11 @@ ORDER BY y;
 4	0	3
 5	1	4
 
-# quoted alias in HAVING
-onlyif duckdb
-query
-SELECT (a/2)::INT AS "Half", COUNT(*) AS c
-FROM (VALUES (1),(2),(3),(4)) t(a)
-GROUP BY alias."Half"
-HAVING alias.c >= 1
-ORDER BY "Half";
-----
-0	1
-1	1
-2	2
+# integer_division = true is serened's default: `/` between two integers truncates, as in PostgreSQL
+statement ok
+SET integer_division = true;
 
-# `/` between two integers truncates in serened, as in PostgreSQL
-skipif duckdb
+# quoted alias in HAVING
 query
 SELECT (a/2)::INT AS "Half", COUNT(*) AS c
 FROM (VALUES (1),(2),(3),(4)) t(a)

@@ -28,7 +28,6 @@ public:
 	static bool IsValidRSA2048PublicKey(const std::string &pubkey);
 	static bool IsValidSha256Signature(const std::string &pubkey, const std::string &signature,
 	                                   const std::string &sha256_hash);
-	static void Hmac256(const char *key, size_t key_len, const char *message, size_t message_len, char *out);
 	static void ToBase16(char *in, char *out, size_t len);
 
 	static constexpr size_t SHA256_HASH_LENGTH_BYTES = 32;
@@ -122,11 +121,7 @@ class AESStateMBEDTLS : public duckdb::EncryptionState {
 		                     duckdb::idx_t input_len, duckdb::data_ptr_t output) const override;
 		DUCKDB_API std::unique_ptr<duckdb::CryptoHashState>
 		CreateHashState(duckdb::CryptoHashFunction function) const override;
-		DUCKDB_API void Hmac(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t key, duckdb::idx_t key_len,
-		                     duckdb::const_data_ptr_t input, duckdb::idx_t input_len,
-		                     duckdb::data_ptr_t output) const override;
 		DUCKDB_API bool SupportsHash(duckdb::CryptoHashFunction function) const override;
-		DUCKDB_API bool SupportsHmac(duckdb::CryptoHashFunction function) const override;
 
 		~AESStateMBEDTLSFactory() override {} //
 

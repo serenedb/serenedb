@@ -126,7 +126,7 @@ void HttpResponseWriter::FixedPlain(HttpStatus status,
       writer.Write(part);
     }
   }
-  writer.Commit(true);
+  writer.Commit(false);
   _state = State::kFinished;
 }
 
@@ -146,7 +146,7 @@ bool HttpResponseWriter::FixedEncoded(HttpStatus status,
     return false;
   }
   PatchNumber(length, size);
-  writer.Commit(true);
+  writer.Commit(false);
   _state = State::kFinished;
   return true;
 }
@@ -230,17 +230,16 @@ void HttpResponseWriter::Finish() {
       if (!_head_only) {
         writer.Write("0\r\n\r\n");
       }
-      writer.Commit(true);
+      writer.Commit(false);
       _state = State::kFinished;
       return;
     }
     case State::kFinished:
-      message::Writer{_send}.Commit(true);
       return;
     case State::kFixedBody:
       SDB_ASSERT(_remaining == 0);
       _state = State::kFinished;
-      message::Writer{_send}.Commit(true);
+      message::Writer{_send}.Commit(false);
       return;
     case State::kIdle:
       SDB_ASSERT(false);

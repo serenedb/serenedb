@@ -48,8 +48,6 @@ public:
 private:
 	static std::unique_ptr<CreateMacroInfo> CreateInternalTableMacroInfo(const DefaultTableMacro &default_macro,
 	                                                                std::unique_ptr<MacroFunction> function);
-
-	const std::vector<std::string> &system_names;
 };
 
 } // namespace duckdb

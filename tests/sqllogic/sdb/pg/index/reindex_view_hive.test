@@ -44,8 +44,12 @@ statement ok
 COPY (SELECT * FROM (VALUES (4, 'techies plants mines'), (5, 'lina burns pudge')) t(id, body))
 TO '${__TEST_DIR__}/rvh/color=green/c.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX rvh_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rvh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -79,8 +83,12 @@ statement ok
 COPY (SELECT * FROM (VALUES (6, 'pudge buys blink')) t(id, body))
 TO '${__TEST_DIR__}/rvh/color=red/d.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX rvh_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rvh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -106,8 +114,12 @@ statement ok
 COPY (SELECT * FROM (VALUES (7, 'kostya types all night'), (3, 'pudge plays support')) t(id, body))
 TO '${__TEST_DIR__}/rvh/color=blue/b.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX rvh_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rvh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	1
@@ -139,8 +151,12 @@ count
 system ok
 rm $__TEST_DIR__/rvh/color=green/c.parquet
 
+statement ok
+REINDEX INDEX rvh_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rvh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	0	1	0
@@ -165,8 +181,12 @@ SELECT count(*) FROM ((SELECT * FROM rvh_v EXCEPT SELECT * FROM rvh_idx)
 count
 0
 
+statement ok
+REINDEX INDEX rvh_idx;
+
+
 query
-SELECT * FROM sdb_reindex('rvh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rvh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

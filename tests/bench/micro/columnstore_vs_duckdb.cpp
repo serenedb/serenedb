@@ -48,7 +48,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 #include <utility>
@@ -86,11 +86,9 @@ bool IsNull(uint64_t g, bool nullable) { return nullable && (g % 10 == 0); }
 
 // ---- iresearch columnstore side -------------------------------------------
 
-// The process-wide DuckDBEngine instance (brought up in main()) supplies the
+// The process-wide irs::Runtime (brought up in main()) supplies the
 // DatabaseInstance the columnstore codecs read their compression registry from.
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Seg {
   duckdb::MemoryFileSystem fs;

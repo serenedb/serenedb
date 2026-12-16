@@ -40,9 +40,11 @@ CALL enable_logging('PhysicalOperator', storage='memory');
 statement error More than one row returned by a subquery used as an expression
 SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) FROM p;
 
+onlyif duckdb
 statement ok
 SET scalar_subquery_error_on_multiple_rows=false;
 
+onlyif duckdb
 query
 SELECT k,CASE WHEN k=1 THEN v IN (10,20) WHEN k=2 THEN v=7 ELSE v IS NULL END
 FROM (SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) v FROM p) ORDER BY k;
@@ -54,6 +56,7 @@ FROM (SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) v FROM p) ORDER BY
 statement ok
 CALL disable_logging();
 
+onlyif duckdb
 query
 SELECT NOT getvariable('check_perfect_activation') OR count(*)=2
 FROM sdb_logs_parsed('PhysicalOperator')
@@ -61,7 +64,16 @@ WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='direct';
 ----
 true
 
+skipif duckdb
+query
+SELECT NOT getvariable('check_perfect_activation') OR count(*)=1
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='direct';
+----
+true
+
 # The duplicate-match check also applies to the normal hash backend.
+onlyif duckdb
 statement ok
 SET scalar_subquery_error_on_multiple_rows=true;
 

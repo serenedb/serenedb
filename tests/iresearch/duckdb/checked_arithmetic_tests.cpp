@@ -353,8 +353,8 @@ TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::OutOfRangeException& e) {
-      return e.what();
+    } catch (const irs::SqlException& e) {
+      return e.Message();
     }
     return {};
   };
@@ -434,8 +434,8 @@ TEST(checked_arithmetic_test, time_of_a_timestamp_wraps_at_midnight) {
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::ConversionException& e) {
-      return e.what();
+    } catch (const irs::SqlException& e) {
+      return e.Message();
     }
     return {};
   };
@@ -478,8 +478,8 @@ TEST(checked_arithmetic_test,
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::ConversionException& e) {
-      return e.what();
+    } catch (const irs::SqlException& e) {
+      return e.Message();
     }
     return {};
   };
@@ -560,8 +560,8 @@ TEST(checked_arithmetic_test,
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::ConversionException& e) {
-      return e.what();
+    } catch (const irs::SqlException& e) {
+      return e.Message();
     }
     return {};
   };

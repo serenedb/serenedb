@@ -147,6 +147,8 @@ AREAS = [
     ("logging/*", "duck", "DuckDB's logging"),
     ("tpch/*", "duck", "dbgen and DuckDB's TPC-H queries"),
     ("tpcds/*", "duck", "dsdgen and DuckDB's TPC-DS queries"),
+    ("peg_parser/qualified_operator.test", "sdb",
+     "serened's operators are in `pg_catalog`, as PostgreSQL's are"),
     ("peg_parser/*", "duck", "DuckDB's PEG parser"),
     ("sql_export/*", "duck", "DuckDB's SQL export of plans"),
     ("variables/*", "duck", "DuckDB's SQL variables"),

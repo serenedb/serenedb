@@ -60,7 +60,7 @@ ts
 
 
 query
-SELECT (count(*) > 0) AS has_de FROM pragma_collations() WHERE collname = 'de';
+SELECT (count(*) > 0) AS has_de FROM pg_collation WHERE collname = 'de';
 ----
 has_de
 t

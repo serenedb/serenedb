@@ -340,8 +340,9 @@ HTTPException HTTPFSUtil::GetHTTPStatusError(const HTTPResponse &response, Reque
 HTTPException HTTPFileSystem::GetHTTPError(FileHandle &, const HTTPResponse &response, RequestType request_type,
                                            const std::string &url) {
 	const std::string_view details = response.status == HTTPStatusCode::RangeNotSatisfiable_416
-	                                     ? " This could mean the file was changed. Try disabling the duckdb http "
-	                                       "metadata cache if enabled, and confirm the server supports range requests."
+	                                     ? " This could mean the file was changed. Try SET "
+	                                       "enable_http_metadata_cache = false if it is enabled, and confirm the server "
+	                                       "supports range requests."
 	                                     : "";
 	return HTTPFSUtil::GetHTTPStatusError(response, request_type, "on", url, details);
 }

@@ -99,10 +99,10 @@ DELETE FROM s1.child.t1 WHERE rowid >= 3;
 
 # table info of a nested table
 query rowsort
-SELECT name, type FROM pragma_table_info('s1.child.t1');
+DESCRIBE s1.child.t1;
 ----
-i	INTEGER
-s	VARCHAR
+i	INTEGER	YES	NULL	NULL	NULL
+s	VARCHAR	YES	NULL	NULL	NULL
 
 # a dotted name is at most three components, so a nested table in an attached catalog is addressed by making that
 # catalog the default one

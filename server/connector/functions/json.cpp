@@ -39,9 +39,9 @@
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -1744,7 +1744,7 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
 }  // namespace
 
 void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   auto JSON = duckdb::LogicalType::JSON();
   auto VARCHAR = duckdb::LogicalType::VARCHAR;
@@ -1753,13 +1753,13 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   constexpr auto kJson = JSONPathOutput::JSON_RAW;
   constexpr auto kText = JSONPathOutput::TEXT_RAW;
 
-  loader.RegisterFunction(MakeExtractFunction<kJson, PathArgs::Index>(
+  loader.AddFunction(MakeExtractFunction<kJson, PathArgs::Index>(
     "json_extract_index", {JSON, BIGINT}, false));
-  loader.RegisterFunction(MakeExtractFunction<kJson, PathArgs::Key>(
+  loader.AddFunction(MakeExtractFunction<kJson, PathArgs::Key>(
     "json_extract_field", {JSON, VARCHAR}, false));
-  loader.RegisterFunction(MakeExtractFunction<kText, PathArgs::Index>(
+  loader.AddFunction(MakeExtractFunction<kText, PathArgs::Index>(
     "json_extract_index_text", {JSON, BIGINT}, false));
-  loader.RegisterFunction(MakeExtractFunction<kText, PathArgs::Key>(
+  loader.AddFunction(MakeExtractFunction<kText, PathArgs::Key>(
     "json_extract_field_text", {JSON, VARCHAR}, false));
 
   for (auto function : {MakeExtractFunction<kJson, PathArgs::Variadic>(
@@ -1771,32 +1771,32 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
       .AddKwargs("kwargs", VARCHAR);
     duckdb::CreateScalarFunctionInfo info{std::move(function)};
     info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.RegisterFunction(std::move(info));
+    loader.AddFunction(std::move(info));
   }
 
-  loader.RegisterFunction(MakeExtractFunction<kJson, PathArgs::List>(
+  loader.AddFunction(MakeExtractFunction<kJson, PathArgs::List>(
     "pg_json_extract_path", {JSON, texts}));
-  loader.RegisterFunction(MakeExtractFunction<kText, PathArgs::List>(
+  loader.AddFunction(MakeExtractFunction<kText, PathArgs::List>(
     "pg_json_extract_path_text", {JSON, texts}));
 
-  loader.RegisterFunction(
+  loader.AddFunction(
     duckdb::ScalarFunction{"jsonin", {VARCHAR}, JSON, JsonInFunction});
 
-  loader.RegisterFunction(duckdb::ScalarFunction{"json_typeof",
-                                                 {JSON},
-                                                 VARCHAR,
-                                                 JsonTypeofFunction,
-                                                 nullptr,
-                                                 nullptr,
-                                                 JsonFunctionState::Init});
+  loader.AddFunction(duckdb::ScalarFunction{"json_typeof",
+                                            {JSON},
+                                            VARCHAR,
+                                            JsonTypeofFunction,
+                                            nullptr,
+                                            nullptr,
+                                            JsonFunctionState::Init});
 
-  loader.RegisterFunction(duckdb::ScalarFunction{"json_strip_nulls",
-                                                 {JSON},
-                                                 JSON,
-                                                 JsonStripNullsFunction,
-                                                 nullptr,
-                                                 nullptr,
-                                                 JsonFunctionState::Init});
+  loader.AddFunction(duckdb::ScalarFunction{"json_strip_nulls",
+                                            {JSON},
+                                            JSON,
+                                            JsonStripNullsFunction,
+                                            nullptr,
+                                            nullptr,
+                                            JsonFunctionState::Init});
 
   for (const auto* name : {"json_extract", "->>", "json_extract_string"}) {
     duckdb::ScalarFunctionSet set{name};
@@ -1811,18 +1811,17 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(
         MakeExtractFunction<kText, PathArgs::Key>(name, {JSON, VARCHAR}));
     }
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 
   using enum duckdb::TableFunctionReturnType;
-  loader.RegisterFunction(MakeJsonSetFunction<JsonSetFunction::ArrayElements>(
+  loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ArrayElements>(
     "json_array_elements", TABLE_RETURNING_FUNCTION));
-  loader.RegisterFunction(
-    MakeJsonSetFunction<JsonSetFunction::ArrayElementsText>(
-      "json_array_elements_text", TABLE_RETURNING_FUNCTION));
-  loader.RegisterFunction(MakeJsonSetFunction<JsonSetFunction::EachText>(
+  loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ArrayElementsText>(
+    "json_array_elements_text", TABLE_RETURNING_FUNCTION));
+  loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::EachText>(
     "json_each_text", TABLE_RETURNING_FUNCTION));
-  loader.RegisterFunction(MakeJsonSetFunction<JsonSetFunction::ObjectKeys>(
+  loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ObjectKeys>(
     "json_object_keys", SET_RETURNING_FUNCTION));
 
   {
@@ -1833,7 +1832,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
                                            duckdb::LogicalType::BOOLEAN}}) {
       set.AddFunction(MakeJsonPopulateRecordsetFunction(arguments));
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
   {
     duckdb::ScalarFunctionSet set{"json_populate_record"};
@@ -1852,7 +1851,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(std::move(function));
     }
     set.SetFallible();
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 
   RegisterScalarAlias(loader, "json_array", "json_build_array");

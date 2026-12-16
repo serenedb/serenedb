@@ -22,10 +22,17 @@ SELECT format_bytes(1024);
 ----
 1.0 KiB
 
+onlyif duckdb
 query
 SELECT pg_size_pretty(1024);
 ----
 1.0 KiB
+
+skipif duckdb
+query
+SELECT pg_size_pretty(1024);
+----
+1024 bytes
 
 query
 SELECT format_bytes(1024*1024-1);

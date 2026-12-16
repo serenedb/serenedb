@@ -490,8 +490,9 @@ bool Terminal::TryGetBackgroundColor(TerminalColor &color) {
 			if (!HasMoreData(ifd, 5000000)) {
 				// we didn't get data for 5s...
 				fputs("Timeout trying to read terminal background color (> 5s elapsed).\n"
-				      "Disable terminal background color detection by using duckdb -dark-mode or duckdb -light-mode.\n"
-				      "This likely means duckdb does not correctly support your CLI.\n"
+				      "Disable terminal background color detection by using serenedb shell -dark-mode or "
+				      "serenedb shell -light-mode.\n"
+				      "This likely means serenedb shell does not correctly support your terminal.\n"
 				      "Please file an issue.\n",
 				      stderr);
 				break;

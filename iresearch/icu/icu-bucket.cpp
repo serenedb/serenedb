@@ -28,7 +28,7 @@
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/function/scalar/date_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -832,11 +832,11 @@ std::unique_ptr<BucketRewrite> ICULastDayBucketRewrite(ClientContext &context, c
 	return ICUBucket::LastDayRewrite(expr);
 }
 
-void RegisterICUBucketFunctions(ExtensionLoader &loader) {
-	loader.RegisterFunction(ICUBucket::GetBucketFunctions());
-	loader.RegisterFunction(ICUBucket::GetUnbucketFunctions());
-	loader.RegisterFunction(ICUBucket::GetCyclicFunction());
-	loader.RegisterFunction(ICUBucket::GetTimeOfDayFunction());
+void RegisterICUBucketFunctions(BuiltinFunctions &loader) {
+	loader.AddFunction(ICUBucket::GetBucketFunctions());
+	loader.AddFunction(ICUBucket::GetUnbucketFunctions());
+	loader.AddFunction(ICUBucket::GetCyclicFunction());
+	loader.AddFunction(ICUBucket::GetTimeOfDayFunction());
 }
 
 } // namespace duckdb

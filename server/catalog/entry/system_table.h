@@ -72,8 +72,7 @@ class SystemViewEntry final : public duckdb::ViewCatalogEntry {
 
   std::shared_ptr<duckdb::ViewColumnInfo> GetColumnInfo() const final;
 
-  void BindView(duckdb::ClientContext& context,
-                duckdb::BindViewAction action) final;
+  void BindView(duckdb::ClientContext& context) final;
 
   void UpdateBinding(const std::vector<duckdb::LogicalType>& types,
                      const std::vector<duckdb::Identifier>& names) final;

@@ -6,7 +6,10 @@ namespace duckdb {
 
 struct ChrOperator {
 	static void GetCodepoint(int32_t input, char c[], int &utf8_bytes) {
-		if (input < 0 || !Utf8Proc::CodepointToUtf8(input, utf8_bytes, &c[0])) {
+		if (input < 0) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid UTF8 Codepoint ", input));
+		}
+		if (!Utf8Proc::CodepointToUtf8(input, utf8_bytes, &c[0])) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Invalid UTF8 Codepoint ", input));
 		}
 	}

@@ -64,3 +64,32 @@ x	y
 1	a
 2	b
 NULL	c
+
+onlyif postgres
+statement error (42883)
+SELECT unnest(ARRAY[1, 2], 'x'::TEXT);
+----
+db error: ERROR: function unnest(integer[], text) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+skipif postgres
+statement error (42883)
+SELECT unnest(ARRAY[1, 2], 'x'::TEXT);
+----
+db error: ERROR: UNNEST() can only be applied to lists, arrays and NULL, not VARCHAR
+
+
+onlyif postgres
+statement error (42883)
+SELECT * FROM unnest(ARRAY[1, 2], 'x'::TEXT);
+----
+db error: ERROR: function pg_catalog.unnest(text) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+skipif postgres
+statement error (42883)
+SELECT * FROM unnest(ARRAY[1, 2], 'x'::TEXT);
+----
+db error: ERROR: UNNEST requires list or array arguments

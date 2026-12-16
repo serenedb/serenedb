@@ -298,7 +298,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 				break;
 			default:
 				return BindResult(ERROR_DATA(
-				    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
 				    ERR_MSG("UNNEST() can only be applied to lists, arrays and NULL, not ", child_type.ToString()),
 				    CURSOR_POS(function.GetQueryLocation())));
 			}
@@ -343,7 +343,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 		break;
 	default:
 		return BindResult(ERROR_DATA(
-		    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
 		    ERR_MSG("UNNEST() can only be applied to lists, structs and NULL, not ", child_type.ToString()),
 		    CURSOR_POS(function.GetQueryLocation())));
 	}

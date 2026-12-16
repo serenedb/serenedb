@@ -51,7 +51,7 @@ CREATE INDEX iuc_keys_nested_idx ON iuc_keys USING inverted (id, (CASE WHEN n > 
 db error: ERROR: Type INT64 with value 300 can't be cast because the value is out of range for the destination type INT8
 
 
-statement error (54000)
+statement error (22023)
 CREATE INDEX iuc_keys_chr_idx ON iuc_keys USING inverted (id, (CASE WHEN n > 1000 THEN chr(-1) ELSE 'a' END) included())
 ----
 db error: ERROR: Invalid UTF8 Codepoint -1

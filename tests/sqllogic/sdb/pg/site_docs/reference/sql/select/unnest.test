@@ -491,7 +491,7 @@ id	tag
 
 # DOCS_TEST_BODY
 
-statement error (42804)
+statement error (42883)
 SELECT unnest('{pen,lamp}');
 ----
 db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not VARCHAR
@@ -507,13 +507,13 @@ product
 lamp
 pen
 
-statement error (42804)
+statement error (42883)
 SELECT unnest('["pen", "lamp"]'::JSON);
 ----
 db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not JSON
 
 
-statement error (42804)
+statement error (42883)
 SELECT unnest(MAP {'pen': 5, 'lamp': 1});
 ----
 db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not MAP(VARCHAR, INTEGER)
@@ -554,7 +554,7 @@ SELECT unnest({'width': 1, 'height': 14}) + 1;
 db error: ERROR: UNNEST() on a struct column can only be applied as the root element of a SELECT expression
 
 
-statement error (42804)
+statement error (42883)
 SELECT * FROM unnest({'width': 1, 'height': 14});
 ----
 db error: ERROR: UNNEST requires list or array arguments

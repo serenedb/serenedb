@@ -53,7 +53,7 @@ static std::unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFun
 	for (idx_t i = 0; i < input.input_table_types.size(); i++) {
 		auto &input_type = input.input_table_types[i];
 		if (input_type.id() != LogicalTypeId::LIST && input_type.id() != LogicalTypeId::ARRAY) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("UNNEST requires list or array arguments"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("UNNEST requires list or array arguments"));
 		}
 		if (input_type.id() == LogicalTypeId::LIST) {
 			return_types.push_back(ListType::GetChildType(input_type));

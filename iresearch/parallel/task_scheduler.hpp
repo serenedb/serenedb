@@ -108,6 +108,7 @@ public:
 	static bool ShouldYield(TaskExecutionMode mode) {
 		return mode == TaskExecutionMode::PROCESS_PARTIAL && ShouldYield();
 	}
+	DUCKDB_API static std::shared_ptr<SchedulerAccount> CurrentAccount();
 
 	//! Sets the amount of background threads to be used for execution, based on the number of total threads
 	//! and the number of external threads. External threads, e.g. the main thread, will also be used for execution.

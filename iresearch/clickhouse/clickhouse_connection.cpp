@@ -381,7 +381,7 @@ ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
                  .count());
   }
   if (!opened) {
-    Fail(_reader.Finish().error);
+    Fail(_reader.Finish());
   }
   if (const auto status = _reader.GetHead().status; status != 200) {
     std::string text(kErrorLimit, '\0');
@@ -393,7 +393,7 @@ ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
 size_t ClickHouseExchange::Read(std::span<char> into) {
   const auto read = _reader.Read(into);
   if (read < 0) {
-    Fail(_reader.Finish().error);
+    Fail(_reader.Finish());
   }
   return static_cast<size_t>(read);
 }
@@ -413,6 +413,13 @@ size_t ClickHouseExchange::ReadUpTo(std::span<char> into) {
 void ClickHouseExchange::Fail(std::string_view message) {
   throw IOException("ClickHouse error %s: %s\nSQL: %s", _op,
                     std::string{Clean(message)}, _sql);
+}
+
+void ClickHouseExchange::Fail(irs::http::Result result) {
+  if (result.interrupted) {
+    throw InterruptException();
+  }
+  Fail(result.error);
 }
 
 void ClickHouseExchange::FailWithBody(std::string_view read) {

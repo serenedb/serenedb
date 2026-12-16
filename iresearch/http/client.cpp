@@ -24,6 +24,7 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
+#include <absl/time/time.h>
 #include <llhttp.h>
 #include <unistd.h>
 
@@ -259,10 +260,18 @@ bool RetryBudget::Allows(bool throttled) const noexcept {
 }
 
 void RetryBudget::Wait(bool throttled, std::string_view retry_after) {
+  if (const auto sleep = Delay(throttled, retry_after); sleep.count() > 0) {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    std::this_thread::sleep_for(sleep);
+  }
+}
+
+std::chrono::milliseconds RetryBudget::Delay(bool throttled,
+                                             std::string_view retry_after) {
   ++_used;
   _throttled += throttled ? 1 : 0;
   if (_used == 1 && !throttled) {
-    return;
+    return {};
   }
   const auto exponent = static_cast<double>(throttled ? _used - 1 : _used - 2);
   const auto wait =
@@ -281,8 +290,7 @@ void RetryBudget::Wait(bool throttled, std::string_view retry_after) {
       std::chrono::milliseconds{random.NextRandomInteger64() %
                                 (static_cast<uint64_t>(sleep.count()) / 2 + 1)};
   }
-  duckdb::TaskScheduler::BlockingScope blocking;
-  std::this_thread::sleep_for(sleep);
+  return sleep;
 }
 
 std::optional<std::string_view> Headers::Find(
@@ -857,38 +865,81 @@ Exchange::Exchange(const Request& request, const Options& options)
     _budget{request.budget != nullptr ? *request.budget : _own_budget},
     _url{request.url},
     _method{request.method},
-    _body_out{request.body} {
+    _body_out{request.body},
+    _account{duckdb::TaskScheduler::CurrentAccount()} {
   for (const auto& piece : _body_out) {
     _body_size += piece.size();
   }
+  if (_account) {
+    _account->interrupts.Listen(*this);
+  }
 }
 
-Exchange::~Exchange() { Abort(); }
+Exchange::~Exchange() {
+  Abort();
+  if (_account) {
+    _account->interrupts.Unlisten(*this);
+  }
+}
+
+void Exchange::Interrupted() noexcept {
+  absl::MutexLock lock{&_mutex};
+  _interrupted = true;
+  if (_connection) {
+    _connection->stream.Interrupt();
+  }
+}
+
+bool Exchange::Stopped() {
+  absl::MutexLock lock{&_mutex};
+  return _interrupted;
+}
+
+bool Exchange::Retry(bool throttled, std::string_view retry_after) {
+  const auto delay = _budget.Delay(throttled, retry_after);
+  if (delay.count() <= 0) {
+    return !Stopped();
+  }
+  duckdb::TaskScheduler::BlockingScope blocking;
+  absl::MutexLock lock{&_mutex};
+  _mutex.AwaitWithTimeout(absl::Condition(&_interrupted),
+                          absl::FromChrono(delay));
+  return !_interrupted;
+}
 
 void Exchange::Adopt(std::unique_ptr<Connection> connection) noexcept {
+  absl::MutexLock lock{&_mutex};
   _connection = std::move(connection);
   if (_connection) {
     _accounted_sent = _connection->stream.BytesSent();
     _accounted_received = _connection->stream.BytesReceived();
+    if (_interrupted) {
+      _connection->stream.Interrupt();
+    }
   }
 }
 
 void Exchange::Drop(bool keep) noexcept {
-  if (!_connection) {
+  std::unique_ptr<Connection> connection;
+  {
+    absl::MutexLock lock{&_mutex};
+    connection = std::move(_connection);
+    keep = keep && !_interrupted;
+  }
+  if (!connection) {
     return;
   }
   if (auto* stats = _options.stats) {
     stats->bytes_sent.fetch_add(
-      _connection->stream.BytesSent() - _accounted_sent,
+      connection->stream.BytesSent() - _accounted_sent,
       std::memory_order_relaxed);
     stats->bytes_received.fetch_add(
-      _connection->stream.BytesReceived() - _accounted_received,
+      connection->stream.BytesReceived() - _accounted_received,
       std::memory_order_relaxed);
   }
-  if (keep && _connection->reusable && _options.keep_alive) {
-    Pool::Get().Put(std::move(_connection));
+  if (keep && connection->reusable && _options.keep_alive) {
+    Pool::Get().Put(std::move(connection));
   }
-  _connection.reset();
 }
 
 void Exchange::Abort() noexcept {
@@ -1011,17 +1062,15 @@ bool Exchange::Attempt() {
 }
 
 bool Exchange::Next() {
-  while (!_finished) {
+  while (!_finished && !Stopped()) {
     _head.reset();
     if (!Attempt()) {
       Log();
       if ((_method != Method::Post || _result.unsent) &&
-          _budget.Allows(false)) {
-        _budget.Wait(false, {});
+          _budget.Allows(false) && Retry(false, {})) {
         continue;
       }
-      _finished = true;
-      return false;
+      break;
     }
     const auto status = _head->status;
     const bool throttled = status == 429 || status == 503;
@@ -1032,10 +1081,16 @@ bool Exchange::Next() {
       Log();
       Drop(false);
       _head.reset();
-      _budget.Wait(throttled, retry_after);
-      continue;
+      if (Retry(throttled, retry_after)) {
+        continue;
+      }
+      break;
     }
     return true;
+  }
+  _finished = true;
+  if (Stopped()) {
+    _result.status = 0;
   }
   return false;
 }
@@ -1081,16 +1136,19 @@ void Exchange::Fail() {
 
 bool Exchange::Failed() {
   Fail();
-  if (_method == Method::Post || !_budget.Allows(false)) {
+  if (_method == Method::Post || !_budget.Allows(false) || !Retry(false, {})) {
     return false;
   }
   _finished = false;
-  _budget.Wait(false, {});
   return true;
 }
 
 Result Exchange::Finish() {
   _finished = true;
+  if (_result.status == 0 && Stopped()) {
+    _result.interrupted = true;
+    _result.error = "Interrupted";
+  }
   return std::move(_result);
 }
 

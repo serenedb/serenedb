@@ -108,6 +108,7 @@ class Stream final {
                    absl::FunctionRef<bool(std::span<const char>)> enough);
   void HoldReads() noexcept;
   void Wake();
+  void Interrupt();
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
   bool Write(std::span<const asio_ns::const_buffer> pieces);
@@ -237,6 +238,7 @@ class Stream final {
   void LowWater(size_t bytes) noexcept;
   bool TakeWoken();
   void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
+  void AwaitWakeCancels() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   asio_ns::error_code Open(
     const asio_ns::generic::stream_protocol::endpoint& endpoint,
     const asio_ns::generic::stream_protocol::endpoint* local = nullptr);
@@ -264,6 +266,8 @@ class Stream final {
   size_t _wake_cancels ABSL_GUARDED_BY(_wake_mutex) = 0;
   bool _waiting ABSL_GUARDED_BY(_wake_mutex) = false;
   bool _woken ABSL_GUARDED_BY(_wake_mutex) = false;
+  bool _blocked ABSL_GUARDED_BY(_wake_mutex) = false;
+  bool _interrupted ABSL_GUARDED_BY(_wake_mutex) = false;
   Clock::duration _stall = Clock::duration::max();
   Clock::time_point _deadline = Clock::time_point::max();
   std::atomic<Clock::rep> _progress = 0;

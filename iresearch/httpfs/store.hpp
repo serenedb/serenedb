@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/types/timestamp.hpp>
@@ -305,6 +306,9 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
                               .expected_bytes = call.expected_bytes,
                               .budget = &attempts.budget},
                              _options, capture);
+    if (result.interrupted) {
+      throw duckdb::InterruptException();
+    }
     if (result.status == 0) {
       failure.status = 0;
       failure.error = std::move(result.error);

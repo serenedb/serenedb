@@ -87,6 +87,8 @@ class ClickHouseExchange {
   [[noreturn]] void FailWithBody(std::string_view read);
 
  private:
+  [[noreturn]] void Fail(irs::http::Result result);
+
   std::string _op;
   std::string _sql;
   std::string _url;

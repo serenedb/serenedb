@@ -20,11 +20,15 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/parallel/interrupt_listeners.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -37,6 +41,7 @@
 namespace duckdb {
 
 class Logger;
+class SchedulerAccount;
 
 }  // namespace duckdb
 namespace irs::http {
@@ -77,6 +82,7 @@ class RetryBudget {
 
   bool Allows(bool throttled) const noexcept;
   void Wait(bool throttled, std::string_view retry_after);
+  std::chrono::milliseconds Delay(bool throttled, std::string_view retry_after);
 
   uint32_t ThrottledRetries() const noexcept { return _throttled; }
 
@@ -165,6 +171,7 @@ struct Head {
 struct Result {
   uint16_t status = 0;
   bool unsent = false;
+  bool interrupted = false;
   std::string error;
 };
 
@@ -178,13 +185,15 @@ enum class Body : uint8_t {
   Parsed,
 };
 
-class Exchange {
+class Exchange final : public duckdb::InterruptListener {
  public:
   Exchange(const Request& request, const Options& options);
   ~Exchange();
 
   Exchange(const Exchange&) = delete;
   Exchange& operator=(const Exchange&) = delete;
+
+  void Interrupted() noexcept final;
 
   bool Next();
   const Head& GetHead() const noexcept { return *_head; }
@@ -207,6 +216,8 @@ class Exchange {
   bool Attempt();
   void Adopt(std::unique_ptr<Connection> connection) noexcept;
   void Drop(bool keep) noexcept;
+  bool Retry(bool throttled, std::string_view retry_after);
+  bool Stopped();
   bool Logged() const;
   void Log();
 
@@ -219,6 +230,9 @@ class Exchange {
   Method _method;
   std::span<const std::span<const char>> _body_out;
   uint64_t _body_size = 0;
+  std::shared_ptr<duckdb::SchedulerAccount> _account;
+  absl::Mutex _mutex;
+  bool _interrupted ABSL_GUARDED_BY(_mutex) = false;
   std::unique_ptr<Connection> _connection;
   std::optional<Head> _head;
   std::vector<std::pair<std::string, std::string>> _head_headers;

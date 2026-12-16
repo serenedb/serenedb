@@ -808,6 +808,11 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 	worker.idle_phase = 2;
 }
 
+std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
+	auto worker = current_worker;
+	return worker && worker->in_task ? worker->account : nullptr;
+}
+
 bool TaskScheduler::ShouldYield() {
 	auto worker = current_worker;
 	if (!worker) {

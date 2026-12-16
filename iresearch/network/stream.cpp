@@ -509,9 +509,25 @@ asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
 
 template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
+  bytes = 0;
+  {
+    absl::MutexLock lock{&_wake_mutex};
+    if (_interrupted) {
+      return asio_ns::error::interrupted;
+    }
+  }
   Progressed();
   const auto waited = AwaitIo(
-    _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
+    _socket.get_executor(),
+    [&](auto&& handler) {
+      arm(std::forward<decltype(handler)>(handler));
+      absl::MutexLock lock{&_wake_mutex};
+      _blocked = true;
+      if (_interrupted) {
+        PostWakeCancel();
+      }
+    },
+    [this] { Cancel(); },
     [this] {
       if (_stall == Clock::duration::max()) {
         return _deadline;
@@ -521,6 +537,14 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
       return std::min(_deadline, progress + _stall);
     });
   bytes = waited.bytes;
+  {
+    absl::MutexLock lock{&_wake_mutex};
+    _blocked = false;
+    AwaitWakeCancels();
+    if (_interrupted) {
+      return asio_ns::error::interrupted;
+    }
+  }
   if (waited.timed_out) {
     _timed_out = true;
     return asio_ns::error::timed_out;
@@ -1022,11 +1046,7 @@ asio_ns::error_code Stream::AwaitWakeable(Arm&& arm, Clock::time_point until,
     until, bytes, expired);
   absl::MutexLock lock{&_wake_mutex};
   _waiting = false;
-  if (_wake_cancels != 0) {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    _wake_mutex.Await(absl::Condition(
-      +[](size_t* cancels) { return *cancels == 0; }, &_wake_cancels));
-  }
+  AwaitWakeCancels();
   if (expired || ec == asio_ns::error::operation_aborted) {
     _woken = false;
   }
@@ -1041,15 +1061,31 @@ void Stream::Wake() {
   }
 }
 
+void Stream::Interrupt() {
+  absl::MutexLock lock{&_wake_mutex};
+  _interrupted = true;
+  if (_waiting || _blocked) {
+    PostWakeCancel();
+  }
+}
+
 void Stream::PostWakeCancel() {
   ++_wake_cancels;
   asio_ns::post(_socket.get_executor(), [this] {
     absl::MutexLock lock{&_wake_mutex};
-    if (_waiting) {
+    if (_waiting || (_blocked && _interrupted)) {
       Cancel();
     }
     --_wake_cancels;
   });
+}
+
+void Stream::AwaitWakeCancels() {
+  if (_wake_cancels != 0) {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    _wake_mutex.Await(absl::Condition(
+      +[](size_t* cancels) { return *cancels == 0; }, &_wake_cancels));
+  }
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {

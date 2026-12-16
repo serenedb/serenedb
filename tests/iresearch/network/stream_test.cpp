@@ -168,5 +168,20 @@ TEST_F(StreamWaitTest, WakeAfterInputIsKeptForTheNextWait) {
             Stream::Status::Again);
 }
 
+TEST_F(StreamWaitTest, InterruptEndsABlockedReadAndEveryLaterWait) {
+  std::thread interrupter{[&] {
+    std::this_thread::sleep_for(20ms);
+    _stream.Interrupt();
+  }};
+  char byte = 0;
+  const auto start = Clock::now();
+  EXPECT_EQ(_stream.ReadSome({&byte, 1}), -1);
+  EXPECT_LT(Clock::now() - start, 5s);
+  interrupter.join();
+  EXPECT_EQ(_stream.ErrorCode(), asio_ns::error::interrupted);
+  EXPECT_EQ(_stream.ReadSome({&byte, 1}), -1);
+  EXPECT_EQ(_stream.ErrorCode(), asio_ns::error::interrupted);
+}
+
 }  // namespace
 }  // namespace irs::network

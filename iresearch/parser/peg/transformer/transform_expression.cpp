@@ -115,7 +115,8 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(const st
 	}
 	if (lowercase_name == "date") {
 		if (function_children.size() != 1) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Wrong number of arguments provided to DATE function"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Wrong number of arguments provided to DATE function"));
 		}
 		return std::make_unique<CastExpression>(LogicalType::DATE, std::move(function_children[0].GetExpressionMutable()));
 	}

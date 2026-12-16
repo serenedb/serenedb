@@ -710,7 +710,7 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 		    list_child.GetReturnType().id() != LogicalTypeId::ARRAY &&
 		    list_child.GetReturnType().id() != LogicalTypeId::SQLNULL &&
 		    list_child.GetReturnType().id() != LogicalTypeId::UNKNOWN) {
-			return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
 			                             ERR_MSG("Invalid LIST argument during lambda function binding!"),
 			                             CURSOR_POS(list_child.GetQueryLocation())));
 		}

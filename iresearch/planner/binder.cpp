@@ -110,6 +110,14 @@ BoundStatement Binder::Bind(SQLStatement &statement) {
 		return Bind(statement.Cast<ExplainStatement>());
 	case StatementType::VACUUM_STATEMENT:
 		return Bind(statement.Cast<VacuumStatement>());
+	case StatementType::REINDEX_STATEMENT:
+		return Bind(statement.Cast<ReindexStatement>());
+	case StatementType::DISCARD_STATEMENT:
+		return Bind(statement.Cast<DiscardStatement>());
+	case StatementType::CHECKPOINT_STATEMENT:
+		return Bind(statement.Cast<CheckpointStatement>());
+	case StatementType::EXECUTE_JOB_STATEMENT:
+		return Bind(statement.Cast<ExecuteJobStatement>());
 	case StatementType::CALL_STATEMENT:
 		return Bind(statement.Cast<CallStatement>());
 	case StatementType::EXPORT_STATEMENT:

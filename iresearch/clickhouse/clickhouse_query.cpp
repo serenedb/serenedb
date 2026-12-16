@@ -7,6 +7,7 @@
 
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include <clickhouse/client.h>
 #include <clickhouse/exceptions.h>
@@ -230,8 +231,10 @@ void ClickHouseClearCacheFunction::ClearClickHouseCaches(ClientContext &context)
 	}
 }
 
-void ClickHouseClearCacheFunction::ClearCacheOnSetting(ClientContext &context, SetScope scope, Value &parameter) {
-	ClickHouseClearCacheFunction::ClearClickHouseCaches(context);
+void ChBinaryAsBlobSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
+	if (info.context) {
+		ClickHouseClearCacheFunction::ClearClickHouseCaches(*info.context);
+	}
 }
 
 static void ClickHouseClearCacheFunc(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {

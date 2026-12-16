@@ -11,7 +11,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
@@ -29,7 +29,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -250,10 +250,6 @@ static std::vector<AutoCompleteCandidate> SuggestSettingName(ClientContext &cont
 	const auto &option_aliases = db_config.GetAliases();
 	for (const auto &option_alias : option_aliases) {
 		AutoCompleteCandidate candidate(option_alias.alias, SuggestionState::SUGGEST_SETTING_NAME, 0);
-		suggestions.push_back(std::move(candidate));
-	}
-	for (auto &entry : db_config.GetExtensionSettings()) {
-		AutoCompleteCandidate candidate(entry.first, SuggestionState::SUGGEST_SETTING_NAME, 0);
 		suggestions.push_back(std::move(candidate));
 	}
 	return suggestions;
@@ -687,7 +683,7 @@ static void FormatSQLExecute(DataChunk &args, ExpressionState &state, Vector &re
 	});
 }
 
-void RegisterAutocompleteExtension(ExtensionLoader &loader) {
+void RegisterAutocomplete(BuiltinFunctions &loader) {
 	TableFunction auto_complete_fun("sql_auto_complete",
 	                                FunctionSignature().AddPositionalOnly("sql", LogicalType::VARCHAR),
 	                                SQLAutoCompleteFunction, SQLAutoCompleteBind, SQLAutoCompleteInit);
@@ -696,30 +692,27 @@ void RegisterAutocompleteExtension(ExtensionLoader &loader) {
 		    .Add("max_file_suggestion_count", LogicalType::UBIGINT)
 		    .Add("max_exact_suggestion_count", LogicalType::UBIGINT);
 	});
-	loader.RegisterFunction(auto_complete_fun);
+	loader.AddFunction(auto_complete_fun);
 
 	TableFunction check_peg_parser_fun("check_peg_parser",
 	                                   FunctionSignature().AddPositionalOnly("sql", LogicalType::VARCHAR),
 	                                   CheckPEGParserFunction, CheckPEGParserBind, nullptr);
-	loader.RegisterFunction(check_peg_parser_fun);
+	loader.AddFunction(check_peg_parser_fun);
 
 	TableFunction tokenize_fun("sql_tokenize", FunctionSignature().AddPositionalOnly("sql", LogicalType::VARCHAR),
 	                           SQLTokenizeFunction, SQLTokenizeBind, SQLTokenizeInit);
 
-	loader.RegisterFunction(tokenize_fun);
+	loader.AddFunction(tokenize_fun);
 
 	const auto map_config_type = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	ScalarFunctionSet format_sql_set(Identifier(config.SystemObjectName("format_sql")));
-	// duckdb_format_sql(sql)
+	ScalarFunctionSet format_sql_set(Identifier("sdb_format_sql"));
 	ScalarFunction format_sql_unary({}, LogicalType::VARCHAR, FormatSQLExecute, FormatSQLBind);
 	format_sql_unary.GetSignature().AddParameter("sql", LogicalType::VARCHAR);
 	format_sql_set.AddFunction(format_sql_unary);
-	// duckdb_format_sql(sql, config => MAP {'indent_size':'4', 'inline_threshold':'60'})
 	ScalarFunction format_sql_binary({}, LogicalType::VARCHAR, FormatSQLExecute, FormatSQLBind);
 	format_sql_binary.GetSignature().AddParameter("sql", LogicalType::VARCHAR).AddParameter("config", map_config_type);
 	format_sql_set.AddFunction(format_sql_binary);
-	loader.RegisterFunction(format_sql_set);
+	loader.AddFunction(format_sql_set);
 }
 
 } // namespace duckdb

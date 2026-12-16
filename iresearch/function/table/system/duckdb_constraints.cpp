@@ -283,7 +283,7 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 				break;
 			}
 			default:
-				throw NotImplementedException("Unimplemented constraint for duckdb_constraints");
+				throw NotImplementedException("Unimplemented constraint for sdb_constraints");
 			}
 
 			database_name.Append(Value(table.ParentCatalog().GetName()));
@@ -347,7 +347,7 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 }
 
 void DuckDBConstraintsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("constraints"), {}, DuckDBConstraintsFunction, DuckDBConstraintsBind,
+	TableFunction fn(Identifier("sdb_constraints"), {}, DuckDBConstraintsFunction, DuckDBConstraintsBind,
 	                 DuckDBConstraintsInit);
 	fn.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
 	fn.GetSignature().AddKeywordOnly("include_hidden", LogicalType::BOOLEAN, Value::BOOLEAN(false));

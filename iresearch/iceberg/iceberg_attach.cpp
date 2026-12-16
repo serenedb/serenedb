@@ -173,14 +173,7 @@ irs::containers::NodeHashMap<std::string, Value> NormalizeIcebergAttachOptions(c
 	irs::containers::NodeHashMap<std::string, Value> result;
 	for (const auto &entry : options) {
 		auto name = absl::AsciiStrToLower(entry.first);
-		if (name == "endpoint") {
-			name = "uri";
-		}
 		if (!result.emplace(name, entry.second).second) {
-			if (name == "uri") {
-				throw InvalidConfigurationException(
-				    "Both 'uri' and deprecated 'endpoint' were provided for Iceberg attach; use only 'uri'");
-			}
 			throw InvalidConfigurationException("Duplicate Iceberg attach option '%s'", name);
 		}
 	}
@@ -200,10 +193,6 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 	std::string authorization_type_string;
 	std::string access_mode_string;
 	case_insensitive_set_t set_by_attach_options;
-	bool used_legacy_endpoint = false;
-	for (const auto &entry : info.options) {
-		used_legacy_endpoint |= absl::EqualsIgnoreCase(entry.first, "endpoint");
-	}
 	auto normalized_options = NormalizeIcebergAttachOptions(info.options);
 	//! First handle generic attach options
 	for (auto &entry : normalized_options) {
@@ -279,9 +268,6 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 		} else {
 			attach_options.options.emplace(std::move(entry));
 		}
-	}
-	if (used_legacy_endpoint) {
-		context.WarnUser("The Iceberg attach option 'endpoint' is deprecated; use 'uri' instead");
 	}
 	StringUtil::RTrim(attach_options.catalog_uri, "/");
 	IcebergEndpointType endpoint_type = IcebergEndpointType::INVALID;

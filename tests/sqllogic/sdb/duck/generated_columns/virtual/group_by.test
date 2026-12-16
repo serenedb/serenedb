@@ -26,7 +26,7 @@ insert into tbl select i % 20, random()::INTEGER * 20 from range(100) tbl(i);
 statement ok
 CREATE TABLE non_generated as select * from tbl;
 
-# sqlite_master lists every database on serened's server, so this reads the file's own; a definition names its schema
+# serened has no sqlite_master: sdb_tables() lists the tables of every database on the server, so this reads the file's own, and a definition names its schema
 query
 SELECT sql FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'tbl' AND contains(sql, 'GENERATED');
 ----
@@ -34,7 +34,7 @@ CREATE TABLE public.tbl(foo INTEGER, bar INTEGER GENERATED ALWAYS AS((foo + 1)),
 
 # Verify that the created table contains only regular columns (not generated)
 query
-SELECT sql FROM sqlite_master WHERE name = 'non_generated' and contains(sql, 'GENERATED');
+SELECT sql FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'non_generated' AND contains(sql, 'GENERATED');
 ----
 
 query rowsort r1

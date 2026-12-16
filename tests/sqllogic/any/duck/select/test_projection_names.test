@@ -10,8 +10,16 @@ CREATE TABLE integers("COL1" INTEGER, "COL2" INTEGER)
 statement ok
 CREATE TABLE tbl AS SELECT * FROM integers
 
+onlyif duckdb
 query
 SELECT name FROM pragma_table_info('tbl') ORDER BY name
+----
+COL1
+COL2
+
+skipif duckdb
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'tbl' ORDER BY column_name
 ----
 COL1
 COL2
@@ -23,8 +31,16 @@ DROP TABLE tbl
 statement ok
 CREATE TABLE tbl AS SELECT COL1, COL2 FROM integers
 
+onlyif duckdb
 query
 SELECT name FROM pragma_table_info('tbl') ORDER BY name
+----
+COL1
+COL2
+
+skipif duckdb
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'tbl' ORDER BY column_name
 ----
 COL1
 COL2
@@ -36,8 +52,16 @@ DROP TABLE tbl
 statement ok
 CREATE TABLE tbl AS SELECT integers.COL1, integers.COL2 FROM integers
 
+onlyif duckdb
 query
 SELECT name FROM pragma_table_info('tbl') ORDER BY name
+----
+COL1
+COL2
+
+skipif duckdb
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'tbl' ORDER BY column_name
 ----
 COL1
 COL2
@@ -55,8 +79,16 @@ CREATE TABLE s1.integers("COL1" INTEGER, "COL2" INTEGER)
 statement ok
 CREATE TABLE tbl AS SELECT s1.integers.COL1, s1.integers.COL2 FROM s1.integers
 
+onlyif duckdb
 query
 SELECT name FROM pragma_table_info('tbl') ORDER BY name
+----
+COL1
+COL2
+
+skipif duckdb
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'tbl' ORDER BY column_name
 ----
 COL1
 COL2

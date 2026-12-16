@@ -57,12 +57,11 @@ SHOW main.my_table
 db error: ERROR: unrecognized configuration parameter "main.my_table"
 
 
-# serened's SHOW takes the name of a setting, as PostgreSQL's does, so a query after it is a syntax error
-statement error
-SHOW (SELECT * FROM my_table)
+query rowsort
+DESCRIBE (SELECT * FROM my_table)
 ----
-db error: ERROR: syntax error at or near "("
-
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
 
 # ==============================================================================
 # show_behavior = 'setting': "SHOW name" only ever resolves a setting

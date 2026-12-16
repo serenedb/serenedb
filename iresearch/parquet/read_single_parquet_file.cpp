@@ -29,22 +29,23 @@ struct ReadSingleParquetFileData : public TableFunctionData {
 	//! The number of rows of the file, if it was read during binding
 	optional_idx cardinality;
 	//! The expressions the reader evaluates on columns instead of reading them (e.g. their length for strlen)
-	irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression> projection_expressions;
-	irs::containers::NodeHashMap<idx_t, LogicalType> converted_lengths;
+	struct PushedExpression {
+		ParquetReaderProjectionExpression expression;
+		LogicalType input;
+	};
+	irs::containers::NodeHashMap<idx_t, PushedExpression> projection_expressions;
 
 	//! Read the given column as the result of an expression on it - the column then has the type of that result
-	void AddProjectionExpression(idx_t column_idx, const ParquetReaderProjectionExpression &expression) {
-		projection_expressions[column_idx] = expression;
+	void AddProjectionExpression(idx_t column_idx, const ParquetReaderProjectionExpression &expression,
+	                             LogicalType input) {
+		projection_expressions[column_idx] = {expression, std::move(input)};
 		if (column_idx < columns.size()) {
 			columns[column_idx].type = expression.return_type;
 		}
 	}
 
-	void AddConvertedLength(idx_t column_idx, const LogicalType &input_type, const LogicalType &return_type) {
-		converted_lengths[column_idx] = input_type;
-		if (column_idx < columns.size()) {
-			columns[column_idx].type = return_type;
-		}
+	bool ReadsAsStored(idx_t column_idx, const PushedExpression &pushed) const {
+		return parquet_types[column_idx] == pushed.input;
 	}
 
 	//! The reader the bind opened for this file, handed to the first scan of this bind data so that the file does
@@ -157,19 +158,14 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 	result->parquet_types = return_types;
 	if (file_input.expected_bind_data) {
 		auto &expected = file_input.expected_bind_data->Cast<ReadSingleParquetFileData>();
-		for (auto &entry : expected.projection_expressions) {
-			auto &name = expected.parquet_names[entry.first];
+		for (auto &[column, pushed] : expected.projection_expressions) {
+			auto &name = expected.parquet_names[column];
 			for (idx_t i = 0; i < names.size(); i++) {
 				if (names[i] != name) {
 					continue;
 				}
-				const auto &input_type = expected.parquet_types[entry.first];
-				if (return_types[i] == input_type) {
-					result->AddProjectionExpression(i, entry.second);
-				} else {
-					result->AddConvertedLength(i, input_type, entry.second.return_type);
-				}
-				return_types[i] = entry.second.return_type;
+				result->AddProjectionExpression(i, pushed.expression, pushed.input);
+				return_types[i] = pushed.expression.return_type;
 				break;
 			}
 		}
@@ -203,15 +199,17 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 		    std::make_shared<ParquetReader>(context, parquet_data.file, parquet_data.options, parquet_data.metadata);
 	}
 	auto &reader = *result->reader;
-	for (auto &entry : parquet_data.projection_expressions) {
+	for (auto &[column_idx, pushed] : parquet_data.projection_expressions) {
+		if (!parquet_data.ReadsAsStored(column_idx, pushed)) {
+			continue;
+		}
 		// the reader may have been opened before these expressions were pushed into the scan
-		auto column_idx = entry.first;
-		reader.projection_expressions[column_idx] = entry.second;
+		reader.projection_expressions[column_idx] = pushed.expression;
 		if (column_idx < reader.columns.size()) {
-			reader.columns[column_idx].type = entry.second.return_type;
+			reader.columns[column_idx].type = pushed.expression.return_type;
 		}
 		if (column_idx < reader.root_schema->children.size()) {
-			reader.root_schema->children[column_idx].type = entry.second.return_type;
+			reader.root_schema->children[column_idx].type = pushed.expression.return_type;
 		}
 	}
 	auto virtual_column_types = ReadSingleParquetFileVirtualColumns(context, nullptr);
@@ -245,13 +243,13 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 		}
 	}
 	for (idx_t i = 0; i < reader.column_indexes.size(); i++) {
-		auto entry = parquet_data.converted_lengths.find(reader.column_indexes[i].GetPrimaryIndex());
-		if (entry == parquet_data.converted_lengths.end()) {
+		auto entry = parquet_data.projection_expressions.find(reader.column_indexes[i].GetPrimaryIndex());
+		if (entry == parquet_data.projection_expressions.end() || parquet_data.ReadsAsStored(entry->first, entry->second)) {
 			continue;
 		}
 		auto value = std::make_unique<BoundReferenceExpression>(reader.columns[entry->first].type, 0ULL);
 		std::vector<std::unique_ptr<Expression>> arguments;
-		arguments.push_back(BoundCastExpression::AddCastToType(context, std::move(value), entry->second));
+		arguments.push_back(BoundCastExpression::AddCastToType(context, std::move(value), entry->second.input));
 		reader.expression_map.emplace(
 		    ProjectionIndex(i),
 		    BaseFileReaderExpression(BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
@@ -562,7 +560,7 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
 	const ParquetReaderProjectionExpression expression {ParquetReaderProjectionExpressionType::BYTE_LENGTH, type};
 	auto own = std::make_shared<ReadSingleParquetFileData>(parquet_data);
 	own->SetBindReader(parquet_data.TakeBindReader());
-	own->AddProjectionExpression(idx, expression);
+	own->AddProjectionExpression(idx, expression, parquet_data.parquet_types[idx]);
 	if (data.options.schema_bind_data.get() == reader.bind_data.get()) {
 		data.options.schema_bind_data = own;
 	}

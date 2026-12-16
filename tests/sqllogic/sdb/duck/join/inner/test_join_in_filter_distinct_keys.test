@@ -29,7 +29,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT count(*) FROM probe p JOIN few_groups b ON p.grp = b.grp AND p.id = b.id;
 ----
-analyzed_plan	<REGEX>:.*Dynamic.*Filters:.*grp IN \(0, 500001500, 999002997\).*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*grp IN \(0, 500001500, 999002997\).*
 
 query
 EXPLAIN ANALYZE SELECT count(*) FROM probe p JOIN few_groups b ON p.grp = b.grp AND p.id = b.id;
@@ -54,7 +54,7 @@ analyzed_plan	<!REGEX>:.*grp IN \(.*
 query
 EXPLAIN ANALYZE SELECT count(*) FROM probe p JOIN many_groups b ON p.grp = b.grp AND p.id = b.id;
 ----
-analyzed_plan	<REGEX>:.*Dynamic.*Filters:.*grp >= 0.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*grp >= 0.*
 
 query
 SELECT count(*) FROM probe p JOIN many_groups b ON p.grp = b.grp AND p.id = b.id;

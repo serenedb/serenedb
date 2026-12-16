@@ -31,7 +31,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM probe p JOIN build b ON p.k=b.k;
 ----
-analyzed_plan	<REGEX>:(?s).*"Dynamic Filters": ".*k IN \(.*
+analyzed_plan	<REGEX>:(?s).*Column Filter":.*k IN \(.*
 
 query
 SELECT count(*) FROM probe p JOIN build b ON p.k IS NOT DISTINCT FROM b.k;
@@ -59,7 +59,7 @@ CREATE TABLE interval_build AS SELECT [-2, -1, 1, NULL][i%4+1] AS k FROM range(4
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM interval_probe p JOIN interval_build b ON p.k IS NOT DISTINCT FROM b.k;
 ----
-analyzed_plan	<REGEX>:(?s).*"Dynamic Filters": ".*k IN \(-2, -1, 1\).*
+analyzed_plan	<REGEX>:(?s).*Column Filter":.*k IN \(-2, -1, 1\).*
 
 statement ok
 INSERT INTO interval_build VALUES (0);
@@ -67,7 +67,7 @@ INSERT INTO interval_build VALUES (0);
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM interval_probe p JOIN interval_build b ON p.k IS NOT DISTINCT FROM b.k;
 ----
-analyzed_plan	<!REGEX>:(?s).*"Dynamic Filters": ".*k IN \(.*
+analyzed_plan	<!REGEX>:(?s).*Column Filter":.*k IN \(.*
 
 query
 SELECT count(*) FROM interval_probe p JOIN interval_build b ON p.k IS NOT DISTINCT FROM b.k;
@@ -89,7 +89,7 @@ SELECT count(*) FROM cast_probe p JOIN cast_build b ON p.k=b.k;
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM cast_probe p JOIN cast_build b ON p.k=b.k;
 ----
-analyzed_plan	<REGEX>:(?s).*"Dynamic Filters": ".*k IN \(.*
+analyzed_plan	<REGEX>:(?s).*Column Filter":.*k IN \(.*
 
 # NaNs compare equal and signed zero contributes only one distinct key.
 statement ok
@@ -116,7 +116,7 @@ SELECT count(*) FROM probe p JOIN build b ON p.k=b.k;
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM probe p JOIN build b ON p.k=b.k;
 ----
-analyzed_plan	<REGEX>:(?s).*"Dynamic Filters": ".*k IN \(.*
+analyzed_plan	<REGEX>:(?s).*Column Filter":.*k IN \(.*
 
 query
 SELECT count(*) FROM probe p JOIN build b ON p.k IS NOT DISTINCT FROM b.k;
@@ -158,7 +158,7 @@ EXECUTE runtime_in_typed;
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM probe p JOIN build b ON p.k=b.k;
 ----
-analyzed_plan	<REGEX>:(?s).*"Dynamic Filters": ".*k IN \(.*
+analyzed_plan	<REGEX>:(?s).*Column Filter":.*k IN \(.*
 
 statement ok
 DELETE FROM build;

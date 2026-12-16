@@ -21,7 +21,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;
 ----
-analyzed_plan	<REGEX>:(?s).*Dynamic Filters:.*a IS NULL.*IS NOT DISTINCT FROM 42.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*a IS NULL.*IS NOT DISTINCT FROM 42.*
 
 query
 SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;
@@ -37,7 +37,7 @@ INSERT INTO b VALUES (44,0);
 query
 EXPLAIN ANALYZE SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b AND p.g=b.g;
 ----
-analyzed_plan	<REGEX>:(?s).*Dynamic Filters:.*a IS NULL.*a >= 42.*a <= 44.*a IN PRF.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*a IS NULL.*a >= 42.*a <= 44.*a IN PRF.*
 
 query
 SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b AND p.g=b.g;
@@ -58,7 +58,7 @@ UPDATE b SET b=44444 WHERE b=44;
 query
 EXPLAIN ANALYZE SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b AND p.g=b.g;
 ----
-analyzed_plan	<REGEX>:(?s).*Dynamic Filters:.*a IS NULL.*a IN \(.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*a IS NULL.*a IN \(.*
 
 query
 SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b AND p.g=b.g;
@@ -74,7 +74,7 @@ CREATE OR REPLACE TABLE b AS SELECT i*2 b FROM range(20000)t(i) UNION ALL SELECT
 query
 EXPLAIN ANALYZE SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;
 ----
-analyzed_plan	<REGEX>:(?s).*Dynamic Filters:.*IN PRF.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*IN PRF.*
 
 query
 SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;
@@ -90,7 +90,7 @@ CREATE OR REPLACE TABLE b AS SELECT * FROM (VALUES(42000000::BIGINT),(5000000000
 query
 EXPLAIN ANALYZE SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;
 ----
-analyzed_plan	<REGEX>:(?s).*Dynamic Filters:.*IN BF.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*IN BF.*
 
 query
 SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;

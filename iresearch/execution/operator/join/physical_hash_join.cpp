@@ -392,7 +392,7 @@ public:
 	void InitializePerExecutionState(ClientContext &context, std::shared_ptr<BloomFilter> recycled_filter = nullptr) {
 		external = Settings::Get<DebugForceExternalSetting>(context);
 		global_filter_state.reset();
-		if (op.filter_pushdown && !op.filter_pushdown->probe_info.empty()) {
+		if (op.filter_pushdown) {
 			global_filter_state = op.filter_pushdown->GetGlobalState(context, op);
 		}
 		JoinFilterPushdownInfo::InitializeBloomFilters(context, op, *hash_table, std::move(recycled_filter));
@@ -1489,10 +1489,17 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 
 	const auto use_perfect_hash = ht.TryInitializePerfectHashTable();
 
+	Value min;
+	Value max;
 	if (sink.global_filter_state && ht.Count() > 0) {
 		auto filter_min_max = filter_pushdown->FinalizeMinMax(*sink.global_filter_state);
+		min = filter_min_max->data[0].GetValue(0);
+		max = filter_min_max->data[1].GetValue(0);
 		filter_pushdown->FinalizeFilters(context, *this, std::move(filter_min_max), &ht, !use_perfect_hash, true,
 		                                 sink.global_filter_state.get());
+	}
+	if (!use_perfect_hash && (!filter_pushdown || filter_pushdown->probe_info.empty())) {
+		ht.InitializeProbeFilter(children[0].get().estimated_cardinality, min, max);
 	}
 	sink.ScheduleFinalize(pipeline, event);
 	sink.finalized = true;
@@ -1570,7 +1577,7 @@ public:
 		if (spill_chunk.ColumnCount() != 0) {
 			spill_chunk.Reset();
 		}
-		probe_state.dict_state.reset();
+		probe_state.Reset();
 		if (CanUseCompressedProbe(op.sink_state->Cast<HashJoinGlobalSinkState>(), op.conditions)) {
 			probe_state.dict_state = std::make_unique<JoinHashTable::ProbeDictionaryState>();
 		}

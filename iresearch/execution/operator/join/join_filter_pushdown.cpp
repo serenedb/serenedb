@@ -833,8 +833,8 @@ std::unique_ptr<DataChunk> JoinFilterPushdownInfo::Finalize(ClientContext &conte
 
 void JoinFilterPushdownInfo::FinalizeRuntimeFilters(ClientContext &context, JoinHashTable &ht,
                                                     optional_ptr<JoinFilterGlobalState> filter_state) {
+	ht.SealBloomFilters();
 	if (filter_state) {
-		ht.SealBloomFilters();
 		PublishDeferredRuntimeFilters(context, ht, *filter_state);
 	}
 	ht.finalized = true;

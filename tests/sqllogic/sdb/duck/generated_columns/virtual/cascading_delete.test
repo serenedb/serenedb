@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 # description: Test the chain reaction effect of deleting a column that is a dependency of a generated column
@@ -55,12 +54,12 @@ SELECT * FROM unit;
 4
 5
 
-# Cant delete last column
-statement error
+# serened drops a table's last column, as PostgreSQL does
+statement ok
 ALTER TABLE unit DROP COLUMN amount_sold CASCADE;
 
-query rowsort
+# serened refuses SELECT * on a table without columns, where PostgreSQL returns its rows: https://github.com/serenedb/serenedb/issues/1036
+statement error
 SELECT * FROM unit;
 ----
-4
-5
+db error: ERROR: SELECT list is empty after resolving * expressions!

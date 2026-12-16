@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3042
 show-column-names false
 
 # description: Test "SHOW name" resolution and the show_behavior setting
@@ -30,12 +29,9 @@ SHOW THREADS
 ----
 42
 
-# A name that is a table describes the table (deprecated - emits a warning)
-query rowsort
+# serened reads a name after SHOW as a setting, even when a table has that name, as its SHOW docs say
+statement error unrecognized configuration parameter "my_table"
 SHOW my_table
-----
-i	INTEGER	YES	NULL	NULL	NULL
-j	INTEGER	YES	NULL	NULL	NULL
 
 # DESCRIBE always describes tables, it never resolves a setting
 statement error
@@ -54,12 +50,12 @@ SHOW DATABASES;
 statement ok
 SHOW ALL TABLES;
 
-# A qualified name that exists is described as a table
-query rowsort
+# a qualified name is read as a setting too
+statement error
 SHOW main.my_table
 ----
-i	INTEGER	YES	NULL	NULL	NULL
-j	INTEGER	YES	NULL	NULL	NULL
+db error: ERROR: unrecognized configuration parameter "main.my_table"
+
 
 query rowsort
 DESCRIBE (SELECT * FROM my_table)
@@ -71,7 +67,8 @@ j	INTEGER	YES	NULL	NULL	NULL
 # show_behavior = 'setting': "SHOW name" only ever resolves a setting
 # ==============================================================================
 
-statement ok
+# serened has no show_behavior setting: its SHOW always reads a setting
+statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='setting'
 
 query
@@ -83,27 +80,24 @@ SHOW threads
 # show_behavior = 'table': "SHOW name" only ever describes a table
 # ==============================================================================
 
-statement ok
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='table'
 
-# A table name describes the table (no deprecation warning in this explicit mode)
-query rowsort
+# serened reads a name after SHOW as a setting
+statement error unrecognized configuration parameter "my_table"
 SHOW my_table
-----
-i	INTEGER	YES	NULL	NULL	NULL
-j	INTEGER	YES	NULL	NULL	NULL
 
 # ==============================================================================
 # Invalid show_behavior values are rejected at SET time
 # ==============================================================================
 
-statement error
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='bogus'
-----
-<REGEX>:.*bogus.*ShowBehaviorType.*
 
-
-statement ok
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='auto'
 
 # ==============================================================================
@@ -114,14 +108,14 @@ SET show_behavior='auto'
 statement ok
 CREATE TABLE threads(x INTEGER)
 
-# 'auto': the table wins over the same-named setting
+# serened reads the setting, though a table has its name
 query
 SHOW threads
 ----
-x	INTEGER	YES	NULL	NULL	NULL
+42
 
-# 'setting': the setting still wins (tables are never resolved)
-statement ok
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='setting'
 
 query
@@ -129,5 +123,6 @@ SHOW threads
 ----
 42
 
-statement ok
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='auto'

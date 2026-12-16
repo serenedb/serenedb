@@ -38,6 +38,11 @@ enum class TlsMinVersion : uint8_t {
   Tls13,
 };
 
+enum class AlpnProtocol : uint8_t {
+  Http,
+  Postgresql,
+};
+
 struct TlsOptions {
   std::string cert_file;
   std::string key_file;
@@ -46,14 +51,16 @@ struct TlsOptions {
   // When false a presented client cert is still verified, but absence is OK.
   bool require_client_cert = false;
   TlsMinVersion min_version = TlsMinVersion::Tls12;
+  AlpnProtocol alpn = AlpnProtocol::Http;
   // Empty => the built-in modern defaults.
   std::string ciphers;
   std::string groups;
 };
 
 // Builds a server-side TLS context. Modern only (TLS 1.2+, ECDHE, no
-// renegotiation) and ALPN-capable (advertises http/1.1 today, ready for h2 /
-// pg direct-SSL). Throws on a missing/invalid cert or key.
+// renegotiation). A client that offers ALPN gets `alpn` or, when it does not
+// offer it, the no_application_protocol alert. Throws on a missing/invalid cert
+// or key.
 SslContext BuildServerTlsContext(const TlsOptions& options);
 
 }  // namespace sdb::network

@@ -59,6 +59,7 @@ struct ListenProtocol {
 };
 
 struct ListenTls {
+  AlpnProtocol alpn = AlpnProtocol::Http;
   bool required = false;
   bool client_cert = false;
 };

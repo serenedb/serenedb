@@ -24,8 +24,11 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
+#include <array>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <string_view>
+#include <utility>
 
 namespace sdb::network {
 namespace {
@@ -37,19 +40,21 @@ std::string LastSslError() {
   return reason;
 }
 
-// ALPN selection callback. The server's supported protocols in preference
-// order, in ALPN wire format (1-byte length prefix per protocol). When an H2
-// codec lands, prepend "\x02h2"; for pg direct-SSL, add "\x0apostgresql".
+constexpr std::array<std::string_view, 2> kAlpnProtocols{
+  "\x08http/1.1",
+  "\x0apostgresql",
+};
+
 int AlpnSelect(SSL* /*ssl*/, const unsigned char** out, unsigned char* outlen,
-               const unsigned char* in, unsigned int inlen, void* /*arg*/) {
-  static constexpr unsigned char kProtocols[] = {8,   'h', 't', 't', 'p',
-                                                 '/', '1', '.', '1'};
+               const unsigned char* in, unsigned int inlen, void* arg) {
+  const auto& protocols = *static_cast<const std::string_view*>(arg);
   unsigned char* selected = nullptr;
-  if (SSL_select_next_proto(&selected, outlen, kProtocols, sizeof(kProtocols),
-                            in, inlen) != OPENSSL_NPN_NEGOTIATED) {
-    // No protocol in common: proceed without ALPN (the client falls back to
-    // its default, e.g. HTTP/1.1).
-    return SSL_TLSEXT_ERR_NOACK;
+  if (SSL_select_next_proto(
+        &selected, outlen,
+        reinterpret_cast<const unsigned char*>(protocols.data()),
+        static_cast<unsigned int>(protocols.size()), in,
+        inlen) != OPENSSL_NPN_NEGOTIATED) {
+    return SSL_TLSEXT_ERR_ALERT_FATAL;
   }
   *out = selected;
   return SSL_TLSEXT_ERR_OK;
@@ -108,7 +113,10 @@ SslContext BuildServerTlsContext(const TlsOptions& options) {
     SSL_CTX_set_verify(native, SSL_VERIFY_NONE, nullptr);
   }
 
-  SSL_CTX_set_alpn_select_cb(native, AlpnSelect, nullptr);
+  SSL_CTX_set_alpn_select_cb(
+    native, AlpnSelect,
+    const_cast<std::string_view*>(
+      &kAlpnProtocols[std::to_underlying(options.alpn)]));
   return context;
 }
 

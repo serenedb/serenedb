@@ -143,6 +143,7 @@ class PgListener final : public AcceptorBase {
     if (sslmode != SslMode::Disable) {
       _ssl = MakeTls(context, spec,
                      {
+                       .alpn = AlpnProtocol::Postgresql,
                        .required = RequireTls(sslmode),
                        .client_cert = RequireClientCert(sslmode),
                      });

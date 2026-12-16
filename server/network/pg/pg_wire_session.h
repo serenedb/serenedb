@@ -222,6 +222,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
 
   yaclib::Future<> Run();
   yaclib::Task<bool> Negotiate();
+  yaclib::Task<bool> AcceptDirectTls();
   enum class StartupOutcome : bool {
     Proceed,
     Close,

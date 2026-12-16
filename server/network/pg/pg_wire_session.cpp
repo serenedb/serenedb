@@ -107,6 +107,8 @@ inline constexpr uint32_t kMaxAuthToken = 65535;
 // KiB).
 inline constexpr uint32_t kMaxSaslMessage = 1024;
 
+inline constexpr char kTlsHandshakeRecord = 0x16;
+
 inline constexpr size_t kCopyReadBlock = 64 << 10;
 inline constexpr size_t kCopyChunkBytes = 1 << 20;
 inline constexpr sdb::pg::CommandTag kCopyTag{
@@ -2674,10 +2676,10 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
     if (_auth_timeout.count() > 0) {
       this->SetDeadline(Clock::now() + _auth_timeout);
     }
-    if (!co_await this->ReadProxyPreface(_proxy, _proxy_from)) {
+    if (!co_await this->ReadProxyPreface(_proxy, _proxy_from) ||
+        !co_await AcceptDirectTls()) {
       co_return false;
     }
-    // TODO: ssl handshake can be here, but there's no always ssl in pg-wire
     StartupRequest startup;
     if (co_await NegotiateStartup(startup) == StartupOutcome::Close) {
       co_return false;
@@ -2749,7 +2751,7 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
 
     // Authenticate before establishing the connection / sending
     // AuthenticationOk (which SendStartupBurst does). TLS is already settled
-    // (the SSLRequest upgrade ran in NegotiateStartup), so IsTls() is final.
+    // (directly or through SSLRequest), so IsTls() is final.
     if (!co_await Authenticate()) {
       co_await this->Flush();
       co_return false;
@@ -2757,6 +2759,30 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
   } catch (const std::exception& exception) {
     WriteFatalResponse(this->_send, irs::pg::ToSqlError(exception));
     this->KickSend();
+    co_return false;
+  }
+  co_return true;
+}
+
+yaclib::Task<bool> PgWireSession::AcceptDirectTls() {
+  while (!this->_recv.Readable()) {
+    if (!co_await this->AwaitMoreBytes(this->_recv.ReadableEnd())) {
+      co_return false;
+    }
+  }
+  if (this->_recv.Front().front() != kTlsHandshakeRecord) {
+    co_return true;
+  }
+  if (!_tls_context || !co_await this->Handshake(_tls_context)) {
+    co_return false;
+  }
+  const unsigned char* protocol = nullptr;
+  unsigned int length = 0;
+  SSL_get0_alpn_selected(this->_stream.Tls(), &protocol, &length);
+  if (!protocol) {
+    SDB_INFO(GENERAL,
+             "received direct SSL connection request without ALPN protocol "
+             "negotiation extension");
     co_return false;
   }
   co_return true;

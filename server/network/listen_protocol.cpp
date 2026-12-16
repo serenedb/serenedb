@@ -72,6 +72,7 @@ SslContext MakeTls(const ListenContext& context, const ListenSpec& spec,
               "(set --tls_ca or ?ca=)");
   }
   options.require_client_cert = tls.client_cert;
+  options.alpn = tls.alpn;
   return BuildServerTlsContext(options);
 }
 

@@ -209,6 +209,41 @@ TEST(PgScram, Md5AndHelpers) {
   EXPECT_EQ(SaslPrep("plain"), "plain");
 }
 
+TEST(PgScram, SaslPrepPreparesPasswordsAsPostgresqlDoes) {
+  struct Case {
+    std::string_view password;
+    std::string_view prepared;
+  };
+  for (const auto& [password, prepared] : {
+         Case{"a\tb\x7f", "a\tb\x7f"},
+         Case{"pass\xc2\xa0word", "pass word"},
+         Case{"pa\xc2\xadss", "pass"},
+         Case{"\xef\xbd\x90\xef\xbd\x81ss", "pass"},
+         Case{"\xe2\x85\xa8", "IX"},
+         Case{"\xef\xba\x8d"
+              "1"
+              "\xef\xba\x8f",
+              "\xd8\xa7"
+              "1"
+              "\xd8\xa8"},
+         Case{"\xc2\xad", "\xc2\xad"},
+         Case{"a\xc2\xa0\xc2\x80", "a\xc2\xa0\xc2\x80"},
+         Case{"a\xc2\xa0\xee\x80\x80", "a\xc2\xa0\xee\x80\x80"},
+         Case{"a\xc2\xa0\xcd\xb8", "a\xc2\xa0\xcd\xb8"},
+         Case{"a\xc2\xa0\xff", "a\xc2\xa0\xff"},
+         Case{"\xef\xba\x8d"
+              "a",
+              "\xef\xba\x8d"
+              "a"},
+         Case{"\xef\xba\x8d"
+              "1",
+              "\xef\xba\x8d"
+              "1"},
+       }) {
+    EXPECT_EQ(SaslPrep(password), prepared) << absl::CHexEscape(password);
+  }
+}
+
 ScramVerifier VerifierOf(std::string_view password, ScramSecret& secret) {
   ScramVerifier verifier{.salt = "0123456789abcdef", .iterations = 4096};
   EXPECT_TRUE(DeriveScramSecret(password, Bytes(verifier.salt),

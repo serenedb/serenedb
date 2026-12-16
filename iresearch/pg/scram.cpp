@@ -34,6 +34,10 @@
 #include <iresearch/utils/hmac.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iterator>
+#include <optional>
+#include <span>
+#include <utf8proc.hpp>
 
 namespace irs::pg {
 namespace {
@@ -167,8 +171,135 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
   return diff == 0;
 }
 
+namespace {
+
+struct CodeRange {
+  utf8proc_int32_t first;
+  utf8proc_int32_t last;
+};
+
+constexpr CodeRange kNonAsciiSpaces[] = {
+  {0x00A0, 0x00A0}, {0x1680, 0x1680}, {0x2000, 0x200B},
+  {0x202F, 0x202F}, {0x205F, 0x205F}, {0x3000, 0x3000},
+};
+
+constexpr CodeRange kMappedToNothing[] = {
+  {0x00AD, 0x00AD}, {0x034F, 0x034F}, {0x1806, 0x1806}, {0x180B, 0x180D},
+  {0x200B, 0x200D}, {0x2060, 0x2060}, {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF},
+};
+
+constexpr CodeRange kProhibitedOutput[] = {
+  {0x0000, 0x001F},   {0x007F, 0x00A0},    {0x0340, 0x0341},
+  {0x06DD, 0x06DD},   {0x070F, 0x070F},    {0x1680, 0x1680},
+  {0x180E, 0x180E},   {0x2000, 0x200F},    {0x2028, 0x202F},
+  {0x205F, 0x2063},   {0x206A, 0x206F},    {0x2FF0, 0x2FFB},
+  {0x3000, 0x3000},   {0xD800, 0xF8FF},    {0xFDD0, 0xFDEF},
+  {0xFEFF, 0xFEFF},   {0xFFF9, 0xFFFF},    {0x1D173, 0x1D17A},
+  {0x1FFFE, 0x1FFFF}, {0x2FFFE, 0x2FFFF},  {0x3FFFE, 0x3FFFF},
+  {0x4FFFE, 0x4FFFF}, {0x5FFFE, 0x5FFFF},  {0x6FFFE, 0x6FFFF},
+  {0x7FFFE, 0x7FFFF}, {0x8FFFE, 0x8FFFF},  {0x9FFFE, 0x9FFFF},
+  {0xAFFFE, 0xAFFFF}, {0xBFFFE, 0xBFFFF},  {0xCFFFE, 0xCFFFF},
+  {0xDFFFE, 0xDFFFF}, {0xE0001, 0xE0001},  {0xE0020, 0xE007F},
+  {0xEFFFE, 0xEFFFF}, {0xF0000, 0x10FFFF},
+};
+
+bool In(std::span<const CodeRange> ranges, utf8proc_int32_t code) {
+  const auto after = absl::c_upper_bound(
+    ranges, code,
+    [](utf8proc_int32_t c, const CodeRange& range) { return c < range.first; });
+  return after != ranges.begin() && code <= std::prev(after)->last;
+}
+
+bool RightToLeft(utf8proc_int32_t code) {
+  const auto bidi = duckdb::utf8proc_get_property(code)->bidi_class;
+  return bidi == duckdb::UTF8PROC_BIDI_CLASS_R ||
+         bidi == duckdb::UTF8PROC_BIDI_CLASS_AL;
+}
+
+bool Decode(std::string_view text, size_t& at, utf8proc_int32_t& code) {
+  const auto size = duckdb::utf8proc_iterate(
+    reinterpret_cast<const utf8proc_uint8_t*>(text.data() + at),
+    static_cast<utf8proc_ssize_t>(text.size() - at), &code);
+  if (size <= 0) {
+    return false;
+  }
+  at += static_cast<size_t>(size);
+  return true;
+}
+
+std::optional<std::string> Prepare(std::string_view password) {
+  std::string mapped;
+  mapped.reserve(password.size());
+  for (size_t at = 0; at != password.size();) {
+    utf8proc_int32_t code = 0;
+    if (!Decode(password, at, code)) {
+      return std::nullopt;
+    }
+    if (In(kNonAsciiSpaces, code)) {
+      code = ' ';
+    } else if (In(kMappedToNothing, code)) {
+      continue;
+    }
+    utf8proc_uint8_t encoded[4];
+    mapped.append(
+      reinterpret_cast<const char*>(encoded),
+      static_cast<size_t>(duckdb::utf8proc_encode_char(code, encoded)));
+  }
+  if (mapped.empty()) {
+    return std::nullopt;
+  }
+  std::string prepared;
+  {
+    utf8proc_uint8_t* normalized = nullptr;
+    const auto size = duckdb::utf8proc_map(
+      reinterpret_cast<const utf8proc_uint8_t*>(mapped.data()),
+      static_cast<utf8proc_ssize_t>(mapped.size()), &normalized,
+      static_cast<duckdb::utf8proc_option_t>(duckdb::UTF8PROC_STABLE |
+                                             duckdb::UTF8PROC_COMPOSE |
+                                             duckdb::UTF8PROC_COMPAT));
+    if (size < 0) {
+      return std::nullopt;
+    }
+    prepared.assign(reinterpret_cast<const char*>(normalized),
+                    static_cast<size_t>(size));
+    duckdb::utf8proc_free(normalized);
+  }
+  bool right_to_left = false;
+  bool left_to_right = false;
+  utf8proc_int32_t first = -1;
+  utf8proc_int32_t last = -1;
+  for (size_t at = 0; at != prepared.size();) {
+    utf8proc_int32_t code = 0;
+    if (!Decode(prepared, at, code) || In(kProhibitedOutput, code) ||
+        duckdb::utf8proc_category(code) == duckdb::UTF8PROC_CATEGORY_CN) {
+      return std::nullopt;
+    }
+    if (first < 0) {
+      first = code;
+    }
+    last = code;
+    right_to_left = right_to_left || RightToLeft(code);
+    left_to_right =
+      left_to_right || duckdb::utf8proc_get_property(code)->bidi_class ==
+                         duckdb::UTF8PROC_BIDI_CLASS_L;
+  }
+  if (right_to_left &&
+      (left_to_right || !RightToLeft(first) || !RightToLeft(last))) {
+    return std::nullopt;
+  }
+  return prepared;
+}
+
+}  // namespace
+
 std::string SaslPrep(std::string_view password) {
-  return std::string{password};
+  if (absl::c_all_of(password, [](char c) {
+        return absl::ascii_isascii(static_cast<unsigned char>(c));
+      })) {
+    return std::string{password};
+  }
+  auto prepared = Prepare(password);
+  return prepared ? std::move(*prepared) : std::string{password};
 }
 
 ScramKey ScramHash(std::span<const uint8_t> data) {

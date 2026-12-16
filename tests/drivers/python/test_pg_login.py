@@ -7,6 +7,7 @@ import shutil
 import socket
 import ssl
 import struct
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -24,13 +25,22 @@ pytestmark = pytest.mark.skipif(
     reason=f"serened binary not found or not executable: {SERENED_BIN}",
 )
 
+SERENEDB_BIN = os.environ.get(
+    "SDB_DRV_SERENEDB_BIN", str(Path(SERENED_BIN).with_name("serenedb")))
+
 PASSWORD = "drv-pg-login-pw"
+SASLPREP_PASSWORDS = {
+    "drv_pg_login_nbsp": "pass" + chr(0xA0) + "word",
+    "drv_pg_login_shy": "pa" + chr(0xAD) + "ss",
+}
 CERT = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
 
 RULES = """
 local all drv_pg_login_password password
 hostssl all drv_pg_login_cert 127.0.0.1/32 scram-sha-256 clientcert=verify-ca
 host all drv_pg_login_scram 127.0.0.1/32 scram-sha-256
+host all drv_pg_login_nbsp 127.0.0.1/32 scram-sha-256
+host all drv_pg_login_shy 127.0.0.1/32 scram-sha-256
 host all drv_pg_login_md5 127.0.0.1/32 md5
 host all drv_pg_login_password 127.0.0.1/32 password
 host all drv_pg_login_radius 127.0.0.1/32 radius radiusservers=127.0.0.1 radiussecrets=secret
@@ -63,6 +73,8 @@ def server(tmp_path_factory):
                          "drv_pg_login_radius", "drv_pg_login_oauth",
                          "drv_pg_login_cert"):
                 conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
+            for role, password in SASLPREP_PASSWORDS.items():
+                conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{password}'")
             md5 = hashlib.md5(f"{PASSWORD}drv_pg_login_md5".encode()).hexdigest()
             conn.execute(
                 f"CREATE ROLE drv_pg_login_md5 LOGIN PASSWORD 'md5{md5}'")
@@ -196,6 +208,32 @@ def test_a_scram_login_over_tls_binds_the_channel(server):
     with psycopg.connect(dsn) as conn:
         assert conn.execute("SELECT current_user").fetchone() == (
             "drv_pg_login_scram",)
+
+
+@pytest.mark.parametrize("role", sorted(SASLPREP_PASSWORDS))
+def test_psql_logs_in_with_a_password_saslprep_changes(server, role):
+    result = subprocess.run(
+        ["psql", f"host=127.0.0.1 port={server.port} user={role} "
+         "dbname=postgres", "-XAtc", "SELECT current_user"],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PGPASSWORD": SASLPREP_PASSWORDS[role],
+             "PGCONNECT_TIMEOUT": "10"})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == role
+
+
+@pytest.mark.parametrize("role", sorted(SASLPREP_PASSWORDS))
+def test_the_postgres_client_logs_in_with_a_password_saslprep_changes(
+        server, role):
+    sql = (f"ATTACH 'host=127.0.0.1 port={server.port} dbname=postgres "
+           f"user={role} password={SASLPREP_PASSWORDS[role]}' AS self "
+           "(TYPE postgres); "
+           "SELECT * FROM postgres_query('self', 'SELECT current_user')")
+    result = subprocess.run(
+        [SERENEDB_BIN, "shell", "-c", sql], capture_output=True, text=True,
+        timeout=60, env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"})
+    assert result.returncode == 0, result.stderr
+    assert role in result.stdout
 
 
 @pytest.mark.parametrize("message, error", [

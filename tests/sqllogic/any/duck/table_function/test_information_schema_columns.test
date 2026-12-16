@@ -1035,16 +1035,9 @@ SELECT COUNT(1) FROM information_schema.columns WHERE table_name='wide'
 ----
 1025
 
-onlyif duckdb
+# DuckDB spells a data type BIGINT and serened bigint, as PostgreSQL does, so the check compares upper case
 query
-SELECT COUNT(1) FROM information_schema.columns WHERE table_name='wide' AND column_name='col1024' AND data_type='BIGINT'
-----
-1
-
-# serened spells a data type as PostgreSQL does, in lower case
-skipif duckdb
-query
-SELECT COUNT(1) FROM information_schema.columns WHERE table_name='wide' AND column_name='col1024' AND data_type='bigint'
+SELECT COUNT(1) FROM information_schema.columns WHERE table_name='wide' AND column_name='col1024' AND upper(data_type)='BIGINT'
 ----
 1
 

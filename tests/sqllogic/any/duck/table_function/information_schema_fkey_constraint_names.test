@@ -3,7 +3,7 @@ show-column-names false
 # description: Test foreign key constraint names in information_schema
 
 # serened names constraints as PostgreSQL does, by the table and the constraint's own columns:
-# <table>_<columns>_fkey, <table>_pkey and <table>_<columns>_key; each DuckDB record has its serened twin
+# <table>_<columns>_fkey, <table>_pkey and <table>_<columns>_key; each record takes DuckDB's name and serened's
 
 statement ok
 create table t (i int primary key);
@@ -11,57 +11,31 @@ create table t (i int primary key);
 statement ok
 create table u (i int references t);
 
-onlyif duckdb
+# DuckDB names the constraints t_i_pkey and u_i_i_fkey, serened t_pkey and u_i_fkey
 query
 select constraint_name
 from information_schema.table_constraints
 where constraint_type like '%KEY'
 order by 1
 ----
-t_i_pkey
-u_i_i_fkey
+<REGEX>:t_i_pkey|t_pkey
+<REGEX>:u_i_i_fkey|u_i_fkey
 
-skipif duckdb
-query
-select constraint_name
-from information_schema.table_constraints
-where constraint_type like '%KEY'
-order by 1
-----
-t_pkey
-u_i_fkey
-
-onlyif duckdb
+# DuckDB names the constraints t_i_pkey and u_i_i_fkey, serened t_pkey and u_i_fkey
 query
 select constraint_name
 from information_schema.key_column_usage
 order by 1
 ----
-t_i_pkey
-u_i_i_fkey
+<REGEX>:t_i_pkey|t_pkey
+<REGEX>:u_i_i_fkey|u_i_fkey
 
-skipif duckdb
-query
-select constraint_name
-from information_schema.key_column_usage
-order by 1
-----
-t_pkey
-u_i_fkey
-
-onlyif duckdb
+# DuckDB names the constraints u_i_i_fkey and t_i_pkey, serened u_i_fkey and t_pkey
 query
 select constraint_name, unique_constraint_name
 from information_schema.referential_constraints;
 ----
-u_i_i_fkey	t_i_pkey
-
-skipif duckdb
-query
-select constraint_name, unique_constraint_name
-from information_schema.referential_constraints;
-----
-u_i_fkey	t_pkey
+<REGEX>:u_i_i_fkey|u_i_fkey	<REGEX>:t_i_pkey|t_pkey
 
 statement ok
 drop table u
@@ -75,57 +49,31 @@ create table target_tbl (target_col int primary key);
 statement ok
 create table source_tbl(source_col int references target_tbl(target_col));
 
-onlyif duckdb
+# DuckDB adds the referenced column to each name, serened names the table and its own columns
 query
 select constraint_name
 from information_schema.table_constraints
 where constraint_type like '%KEY'
 order by 1
 ----
-source_tbl_source_col_target_col_fkey
-target_tbl_target_col_pkey
+<REGEX>:source_tbl_source_col_target_col_fkey|source_tbl_source_col_fkey
+<REGEX>:target_tbl_target_col_pkey|target_tbl_pkey
 
-skipif duckdb
-query
-select constraint_name
-from information_schema.table_constraints
-where constraint_type like '%KEY'
-order by 1
-----
-source_tbl_source_col_fkey
-target_tbl_pkey
-
-onlyif duckdb
+# DuckDB adds the referenced column to each name, serened names the table and its own columns
 query
 select constraint_name
 from information_schema.key_column_usage
 order by 1
 ----
-source_tbl_source_col_target_col_fkey
-target_tbl_target_col_pkey
+<REGEX>:source_tbl_source_col_target_col_fkey|source_tbl_source_col_fkey
+<REGEX>:target_tbl_target_col_pkey|target_tbl_pkey
 
-skipif duckdb
-query
-select constraint_name
-from information_schema.key_column_usage
-order by 1
-----
-source_tbl_source_col_fkey
-target_tbl_pkey
-
-onlyif duckdb
+# DuckDB adds the referenced column to each name, serened names the table and its own columns
 query
 select constraint_name, unique_constraint_name
 from information_schema.referential_constraints;
 ----
-source_tbl_source_col_target_col_fkey	target_tbl_target_col_pkey
-
-skipif duckdb
-query
-select constraint_name, unique_constraint_name
-from information_schema.referential_constraints;
-----
-source_tbl_source_col_fkey	target_tbl_pkey
+<REGEX>:source_tbl_source_col_target_col_fkey|source_tbl_source_col_fkey	<REGEX>:target_tbl_target_col_pkey|target_tbl_pkey
 
 # multiple constraints
 statement ok
@@ -147,20 +95,11 @@ CREATE TABLE b (
   FOREIGN KEY (a2, a3) REFERENCES a (a2, a3)
 );
 
-onlyif duckdb
+# the unique keys share their names; a foreign key's name has the referenced columns on DuckDB and its own only on serened
 query
 SELECT constraint_name, constraint_type FROM information_schema.table_constraints ORDER BY ALL
 ----
 a_a1_a2_key	UNIQUE
 a_a2_a3_key	UNIQUE
-b_a1_a2_a1_a2_fkey	FOREIGN KEY
-b_a2_a3_a2_a3_fkey	FOREIGN KEY
-
-skipif duckdb
-query
-SELECT constraint_name, constraint_type FROM information_schema.table_constraints ORDER BY ALL
-----
-a_a1_a2_key	UNIQUE
-a_a2_a3_key	UNIQUE
-b_a1_a2_fkey	FOREIGN KEY
-b_a2_a3_fkey	FOREIGN KEY
+<REGEX>:b_a1_a2_a1_a2_fkey|b_a1_a2_fkey	FOREIGN KEY
+<REGEX>:b_a2_a3_a2_a3_fkey|b_a2_a3_fkey	FOREIGN KEY

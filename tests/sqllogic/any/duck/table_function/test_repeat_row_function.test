@@ -27,7 +27,7 @@ SELECT * FROM repeat_row(NULL, 1, "52", true, num_rows=2)
 db error: ERROR: Referenced column "52" not found in FROM clause!
 
 
-skipif duckdb
+# the string '52' gives both engines the row
 query rowsort
 SELECT * FROM repeat_row(NULL, 1, '52', true, num_rows=2)
 ----

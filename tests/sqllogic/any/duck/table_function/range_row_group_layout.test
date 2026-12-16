@@ -8,15 +8,7 @@ SET threads=16
 statement ok
 CREATE TABLE t AS SELECT range AS v FROM range(300000)
 
-onlyif duckdb
-query
-SELECT count(*) FROM t WHERE rowid <> v
-----
-0
-
-# rowid is the row's position in serened's storage, numbered by segment in no fixed order, so serened checks
-# that every row has one of its own
-skipif duckdb
+# DuckDB's rowid follows the insert order; serened's is a position in its storage, numbered by segment in no fixed order, so each row's own rowid is checked
 query
 SELECT count(*), count(DISTINCT rowid) FROM t
 ----

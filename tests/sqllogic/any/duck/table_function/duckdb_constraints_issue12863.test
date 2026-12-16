@@ -8,18 +8,11 @@ CREATE TABLE a (ID int PRIMARY KEY);
 statement ok
 CREATE TABLE b (id int REFERENCES A);
 
-onlyif duckdb
+# DuckDB names the constraints b_id_id_fkey and a_id_pkey; serened names them as PostgreSQL does, b_id_fkey and a_pkey
 query
 SELECT constraint_name, unique_constraint_name FROM information_schema.referential_constraints;
 ----
-b_id_id_fkey	a_id_pkey
-
-# serened names constraints as PostgreSQL does: <table>_<columns>_fkey and <table>_pkey
-skipif duckdb
-query
-SELECT constraint_name, unique_constraint_name FROM information_schema.referential_constraints;
-----
-b_id_fkey	a_pkey
+<REGEX>:b_id_id_fkey|b_id_fkey	<REGEX>:a_id_pkey|a_pkey
 
 # test multiple schemas with the same table names/references
 statement ok

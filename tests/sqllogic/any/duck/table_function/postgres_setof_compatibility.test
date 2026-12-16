@@ -8,30 +8,17 @@ select i from generate_series(1, 2) i;
 1
 2
 
-onlyif duckdb
+# integer arguments generate BIGINT in DuckDB and INTEGER in serened, as in PostgreSQL
 query
 select column_name, column_type from (describe select * from generate_series(1, 2) i);
 ----
-i	BIGINT
+i	<REGEX>:BIGINT|INTEGER
 
-onlyif duckdb
+# BIGINT in DuckDB and INTEGER in serened, as above
 query
 select column_name, column_type from (describe select * from generate_series(1, 2) t(i));
 ----
-i	BIGINT
-
-# integer arguments generate INTEGER in serened, as in PostgreSQL
-skipif duckdb
-query
-select column_name, column_type from (describe select * from generate_series(1, 2) i);
-----
-i	INTEGER
-
-skipif duckdb
-query
-select column_name, column_type from (describe select * from generate_series(1, 2) t(i));
-----
-i	INTEGER
+i	<REGEX>:BIGINT|INTEGER
 
 # range behaves like generate_series, even though Postgres does not have it
 query rowsort

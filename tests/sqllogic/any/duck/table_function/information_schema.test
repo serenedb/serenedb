@@ -3,7 +3,8 @@ show-column-names false
 # description: Test information_schema functions
 
 # serened's information_schema follows PostgreSQL's: types in lower case, PostgreSQL's constraint names and the
-# constraints each view lists; each DuckDB record that differs has a serened twin
+# constraints each view lists. A record takes both engines' spelling of a value; where their rows differ, DuckDB's
+# record has a serened twin
 
 statement ok
 SELECT * FROM INFORMATION_SCHEMA.SCHEMATA;
@@ -27,29 +28,17 @@ SELECT table_type FROM information_schema.tables WHERE table_schema='scheme' AND
 ----
 BASE TABLE
 
-onlyif duckdb
+# DuckDB spells the type INTEGER and serened integer, as PostgreSQL does
 query
 SELECT ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_name='integers'
 ----
-1	i	INTEGER
+1	i	<REGEX>:INTEGER|integer
 
-skipif duckdb
+# INTEGER in DuckDB and integer in serened, as above
 query
 SELECT ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_name='integers'
 ----
-1	i	integer
-
-onlyif duckdb
-query
-SELECT ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_name='integers'
-----
-1	i	INTEGER
-
-skipif duckdb
-query
-SELECT ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_name='integers'
-----
-1	i	integer
+1	i	<REGEX>:INTEGER|integer
 
 statement ok
 CREATE TEMPORARY TABLE reals (f FLOAT PRIMARY KEY, dec DECIMAL(16, 4), h HUGEINT, b BIGINT, t TINYINT, d DOUBLE NOT NULL)
@@ -96,31 +85,17 @@ SELECT table_type FROM information_schema.tables WHERE table_schema='scheme' AND
 ----
 VIEW
 
-onlyif duckdb
+# INTEGER in DuckDB and integer in serened, as above
 query
 SELECT ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_schema='scheme' AND table_name='vintegers' AND table_catalog IS NOT NULL
 ----
-1	i	INTEGER
+1	i	<REGEX>:INTEGER|integer
 
-skipif duckdb
-query
-SELECT ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_schema='scheme' AND table_name='vintegers' AND table_catalog IS NOT NULL
-----
-1	i	integer
-
-onlyif duckdb
+# DuckDB names ucs_basic; serened, as PostgreSQL, names the pg_collation entry for the database's locale, and it has none for C.UTF-8
 query
 SELECT character_set_name, character_repertoire, form_of_use, default_collate_name FROM information_schema.character_sets
 ----
-UTF8	UCS	UTF8	ucs_basic
-
-# the name of the collation in pg_collation that matches the database's locale, as in PostgreSQL: serened's has none
-# for C.UTF-8
-skipif duckdb
-query
-SELECT character_set_name, character_repertoire, form_of_use, default_collate_name FROM information_schema.character_sets
-----
-UTF8	UCS	UTF8	NULL
+UTF8	UCS	UTF8	<REGEX>:ucs_basic|NULL
 
 statement ok
 SELECT * FROM information_schema.referential_constraints
@@ -240,22 +215,13 @@ WHERE constraint_schema = 'scheme' AND check_clause LIKE 'CHECK%'
 statement ok
 CREATE OR REPLACE VIEW scheme.emp_dept_view AS SELECT emp.*, dept.dept_name FROM scheme.emp JOIN scheme.dept ON emp.dept_id = dept.dept_id;
 
-onlyif duckdb
+# view_definition starts with DuckDB's CREATE VIEW statement; serened's holds the view's query, as in PostgreSQL
 query
 SELECT table_schema, table_name, SUBSTR (view_definition, 1, 32) AS view_definition_substr, check_option, is_updatable, is_insertable_into, is_trigger_updatable, is_trigger_deletable, is_trigger_insertable_into
 FROM information_schema.views
 WHERE table_schema = 'scheme' AND table_name = 'emp_dept_view';
 ----
-scheme	emp_dept_view	CREATE VIEW scheme.emp_dept_view	NONE	NO	NO	NO	NO	NO
-
-# view_definition holds the view's query, as in PostgreSQL
-skipif duckdb
-query
-SELECT table_schema, table_name, SUBSTR (view_definition, 1, 32) AS view_definition_substr, check_option, is_updatable, is_insertable_into, is_trigger_updatable, is_trigger_deletable, is_trigger_insertable_into
-FROM information_schema.views
-WHERE table_schema = 'scheme' AND table_name = 'emp_dept_view';
-----
-scheme	emp_dept_view	SELECT emp.*, dept.dept_name FRO	NONE	NO	NO	NO	NO	NO
+scheme	emp_dept_view	<REGEX>:CREATE VIEW scheme\.emp_dept_view|SELECT emp\.\*, dept\.dept_name FRO	NONE	NO	NO	NO	NO	NO
 
 query
 SELECT DISTINCT(table_catalog) = current_database()

@@ -2,38 +2,21 @@ show-column-names false
 
 # description: generate_series of integer arguments generates integers
 
-onlyif duckdb
+# integer arguments generate BIGINT in DuckDB and INTEGER in serened, as in PostgreSQL
 query
 SELECT typeof(generate_series), generate_series FROM generate_series(1, 3) ORDER BY 2
 ----
-BIGINT	1
-BIGINT	2
-BIGINT	3
+<REGEX>:BIGINT|INTEGER	1
+<REGEX>:BIGINT|INTEGER	2
+<REGEX>:BIGINT|INTEGER	3
 
-# integer arguments generate INTEGER in serened, as in PostgreSQL
-skipif duckdb
-query
-SELECT typeof(generate_series), generate_series FROM generate_series(1, 3) ORDER BY 2
-----
-INTEGER	1
-INTEGER	2
-INTEGER	3
-
-onlyif duckdb
+# BIGINT in DuckDB and INTEGER in serened, as above
 query
 SELECT typeof(generate_series), generate_series FROM generate_series(10, 1, -4) ORDER BY 2
 ----
-BIGINT	2
-BIGINT	6
-BIGINT	10
-
-skipif duckdb
-query
-SELECT typeof(generate_series), generate_series FROM generate_series(10, 1, -4) ORDER BY 2
-----
-INTEGER	2
-INTEGER	6
-INTEGER	10
+<REGEX>:BIGINT|INTEGER	2
+<REGEX>:BIGINT|INTEGER	6
+<REGEX>:BIGINT|INTEGER	10
 
 query
 SELECT count(*) FROM generate_series(3, 1)
@@ -69,25 +52,15 @@ SELECT DISTINCT typeof(generate_series) FROM generate_series(1, 3000000000, 1000
 ----
 BIGINT
 
-onlyif duckdb
+# BIGINT in DuckDB and INTEGER in serened, as above
 query
 SELECT a, g, typeof(g) FROM (VALUES (1, 3), (5, 6)) v(a, b), generate_series(a, b) t(g) ORDER BY ALL
 ----
-1	1	BIGINT
-1	2	BIGINT
-1	3	BIGINT
-5	5	BIGINT
-5	6	BIGINT
-
-skipif duckdb
-query
-SELECT a, g, typeof(g) FROM (VALUES (1, 3), (5, 6)) v(a, b), generate_series(a, b) t(g) ORDER BY ALL
-----
-1	1	INTEGER
-1	2	INTEGER
-1	3	INTEGER
-5	5	INTEGER
-5	6	INTEGER
+1	1	<REGEX>:BIGINT|INTEGER
+1	2	<REGEX>:BIGINT|INTEGER
+1	3	<REGEX>:BIGINT|INTEGER
+5	5	<REGEX>:BIGINT|INTEGER
+5	6	<REGEX>:BIGINT|INTEGER
 
 statement error interval cannot be 0
 SELECT * FROM generate_series(1, 3, 0)

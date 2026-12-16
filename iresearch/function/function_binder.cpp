@@ -8,6 +8,7 @@
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -723,10 +724,13 @@ static LogicalTypeComparisonResult RequiresCast(const LogicalType &source_type, 
 }
 
 Value FunctionBinder::CastToParameterType(ClientContext &context, Value value, const LogicalType &parameter_type) {
-	if (RequiresCast(value.type(), parameter_type) == LogicalTypeComparisonResult::DIFFERENT_TYPES) {
-		return value.CastAs(context, parameter_type);
+	if (RequiresCast(value.type(), parameter_type) != LogicalTypeComparisonResult::DIFFERENT_TYPES) {
+		return value;
 	}
-	return value;
+	Vector input(value, count_t(1));
+	Vector result(parameter_type);
+	VectorOperations::Cast(context, input, result, 1);
+	return result.GetValue(0);
 }
 
 //! Fold an argument to the constant it was bound to. A constant expression carries its value directly - evaluating

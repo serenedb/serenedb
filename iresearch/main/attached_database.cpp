@@ -8,6 +8,7 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/storage/storage_extension.hpp"
@@ -184,31 +185,47 @@ static bool IsLastReference(const std::shared_ptr<AttachedDatabase> &attached_db
 }
 
 void AttachedDatabase::InvokeCloseIfLastReference(std::shared_ptr<AttachedDatabase> &attached_db, ClientContext &context) {
-	auto close_lock = attached_db->close_lock;
+	auto owner = attached_db->shared_from_this();
+	attached_db.reset();
+	bool last = false;
 	{
-		absl::MutexLock guard(*close_lock);
-		if (!IsLastReference(attached_db)) {
-			attached_db.reset();
-			return;
+		absl::MutexLock guard(*owner->close_lock);
+		last = IsLastReference(owner);
+		if (last) {
+			owner->is_closing = true;
 		}
-		attached_db->is_closing = true;
+	}
+	if (!last) {
+		return;
 	}
 	SDB_PARK_ONCE_ON_FAILURE("attached_database_close");
-	attached_db->Close();
-	attached_db.reset();
+	owner->Close();
 }
 
 std::shared_ptr<AttachedDatabase> AttachedDatabase::TryGetReference(const std::weak_ptr<AttachedDatabase> &attached_db) {
-	auto result = attached_db.lock();
-	if (!result) {
+	auto database = attached_db.lock();
+	if (!database || !database->Pin()) {
 		return nullptr;
 	}
-	auto close_lock = result->close_lock;
+	auto &pinned = *database;
+	return std::shared_ptr<AttachedDatabase>(&pinned, [database = std::move(database)](AttachedDatabase *pinned) mutable {
+		pinned->Unpin();
+		database.reset();
+	});
+}
+
+bool AttachedDatabase::Pin() {
 	absl::MutexLock guard(*close_lock);
-	if (result->is_closing) {
-		result.reset();
+	if (is_closing) {
+		return false;
 	}
-	return result;
+	++pins;
+	return true;
+}
+
+void AttachedDatabase::Unpin() {
+	absl::MutexLock guard(*close_lock);
+	--pins;
 }
 
 void AttachedDatabase::Initialize(optional_ptr<ClientContext> context) {
@@ -276,10 +293,23 @@ std::unique_ptr<ResourceDeleter> AttachedDatabase::ExtractDeleter() {
 }
 
 void AttachedDatabase::Close() {
-	if (is_closed) {
-		return;
+	std::optional<TaskScheduler::BlockingScope> blocking;
+	{
+		absl::MutexLock guard(*close_lock);
+		is_closing = true;
+		if (pins != 0) {
+			blocking.emplace();
+			const auto unpinned = [&] {
+				return pins == 0;
+			};
+			close_lock->Await(absl::Condition(&unpinned));
+		}
+		if (is_closed) {
+			return;
+		}
+		is_closed = true;
 	}
-	is_closed = true;
+	blocking.reset();
 	Cleanup();
 }
 

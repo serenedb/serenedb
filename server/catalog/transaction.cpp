@@ -558,6 +558,7 @@ void Transactions::Collect(duckdb::transaction_t oldest) {
     if (!database) {
       continue;
     }
+    SDB_PARK_ONCE_ON_FAILURE("catalog_collect_pinned");
     if (auto older = garbage.set->Trim(*garbage.version)) {
       freed.push_back(std::move(older));
     }

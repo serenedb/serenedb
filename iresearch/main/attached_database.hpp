@@ -184,6 +184,7 @@ private:
 	bool is_initial_database = false;
 	bool is_closed = false;
 	bool is_closing = false;
+	size_t pins = 0;
 	std::shared_ptr<absl::Mutex> close_lock;
 	irs::containers::NodeHashMap<std::string, Value> attach_options;
 	std::optional<std::string> original_path;
@@ -199,6 +200,8 @@ private:
 private:
 	//! Clean any (shared) resources held by the database.
 	void Cleanup();
+	bool Pin();
+	void Unpin();
 };
 
 } // namespace duckdb

@@ -619,21 +619,21 @@ class StreamTransport : public TransportBase {
       Stop();
       return false;
     }
-    _rest.clear();
+    auto& pieces = _stream.Outgoing();
+    pieces.clear();
     _view_bytes = 0;
     for (auto bytes : view) {
-      _rest.emplace_back(bytes.data(), bytes.size());
+      pieces.emplace_back(bytes.data(), bytes.size());
       _view_bytes += bytes.size();
     }
-    switch (_stream.TryWrite(_rest)) {
+    switch (_stream.TryWrite()) {
       case Status::Done:
         _send_written.fetch_add(_view_bytes, std::memory_order_release);
         return true;
       case Status::Again:
-        _stream.ArmWrite(_rest, [this, self = Self().shared_from_this()](
-                                  const asio_ns::error_code& ec, size_t) {
-          OnViewWritten(ec);
-        });
+        _stream.ArmWrite(
+          [this, self = Self().shared_from_this()](
+            const asio_ns::error_code& ec, size_t) { OnViewWritten(ec); });
         return false;
       default:
         Stop();
@@ -662,13 +662,12 @@ class StreamTransport : public TransportBase {
     if (_stream.WriteArmed() || _stream.PendingOutput() == 0) {
       return true;
     }
-    irs::network::Stream::Buffers none;
-    switch (_stream.TryWrite(none)) {
+    switch (_stream.TryWrite()) {
       case Status::Done:
         return true;
       case Status::Again:
-        _stream.ArmWrite(none, [this, self = Self().shared_from_this()](
-                                 const asio_ns::error_code& ec, size_t) {
+        _stream.ArmWrite([this, self = Self().shared_from_this()](
+                           const asio_ns::error_code& ec, size_t) {
           if (ec) {
             Stop();
           }
@@ -718,7 +717,6 @@ class StreamTransport : public TransportBase {
   std::atomic<bool> _read_ahead{false};
   std::atomic<bool> _resume{false};
   message::SequenceView _resume_view;
-  irs::network::Stream::Buffers _rest;
   size_t _view_bytes = 0;
   std::optional<std::string> _proxy_client;
   uint16_t _proxy_port = 0;

@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/no_destructor.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/synchronization/notification.h>
@@ -355,14 +354,17 @@ bool WouldBlock(int error) noexcept {
   return error == EAGAIN || error == EWOULDBLOCK || error == EINTR;
 }
 
-void Consume(Stream::Buffers& rest, size_t bytes) noexcept {
-  auto it = rest.begin();
-  for (; it != rest.end() && bytes >= it->size(); ++it) {
-    bytes -= it->size();
-  }
-  rest.erase(rest.begin(), it);
-  if (!rest.empty()) {
-    rest.front() += bytes;
+void Advance(std::span<const asio_ns::const_buffer>& rest, size_t& skip,
+             size_t bytes) noexcept {
+  while (!rest.empty()) {
+    const auto left = rest.front().size() - skip;
+    if (bytes < left) {
+      skip += bytes;
+      return;
+    }
+    bytes -= left;
+    skip = 0;
+    rest = rest.subspan(1);
   }
 }
 
@@ -390,29 +392,6 @@ struct Stream::FillOp {
     const auto rest = into.subspan(got);
     socket.async_read_some(asio_ns::buffer(rest.data(), rest.size()),
                            std::move(*this));
-  }
-};
-
-template<typename Handler>
-struct Stream::WriteOp {
-  Stream* stream;
-  Buffers* rest;
-  Handler handler;
-  size_t sent = 0;
-
-  void operator()(const asio_ns::error_code& ec, size_t written) {
-    sent += written;
-    Consume(*rest, written);
-    if (written != 0) {
-      stream->Progressed();
-    }
-    if (ec || rest->empty()) {
-      handler(ec, sent);
-      return;
-    }
-    auto& socket = stream->_socket;
-    const auto& buffers = *rest;
-    socket.async_write_some(buffers, std::move(*this));
   }
 };
 
@@ -486,6 +465,8 @@ void Stream::Close() noexcept {
   _certificate_requested = false;
   _io_errno = 0;
   _code.clear();
+  _outgoing.clear();
+  _outgoing_begin = 0;
   _output.clear();
   _inflight.clear();
 }
@@ -567,25 +548,16 @@ asio_ns::error_code Stream::AwaitRead(std::span<char> into, size_t& read) {
   return ec;
 }
 
-asio_ns::error_code Stream::AwaitWrite(Buffers& rest) {
-  Buffers output;
-  auto& pending = _ssl == nullptr ? rest : output;
-  if (_ssl != nullptr) {
-    output.push_back(asio_ns::buffer(_output));
-  }
-  size_t written = 0;
-  const auto ec = Await(
+asio_ns::error_code Stream::AwaitWritable() {
+  size_t unused = 0;
+  return Await(
     [&](auto&& handler) {
-      using Op = WriteOp<std::decay_t<decltype(handler)>>;
-      _socket.async_write_some(
-        pending, Op{this, &pending, std::forward<decltype(handler)>(handler)});
+      _socket.async_wait(
+        asio_ns::socket_base::wait_write,
+        [handler = std::forward<decltype(handler)>(handler)](
+          const asio_ns::error_code& ec) mutable { handler(ec, 0); });
     },
-    written);
-  _sent += written;
-  if (_ssl != nullptr) {
-    _output.erase(0, written);
-  }
-  return ec;
+    unused);
 }
 
 bool Stream::Connect(std::string_view host, uint16_t port) {
@@ -884,7 +856,8 @@ Stream::Status Stream::TryRead(std::span<char> into, size_t& read) {
   return Status::Failed;
 }
 
-Stream::Status Stream::TryWrite(Buffers& rest) {
+Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
+                            size_t& skip) {
   if (_ssl != nullptr) {
     if (!_output.empty() && !_write_armed.load(std::memory_order_acquire)) {
       const auto sent = ::send(_socket.native_handle(), _output.data(),
@@ -898,28 +871,29 @@ Stream::Status Stream::TryWrite(Buffers& rest) {
         _output.erase(0, static_cast<size_t>(sent));
       }
     }
-    for (const auto& piece : rest) {
-      const auto* data = static_cast<const char*>(piece.data());
-      size_t left = piece.size();
-      while (left != 0) {
-        ERR_clear_error();
-        _io_errno = 0;
-        size_t written = 0;
-        const int result =
-          SSL_write_ex(_ssl, data, std::min(left, kInputSize), &written);
-        if (result != 1) {
-          const auto status = RunTls(result);
-          if (status != Status::End) {
-            return status;
-          }
-          Fail("Send failure: connection closed");
-          return Status::Failed;
-        }
-        data += written;
-        left -= written;
+    while (!rest.empty()) {
+      const auto& piece = rest.front();
+      if (skip == piece.size()) {
+        rest = rest.subspan(1);
+        skip = 0;
+        continue;
       }
+      ERR_clear_error();
+      _io_errno = 0;
+      size_t written = 0;
+      const int result =
+        SSL_write_ex(_ssl, static_cast<const char*>(piece.data()) + skip,
+                     std::min(piece.size() - skip, kInputSize), &written);
+      if (result != 1) {
+        const auto status = RunTls(result);
+        if (status != Status::End) {
+          return status;
+        }
+        Fail("Send failure: connection closed");
+        return Status::Failed;
+      }
+      skip += written;
     }
-    rest.clear();
     return _output.empty() ? Status::Done : Status::Again;
   }
   while (!rest.empty()) {
@@ -928,6 +902,8 @@ Stream::Status Stream::TryWrite(Buffers& rest) {
     for (size_t i = 0; i != count; ++i) {
       pieces[i] = {const_cast<void*>(rest[i].data()), rest[i].size()};
     }
+    pieces[0].iov_base = static_cast<char*>(pieces[0].iov_base) + skip;
+    pieces[0].iov_len -= skip;
     msghdr message{};
     message.msg_iov = pieces;
     message.msg_iovlen = count;
@@ -941,27 +917,27 @@ Stream::Status Stream::TryWrite(Buffers& rest) {
       return Status::Failed;
     }
     _sent += static_cast<size_t>(sent);
-    Consume(rest, static_cast<size_t>(sent));
+    Advance(rest, skip, static_cast<size_t>(sent));
   }
   return Status::Done;
 }
 
-bool Stream::Settle() {
-  Buffers none;
-  while (!_output.empty()) {
-    const auto status = TryWrite(none);
-    if (status == Status::Done) {
-      return true;
-    }
-    if (status == Status::Failed) {
-      return false;
-    }
-    if (const auto ec = AwaitWrite(none)) {
-      return Fail("Send failure", ec);
-    }
+Stream::Status Stream::TryWrite() {
+  auto rest =
+    std::span<const asio_ns::const_buffer>{_outgoing}.subspan(_outgoing_begin);
+  size_t skip = 0;
+  const auto status = Send(rest, skip);
+  if (rest.empty()) {
+    _outgoing.clear();
+    _outgoing_begin = 0;
+  } else {
+    _outgoing_begin = static_cast<size_t>(rest.data() - _outgoing.data());
+    _outgoing[_outgoing_begin] += skip;
   }
-  return true;
+  return status;
 }
+
+bool Stream::Settle() { return _output.empty() || Write({}); }
 
 Stream::Status Stream::ReadUntil(std::span<char> into, Clock::time_point until,
                                  size_t& read) {
@@ -1173,9 +1149,9 @@ bool Stream::ReadFull(std::span<char> into) {
 }
 
 bool Stream::Write(std::span<const asio_ns::const_buffer> pieces) {
-  Buffers rest{pieces.begin(), pieces.end()};
+  size_t skip = 0;
   while (true) {
-    switch (TryWrite(rest)) {
+    switch (Send(pieces, skip)) {
       case Status::Done:
         return true;
       case Status::Failed:
@@ -1185,10 +1161,18 @@ bool Stream::Write(std::span<const asio_ns::const_buffer> pieces) {
       case Status::Again:
         break;
     }
-    if (const auto ec = AwaitWrite(rest)) {
+    if (const auto ec = AwaitWritable()) {
       return Fail("Send failure", ec);
     }
   }
+}
+
+bool Stream::Write() {
+  const bool written = Write(
+    std::span<const asio_ns::const_buffer>{_outgoing}.subspan(_outgoing_begin));
+  _outgoing.clear();
+  _outgoing_begin = 0;
+  return written;
 }
 
 bool Stream::Alive() {

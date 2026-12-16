@@ -21,7 +21,6 @@
 #include "iresearch/pg/client.hpp"
 
 #include <absl/base/internal/endian.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/random/random.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -355,13 +354,14 @@ bool Connection::Flush() {
   if (_out.TotalCommitted() == _flushed) {
     return true;
   }
-  absl::InlinedVector<asio_ns::const_buffer, 8> pieces;
+  auto& pieces = _stream->Outgoing();
+  pieces.clear();
   for (const auto piece : _out.Written()) {
     if (!piece.empty()) {
       pieces.emplace_back(piece.data(), piece.size());
     }
   }
-  const bool written = _stream->Write(pieces);
+  const bool written = _stream->Write();
   _out.Clear();
   _flushed = _out.TotalCommitted();
   return written || Lost(true);

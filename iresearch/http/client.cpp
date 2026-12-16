@@ -362,7 +362,6 @@ class Connection {
   network::Stream stream;
   std::string key;
   std::string head;
-  std::vector<asio_ns::const_buffer> pieces;
   std::string error;
   Clock::time_point idle_since;
   Connection* older = nullptr;
@@ -907,14 +906,14 @@ bool Exchange::Attempt() {
                                    kMinBytesPerSecond});
       connection.WriteHead(url, _method, _request.headers, _body_size, _options,
                            _foreign);
-      auto& pieces = connection.pieces;
+      auto& pieces = connection.stream.Outgoing();
       pieces.clear();
       pieces.emplace_back(connection.head.data(), connection.head.size());
       for (const auto& piece : _body_out) {
         pieces.emplace_back(piece.data(), piece.size());
       }
       connection.error.clear();
-      const bool written = connection.stream.Write(pieces);
+      const bool written = connection.stream.Write();
       if (written && connection.ReadHead(_method == Method::Head)) {
         break;
       }

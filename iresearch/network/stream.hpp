@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 #include <openssl/ssl.h>
@@ -38,6 +37,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace irs::network {
 
@@ -63,7 +63,7 @@ std::string EndPointBinding(X509* certificate);
 class Stream final {
  public:
   using Socket = asio_ns::generic::stream_protocol::socket;
-  using Buffers = absl::InlinedVector<asio_ns::const_buffer, 8>;
+  using Pieces = std::vector<asio_ns::const_buffer>;
 
   enum class Status : uint8_t {
     Done,
@@ -111,12 +111,15 @@ class Stream final {
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
   bool Write(std::span<const asio_ns::const_buffer> pieces);
+  bool Write();
+
+  Pieces& Outgoing() noexcept { return _outgoing; }
 
   bool AcceptTls(SSL_CTX* context);
   void Inject(std::span<const char> bytes);
   Status TryHandshake();
   Status TryRead(std::span<char> into, size_t& read);
-  Status TryWrite(Buffers& rest);
+  Status TryWrite();
   size_t PendingOutput() const noexcept { return _output.size(); }
   bool ReadArmed() const noexcept {
     return _read_armed.load(std::memory_order_acquire);
@@ -140,12 +143,17 @@ class Stream final {
   }
 
   template<typename Handler>
-  void ArmWrite(Buffers& rest, Handler&& handler) {
+  void ArmWrite(Handler&& handler) {
     _write_armed.store(true, std::memory_order_relaxed);
     auto done = [this, handler = std::forward<Handler>(handler)](
                   const asio_ns::error_code& ec, size_t written) mutable {
       _sent += written;
-      _inflight.clear();
+      if (_ssl != nullptr) {
+        _inflight.clear();
+      } else {
+        _outgoing.clear();
+        _outgoing_begin = 0;
+      }
       _write_armed.store(false, std::memory_order_release);
       handler(ec, written);
     };
@@ -154,8 +162,11 @@ class Stream final {
       asio_ns::async_write(_socket, asio_ns::buffer(_inflight),
                            std::move(done));
     } else {
-      asio_ns::async_write(_socket, rest, std::move(done));
-      rest.clear();
+      asio_ns::async_write(
+        _socket,
+        std::span<const asio_ns::const_buffer>{_outgoing}.subspan(
+          _outgoing_begin),
+        std::move(done));
     }
   }
 
@@ -203,8 +214,6 @@ class Stream final {
 
   template<typename Enough, typename Handler>
   struct FillOp;
-  template<typename Handler>
-  struct WriteOp;
 
   template<typename Arm>
   asio_ns::error_code AwaitUntil(Arm&& arm, Clock::time_point deadline,
@@ -216,7 +225,8 @@ class Stream final {
                                     size_t& bytes, bool& expired);
   asio_ns::error_code AwaitRead(std::span<char> into, size_t& read);
   asio_ns::error_code AwaitFill(std::span<char> into, size_t& read);
-  asio_ns::error_code AwaitWrite(Buffers& rest);
+  asio_ns::error_code AwaitWritable();
+  Status Send(std::span<const asio_ns::const_buffer>& rest, size_t& skip);
   bool ReadFull(std::span<char> into);
   void Progressed() noexcept;
   void LowWater(size_t bytes) noexcept;
@@ -256,6 +266,8 @@ class Stream final {
   int _io_errno = 0;
   const char* _io_what = "";
   asio_ns::error_code _code;
+  Pieces _outgoing;
+  size_t _outgoing_begin = 0;
   std::string _output;
   std::string _inflight;
   std::string _peer;

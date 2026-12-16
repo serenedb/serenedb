@@ -50,7 +50,7 @@ void DuckDBOptimizersFunction(ClientContext &context, TableFunctionInput &data_p
 }
 
 void DuckDBOptimizersFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction duckdb_optimizers(set.SystemObjectName("optimizers"), {}, DuckDBOptimizersFunction,
+	TableFunction duckdb_optimizers(Identifier("sdb_optimizers"), {}, DuckDBOptimizersFunction,
 	                                DuckDBOptimizersBind, DuckDBOptimizersInit);
 	set.AddFunction(duckdb_optimizers);
 }

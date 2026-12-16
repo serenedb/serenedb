@@ -28,6 +28,8 @@
 #include <iresearch/catalog/default/default_views.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/execution/index/index_type.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 
@@ -39,7 +41,6 @@
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/duckdb_storage_extension.h"
-#include "connector/duckdb_vacuum_function.h"
 #include "connector/functions/ai/ai.h"
 #include "connector/functions/array.h"
 #include "connector/functions/backup.h"
@@ -57,7 +58,6 @@
 #include "connector/functions/search.h"
 #include "connector/functions/stack_trace.h"
 #include "connector/functions/string.h"
-#include "connector/iresearch_replacement_scan.h"
 #include "connector/scan/scan_function.h"
 #include "docs/docs_functions.h"
 #include "formats/pg_value_decoder.h"
@@ -71,8 +71,6 @@
 #include "query/config_variable_names.h"
 #include "replication/functions.h"
 #include "replication/repl_source.h"
-#include "server/utils/build.h"
-#include "server/utils/build_info.h"
 #include "server/utils/number_of_cores.h"
 #include "storage/storage.h"
 
@@ -95,12 +93,7 @@ namespace {
 
 void ConfigureEngineDBConfig(duckdb::DBConfig& config,
                              const catalog::ServerDirectory& layout) {
-  duckdb::FunctionExpression::SetBuiltinPrefix({});
-  config.options.system_object_prefix = "sdb_";
-  config.options.product_name = "SereneDB";
-  config.options.product_version = SERENEDB_VERSION;
-  config.options.product_source_id = build::Commit();
-  config.hidden_settings.emplace(std::string_view{"duckdb_api"});
+  config.options.client_name = "server";
   for (const std::string_view name : {
          "azure_credential_chain",
          "azure_proxy_password",
@@ -123,14 +116,7 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   config.create_secret_storage = catalog::CreateSecretStorage;
   config.copy_to_written_type = sdb::pg::ColumnarWrittenType;
   config.create_postgres_decoder = sdb::formats::MakePostgresDecoder;
-  connector::RegisterSereneDBStorage(config);
-  connector::RegisterConfigVariables(config);
-  config.AddExtensionOption(
-    duckdb::Identifier{"data_directory"}, "Shows the server directory.",
-    duckdb::LogicalType::VARCHAR, duckdb::Value{layout.directory}, nullptr,
-    nullptr, duckdb::SetScope::AUTOMATIC, true, false, true,
-    duckdb::SettingAccess{duckdb::SettingContext::INTERNAL, true});
-  connector::RegisterIResearchReplacementScan(config);
+  config.SetOptionByName("data_directory", duckdb::Value{layout.directory});
 }
 
 }  // namespace
@@ -217,8 +203,6 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   connector::RegisterStackTraceFunction(db);
 
-  connector::RegisterVacuumFunction(db);
-
   connector::RegisterReindexFunction(db);
 
   connector::RegisterPgBinaryCopyFunction(db);
@@ -233,17 +217,6 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   pg::RegisterSystemTableScanFunction(db);
 
-  connector::RegisterSereneDBOptimizers(db);
-
-  for (const auto name : irs::Registry<SqlFunctions>::Names()) {
-    irs::Registry<SqlFunctions>::Find(name)->register_functions(db);
-  }
-
-  duckdb::IndexType inverted;
-  inverted.name = catalog::kInvertedIndexTypeName;
-  inverted.create_plan = &connector::SereneDBCreateIndexPlan;
-  db.config.GetIndexTypes().RegisterIndexType(inverted);
-
   // Parse and cache system functions/views for serving from our attached
   // catalog.
   auto parser = duckdb::Parser::GetBuiltinParser();
@@ -253,3 +226,13 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 }
 
 }  // namespace sdb::server::query
+
+duckdb::IndexType& duckdb::InvertedIndexType() {
+  static auto type = [] {
+    duckdb::IndexType result;
+    result.name = sdb::catalog::kInvertedIndexTypeName;
+    result.create_plan = &sdb::connector::SereneDBCreateIndexPlan;
+    return result;
+  }();
+  return type;
+}

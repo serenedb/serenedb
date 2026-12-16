@@ -24,7 +24,6 @@ namespace duckdb {
 class ClientContext;
 class PhysicalResultCollector;
 class PreparedStatementData;
-struct ReplacementScan;
 
 typedef std::function<std::unique_ptr<PhysicalOperator>(ClientContext &context, PreparedStatementData &data)>
     get_result_collector_t;
@@ -68,9 +67,6 @@ struct ClientConfig {
 	//! If this context should also try to use the available replacement scans
 	//! True by default
 	bool use_replacement_scans = true;
-	//! Replacement scans visible only to this connection, consulted before the database-wide ones in DBConfig.
-	//! Held by pointer so that copying a ClientConfig stays possible; a ReplacementScan owns its data uniquely.
-	std::vector<std::shared_ptr<ReplacementScan>> replacement_scans;
 
 	//! The maximum amount of memory to keep buffered in a streaming query result. Default: 10mb.
 	idx_t max_streaming_buffer_size = idx_t(10) * 1024 * 1024;

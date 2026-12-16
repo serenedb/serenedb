@@ -65,8 +65,12 @@ count
 statement count 1
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.recat_t VALUES (4, 'techies mines the jungle');
 
+statement ok
+REINDEX INDEX recat_idx;
+
+
 query
-SELECT * FROM sdb_reindex('recat_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'recat_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -79,8 +83,12 @@ id
 
 # Unchanged snapshot: up_to_date.
 
+statement ok
+REINDEX INDEX recat_idx;
+
+
 query
-SELECT * FROM sdb_reindex('recat_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'recat_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -91,8 +99,12 @@ up_to_date	0	0	0	0
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.recat_t WHERE id = 2;
 
+statement ok
+REINDEX INDEX recat_idx;
+
+
 query
-SELECT action, files_added, files_changed FROM sdb_reindex('recat_idx');
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'recat_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	0	1
@@ -110,8 +122,12 @@ id
 statement count 1
 UPDATE srv_${__DATABASE__}.${__DATABASE__}.recat_t SET body = 'pudge rewritten mid' WHERE id = 1;
 
+statement ok
+REINDEX INDEX recat_idx;
+
+
 query
-SELECT action FROM sdb_reindex('recat_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'recat_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -173,8 +189,12 @@ CREATE INDEX recat_ext_idx ON recat_ext_v USING inverted(id, body recat_en) WITH
 statement count 1
 INSERT INTO recatw_${__DATABASE__}.${__DATABASE__}.recat_ext_t VALUES (2, 'committed by another writer');
 
+statement ok
+REINDEX INDEX recat_ext_idx;
+
+
 query
-SELECT action, files_added FROM sdb_reindex('recat_ext_idx');
+SELECT action, files_added FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'recat_ext_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added
 delta	1

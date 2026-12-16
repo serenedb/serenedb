@@ -235,12 +235,10 @@ static idx_t GetLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
 }
 
 static void ApplyLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-#ifndef DUCKDB_NO_THREADS
 	auto delay_ms = GetLocalFileSystemDelay(db);
 	if (delay_ms > 0) {
 		ThreadUtil::SleepMs(delay_ms);
 	}
-#endif
 }
 
 static void ApplyLocalFileSystemDelay(optional_ptr<FileOpener> opener) {

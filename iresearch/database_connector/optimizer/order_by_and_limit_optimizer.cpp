@@ -307,7 +307,7 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 	}
 }
 
-void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &config, OptimizerExtensionInput &input,
+void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &config, OptimizerPassInput &input,
                                         std::unique_ptr<LogicalOperator> &op) {
 	if (!config.enabled) {
 		return;

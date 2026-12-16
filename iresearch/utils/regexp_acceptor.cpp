@@ -284,37 +284,6 @@ bool AppendExact(std::span<re2::Regexp* const> pieces, bstring& out) {
   return true;
 }
 
-bool DotStar(re2::Regexp* re) {
-  if (re->op() != re2::kRegexpStar) {
-    return false;
-  }
-  auto* dot = re->sub()[0];
-  if (dot->op() == re2::kRegexpAnyChar) {
-    return true;
-  }
-  if (dot->op() != re2::kRegexpCharClass ||
-      dot->cc()->end() - dot->cc()->begin() != 2) {
-    return false;
-  }
-  const re2::Rune max =
-    (dot->parse_flags() & re2::Regexp::Latin1) != 0 ? 0xFF : re2::Runemax;
-  const auto* first = dot->cc()->begin();
-  const auto* second = first + 1;
-  return first->lo == 0 && first->hi == '\n' - 1 && second->lo == '\n' + 1 &&
-         second->hi == max;
-}
-
-bstring DotStarPrefixOf(re2::Regexp* re) {
-  std::vector<re2::Regexp*> pieces;
-  AppendPieces(re, pieces);
-  bstring prefix;
-  if (pieces.empty() || !DotStar(pieces.back()) ||
-      !AppendExact(std::span{pieces}.first(pieces.size() - 1), prefix)) {
-    prefix.clear();
-  }
-  return prefix;
-}
-
 bool Unbounded(std::span<re2::Regexp* const> pieces) {
   return absl::c_any_of(pieces, [](re2::Regexp* piece) {
     return piece->op() == re2::kRegexpStar || piece->op() == re2::kRegexpPlus;
@@ -385,6 +354,36 @@ std::vector<bstring> SuffixesOf(re2::Regexp* re) {
     out.push_back(std::move(head));
   }
   return out;
+}
+
+bool Constrain(re2::Regexp* re, std::vector<bstring>& suffixes,
+               std::vector<RegexpAcceptor::ExemptKey>& exempt) {
+  if (re->op() == re2::kRegexpAlternate) {
+    for (int i = 0; i != re->nsub(); ++i) {
+      if (!Constrain(re->sub()[i], suffixes, exempt)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (auto own = SuffixesOf(re); !own.empty()) {
+    suffixes.insert(suffixes.end(), std::make_move_iterator(own.begin()),
+                    std::make_move_iterator(own.end()));
+    return true;
+  }
+  std::vector<re2::Regexp*> pieces;
+  AppendPieces(re, pieces);
+  std::vector<re2::Rune> runes;
+  const auto end = absl::c_find_if_not(pieces, [&](re2::Regexp* piece) {
+    return EmptyWidth(piece->op()) || ExactRunes(piece, runes);
+  });
+  bstring key;
+  AppendExact({pieces.begin(), end}, key);
+  if (key.empty()) {
+    return false;
+  }
+  exempt.push_back({std::move(key), end != pieces.end()});
+  return true;
 }
 
 void NormalizeSuffixes(std::vector<bstring>& suffixes) {
@@ -1025,7 +1024,7 @@ bool IsContainedLiteral(bytes_view pattern) {
 constexpr std::string_view kTooComplex = "regular expression is too complex";
 
 re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
-                        std::string& error, bstring* dot_star_prefix) {
+                        std::string& error) {
   const absl::string_view sv{reinterpret_cast<const char*>(pattern.data()),
                              pattern.size()};
   // The two dialects a term regexp is offered: Perl and POSIX ERE.
@@ -1039,9 +1038,6 @@ re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
   if (!parsed) {
     error = status.Text();
     return nullptr;
-  }
-  if (dot_star_prefix) {
-    *dot_star_prefix = DotStarPrefixOf(parsed);
   }
   re2::Regexp* simple = parsed->Simplify();
   parsed->Decref();
@@ -1087,15 +1083,17 @@ RegexpAcceptor::~RegexpAcceptor() = default;
 
 void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
                              bool wildcard, int64_t max_mem) {
-  re2::Regexp* re = wildcard
-                      ? WildcardTree(pattern, false)
-                      : RegexpTree(pattern, syntax, false, _error, nullptr);
+  re2::Regexp* re = wildcard ? WildcardTree(pattern, false)
+                             : RegexpTree(pattern, syntax, false, _error);
   if (re) {
-    _suffixes = SuffixesOf(re);
+    const bool constrained = Constrain(re, _suffixes, _exempt);
     NormalizeSuffixes(_suffixes);
-    if (_suffixes.empty()) {
+    if (!constrained || _suffixes.empty()) {
+      _suffixes.clear();
+      _exempt.clear();
       _infix = InfixOf(re);
     }
+    NormalizeExempt(_exempt);
     if (!wildcard && FiniteLanguage(re, 0, _literals)) {
       absl::c_sort(_literals);
       _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
@@ -1123,7 +1121,6 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
   bool constrained = true;
   for (const auto& part : parts) {
     re2::Regexp* re = nullptr;
-    bstring dot_star_prefix;
     switch (part.kind) {
       case PartKind::Term:
         re = BytesTree(part.pattern, false);
@@ -1135,25 +1132,21 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
         re = WildcardTree(part.pattern, false);
         break;
       case PartKind::Perl:
-        re = RegexpTree(part.pattern, RegexpSyntax::Perl, false, _error,
-                        &dot_star_prefix);
+        re = RegexpTree(part.pattern, RegexpSyntax::Perl, false, _error);
         break;
       case PartKind::PosixEre:
-        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, false, _error,
-                        &dot_star_prefix);
+        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, false, _error);
         break;
       case PartKind::WildcardBytes:
         re = WildcardTree(part.pattern, true);
         _text = false;
         break;
       case PartKind::PerlBytes:
-        re = RegexpTree(part.pattern, RegexpSyntax::Perl, true, _error,
-                        &dot_star_prefix);
+        re = RegexpTree(part.pattern, RegexpSyntax::Perl, true, _error);
         _text = false;
         break;
       case PartKind::PosixEreBytes:
-        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, true, _error,
-                        &dot_star_prefix);
+        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, true, _error);
         _text = false;
         break;
     }
@@ -1163,14 +1156,8 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     }
     if (part.kind == PartKind::Term || part.kind == PartKind::Prefix) {
       _exempt.push_back({bstring{part.pattern}, part.kind == PartKind::Prefix});
-    } else if (!dot_star_prefix.empty()) {
-      _exempt.push_back({std::move(dot_star_prefix), true});
-    } else if (auto suffixes = SuffixesOf(re); suffixes.empty()) {
+    } else if (!Constrain(re, _suffixes, _exempt)) {
       constrained = false;
-    } else {
-      _suffixes.insert(_suffixes.end(),
-                       std::make_move_iterator(suffixes.begin()),
-                       std::make_move_iterator(suffixes.end()));
     }
     (part.kind == PartKind::Perl || part.kind == PartKind::PosixEre ? text
                                                                     : bytes)

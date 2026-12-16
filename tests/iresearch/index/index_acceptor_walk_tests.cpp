@@ -906,12 +906,29 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_over_sequential_terms) {
     {part(Kind::Prefix, "blk"), part(Kind::Wildcard, "%0")},
     {part(Kind::Prefix, "a"), part(Kind::Prefix, "zzz"),
      part(Kind::Wildcard, "%3")},
+    {part(Kind::Perl, "blk12[0-9]+"), part(Kind::Perl, ".*99")},
+    {part(Kind::Wildcard, "blk1_9%"), part(Kind::Wildcard, "%5")},
+    {part(Kind::Perl, "blk1234|blk3.*"), part(Kind::Wildcard, "%77")},
   };
   for (const auto& parts : unions) {
     const auto key = irs::UnionKey(parts);
     SCOPED_TRACE(testing::Message("Union: '")
                  << irs::DescribeUnion(key) << "'");
     const irs::RegexpAcceptor acceptor{std::span{parts}};
+    ASSERT_TRUE(acceptor.ok());
+    ASSERT_FALSE(acceptor.RequiredSuffixes().empty());
+    ASSERT_FALSE(acceptor.ExemptKeys().empty());
+    AssertWalk(reader, acceptor, false);
+  }
+  constexpr std::string_view kAlternations[]{
+    "blk12.*|.*99",
+    "blk1234|.*99",
+    "blk1[0-9]+|.*77",
+    "blk3.*|.*(00|11)|blk19.*",
+  };
+  for (const auto pattern : kAlternations) {
+    SCOPED_TRACE(testing::Message("Regexp: '") << pattern << "'");
+    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     ASSERT_FALSE(acceptor.RequiredSuffixes().empty());
     ASSERT_FALSE(acceptor.ExemptKeys().empty());

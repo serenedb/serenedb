@@ -1,7 +1,8 @@
 # An OR of term patterns through an inverted index returns the table's rows when
-# a prefix, or a literal followed by '.*', sits beside parts that require a
-# suffix: over sequential keys, whose neighbours share long prefixes, and over
-# random ones.
+# parts that start with a literal but require no suffix (a prefix, 'key12.*',
+# 'key12[0-9]*', a literal) sit beside parts that require one, as separate
+# predicates or as branches of one regular expression: over sequential keys,
+# whose neighbours share long prefixes, and over random ones.
 
 statement ok
 CREATE TABLE por (id BIGINT, seq VARCHAR, rnd VARCHAR);
@@ -76,6 +77,66 @@ count
 100000
 
 query
+SELECT count(*) FROM por WHERE regexp_full_match(seq, 'key12.*|.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12.*|.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ ts_regexp('key12.*|.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(seq, 'key12[0-9]*') OR regexp_full_match(seq, '.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12[0-9]*') OR regexp_full_match(seq, '.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key12') || ts_regexp('.*999'));
+----
+count
+101
+
+query
+SELECT count(*) FROM por WHERE regexp_matches(seq, '^key12') OR regexp_matches(seq, '999$');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE regexp_matches(seq, '^key12') OR regexp_matches(seq, '999$');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por WHERE seq LIKE 'key1_9%' OR seq LIKE '%5';
+----
+count
+11000
+
+query
+SELECT count(*) FROM por_idx WHERE seq LIKE 'key1_9%' OR seq LIKE '%5';
+----
+count
+11000
+
+query
 SELECT count(*) FROM por WHERE regexp_full_match(rnd, 'abc.*') OR regexp_full_match(rnd, '.*fff');
 ----
 count
@@ -86,6 +147,24 @@ SELECT count(*) FROM por_idx WHERE rnd @@ (ts_regexp('abc.*') || ts_regexp('.*ff
 ----
 count
 50
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(rnd, 'abc.*|.*fff');
+----
+count
+50
+
+query
+SELECT count(*) FROM por_idx WHERE rnd @@ ts_regexp('abc.*|.*fff');
+----
+count
+50
+
+query
+SELECT count(*) FROM por_idx WHERE rnd @@ (ts_regexp('a[0-9a-f]+') || ts_regexp('.*fff'));
+----
+count
+6200
 
 query
 SELECT count(*) FROM por WHERE starts_with(rnd, 'a') OR regexp_full_match(rnd, '.*fff');

@@ -223,6 +223,12 @@ AREAS = [
     ("pivot/*", "duck", "PIVOT"),
     ("outofcore/*", "duck", "DuckDB's external operators"),
     ("aoc24/*", "duck", "DuckDB's benchmark queries"),
+    ("prepared/prepared_null_binding.test", "sdb",
+     "serened's `/` between two integers truncates, as PostgreSQL's does"),
+    ("prepared/prepared_stale_statistics.test", "sdb",
+     "DuckDB 2.0.1 reuses stale statistics in a prepared plan, and serened answers with the current data"),
+    ("prepared/prepare_catalog_table_functions.test", "sdb",
+     "serened has no table-sampling function and no `pragma_table_info`"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")

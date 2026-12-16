@@ -281,10 +281,10 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 		delete_file_infos.emplace_back(delete_file_path);
 		auto &file_info = delete_file_infos.back();
 		file_info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		file_info.extended_info->options["file_size"] = Value::UBIGINT(data_file.file_size_in_bytes);
+		file_info.extended_info->file_size = UnsafeNumericCast<idx_t>(data_file.file_size_in_bytes);
 		file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
-		file_info.extended_info->options["etag"] = Value("");
-		file_info.extended_info->options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+		file_info.extended_info->etag = std::string();
+		file_info.extended_info->last_modified = timestamp_t(0);
 	}
 
 	auto iceberg_deletes_scan = IcebergFunctions::GetIcebergDeletesScanFunction(context.context);

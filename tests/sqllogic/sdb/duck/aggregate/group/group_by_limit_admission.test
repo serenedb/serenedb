@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: a GROUP BY or DISTINCT under a LIMIT, or under an ORDER BY of its groups with a LIMIT, aggregates only the groups it can return, completely
+# description: a GROUP BY or DISTINCT under a LIMIT, or under an ORDER BY of its groups with a LIMIT, aggregates only the groups it can return, completely, also once a thread's table finds its keys mostly unique and stops looking them up
 
 skipif postgres
 statement ok
@@ -228,3 +228,19 @@ WITH RECURSIVE q(i, x) AS (SELECT 0, range FROM range(10000) UNION ALL SELECT i 
 1	100	109900	109999
 2	100	209900	209999
 3	100	309900	309999
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE skipped AS SELECT (i - CASE WHEN i % 50 = 7 THEN 5 ELSE 0 END) * 1000003 AS k FROM range(600000) r(i)
+
+query
+EXPLAIN SELECT k, count(*) FROM skipped GROUP BY k LIMIT 30000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 30000.*
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM skipped f WHERE f.k = r.k)) FROM (SELECT k, count(*) AS c FROM skipped GROUP BY k LIMIT 30000) r
+----
+30000	t

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/planner/table_filter.hpp"
+#include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include <memory>
 #include <optional>
@@ -63,7 +64,7 @@ private:
 struct ExpressionFilterExecutor {
 	virtual ~ExpressionFilterExecutor() = default;
 
-	static std::unique_ptr<ExpressionFilterExecutor> TryCreate(const Expression &expression);
+	static std::unique_ptr<ExpressionFilterExecutor> TryCreate(const Expression &expression, FilterReorder reorder);
 
 	virtual idx_t FilterSelection(SelectionVector &sel, Vector &vector, idx_t scan_count,
 	                              idx_t &approved_tuple_count) = 0;

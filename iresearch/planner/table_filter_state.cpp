@@ -21,6 +21,8 @@
 #include <bit>
 #include <memory>
 #include "iresearch/optimizer/expression_heuristics.hpp"
+#include "iresearch/execution/adaptive_filter.hpp"
+#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
 
@@ -218,7 +220,8 @@ static FilterCacheProperties GetCacheProperties(const Expression &expression) {
 }
 
 static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expression &expression,
-                                                                  bool inside_selectivity_optional);
+                                                                  bool inside_selectivity_optional,
+                                                                  FilterReorder reorder);
 
 static void InitializeExecutor(ClientContext &context, const Expression &expression, ExpressionFilterState &state) {
 	state.executor = std::make_unique<ExpressionExecutor>(context);
@@ -227,7 +230,7 @@ static void InitializeExecutor(ClientContext &context, const Expression &express
 
 ExpressionFilterState::ExpressionFilterState(ClientContext &context, const Expression &expression) {
 	can_throw = expression.CanThrow();
-	fast_executor = ExpressionFilterExecutor::TryCreate(expression);
+	fast_executor = ExpressionFilterExecutor::TryCreate(expression, Settings::Get<FilterReorderSetting>(context));
 	zonemap_checker = ZonemapChecker::Compile(expression);
 	InitializeExecutor(context, expression, *this);
 	const auto properties = GetCacheProperties(expression);
@@ -265,10 +268,29 @@ static idx_t MaskToSelection(const uint64_t *mask, idx_t count, SelectionVector 
 	return rows;
 }
 
+template <class CHILD, class FILTER>
+static void FilterConjunction(AdaptiveFilter &adaptive_filter, std::vector<std::unique_ptr<CHILD>> &children, idx_t &count,
+                              FILTER filter, bool adapt = true) {
+	if (count == 0) {
+		return;
+	}
+	auto state = adapt ? adaptive_filter.BeginFilter() : AdaptiveFilterState();
+	for (auto child_idx : adaptive_filter.GetPermutation()) {
+		filter(*children[child_idx]);
+		if (count == 0) {
+			break;
+		}
+	}
+	if (adapt) {
+		adaptive_filter.EndFilter(state);
+	}
+}
+
 class ConjunctionAndFilterExecutor final : public ExpressionFilterExecutor {
 public:
-	explicit ConjunctionAndFilterExecutor(std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
-	    : children(std::move(children_p)) {
+	ConjunctionAndFilterExecutor(AdaptiveFilter adaptive_filter_p,
+	                             std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
+	    : children(std::move(children_p)), adaptive_filter(std::move(adaptive_filter_p)) {
 		filters_values = true;
 		filters_masks = true;
 		for (auto &child : children) {
@@ -289,14 +311,19 @@ public:
 
 	idx_t FilterSelection(SelectionVector &sel, Vector &vector, idx_t scan_count,
 	                      idx_t &approved_tuple_count) override {
+		if (approved_tuple_count == 0) {
+			return 0;
+		}
+		const auto state = adaptive_filter.BeginFilter();
+		const auto &permutation = adaptive_filter.GetPermutation();
 		idx_t child = 0;
 		if (filters_masks && !sel.IsSet() && vector.GetVectorType() == VectorType::FLAT_VECTOR &&
-		    approved_tuple_count != 0 && approved_tuple_count <= STANDARD_VECTOR_SIZE) {
+		    approved_tuple_count <= STANDARD_VECTOR_SIZE) {
 			uint64_t mask[MASK_WORDS];
 			std::fill_n(mask, (approved_tuple_count + 63) / 64, ~uint64_t(0));
 			auto rows = approved_tuple_count;
 			for (; child < children.size() && rows * MASKED_SHARE >= approved_tuple_count; child++) {
-				children[child]->FilterMask(vector, approved_tuple_count, mask);
+				children[permutation[child]]->FilterMask(vector, approved_tuple_count, mask);
 				rows = CountRows(mask, approved_tuple_count);
 			}
 			if (rows != approved_tuple_count) {
@@ -309,8 +336,9 @@ public:
 			}
 		}
 		for (; child < children.size() && approved_tuple_count != 0; child++) {
-			children[child]->FilterSelection(sel, vector, scan_count, approved_tuple_count);
+			children[permutation[child]]->FilterSelection(sel, vector, scan_count, approved_tuple_count);
 		}
+		adaptive_filter.EndFilter(state);
 		return approved_tuple_count;
 	}
 
@@ -341,6 +369,7 @@ private:
 	static constexpr idx_t MASKED_SHARE = 4;
 
 	std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
+	AdaptiveFilter adaptive_filter;
 	SelectionVector result_sel;
 	bool filters_values;
 	bool filters_masks;
@@ -999,7 +1028,8 @@ private:
 
 class ConjunctionFilterCache final : public TableFilterCache {
 public:
-	explicit ConjunctionFilterCache(std::vector<std::unique_ptr<TableFilterCache>> children_p) : children(std::move(children_p)) {
+	ConjunctionFilterCache(std::vector<std::unique_ptr<TableFilterCache>> children_p, AdaptiveFilter &adaptive_filter_p)
+	    : children(std::move(children_p)), adaptive_filter(adaptive_filter_p) {
 	}
 
 protected:
@@ -1013,35 +1043,29 @@ protected:
 	}
 
 	void FilterConstantInternal(idx_t value_index, idx_t &count) override {
-		for (auto &child : children) {
-			if (count == 0) {
-				break;
-			}
-			child->FilterConstant(value_index, count);
-		}
+		// A cached constant only requires a mask lookup per child.
+		FilterConjunction(
+		    adaptive_filter.get(), children, count,
+		    [&](TableFilterCache &child) { child.FilterConstant(value_index, count); }, false);
 	}
 
 	void FilterInternal(const SelectionVector &values, SelectionVector &sel, idx_t &count) override {
-		for (auto &child : children) {
-			if (count == 0) {
-				break;
-			}
-			child->Filter(values, sel, count);
-		}
+		FilterConjunction(
+		    adaptive_filter.get(), children, count, [&](TableFilterCache &child) { child.Filter(values, sel, count); },
+		    !CanAcceptAllInternal());
 	}
 
 	void FilterRunsInternal(const SelectionVector &values, array_ptr<const idx_t> row_counts, SelectionVector &sel,
 	                        idx_t &count) override {
-		for (auto &child : children) {
-			if (count == 0) {
-				break;
-			}
-			child->FilterRuns(values, row_counts, sel, count);
-		}
+		FilterConjunction(
+		    adaptive_filter.get(), children, count,
+		    [&](TableFilterCache &child) { child.FilterRuns(values, row_counts, sel, count); },
+		    !CanAcceptAllInternal());
 	}
 
 private:
 	std::vector<std::unique_ptr<TableFilterCache>> children;
+	std::reference_wrapper<AdaptiveFilter> adaptive_filter;
 };
 
 static idx_t CountRunRows(array_ptr<const idx_t> row_counts, const SelectionVector &sel, idx_t count) {
@@ -1133,7 +1157,7 @@ std::unique_ptr<TableFilterCache> ConjunctionAndFilterExecutor::CreateCache(Vect
 	for (auto &child : children) {
 		caches.push_back(child->CreateCache(values, count));
 	}
-	return std::make_unique<ConjunctionFilterCache>(std::move(caches));
+	return std::make_unique<ConjunctionFilterCache>(std::move(caches), adaptive_filter);
 }
 
 std::unique_ptr<TableFilterCache> SelectivityOptionalFilterExecutor::CreateCache(Vector &values, idx_t count) {
@@ -1506,7 +1530,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(const 
 	    !add(BoundBetweenExpression::UpperBound(func), BoundBetweenExpression::UpperComparisonType(func))) {
 		return nullptr;
 	}
-	return std::make_unique<ConjunctionAndFilterExecutor>(std::move(children));
+	return std::make_unique<ConjunctionAndFilterExecutor>(AdaptiveFilter(children.size()), std::move(children));
 }
 
 static std::unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(const BoundOperatorExpression &expr) {
@@ -1537,7 +1561,8 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(const Bound
 }
 
 static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(const BoundFunctionExpression &func,
-                                                                      bool inside_selectivity_optional) {
+                                                                      bool inside_selectivity_optional,
+                                                                      FilterReorder reorder) {
 	if (func.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
 		return TryCreateBetweenExecutor(func);
 	}
@@ -1568,7 +1593,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(const
 		if (!optional_child) {
 			return std::make_unique<OptionalFilterExecutor>();
 		}
-		auto child = TryCreateFastExecutor(*optional_child, true);
+		auto child = TryCreateFastExecutor(*optional_child, true, reorder);
 		if (!child) {
 			return nullptr;
 		}
@@ -1594,10 +1619,12 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(const
 }
 
 static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expression &expression,
-                                                                  bool inside_selectivity_optional) {
+                                                                  bool inside_selectivity_optional,
+                                                                  FilterReorder reorder) {
 	switch (expression.GetExpressionClass()) {
 	case ExpressionClass::BOUND_FUNCTION:
-		return TryCreateFunctionExecutor(expression.Cast<BoundFunctionExpression>(), inside_selectivity_optional);
+		return TryCreateFunctionExecutor(expression.Cast<BoundFunctionExpression>(), inside_selectivity_optional,
+		                                 reorder);
 	case ExpressionClass::BOUND_OPERATOR: {
 		auto &op = expression.Cast<BoundOperatorExpression>();
 		if (op.GetExpressionType() == ExpressionType::COMPARE_IN) {
@@ -1628,7 +1655,7 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Exp
 		std::vector<FilterCost> filters;
 		const auto is_and = expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
 		for (auto &child_expr : conjunction.GetChildren()) {
-			auto child_executor = TryCreateFastExecutor(*child_expr, inside_selectivity_optional);
+			auto child_executor = TryCreateFastExecutor(*child_expr, inside_selectivity_optional, reorder);
 			if (!child_executor) {
 				return nullptr;
 			}
@@ -1643,7 +1670,8 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Exp
 			children.push_back(std::move(filter.executor));
 		}
 		if (is_and) {
-			return std::make_unique<ConjunctionAndFilterExecutor>(std::move(children));
+			return std::make_unique<ConjunctionAndFilterExecutor>(
+			    AdaptiveFilter(expression, expression.CanThrow() ? FilterReorder::NEVER : reorder), std::move(children));
 		}
 		return std::make_unique<ConjunctionOrFilterExecutor>(std::move(children));
 	}
@@ -1652,8 +1680,9 @@ static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Exp
 	}
 }
 
-std::unique_ptr<ExpressionFilterExecutor> ExpressionFilterExecutor::TryCreate(const Expression &expression) {
-	return TryCreateFastExecutor(expression, false);
+std::unique_ptr<ExpressionFilterExecutor> ExpressionFilterExecutor::TryCreate(const Expression &expression,
+                                                                          FilterReorder reorder) {
+	return TryCreateFastExecutor(expression, false, reorder);
 }
 
 std::unique_ptr<TableFilterState> TableFilterState::Initialize(ClientContext &context, const TableFilter &filter) {

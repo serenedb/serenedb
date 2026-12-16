@@ -553,7 +553,7 @@ bool JoinFilterPushdownInfo::PushInFilter(ClientContext &context, const JoinFilt
 	auto in_expr = ExpressionFilter::CreateInExpression(std::move(filter_input), std::move(in_list));
 	in_expr = RetainRuntimeFilterNulls(std::move(in_expr), std::move(null_check_input));
 	if (mode == InFilterMode::ADAPTIVE_ROW_FILTERING && column.mode == JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION &&
-	    ExpressionFilterExecutor::TryCreate(*in_expr)) {
+	    ExpressionFilterExecutor::TryCreate(*in_expr, Settings::Get<FilterReorderSetting>(context))) {
 		auto filter = ExpressionFilter::CreateSelectivityOptionalFilter(std::move(in_expr), column.storage_type,
 		                                                                SelectivityOptionalFilterType::IN_FILTER);
 		info.dynamic_filters->PushFilter(op, filter_col_idx, std::move(filter));

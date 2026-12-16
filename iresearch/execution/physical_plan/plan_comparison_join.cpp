@@ -21,14 +21,14 @@
 #include <absl/algorithm/container.h>
 
 namespace duckdb {
-static void RewriteJoinCondition(unique_ptr<Expression> &root_expr, idx_t offset) {
+static void RewriteJoinCondition(std::unique_ptr<Expression> &root_expr, idx_t offset) {
 	ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
-	    root_expr, [&](BoundReferenceExpression &ref, unique_ptr<Expression> &expr) { ref.IndexMutable() += offset; });
+	    root_expr, [&](BoundReferenceExpression &ref, std::unique_ptr<Expression> &expr) { ref.IndexMutable() += offset; });
 }
 
 static optional_ptr<PhysicalRecursiveCTEStateScan>
 FindDirectRecursiveStateScan(PhysicalOperator &op,
-                             const unordered_map<TableIndex, RecursiveCTEPlanningInfo> &recursive_cte_planning) {
+                             const irs::containers::NodeHashMap<TableIndex, RecursiveCTEPlanningInfo> &recursive_cte_planning) {
 	if (op.type != PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN) {
 		return nullptr;
 	}
@@ -42,10 +42,10 @@ FindDirectRecursiveStateScan(PhysicalOperator &op,
 	return nullptr;
 }
 
-static unique_ptr<Expression> CreateRecursiveKeyNormalizer(ClientContext &context, const LogicalType &type,
+static std::unique_ptr<Expression> CreateRecursiveKeyNormalizer(ClientContext &context, const LogicalType &type,
                                                            idx_t reference_idx,
                                                            optional_ptr<bool> normalized = nullptr) {
-	unique_ptr<Expression> result = make_uniq<BoundReferenceExpression>(type, reference_idx);
+	std::unique_ptr<Expression> result = std::make_unique<BoundReferenceExpression>(type, reference_idx);
 	const auto normalization_applied =
 	    ExpressionBinder::PushCollation(context, result, type, CollationType::EQUALITY_COLLATIONS);
 	if (normalized) {
@@ -92,8 +92,8 @@ struct RecursiveKeyProbe {
 static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoin &op, PhysicalOperator &left,
                                     PhysicalOperator &right, optional_ptr<PhysicalRecursiveCTEStateScan> left_state,
                                     optional_ptr<PhysicalRecursiveCTEStateScan> right_state,
-                                    vector<idx_t> &state_key_indices, vector<idx_t> &probe_key_indices,
-                                    vector<ExpressionType> &key_comparisons, bool &state_on_left) {
+                                    std::vector<idx_t> &state_key_indices, std::vector<idx_t> &probe_key_indices,
+                                    std::vector<ExpressionType> &key_comparisons, bool &state_on_left) {
 	if (op.join_type != JoinType::INNER || (left_state && right_state)) {
 		return false;
 	}
@@ -107,7 +107,7 @@ static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoi
 		return false;
 	}
 
-	vector<RecursiveKeyProbe> key_probes;
+	std::vector<RecursiveKeyProbe> key_probes;
 	for (auto &condition : op.conditions) {
 		if (!condition.IsComparison()) {
 			return false;
@@ -153,10 +153,10 @@ static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoi
 	return true;
 }
 
-static vector<unique_ptr<Expression>>
+static std::vector<std::unique_ptr<Expression>>
 CreateRecursiveKeyProbeNormalizers(ClientContext &context, const PhysicalRecursiveCTEStateScan &state_scan,
-                                   const vector<idx_t> &state_key_indices) {
-	vector<unique_ptr<Expression>> normalizers;
+                                   const std::vector<idx_t> &state_key_indices) {
+	std::vector<std::unique_ptr<Expression>> normalizers;
 	bool requires_normalization = false;
 	for (idx_t join_key_idx = 0; join_key_idx < state_key_indices.size(); join_key_idx++) {
 		const auto state_key_idx = state_key_indices[join_key_idx];
@@ -188,9 +188,9 @@ PhysicalOperator &PhysicalPlanGenerator::PlanComparisonJoin(LogicalComparisonJoi
 	right.estimated_cardinality = rhs_cardinality;
 	auto left_state = FindDirectRecursiveStateScan(left, recursive_cte_planning);
 	auto right_state = FindDirectRecursiveStateScan(right, recursive_cte_planning);
-	vector<idx_t> state_key_indices;
-	vector<idx_t> probe_key_indices;
-	vector<ExpressionType> key_comparisons;
+	std::vector<idx_t> state_key_indices;
+	std::vector<idx_t> probe_key_indices;
+	std::vector<ExpressionType> key_comparisons;
 	bool state_on_left;
 	if (TryGetRecursiveKeyProbe(context, op, left, right, left_state, right_state, state_key_indices, probe_key_indices,
 	                            key_comparisons, state_on_left)) {

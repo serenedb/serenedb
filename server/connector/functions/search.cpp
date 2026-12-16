@@ -146,7 +146,7 @@ void RegisterScorerFunctions(duckdb::ExtensionLoader& loader) {
   using LT = duckdb::LogicalType;
   struct Scorer {
     std::string_view name;
-    duckdb::vector<duckdb::LogicalType> params;
+    std::vector<duckdb::LogicalType> params;
   };
   const Scorer scorers[] = {
     {S::Bm25::Owner::type_name(), {LT::DOUBLE, LT::DOUBLE}},
@@ -166,7 +166,7 @@ void RegisterScorerFunctions(duckdb::ExtensionLoader& loader) {
     set.AddFunction(
       duckdb::ScalarFunction({LT::BIGINT}, LT::FLOAT, ScorerStubFn));
     if (!params.empty()) {
-      duckdb::vector<duckdb::LogicalType> args{LT::BIGINT};
+      std::vector<duckdb::LogicalType> args{LT::BIGINT};
       args.insert(args.end(), params.begin(), params.end());
       set.AddFunction(
         duckdb::ScalarFunction(std::move(args), LT::FLOAT, ScorerStubFn));
@@ -195,7 +195,7 @@ void RegisterPositionFunctions(duckdb::ExtensionLoader& loader) {
   duckdb::ScalarFunctionSet set{duckdb::Identifier{kOffsets}};
   const auto list_int = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
 
-  auto add_inline = [&](duckdb::vector<duckdb::LogicalType> args) {
+  auto add_inline = [&](std::vector<duckdb::LogicalType> args) {
     duckdb::ScalarFunction fn{std::move(args), list_int, SearchStubFn};
     fn.SetInitStateCallback(InitOffsetsLocalState);
     set.AddFunction(std::move(fn));
@@ -203,7 +203,7 @@ void RegisterPositionFunctions(duckdb::ExtensionLoader& loader) {
   add_inline({duckdb::LogicalType::ANY});
   add_inline({duckdb::LogicalType::ANY, duckdb::LogicalType::INTEGER});
 
-  auto add_standalone = [&](duckdb::vector<duckdb::LogicalType> args) {
+  auto add_standalone = [&](std::vector<duckdb::LogicalType> args) {
     duckdb::ScalarFunction fn{std::move(args), list_int, OffsetsScalarFn,
                               OffsetsStandaloneBind};
     fn.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
@@ -320,7 +320,7 @@ bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
 
 duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
   duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
     search_path,
   std::string_view name) {
   duckdb::CatalogEntryRetriever retriever{context, role};
@@ -343,7 +343,7 @@ duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
 
 catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
   duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
     search_path,
   std::string_view name, const duckdb::LogicalType& input) {
   const auto dict = FindTokenizer(context, role, search_path, name);

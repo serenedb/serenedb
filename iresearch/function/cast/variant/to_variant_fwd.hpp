@@ -82,7 +82,7 @@ private:
 	};
 
 	JSONTreeParser parser;
-	vector<Input> parsed;
+	std::vector<Input> parsed;
 	idx_t next = 0;
 };
 

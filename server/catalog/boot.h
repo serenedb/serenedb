@@ -21,7 +21,7 @@
 #pragma once
 
 #include <iresearch/common/identifier.hpp>
-#include <iresearch/common/shared_ptr.hpp>
+#include <memory>
 #include <iresearch/common/types.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/config.hpp>
@@ -72,7 +72,7 @@ void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
             duckdb::AttachVisibility visibility,
             duckdb::optional_idx foreign_server);
 
-duckdb::unique_ptr<duckdb::TransactionManager> CreateTransactionManager(
+std::unique_ptr<duckdb::TransactionManager> CreateTransactionManager(
   duckdb::optional_ptr<duckdb::StorageExtensionInfo> info,
   duckdb::AttachedDatabase& db, duckdb::Catalog& catalog);
 

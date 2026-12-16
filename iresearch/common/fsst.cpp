@@ -19,8 +19,8 @@ void FSSTPrimitives::ThrowDecodedStringTooLarge() {
 	                ERR_MSG("Failed to decompress FSST string - decoded size exceeds the output buffer"));
 }
 
-string FSSTPrimitives::DecompressValue(void *duckdb_fsst_decoder, const char *compressed_string,
-                                       const idx_t compressed_string_len, vector<unsigned char> &decompress_buffer) {
+std::string FSSTPrimitives::DecompressValue(void *duckdb_fsst_decoder, const char *compressed_string,
+                                       const idx_t compressed_string_len, std::vector<unsigned char> &decompress_buffer) {
 	D_ASSERT(!decompress_buffer.empty());
 	auto compressed_string_ptr = reinterpret_cast<const unsigned char *>(compressed_string);
 	auto fsst_decoder = static_cast<duckdb_fsst_decoder_t *>(duckdb_fsst_decoder);
@@ -34,7 +34,7 @@ string FSSTPrimitives::DecompressValue(void *duckdb_fsst_decoder, const char *co
 	if (decompressed_string_size > decompress_buffer.size()) {
 		ThrowDecodedStringTooLarge();
 	}
-	return string(char_ptr_cast(decompress_buffer.data()), decompressed_string_size);
+	return std::string(char_ptr_cast(decompress_buffer.data()), decompressed_string_size);
 }
 
 } // namespace duckdb

@@ -44,16 +44,16 @@ enum class LiteralKind : uint8_t {
 struct Literal {
 public:
 	Literal() = default;
-	Literal(LiteralKind kind, string text);
+	Literal(LiteralKind kind, std::string text);
 
 	static Literal Null();
 	static Literal Boolean(bool value);
 	static Literal Integer(int64_t value);
 	//! Classifies the number text as INTEGER or NUMERIC
 	static Literal Number(std::string_view text);
-	static Literal String(string text);
-	static Literal Hex(string text, QueryLocation location);
-	static Literal Bit(string text, QueryLocation location);
+	static Literal String(std::string text);
+	static Literal Hex(std::string text, QueryLocation location);
+	static Literal Bit(std::string text, QueryLocation location);
 	//! Wraps a host-program address; only reachable programmatically
 	static Literal Pointer(uintptr_t address);
 
@@ -68,7 +68,7 @@ public:
 	//! Converts the literal into a Value
 	Value ToValue() const;
 	//! Renders the literal as SQL text that parses back to the same literal
-	string ToString() const;
+	std::string ToString() const;
 
 	hash_t Hash() const;
 	bool operator==(const Literal &other) const;
@@ -79,7 +79,7 @@ public:
 
 public:
 	LiteralKind kind = LiteralKind::INVALID;
-	string text;
+	std::string text;
 };
 
 } // namespace duckdb

@@ -14,7 +14,7 @@ static bool IsValidIPv4Address(std::string_view address) {
 	idx_t position = 0;
 	while (position <= address.size()) {
 		auto separator = address.find('.', position);
-		auto component_end = separator == string::npos ? address.size() : separator;
+		auto component_end = separator == std::string::npos ? address.size() : separator;
 		if (component_end == position || component_end - position > 3) {
 			return false;
 		}
@@ -29,7 +29,7 @@ static bool IsValidIPv4Address(std::string_view address) {
 			return false;
 		}
 		component_count++;
-		if (separator == string::npos) {
+		if (separator == std::string::npos) {
 			break;
 		}
 		position = separator + 1;
@@ -44,13 +44,13 @@ static bool IsValidIPv6Section(std::string_view section, bool allow_ipv4, idx_t 
 	idx_t position = 0;
 	while (position <= section.size()) {
 		auto separator = section.find(':', position);
-		auto group_end = separator == string::npos ? section.size() : separator;
+		auto group_end = separator == std::string::npos ? section.size() : separator;
 		if (group_end == position) {
 			return false;
 		}
 		auto group = section.substr(position, group_end - position);
-		if (group.find('.') != string::npos) {
-			if (!allow_ipv4 || separator != string::npos || !IsValidIPv4Address(group)) {
+		if (group.find('.') != std::string::npos) {
+			if (!allow_ipv4 || separator != std::string::npos || !IsValidIPv4Address(group)) {
 				return false;
 			}
 			group_count += 2;
@@ -65,7 +65,7 @@ static bool IsValidIPv6Section(std::string_view section, bool allow_ipv4, idx_t 
 			}
 			group_count++;
 		}
-		if (separator == string::npos) {
+		if (separator == std::string::npos) {
 			break;
 		}
 		position = separator + 1;
@@ -74,15 +74,15 @@ static bool IsValidIPv6Section(std::string_view section, bool allow_ipv4, idx_t 
 }
 
 static bool IsValidIPv6Address(std::string_view address) {
-	if (address.empty() || address.find('%') != string::npos) {
+	if (address.empty() || address.find('%') != std::string::npos) {
 		return false;
 	}
 	auto compression = address.find("::");
-	if (compression != string::npos && address.find("::", compression + 2) != string::npos) {
+	if (compression != std::string::npos && address.find("::", compression + 2) != std::string::npos) {
 		return false;
 	}
 	idx_t group_count = 0;
-	if (compression == string::npos) {
+	if (compression == std::string::npos) {
 		return IsValidIPv6Section(address, true, group_count) && group_count == 8;
 	}
 	auto left = address.substr(0, compression);
@@ -100,7 +100,7 @@ static void ValidateEndpointHost(std::string_view host) {
 	}
 }
 
-static void ValidateEndpointBasePath(string &base_path) {
+static void ValidateEndpointBasePath(std::string &base_path) {
 	for (idx_t i = 0; i < base_path.size(); i++) {
 		if (base_path[i] == '\\') {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint paths cannot contain backslashes"));
@@ -114,12 +114,12 @@ static void ValidateEndpointBasePath(string &base_path) {
 	idx_t position = 0;
 	while (position <= base_path.size()) {
 		auto separator = base_path.find('/', position);
-		auto segment_end = separator == string::npos ? base_path.size() : separator;
+		auto segment_end = separator == std::string::npos ? base_path.size() : separator;
 		const auto segment = std::string_view {base_path}.substr(position, segment_end - position);
 		if (segment == "." || segment == "..") {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint paths cannot contain '.' or '..' segments"));
 		}
-		if (separator == string::npos) {
+		if (separator == std::string::npos) {
 			break;
 		}
 		position = separator + 1;
@@ -141,21 +141,21 @@ static optional_idx ParseEndpointPort(std::string_view port) {
 	return optional_idx(result);
 }
 
-NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fallback_use_ssl) {
+NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const std::string &endpoint, bool fallback_use_ssl) {
 	NormalizedS3Endpoint result;
 	result.scheme = fallback_use_ssl ? Scheme::HTTPS : Scheme::HTTP;
 	const auto input = absl::StripAsciiWhitespace(endpoint);
 	if (input.empty()) {
 		return result;
 	}
-	if (input.find('?') != string::npos || input.find('#') != string::npos) {
+	if (input.find('?') != std::string::npos || input.find('#') != std::string::npos) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoints cannot contain a query string or fragment"));
 	}
 
 	idx_t authority_start = 0;
 	auto first_slash = input.find('/');
 	auto scheme_end = input.find("://");
-	if (scheme_end != string::npos && (first_slash == string::npos || scheme_end < first_slash)) {
+	if (scheme_end != std::string::npos && (first_slash == std::string::npos || scheme_end < first_slash)) {
 		const auto scheme = input.substr(0, scheme_end);
 		if (absl::EqualsIgnoreCase(scheme, "http")) {
 			result.scheme = Scheme::HTTP;
@@ -168,18 +168,18 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 	}
 
 	auto path_start = input.find('/', authority_start);
-	auto authority_end = path_start == string::npos ? input.size() : path_start;
+	auto authority_end = path_start == std::string::npos ? input.size() : path_start;
 	auto authority = input.substr(authority_start, authority_end - authority_start);
 	if (authority.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint authority cannot be empty"));
 	}
-	if (authority.find('@') != string::npos) {
+	if (authority.find('@') != std::string::npos) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoints cannot contain user information"));
 	}
 
 	if (authority[0] == '[') {
 		auto bracket = authority.find(']');
-		if (bracket == string::npos || bracket == 1 || !IsValidIPv6Address(authority.substr(1, bracket - 1))) {
+		if (bracket == std::string::npos || bracket == 1 || !IsValidIPv6Address(authority.substr(1, bracket - 1))) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid bracketed IPv6 S3 endpoint"));
 		}
 		result.host = absl::AsciiStrToLower(authority.substr(1, bracket - 1));
@@ -192,8 +192,8 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 		}
 	} else {
 		auto colon = authority.find(':');
-		if (colon != string::npos) {
-			if (authority.find(':', colon + 1) != string::npos) {
+		if (colon != std::string::npos) {
+			if (authority.find(':', colon + 1) != std::string::npos) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("IPv6 S3 endpoints must use brackets"));
 			}
 			result.host = authority.substr(0, colon);
@@ -208,7 +208,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 		absl::AsciiStrToLower(&result.host);
 	}
 
-	if (path_start != string::npos) {
+	if (path_start != std::string::npos) {
 		result.base_path = input.substr(path_start);
 		ValidateEndpointBasePath(result.base_path);
 	}
@@ -231,15 +231,15 @@ bool NormalizedS3Endpoint::UsesSSL() const {
 	return scheme == Scheme::HTTPS;
 }
 
-const string &NormalizedS3Endpoint::GetHost() const {
+const std::string &NormalizedS3Endpoint::GetHost() const {
 	return host;
 }
 
-const string &NormalizedS3Endpoint::GetBasePath() const {
+const std::string &NormalizedS3Endpoint::GetBasePath() const {
 	return base_path;
 }
 
-string NormalizedS3Endpoint::GetAuthority() const {
+std::string NormalizedS3Endpoint::GetAuthority() const {
 	if (!port.IsValid() || IsDefaultPort()) {
 		return is_ipv6 ? absl::StrCat("[", host, "]") : host;
 	}
@@ -250,7 +250,7 @@ std::string_view NormalizedS3Endpoint::GetProtocol() const {
 	return UsesSSL() ? "https://" : "http://";
 }
 
-string NormalizedS3Endpoint::GetCanonicalValue() const {
+std::string NormalizedS3Endpoint::GetCanonicalValue() const {
 	return absl::StrCat(GetProtocol(), GetAuthority(), base_path);
 }
 
@@ -261,7 +261,7 @@ bool NormalizedS3Endpoint::IsDefaultPort() const {
 	return port.GetIndex() == (UsesSSL() ? 443 : 80);
 }
 
-void NormalizedS3Endpoint::SetHost(string host_p) {
+void NormalizedS3Endpoint::SetHost(std::string host_p) {
 	host = absl::AsciiStrToLower(std::move(host_p));
 	is_ipv6 = false;
 }

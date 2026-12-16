@@ -178,7 +178,7 @@ static void MarkJoinComparisonSwitch(const Vector &left, const Vector &right, id
 }
 
 void NestedLoopJoinMark::Perform(DataChunk &left, ColumnDataCollection &right, bool found_match[],
-                                 const vector<JoinCondition> &conditions, optional_ptr<bool> found_unknown) {
+                                 const std::vector<JoinCondition> &conditions, optional_ptr<bool> found_unknown) {
 	D_ASSERT(conditions.size() == 1);
 	// initialize a new temporary selection vector for the left chunk
 	// loop over all chunks in the RHS

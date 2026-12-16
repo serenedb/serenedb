@@ -9,7 +9,7 @@ namespace duckdb {
 
 namespace iceberg_avro_codec {
 
-string ResolveAvroCodec(const string &property_value) {
+std::string ResolveAvroCodec(const std::string &property_value) {
 	if (property_value.empty()) {
 		return "deflate";
 	}

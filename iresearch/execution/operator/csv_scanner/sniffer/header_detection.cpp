@@ -14,11 +14,11 @@
 
 namespace duckdb {
 // Helper function to generate column names
-static string GenerateColumnName(const idx_t total_cols, const idx_t col_number,
+static std::string GenerateColumnName(const idx_t total_cols, const idx_t col_number,
                                  std::string_view prefix = "column") {
 	auto max_digits = NumericHelper::UnsignedLength(total_cols - 1);
 	auto digits = NumericHelper::UnsignedLength(col_number);
-	return absl::StrCat(prefix, string(NumericCast<idx_t>(max_digits - digits), '0'), col_number);
+	return absl::StrCat(prefix, std::string(NumericCast<idx_t>(max_digits - digits), '0'), col_number);
 }
 
 // Helper function for UTF-8 aware space trimming
@@ -52,12 +52,12 @@ static std::string_view TrimWhitespace(std::string_view col_name ABSL_ATTRIBUTE_
 	return col_name.substr(begin, end - begin);
 }
 
-bool NormalizeThis(const KeywordCategory category, const string &col_name) {
+bool NormalizeThis(const KeywordCategory category, const std::string &col_name) {
 	return category == KeywordCategory::KEYWORD_UNRESERVED || category == KeywordCategory::KEYWORD_TYPE_FUNC ||
 	       category == KeywordCategory::KEYWORD_RESERVED;
 }
 
-static string NormalizeColumnName(const string &col_name) {
+static std::string NormalizeColumnName(const std::string &col_name) {
 	// normalize UTF8 characters to NFKD
 	auto nfkd = utf8proc_NFKD(reinterpret_cast<const utf8proc_uint8_t *>(col_name.c_str()),
 	                          NumericCast<utf8proc_ssize_t>(col_name.size()));
@@ -65,7 +65,7 @@ static string NormalizeColumnName(const string &col_name) {
 	const std::string_view col_name_nfkd = const_char_ptr_cast(nfkd);
 
 	// only keep ASCII characters 0-9 a-z A-Z and replace spaces with regular whitespace
-	string col_name_ascii;
+	std::string col_name_ascii;
 	for (idx_t i = 0; i < col_name_nfkd.size(); i++) {
 		if (col_name_nfkd[i] == '_' || (col_name_nfkd[i] >= '0' && col_name_nfkd[i] <= '9') ||
 		    (col_name_nfkd[i] >= 'A' && col_name_nfkd[i] <= 'Z') ||
@@ -78,7 +78,7 @@ static string NormalizeColumnName(const string &col_name) {
 
 	// trim whitespace and replace remaining whitespace by _
 	const auto col_name_trimmed = TrimWhitespace(col_name_ascii);
-	string col_name_cleaned;
+	std::string col_name_cleaned;
 	bool in_whitespace = false;
 	for (idx_t i = 0; i < col_name_trimmed.size(); i++) {
 		if (col_name_trimmed[i] == ' ') {
@@ -108,10 +108,10 @@ static string NormalizeColumnName(const string &col_name) {
 	return col_name_cleaned;
 }
 
-static void ReplaceNames(vector<Identifier> &detected_names, CSVStateMachine &state_machine,
-                         unordered_map<idx_t, vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
+static void ReplaceNames(std::vector<Identifier> &detected_names, CSVStateMachine &state_machine,
+                         irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
                          CSVReaderOptions &options, const MultiFileOptions &file_options,
-                         const vector<HeaderValue> &best_header_row, CSVErrorHandler &error_handler) {
+                         const std::vector<HeaderValue> &best_header_row, CSVErrorHandler &error_handler) {
 	auto &dialect_options = state_machine.dialect_options;
 	if (!options.columns_set) {
 		if (file_options.hive_partitioning || file_options.union_by_name || options.multi_file_reader) {
@@ -153,7 +153,7 @@ static void ReplaceNames(vector<Identifier> &detected_names, CSVStateMachine &st
 }
 
 // If our columns were set by the user, we verify if their names match with the first row
-bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<HeaderValue> &best_header_row,
+bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, std::vector<HeaderValue> &best_header_row,
                                            const SetColumns &set_columns, CSVReaderOptions &options) {
 	bool has_header = true;
 	idx_t mismatch = 0;
@@ -183,7 +183,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 		// valid data), so we keep the row instead of dropping it -- matching PG's
 		// COPY FROM, which never auto-skips a header.
 		bool first_row_consistent = true;
-		string number_buffer;
+		std::string number_buffer;
 		for (idx_t col = 0; col < set_columns.Size(); col++) {
 			// try cast to sql_type of column
 			const auto &sql_type = (*set_columns.types)[col];
@@ -204,7 +204,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 	return has_header;
 }
 
-bool EmptyHeader(const string &col_name, bool is_null, bool normalize) {
+bool EmptyHeader(const std::string &col_name, bool is_null, bool normalize) {
 	if (col_name.empty() || is_null) {
 		return true;
 	}
@@ -222,11 +222,11 @@ bool EmptyHeader(const string &col_name, bool is_null, bool normalize) {
 	return true;
 }
 
-vector<Identifier> CSVSniffer::DetectHeaderInternal(
-    ClientContext &context, vector<HeaderValue> &best_header_row, CSVStateMachine &state_machine,
-    const SetColumns &set_columns, unordered_map<idx_t, vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
+std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
+    ClientContext &context, std::vector<HeaderValue> &best_header_row, CSVStateMachine &state_machine,
+    const SetColumns &set_columns, irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
     CSVReaderOptions &options, const MultiFileOptions &file_options, CSVErrorHandler &error_handler) {
-	vector<Identifier> detected_names;
+	std::vector<Identifier> detected_names;
 	auto &dialect_options = state_machine.dialect_options;
 	dialect_options.num_cols = best_sql_types_candidates_per_column_idx.size();
 	if (best_header_row.empty()) {
@@ -267,7 +267,7 @@ vector<Identifier> CSVSniffer::DetectHeaderInternal(
 		bool first_row_consistent = true;
 		bool all_varchar = true;
 		bool first_row_nulls = true;
-		string number_buffer;
+		std::string number_buffer;
 		for (idx_t col = 0; col < best_header_row.size(); col++) {
 			if (!best_header_row[col].IsNull()) {
 				first_row_nulls = false;
@@ -305,7 +305,7 @@ vector<Identifier> CSVSniffer::DetectHeaderInternal(
 		}
 		// get header names from CSV
 		for (idx_t col = 0; col < best_header_row.size(); col++) {
-			string &col_name = best_header_row[col].value;
+			std::string &col_name = best_header_row[col].value;
 
 			// generate name if field is empty
 			if (EmptyHeader(col_name, best_header_row[col].is_null, options.normalize_names)) {
@@ -320,8 +320,8 @@ vector<Identifier> CSVSniffer::DetectHeaderInternal(
 			}
 		}
 		QueryResult::DeduplicateNames(
-		    best_header_row.size(), [&](idx_t col) -> const string & { return best_header_row[col].value; },
-		    [&](idx_t col, string &&name) { best_header_row[col].value = std::move(name); }, [](idx_t) { return true; },
+		    best_header_row.size(), [&](idx_t col) -> const std::string & { return best_header_row[col].value; },
+		    [&](idx_t col, std::string &&name) { best_header_row[col].value = std::move(name); }, [](idx_t) { return true; },
 		    "_");
 		detected_names.reserve(MaxValue<idx_t>(best_header_row.size(), dialect_options.num_cols));
 		for (auto &header : best_header_row) {

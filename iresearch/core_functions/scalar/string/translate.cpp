@@ -1,7 +1,7 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/core_functions/scalar/ascii_translate.hpp"
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
@@ -67,11 +67,11 @@ struct TranslateMap {
 		return entry == other.end() ? TRANSLATE_UNMAPPED : entry->second;
 	}
 
-	array<int32_t, 128> ascii;
+	std::array<int32_t, 128> ascii;
 	absl::flat_hash_map<int32_t, int32_t> other;
 };
 
-static string_t TranslateScalarFunction(const string_t &haystack, const TranslateMap &map, vector<char> &result,
+static string_t TranslateScalarFunction(const string_t &haystack, const TranslateMap &map, std::vector<char> &result,
                                         ExpressionState &state) {
 	auto input_haystack = haystack.GetData();
 	auto size_haystack = haystack.GetSize();
@@ -123,7 +123,7 @@ static void TranslateFunction(DataChunk &args, ExpressionState &state, Vector &r
 	if (AsciiTranslate::TryExecute(args, result)) {
 		return;
 	}
-	vector<char> buffer;
+	std::vector<char> buffer;
 	auto &heap = StringVector::GetStringHeap(result);
 	if (needle_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
 	    thread_vector.GetVectorType() == VectorType::CONSTANT_VECTOR && !ConstantVector::IsNull(needle_vector) &&

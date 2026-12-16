@@ -173,7 +173,7 @@ Value StringStats::TryGetValidMin(const BaseStatistics &stats) {
 	if (GetMinType(stats) == StringStatsType::EXACT_STATS) {
 		return Value(std::move(min));
 	}
-	string result;
+	std::string result;
 	if (!Utf8Proc::ValidLowerBound(min, result)) {
 		return Value();
 	}
@@ -185,7 +185,7 @@ Value StringStats::TryGetValidMax(const BaseStatistics &stats) {
 	if (GetMaxType(stats) == StringStatsType::EXACT_STATS) {
 		return Value(std::move(max));
 	}
-	string result;
+	std::string result;
 	if (!Utf8Proc::ValidUpperBound(max, result)) {
 		return Value();
 	}
@@ -439,13 +439,13 @@ void StringStats::FromConstant(BaseStatistics &stats, string_t value) {
 }
 
 struct StringData {
-	unique_ptr<data_t[]> data;
+	std::unique_ptr<data_t[]> data;
 	idx_t capacity = 0;
 
 	string_t AssignString(const string_t &value) {
 		if (value.GetSize() > capacity) {
 			auto next_capacity = NextPowerOfTwo(value.GetSize());
-			data = make_uniq_array<data_t>(next_capacity);
+			data = std::make_unique<data_t[]>(next_capacity);
 			capacity = next_capacity;
 		}
 		memcpy(data.get(), value.GetData(), value.GetSize());
@@ -462,7 +462,7 @@ string_t StringStats::AssignString(BaseStatistics &stats, const string_t &input,
 		return input;
 	}
 	if (!stats.extra_data) {
-		stats.extra_data = make_uniq<StringStatsExtraData>();
+		stats.extra_data = std::make_unique<StringStatsExtraData>();
 	}
 	auto &extra_data = stats.extra_data->Cast<StringStatsExtraData>();
 	auto data_idx = is_min ? 0ULL : 1ULL;
@@ -640,7 +640,7 @@ FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, Exp
 	// "bbbbbbbbbbbb\0" -- the min bound is obviously larger than the constant.
 	auto min = string_data.min;
 	auto min_type = string_data.min_type;
-	string min_bound;
+	std::string min_bound;
 	auto min_string_length = MinStringLength(stats);
 	if (min_type == StringStatsType::TRUNCATED_STATS && constant.GetSize() == min.GetSize() &&
 	    min_string_length.IsValid() && min_string_length.GetIndex() > constant.GetSize() &&

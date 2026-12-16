@@ -16,11 +16,11 @@ CopyDatabaseStatement::CopyDatabaseStatement(const CopyDatabaseStatement &other)
       copy_type(other.copy_type) {
 }
 
-unique_ptr<SQLStatement> CopyDatabaseStatement::Copy() const {
-	return unique_ptr<CopyDatabaseStatement>(new CopyDatabaseStatement(*this));
+std::unique_ptr<SQLStatement> CopyDatabaseStatement::Copy() const {
+	return std::unique_ptr<CopyDatabaseStatement>(new CopyDatabaseStatement(*this));
 }
 
-string CopyDatabaseStatement::ToString() const {
+std::string CopyDatabaseStatement::ToString() const {
 	const auto copy_type_name = [&]() -> std::string_view {
 		switch (copy_type) {
 		case CopyDatabaseType::COPY_DATA:

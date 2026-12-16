@@ -9,14 +9,14 @@
 namespace duckdb {
 
 PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, Allocator &allocator,
-                                                     const vector<LogicalType> &group_types_p,
-                                                     vector<LogicalType> payload_types_p,
-                                                     vector<AggregateObject> aggregate_objects_p,
-                                                     vector<Value> group_minima_p, vector<idx_t> required_bits_p)
+                                                     const std::vector<LogicalType> &group_types_p,
+                                                     std::vector<LogicalType> payload_types_p,
+                                                     std::vector<AggregateObject> aggregate_objects_p,
+                                                     std::vector<Value> group_minima_p, std::vector<idx_t> required_bits_p)
     : BaseAggregateHashTable(context, allocator, aggregate_objects_p, std::move(payload_types_p)),
       addresses(LogicalType::POINTER), new_state_addresses(LogicalType::POINTER),
       required_bits(std::move(required_bits_p)), total_required_bits(0), group_minima(std::move(group_minima_p)),
-      sel(STANDARD_VECTOR_SIZE), aggregate_allocator(make_uniq<ArenaAllocator>(allocator)) {
+      sel(STANDARD_VECTOR_SIZE), aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
 	for (auto &group_bits : required_bits) {
 		total_required_bits += group_bits;
 	}
@@ -33,10 +33,10 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, All
 		clustered_state.Initialize();
 	}
 
-	owned_data = make_unsafe_uniq_array_uninitialized<data_t>(tuple_size * total_groups);
+	owned_data = std::make_unique_for_overwrite<data_t[]>(tuple_size * total_groups);
 	data = owned_data.get();
 
-	group_is_set = make_unsafe_uniq_array_uninitialized<bool>(total_groups);
+	group_is_set = std::make_unique_for_overwrite<bool[]>(total_groups);
 	memset(group_is_set.get(), 0, total_groups * sizeof(bool));
 }
 
@@ -254,7 +254,7 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable &other) {
 	// FIXME: after moving the arena allocator, we currently have to ensure that the pointer is not nullptr, because the
 	// FIXME: Destroy()-function of the hash table expects an allocator in some cases (e.g., for sorted aggregates)
 	stored_allocators.push_back(std::move(other.aggregate_allocator));
-	other.aggregate_allocator = make_uniq<ArenaAllocator>(allocator);
+	other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
 
 template <class T>

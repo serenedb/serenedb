@@ -16,7 +16,7 @@ public:
 
 	TransformStep Resume(arena_ptr<TransformResultValue> child_result) override {
 		D_ASSERT(!child_result);
-		unique_ptr<SQLStatement> statement = make_uniq<PassthroughStatement>();
+		std::unique_ptr<SQLStatement> statement = std::make_unique<PassthroughStatement>();
 		return TransformStep::Complete(transformer.MakeResult(std::move(statement)));
 	}
 
@@ -33,8 +33,8 @@ arena_ptr<TransformProcess> StartPassthroughTransform(PEGTransformer &transforme
 void ApplyPassthroughDialect(ParsedGrammar &grammar) {
 	// the body is a placeholder: the terminal override below is what matches a token
 	grammar.AddRule("PassthroughToken <- Identifier");
-	grammar.AddTerminalRuleOverride("PassthroughToken", [](const PEGKeywordHelper &) -> unique_ptr<Matcher> {
-		return make_uniq<PassthroughTokenMatcher>();
+	grammar.AddTerminalRuleOverride("PassthroughToken", [](const PEGKeywordHelper &) -> std::unique_ptr<Matcher> {
+		return std::make_unique<PassthroughTokenMatcher>();
 	});
 	grammar.AddRule("PassthroughStatement <- PassthroughToken+", StartPassthroughTransform);
 	// keep Statement's dispatch transform - it forwards to whichever alternative matched

@@ -15,19 +15,19 @@ namespace duckdb {
 //! The Constant binder can bind ONLY constant foldable expressions (i.e. no subqueries, column refs, etc)
 class ConstantBinder : public ExpressionBinder {
 public:
-	ConstantBinder(Binder &binder, ClientContext &context, string clause,
+	ConstantBinder(Binder &binder, ClientContext &context, std::string clause,
 	               int column_reference_code = ERRCODE_INVALID_COLUMN_REFERENCE,
 	               int subquery_code = ERRCODE_FEATURE_NOT_SUPPORTED);
 
 	//! The location where this binder is used, used for error messages
-	string clause;
+	std::string clause;
 	int column_reference_code;
 	int subquery_code;
 
 protected:
-	BindResult BindExpression(unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression = false) override;
+	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression = false) override;
 
-	string UnsupportedAggregateMessage() override;
+	std::string UnsupportedAggregateMessage() override;
 };
 
 } // namespace duckdb

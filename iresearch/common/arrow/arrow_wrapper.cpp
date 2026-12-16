@@ -26,8 +26,8 @@ ArrowArrayStreamWrapper::~ArrowArrayStreamWrapper() {
 	}
 }
 
-shared_ptr<ArrowArrayWrapper> ArrowArrayStreamWrapper::GetNextChunk() {
-	auto current_chunk = make_shared_ptr<ArrowArrayWrapper>();
+std::shared_ptr<ArrowArrayWrapper> ArrowArrayStreamWrapper::GetNextChunk() {
+	auto current_chunk = std::make_shared<ArrowArrayWrapper>();
 	if (arrow_array_stream.get_next(&arrow_array_stream, &current_chunk->arrow_array)) { // LCOV_EXCL_START
 		if (arrow_array_stream.get_last_error == &ArrowStreamError::GetLastError) {
 			static_cast<ArrowStreamError *>(arrow_array_stream.private_data)

@@ -14,16 +14,16 @@ struct DuckDBViewsData : public GlobalTableFunctionState {
 	}
 
 	struct ListedView {
-		reference<SchemaCatalogEntry> schema;
-		reference<ViewCatalogEntry> entry;
+		std::reference_wrapper<SchemaCatalogEntry> schema;
+		std::reference_wrapper<ViewCatalogEntry> entry;
 	};
-	vector<ListedView> entries;
-	vector<ColumnIndex> column_ids;
+	std::vector<ListedView> entries;
+	std::vector<ColumnIndex> column_ids;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBViewsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBViewsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -63,13 +63,13 @@ static unique_ptr<FunctionData> DuckDBViewsBind(ClientContext &context, TableFun
 	names.emplace_back("is_bound");
 	return_types.emplace_back(LogicalType::BOOLEAN);
 
-	auto result = make_uniq<DuckDBSystemIncludeHiddenBindData>();
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 	result->include_hidden = DuckDBSystemIncludeHiddenBindData::ReadParameter(input);
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBViewsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBViewsData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBViewsInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBViewsData>();
 
 	// scan all the schemas for tables and collect them and collect them
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();

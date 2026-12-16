@@ -13,11 +13,11 @@
 namespace duckdb {
 
 PostgresCatalogSet::PostgresCatalogSet(Catalog &catalog, bool is_loaded_p)
-    : catalog(catalog), is_loaded(is_loaded_p), loading_thread(thread_id()) {
+    : catalog(catalog), is_loaded(is_loaded_p), loading_thread(std::thread::id()) {
 }
 
 optional_ptr<CatalogEntry> PostgresCatalogSet::GetEntry(ClientContext &context, PostgresTransaction &transaction,
-                                                        const string &name) {
+                                                        const std::string &name) {
 	{
 		auto l = LoadEntriesForRead(context, transaction);
 		auto entry = entries.find(name);
@@ -41,7 +41,7 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::GetEntry(ClientContext &context, 
 		if (loading_thread == ThreadUtil::GetThreadId()) {
 			return nullptr;
 		}
-		lock_guard<mutex> lock(load_lock);
+		absl::MutexLock lock(load_lock);
 		// try loading entries again - maybe there has been a change remotely
 		auto entry = ReloadEntry(transaction, name);
 		if (entry) {
@@ -51,14 +51,14 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::GetEntry(ClientContext &context, 
 	return nullptr;
 }
 
-static string ComputeStalenessSignature(PostgresResult &result) {
+static std::string ComputeStalenessSignature(PostgresResult &result) {
 	if (result.ColumnCount() < 3) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("pg_staleness_query must return at least 3 columns (identity, name, revision marker), got ",
 		                        result.ColumnCount()));
 	}
 	constexpr std::string_view field_separator("\0", 1);
-	string signature;
+	std::string signature;
 	auto rows = result.Count();
 	for (idx_t row = 0; row < rows; row++) {
 		absl::StrAppend(&signature, result.GetStringRef(row, 0).AsView(), field_separator,
@@ -71,8 +71,8 @@ static string ComputeStalenessSignature(PostgresResult &result) {
 //! Runs the staleness query on a short-lived pooled connection, not the caller's own.
 //! Avoids pinning the caller's connection (and, under PgBouncer transaction-mode pooling,
 //! a backend slot) for the round-trip.
-static unique_ptr<PostgresResult> RunStalenessQuery(Catalog &catalog, ClientContext &context,
-                                                    const string &staleness_query) {
+static std::unique_ptr<PostgresResult> RunStalenessQuery(Catalog &catalog, ClientContext &context,
+                                                    const std::string &staleness_query) {
 	auto connection = catalog.Cast<PostgresCatalog>().GetConnectionPool().Acquire();
 	return connection.GetConnection().Query(context, staleness_query);
 }
@@ -94,16 +94,16 @@ void PostgresCatalogSet::RefreshStalenessSignature(PostgresTransaction &transact
 	staleness_signature = std::move(signature);
 }
 
-void PostgresCatalogSet::PromoteStalenessSignature(string signature) {
+void PostgresCatalogSet::PromoteStalenessSignature(std::string signature) {
 	// called from Commit(), possibly a different thread than the one that staged it
-	lock_guard<mutex> lock(load_lock);
+	absl::MutexLock lock(load_lock);
 	staleness_signature = std::move(signature);
 }
 
 void PostgresCatalogSet::LoadEntriesLocked(ClientContext &context, PostgresTransaction &transaction) {
 	loading_thread = ThreadUtil::GetThreadId();
 	absl::Cleanup reset_loader = [this] noexcept {
-		loading_thread = thread_id();
+		loading_thread = std::thread::id();
 	};
 	absl::Cleanup rollback = [this] noexcept {
 		ClearEntriesLocked();
@@ -114,10 +114,10 @@ void PostgresCatalogSet::LoadEntriesLocked(ClientContext &context, PostgresTrans
 	std::move(rollback).Cancel();
 }
 
-unique_lock<mutex> PostgresCatalogSet::LoadEntriesForRead(ClientContext &context, PostgresTransaction &transaction) {
+std::unique_lock<absl::Mutex> PostgresCatalogSet::LoadEntriesForRead(ClientContext &context, PostgresTransaction &transaction) {
 	while (true) {
 		TryLoadEntries(context, transaction);
-		unique_lock<mutex> l(entry_lock);
+		std::unique_lock<absl::Mutex> l(entry_lock);
 		// the loading thread may read partially loaded entries
 		if (is_loaded || loading_thread == ThreadUtil::GetThreadId()) {
 			return l;
@@ -138,7 +138,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 		auto result = RunStalenessQuery(catalog, context, staleness_query);
 		auto signature = ComputeStalenessSignature(*result);
 
-		lock_guard<mutex> lock(load_lock);
+		absl::MutexLock lock(load_lock);
 		if (is_loaded) {
 			if (signature == staleness_signature) {
 				return;
@@ -151,7 +151,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 		return;
 	}
 
-	lock_guard<mutex> lock(load_lock);
+	absl::MutexLock lock(load_lock);
 	if (is_loaded) {
 		// someone else already loaded while we were waiting for the lock.
 		return;
@@ -159,7 +159,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 	LoadEntriesLocked(context, transaction);
 }
 
-optional_ptr<CatalogEntry> PostgresCatalogSet::ReloadEntry(PostgresTransaction &transaction, const string &name) {
+optional_ptr<CatalogEntry> PostgresCatalogSet::ReloadEntry(PostgresTransaction &transaction, const std::string &name) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PostgresCatalogSet does not support ReloadEntry"));
 }
 
@@ -170,13 +170,13 @@ void PostgresCatalogSet::DropEntry(PostgresTransaction &transaction, DropInfo &i
 	transaction.Query(absl::StrCat(
 	    "DROP ", CatalogTypeToString(info.type), " ",
 	    info.if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : "",
-	    qualify ? PostgresUtils::WriteIdentifier(qualified_name.Schema().GetIdentifierName()) : string(),
+	    qualify ? PostgresUtils::WriteIdentifier(qualified_name.Schema().GetIdentifierName()) : std::string(),
 	    qualify ? "." : "", PostgresUtils::WriteIdentifier(entry_name), info.cascade ? " CASCADE" : ""));
 
 	// erase the entry from the catalog set
 	{
-		lock_guard<mutex> load_guard(load_lock);
-		lock_guard<mutex> entry_guard(entry_lock);
+		absl::MutexLock load_guard(load_lock);
+		absl::MutexLock entry_guard(entry_lock);
 		if (entries.erase(entry_name) != 0) {
 			auto name_it = entry_map.find(entry_name);
 			if (name_it != entry_map.end() && name_it->second == entry_name) {
@@ -197,8 +197,8 @@ void PostgresCatalogSet::Scan(ClientContext &context, PostgresTransaction &trans
 }
 
 optional_ptr<CatalogEntry> PostgresCatalogSet::CreateEntry(PostgresTransaction &transaction,
-                                                           shared_ptr<CatalogEntry> entry) {
-	lock_guard<mutex> l(entry_lock);
+                                                           std::shared_ptr<CatalogEntry> entry) {
+	absl::MutexLock l(entry_lock);
 	if (entry->name.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PostgresCatalogSet::CreateEntry called with empty name"));
 	}
@@ -209,14 +209,14 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::CreateEntry(PostgresTransaction &
 }
 
 void PostgresCatalogSet::ClearEntriesLocked() {
-	lock_guard<mutex> entry_guard(entry_lock);
+	absl::MutexLock entry_guard(entry_lock);
 	entry_map.clear();
 	entries.clear();
 	is_loaded = false;
 }
 
 void PostgresCatalogSet::ClearEntries() {
-	lock_guard<mutex> load_guard(load_lock);
+	absl::MutexLock load_guard(load_lock);
 	ClearEntriesLocked();
 }
 
@@ -229,7 +229,7 @@ PostgresInSchemaSet::PostgresInSchemaSet(PostgresSchemaEntry &schema, bool is_lo
 }
 
 optional_ptr<CatalogEntry> PostgresInSchemaSet::CreateEntry(PostgresTransaction &transaction,
-                                                            shared_ptr<CatalogEntry> entry) {
+                                                            std::shared_ptr<CatalogEntry> entry) {
 	entry->internal = entry->internal || schema.internal;
 	return PostgresCatalogSet::CreateEntry(transaction, std::move(entry));
 }

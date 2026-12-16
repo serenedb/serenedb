@@ -46,7 +46,7 @@ void CatalogEntry::SetAsRoot(optional_ptr<CatalogTransaction> transaction, optio
 }
 
 // LCOV_EXCL_START
-unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
 	if (info.type == AlterType::ALTER_PERMISSIONS) {
 		auto result = Copy(context);
 		result->permissions = permissions;
@@ -66,7 +66,7 @@ unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, AlterI
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported alter type for catalog entry!"));
 }
 
-unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	if (!transaction.context) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot AlterEntry without client context"));
 	}
@@ -76,35 +76,35 @@ unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(CatalogTransaction transaction
 void CatalogEntry::UndoAlter(ClientContext &context, AlterInfo &info) {
 }
 
-unique_ptr<CatalogEntry> CatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> CatalogEntry::Copy(ClientContext &context) const {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported copy type for catalog entry!"));
 }
 
-vector<idx_t> CatalogEntry::GetSubObjectOids() const {
+std::vector<idx_t> CatalogEntry::GetSubObjectOids() const {
 	return {};
 }
 
-unique_ptr<CreateInfo> CatalogEntry::GetInfo() const {
+std::unique_ptr<CreateInfo> CatalogEntry::GetInfo() const {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for CatalogEntry::GetInfo!"));
 }
 
-unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction) const {
+std::unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction) const {
 	return GetInfo();
 }
 
-string CatalogEntry::ToSQL() const {
+std::string CatalogEntry::ToSQL() const {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported catalog type for ToSQL()"),
 	                ERR_DETAIL("Catalog type: ", CatalogTypeToString(type)));
 }
 
-void CatalogEntry::SetChild(unique_ptr<CatalogEntry> child_p) {
+void CatalogEntry::SetChild(std::unique_ptr<CatalogEntry> child_p) {
 	child = std::move(child_p);
 	if (child) {
 		child->parent.store(this);
 	}
 }
 
-unique_ptr<CatalogEntry> CatalogEntry::TakeChild() {
+std::unique_ptr<CatalogEntry> CatalogEntry::TakeChild() {
 	if (child) {
 		child->parent.store(nullptr);
 	}
@@ -141,12 +141,12 @@ Identifier CatalogEntry::ParentSchemaName(CatalogTransaction transaction) const 
 	return ParentSchemaName();
 }
 
-vector<Identifier> CatalogEntry::ParentSchemaPath() const {
+std::vector<Identifier> CatalogEntry::ParentSchemaPath() const {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 	                ERR_MSG("CatalogEntry::ParentSchemaPath called on catalog entry without schema"));
 }
 
-vector<Identifier> CatalogEntry::ParentSchemaPath(CatalogTransaction transaction) const {
+std::vector<Identifier> CatalogEntry::ParentSchemaPath(CatalogTransaction transaction) const {
 	return ParentSchemaPath();
 }
 
@@ -165,7 +165,7 @@ idx_t CatalogEntry::ParentSchemaOid() const {
 	return 0;
 }
 
-unique_ptr<CreateInfo> CatalogEntry::GetSerializedInfo() const {
+std::unique_ptr<CreateInfo> CatalogEntry::GetSerializedInfo() const {
 	auto info = GetInfo();
 	info->permissions = permissions;
 	info->oid = oid;

@@ -6,7 +6,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -29,18 +29,18 @@
 #include <filesystem>
 
 namespace duckdb {
-const string AzureDfsStorageFileSystem::SCHEME = "abfss";
-const string AzureDfsStorageFileSystem::PATH_PREFIX = "abfss://";
-const string AzureDfsStorageFileSystem::UNSECURE_SCHEME = "abfs";
-const string AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX = "abfs://";
+const std::string AzureDfsStorageFileSystem::SCHEME = "abfss";
+const std::string AzureDfsStorageFileSystem::PATH_PREFIX = "abfss://";
+const std::string AzureDfsStorageFileSystem::UNSECURE_SCHEME = "abfs";
+const std::string AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX = "abfs://";
 
-inline static bool IsDfsScheme(const string &fpath) {
+inline static bool IsDfsScheme(const std::string &fpath) {
 	return fpath.rfind(AzureDfsStorageFileSystem::PATH_PREFIX, 0) == 0 ||
 	       fpath.rfind(AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX, 0) == 0;
 }
 
 static void Walk(const Azure::Storage::Files::DataLake::DataLakeFileSystemClient &fs, const std::string &path,
-                 const string &path_pattern, std::size_t end_match, std::vector<OpenFileInfo> *out_result) {
+                 const std::string &path_pattern, std::size_t end_match, std::vector<OpenFileInfo> *out_result) {
 	auto directory_client = fs.GetDirectoryClient(path);
 
 	bool recursive = false;
@@ -75,7 +75,7 @@ static void Walk(const Azure::Storage::Files::DataLake::DataLakeFileSystemClient
 				// File
 				if (Glob(elt.Name.data(), elt.Name.length(), path_pattern.data(), path_pattern.length())) {
 					OpenFileInfo info(elt.Name);
-					info.extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
+					info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 					auto &options = info.extended_info->options;
 					options.emplace("file_size", Value::BIGINT(elt.FileSize));
 					options.emplace("last_modified",
@@ -188,7 +188,7 @@ static Azure::Storage::Files::DataLake::DataLakeFileClient FileClientOf(AzureCon
 	return context.As<AzureDfsContextState>().GetDfsFileSystemClient(url.container).GetFileClient(file_path);
 }
 
-unique_ptr<AzureFileHandle> AzureDfsStorageFileSystem::CreateHandle(const OpenFileInfo &info, FileOpenFlags flags,
+std::unique_ptr<AzureFileHandle> AzureDfsStorageFileSystem::CreateHandle(const OpenFileInfo &info, FileOpenFlags flags,
                                                                     optional_ptr<FileOpener> opener) {
 	if (!opener) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -209,7 +209,7 @@ unique_ptr<AzureFileHandle> AzureDfsStorageFileSystem::CreateHandle(const OpenFi
 
 	auto parsed_url = ParseUrl(info.path);
 	auto storage_context = GetOrCreateStorageContext(opener, info.path, parsed_url);
-	auto handle = make_uniq<AzureDfsStorageFileHandle>(*this, info, flags, storage_context->options,
+	auto handle = std::make_unique<AzureDfsStorageFileHandle>(*this, info, flags, storage_context->options,
 	                                                   FileClientOf(*storage_context, parsed_url),
 	                                                   *FileOpener::TryGetDatabase(opener));
 	if (!handle->PostConstruct()) {
@@ -219,17 +219,17 @@ unique_ptr<AzureFileHandle> AzureDfsStorageFileSystem::CreateHandle(const OpenFi
 }
 
 Azure::Storage::Files::DataLake::DataLakeFileClient AzureDfsStorageFileSystem::ConnectFile(DatabaseInstance &db,
-                                                                                           const string &path) {
+                                                                                           const std::string &path) {
 	DatabaseFileOpener opener(db);
 	const auto parsed_url = ParseUrl(path);
 	return FileClientOf(*GetOrCreateStorageContext(&opener, path, parsed_url), parsed_url);
 }
 
-bool AzureDfsStorageFileSystem::CanHandleFile(const string &fpath) {
+bool AzureDfsStorageFileSystem::CanHandleFile(const std::string &fpath) {
 	return IsDfsScheme(fpath);
 }
 
-FileExistence AzureDfsStorageFileSystem::TryDirectoryExists(const string &dirname, optional_ptr<FileOpener> opener,
+FileExistence AzureDfsStorageFileSystem::TryDirectoryExists(const std::string &dirname, optional_ptr<FileOpener> opener,
                                                             optional_ptr<ErrorData> error) {
 	try {
 		if (ParseUrl(dirname).path.empty()) {
@@ -243,11 +243,11 @@ FileExistence AzureDfsStorageFileSystem::TryDirectoryExists(const string &dirnam
 	}
 }
 
-void AzureDfsStorageFileSystem::CreateDirectory(const string &dirname, optional_ptr<FileOpener> opener) {
+void AzureDfsStorageFileSystem::CreateDirectory(const std::string &dirname, optional_ptr<FileOpener> opener) {
 	CreateDirectoryExtended(dirname, {CreateDirectoryMode::SINGLE}, opener);
 }
 
-bool AzureDfsStorageFileSystem::CreateDirectoryExtended(const string &dirname, const CreateDirectoryOptions &options,
+bool AzureDfsStorageFileSystem::CreateDirectoryExtended(const std::string &dirname, const CreateDirectoryOptions &options,
                                                         optional_ptr<FileOpener> opener) {
 	if (!opener) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -268,7 +268,7 @@ bool AzureDfsStorageFileSystem::CreateDirectoryExtended(const string &dirname, c
 	}
 }
 
-FileExistence AzureDfsStorageFileSystem::TryFileExists(const string &filename, optional_ptr<FileOpener> opener,
+FileExistence AzureDfsStorageFileSystem::TryFileExists(const std::string &filename, optional_ptr<FileOpener> opener,
                                                        optional_ptr<ErrorData> error) {
 	try {
 		auto handle = OpenFile(filename, FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS, opener);
@@ -280,7 +280,7 @@ FileExistence AzureDfsStorageFileSystem::TryFileExists(const string &filename, o
 	}
 }
 
-void AzureDfsStorageFileSystem::RemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
+void AzureDfsStorageFileSystem::RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	auto url = ParseUrl(filename);
 	auto storage_context = GetOrCreateStorageContext(opener, filename, url);
 	auto file_system_client = storage_context->As<AzureDfsContextState>().GetDfsFileSystemClient(url.container);
@@ -293,7 +293,7 @@ void AzureDfsStorageFileSystem::RemoveFile(const string &filename, optional_ptr<
 	}
 }
 
-bool AzureDfsStorageFileSystem::TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
+bool AzureDfsStorageFileSystem::TryRemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	auto url = ParseUrl(filename);
 	auto storage_context = GetOrCreateStorageContext(opener, filename, url);
 	auto file_system_client = storage_context->As<AzureDfsContextState>().GetDfsFileSystemClient(url.container);
@@ -301,7 +301,7 @@ bool AzureDfsStorageFileSystem::TryRemoveFile(const string &filename, optional_p
 	return file_client.DeleteIfExists().Value.Deleted;
 }
 
-void AzureDfsStorageFileSystem::RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void AzureDfsStorageFileSystem::RemoveDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	auto url = ParseUrl(directory);
 	auto storage_context = GetOrCreateStorageContext(opener, directory, url);
 	auto file_system_client = storage_context->As<AzureDfsContextState>().GetDfsFileSystemClient(url.container);
@@ -313,7 +313,7 @@ void AzureDfsStorageFileSystem::RemoveDirectory(const string &directory, optiona
 	}
 }
 
-vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const string &path, FileOpener *opener) {
+std::vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const std::string &path, FileOpener *opener) {
 	if (opener == nullptr) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot do Azure storage Glob without FileOpener"));
 	}
@@ -322,8 +322,8 @@ vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const string &path, FileOpe
 
 	// If path does not contains any wildcard, we assume that an absolute path therefor nothing to do
 	auto first_wildcard_pos = azure_url.path.find_first_of("*[\\");
-	if (first_wildcard_pos == string::npos) {
-		vector<OpenFileInfo> rv;
+	if (first_wildcard_pos == std::string::npos) {
+		std::vector<OpenFileInfo> rv;
 		if (FileExists(path, opener)) {
 			rv.emplace_back(path);
 		}
@@ -335,7 +335,7 @@ vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const string &path, FileOpe
 	auto dfs_filesystem_client = dfs_storage_service.GetFileSystemClient(azure_url.container);
 
 	auto index_root_dir = azure_url.path.rfind('/', first_wildcard_pos);
-	if (index_root_dir == string::npos) {
+	if (index_root_dir == std::string::npos) {
 		index_root_dir = 0;
 	}
 	auto shared_path = azure_url.path.substr(0, index_root_dir);
@@ -360,10 +360,10 @@ vector<OpenFileInfo> AzureDfsStorageFileSystem::Glob(const string &path, FileOpe
 	return result;
 }
 
-bool AzureDfsStorageFileSystem::ListFilesExtended(const string &path_in,
+bool AzureDfsStorageFileSystem::ListFilesExtended(const std::string &path_in,
                                                   const std::function<void(OpenFileInfo &info)> &callback,
                                                   optional_ptr<FileOpener> opener, const ListFilesOptions &listing) {
-	if (path_in.find('*') != string::npos) {
+	if (path_in.find('*') != std::string::npos) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ListFiles does not support globs"));
 	}
 	// Normalize: to end with '/' so it's a clear dir prefix
@@ -383,7 +383,7 @@ bool AzureDfsStorageFileSystem::ListFilesExtended(const string &path_in,
 			// Strangely, the DataLake API returns whole path, where the Blob API (correctly?)
 			// only returns the child name without prefix.
 			OpenFileInfo info(child.Name.substr(child_strip_len));
-			info.extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
+			info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 			auto &options = info.extended_info->options;
 			Value file_type(child.IsDirectory ? "directory" : "file");
 			options.emplace("type", std::move(file_type));
@@ -420,7 +420,7 @@ void AzureDfsStorageFileSystem::LoadRemoteFileInfo(AzureFileHandle &handle) {
 	// - doesn't exist, must be created (file; dir create doesn't happen here)
 	// - doesn't exist, don't create
 
-	auto set_props = [&](bool is_dir, idx_t length, timestamp_t last_mod, const string &etag) {
+	auto set_props = [&](bool is_dir, idx_t length, timestamp_t last_mod, const std::string &etag) {
 		afh.is_remote_loaded = true; // always set loaded
 		afh.file_type = is_dir ? FileType::FILE_TYPE_DIR : FileType::FILE_TYPE_REGULAR;
 		afh.length = is_dir ? 0 : length;
@@ -493,12 +493,12 @@ void AzureDfsStorageFileSystem::ReadRange(AzureFileHandle &handle, idx_t file_of
 	}
 }
 
-shared_ptr<AzureContextState> AzureDfsStorageFileSystem::CreateStorageContext(optional_ptr<FileOpener> opener,
-                                                                              const string &path,
+std::shared_ptr<AzureContextState> AzureDfsStorageFileSystem::CreateStorageContext(optional_ptr<FileOpener> opener,
+                                                                              const std::string &path,
                                                                               const AzureParsedUrl &parsed_url) {
 	auto azure_options = ParseAzureOptions(opener);
 
-	return make_shared_ptr<AzureDfsContextState>(ConnectToDfsStorageAccount(opener, path, parsed_url), azure_options);
+	return std::make_shared<AzureDfsContextState>(ConnectToDfsStorageAccount(opener, path, parsed_url), azure_options);
 }
 
 int64_t AzureDfsStorageFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
@@ -531,7 +531,7 @@ void AzureDfsStorageFileSystem::Write(FileHandle &handle, void *buffer, int64_t 
 
 	while (remaining > 0) {
 		if (!afh.write_buffer) {
-			afh.write_buffer = duckdb::unique_ptr<data_t[]>(new data_t[block_sz]);
+			afh.write_buffer = std::unique_ptr<data_t[]>(new data_t[block_sz]);
 		}
 		idx_t space = block_sz - afh.write_buffer_offset;
 		idx_t to_copy = MinValue<idx_t>(space, remaining);

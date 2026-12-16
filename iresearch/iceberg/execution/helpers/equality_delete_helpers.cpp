@@ -102,9 +102,9 @@ static bool PlanContainsPhysicalFilter(PhysicalOperator &plan) {
 
 namespace {
 
-static bool TryGetColumnPath(const Expression &expr, vector<Identifier> &column_path);
+static bool TryGetColumnPath(const Expression &expr, std::vector<Identifier> &column_path);
 
-static bool TryGetFunctionColumnPath(const BoundFunctionExpression &function, vector<Identifier> &column_path) {
+static bool TryGetFunctionColumnPath(const BoundFunctionExpression &function, std::vector<Identifier> &column_path) {
 	idx_t child_index;
 	if (!TryGetStructExtractChildIndex(function, child_index) || function.GetChildren().empty()) {
 		return false;
@@ -119,7 +119,7 @@ static bool TryGetFunctionColumnPath(const BoundFunctionExpression &function, ve
 	return true;
 }
 
-static bool TryGetOperatorColumnPath(const BoundOperatorExpression &struct_extract, vector<Identifier> &column_path) {
+static bool TryGetOperatorColumnPath(const BoundOperatorExpression &struct_extract, std::vector<Identifier> &column_path) {
 	auto &children = struct_extract.GetChildren();
 	if (children.size() != 2 || children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 		return false;
@@ -130,7 +130,7 @@ static bool TryGetOperatorColumnPath(const BoundOperatorExpression &struct_extra
 		return false;
 	}
 
-	auto remaining_fields = QualifiedName::ParseComponents(field_value.GetValue<string>());
+	auto remaining_fields = QualifiedName::ParseComponents(field_value.GetValue<std::string>());
 	//! A STRUCT_EXTRACT operator can encode more than one remaining field in its constant.
 	for (auto &field : remaining_fields) {
 		column_path.push_back(std::move(field));
@@ -138,7 +138,7 @@ static bool TryGetOperatorColumnPath(const BoundOperatorExpression &struct_extra
 	return !remaining_fields.empty();
 }
 
-static bool TryGetColumnPath(const Expression &expr, vector<Identifier> &column_path) {
+static bool TryGetColumnPath(const Expression &expr, std::vector<Identifier> &column_path) {
 	switch (expr.GetExpressionType()) {
 	case ExpressionType::BOUND_REF:
 	case ExpressionType::BOUND_COLUMN_REF:
@@ -173,7 +173,7 @@ static bool SetOrMatchColumnExpression(optional_ptr<const Expression> &column_ex
 //! not match NULL; only IS NULL contributes a NULL equality-delete key. Returns false for any other shape.
 static bool TryGetEqualityDeleteValuesFromExpression(const Expression &expr,
                                                      optional_ptr<const Expression> &column_expression,
-                                                     vector<Value> &values) {
+                                                     std::vector<Value> &values) {
 	//! `col IN (...)` / `col = c1 OR ...` push down as an optional scan filter, wrapped in an
 	//! optional-filter scalar function whose real predicate lives in the bind info. Unwrap it.
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
@@ -257,7 +257,7 @@ static bool TryGetEqualityDeleteValuesFromExpression(const Expression &expr,
 
 bool IcebergDelete::TryGetEqualityDeletePredicates(ClientContext &context, IcebergTableSchemaVersion &table,
                                                    PhysicalOperator &child_plan,
-                                                   vector<IcebergEqualityDeletePredicate> &equality_predicates) {
+                                                   std::vector<IcebergEqualityDeletePredicate> &equality_predicates) {
 	//! Gated behind an explicit testing-only setting.
 	Value setting_value;
 	if (!context.TryGetCurrentSetting(ENABLE_EQUALITY_DELETES_CONFIG_VARIABLE, setting_value) ||
@@ -298,7 +298,7 @@ bool IcebergDelete::TryGetEqualityDeletePredicates(ClientContext &context, Icebe
 
 		//! Accept equality predicates, IN lists, and IS NULL (including OR combinations); reject anything else.
 		optional_ptr<const Expression> column_expression;
-		vector<Value> raw_values;
+		std::vector<Value> raw_values;
 		if (!TryGetEqualityDeleteValuesFromExpression(expr, column_expression, raw_values)) {
 			return false;
 		}
@@ -306,7 +306,7 @@ bool IcebergDelete::TryGetEqualityDeletePredicates(ClientContext &context, Icebe
 			//! e.g. `col IN (NULL)` - nothing to delete via equality; fall back to positional.
 			return false;
 		}
-		vector<Identifier> column_path;
+		std::vector<Identifier> column_path;
 		if (!TryGetColumnPath(*column_expression, column_path)) {
 			return false;
 		}
@@ -344,7 +344,7 @@ bool IcebergDelete::TryGetEqualityDeletePredicates(ClientContext &context, Icebe
 				predicate.values.push_back(Value(column_definition->type));
 				continue;
 			}
-			string error_message;
+			std::string error_message;
 			auto delete_value = raw_value.DefaultTryCastAs(column_definition->type, &error_message, true);
 			if (!delete_value) {
 				return false;
@@ -398,10 +398,10 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto data_path = table.table_info.table_metadata.GetDataPath(fs);
-	string delete_file_path =
+	std::string delete_file_path =
 	    fs.JoinPath(data_path, absl::StrCat(UUID::ToString(UUID::GenerateRandomUUID()), "-equality-deletes.parquet"));
 
-	auto info = make_uniq<CopyInfo>();
+	auto info = std::make_unique<CopyInfo>();
 	info->file_path = delete_file_path;
 	info->format = "parquet";
 	info->is_from = false;
@@ -409,16 +409,16 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 	// Generate the field ids for the parquet writer: every column carries, as PARQUET:field_id
 	// metadata, the iceberg field-id that the equality delete applies to.
 	child_list_t<Value> field_id_values;
-	vector<string> names_to_write;
-	vector<LogicalType> types_to_write;
-	vector<int32_t> equality_ids;
+	std::vector<std::string> names_to_write;
+	std::vector<LogicalType> types_to_write;
+	std::vector<int32_t> equality_ids;
 	for (auto &predicate : equality_predicates) {
 		field_id_values.emplace_back(predicate.column_name, Value::INTEGER(predicate.field_id));
 		names_to_write.push_back(predicate.column_name);
 		types_to_write.push_back(predicate.type);
 		equality_ids.push_back(predicate.field_id);
 	}
-	vector<Value> field_input;
+	std::vector<Value> field_input;
 	field_input.push_back(Value::STRUCT(std::move(field_id_values)));
 	info->options["field_ids"] = std::move(field_input);
 
@@ -438,10 +438,10 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 
 	// Materialize the equality-delete rows: the cross product of every column's value set. Within a row
 	// the columns are AND-ed and rows are OR-ed, encoding `(col0 IN vals0) AND (col1 IN vals1) AND ...`.
-	vector<vector<Value>> rows;
+	std::vector<std::vector<Value>> rows;
 	rows.emplace_back();
 	for (auto &predicate : equality_predicates) {
-		vector<vector<Value>> expanded;
+		std::vector<std::vector<Value>> expanded;
 		for (auto &existing_row : rows) {
 			for (auto &value : predicate.values) {
 				auto new_row = existing_row;
@@ -486,8 +486,8 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 	// equality-field range is disjoint from the scan predicate / a data file's bounds. Bounds span the min/max
 	// of the non-null, non-NaN values because Iceberg bounds exclude nulls and NaNs.
 	for (auto &predicate : equality_predicates) {
-		optional<Value> min_value;
-		optional<Value> max_value;
+		std::optional<Value> min_value;
+		std::optional<Value> max_value;
 		bool has_null = false;
 		bool has_nan = false;
 		for (auto &value : predicate.values) {

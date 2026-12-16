@@ -66,18 +66,18 @@ struct HTTPParametersInitializer {
 private:
 	HTTPParametersInitializer(HTTPUtil &http_util, optional_ptr<FileOpener> opener_p,
 	                          optional_ptr<FileOpenerInfo> info_p)
-	    : opener(opener_p), info(info_p), result(make_uniq<HTTPFSParams>(http_util)) {
+	    : opener(opener_p), info(info_p), result(std::make_unique<HTTPFSParams>(http_util)) {
 	}
 
 public:
-	static unique_ptr<HTTPFSParams> Create(HTTPUtil &http_util, optional_ptr<FileOpener> opener,
+	static std::unique_ptr<HTTPFSParams> Create(HTTPUtil &http_util, optional_ptr<FileOpener> opener,
 	                                       optional_ptr<FileOpenerInfo> info) {
 		HTTPParametersInitializer initializer(http_util, opener, info);
 		return initializer.Initialize();
 	}
 
 private:
-	unique_ptr<HTTPFSParams> Initialize() {
+	std::unique_ptr<HTTPFSParams> Initialize() {
 		result->Initialize(opener);
 		result->state = HTTPState::TryGetState(opener);
 		if (!opener) {
@@ -146,9 +146,9 @@ private:
 			if (key_value[1].IsNull()) {
 				THROW_SQL_ERROR(
 				    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-				    ERR_MSG("extra_http_headers value for \"", key_value[0].GetValue<string>(), "\" must not be NULL"));
+				    ERR_MSG("extra_http_headers value for \"", key_value[0].GetValue<std::string>(), "\" must not be NULL"));
 			}
-			result->extra_headers[key_value[0].GetValue<string>()] = key_value[1].GetValue<string>();
+			result->extra_headers[key_value[0].GetValue<std::string>()] = key_value[1].GetValue<std::string>();
 		}
 	}
 
@@ -164,14 +164,14 @@ private:
 			return false;
 		}
 		auto db = FileOpener::TryGetDatabase(opener);
-		auto aliases = db ? S3UrlScheme::GetAliasPrefixes(db->config) : vector<string>();
+		auto aliases = db ? S3UrlScheme::GetAliasPrefixes(db->config) : std::vector<std::string>();
 		return S3UrlScheme::TryMatch(info->file_path, aliases).has_value();
 	}
 
-	unique_ptr<KeyValueSecretReader> CreateSettingsReader() {
+	std::unique_ptr<KeyValueSecretReader> CreateSettingsReader() {
 		if (IsS3Path()) {
 			auto provider_secret_types = S3SecretConfig::SecretTypes();
-			vector<const char *> s3_secret_types(provider_secret_types.begin(), provider_secret_types.end());
+			std::vector<const char *> s3_secret_types(provider_secret_types.begin(), provider_secret_types.end());
 			s3_secret_types.push_back("http");
 			idx_t secret_type_count = s3_secret_types.size();
 			Value merge_http_secret_into_s3_request;
@@ -180,24 +180,24 @@ private:
 			if (!merge_http_secret_into_s3_request.IsNull() && !merge_http_secret_into_s3_request.GetValue<bool>()) {
 				secret_type_count = provider_secret_types.size();
 			}
-			return make_uniq<KeyValueSecretReader>(*opener, info, s3_secret_types.data(), secret_type_count);
+			return std::make_unique<KeyValueSecretReader>(*opener, info, s3_secret_types.data(), secret_type_count);
 		}
-		return make_uniq<KeyValueSecretReader>(*opener, info, "http");
+		return std::make_unique<KeyValueSecretReader>(*opener, info, "http");
 	}
 
 	void ReadSecrets(KeyValueSecretReader &settings_reader) {
-		string proxy_setting;
-		if (settings_reader.TryGetSecretKey<string>("http_proxy", proxy_setting) && !proxy_setting.empty()) {
+		std::string proxy_setting;
+		if (settings_reader.TryGetSecretKey<std::string>("http_proxy", proxy_setting) && !proxy_setting.empty()) {
 			idx_t port;
-			string host;
+			std::string host;
 			HTTPUtil::ParseHTTPProxyHost(proxy_setting, host, port);
 			result->http_proxy = host;
 			result->http_proxy_port = port;
 		}
 		result->override_verify_ssl = settings_reader.TryGetSecretKey<bool>("verify_ssl", result->verify_ssl);
-		settings_reader.TryGetSecretKey<string>("http_proxy_username", result->http_proxy_username);
-		settings_reader.TryGetSecretKey<string>("http_proxy_password", result->http_proxy_password);
-		settings_reader.TryGetSecretKey<string>("bearer_token", result->bearer_token);
+		settings_reader.TryGetSecretKey<std::string>("http_proxy_username", result->http_proxy_username);
+		settings_reader.TryGetSecretKey<std::string>("http_proxy_password", result->http_proxy_password);
+		settings_reader.TryGetSecretKey<std::string>("bearer_token", result->bearer_token);
 
 		Value extra_headers;
 		if (settings_reader.TryGetSecretKey("extra_http_headers", extra_headers)) {
@@ -208,22 +208,22 @@ private:
 private:
 	optional_ptr<FileOpener> opener;
 	optional_ptr<FileOpenerInfo> info;
-	unique_ptr<HTTPFSParams> result;
+	std::unique_ptr<HTTPFSParams> result;
 };
 
-unique_ptr<HTTPParams> HTTPFSUtil::InitializeParameters(optional_ptr<FileOpener> opener,
+std::unique_ptr<HTTPParams> HTTPFSUtil::InitializeParameters(optional_ptr<FileOpener> opener,
                                                         optional_ptr<FileOpenerInfo> info) {
 	auto result = InitializeRawParameters(*this, opener, info);
 	result->RefreshTransportReuseDomain();
 	return result;
 }
 
-unique_ptr<HTTPFSParams> HTTPFSUtil::InitializeRawParameters(HTTPFSUtil &http_util, optional_ptr<FileOpener> opener,
+std::unique_ptr<HTTPFSParams> HTTPFSUtil::InitializeRawParameters(HTTPFSUtil &http_util, optional_ptr<FileOpener> opener,
                                                              optional_ptr<FileOpenerInfo> info) {
 	return HTTPParametersInitializer::Create(http_util, opener, info);
 }
 
-static bool IsStrongETag(string etag) {
+static bool IsStrongETag(std::string etag) {
 	absl::StripAsciiWhitespace(&etag);
 	if (etag.size() < 2 || etag.front() != '"' || etag.back() != '"' || absl::StartsWith(etag, "W/")) {
 		return false;
@@ -238,7 +238,7 @@ static bool IsStrongETag(string etag) {
 }
 
 HTTPFileHandle::HTTPFileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpenFlags flags,
-                               shared_ptr<HTTPRequestSession> request_session_p, HTTPObjectVersion object_version_p)
+                               std::shared_ptr<HTTPRequestSession> request_session_p, HTTPObjectVersion object_version_p)
     : FileHandle(fs, file.path, flags), request_session(std::move(request_session_p)), flags(flags), length(0),
       last_modified(0), force_full_download(false), file_offset(0), object_version(std::move(object_version_p)) {
 	D_ASSERT(request_session);
@@ -306,7 +306,7 @@ HTTPObjectVersion HTTPFileHandle::ReadObjectVersion(const HTTPHeaders &headers) 
 	return {};
 }
 
-unique_ptr<HTTPFileHandle> HTTPFileSystem::CreateHandle(const OpenFileInfo &file, FileOpenFlags flags,
+std::unique_ptr<HTTPFileHandle> HTTPFileSystem::CreateHandle(const OpenFileInfo &file, FileOpenFlags flags,
                                                         optional_ptr<FileOpener> opener) {
 	D_ASSERT(flags.Compression() == FileCompressionType::UNCOMPRESSED);
 
@@ -325,13 +325,13 @@ unique_ptr<HTTPFileHandle> HTTPFileSystem::CreateHandle(const OpenFileInfo &file
 			auto captured = request_session->Capture();
 			auto httpfs_params = captured.snapshot->Params();
 			httpfs_params.bearer_token = kv_secret.TryGetValue("token", true).ToString();
-			request_session->TryPublish(captured.snapshot, make_shared_ptr<HTTPRequestSnapshot>(httpfs_params));
+			request_session->TryPublish(captured.snapshot, std::make_shared<HTTPRequestSnapshot>(httpfs_params));
 		}
 	}
-	return make_uniq<HTTPFileHandle>(*this, file, flags, std::move(request_session));
+	return std::make_unique<HTTPFileHandle>(*this, file, flags, std::move(request_session));
 }
 
-unique_ptr<FileHandle> HTTPFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
+std::unique_ptr<FileHandle> HTTPFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
                                                         optional_ptr<FileOpener> opener) {
 	D_ASSERT(flags.Compression() == FileCompressionType::UNCOMPRESSED);
 
@@ -359,7 +359,7 @@ void HTTPFileHandle::RecordNetworkSample(double total_seconds, idx_t bytes, bool
 	if (!(total_seconds > 0)) {
 		return;
 	}
-	annotated_lock_guard<annotated_mutex> guard(network_estimator_lock);
+	absl::MutexLock guard(network_estimator_lock);
 	const idx_t n = tp_sample_count + 1;
 	const double alpha = MaxValue<double>(0.2, 1.0 / static_cast<double>(n));
 
@@ -377,7 +377,7 @@ void HTTPFileHandle::RecordNetworkSample(double total_seconds, idx_t bytes, bool
 }
 
 bool HTTPFileHandle::GetNetworkThroughputEstimate(NetworkThroughputEstimate &result) {
-	annotated_lock_guard<annotated_mutex> guard(network_estimator_lock);
+	absl::MutexLock guard(network_estimator_lock);
 	if (tp_sample_count == 0 || tp_latency_seconds <= 0 || tp_bandwidth_bps <= 0) {
 		return false;
 	}
@@ -395,7 +395,7 @@ static bool RespondedWithRangeRequestNotSupported(const HTTPResponse &res) {
 	       error.RawMessage() == RangeRequestNotSupportedException::MESSAGE;
 }
 
-bool HTTPFileSystem::TryRangeRequest(FileHandle &handle, const string &url, const HTTPHeaders &header_map,
+bool HTTPFileSystem::TryRangeRequest(FileHandle &handle, const std::string &url, const HTTPHeaders &header_map,
                                      const HTTPReadConfig &read_config, idx_t file_offset,
                                      std::span<const FileReadTarget> targets) {
 	auto &hfh = handle.Cast<HTTPFileHandle>();
@@ -520,7 +520,7 @@ void HTTPFileSystem::ReadStreamed(FileHandle &handle, std::span<const FileReadTa
 int64_t HTTPFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	auto &hfh = handle.Cast<HTTPFileHandle>();
 	auto read_size = NumericCast<idx_t>(nr_bytes);
-	annotated_lock_guard<annotated_mutex> guard(hfh.cursor_mutex);
+	absl::MutexLock guard(hfh.cursor_mutex);
 	if (read_size == 0 || hfh.file_offset >= hfh.length) {
 		return 0;
 	}
@@ -541,7 +541,7 @@ int64_t HTTPFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes
 	auto &hfh = handle.Cast<HTTPFileHandle>();
 	idx_t location;
 	{
-		annotated_lock_guard<annotated_mutex> guard(hfh.cursor_mutex);
+		absl::MutexLock guard(hfh.cursor_mutex);
 		location = hfh.file_offset;
 	}
 	Write(handle, buffer, nr_bytes, location);
@@ -562,12 +562,12 @@ timestamp_t HTTPFileSystem::GetLastModifiedTime(FileHandle &handle) {
 	return sfh.last_modified;
 }
 
-string HTTPFileSystem::GetVersionTag(FileHandle &handle) {
+std::string HTTPFileSystem::GetVersionTag(FileHandle &handle) {
 	auto &sfh = handle.Cast<HTTPFileHandle>();
 	return sfh.etag;
 }
 
-optional<timestamp_t> HTTPFileSystem::GetCacheValidUntil(FileHandle &handle) {
+std::optional<timestamp_t> HTTPFileSystem::GetCacheValidUntil(FileHandle &handle) {
 	auto &sfh = handle.Cast<HTTPFileHandle>();
 	return sfh.GetCacheValidUntil();
 }
@@ -583,7 +583,7 @@ FileMetadata HTTPFileSystem::Stats(FileHandle &handle) {
 	return metadata;
 }
 
-FileExistence HTTPFileSystem::TryFileExists(const string &filename, optional_ptr<FileOpener> opener,
+FileExistence HTTPFileSystem::TryFileExists(const std::string &filename, optional_ptr<FileOpener> opener,
                                             optional_ptr<ErrorData> error) {
 	try {
 		OpenFileInfo file(filename);
@@ -596,12 +596,12 @@ FileExistence HTTPFileSystem::TryFileExists(const string &filename, optional_ptr
 	}
 }
 
-bool HTTPFileSystem::CanHandleFile(const string &fpath) {
+bool HTTPFileSystem::CanHandleFile(const std::string &fpath) {
 	return fpath.rfind("https://", 0) == 0 || fpath.rfind("http://", 0) == 0;
 }
 
-vector<OpenFileInfo> HTTPFileSystem::Glob(const string &path, FileOpener *opener) {
-	if (path.find('*') != string::npos && opener) {
+std::vector<OpenFileInfo> HTTPFileSystem::Glob(const std::string &path, FileOpener *opener) {
+	if (path.find('*') != std::string::npos && opener) {
 		Value setting_val;
 		if (FileOpener::TryGetCurrentSetting(opener, "allow_asterisks_in_http_paths", setting_val) &&
 		    !setting_val.GetValue<bool>()) {
@@ -625,40 +625,40 @@ bool HTTPFileSystem::TryGetNetworkThroughput(FileHandle &handle, NetworkThroughp
 	return handle.Cast<HTTPFileHandle>().GetNetworkThroughputEstimate(result);
 }
 
-bool HTTPFileSystem::IsPipe(const string &, optional_ptr<FileOpener>) {
+bool HTTPFileSystem::IsPipe(const std::string &, optional_ptr<FileOpener>) {
 	return false;
 }
 
-string HTTPFileSystem::GetName() const {
+std::string HTTPFileSystem::GetName() const {
 	return "HTTPFileSystem";
 }
 
-string HTTPFileSystem::PathSeparator(const string &) {
+std::string HTTPFileSystem::PathSeparator(const std::string &) {
 	return "/";
 }
 
 void HTTPFileSystem::Seek(FileHandle &handle, idx_t location) {
 	auto &sfh = handle.Cast<HTTPFileHandle>();
-	annotated_lock_guard<annotated_mutex> guard(sfh.cursor_mutex);
+	absl::MutexLock guard(sfh.cursor_mutex);
 	sfh.file_offset = location;
 }
 
 idx_t HTTPFileSystem::SeekPosition(FileHandle &handle) {
 	auto &sfh = handle.Cast<HTTPFileHandle>();
-	annotated_lock_guard<annotated_mutex> guard(sfh.cursor_mutex);
+	absl::MutexLock guard(sfh.cursor_mutex);
 	return sfh.file_offset;
 }
 
 optional_ptr<HTTPMetadataCache> HTTPFileSystem::GetGlobalCache() {
-	annotated_lock_guard<annotated_mutex> lock(global_cache_lock);
+	absl::MutexLock lock(global_cache_lock);
 	if (!global_metadata_cache) {
-		global_metadata_cache = make_uniq<HTTPMetadataCache>(HTTPMetadataCacheMode::GLOBAL);
+		global_metadata_cache = std::make_unique<HTTPMetadataCache>(HTTPMetadataCacheMode::GLOBAL);
 	}
 	return global_metadata_cache;
 }
 
-void HTTPFileSystem::EraseGlobalCacheEntry(const string &path) {
-	annotated_lock_guard<annotated_mutex> lock(global_cache_lock);
+void HTTPFileSystem::EraseGlobalCacheEntry(const std::string &path) {
+	absl::MutexLock lock(global_cache_lock);
 	if (global_metadata_cache) {
 		global_metadata_cache->Erase(path);
 	}
@@ -688,7 +688,7 @@ static optional_ptr<HTTPMetadataCache> TryGetMetadataCache(optional_ptr<FileOpen
 	return nullptr;
 }
 
-unique_ptr<CachedFileHandle> HTTPFileSystem::FullDownload(HTTPFileHandle &hfh, const HTTPReadConfig &read_config,
+std::unique_ptr<CachedFileHandle> HTTPFileSystem::FullDownload(HTTPFileHandle &hfh, const HTTPReadConfig &read_config,
                                                           bool &should_write_cache) {
 	D_ASSERT(hfh.file_state);
 	D_ASSERT(hfh.buffer_allocator);
@@ -743,7 +743,7 @@ unique_ptr<CachedFileHandle> HTTPFileSystem::FullDownload(HTTPFileHandle &hfh, c
 	}
 }
 
-bool HTTPFileSystem::TryParseLastModifiedTime(const string &timestamp, timestamp_t &result) {
+bool HTTPFileSystem::TryParseLastModifiedTime(const std::string &timestamp, timestamp_t &result) {
 	StrpTimeFormat::ParseResult parse_result;
 	if (!StrpTimeFormat::TryParse("%a, %d %h %Y %T %Z", timestamp, parse_result)) {
 		return false;
@@ -760,7 +760,7 @@ static bool TryParseNonNegativeSeconds(std::string_view input, int64_t &result) 
 
 // Commas inside RFC quoted-strings (e.g., no-cache="a,b") are also split; the resulting
 // fragments are either unparseable (ignored) or match a directive name (conservative).
-static std::span<const string> GetCacheControlValues(const HTTPHeaders &headers) {
+static std::span<const std::string> GetCacheControlValues(const HTTPHeaders &headers) {
 	if (!headers.HasHeader("Cache-Control")) {
 		return {};
 	}
@@ -778,7 +778,7 @@ static bool HasCacheControlDirective(const HTTPHeaders &headers, std::string_vie
 	return false;
 }
 
-static bool VaryProhibitsReuse(const HTTPHeaders &headers, const unordered_map<string, string> &request_headers) {
+static bool VaryProhibitsReuse(const HTTPHeaders &headers, const irs::containers::NodeHashMap<std::string, std::string> &request_headers) {
 	if (!headers.HasHeader("Vary")) {
 		return false;
 	}
@@ -829,7 +829,7 @@ static bool TryGetCacheControlSeconds(const HTTPHeaders &headers, std::string_vi
 	return true;
 }
 
-optional<timestamp_t> HTTPFileSystem::ComputeCacheValidUntil(const HTTPHeaders &headers, timestamp_t request_time,
+std::optional<timestamp_t> HTTPFileSystem::ComputeCacheValidUntil(const HTTPHeaders &headers, timestamp_t request_time,
                                                              timestamp_t response_time) {
 	// Freshness lifetime in seconds (RFC 9111): s-maxage takes precedence over max-age, then Expires.
 	if (HasCacheControlDirective(headers, "no-cache")) {
@@ -865,7 +865,7 @@ optional<timestamp_t> HTTPFileSystem::ComputeCacheValidUntil(const HTTPHeaders &
 		if (headers.HasHeader("Expires")) {
 			return timestamp_t::ninfinity();
 		}
-		return nullopt;
+		return std::nullopt;
 	}
 
 	// Account for Age, response delay, and the apparent age derived from Date (RFC 9111).
@@ -933,19 +933,19 @@ void HTTPFileHandle::ApplyCachePolicy(const HTTPResponse &response, timestamp_t 
 		response_valid_until = timestamp_t::ninfinity();
 	}
 
-	annotated_lock_guard<annotated_mutex> guard(cache_policy_lock);
+	absl::MutexLock guard(cache_policy_lock);
 	if (response_valid_until && (!cache_valid_until || *response_valid_until < *cache_valid_until)) {
 		cache_valid_until = response_valid_until;
 	}
 }
 
-optional<timestamp_t> HTTPFileHandle::GetCacheValidUntil() const {
-	annotated_lock_guard<annotated_mutex> guard(cache_policy_lock);
+std::optional<timestamp_t> HTTPFileHandle::GetCacheValidUntil() const {
+	absl::MutexLock guard(cache_policy_lock);
 	return cache_valid_until;
 }
 
 bool HTTPFileHandle::CanReuseCachedData() const {
-	annotated_lock_guard<annotated_mutex> guard(cache_policy_lock);
+	absl::MutexLock guard(cache_policy_lock);
 	return !cache_valid_until || Timestamp::GetCurrentTimestamp() < *cache_valid_until;
 }
 
@@ -957,7 +957,7 @@ public:
 		}
 		const std::string_view content_range = headers.GetHeaderValue("Content-Range");
 		auto range_find = content_range.find('/');
-		if (range_find == string::npos || content_range.size() < range_find + 1) {
+		if (range_find == std::string::npos || content_range.size() < range_find + 1) {
 			return {};
 		}
 		const auto range_length = content_range.substr(range_find + 1);
@@ -1007,7 +1007,7 @@ bool HTTPFileHandle::TryLoadFileInfoWithoutRequest() {
 	return false;
 }
 
-unique_ptr<HTTPResponse> HTTPFileHandle::RequestFileInfo(HTTPFileSystem &hfs, timestamp_t &request_time,
+std::unique_ptr<HTTPResponse> HTTPFileHandle::RequestFileInfo(HTTPFileSystem &hfs, timestamp_t &request_time,
                                                          timestamp_t &response_time) {
 	request_time = Timestamp::GetCurrentTimestamp();
 	auto response = hfs.HeadRequest(*this, path, {});
@@ -1034,7 +1034,7 @@ unique_ptr<HTTPResponse> HTTPFileHandle::RequestFileInfo(HTTPFileSystem &hfs, ti
 	throw hfs.GetHTTPError(*this, *response, RequestType::HEAD_REQUEST, path);
 }
 
-unique_ptr<HTTPResponse> HTTPFileHandle::RetryFileInfoWithRange(HTTPFileSystem &hfs, timestamp_t &request_time,
+std::unique_ptr<HTTPResponse> HTTPFileHandle::RetryFileInfoWithRange(HTTPFileSystem &hfs, timestamp_t &request_time,
                                                                 timestamp_t &response_time) {
 	auto config = BuildReadConfig();
 	request_time = Timestamp::GetCurrentTimestamp();
@@ -1129,9 +1129,9 @@ void HTTPFileHandle::InitializeFromCacheEntry(const HTTPMetadataCacheEntry &cach
 	length = cache_entry.length;
 	etag = cache_entry.etag;
 	{
-		annotated_lock_guard<annotated_mutex> guard(cache_policy_lock);
+		absl::MutexLock guard(cache_policy_lock);
 		cache_valid_until = request_session->Capture().snapshot->Params().override_response_cache_policy
-		                        ? optional<timestamp_t>()
+		                        ? std::optional<timestamp_t>()
 		                        : cache_entry.cache_valid_until;
 	}
 	object_version = cache_entry.object_version;
@@ -1168,7 +1168,7 @@ void HTTPFileHandle::InitializeRequestState(const OpenFileInfo &file, optional_p
 	}
 	snapshot_params.state = HTTPState::TryGetState(opener);
 	if (!snapshot_params.state) {
-		snapshot_params.state = make_shared_ptr<HTTPState>();
+		snapshot_params.state = std::make_shared<HTTPState>();
 	}
 	request_session->TryPublish(captured.snapshot, CreateRequestSnapshot(snapshot_params));
 	auto request_snapshot = request_session->Capture().snapshot;
@@ -1254,8 +1254,8 @@ void HTTPFileHandle::Initialize(const OpenFileInfo &file, optional_ptr<FileOpene
 	}
 }
 
-shared_ptr<const HTTPRequestSnapshot> HTTPFileHandle::CreateRequestSnapshot(const HTTPFSParams &params) const {
-	return make_shared_ptr<HTTPRequestSnapshot>(params);
+std::shared_ptr<const HTTPRequestSnapshot> HTTPFileHandle::CreateRequestSnapshot(const HTTPFSParams &params) const {
+	return std::make_shared<HTTPRequestSnapshot>(params);
 }
 
 HTTPFileHandle::~HTTPFileHandle() {
@@ -1265,7 +1265,7 @@ HTTPFileHandle::~HTTPFileHandle() {
 void HTTPFileHandle::Close() {
 }
 
-string HTTPFSUtil::GetName() const {
+std::string HTTPFSUtil::GetName() const {
 	return "HTTPFS";
 }
 

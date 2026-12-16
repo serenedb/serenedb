@@ -14,7 +14,7 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
@@ -80,11 +80,11 @@ public:
 		initialized = false;
 	}
 
-	unique_ptr<PrefixRangeBitmapBuildState> InitializeBuildState(ClientContext &context) const {
+	std::unique_ptr<PrefixRangeBitmapBuildState> InitializeBuildState(ClientContext &context) const {
 		D_ASSERT(bitmap);
 		uint64_t *state_bitmap;
 		auto state_data = AllocateBitmap(context, word_count, state_bitmap);
-		return make_uniq<PrefixRangeBitmapBuildState>(std::move(state_data), state_bitmap);
+		return std::make_unique<PrefixRangeBitmapBuildState>(std::move(state_data), state_bitmap);
 	}
 
 	template <bool PARALLEL>
@@ -93,7 +93,7 @@ public:
 		const auto mask = 1ULL << (bit_idx & WORD_MASK);
 		if (PARALLEL) {
 			// Shared build lanes are published only after every finalize task completes.
-			auto &slot = *reinterpret_cast<atomic<uint64_t> *>(&state_bitmap[word_idx]);
+			auto &slot = *reinterpret_cast<std::atomic<uint64_t> *>(&state_bitmap[word_idx]);
 			slot.fetch_or(mask, std::memory_order_relaxed);
 		} else {
 			state_bitmap[word_idx] |= mask;
@@ -273,7 +273,7 @@ uint32_t StringMaxComparable(const string_t &max_string) {
 	}
 
 	// Pad string prefix with 0xFF to keep correctness if max is truncated at \0 char, e.g., ab\0c -> ab
-	array<char, string_t::PREFIX_BYTES> padded_prefix;
+	std::array<char, string_t::PREFIX_BYTES> padded_prefix;
 	padded_prefix.fill(char(0xFF));
 	for (idx_t i = 0; i < max_string.GetSize(); i++) {
 		padded_prefix[i] = max_string.GetData()[i];
@@ -296,7 +296,7 @@ public:
 		bitmap.Initialize(context, min, max - min, max_bits);
 	}
 
-	unique_ptr<BuildState> InitializeBuildState(ClientContext &context) const override {
+	std::unique_ptr<BuildState> InitializeBuildState(ClientContext &context) const override {
 		return bitmap.InitializeBuildState(context);
 	}
 
@@ -368,7 +368,7 @@ public:
 		bitmap.Initialize(context, min, max - min, max_bits);
 	}
 
-	unique_ptr<BuildState> InitializeBuildState(ClientContext &context) const override {
+	std::unique_ptr<BuildState> InitializeBuildState(ClientContext &context) const override {
 		return bitmap.InitializeBuildState(context);
 	}
 
@@ -460,29 +460,29 @@ bool ComputeStringPrefixSpan(const Value &lower_bound, const Value &upper_bound,
 #endif
 }
 
-unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(const LogicalType &key_type) {
+std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(const LogicalType &key_type) {
 	switch (key_type.InternalType()) {
 	case PhysicalType::UINT8:
-		return make_uniq<NumericPrefixRangeFilter<uint8_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<uint8_t>>();
 	case PhysicalType::UINT16:
-		return make_uniq<NumericPrefixRangeFilter<uint16_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<uint16_t>>();
 	case PhysicalType::UINT32:
-		return make_uniq<NumericPrefixRangeFilter<uint32_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<uint32_t>>();
 	case PhysicalType::UINT64:
-		return make_uniq<NumericPrefixRangeFilter<uint64_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<uint64_t>>();
 	case PhysicalType::INT8:
-		return make_uniq<NumericPrefixRangeFilter<int8_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<int8_t>>();
 	case PhysicalType::INT16:
-		return make_uniq<NumericPrefixRangeFilter<int16_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<int16_t>>();
 	case PhysicalType::INT32:
-		return make_uniq<NumericPrefixRangeFilter<int32_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<int32_t>>();
 	case PhysicalType::INT64:
-		return make_uniq<NumericPrefixRangeFilter<int64_t>>();
+		return std::make_unique<NumericPrefixRangeFilter<int64_t>>();
 	case PhysicalType::VARCHAR:
 #ifdef DUCKDB_DEBUG_NO_INLINE
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Prefix range filter is not implemented for type ", key_type.ToString()));
 #else
-		return make_uniq<StringPrefixRangeFilter>();
+		return std::make_unique<StringPrefixRangeFilter>();
 #endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
@@ -547,14 +547,14 @@ bool PrefixRangeFilter::SupportedType(const LogicalType &type) {
 }
 
 PrefixRangeFunctionData::PrefixRangeFunctionData(optional_ptr<PrefixRangeFilter> filter_p, bool filters_null_values_p,
-                                                 const string &key_column_name_p, const LogicalType &key_type_p,
+                                                 const std::string &key_column_name_p, const LogicalType &key_type_p,
                                                  float selectivity_threshold_p, idx_t n_vectors_to_check_p)
     : filter(filter_p), filters_null_values(filters_null_values_p), key_column_name(key_column_name_p),
       key_type(key_type_p), selectivity_threshold(selectivity_threshold_p), n_vectors_to_check(n_vectors_to_check_p) {
 }
 
-unique_ptr<FunctionData> PrefixRangeFunctionData::Copy() const {
-	return make_uniq<PrefixRangeFunctionData>(filter, filters_null_values, key_column_name, key_type,
+std::unique_ptr<FunctionData> PrefixRangeFunctionData::Copy() const {
+	return std::make_unique<PrefixRangeFunctionData>(filter, filters_null_values, key_column_name, key_type,
 	                                          selectivity_threshold, n_vectors_to_check);
 }
 
@@ -595,7 +595,7 @@ static idx_t SelectPrefixRange(Vector &input, const PrefixRangeFunctionData &fun
 	return result_count;
 }
 
-static unique_ptr<FunctionLocalState>
+static std::unique_ptr<FunctionLocalState>
 PrefixRangeInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data) {
 	auto &data = bind_data->Cast<PrefixRangeFunctionData>();
 	if (!data.filter) {
@@ -643,7 +643,7 @@ ScalarFunction PrefixRangeScalarFun::GetFunction(const LogicalType &input_type) 
 	return func;
 }
 
-string PrefixRangeScalarFun::ToString(std::string_view column_name, std::string_view key_column_name) {
+std::string PrefixRangeScalarFun::ToString(std::string_view column_name, std::string_view key_column_name) {
 	return absl::StrCat(column_name, " IN PRF(", key_column_name, ")");
 }
 

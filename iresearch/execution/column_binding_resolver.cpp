@@ -14,19 +14,19 @@ namespace duckdb {
 ColumnBindingResolver::ColumnBindingResolver(bool verify_only) : verify_only(verify_only) {
 }
 
-ColumnBindingResolver::ColumnBindingResolver(vector<ColumnBinding> bindings_p, vector<LogicalType> types_p)
+ColumnBindingResolver::ColumnBindingResolver(std::vector<ColumnBinding> bindings_p, std::vector<LogicalType> types_p)
     : bindings(std::move(bindings_p)), types(std::move(types_p)), verify_only(false) {
 }
 
 //! Combine the types of both join sides for resolving expressions against the combined bindings.
 //! An empty type vector for a non-empty binding set means type verification was skipped for that side (e.g., legacy
 //! extension operators), in which case we skip it for the combined set too.
-static vector<LogicalType> CombineJoinTypes(const vector<ColumnBinding> &left_bindings,
-                                            const vector<LogicalType> &left_types,
-                                            const vector<ColumnBinding> &right_bindings,
-                                            const vector<LogicalType> &right_types) {
+static std::vector<LogicalType> CombineJoinTypes(const std::vector<ColumnBinding> &left_bindings,
+                                            const std::vector<LogicalType> &left_types,
+                                            const std::vector<ColumnBinding> &right_bindings,
+                                            const std::vector<LogicalType> &right_types) {
 	if ((left_types.empty() && !left_bindings.empty()) || (right_types.empty() && !right_bindings.empty())) {
-		return vector<LogicalType>();
+		return std::vector<LogicalType>();
 	}
 	auto result = left_types;
 	result.insert(result.end(), right_types.begin(), right_types.end());
@@ -218,7 +218,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator &op) {
 	SetBindings(op.GetColumnBindings(), op.types);
 }
 
-void ColumnBindingResolver::SetBindings(vector<ColumnBinding> new_bindings, vector<LogicalType> new_types) {
+void ColumnBindingResolver::SetBindings(std::vector<ColumnBinding> new_bindings, std::vector<LogicalType> new_types) {
 	bindings = std::move(new_bindings);
 	types = std::move(new_types);
 	binding_positions_valid = false;
@@ -249,8 +249,8 @@ optional_idx ColumnBindingResolver::FindBinding(ColumnBinding binding) {
 	return entry->second;
 }
 
-unique_ptr<Expression> ColumnBindingResolver::VisitReplace(BoundColumnRefExpression &expr,
-                                                           unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(BoundColumnRefExpression &expr,
+                                                           std::unique_ptr<Expression> *expr_ptr) {
 	D_ASSERT(expr.Depth() == 0);
 	// check the current set of column bindings to see which index corresponds to the column reference
 	auto position = FindBinding(expr.Binding());
@@ -277,7 +277,7 @@ unique_ptr<Expression> ColumnBindingResolver::VisitReplace(BoundColumnRefExpress
 			// in verification mode
 			return nullptr;
 		}
-		return make_uniq<BoundReferenceExpression>(expr.GetAlias(), expr.GetReturnType(), i);
+		return std::make_unique<BoundReferenceExpression>(expr.GetAlias(), expr.GetReturnType(), i);
 	}
 	// LCOV_EXCL_START
 	// could not bind the column reference, this should never happen and indicates a bug in the code

@@ -37,9 +37,9 @@ S3FileHandle::UploadClaim::~UploadClaim() {
 }
 
 S3FileHandle::S3FileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpenFlags flags,
-                           shared_ptr<HTTPRequestSession> request_session_p, const S3AuthParams &auth_params_p,
+                           std::shared_ptr<HTTPRequestSession> request_session_p, const S3AuthParams &auth_params_p,
                            const S3UploadConfig &upload_config,
-                           optional<S3MultipartUploadPolicy> multipart_upload_policy)
+                           std::optional<S3MultipartUploadPolicy> multipart_upload_policy)
     : HTTPFileHandle(fs, file, flags, std::move(request_session_p),
                      file.extended_info ? auth_params_p.GetProvider().ReadObjectVersion(*file.extended_info)
                                         : HTTPObjectVersion()),
@@ -51,8 +51,8 @@ S3FileHandle::S3FileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpenFla
 	}
 	auto captured = request_session->Capture();
 	request_session->TryPublish(captured.snapshot,
-	                            make_shared_ptr<S3RequestSnapshot>(captured.snapshot->Params(), auth_params_p,
-	                                                               file.path, weak_ptr<ClientContext>(), true, false, 0,
+	                            std::make_shared<S3RequestSnapshot>(captured.snapshot->Params(), auth_params_p,
+	                                                               file.path, std::weak_ptr<ClientContext>(), true, false, 0,
 	                                                               std::move(multipart_upload_policy)));
 	auto_fallback_to_full_file_download = false;
 	if (flags.OpenForReading() && flags.OpenForWriting()) {
@@ -68,7 +68,7 @@ S3FileHandle::S3FileHandle(FileSystem &fs, const OpenFileInfo &file, FileOpenFla
 		}
 	}
 	if (flags.OpenForWriting()) {
-		upload_session = make_uniq<S3UploadSession>(fs.Cast<S3FileSystem>(), request_session, file.path, upload_config);
+		upload_session = std::make_unique<S3UploadSession>(fs.Cast<S3FileSystem>(), request_session, file.path, upload_config);
 	}
 }
 
@@ -104,16 +104,16 @@ HTTPObjectVersion S3FileHandle::ReadObjectVersion(const HTTPHeaders &headers) co
 	return version;
 }
 
-string S3FileSystem::GetVersionTag(FileHandle &handle) {
+std::string S3FileSystem::GetVersionTag(FileHandle &handle) {
 	auto &s3_handle = handle.Cast<S3FileHandle>();
 	auto captured = s3_handle.request_session->Capture();
 	return captured.snapshot->Cast<S3RequestSnapshot>().auth_params.GetProvider().GetVersionTag(
 	    s3_handle.GetObjectVersion(), s3_handle.etag);
 }
 
-shared_ptr<const HTTPRequestSnapshot> S3FileHandle::CreateRequestSnapshot(const HTTPFSParams &params) const {
+std::shared_ptr<const HTTPRequestSnapshot> S3FileHandle::CreateRequestSnapshot(const HTTPFSParams &params) const {
 	auto captured = request_session->Capture();
-	return make_shared_ptr<S3RequestSnapshot>(params, captured.snapshot->Cast<S3RequestSnapshot>());
+	return std::make_shared<S3RequestSnapshot>(params, captured.snapshot->Cast<S3RequestSnapshot>());
 }
 
 S3FileHandle::~S3FileHandle() {
@@ -123,8 +123,8 @@ S3FileHandle::~S3FileHandle() {
 	}
 }
 
-void S3FileHandle::SetRegion(const string &region) {
-	string previous_region;
+void S3FileHandle::SetRegion(const std::string &region) {
+	std::string previous_region;
 	S3RequestExecutor::SetSessionRegion(*request_session, region, previous_region);
 }
 
@@ -143,7 +143,7 @@ void S3FileHandle::FinalizeUpload() {
 }
 
 S3FileHandle::UploadClaim S3FileHandle::ClaimUpload(bool write) {
-	annotated_lock_guard<annotated_mutex> guard(upload_lock);
+	absl::MutexLock guard(upload_lock);
 	if (upload_state != UploadState::ACTIVE) {
 		if (write) {
 			throw IOException("Cannot write to an aborted S3 upload");
@@ -161,7 +161,7 @@ S3FileHandle::UploadClaim S3FileHandle::ClaimUpload(bool write) {
 }
 
 void S3FileHandle::ReleaseUpload() {
-	annotated_lock_guard<annotated_mutex> guard(upload_lock);
+	absl::MutexLock guard(upload_lock);
 	D_ASSERT(active_upload_calls > 0);
 	active_upload_calls--;
 }
@@ -169,8 +169,8 @@ void S3FileHandle::ReleaseUpload() {
 void S3FileHandle::AbortUpload() {
 	optional_ptr<S3UploadSession> session;
 	{
-		annotated_unique_lock<annotated_mutex> guard(upload_lock);
-		auto settled = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		absl::MutexLock guard(upload_lock);
+		auto settled = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return upload_state != UploadState::ABORTING;
 		};
 		upload_lock.Await(absl::Condition(&settled));
@@ -189,14 +189,14 @@ void S3FileHandle::AbortUpload() {
 		abort_error = std::current_exception();
 	}
 
-	unique_ptr<S3UploadSession> detached_session;
+	std::unique_ptr<S3UploadSession> detached_session;
 	{
-		annotated_unique_lock<annotated_mutex> guard(upload_lock);
+		absl::MutexLock guard(upload_lock);
 		if (!terminal_abort) {
 			upload_state = UploadState::ACTIVE;
 			return;
 		}
-		auto drained = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		auto drained = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return active_upload_calls == 0;
 		};
 		upload_lock.Await(absl::Condition(&drained));
@@ -222,21 +222,21 @@ BufferManager &S3FileSystem::GetBufferManager() {
 	return buffer_manager;
 }
 
-unique_ptr<HTTPFileHandle> S3FileSystem::CreateHandle(const OpenFileInfo &file, FileOpenFlags flags,
+std::unique_ptr<HTTPFileHandle> S3FileSystem::CreateHandle(const OpenFileInfo &file, FileOpenFlags flags,
                                                       optional_ptr<FileOpener> opener) {
 	FileOpenerInfo info = {file.path};
 	auto auth_params = S3AuthResolver::Resolve(opener, info);
 
 	auto request_session = HTTPRequestSession::Create(opener, info);
 	S3UploadConfig upload_config;
-	optional<S3MultipartUploadPolicy> multipart_upload_policy;
+	std::optional<S3MultipartUploadPolicy> multipart_upload_policy;
 	if (flags.OpenForWriting()) {
 		multipart_upload_policy = auth_params.GetProvider().GetMultipartUploadPolicy();
 		upload_config = S3UploadConfig::ReadFrom(opener, auth_params.GetProvider());
 		upload_config.exclusive = flags.ExclusiveCreate();
 	}
 
-	return make_uniq<S3FileHandle>(*this, file, flags, std::move(request_session), auth_params, upload_config,
+	return std::make_unique<S3FileHandle>(*this, file, flags, std::move(request_session), auth_params, upload_config,
 	                               std::move(multipart_upload_policy));
 }
 
@@ -266,7 +266,7 @@ void S3FileHandle::Initialize(const OpenFileInfo &file, optional_ptr<FileOpener>
 	{
 		auto captured = request_session->Capture();
 		auto &snapshot = captured.snapshot->Cast<S3RequestSnapshot>();
-		auto replacement = make_shared_ptr<S3RequestSnapshot>(snapshot.Params(), snapshot);
+		auto replacement = std::make_shared<S3RequestSnapshot>(snapshot.Params(), snapshot);
 		replacement->credential_refresh_enabled = refresh_enabled;
 		if (context && refresh_enabled) {
 			replacement->client_context = context->shared_from_this();
@@ -278,13 +278,13 @@ void S3FileHandle::Initialize(const OpenFileInfo &file, optional_ptr<FileOpener>
 	HTTPFileHandle::Initialize(file, opener);
 }
 
-bool S3FileSystem::CanHandleFile(const string &fpath) {
+bool S3FileSystem::CanHandleFile(const std::string &fpath) {
 	// This runs for every path the VFS probes, so keep local paths and built-in schemes off the
 	// setting lookup, which takes the database-wide settings lock
 	if (S3UrlScheme::TryMatch(fpath)) {
 		return true;
 	}
-	if (fpath.find("://") == string::npos) {
+	if (fpath.find("://") == std::string::npos) {
 		return false;
 	}
 	auto &config = DBConfig::GetConfig(GetBufferManager().GetDatabase());
@@ -299,12 +299,12 @@ FileWriteMode S3FileSystem::GetWriteMode(FileHandle &) {
 	return FileWriteMode::CONCURRENT_SEQUENTIAL;
 }
 
-string S3FileSystem::GetDirectoryPath(const string &directory) {
+std::string S3FileSystem::GetDirectoryPath(const std::string &directory) {
 	const auto sep = PathSeparator(directory);
 	return absl::StrCat(std::string_view {directory}.substr(0, directory.find_last_not_of(sep) + 1), sep);
 }
 
-FileExistence S3FileSystem::TryDirectoryExists(const string &directory, optional_ptr<FileOpener> opener,
+FileExistence S3FileSystem::TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
                                                optional_ptr<ErrorData> error) {
 	try {
 		auto path = GetDirectoryPath(directory);
@@ -325,7 +325,7 @@ FileExistence S3FileSystem::TryDirectoryExists(const string &directory, optional
 	}
 }
 
-void S3FileSystem::CopyFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
+void S3FileSystem::CopyFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) {
 	if (!CanHandleFile(target)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 		                ERR_MSG(GetName(), ": CopyFile copies \"", source,
@@ -358,16 +358,16 @@ void S3FileSystem::CopyFile(const string &source, const string &target, optional
 	}
 }
 
-void S3FileSystem::MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
+void S3FileSystem::MoveFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) {
 	CopyFile(source, target, opener);
 	RemoveFile(source, opener);
 }
 
-void S3FileSystem::CreateDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void S3FileSystem::CreateDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	CreateDirectoryExtended(directory, {CreateDirectoryMode::SINGLE}, opener);
 }
 
-bool S3FileSystem::CreateDirectoryExtended(const string &directory, const CreateDirectoryOptions &,
+bool S3FileSystem::CreateDirectoryExtended(const std::string &directory, const CreateDirectoryOptions &,
                                            optional_ptr<FileOpener> opener) {
 	auto path = GetDirectoryPath(directory);
 	FileOpenerInfo info = {path};
@@ -441,12 +441,12 @@ void S3FileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx
 }
 
 void S3FileSystem::WriteHeld(FileHandle &handle, data_ptr_t buffer, idx_t nr_bytes, idx_t location, uint32_t crc32c,
-                             unique_ptr<FileWriteHold> hold) {
+                             std::unique_ptr<FileWriteHold> hold) {
 	WriteAt(handle, buffer, nr_bytes, location, crc32c, std::move(hold));
 }
 
 void S3FileSystem::WriteAt(FileHandle &handle, const_data_ptr_t data, idx_t write_size, idx_t location, uint32_t crc32c,
-                           unique_ptr<FileWriteHold> hold) {
+                           std::unique_ptr<FileWriteHold> hold) {
 	auto &s3fh = handle.Cast<S3FileHandle>();
 	if (!s3fh.flags.OpenForWriting()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Write called on file not opened in write mode"));
@@ -454,7 +454,7 @@ void S3FileSystem::WriteAt(FileHandle &handle, const_data_ptr_t data, idx_t writ
 	auto upload_claim = s3fh.ClaimUpload(true);
 	auto write_claim = upload_claim.Get().Write(data, write_size, location, absl::crc32c_t {crc32c}, std::move(hold));
 	{
-		annotated_lock_guard<annotated_mutex> guard(s3fh.cursor_mutex);
+		absl::MutexLock guard(s3fh.cursor_mutex);
 		auto write_end = location + write_size;
 		s3fh.file_offset = MaxValue(s3fh.file_offset, write_end);
 		s3fh.length = MaxValue(s3fh.length, write_end);
@@ -464,7 +464,7 @@ void S3FileSystem::WriteAt(FileHandle &handle, const_data_ptr_t data, idx_t writ
 	DUCKDB_LOG_FILE_SYSTEM_WRITE(handle, write_size, location);
 }
 
-string S3FileSystem::GetName() const {
+std::string S3FileSystem::GetName() const {
 	return "S3FileSystem";
 }
 

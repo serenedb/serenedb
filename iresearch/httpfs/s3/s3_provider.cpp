@@ -29,7 +29,7 @@ const char *S3Provider::GetVersionParameterName(HTTPObjectVersionType type) {
 	}
 }
 
-HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, const string &value) {
+HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, const std::string &value) {
 	if (type == HTTPObjectVersionType::S3_VERSION_ID) {
 		if (value.empty()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -48,7 +48,7 @@ HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, cons
 	return HTTPObjectVersion(type, absl::StrCat(generation));
 }
 
-HTTPObjectVersion S3Provider::ParseObjectVersion(S3ProviderType provider, unordered_map<string, string> &query_params) {
+HTTPObjectVersion S3Provider::ParseObjectVersion(S3ProviderType provider, irs::containers::NodeHashMap<std::string, std::string> &query_params) {
 	HTTPObjectVersion result;
 	for (const auto type : {HTTPObjectVersionType::S3_VERSION_ID, HTTPObjectVersionType::GCS_GENERATION}) {
 		const auto name = GetVersionParameterName(type);
@@ -104,7 +104,7 @@ const char *S3Provider::GetVersionQueryParameter(const HTTPObjectVersion &versio
 }
 
 HTTPObjectVersion S3Provider::ReadObjectVersion(const ExtendedOpenFileInfo &info) const {
-	unordered_map<string, string> versions;
+	irs::containers::NodeHashMap<std::string, std::string> versions;
 	for (auto type : {HTTPObjectVersionType::S3_VERSION_ID, HTTPObjectVersionType::GCS_GENERATION}) {
 		auto name = GetVersionParameterName(type);
 		auto entry = info.options.find(name);
@@ -126,7 +126,7 @@ void S3Provider::ApplyReadCondition(const HTTPReadCondition &condition, HTTPHead
 	headers["x-goog-if-generation-match"] = condition.value;
 }
 
-string S3Provider::GetVersionTag(const HTTPObjectVersion &version, const string &etag) const {
+std::string S3Provider::GetVersionTag(const HTTPObjectVersion &version, const std::string &etag) const {
 	if (version.GetType() == HTTPObjectVersionType::GCS_GENERATION) {
 		return absl::StrCat("gcs-generation:", version.GetValue());
 	}
@@ -139,8 +139,8 @@ bool S3MultipartUploadPolicy::operator==(const S3MultipartUploadPolicy &other) c
 	       maximum_object_size == other.maximum_object_size;
 }
 
-static const array<S3ProviderMatch, 6> &ProviderMatches() {
-	static const array<S3ProviderMatch, 6> provider_matches = {
+static const std::array<S3ProviderMatch, 6> &ProviderMatches() {
+	static const std::array<S3ProviderMatch, 6> provider_matches = {
 	    S3ProviderMatch {S3ProviderType::S3, "s3://"},  S3ProviderMatch {S3ProviderType::S3, "s3a://"},
 	    S3ProviderMatch {S3ProviderType::S3, "s3n://"}, S3ProviderMatch {S3ProviderType::GCS, "gcs://"},
 	    S3ProviderMatch {S3ProviderType::GCS, "gs://"}, S3ProviderMatch {S3ProviderType::R2, "r2://"}};
@@ -176,8 +176,8 @@ static bool SchemeSyntaxIsValid(std::string_view scheme) {
 }
 
 Value S3UrlScheme::NormalizeAliases(const Value &aliases) {
-	vector<Value> normalized;
-	vector<string> seen;
+	std::vector<Value> normalized;
+	std::vector<std::string> seen;
 	if (aliases.IsNull()) {
 		return Value::LIST(LogicalType::VARCHAR, std::move(normalized));
 	}
@@ -208,13 +208,13 @@ Value S3UrlScheme::NormalizeAliases(const Value &aliases) {
 	return Value::LIST(LogicalType::VARCHAR, std::move(normalized));
 }
 
-vector<string> S3UrlScheme::GetAliasPrefixes(const DBConfig &config) {
+std::vector<std::string> S3UrlScheme::GetAliasPrefixes(const DBConfig &config) {
 	Value value;
 	if (!config.TryGetCurrentSetting("s3_url_scheme_aliases", value) || value.IsNull() ||
 	    value.type().id() != LogicalTypeId::LIST) {
 		return {};
 	}
-	vector<string> result;
+	std::vector<std::string> result;
 	for (auto &element : ListValue::GetChildren(value)) {
 		if (element.IsNull()) {
 			continue;
@@ -230,21 +230,21 @@ vector<string> S3UrlScheme::GetAliasPrefixes(const DBConfig &config) {
 	return result;
 }
 
-const array<const char *, 4> &S3SecretConfig::SecretTypes() {
-	static constexpr array<const char *, 4> SECRET_TYPES = {S3_SECRET_TYPE, R2_SECRET_TYPE, GCS_SECRET_TYPE,
+const std::array<const char *, 4> &S3SecretConfig::SecretTypes() {
+	static constexpr std::array<const char *, 4> SECRET_TYPES = {S3_SECRET_TYPE, R2_SECRET_TYPE, GCS_SECRET_TYPE,
 	                                                        AWS_SECRET_TYPE};
 	return SECRET_TYPES;
 }
 
-const array<const char *, 14> &S3SecretConfig::CredentialMaterialKeys() {
-	static constexpr array<const char *, 14> CREDENTIAL_MATERIAL_KEYS = {
+const std::array<const char *, 14> &S3SecretConfig::CredentialMaterialKeys() {
+	static constexpr std::array<const char *, 14> CREDENTIAL_MATERIAL_KEYS = {
 	    "key_id",     "secret",   "session_token",          "region",         "endpoint",     "kms_key_id",
 	    "url_style",  "use_ssl",  "url_compatibility_mode", "requester_pays", "bearer_token", "user_project",
 	    "account_id", "sse_c_key"};
 	return CREDENTIAL_MATERIAL_KEYS;
 }
 
-optional<S3ProviderMatch> S3UrlScheme::TryMatch(const string &url) {
+std::optional<S3ProviderMatch> S3UrlScheme::TryMatch(const std::string &url) {
 	for (const auto &provider_match : ProviderMatches()) {
 		if (absl::StartsWithIgnoreCase(url, provider_match.prefix)) {
 			return provider_match;
@@ -253,7 +253,7 @@ optional<S3ProviderMatch> S3UrlScheme::TryMatch(const string &url) {
 	return {};
 }
 
-optional<S3ProviderMatch> S3UrlScheme::TryMatch(const string &url, const vector<string> &scheme_alias_prefixes) {
+std::optional<S3ProviderMatch> S3UrlScheme::TryMatch(const std::string &url, const std::vector<std::string> &scheme_alias_prefixes) {
 	auto provider_match = TryMatch(url);
 	if (provider_match) {
 		return provider_match;
@@ -267,31 +267,31 @@ optional<S3ProviderMatch> S3UrlScheme::TryMatch(const string &url, const vector<
 	return {};
 }
 
-S3ProviderMatch S3UrlScheme::Match(const string &url) {
+S3ProviderMatch S3UrlScheme::Match(const std::string &url) {
 	auto provider_match = TryMatch(url);
 	if (!provider_match) {
 		throw IOException("URL needs to start with %s (or a scheme listed in the 's3_url_scheme_aliases' setting)",
-		                  absl::StrJoin(ProviderMatches(), ", ", [](string *out, const S3ProviderMatch &entry) {
+		                  absl::StrJoin(ProviderMatches(), ", ", [](std::string *out, const S3ProviderMatch &entry) {
 			                  out->append(entry.prefix);
 		                  }));
 	}
 	return *provider_match;
 }
 
-S3ProviderMatch S3UrlScheme::MatchRoutedUrl(const string &url) {
+S3ProviderMatch S3UrlScheme::MatchRoutedUrl(const std::string &url) {
 	auto provider_match = TryMatch(url);
 	if (provider_match) {
 		return *provider_match;
 	}
 	auto scheme_end = url.find("://");
-	if (scheme_end == string::npos) {
+	if (scheme_end == std::string::npos) {
 		return Match(url);
 	}
 	return {S3ProviderType::S3, absl::AsciiStrToLower(std::string_view {url}.substr(0, scheme_end + 3)),
 	        S3UrlSchemeOrigin::ALIAS};
 }
 
-vector<string> S3SecretConfig::DefaultSecretScope(const string &secret_type) {
+std::vector<std::string> S3SecretConfig::DefaultSecretScope(const std::string &secret_type) {
 	if (secret_type == S3_SECRET_TYPE) {
 		return {"s3://", "s3n://", "s3a://"};
 	}
@@ -308,7 +308,7 @@ vector<string> S3SecretConfig::DefaultSecretScope(const string &secret_type) {
 	                ERR_MSG("Unknown secret type found in httpfs extension: '", secret_type, "'"));
 }
 
-void S3SecretConfig::SetSecretNamedParameters(const string &secret_type, CreateSecretFunction &function) {
+void S3SecretConfig::SetSecretNamedParameters(const std::string &secret_type, CreateSecretFunction &function) {
 	if (secret_type == S3_SECRET_TYPE) {
 		function.named_parameters["sse_c_key"] = LogicalType::VARCHAR;
 	} else if (secret_type == R2_SECRET_TYPE) {
@@ -331,7 +331,7 @@ void S3SecretConfig::ApplySecretDefaults(const CreateSecretInput &input, KeyValu
 	secret.secret_map["url_style"] = "path";
 }
 
-bool S3SecretConfig::TryApplySecretOption(const CreateSecretInput &input, const string &name, const Value &value,
+bool S3SecretConfig::TryApplySecretOption(const CreateSecretInput &input, const std::string &name, const Value &value,
                                           KeyValueSecret &secret) {
 	if (name == "sse_c_key" && input.type == S3_SECRET_TYPE) {
 		auto sse_customer_key = S3SSECustomerKey::Create(value.ToString());
@@ -383,7 +383,7 @@ static bool EndpointIsR2(const NormalizedS3Endpoint &endpoint) {
 	if (prefix.empty() || separator == 0) {
 		return false;
 	}
-	if (separator == string::npos) {
+	if (separator == std::string::npos) {
 		return true;
 	}
 	auto jurisdiction = prefix.substr(separator + 1);
@@ -433,7 +433,7 @@ bool S3Provider::SupportsFullObjectChecksum() const {
 	return profile == S3CompatibilityProfile::S3;
 }
 
-string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region) const {
+std::string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region) const {
 	if (profile != S3CompatibilityProfile::S3) {
 		return {};
 	}
@@ -446,7 +446,7 @@ string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, std::stri
 	                    has_correct_region ? "\"" : "");
 }
 
-string S3Provider::GetAuthError(const S3AuthParams &auth_params) const {
+std::string S3Provider::GetAuthError(const S3AuthParams &auth_params) const {
 	auto &credentials = auth_params.GetCredentials();
 	const bool no_keys = credentials.secret_access_key.empty() && credentials.access_key_id.empty();
 	if (GetType() == S3ProviderType::GCS) {

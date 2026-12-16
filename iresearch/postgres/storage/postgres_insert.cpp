@@ -31,7 +31,7 @@ PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_
 }
 
 PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-                               LogicalOperator &op, SchemaCatalogEntry &schema, unique_ptr<BoundCreateTableInfo> info)
+                               LogicalOperator &op, SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(nullptr), schema(&schema),
       info(std::move(info)), use_plain_inserts(UsePlainInserts(pg_catalog, context)) {
 }
@@ -64,7 +64,7 @@ public:
 class PostgresInsertPlainGlobalState : public GlobalSinkState {
 public:
 	explicit PostgresInsertPlainGlobalState(ClientContext &context, PostgresTableEntry &table,
-	                                        const vector<LogicalType> &varchar_types)
+	                                        const std::vector<LogicalType> &varchar_types)
 	    : table(table), insert_count(0) {
 		varchar_chunk.Initialize(context, varchar_types);
 	}
@@ -72,11 +72,11 @@ public:
 	PostgresTableEntry &table;
 	DataChunk varchar_chunk;
 	idx_t insert_count;
-	string base_insert_query;
-	string insert_values;
+	std::string base_insert_query;
+	std::string insert_values;
 };
 
-unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext &context) const {
 	optional_ptr<PostgresTableEntry> insert_table;
 	if (!table) {
 		auto &schema_ref = *schema.get_mutable();
@@ -88,15 +88,15 @@ unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext
 	auto &transaction = PostgresTransaction::Get(context, insert_table->catalog);
 	auto &connection = transaction.GetConnection();
 	auto format = insert_table->GetCopyFormat(context);
-	return make_uniq<PostgresInsertCopyGlobalState>(context, *insert_table, format);
+	return std::make_unique<PostgresInsertCopyGlobalState>(context, *insert_table, format);
 }
 
-static string GetBaseInsertQuery(const PostgresTableEntry &table) {
+static std::string GetBaseInsertQuery(const PostgresTableEntry &table) {
 	return absl::StrCat("INSERT INTO ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()),
 	                    ".", PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), "  VALUES ");
 }
 
-unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContext &context) const {
 	PostgresTableEntry *insert_table;
 	if (!table) {
 		auto &schema_ref = *schema.get_mutable();
@@ -105,8 +105,8 @@ unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContex
 	} else {
 		insert_table = &table.get_mutable()->Cast<PostgresTableEntry>();
 	}
-	vector<LogicalType> insert_types(insert_table->GetColumns().LogicalColumnCount(), LogicalType::VARCHAR);
-	auto result = make_uniq<PostgresInsertPlainGlobalState>(context, *insert_table, insert_types);
+	std::vector<LogicalType> insert_types(insert_table->GetColumns().LogicalColumnCount(), LogicalType::VARCHAR);
+	auto result = std::make_unique<PostgresInsertPlainGlobalState>(context, *insert_table, insert_types);
 	result->base_insert_query = GetBaseInsertQuery(*insert_table);
 	return std::move(result);
 }
@@ -190,7 +190,7 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	}
 	gstate.varchar_chunk.SetChildCardinality(chunk.size());
 	// for each column type check if we need to add quotes or not
-	vector<bool> add_quotes;
+	std::vector<bool> add_quotes;
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 		const auto add_quotes_for_type = [&]() -> bool {
 			switch (chunk.data[c].GetType().id()) {
@@ -302,12 +302,12 @@ SourceResultType PostgresInsert::GetDataInternal(ExecutionContext &context, Data
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string PostgresInsert::GetName() const {
+std::string PostgresInsert::GetName() const {
 	return table ? "PG_INSERT" : "PG_CREATE_TABLE_AS";
 }
 
-InsertionOrderPreservingMap<string> PostgresInsert::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PostgresInsert::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table ? table->name.GetIdentifierName() : info->Base().GetTableName().GetIdentifierName();
 	return result;
 }
@@ -340,12 +340,12 @@ PhysicalOperator &AddCastToPostgresTypes(ClientContext &context, PhysicalPlanGen
 		return plan;
 	}
 
-	vector<LogicalType> postgres_types;
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<LogicalType> postgres_types;
+	std::vector<std::unique_ptr<Expression>> select_list;
 	for (idx_t i = 0; i < child_types.size(); i++) {
 		auto &type = child_types[i];
-		unique_ptr<Expression> expr;
-		expr = make_uniq<BoundReferenceExpression>(type, i);
+		std::unique_ptr<Expression> expr;
+		expr = std::make_unique<BoundReferenceExpression>(type, i);
 
 		auto postgres_type = PostgresUtils::ToPostgresType(type);
 		if (postgres_type != type) {
@@ -363,7 +363,7 @@ PhysicalOperator &AddCastToPostgresTypes(ClientContext &context, PhysicalPlanGen
 	return proj;
 }
 
-bool PostgresCatalog::IsPostgresScan(const string &name) {
+bool PostgresCatalog::IsPostgresScan(const std::string &name) {
 	return name == "postgres_scan" || name == "postgres_scan_pushdown" || name == "postgres_query";
 }
 

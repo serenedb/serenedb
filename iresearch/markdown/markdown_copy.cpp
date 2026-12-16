@@ -75,10 +75,10 @@ void MarkdownCopyFunction::CopyOptions(ClientContext &context, CopyOptionsInput 
 // Bind
 //===--------------------------------------------------------------------===//
 
-unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, CopyFunctionBindInput &input,
-                                                    const vector<Identifier> &names,
-                                                    const vector<LogicalType> &sql_types) {
-	auto result = make_uniq<WriteMarkdownBindData>();
+std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, CopyFunctionBindInput &input,
+                                                    const std::vector<Identifier> &names,
+                                                    const std::vector<LogicalType> &sql_types) {
+	auto result = std::make_unique<WriteMarkdownBindData>();
 	auto &options = input.info.options;
 
 	// Store schema info. Converted element-wise rather than assigned: on DuckDB
@@ -150,7 +150,7 @@ unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, Copy
 		}
 	}
 
-	const auto find_column = [&](const string &column) {
+	const auto find_column = [&](const std::string &column) {
 		const auto found = FindCopyColumn(names, column);
 		return found.IsValid() ? found.GetIndex() : DConstants::INVALID_INDEX;
 	};
@@ -202,7 +202,7 @@ unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, Copy
 //===--------------------------------------------------------------------===//
 
 void WriteMarkdownBindData::WriteHeader(ClientContext &, message::Buffer &out) const {
-	string head;
+	std::string head;
 	if (markdown_mode == MarkdownMode::TABLE) {
 		if (header) {
 			head = MarkdownCopyFunction::RenderTableHeader(*this);
@@ -293,8 +293,8 @@ private:
 
 } // namespace
 
-unique_ptr<CopyRowsEncoder> WriteMarkdownBindData::MakeEncoder(ClientContext &context) const {
-	return make_uniq<MarkdownCopyEncoder>(context, *this);
+std::unique_ptr<CopyRowsEncoder> WriteMarkdownBindData::MakeEncoder(ClientContext &context) const {
+	return std::make_unique<MarkdownCopyEncoder>(context, *this);
 }
 
 void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, WriteMarkdownLocalState &lstate,
@@ -303,7 +303,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 		// Table mode: render rows
 		const auto count = input.size();
 		lstate.cell_arena.Reset();
-		vector<Vector> texts;
+		std::vector<Vector> texts;
 		texts.reserve(input.ColumnCount());
 		ValueTextFraming framing;
 		framing.null_text = lstate.escaped_null;
@@ -437,7 +437,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 			}
 			return std::string_view(absent);
 		};
-		vector<std::pair<std::string_view, std::string_view>> row_attributes;
+		std::vector<std::pair<std::string_view, std::string_view>> row_attributes;
 		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
 			MdBlockView block;
 			block.valid = true;
@@ -504,7 +504,7 @@ void MarkdownCopyFunction::RenderBlocks(WriteMarkdownLocalState &lstate, message
 // Table Mode Helpers
 //===--------------------------------------------------------------------===//
 
-string MarkdownCopyFunction::DetectAlignment(const LogicalType &type) {
+std::string MarkdownCopyFunction::DetectAlignment(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
 	case LogicalTypeId::SMALLINT:
@@ -527,8 +527,8 @@ string MarkdownCopyFunction::DetectAlignment(const LogicalType &type) {
 	}
 }
 
-string MarkdownCopyFunction::RenderTableHeader(const WriteMarkdownBindData &bind_data) {
-	string result;
+std::string MarkdownCopyFunction::RenderTableHeader(const WriteMarkdownBindData &bind_data) {
+	std::string result;
 	markdown_utils::AppendTableRow(result, bind_data.column_names, CellSpecials(bind_data));
 	markdown_utils::AppendTableSeparator(result, bind_data.alignments.size(), bind_data.alignments);
 	return result;
@@ -555,7 +555,7 @@ void MarkdownCopyFunction::AppendTableRows(WriteMarkdownLocalState &lstate, idx_
 // Document Mode Helpers
 //===--------------------------------------------------------------------===//
 
-string MarkdownCopyFunction::RenderFrontmatter(const WriteMarkdownBindData &bind_data) {
+std::string MarkdownCopyFunction::RenderFrontmatter(const WriteMarkdownBindData &bind_data) {
 	if (bind_data.frontmatter.empty()) {
 		return "";
 	}

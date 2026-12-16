@@ -10,11 +10,11 @@ LogicalComparisonJoin::LogicalComparisonJoin(JoinType join_type, LogicalOperator
     : LogicalJoin(join_type, logical_type) {
 }
 
-InsertionOrderPreservingMap<string> LogicalComparisonJoin::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> LogicalComparisonJoin::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
 
-	result["Conditions"] = absl::StrJoin(conditions, "\n", [](string *out, const JoinCondition &condition) {
+	result["Conditions"] = absl::StrJoin(conditions, "\n", [](std::string *out, const JoinCondition &condition) {
 		if (condition.IsComparison()) {
 			out->append(BoundComparisonExpression::Create(condition.GetComparisonType(), condition.GetLHS().Copy(),
 			                                              condition.GetRHS().Copy())
@@ -69,7 +69,7 @@ static bool MarkJoinTypesMatch(const LogicalType &left, const LogicalType &right
 	if (left != right) {
 		return false;
 	}
-	vector<std::string_view> collations;
+	std::vector<std::string_view> collations;
 	TypeVisitor::Contains(left, [&](const LogicalType &type) {
 		if (type.id() == LogicalTypeId::VARCHAR) {
 			collations.push_back(StringType::GetCollation(type));
@@ -91,12 +91,12 @@ static bool MarkJoinTypesMatch(const LogicalType &left, const LogicalType &right
 	return !mismatch && index == collations.size();
 }
 
-bool LogicalComparisonJoin::TryGetMarkJoinGroupTypes(vector<LogicalType> &group_types) const {
+bool LogicalComparisonJoin::TryGetMarkJoinGroupTypes(std::vector<LogicalType> &group_types) const {
 	group_types.clear();
 	if (join_type != JoinType::MARK || conditions.size() < 2) {
 		return false;
 	}
-	vector<LogicalType> result;
+	std::vector<LogicalType> result;
 	for (idx_t i = 0; i < conditions.size(); i++) {
 		auto &condition = conditions[i];
 		// Reconstruct matching bound types only; SQL binding may first insert casts.

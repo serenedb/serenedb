@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-PostgresBinaryParser::PostgresBinaryParser(vector<LogicalType> types_p, vector<PostgresType> postgres_types_p,
+PostgresBinaryParser::PostgresBinaryParser(std::vector<LogicalType> types_p, std::vector<PostgresType> postgres_types_p,
                                            PostgresTypeConfig type_config_p)
     : types(std::move(types_p)), postgres_types(std::move(postgres_types_p)), type_config(type_config_p) {
 }
@@ -19,7 +19,7 @@ void PostgresBinaryParser::SetBuffer(data_ptr_t buf, idx_t len) {
 	end = buf + len;
 }
 
-bool PostgresBinaryParser::ReadChunk(DataChunk &output, const vector<column_t> &column_ids) {
+bool PostgresBinaryParser::ReadChunk(DataChunk &output, const std::vector<column_t> &column_ids) {
 	while (output.size() < STANDARD_VECTOR_SIZE) {
 		if (!Ready()) {
 			return false;
@@ -404,7 +404,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			return;
 		}
 		idx_t expected_dimensions = 0;
-		const_reference<LogicalType> current_type = type;
+		std::reference_wrapper<const LogicalType> current_type = type;
 		while (current_type.get().id() == LogicalTypeId::LIST) {
 			current_type = ListType::GetChildType(current_type.get());
 			expected_dimensions++;
@@ -417,7 +417,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			                        "does not enforce that arrays match the provided schema but reading it requires "
 			                        "this.\nSet pg_array_as_varchar=true to read the array as a varchar instead."));
 		}
-		auto dimensions = unique_ptr<uint32_t[]>(new uint32_t[array_dim]);
+		auto dimensions = std::unique_ptr<uint32_t[]>(new uint32_t[array_dim]);
 		for (idx_t d = 0; d < array_dim; d++) {
 			dimensions[d] = ReadInteger<uint32_t>();
 			auto lb = ReadInteger<uint32_t>(); // index lower bounds for each dimension -- we don't need them
@@ -464,7 +464,7 @@ PostgresDecimalKind PostgresBinaryParser::NonFiniteDecimalKindFromSign(uint16_t 
 	                ERR_MSG("Unsupported unbound NUMERIC sign: ", static_cast<unsigned int>(dec_sign)));
 }
 
-string PostgresBinaryParser::NonFiniteDecimalKindToString(PostgresDecimalKind kind) {
+std::string PostgresBinaryParser::NonFiniteDecimalKindToString(PostgresDecimalKind kind) {
 	switch (kind) {
 	case PostgresDecimalKind::NOT_A_NUMBER:
 		return "NaN";
@@ -482,7 +482,7 @@ bool PostgresBinaryParser::CheckDecimalKindSetNull(Vector &out_vec, idx_t output
 		return false;
 	}
 	if (!type_config.numeric_nan_as_null) {
-		string kind_str = NonFiniteDecimalKindToString(dec_kind);
+		std::string kind_str = NonFiniteDecimalKindToString(dec_kind);
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported NUMERIC value: ", kind_str));
 	}
 	FlatVector::SetNull(out_vec, output_offset, true);

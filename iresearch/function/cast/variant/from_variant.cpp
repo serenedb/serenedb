@@ -29,7 +29,7 @@ public:
 	    : variant(variant_format), client(client), json_writer(client) {
 	}
 
-	optional<Value> TryCastAs(const Value &value, const LogicalType &target_type, string *error_message = nullptr,
+	std::optional<Value> TryCastAs(const Value &value, const LogicalType &target_type, std::string *error_message = nullptr,
 	                          bool strict = false) {
 		if (client) {
 			return value.TryCastAs(*client, target_type, error_message, strict);
@@ -43,7 +43,7 @@ public:
 	//! The optional client to use for casting
 	optional_ptr<ClientContext> client;
 	//! If unsuccessful - the error of the conversion
-	string error;
+	std::string error;
 	VariantJSONWriter json_writer;
 };
 
@@ -76,8 +76,8 @@ public:
 	explicit ToVariantCastData(optional_ptr<ClientContext> client) : client(client) {
 	}
 
-	unique_ptr<BoundCastData> Copy() const override {
-		return make_uniq<ToVariantCastData>(client);
+	std::unique_ptr<BoundCastData> Copy() const override {
+		return std::make_unique<ToVariantCastData>(client);
 	}
 
 public:
@@ -106,7 +106,7 @@ static bool FinalizeErrorMessage(FromVariantConversionData &conversion_data, Vec
 struct VariantBooleanConversion {
 	using type = bool;
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, bool &ret,
-	                    const EmptyConversionPayloadFromVariant &payload, string &error) {
+	                    const EmptyConversionPayloadFromVariant &payload, std::string &error) {
 		if (type_id != VariantLogicalType::BOOL_FALSE && type_id != VariantLogicalType::BOOL_TRUE) {
 			if (error.empty()) {
 				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
@@ -123,7 +123,7 @@ template <class T, VariantLogicalType TYPE_ID>
 struct VariantDirectConversion {
 	using type = T;
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, T &ret,
-	                    const EmptyConversionPayloadFromVariant &payload, string &error) {
+	                    const EmptyConversionPayloadFromVariant &payload, std::string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
 				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
@@ -135,7 +135,7 @@ struct VariantDirectConversion {
 	}
 
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, T &ret,
-	                    const StringConversionPayload &payload, string &error) {
+	                    const StringConversionPayload &payload, std::string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
 				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
@@ -155,7 +155,7 @@ struct VariantDecimalConversion {
 	using type = T;
 	static constexpr VariantLogicalType TYPE_ID = VariantLogicalType::DECIMAL;
 	static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset, const_data_ptr_t value, T &ret,
-	                    const DecimalConversionPayloadFromVariant &payload, string &error) {
+	                    const DecimalConversionPayloadFromVariant &payload, std::string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
 				error = absl::StrCat("Can't convert from VARIANT(", magic_enum::enum_name(type_id), ")");
@@ -236,7 +236,7 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 
 static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vector &result, const SelectionVector &sel,
                                  idx_t offset, idx_t count, optional_idx row) {
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	const array_ptr child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
@@ -309,7 +309,7 @@ static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vec
 
 static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Vector &result,
                                   const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	const array_ptr child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
@@ -371,7 +371,7 @@ static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Ve
 static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, Vector &result,
                                    const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
 	auto &target_type = result.GetType();
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	array_ptr child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
@@ -454,7 +454,7 @@ static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, V
 static bool ConvertVariantToTuple(FromVariantConversionData &conversion_data, Vector &result,
                                   const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
 	auto &target_type = result.GetType();
-	const auto owned_child_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	array_ptr child_data(owned_child_data.get(), count);
 
 	auto &result_validity = FlatVector::ValidityMutable(result);
@@ -811,7 +811,7 @@ static bool CastFromVARIANT(Vector &variant_vec, Vector &result, idx_t count, Ca
 	}
 	FromVariantConversionData conversion_data(variant_format, client);
 
-	reference<const SelectionVector> sel(*ConstantVector::ZeroSelectionVector());
+	std::reference_wrapper<const SelectionVector> sel(*ConstantVector::ZeroSelectionVector());
 	SelectionVector zero_sel;
 	if (count >= STANDARD_VECTOR_SIZE) {
 		zero_sel.Initialize(count);
@@ -833,7 +833,7 @@ static bool CastFromVARIANT(Vector &variant_vec, Vector &result, idx_t count, Ca
 
 BoundCastInfo DefaultCasts::VariantCastSwitch(BindCastInput &input, const LogicalType &source,
                                               const LogicalType &target) {
-	auto cast_data = make_uniq<ToVariantCastData>(input.context);
+	auto cast_data = std::make_unique<ToVariantCastData>(input.context);
 	D_ASSERT(source.id() == LogicalTypeId::VARIANT);
 	switch (target.id()) {
 	case LogicalTypeId::BOOLEAN:

@@ -182,7 +182,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 
 		auto &window_state = state.GetOrCreateWindowState();
 		auto &prevs = window_state.prevs;
-		vector<RESULT_TYPE> deviations;
+		std::vector<RESULT_TYPE> deviations;
 		MEDIAN_TYPE med;
 
 		for (idx_t ridx = 0; ridx < count; ++ridx) {
@@ -241,7 +241,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 					return mad(window_state.SkipNth(left_count + i));
 				};
 
-				array<RESULT_TYPE, 2> dest;
+				std::array<RESULT_TYPE, 2> dest;
 				dest[0] = SelectUnionNth<RESULT_TYPE>(left_count, right_count, interp.FRN, left, right);
 				if (interp.CRN != interp.FRN) {
 					dest[1] = SelectUnionNth<RESULT_TYPE>(left_count, right_count, interp.CRN, left, right);
@@ -256,8 +256,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 	}
 };
 
-unique_ptr<FunctionData> BindMAD(BindAggregateFunctionInput &input) {
-	return make_uniq<QuantileBindData>(Value::DECIMAL(int16_t(5), 2, 1));
+std::unique_ptr<FunctionData> BindMAD(BindAggregateFunctionInput &input) {
+	return std::make_unique<QuantileBindData>(Value::DECIMAL(int16_t(5), 2, 1));
 }
 
 template <typename INPUT_TYPE, typename MEDIAN_TYPE, typename TARGET_TYPE>
@@ -321,7 +321,7 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunction(const LogicalType 
 	return result;
 }
 
-unique_ptr<FunctionData> BindMedianAbsoluteDeviationDecimal(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindMedianAbsoluteDeviationDecimal(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto impl = GetMedianAbsoluteDeviationAggregateFunction(arguments[0]->GetReturnType());
@@ -342,7 +342,7 @@ AggregateFunctionSet MadFun::GetFunctions() {
 	decimal_mad.GetSignature().AddParameter("x", LogicalTypeId::DECIMAL);
 	mad.AddFunction(decimal_mad);
 
-	const vector<LogicalType> MAD_TYPES = {LogicalType::FLOAT,     LogicalType::DOUBLE, LogicalType::DATE,
+	const std::vector<LogicalType> MAD_TYPES = {LogicalType::FLOAT,     LogicalType::DOUBLE, LogicalType::DATE,
 	                                       LogicalType::TIMESTAMP, LogicalType::TIME,   LogicalType::TIMESTAMP_TZ,
 	                                       LogicalType::TIME_TZ};
 	for (const auto &type : MAD_TYPES) {

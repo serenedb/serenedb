@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
@@ -17,11 +17,11 @@ namespace duckdb {
 //! JoinCondition represents a left-right comparison join condition
 struct JoinCondition {
 public:
-	JoinCondition(unique_ptr<Expression> lhs, unique_ptr<Expression> rhs, ExpressionType comparison)
+	JoinCondition(std::unique_ptr<Expression> lhs, std::unique_ptr<Expression> rhs, ExpressionType comparison)
 	    : left(std::move(lhs)), right(std::move(rhs)), comparison(comparison) {
 	}
 
-	explicit JoinCondition(unique_ptr<Expression> join_condition)
+	explicit JoinCondition(std::unique_ptr<Expression> join_condition)
 	    : left(std::move(join_condition)), comparison(ExpressionType::INVALID) {
 	}
 
@@ -84,14 +84,14 @@ public:
 		std::swap(left_stats, right_stats);
 	}
 
-	unique_ptr<Expression> &LeftReference() {
+	std::unique_ptr<Expression> &LeftReference() {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("LeftReference used on a JoinCondition that is not a left/right comparison"));
 		}
 		return left;
 	}
-	const unique_ptr<Expression> &LeftReference() const {
+	const std::unique_ptr<Expression> &LeftReference() const {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("LeftReference used on a JoinCondition that is not a left/right comparison"));
@@ -99,14 +99,14 @@ public:
 		return left;
 	}
 
-	unique_ptr<Expression> &RightReference() {
+	std::unique_ptr<Expression> &RightReference() {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("RightReference used on a JoinCondition that is not a left/right comparison"));
 		}
 		return right;
 	}
-	const unique_ptr<Expression> &RightReference() const {
+	const std::unique_ptr<Expression> &RightReference() const {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("RightReference used on a JoinCondition that is not a left/right comparison"));
@@ -130,7 +130,7 @@ public:
 		return *left;
 	}
 
-	unique_ptr<Expression> &JoinExpressionReference() {
+	std::unique_ptr<Expression> &JoinExpressionReference() {
 		if (IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("JoinExpressionReference used on a JoinCondition that is a comparison"));
@@ -138,7 +138,7 @@ public:
 		return left;
 	}
 
-	const unique_ptr<Expression> &JoinExpressionReference() const {
+	const std::unique_ptr<Expression> &JoinExpressionReference() const {
 		if (IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("JoinExpressionReference used on a JoinCondition that is a comparison"));
@@ -146,7 +146,7 @@ public:
 		return left;
 	}
 
-	const unique_ptr<BaseStatistics> &GetLeftStats() const {
+	const std::unique_ptr<BaseStatistics> &GetLeftStats() const {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("GetLeftStats used on a JoinCondition that is not a left/right comparison"));
@@ -154,7 +154,7 @@ public:
 		return left_stats;
 	}
 
-	void SetLeftStats(unique_ptr<BaseStatistics> &&new_stats) {
+	void SetLeftStats(std::unique_ptr<BaseStatistics> &&new_stats) {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("SetLeftStats used on a JoinCondition that is not a left/right comparison"));
@@ -162,7 +162,7 @@ public:
 		left_stats = std::move(new_stats);
 	}
 
-	const unique_ptr<BaseStatistics> &GetRightStats() const {
+	const std::unique_ptr<BaseStatistics> &GetRightStats() const {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("GetRightStats used on a JoinCondition that is not a left/right comparison"));
@@ -170,7 +170,7 @@ public:
 		return right_stats;
 	}
 
-	void SetRightStats(unique_ptr<BaseStatistics> &&new_stats) {
+	void SetRightStats(std::unique_ptr<BaseStatistics> &&new_stats) {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("SetRightStats used on a JoinCondition that is not a left/right comparison"));
@@ -178,7 +178,7 @@ public:
 		right_stats = std::move(new_stats);
 	}
 
-	const unique_ptr<BaseStatistics> &GetExpressionStats() const {
+	const std::unique_ptr<BaseStatistics> &GetExpressionStats() const {
 		if (IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("GetExpressionStats used on a JoinCondition that is a comparison"));
@@ -186,7 +186,7 @@ public:
 		return left_stats;
 	}
 
-	void SetExpressionStats(unique_ptr<BaseStatistics> &&new_stats) {
+	void SetExpressionStats(std::unique_ptr<BaseStatistics> &&new_stats) {
 		if (!IsComparison()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("SetExpressionStats used on a JoinCondition that is a comparison"));
@@ -196,20 +196,20 @@ public:
 
 	//! Turns the JoinCondition into an expression; note that this destroys the JoinCondition as the expression inherits
 	//! the left/right expressions
-	static unique_ptr<Expression> CreateExpression(JoinCondition cond);
-	static unique_ptr<Expression> CreateExpression(vector<JoinCondition> conditions);
+	static std::unique_ptr<Expression> CreateExpression(JoinCondition cond);
+	static std::unique_ptr<Expression> CreateExpression(std::vector<JoinCondition> conditions);
 
 	void Serialize(Serializer &serializer) const;
 	static JoinCondition Deserialize(Deserializer &deserializer);
 
 private:
-	unique_ptr<Expression> left;
-	unique_ptr<Expression> right;
+	std::unique_ptr<Expression> left;
+	std::unique_ptr<Expression> right;
 	ExpressionType comparison;
 
 	//! Optional statistics
-	unique_ptr<BaseStatistics> left_stats;
-	unique_ptr<BaseStatistics> right_stats;
+	std::unique_ptr<BaseStatistics> left_stats;
+	std::unique_ptr<BaseStatistics> right_stats;
 };
 
 class JoinSide {
@@ -228,16 +228,16 @@ public:
 	}
 
 	static JoinSide CombineJoinSide(JoinSide left, JoinSide right);
-	static JoinSide GetJoinSide(TableIndex table_binding, const unordered_set<TableIndex> &left_bindings,
-	                            const unordered_set<TableIndex> &right_bindings);
-	static JoinSide GetJoinSide(const Expression &expression, const unordered_set<TableIndex> &left_bindings,
-	                            const unordered_set<TableIndex> &right_bindings);
+	static JoinSide GetJoinSide(TableIndex table_binding, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+	                            const irs::containers::NodeHashSet<TableIndex> &right_bindings);
+	static JoinSide GetJoinSide(const Expression &expression, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+	                            const irs::containers::NodeHashSet<TableIndex> &right_bindings);
 	//! Like GetJoinSide, but treats references outside the current join as NONE.
-	static JoinSide GetCurrentJoinSide(const Expression &expression, const unordered_set<TableIndex> &left_bindings,
-	                                   const unordered_set<TableIndex> &right_bindings);
-	static JoinSide GetJoinSide(const unordered_set<TableIndex> &bindings,
-	                            const unordered_set<TableIndex> &left_bindings,
-	                            const unordered_set<TableIndex> &right_bindings);
+	static JoinSide GetCurrentJoinSide(const Expression &expression, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+	                                   const irs::containers::NodeHashSet<TableIndex> &right_bindings);
+	static JoinSide GetJoinSide(const irs::containers::NodeHashSet<TableIndex> &bindings,
+	                            const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+	                            const irs::containers::NodeHashSet<TableIndex> &right_bindings);
 
 private:
 	JoinValue value;

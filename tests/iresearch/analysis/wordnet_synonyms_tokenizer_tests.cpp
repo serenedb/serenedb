@@ -40,9 +40,9 @@ using SynonymsEntries = std::initializer_list<
 
 // Builds an ad-hoc State from literal entries so tests can drive the
 // tokenizer without re-parsing.
-duckdb::shared_ptr<const WordnetSynonymsTokenizer::State> StateFromMap(
+std::shared_ptr<const WordnetSynonymsTokenizer::State> StateFromMap(
   SynonymsEntries entries) {
-  auto state = duckdb::make_shared_ptr<WordnetSynonymsTokenizer::State>();
+  auto state = std::make_shared<WordnetSynonymsTokenizer::State>();
   for (const auto& [word, groups] : entries) {
     state->mapping[word] = groups;
   }

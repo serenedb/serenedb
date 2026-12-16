@@ -17,14 +17,14 @@ public:
 	}
 
 public:
-	static IcebergAuthorizationType TypeFromString(const string &type);
+	static IcebergAuthorizationType TypeFromString(const std::string &type);
 
-	static void ParseExtraHttpHeaders(const Value &headers_value, unordered_map<string, string> &out_headers);
+	static void ParseExtraHttpHeaders(const Value &headers_value, irs::containers::NodeHashMap<std::string, std::string> &out_headers);
 
 public:
-	virtual unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
+	virtual std::unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
 	                                         const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
-	                                         const string &data = "") = 0;
+	                                         const std::string &data = "") = 0;
 
 public:
 	template <class TARGET>
@@ -48,7 +48,7 @@ public:
 public:
 	AttachedDatabase &db;
 	IcebergAuthorizationType type;
-	unordered_map<string, string> extra_http_headers;
+	irs::containers::NodeHashMap<std::string, std::string> extra_http_headers;
 };
 
 } // namespace duckdb

@@ -2,7 +2,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/settings.hpp"
 
@@ -180,8 +180,8 @@ struct DecimalArithmeticBindData : public FunctionData {
 	DecimalArithmeticBindData() : check_overflow(false) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto res = make_uniq<DecimalArithmeticBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto res = std::make_unique<DecimalArithmeticBindData>();
 		res->check_overflow = check_overflow;
 		return std::move(res);
 	}
@@ -195,7 +195,7 @@ struct DecimalArithmeticBindData : public FunctionData {
 };
 
 template <class OP, class PROPAGATE, class BASEOP>
-unique_ptr<BaseStatistics> PropagateNumericStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateNumericStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 2);
@@ -270,7 +270,7 @@ unique_ptr<BaseStatistics> PropagateNumericStats(ClientContext &context, Functio
 }
 
 template <class PROPAGATE, class BASEOP>
-unique_ptr<BaseStatistics> PropagateFloatingStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateFloatingStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 2);
@@ -312,10 +312,10 @@ unique_ptr<BaseStatistics> PropagateFloatingStats(ClientContext &context, Functi
 }
 
 template <bool IS_MODULO = false>
-unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunctionInput &input) {
+std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
-	auto bind_data = make_uniq<DecimalArithmeticBindData>();
+	auto bind_data = std::make_unique<DecimalArithmeticBindData>();
 
 	// get the max width and scale of the input arguments
 	uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
@@ -366,7 +366,7 @@ unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunctionIn
 }
 
 template <class OP, class OPOVERFLOWCHECK, bool IS_SUBTRACT = false>
-unique_ptr<FunctionData> BindDecimalAddSubtract(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalAddSubtract(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 
 	auto bind_data = BindDecimalArithmetic(input);
@@ -397,11 +397,11 @@ void SerializeDecimalArithmetic(Serializer &serializer, const optional_ptr<Funct
 
 // TODO this is partially duplicated from the bind
 template <class OP, class OPOVERFLOWCHECK, bool IS_SUBTRACT = false>
-unique_ptr<FunctionData> DeserializeDecimalArithmetic(Deserializer &deserializer, BoundScalarFunction &bound_function) {
+std::unique_ptr<FunctionData> DeserializeDecimalArithmetic(Deserializer &deserializer, BoundScalarFunction &bound_function) {
 	//	// re-change the function pointers
 	auto check_overflow = deserializer.ReadProperty<bool>(100, "check_overflow");
 	auto return_type = deserializer.ReadProperty<LogicalType>(101, "return_type");
-	auto arguments = deserializer.ReadProperty<vector<LogicalType>>(102, "arguments");
+	auto arguments = deserializer.ReadProperty<std::vector<LogicalType>>(102, "arguments");
 	if (check_overflow) {
 		bound_function.SetFunctionCallback(GetScalarBinaryFunction<OPOVERFLOWCHECK>(return_type.InternalType()));
 	} else {
@@ -411,12 +411,12 @@ unique_ptr<FunctionData> DeserializeDecimalArithmetic(Deserializer &deserializer
 	bound_function.SetReturnType(return_type);
 	bound_function.GetArguments() = arguments;
 
-	auto bind_data = make_uniq<DecimalArithmeticBindData>();
+	auto bind_data = std::make_unique<DecimalArithmeticBindData>();
 	bind_data->check_overflow = check_overflow;
 	return std::move(bind_data);
 }
 
-unique_ptr<FunctionData> NopDecimalBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> NopDecimalBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -436,7 +436,7 @@ void BindWrappingArithmetic(BoundScalarFunction &bound_function, scalar_function
 }
 
 template <class CHECKED_OP>
-unique_ptr<FunctionData> BindIntegerArithmetic(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindIntegerArithmetic(BindScalarFunctionInput &input) {
 	if (IntegerOverflowWraps(input.GetClientContext())) {
 		auto &bound_function = input.GetBoundFunction();
 		BindWrappingArithmetic(bound_function, GetOverflowCheckFunction<CHECKED_OP, IntegerOverflowMode::WRAP>(
@@ -738,8 +738,8 @@ struct DecimalNegateBindData : public FunctionData {
 	DecimalNegateBindData() : bound_type(LogicalTypeId::INVALID) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto res = make_uniq<DecimalNegateBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto res = std::make_unique<DecimalNegateBindData>();
 		res->bound_type = bound_type;
 		return std::move(res);
 	}
@@ -752,11 +752,11 @@ struct DecimalNegateBindData : public FunctionData {
 	LogicalTypeId bound_type;
 };
 
-static unique_ptr<FunctionData> DecimalNegateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> DecimalNegateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
-	auto bind_data = make_uniq<DecimalNegateBindData>();
+	auto bind_data = std::make_unique<DecimalNegateBindData>();
 
 	auto &decimal_type = arguments[0]->GetReturnType();
 	bound_function.SetFunctionCallback(
@@ -767,7 +767,7 @@ static unique_ptr<FunctionData> DecimalNegateBind(BindScalarFunctionInput &input
 	return nullptr;
 }
 
-static unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	D_ASSERT(input.GetArguments().size() == 1);
 
@@ -1034,11 +1034,11 @@ struct MultiplyPropagateStatistics {
 	}
 };
 
-unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
-	auto bind_data = make_uniq<DecimalArithmeticBindData>();
+	auto bind_data = std::make_unique<DecimalArithmeticBindData>();
 
 	uint8_t result_width = 0, result_scale = 0;
 	uint8_t max_width = 0;
@@ -1258,7 +1258,7 @@ struct BinaryNumericDivideHugeintWrapper {
 template <class TA, class TB, class TC, class OP, class ZWRAPPER>
 void BinaryScalarFunctionZeroCheck(DataChunk &input, ExpressionState &state, Vector &result) {
 	BinaryExecutor::ExecuteWithWrapper<TA, TB, TC, OP, ZWRAPPER>(input.data[0], input.data[1], result, input.size(),
-	                                                             reference<ExpressionState>(state));
+	                                                             std::reference_wrapper<ExpressionState>(state));
 }
 
 template <class T, class OP>
@@ -1306,13 +1306,13 @@ scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
 }
 
 template <class OP>
-unique_ptr<FunctionData> BindDivisionByZero(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDivisionByZero(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType()));
 	return nullptr;
 }
 
-unique_ptr<FunctionData> BindIntervalDivide(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindIntervalDivide(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	bound_function.SetFunctionCallback(
 	    BinaryScalarFunctionZeroCheck<interval_t, double, interval_t, DivideOperator, BinaryZeroCheckWrapper>);
@@ -1320,7 +1320,7 @@ unique_ptr<FunctionData> BindIntervalDivide(BindScalarFunctionInput &input) {
 }
 
 template <class OP>
-unique_ptr<FunctionData> BindBinaryFloatingPoint(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindBinaryFloatingPoint(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 
@@ -1371,7 +1371,7 @@ struct DividePropagateStatistics {
 // When propagation fails the divisor range may contain zero, and division by zero either raises or (with
 // error_on_division_by_zero=false) produces NULLs that the inputs do not have: return no statistics instead of the
 // validity-only statistics that PropagateNumericStats falls back to.
-unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto stats = PropagateNumericStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
 	if (stats && !NumericStats::HasMinMax(*stats)) {
 		return nullptr;
@@ -1423,7 +1423,7 @@ ScalarFunctionSet OperatorIntegerDivideFun::GetFunctions() {
 // % [modulo]
 //===--------------------------------------------------------------------===//
 template <class OP>
-static unique_ptr<FunctionData> BindDecimalModulo(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindDecimalModulo(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto bind_data = BindDecimalArithmetic<true>(input);
 	// now select the physical function to execute

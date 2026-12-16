@@ -64,7 +64,7 @@ private:
 	};
 
 	template <class FUNC>
-	static void RestoreLogicalSignature(FUNC &function, const vector<unique_ptr<Expression>> &children,
+	static void RestoreLogicalSignature(FUNC &function, const std::vector<std::unique_ptr<Expression>> &children,
 	                                    const LogicalType &return_type) {
 		auto arguments = function.GetArguments();
 		for (idx_t index = 0; index < arguments.size() && index < children.size(); index++) {
@@ -108,9 +108,9 @@ public:
 
 	//! Splits the argument types a plan recorded into those passed by position and those passed by name
 	static void SplitArgumentTypes(const Deserializer &deserializer, const QualifiedName &qualified_name,
-	                               const vector<LogicalType> &arguments, idx_t positional_count,
-	                               const vector<Identifier> &named_arguments, vector<LogicalType> &positional_types,
-	                               vector<pair<Identifier, LogicalType>> &keyword_types) {
+	                               const std::vector<LogicalType> &arguments, idx_t positional_count,
+	                               const std::vector<Identifier> &named_arguments, std::vector<LogicalType> &positional_types,
+	                               std::vector<std::pair<Identifier, LogicalType>> &keyword_types) {
 		if (positional_count + named_arguments.size() != arguments.size()) {
 			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Function ", qualified_name.ToString(), " has ", arguments.size(),
 			                        " argument types, but ", positional_count, " positional and ",
@@ -126,13 +126,13 @@ public:
 	}
 
 	//! Deserializes a table function, and whether the plan holds its bind data. Without it, the caller binds again
-	static pair<BoundTableFunction, bool> DeserializeTableFunction(Deserializer &deserializer) {
+	static std::pair<BoundTableFunction, bool> DeserializeTableFunction(Deserializer &deserializer) {
 		auto &context = deserializer.Get<ClientContext &>();
-		auto arguments = deserializer.ReadProperty<vector<LogicalType>>(501, "arguments");
+		auto arguments = deserializer.ReadProperty<std::vector<LogicalType>>(501, "arguments");
 		auto qualified_name = DeserializeQualifiedName(deserializer);
 		auto has_serialize = deserializer.ReadProperty<bool>(503, "has_serialize");
 		auto positional_count = deserializer.ReadPropertyWithDefault<idx_t>(508, "positional_arguments");
-		auto named_arguments = deserializer.ReadPropertyWithDefault<vector<Identifier>>(509, "named_arguments");
+		auto named_arguments = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(509, "named_arguments");
 
 		if (named_arguments.empty()) {
 			positional_count = arguments.size();
@@ -147,8 +147,8 @@ public:
 		auto &functions = func_catalog.Cast<TableFunctionCatalogEntry>().functions;
 
 		// the named arguments take part in selecting the overload, exactly as they did when the call was bound
-		vector<LogicalType> positional_types;
-		vector<pair<Identifier, LogicalType>> keyword_types;
+		std::vector<LogicalType> positional_types;
+		std::vector<std::pair<Identifier, LogicalType>> keyword_types;
 		SplitArgumentTypes(deserializer, qualified_name, arguments, positional_count, named_arguments,
 		                   positional_types, keyword_types);
 		FunctionBinder binder(context);
@@ -162,16 +162,16 @@ public:
 		BoundTableFunction function(functions.GetFunctionByOffset(func_idx.GetIndex()));
 		function.GetArguments() = std::move(arguments);
 		function.SetNamedArguments(positional_count, std::move(named_arguments));
-		return make_pair(std::move(function), has_serialize);
+		return std::make_pair(std::move(function), has_serialize);
 	}
 
 	template <class FUNC>
-	static unique_ptr<FunctionData> FunctionDeserialize(Deserializer &deserializer, FUNC &function) {
+	static std::unique_ptr<FunctionData> FunctionDeserialize(Deserializer &deserializer, FUNC &function) {
 		if (!function.GetDeserializeCallback()) {
 			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Function requires deserialization but no deserialization function for ",
 			                        SQLQuotedIdentifier::ToString(function.GetName())));
 		}
-		unique_ptr<FunctionData> result;
+		std::unique_ptr<FunctionData> result;
 		deserializer.ReadObject(504, "function_data",
 		                        [&](Deserializer &obj) { result = function.GetDeserializeCallback()(obj, function); });
 		return result;
@@ -216,16 +216,16 @@ public:
 	}
 
 	template <class FUNC, class CATALOG_ENTRY>
-	static pair<FUNC, unique_ptr<FunctionData>> Deserialize(Deserializer &deserializer, CatalogType catalog_type,
-	                                                        vector<unique_ptr<Expression>> &children,
+	static std::pair<FUNC, std::unique_ptr<FunctionData>> Deserialize(Deserializer &deserializer, CatalogType catalog_type,
+	                                                        std::vector<std::unique_ptr<Expression>> &children,
 	                                                        LogicalType return_type) { // NOLINT: clang-tidy bug
 		auto &context = deserializer.Get<ClientContext &>();
 
-		auto arguments = deserializer.ReadProperty<vector<LogicalType>>(501, "arguments");
+		auto arguments = deserializer.ReadProperty<std::vector<LogicalType>>(501, "arguments");
 		auto qualified_name = DeserializeQualifiedName(deserializer);
 		auto has_serialize = deserializer.ReadProperty<bool>(503, "has_serialize");
 		auto positional_count = deserializer.ReadPropertyWithDefault<idx_t>(508, "positional_arguments");
-		auto named_arguments = deserializer.ReadPropertyWithDefault<vector<Identifier>>(509, "named_arguments");
+		auto named_arguments = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(509, "named_arguments");
 
 		if (arguments.empty() && !children.empty()) {
 			// The function is specified as having no arguments, but somehow expressions were passed anyway
@@ -262,8 +262,8 @@ public:
 		}
 
 		// Split types by positional and keyword arguments
-		vector<LogicalType> positional_types;
-		vector<pair<Identifier, LogicalType>> keyword_types;
+		std::vector<LogicalType> positional_types;
+		std::vector<std::pair<Identifier, LogicalType>> keyword_types;
 
 		for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
 			if (arg_idx < positional_count) {
@@ -293,7 +293,7 @@ public:
 			// No, then just rebind the function
 			try {
 				// Split children into positional and keyword args expression
-				vector<pair<Identifier, unique_ptr<Expression>>> keyword_args;
+				std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> keyword_args;
 				if (!named_arguments.empty()) {
 					for (idx_t i = positional_count; i < children.size(); i++) {
 						keyword_args.emplace_back(named_arguments[i - positional_count], std::move(children[i]));
@@ -308,7 +308,7 @@ public:
 					bound_function.SetReturnType(std::move(return_type));
 				}
 
-				return make_pair(std::move(bound_function), std::move(bound_data));
+				return std::make_pair(std::move(bound_function), std::move(bound_data));
 			} catch (std::exception &ex) {
 				ErrorData(ex).Throw("Error during bind of function in deserialization: ");
 			}
@@ -326,7 +326,7 @@ public:
 		for (auto &child : children) {
 			child_references.emplace_back(*child);
 		}
-		unique_ptr<FunctionData> bound_data;
+		std::unique_ptr<FunctionData> bound_data;
 		{
 			DeserializeContext scope(deserializer, return_type, child_references);
 			bound_data = FunctionDeserialize(deserializer, bound_function);
@@ -336,7 +336,7 @@ public:
 			bound_function.SetReturnType(std::move(return_type));
 		}
 
-		return make_pair(std::move(bound_function), std::move(bound_data));
+		return std::make_pair(std::move(bound_function), std::move(bound_data));
 	}
 };
 

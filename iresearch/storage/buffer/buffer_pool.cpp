@@ -30,7 +30,7 @@ static idx_t EvictionQueueTypeIdx(const BlockMemory &memory) {
 	}
 }
 
-static vector<FileBufferType> EvictionQueueTypeIdxToFileBufferTypes(const idx_t &queue_type_idx) {
+static std::vector<FileBufferType> EvictionQueueTypeIdxToFileBufferTypes(const idx_t &queue_type_idx) {
 	switch (queue_type_idx) {
 	case 0:
 		return {FileBufferType::BLOCK, FileBufferType::EXTERNAL_FILE};
@@ -52,14 +52,14 @@ static vector<FileBufferType> EvictionQueueTypeIdxToFileBufferTypes(const idx_t 
 //! free blocks at once take different locks; eviction goes around the stripes in turn.
 struct EvictionQueue {
 public:
-	EvictionQueue(const vector<FileBufferType> &file_buffer_types_p, bool counts_bytes_p)
+	EvictionQueue(const std::vector<FileBufferType> &file_buffer_types_p, bool counts_bytes_p)
 	    : file_buffer_types(file_buffer_types_p), counts_bytes(counts_bytes_p) {
 	}
 
 	void Add(BlockMemory &memory) {
 		const auto index = TaskScheduler::GetEstimatedCPUId() % STRIPES;
 		auto &stripe = stripes[index];
-		annotated_lock_guard<annotated_mutex> guard(stripe.lock);
+		absl::MutexLock guard(stripe.lock);
 		idx_t slot;
 		if (stripe.free_slots.empty()) {
 			slot = stripe.slots.size();
@@ -82,7 +82,7 @@ public:
 
 	void Remove(BlockMemory &memory) {
 		auto &stripe = stripes[memory.queue_stripe];
-		annotated_lock_guard<annotated_mutex> guard(stripe.lock);
+		absl::MutexLock guard(stripe.lock);
 		D_ASSERT(stripe.slots[memory.queue_slot] == &memory);
 		stripe.slots[memory.queue_slot] = nullptr;
 		stripe.free_slots.push_back(memory.queue_slot);
@@ -97,7 +97,7 @@ public:
 	//! budget of INVALID_INDEX starts at three rounds of the clock: the first clears the marks of used blocks, the
 	//! second evicts them, and the third takes unpinned blocks marked again since, so pins that keep marking blocks
 	//! cannot leave the eviction without a victim while unpinned blocks are loaded.
-	shared_ptr<BlockMemory> NextVictim(idx_t &budget) {
+	std::shared_ptr<BlockMemory> NextVictim(idx_t &budget) {
 		const idx_t round = GetApproximateSize() + STRIPES;
 		if (budget == DConstants::INVALID_INDEX) {
 			budget = 3 * round;
@@ -105,7 +105,7 @@ public:
 		while (budget > 0) {
 			auto &stripe = stripes[next_stripe.load(std::memory_order_relaxed) % STRIPES];
 			{
-				annotated_lock_guard<annotated_mutex> guard(stripe.lock);
+				absl::MutexLock guard(stripe.lock);
 				// Go around this stripe once, then on to the next.
 				for (idx_t passed = 0; passed < stripe.slots.size() && budget > 0; passed++) {
 					stripe.hand = stripe.hand + 1 < stripe.slots.size() ? stripe.hand + 1 : 0;
@@ -154,26 +154,26 @@ public:
 
 public:
 	//! The type of the buffers in this queue (for verification only)
-	const vector<FileBufferType> file_buffer_types;
+	const std::vector<FileBufferType> file_buffer_types;
 
 private:
 	static constexpr idx_t STRIPES = 64;
 	struct ABSL_CACHELINE_ALIGNED Stripe {
-		annotated_mutex lock;
+		absl::Mutex lock;
 		//! The blocks in the stripe, and the slots of blocks that left it
-		vector<optional_ptr<BlockMemory>> slots DUCKDB_GUARDED_BY(lock);
-		vector<idx_t> free_slots DUCKDB_GUARDED_BY(lock);
+		std::vector<optional_ptr<BlockMemory>> slots ABSL_GUARDED_BY(lock);
+		std::vector<idx_t> free_slots ABSL_GUARDED_BY(lock);
 		//! The clock hand
-		idx_t hand DUCKDB_GUARDED_BY(lock) = 0;
+		idx_t hand ABSL_GUARDED_BY(lock) = 0;
 		//! Written under the lock, read without it
-		atomic<idx_t> blocks {0};
-		atomic<idx_t> insertions {0};
+		std::atomic<idx_t> blocks {0};
+		std::atomic<idx_t> insertions {0};
 	};
-	array<Stripe, STRIPES> stripes;
+	std::array<Stripe, STRIPES> stripes;
 	//! The stripe eviction looks at
-	atomic<idx_t> next_stripe {0};
+	std::atomic<idx_t> next_stripe {0};
 	const bool counts_bytes;
-	atomic<idx_t> bytes {0};
+	std::atomic<idx_t> bytes {0};
 };
 
 BufferPool::BufferPool(BlockAllocator &block_allocator, idx_t maximum_memory,
@@ -183,12 +183,12 @@ BufferPool::BufferPool(BlockAllocator &block_allocator, idx_t maximum_memory,
       maximum_memory(maximum_memory),
       allocator_bulk_deallocation_flush_threshold(allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(external_file_cache_min_memory),
-      temporary_memory_manager(make_uniq<TemporaryMemoryManager>()), block_allocator(block_allocator) {
+      temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(block_allocator) {
 	for (idx_t queue_type_idx = 0; queue_type_idx < EVICTION_QUEUE_TYPES; queue_type_idx++) {
 		const auto types = EvictionQueueTypeIdxToFileBufferTypes(queue_type_idx);
 		const auto &type_queue_size = eviction_queue_sizes[queue_type_idx];
 		for (idx_t queue_idx = 0; queue_idx < type_queue_size; queue_idx++) {
-			queues.push_back(make_uniq<EvictionQueue>(types, queue_type_idx == REMOTE_FILE_QUEUE_TYPE));
+			queues.push_back(std::make_unique<EvictionQueue>(types, queue_type_idx == REMOTE_FILE_QUEUE_TYPE));
 		}
 	}
 }
@@ -281,7 +281,7 @@ BufferPool::EvictionResult BufferPool::EvictObjectCacheEntries(MemoryTag tag, id
 }
 
 BufferPool::EvictionResult BufferPool::EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory,
-                                                   idx_t memory_limit, unique_ptr<FileBuffer> *buffer) {
+                                                   idx_t memory_limit, std::unique_ptr<FileBuffer> *buffer) {
 	FlushOnBulkDeallocation();
 	auto &remote_files = *queues[BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE];
 	const auto remote_floor = GetExternalFileCacheMinMemory();
@@ -306,7 +306,7 @@ BufferPool::EvictionResult BufferPool::EvictBlocks(QueryContext context, MemoryT
 
 BufferPool::EvictionResult BufferPool::EvictBlocksInternal(QueryContext context, EvictionQueue &queue, MemoryTag tag,
                                                            idx_t extra_memory, idx_t memory_limit, idx_t keep,
-                                                           unique_ptr<FileBuffer> *buffer) {
+                                                           std::unique_ptr<FileBuffer> *buffer) {
 	TempBufferPoolReservation r(tag, *this, extra_memory);
 	bool found = false;
 
@@ -358,7 +358,7 @@ BufferPool::EvictionResult BufferPool::EvictBlocksInternal(QueryContext context,
 }
 
 void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
-	lock_guard<mutex> l_lock(limit_lock);
+	absl::MutexLock l_lock(limit_lock);
 	// try to evict until the limit is reached
 	if (!EvictBlocks(QueryContext(), MemoryTag::EXTENSION, 0, limit).success) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
@@ -430,9 +430,9 @@ void BufferPool::FlushOnBulkDeallocation() {
 	FlushAllocator(claimed);
 }
 
-vector<EvictionQueueInformation> BufferPool::GetEvictionQueueInfo() const {
+std::vector<EvictionQueueInformation> BufferPool::GetEvictionQueueInfo() const {
 	static const char *QUEUE_TYPE_NAMES[] = {"BLOCK_AND_EXTERNAL_FILE", "REMOTE_FILE", "MANAGED_BUFFER", "TINY_BUFFER"};
-	vector<EvictionQueueInformation> result;
+	std::vector<EvictionQueueInformation> result;
 	idx_t global_queue_index = 0;
 	for (idx_t type_idx = 0; type_idx < EVICTION_QUEUE_TYPES; type_idx++) {
 		const auto &type_queue_size = eviction_queue_sizes[type_idx];

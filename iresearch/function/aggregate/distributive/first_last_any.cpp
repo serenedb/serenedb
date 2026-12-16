@@ -10,23 +10,24 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 namespace {
 
 template <bool LAST, bool SKIP_NULLS>
-unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
+std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	if (!input.aggregate.GetOrderBys()) {
 		return nullptr;
 	}
-	auto aggregate = unique_ptr_cast<Expression, BoundAggregateExpression>(input.aggregate.Copy());
+	auto aggregate = irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
 	FunctionBinder binder(input.context);
-	vector<unique_ptr<Expression>> sort_children;
+	std::vector<std::unique_ptr<Expression>> sort_children;
 	for (auto &order : aggregate->GetOrderBysMutable()->orders) {
 		sort_children.emplace_back(std::move(order.expression));
-		sort_children.emplace_back(make_uniq<BoundConstantExpression>(Value(order.GetOrderModifier())));
+		sort_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(order.GetOrderModifier())));
 	}
 	aggregate->GetOrderBysMutable().reset();
 
@@ -44,14 +45,14 @@ unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	}
 
 	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(input.context, Identifier(function_name));
-	vector<LogicalType> child_types;
+	std::vector<LogicalType> child_types;
 	for (auto &child : children) {
 		child_types.push_back(child->GetReturnType());
 	}
 	const auto &function = entry.functions.GetFunctionByArguments(input.context, child_types);
 	auto result = binder.BindAggregateFunction(function, std::move(children), std::move(aggregate->GetFilterMutable()),
 	                                           aggregate->GetAggregateType());
-	return unique_ptr_cast<BoundAggregateExpression, Expression>(std::move(result));
+	return irs::utils::downCast<Expression>(std::move(result));
 }
 
 //! The aggregate state of first/last/any_value is nullable on two levels: the state itself is NULL when no row has
@@ -360,7 +361,7 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		}
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 
@@ -472,7 +473,7 @@ AggregateFunction GetFirstFunction(const LogicalType &type) {
 }
 
 template <bool LAST, bool SKIP_NULLS>
-unique_ptr<FunctionData> BindDecimalFirst(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalFirst(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -497,7 +498,7 @@ AggregateFunction GetFirstOperator(const LogicalType &type) {
 }
 
 template <bool LAST, bool SKIP_NULLS>
-unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 

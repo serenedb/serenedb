@@ -43,7 +43,7 @@ ParsedGrammarRule &ParsedGrammar::GetMutableRule(std::string_view rule_name) {
 	return *entry->second;
 }
 
-ParsedGrammarRule ParsedGrammar::ParseSingleRule(const string &rule_definition) {
+ParsedGrammarRule ParsedGrammar::ParseSingleRule(const std::string &rule_definition) {
 	PEGParser parser;
 	parser.ParseRules(rule_definition.c_str());
 	if (parser.rules.size() != 1) {
@@ -71,20 +71,20 @@ void ParsedGrammar::RegisterStrings(PEGRule &rule) {
 
 void ParsedGrammar::AddParsedRule(ParsedGrammarRule rule) {
 	RegisterStrings(rule.recipe);
-	auto parsed = make_uniq<ParsedGrammarRule>(std::move(rule));
+	auto parsed = std::make_unique<ParsedGrammarRule>(std::move(rule));
 	const auto &name = parsed->name;
 	if (!rules.try_emplace(name, std::move(parsed)).second) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Grammar rule '", name, "' already exists"));
 	}
 }
 
-void ParsedGrammar::AddRule(const string &rule_definition, grammar_transform_process_function_t transform_process) {
+void ParsedGrammar::AddRule(const std::string &rule_definition, grammar_transform_process_function_t transform_process) {
 	auto rule = ParseSingleRule(rule_definition);
 	rule.transform_process = std::move(transform_process);
 	AddParsedRule(std::move(rule));
 }
 
-void ParsedGrammar::ReplaceRule(const string &rule_definition, grammar_transform_process_function_t transform_process) {
+void ParsedGrammar::ReplaceRule(const std::string &rule_definition, grammar_transform_process_function_t transform_process) {
 	auto rule = ParseSingleRule(rule_definition);
 	auto entry = rules.find(rule.name);
 	if (entry == rules.end()) {
@@ -92,7 +92,7 @@ void ParsedGrammar::ReplaceRule(const string &rule_definition, grammar_transform
 	}
 	RegisterStrings(rule.recipe);
 	rule.transform_process = std::move(transform_process);
-	entry->second = make_uniq<ParsedGrammarRule>(std::move(rule));
+	entry->second = std::make_unique<ParsedGrammarRule>(std::move(rule));
 }
 
 void ParsedGrammar::SetTransformProcess(std::string_view rule_name,
@@ -104,7 +104,7 @@ void ParsedGrammar::SetTransformProcess(std::string_view rule_name,
 	rule.generated_transform = generated_transform;
 }
 
-void ParsedGrammar::AddTerminalRuleOverride(const string &rule_name, terminal_rule_matcher_factory_t matcher_factory) {
+void ParsedGrammar::AddTerminalRuleOverride(const std::string &rule_name, terminal_rule_matcher_factory_t matcher_factory) {
 	if (!matcher_factory) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot add an empty terminal rule matcher factory for '", rule_name, "'"));
 	}
@@ -115,8 +115,8 @@ void ParsedGrammar::AddTerminalRuleOverride(const string &rule_name, terminal_ru
 	    });
 }
 
-void ParsedGrammar::AddTerminalRuleOverride(terminal_rule_overrides_t &overrides, const string &rule_name,
-                                            unique_ptr<Matcher> matcher) {
+void ParsedGrammar::AddTerminalRuleOverride(terminal_rule_overrides_t &overrides, const std::string &rule_name,
+                                            std::unique_ptr<Matcher> matcher) {
 	if (!matcher) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot add an empty terminal rule override for '", rule_name, "'"));
 	}

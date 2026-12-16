@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/formats/row_stream.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_buffer_stream_reader.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
@@ -12,7 +12,7 @@ namespace ext_arrow {
 ArrowIPCStreamFactory::ArrowIPCStreamFactory(Allocator &allocator_p) : allocator(allocator_p) {
 }
 
-unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(ArrowStreamParameters &parameters) {
+std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(ArrowStreamParameters &parameters) {
 	if (!reader) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 		                ERR_MSG("IpcStreamReader was not initialized or was already moved"));
@@ -23,7 +23,7 @@ unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(ArrowSt
 		reader->SetColumnProjection(column_indexes);
 	}
 
-	auto out = make_uniq<ArrowArrayStreamWrapper>();
+	auto out = std::make_unique<ArrowArrayStreamWrapper>();
 	IpcArrayStream(std::move(reader)).ToArrayStream(&out->arrow_array_stream);
 	return out;
 }
@@ -36,14 +36,14 @@ void ArrowIPCStreamFactory::GetSchema(ArrowSchema &schema) {
 	wrapper.arrow_schema.release = nullptr;
 }
 
-vector<idx_t> ArrowIPCStreamFactory::ProjectedColumnIndexes(const ArrowStreamParameters &parameters) {
-	vector<idx_t> column_indexes;
+std::vector<idx_t> ArrowIPCStreamFactory::ProjectedColumnIndexes(const ArrowStreamParameters &parameters) {
+	std::vector<idx_t> column_indexes;
 	if (parameters.projected_columns.columns.empty()) {
 		return column_indexes;
 	}
 	// Arrow field names may repeat, so take the bound indexes in output position order
 	const auto &filter_to_col = parameters.projected_columns.filter_to_col;
-	const map<idx_t, idx_t> ordered(filter_to_col.begin(), filter_to_col.end());
+	const std::map<idx_t, idx_t> ordered(filter_to_col.begin(), filter_to_col.end());
 	for (const auto &entry : ordered) {
 		column_indexes.push_back(entry.second);
 	}
@@ -58,7 +58,7 @@ void ArrowIPCStreamFactory::GetFileSchema(ArrowSchemaWrapper &schema) const {
 	ArrowSchemaCopy(*(reader->GetBaseSchema()), *(&schema.arrow_schema));
 }
 
-BufferIPCStreamFactory::BufferIPCStreamFactory(ClientContext &context, const vector<ArrowIPCBuffer> &buffers_p)
+BufferIPCStreamFactory::BufferIPCStreamFactory(ClientContext &context, const std::vector<ArrowIPCBuffer> &buffers_p)
     : ArrowIPCStreamFactory(BufferAllocator::Get(context)), buffers(buffers_p) {
 }
 
@@ -66,7 +66,7 @@ void BufferIPCStreamFactory::InitReader() {
 	if (reader) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowArrayStream or IpcStreamReader already initialized"));
 	}
-	reader = make_uniq<IPCBufferStreamReader>(buffers, allocator);
+	reader = std::make_unique<IPCBufferStreamReader>(buffers, allocator);
 }
 
 FileIPCStreamFactory::FileIPCStreamFactory(ClientContext &context, OpenFileInfo file)
@@ -85,11 +85,11 @@ void FileIPCStreamFactory::InitReader() {
 	reader = OpenReader();
 }
 
-unique_ptr<IPCFileStreamReader> FileIPCStreamFactory::OpenReader() const {
+std::unique_ptr<IPCFileStreamReader> FileIPCStreamFactory::OpenReader() const {
 	FileOpenFlags flags = FileOpenFlags::FILE_FLAGS_READ;
 	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
-	unique_ptr<FileHandle> handle = fs.OpenFile(file, flags);
-	return make_uniq<IPCFileStreamReader>(fs, std::move(handle), allocator, &scheduler, rows, host, context);
+	std::unique_ptr<FileHandle> handle = fs.OpenFile(file, flags);
+	return std::make_unique<IPCFileStreamReader>(fs, std::move(handle), allocator, &scheduler, rows, host, context);
 }
 
 } // namespace ext_arrow

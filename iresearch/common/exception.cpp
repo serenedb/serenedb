@@ -13,17 +13,17 @@ Exception::Exception(ExceptionType exception_type, std::string_view message)
     : std::runtime_error(ToJSON(exception_type, message)) {
 }
 
-Exception::Exception(const unordered_map<string, string> &extra_info, ExceptionType exception_type,
+Exception::Exception(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType exception_type,
                      std::string_view message)
     : std::runtime_error(ToJSON(extra_info, exception_type, message)) {
 }
 
-string Exception::ToJSON(ExceptionType type, std::string_view message) {
-	unordered_map<string, string> extra_info;
+std::string Exception::ToJSON(ExceptionType type, std::string_view message) {
+	irs::containers::NodeHashMap<std::string, std::string> extra_info;
 	return ToJSON(extra_info, type, message);
 }
 
-string Exception::ToJSON(const unordered_map<string, string> &extra_info, ExceptionType type,
+std::string Exception::ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,
                          std::string_view message) {
 #ifndef DUCKDB_DEBUG_STACKTRACE
 	// by default we only enable stack traces for internal exceptions
@@ -64,7 +64,7 @@ bool Exception::InvalidatesDatabase(ExceptionType exception_type) {
 	return exception_type == ExceptionType::FATAL;
 }
 
-string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
+std::string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
 #ifdef DEBUG
 	// Verify that we have the required amount of values for the message
 	idx_t parameter_count = 0;
@@ -123,7 +123,7 @@ bool Exception::IsExecutionError(int sqlstate) {
 	return ERRCODE_TO_CATEGORY(sqlstate) == ERRCODE_DATA_EXCEPTION;
 }
 
-void Exception::SetQueryLocation(QueryLocation error_location, unordered_map<string, string> &extra_info) {
+void Exception::SetQueryLocation(QueryLocation error_location, irs::containers::NodeHashMap<std::string, std::string> &extra_info) {
 	if (error_location.IsValid()) {
 		// "position" is the start offset (kept for backwards compatibility with existing consumers)
 		extra_info["position"] = absl::StrCat(error_location.offset);
@@ -135,7 +135,7 @@ void Exception::SetQueryLocation(QueryLocation error_location, unordered_map<str
 IOException::IOException(std::string_view msg) : Exception(ExceptionType::IO, msg) {
 }
 
-IOException::IOException(const unordered_map<string, string> &extra_info, std::string_view msg)
+IOException::IOException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::IO, msg) {
 }
 

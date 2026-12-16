@@ -10,9 +10,9 @@
 namespace duckdb {
 
 // Optionally push a PROJECTION operator
-unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(const vector<LogicalType> &source_types,
-                                                               const vector<LogicalType> &target_types,
-                                                               unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(const std::vector<LogicalType> &source_types,
+                                                               const std::vector<LogicalType> &target_types,
+                                                               std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op);
 	D_ASSERT(source_types.size() == target_types.size());
 	auto node = op.get();
@@ -55,22 +55,22 @@ unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(const vector<Logi
 		D_ASSERT(setop_columns.size() == source_types.size());
 
 		// now generate the expression list
-		vector<unique_ptr<Expression>> select_list;
+		std::vector<std::unique_ptr<Expression>> select_list;
 		for (idx_t i = 0; i < target_types.size(); i++) {
-			unique_ptr<Expression> result = make_uniq<BoundColumnRefExpression>(source_types[i], setop_columns[i]);
+			std::unique_ptr<Expression> result = std::make_unique<BoundColumnRefExpression>(source_types[i], setop_columns[i]);
 			if (source_types[i] != target_types[i]) {
 				// add a cast only if the source and target types are not equivalent
 				result = BoundCastExpression::AddCastToType(*this, std::move(result), target_types[i]);
 			}
 			select_list.push_back(std::move(result));
 		}
-		auto projection = make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(select_list));
+		auto projection = std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(select_list));
 		projection->children.push_back(std::move(op));
 		return std::move(projection);
 	}
 }
 
-unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSetOperationNode &node) {
+std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSetOperationNode &node) {
 	// create actual logical ops for setops
 	LogicalOperatorType logical_type = LogicalOperatorType::LOGICAL_INVALID;
 	switch (node.setop_type) {
@@ -90,7 +90,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSetOperationNode &node) {
 	// Generate the logical plan for the children of the set operation
 
 	D_ASSERT(node.bound_children.size() >= 2);
-	vector<unique_ptr<LogicalOperator>> children;
+	std::vector<std::unique_ptr<LogicalOperator>> children;
 	for (auto &child : node.bound_children) {
 		// construct the logical plan for the child node
 		auto child_node = std::move(child.plan);
@@ -98,7 +98,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSetOperationNode &node) {
 		child_node = CastLogicalOperatorToTypes(child.types, node.types, std::move(child_node));
 		children.push_back(std::move(child_node));
 	}
-	auto root = make_uniq<LogicalSetOperation>(node.setop_index, node.types.size(), std::move(children), logical_type,
+	auto root = std::make_unique<LogicalSetOperation>(node.setop_index, node.types.size(), std::move(children), logical_type,
 	                                           node.setop_all);
 	return VisitQueryNode(node, std::move(root));
 }

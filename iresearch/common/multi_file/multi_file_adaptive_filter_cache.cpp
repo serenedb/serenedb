@@ -7,8 +7,8 @@
 namespace duckdb {
 
 void MultiFileAdaptiveFilterCache::Prepare(const TableFilterSet &filters,
-                                           const vector<MultiFileGlobalIndex> &filter_global_indices,
-                                           const string &file_path_p) {
+                                           const std::vector<MultiFileGlobalIndex> &filter_global_indices,
+                                           const std::string &file_path_p) {
 	identities.clear();
 	for (const auto &global_index : filter_global_indices) {
 		identities.push_back(global_index.GetIndex());
@@ -18,11 +18,11 @@ void MultiFileAdaptiveFilterCache::Prepare(const TableFilterSet &filters,
 	if (filter && filter->Remap(filters, identities)) {
 		source = AdaptiveFilterSource::SEEDED;
 	} else {
-		filter = make_uniq<AdaptiveFilter>(filters, identities);
+		filter = std::make_unique<AdaptiveFilter>(filters, identities);
 	}
 }
 
-void MultiFileAdaptiveFilterCache::Announce(shared_ptr<Logger> logger) {
+void MultiFileAdaptiveFilterCache::Announce(std::shared_ptr<Logger> logger) {
 	filter->SetLogger(std::move(logger), file_path, source, identities);
 }
 

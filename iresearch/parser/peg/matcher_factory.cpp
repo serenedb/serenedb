@@ -8,7 +8,7 @@ namespace duckdb {
 
 class CompiledKeywordMatcher final : public KeywordMatcher {
 public:
-	CompiledKeywordMatcher(const string &keyword, const KeywordInfo &info, const PEGKeywordHelper &helper)
+	CompiledKeywordMatcher(const std::string &keyword, const KeywordInfo &info, const PEGKeywordHelper &helper)
 	    : KeywordMatcher(keyword, info, helper) {
 	}
 
@@ -46,7 +46,7 @@ string_t MatcherFactory::MatcherConstructionState::TakeNext() {
 }
 
 Matcher &MatcherFactory::CreateMatcher(const PEGExpression &expression, const string_map_t<idx_t> &parameter_map,
-                                       vector<reference<Matcher>> &parameters) {
+                                       std::vector<std::reference_wrapper<Matcher>> &parameters) {
 	switch (expression.type) {
 	case PEGExpression::Type::LITERAL:
 		return Keyword(expression.text.AsView());
@@ -67,19 +67,19 @@ Matcher &MatcherFactory::CreateMatcher(const PEGExpression &expression, const st
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("Function call '", expression.text.AsView(), "' expected a single argument"));
 		}
-		vector<reference<Matcher>> function_parameters;
+		std::vector<std::reference_wrapper<Matcher>> function_parameters;
 		function_parameters.push_back(CreateMatcher(expression.children[0], parameter_map, parameters));
 		return CreateMatcher(expression.text, function_parameters);
 	}
 	case PEGExpression::Type::SEQUENCE: {
-		vector<reference<Matcher>> children;
+		std::vector<std::reference_wrapper<Matcher>> children;
 		for (auto &child : expression.children) {
 			children.push_back(CreateMatcher(child, parameter_map, parameters));
 		}
 		return List(std::move(children));
 	}
 	case PEGExpression::Type::CHOICE: {
-		vector<reference<Matcher>> children;
+		std::vector<std::reference_wrapper<Matcher>> children;
 		for (auto &child : expression.children) {
 			children.push_back(CreateMatcher(child, parameter_map, parameters));
 		}
@@ -131,7 +131,7 @@ static optional_idx FindChainCore(const ListMatcher &matcher) {
 	return core;
 }
 
-Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matcher>> &parameters) {
+Matcher &MatcherFactory::CreateMatcher(string_t rule_name, std::vector<std::reference_wrapper<Matcher>> &parameters) {
 	bool is_function_call = !parameters.empty();
 	auto matcher_entry = matchers.find(rule_name);
 	if (!is_function_call) {
@@ -196,10 +196,10 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matc
 }
 
 void MatcherFactory::AddKeywordOverride(const char *name, KeywordInfo info) {
-	keyword_overrides.insert(make_pair(name, info));
+	keyword_overrides.insert(std::make_pair(name, info));
 }
 
-void MatcherFactory::AddRuleOverride(const char *name, unique_ptr<Matcher> &&matcher_p) {
+void MatcherFactory::AddRuleOverride(const char *name, std::unique_ptr<Matcher> &&matcher_p) {
 	auto &matcher = allocator.Allocate(std::move(matcher_p));
 	if (packrat_memoized_rules.count(name)) {
 		allocator.SetPackratMemoized(matcher);
@@ -212,7 +212,7 @@ void MatcherFactory::AddRuleOverride(const char *name, unique_ptr<Matcher> &&mat
 		auto &rule = *rule_p;
 		matcher.SetRule(rule);
 	}
-	matchers.emplace(name, reference<Matcher>(matcher));
+	matchers.emplace(name, std::reference_wrapper<Matcher>(matcher));
 }
 
 void MatcherFactory::AddPackratMemoizedRule(const char *name) {
@@ -230,7 +230,7 @@ MatcherFactory::MatcherFactory(MatcherAllocator &allocator, const ParsedGrammar 
       terminal_rule_overrides(std::move(terminal_rule_overrides_p)) {
 }
 
-Matcher &MatcherFactory::CreateRootMatcher(const string &root_rule) {
+Matcher &MatcherFactory::CreateRootMatcher(const std::string &root_rule) {
 	// keyword overrides
 	AddKeywordOverride("TABLE", KeywordInfo(1, ' '));
 	AddKeywordOverride(".", KeywordInfo(0, '\0'));
@@ -258,7 +258,7 @@ Matcher &MatcherFactory::CreateRootMatcher(const string &root_rule) {
 		}
 		auto &matcher = List();
 		auto rule_name = string_t(entry.second->name);
-		matchers.emplace(rule_name, reference<Matcher>(matcher));
+		matchers.emplace(rule_name, std::reference_wrapper<Matcher>(matcher));
 		construction_state.Register(rule_name);
 	}
 
@@ -271,51 +271,51 @@ Matcher &MatcherFactory::CreateRootMatcher(const string &root_rule) {
 	return GetMatcher(root_rule);
 }
 
-unique_ptr<KeywordMatcher> MatcherFactory::CreateKeyword(const string &keyword, const KeywordInfo &info) const {
-	return make_uniq<CompiledKeywordMatcher>(keyword, info, keyword_helper);
+std::unique_ptr<KeywordMatcher> MatcherFactory::CreateKeyword(const std::string &keyword, const KeywordInfo &info) const {
+	return std::make_unique<CompiledKeywordMatcher>(keyword, info, keyword_helper);
 }
 
-unique_ptr<ListMatcher> MatcherFactory::CreateList() const {
-	auto result = make_uniq<ListMatcher>();
+std::unique_ptr<ListMatcher> MatcherFactory::CreateList() const {
+	auto result = std::make_unique<ListMatcher>();
 	result->SetBuiltInMatch();
 	return result;
 }
 
-static unique_ptr<ChoiceMatcher> CreateChoiceMatcher(vector<reference<Matcher>> &&matchers,
+static std::unique_ptr<ChoiceMatcher> CreateChoiceMatcher(std::vector<std::reference_wrapper<Matcher>> &&matchers,
                                                      const GrammarLiteralTable &table) {
 	if (matchers.size() > 1) {
-		unordered_map<uint32_t, idx_t> literal_children;
+		irs::containers::NodeHashMap<uint32_t, idx_t> literal_children;
 		for (idx_t i = 0; i < matchers.size(); i++) {
 			auto &matcher = matchers[i].get();
 			if (matcher.Type() != MatcherType::KEYWORD) {
-				return make_uniq<ChoiceMatcher>(std::move(matchers));
+				return std::make_unique<ChoiceMatcher>(std::move(matchers));
 			}
 			auto literal = matcher.Cast<KeywordMatcher>().GetDispatchLiteral(table);
 			if (!literal.IsValid()) {
-				return make_uniq<ChoiceMatcher>(std::move(matchers));
+				return std::make_unique<ChoiceMatcher>(std::move(matchers));
 			}
 			// Preserve the first alternative when spellings share an ID.
 			literal_children.emplace(static_cast<uint32_t>(literal.GetIndex()), i);
 		}
-		return make_uniq<LiteralChoiceMatcher>(std::move(matchers), table, std::move(literal_children));
+		return std::make_unique<LiteralChoiceMatcher>(std::move(matchers), table, std::move(literal_children));
 	}
-	return make_uniq<ChoiceMatcher>(std::move(matchers));
+	return std::make_unique<ChoiceMatcher>(std::move(matchers));
 }
 
-unique_ptr<ChoiceMatcher> MatcherFactory::CreateChoice(vector<reference<Matcher>> &&matchers) const {
+std::unique_ptr<ChoiceMatcher> MatcherFactory::CreateChoice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const {
 	auto result = CreateChoiceMatcher(std::move(matchers), keyword_helper.GetLiteralTable());
 	result->SetBuiltInMatch();
 	return result;
 }
 
-unique_ptr<OptionalMatcher> MatcherFactory::CreateOptional(Matcher &matcher) const {
-	auto result = make_uniq<OptionalMatcher>(matcher);
+std::unique_ptr<OptionalMatcher> MatcherFactory::CreateOptional(Matcher &matcher) const {
+	auto result = std::make_unique<OptionalMatcher>(matcher);
 	result->SetBuiltInMatch();
 	return result;
 }
 
-unique_ptr<RepeatMatcher> MatcherFactory::CreateRepeat(Matcher &matcher) const {
-	auto result = make_uniq<RepeatMatcher>(matcher);
+std::unique_ptr<RepeatMatcher> MatcherFactory::CreateRepeat(Matcher &matcher) const {
+	auto result = std::make_unique<RepeatMatcher>(matcher);
 	result->SetBuiltInMatch();
 	return result;
 }
@@ -326,14 +326,14 @@ KeywordMatcher &MatcherFactory::Keyword(std::string_view keyword) const {
 		return it->second;
 	}
 
-	optional<KeywordInfo> info;
+	std::optional<KeywordInfo> info;
 	auto entry = keyword_overrides.find(keyword);
 	if (entry != keyword_overrides.end()) {
 		info.emplace(entry->second);
 	} else {
 		info.emplace(0, ' ');
 	}
-	auto &result = allocator.Allocate(CreateKeyword(string(keyword), *info)).Cast<KeywordMatcher>();
+	auto &result = allocator.Allocate(CreateKeyword(std::string(keyword), *info)).Cast<KeywordMatcher>();
 	keywords.emplace(keyword, result);
 	return result;
 }
@@ -342,13 +342,13 @@ ListMatcher &MatcherFactory::List() const {
 	return allocator.Allocate(CreateList()).Cast<ListMatcher>();
 }
 
-ListMatcher &MatcherFactory::List(vector<reference<Matcher>> matchers) const {
+ListMatcher &MatcherFactory::List(std::vector<std::reference_wrapper<Matcher>> matchers) const {
 	auto result = CreateList();
 	result->matchers = std::move(matchers);
 	return allocator.Allocate(std::move(result)).Cast<ListMatcher>();
 }
 
-ChoiceMatcher &MatcherFactory::Choice(vector<reference<Matcher>> &&matchers) const {
+ChoiceMatcher &MatcherFactory::Choice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const {
 	return allocator.Allocate(CreateChoice(std::move(matchers))).Cast<ChoiceMatcher>();
 }
 
@@ -360,7 +360,7 @@ RepeatMatcher &MatcherFactory::Repeat(Matcher &matcher) const {
 	return allocator.Allocate(CreateRepeat(matcher)).Cast<RepeatMatcher>();
 }
 
-Matcher &MatcherFactory::GetMatcher(const string &rule_name) {
+Matcher &MatcherFactory::GetMatcher(const std::string &rule_name) {
 	auto entry = matchers.find(rule_name);
 	if (entry == matchers.end()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Matcher for rule '", rule_name, "' has not been built"));
@@ -369,7 +369,7 @@ Matcher &MatcherFactory::GetMatcher(const string &rule_name) {
 }
 
 Matcher &MatcherFactory::CreateMatcher(string_t rule_name) {
-	vector<reference<Matcher>> parameters;
+	std::vector<std::reference_wrapper<Matcher>> parameters;
 	return CreateMatcher(rule_name, parameters);
 }
 

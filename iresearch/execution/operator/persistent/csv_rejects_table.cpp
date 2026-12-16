@@ -26,8 +26,8 @@ TableCatalogEntry &CSVRejectsTable::GetScansTable(ClientContext &context) {
 	return table_entry;
 }
 
-shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context, const string &rejects_scan,
-                                                         const string &rejects_error) {
+std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context, const std::string &rejects_scan,
+                                                         const std::string &rejects_error) {
 	// Check that these names can't be the same
 	if (rejects_scan == rejects_error) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -62,7 +62,7 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
 }
 
 idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count) {
-	const lock_guard<mutex> lock(file_index_lock);
+	const absl::MutexLock lock(file_index_lock);
 	if (file_index_query_id != query_id) {
 		// the file indexes are unique within a query
 		file_index_query_id = query_id;
@@ -85,12 +85,12 @@ idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, id
 
 void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData &data) {
 	// every file of a scan initializes the table it reports its rejects to, and files are opened in parallel
-	const lock_guard<mutex> lock(write_lock);
+	const absl::MutexLock lock(write_lock);
 	// (Re)Create the temporary rejects table
 	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
 
 	// Create CSV_ERROR_TYPE ENUM
-	string enum_name = "CSV_ERROR_TYPE";
+	std::string enum_name = "CSV_ERROR_TYPE";
 	constexpr uint8_t number_of_accepted_errors = 7;
 	Vector order_errors(LogicalType::VARCHAR, number_of_accepted_errors);
 	order_errors.SetValue(0, "CAST");
@@ -102,7 +102,7 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 	order_errors.SetValue(6, "INVALID STATE");
 
 	LogicalType enum_type = LogicalType::ENUM(enum_name, order_errors, number_of_accepted_errors);
-	auto type_info = make_uniq<CreateTypeInfo>(enum_name, enum_type);
+	auto type_info = std::make_unique<CreateTypeInfo>(enum_name, enum_type);
 	type_info->SetQualifiedName(
 	    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(enum_name)));
 	type_info->temporary = true;
@@ -111,7 +111,7 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 
 	// Create Rejects Scans Table
 	{
-		auto info = make_uniq<CreateTableInfo>(
+		auto info = std::make_unique<CreateTableInfo>(
 		    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(scan_table)));
 		info->temporary = true;
 		info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
@@ -145,7 +145,7 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 	}
 	{
 		// Create Rejects Error Table
-		auto info = make_uniq<CreateTableInfo>(
+		auto info = std::make_unique<CreateTableInfo>(
 		    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(errors_table)));
 		info->temporary = true;
 		info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;

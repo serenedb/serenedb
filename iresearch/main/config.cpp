@@ -81,16 +81,16 @@ static const ConfigurationAlias setting_aliases[] = {
 #include "iresearch/main/config_aliases.gen.inc"
     FINAL_ALIAS};
 
-vector<ConfigurationOption> DBConfig::GetOptions() {
-	vector<ConfigurationOption> options;
+std::vector<ConfigurationOption> DBConfig::GetOptions() {
+	std::vector<ConfigurationOption> options;
 	for (idx_t index = 0; internal_options[index].name; index++) {
 		options.push_back(internal_options[index]);
 	}
 	return options;
 }
 
-vector<ConfigurationAlias> DBConfig::GetAliases() {
-	vector<ConfigurationAlias> aliases;
+std::vector<ConfigurationAlias> DBConfig::GetAliases() {
+	std::vector<ConfigurationAlias> aliases;
 	for (idx_t index = 0; index < GetAliasCount(); index++) {
 		aliases.push_back(setting_aliases[index]);
 	}
@@ -113,8 +113,8 @@ idx_t DBConfig::GetAliasCount() {
 	return sizeof(setting_aliases) / sizeof(ConfigurationAlias) - 1;
 }
 
-vector<Identifier> DBConfig::GetOptionNames() {
-	vector<Identifier> names;
+std::vector<Identifier> DBConfig::GetOptionNames() {
+	std::vector<Identifier> names;
 	for (idx_t index = 0; internal_options[index].name; index++) {
 		names.emplace_back(internal_options[index].name);
 	}
@@ -208,7 +208,7 @@ void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationO
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
 		                ERR_MSG("Could not set option \"", option.name, "\" as a global option"));
 	}
-	lock_guard<mutex> guard(config_lock);
+	absl::MutexLock guard(config_lock);
 	D_ASSERT(option.reset_global);
 	option.set_global(db.get(), *this, input);
 }
@@ -223,7 +223,7 @@ void DBConfig::ResetOption(optional_ptr<DatabaseInstance> db, const Configuratio
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 		                ERR_MSG("Could not reset option \"", option.name, "\" as a global option"));
 	}
-	lock_guard<mutex> guard(config_lock);
+	absl::MutexLock guard(config_lock);
 	D_ASSERT(option.set_global);
 	option.reset_global(db.get(), *this);
 }
@@ -268,7 +268,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	if (absl::EndsWith(type, "]")) {
 		// array - recurse
 		auto bracket_open_idx = type.rfind('[');
-		if (bracket_open_idx == string::npos || bracket_open_idx == 0) {
+		if (bracket_open_idx == std::string::npos || bracket_open_idx == 0) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted type: '", type, "'"));
 		}
 		idx_t array_size = 0;
@@ -288,7 +288,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	if (absl::StartsWith(type, "MAP(") && absl::EndsWith(type, ")")) {
 		// map - recurse
 		const auto map_args = type.substr(4, type.size() - 5);
-		vector<string> map_args_vect = StringUtil::SplitWithParentheses(map_args);
+		std::vector<std::string> map_args_vect = StringUtil::SplitWithParentheses(map_args);
 		if (map_args_vect.size() != 2) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted map type: '", type, "'"));
 		}
@@ -302,18 +302,18 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	if (absl::StartsWith(type, "UNION(") && absl::EndsWith(type, ")")) {
 		// union - recurse
 		const auto union_members_str = type.substr(6, type.size() - 7);
-		vector<string> union_members_vect = StringUtil::SplitWithParentheses(union_members_str);
+		std::vector<std::string> union_members_vect = StringUtil::SplitWithParentheses(union_members_str);
 		child_list_t<LogicalType> union_members;
 		for (idx_t member_idx = 0; member_idx < union_members_vect.size(); member_idx++) {
 			absl::StripAsciiWhitespace(&union_members_vect[member_idx]);
-			vector<string> union_member_parts = StringUtil::SplitWithParentheses(union_members_vect[member_idx], ' ');
+			std::vector<std::string> union_member_parts = StringUtil::SplitWithParentheses(union_members_vect[member_idx], ' ');
 			if (union_member_parts.size() != 2) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted union type: ", type));
 			}
 			absl::StripAsciiWhitespace(&union_member_parts[0]);
 			absl::StripAsciiWhitespace(&union_member_parts[1]);
 			auto value_type = ParseLogicalType(union_member_parts[1]);
-			union_members.emplace_back(make_pair(union_member_parts[0], value_type));
+			union_members.emplace_back(std::make_pair(union_member_parts[0], value_type));
 		}
 		if (union_members.empty() || union_members.size() > UnionType::MAX_UNION_MEMBERS) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid number of union members: '", type, "'"));
@@ -329,18 +329,18 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	if (absl::StartsWith(type, "STRUCT(") && absl::EndsWith(type, ")")) {
 		// struct - recurse
 		const auto struct_members_str = type.substr(7, type.size() - 8);
-		vector<string> struct_members_vect = StringUtil::SplitWithParentheses(struct_members_str);
+		std::vector<std::string> struct_members_vect = StringUtil::SplitWithParentheses(struct_members_str);
 		child_list_t<LogicalType> struct_members;
 		for (idx_t member_idx = 0; member_idx < struct_members_vect.size(); member_idx++) {
 			absl::StripAsciiWhitespace(&struct_members_vect[member_idx]);
-			vector<string> struct_member_parts = StringUtil::SplitWithParentheses(struct_members_vect[member_idx], ' ');
+			std::vector<std::string> struct_member_parts = StringUtil::SplitWithParentheses(struct_members_vect[member_idx], ' ');
 			if (struct_member_parts.size() != 2) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted struct type: ", type));
 			}
 			absl::StripAsciiWhitespace(&struct_member_parts[0]);
 			absl::StripAsciiWhitespace(&struct_member_parts[1]);
 			auto value_type = ParseLogicalType(struct_member_parts[1]);
-			struct_members.emplace_back(make_pair(struct_member_parts[0], value_type));
+			struct_members.emplace_back(std::make_pair(struct_member_parts[0], value_type));
 		}
 		return LogicalType::STRUCT(struct_members);
 	}
@@ -358,7 +358,7 @@ bool DBConfig::TryGetExtensionOption(const Identifier &name, ExtensionOption &re
 	return user_settings.TryGetExtensionOption(name, result);
 }
 
-void DBConfig::AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
+void DBConfig::AddExtensionOption(const Identifier &name, std::string description, LogicalType parameter,
                                   const Value &default_value, set_option_callback_t function,
                                   reset_option_callback_t reset_function, SetScope default_scope, bool no_reset_all,
                                   bool rebind, bool refuses_null, SettingAccess access) {
@@ -382,7 +382,7 @@ void DBConfig::AddExtensionOption(const Identifier &name, string description, Lo
 	}
 }
 
-void DBConfig::AddExtensionOption(const Identifier &name, string description, LogicalType parameter,
+void DBConfig::AddExtensionOption(const Identifier &name, std::string description, LogicalType parameter,
                                   const Value &default_value, set_option_callback_t function, SetScope default_scope,
                                   bool is_debug, bool is_deprecated) {
 	ExtensionOption extension_option(std::move(description), std::move(parameter), function, default_value,
@@ -419,7 +419,7 @@ bool DBConfig::IsInMemoryDatabase(const char *database_path) {
 	return false;
 }
 
-string DBConfig::SystemObjectName(std::string_view name) const {
+std::string DBConfig::SystemObjectName(std::string_view name) const {
 	return absl::StrCat(options.system_object_prefix, name);
 }
 
@@ -550,24 +550,24 @@ idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
 	return available_memory;
 }
 
-void DBConfig::SetDisabledCompressionMethods(const vector<CompressionType> &methods) {
-	lock_guard<mutex> guard(disabled_compression_lock);
+void DBConfig::SetDisabledCompressionMethods(const std::vector<CompressionType> &methods) {
+	absl::MutexLock guard(disabled_compression_lock);
 	disabled_compression_methods = methods;
 }
 
-vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
-	lock_guard<mutex> guard(disabled_compression_lock);
+std::vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
+	absl::MutexLock guard(disabled_compression_lock);
 	return disabled_compression_methods;
 }
 
-idx_t DBConfig::ParseMemoryLimit(const string &arg) {
+idx_t DBConfig::ParseMemoryLimit(const std::string &arg) {
 	if (arg[0] == '-' || arg == "null" || arg == "none") {
 		// infinite
 		return NumericLimits<idx_t>::Maximum();
 	}
 
 	idx_t result;
-	string error = StringUtil::TryParseFormattedBytes(arg, result);
+	std::string error = StringUtil::TryParseFormattedBytes(arg, result);
 
 	if (!error.empty()) {
 		if (error == "Memory cannot be negative") {
@@ -580,12 +580,12 @@ idx_t DBConfig::ParseMemoryLimit(const string &arg) {
 	return result;
 }
 
-optional_idx DBConfig::ParseMemoryLimitSlurm(const string &arg) {
+optional_idx DBConfig::ParseMemoryLimitSlurm(const std::string &arg) {
 	if (arg.empty()) {
 		return optional_idx();
 	}
 
-	string number_str = arg;
+	std::string number_str = arg;
 	idx_t multiplier = 1000LL * 1000LL; // Default to MB if no unit specified
 
 	// Check for SLURM-style suffixes
@@ -695,7 +695,7 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 	}
 }
 
-string DBConfig::UserAgent() const {
+std::string DBConfig::UserAgent() const {
 	const std::string_view version =
 	    options.product_version.empty() ? std::string_view(DuckDB::LibraryVersion()) : options.product_version;
 	const auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
@@ -712,7 +712,7 @@ const ExtensionCallbackManager &DBConfig::GetCallbackManager() const {
 	return *callback_manager;
 }
 
-string DBConfig::SanitizeAllowedPath(const string &path_p) const {
+std::string DBConfig::SanitizeAllowedPath(const std::string &path_p) const {
 	auto result = file_system->CanonicalizePath(path_p);
 	// allowed_directories/allowed_path always uses forward slashes regardless of the OS
 	auto path_sep = file_system->PathSeparator(path_p);
@@ -750,7 +750,7 @@ void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 	                        " in allowed_configs"));
 }
 
-void DBConfig::AddAllowedDirectory(const string &path) {
+void DBConfig::AddAllowedDirectory(const std::string &path) {
 	auto allowed_directory = SanitizeAllowedPath(path);
 	if (allowed_directory.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -760,41 +760,41 @@ void DBConfig::AddAllowedDirectory(const string &path) {
 	if (!absl::EndsWith(allowed_directory, "/")) {
 		allowed_directory += "/";
 	}
-	lock_guard<mutex> guard(allowed_paths_lock);
+	absl::MutexLock guard(allowed_paths_lock);
 	options.allowed_directories.insert(allowed_directory);
 }
 
-void DBConfig::AddAllowedPath(const string &path) {
+void DBConfig::AddAllowedPath(const std::string &path) {
 	auto allowed_path = SanitizeAllowedPath(path);
-	lock_guard<mutex> guard(allowed_paths_lock);
+	absl::MutexLock guard(allowed_paths_lock);
 	options.allowed_paths.insert(allowed_path);
 }
 
-void DBConfig::AddAllowedDatabasePath(const string &database_path) {
+void DBConfig::AddAllowedDatabasePath(const std::string &database_path) {
 	AddAllowedPath(database_path);
 	AddAllowedPath(absl::StrCat(database_path, ".wal"));
 	AddAllowedPath(absl::StrCat(database_path, ".wal.checkpoint"));
 	AddAllowedPath(absl::StrCat(database_path, ".wal.recovery"));
 }
 
-vector<string> DBConfig::GetAllowedDirectories() const {
-	lock_guard<mutex> guard(allowed_paths_lock);
-	return vector<string>(options.allowed_directories.begin(), options.allowed_directories.end());
+std::vector<std::string> DBConfig::GetAllowedDirectories() const {
+	absl::MutexLock guard(allowed_paths_lock);
+	return std::vector<std::string>(options.allowed_directories.begin(), options.allowed_directories.end());
 }
 
-vector<string> DBConfig::GetAllowedPaths() const {
-	lock_guard<mutex> guard(allowed_paths_lock);
-	return vector<string>(options.allowed_paths.begin(), options.allowed_paths.end());
+std::vector<std::string> DBConfig::GetAllowedPaths() const {
+	absl::MutexLock guard(allowed_paths_lock);
+	return std::vector<std::string>(options.allowed_paths.begin(), options.allowed_paths.end());
 }
 
-bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
+bool DBConfig::CanAccessFile(const std::string &input_path, FileType type) {
 	if (Settings::Get<EnableExternalAccessSetting>(*this)) {
 		// all external access is allowed
 		return true;
 	}
-	string path = SanitizeAllowedPath(input_path);
+	std::string path = SanitizeAllowedPath(input_path);
 
-	lock_guard<mutex> guard(allowed_paths_lock);
+	absl::MutexLock guard(allowed_paths_lock);
 	if (options.allowed_paths.count(path) > 0) {
 		// path is explicitly allowed
 		return true;
@@ -811,7 +811,7 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 		}
 	}
 
-	string prefix;
+	std::string prefix;
 	for (const auto &allowed_directory : options.allowed_directories) {
 		if (absl::StartsWith(path, allowed_directory)) {
 			prefix = allowed_directory;
@@ -827,7 +827,7 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 	return true;
 }
 
-void DBConfig::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {
+void DBConfig::SetHTTPUtil(const std::shared_ptr<HTTPUtil> &new_http_util) {
 	http_transport_manager->SetHTTPUtil(new_http_util);
 }
 

@@ -76,9 +76,9 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
 	const bool check_duplicates = list.length > 1;
 	if (check_duplicates) {
 		if (!sort_keys) {
-			sort_key_data = make_uniq<Vector>(LogicalType::BLOB, keys.size());
+			sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
 			MapVector::CreateKeySortKeys(keys, *sort_key_data);
-			sort_keys = make_uniq<VectorIterator<string_t>>(*sort_key_data);
+			sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
 		}
 		seen.clear();
 	}

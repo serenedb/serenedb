@@ -1,4 +1,4 @@
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 

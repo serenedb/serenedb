@@ -164,8 +164,8 @@ static LogicalType ClickHouseToLogicalType(const clickhouse::Type &type) {
 		auto &item_names = tuple_type.GetItemNames();
 		child_list_t<LogicalType> children;
 		for (idx_t i = 0; i < item_types.size(); i++) {
-			string name = i < item_names.size() ? item_names[i] : absl::StrCat("entry_", i);
-			children.push_back(make_pair(Identifier(std::move(name)), ClickHouseToLogicalType(*item_types[i])));
+			std::string name = i < item_names.size() ? item_names[i] : absl::StrCat("entry_", i);
+			children.push_back(std::make_pair(Identifier(std::move(name)), ClickHouseToLogicalType(*item_types[i])));
 		}
 		return LogicalType::STRUCT(std::move(children));
 	}
@@ -187,14 +187,14 @@ static LogicalType ClickHouseToLogicalType(const clickhouse::Type &type) {
 	}
 }
 
-LogicalType ClickHouseTypeStringToLogicalType(const string &type_str) {
+LogicalType ClickHouseTypeStringToLogicalType(const std::string &type_str) {
 	// LowCardinality is a storage-only wrapper that maps to the same LogicalType as its
 	// inner type, so strip it before constructing a column. CreateColumnByType on a
 	// top-level LowCardinality(Nullable(<numeric>)) throws while building its
 	// null-placeholder dictionary (GetNullItemForDictionary constructs a zero-byte
 	// numeric ItemView) -- a clickhouse-cpp quirk -- and would make every column of a
 	// table that has such a column unreadable at bind time.
-	static const string lc_prefix = "LowCardinality(";
+	static const std::string lc_prefix = "LowCardinality(";
 	if (type_str.rfind(lc_prefix, 0) == 0 && type_str.back() == ')') {
 		return ClickHouseTypeStringToLogicalType(
 		    type_str.substr(lc_prefix.size(), type_str.size() - lc_prefix.size() - 1));
@@ -543,17 +543,17 @@ void ClickHouseColumnToVector(const clickhouse::Column &col, Vector &out, idx_t 
 // identifiers and single-quoted string literals, both backslash-escaped -- the
 // exact configs the shared filter pushdown and order-by optimizer already use,
 // so the SELECT list, WHERE clause and DDL render an identifier identically.
-string ClickHouseQuoteIdentifier(std::string_view name) {
+std::string ClickHouseQuoteIdentifier(std::string_view name) {
 	auto config = dbconnector::query::QueryWriter::CreateConfig('`', dbconnector::query::QuoteEscapeStyle::BACKSLASH);
 	return dbconnector::query::QueryWriter::WriteQuotedAndEscaped(config, name);
 }
 
-string ClickHouseStringLiteral(std::string_view value) {
+std::string ClickHouseStringLiteral(std::string_view value) {
 	auto config = dbconnector::query::QueryWriter::CreateConfig('\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH);
 	return dbconnector::query::QueryWriter::WriteQuotedAndEscaped(config, value);
 }
 
-string ClickHouseValueLiteral(const Value &value) {
+std::string ClickHouseValueLiteral(const Value &value) {
 	if (value.IsNull()) {
 		return "NULL";
 	}
@@ -634,7 +634,7 @@ static bool ChildTypeNullable(const LogicalType &child) {
 	return child.id() != LogicalTypeId::LIST && child.id() != LogicalTypeId::STRUCT && child.id() != LogicalTypeId::MAP;
 }
 
-string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
+std::string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 	switch (type.id()) {
 	case LogicalTypeId::LIST: {
 		// ClickHouse forbids Nullable(Array(...)), so the array is never wrapped
@@ -650,7 +650,7 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 		// made Nullable (nested Array/Struct/Map fields cannot be).
 		return absl::StrCat("Tuple(",
 		                    absl::StrJoin(StructType::GetChildTypes(type), ", ",
-		                                  [](string *out, const std::pair<Identifier, LogicalType> &field) {
+		                                  [](std::string *out, const std::pair<Identifier, LogicalType> &field) {
 			                                  absl::StrAppend(out,
 			                                                  ClickHouseQuoteIdentifier(field.first.GetIdentifierName()),
 			                                                  " ",
@@ -670,7 +670,7 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 	default:
 		break;
 	}
-	auto base = [&]() -> string {
+	auto base = [&]() -> std::string {
 		switch (type.id()) {
 		case LogicalTypeId::BOOLEAN:
 			return "Bool";
@@ -723,7 +723,7 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 			// Enum8 fits 127 one-based ordinals; anything larger renders as Enum16. A member
 			// count beyond Int16 is delegated to ClickHouse, which rejects the DDL loudly on
 			// the first out-of-range ordinal.
-			const auto member = [&](string *out, idx_t i) {
+			const auto member = [&](std::string *out, idx_t i) {
 				absl::StrAppend(out, ClickHouseStringLiteral(EnumType::GetString(type, i).AsView()), " = ", i + 1);
 			};
 			return absl::StrCat(size <= 127 ? "Enum8(" : "Enum16(",
@@ -802,7 +802,7 @@ static void AppendEnumColumn(const clickhouse::ColumnRef &col, Vector &vec, idx_
 			typed->Append(static_cast<ORDINAL>(0), /*checkValue=*/false);
 			continue;
 		}
-		string label(data[row].GetData(), data[row].GetSize());
+		std::string label(data[row].GetData(), data[row].GetSize());
 		if (!enum_type || !enum_type->HasEnumName(label)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
 			                ERR_MSG("Unknown label \"", label, "\" for a ClickHouse Enum column"));
@@ -1037,7 +1037,7 @@ static void AppendScalarColumn(const clickhouse::ColumnRef &col, Vector &vec, id
 		// physically Array(Tuple(K,V)). Build that array one map-row at a time from
 		// the key/value child vectors, then wrap it in a ColumnMap and append.
 		auto map_type = col->Type()->As<clickhouse::MapType>();
-		string tuple_type =
+		std::string tuple_type =
 		    absl::StrCat("Tuple(", map_type->GetKeyType()->GetName(), ", ", map_type->GetValueType()->GetName(), ")");
 		auto array_col = clickhouse::CreateColumnByType(absl::StrCat("Array(", tuple_type, ")"));
 		// Parse the tuple type string once; per-row sub-columns are cheap empty clones.
@@ -1086,7 +1086,7 @@ static void AppendColumnFromVector(const clickhouse::ColumnRef &col, Vector &vec
 	AppendScalarColumn(col, vec, count);
 }
 
-clickhouse::ColumnRef ClickHouseColumnFromVector(const string &ch_type, Vector &vec, idx_t count) {
+clickhouse::ColumnRef ClickHouseColumnFromVector(const std::string &ch_type, Vector &vec, idx_t count) {
 	auto col = clickhouse::CreateColumnByType(ch_type);
 	if (!col) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -1102,10 +1102,10 @@ clickhouse::ColumnRef ClickHouseColumnFromVector(const string &ch_type, Vector &
 // so wrappers -- Nullable(Enum8(...)), LowCardinality(...), Array(IPv4) -- are
 // caught too; a plain String/FixedString type string contains none of these.
 static bool ClickHouseTypeTextDiverges(std::string_view ch_type) {
-	return ch_type.find("Enum8(") != string::npos || ch_type.find("Enum16(") != string::npos ||
-	       ch_type.find("IPv4") != string::npos || ch_type.find("IPv6") != string::npos ||
-	       ch_type.find("JSON") != string::npos || ch_type.find("Variant(") != string::npos ||
-	       ch_type.find("Dynamic") != string::npos;
+	return ch_type.find("Enum8(") != std::string::npos || ch_type.find("Enum16(") != std::string::npos ||
+	       ch_type.find("IPv4") != std::string::npos || ch_type.find("IPv6") != std::string::npos ||
+	       ch_type.find("JSON") != std::string::npos || ch_type.find("Variant(") != std::string::npos ||
+	       ch_type.find("Dynamic") != std::string::npos;
 }
 
 // The type-id switch below only sees the TOP-LEVEL DuckDB type, so a divergent
@@ -1116,8 +1116,8 @@ static bool ClickHouseTypeTextDiverges(std::string_view ch_type) {
 // UUID (half-swapped byte order) and the date family ("Date" also covers
 // Date32/DateTime/DateTime64: literals parse in the server's time zone).
 static bool ClickHouseInnerComparisonDiverges(std::string_view ch_type) {
-	return ch_type.find("Float32") != string::npos || ch_type.find("Float64") != string::npos ||
-	       ch_type.find("UUID") != string::npos || ch_type.find("Date") != string::npos;
+	return ch_type.find("Float32") != std::string::npos || ch_type.find("Float64") != std::string::npos ||
+	       ch_type.find("UUID") != std::string::npos || ch_type.find("Date") != std::string::npos;
 }
 
 static bool IsCompoundType(const LogicalType &duckdb_type) {

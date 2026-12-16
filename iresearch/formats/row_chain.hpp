@@ -10,16 +10,16 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/synchronization/mutex.h"
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
 template <class START, class ENTRY, idx_t ORIGINS>
 class RowChain {
 public:
-	using Transfers = array<ENTRY, ORIGINS>;
+	using Transfers = std::array<ENTRY, ORIGINS>;
 
 	void Assign(idx_t slots, const START &first) {
 		const absl::MutexLock guard(&lock);
@@ -116,9 +116,9 @@ private:
 	}
 
 	mutable absl::Mutex lock;
-	vector<Transfers> transfers ABSL_GUARDED_BY(lock);
-	vector<uint32_t> computing ABSL_GUARDED_BY(lock);
-	vector<START> starts ABSL_GUARDED_BY(lock);
+	std::vector<Transfers> transfers ABSL_GUARDED_BY(lock);
+	std::vector<uint32_t> computing ABSL_GUARDED_BY(lock);
+	std::vector<START> starts ABSL_GUARDED_BY(lock);
 	idx_t resolved ABSL_GUARDED_BY(lock) = 0;
 };
 

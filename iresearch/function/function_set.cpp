@@ -15,8 +15,8 @@ ScalarFunctionSet::ScalarFunctionSet(ScalarFunction fun) : FunctionSet(fun.name)
 	AddFunction(std::move(fun));
 }
 
-shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                           const vector<LogicalType> &arguments) {
+std::shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                           const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
@@ -33,8 +33,8 @@ AggregateFunctionSet::AggregateFunctionSet() : FunctionSet("") {
 AggregateFunctionSet::AggregateFunctionSet(Identifier name) : FunctionSet(std::move(name)) {
 }
 
-shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                                 const vector<LogicalType> &arguments) {
+std::shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                                 const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
@@ -48,8 +48,8 @@ shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments
 WindowFunctionSet::WindowFunctionSet() : FunctionSet("") {
 }
 
-shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                           const vector<LogicalType> &arguments) {
+std::shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                           const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
@@ -67,8 +67,8 @@ TableFunctionSet::TableFunctionSet(TableFunction fun) : FunctionSet(fun.name) {
 	AddFunction(std::move(fun));
 }
 
-shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(ClientContext &context,
-                                                                         const vector<LogicalType> &arguments) {
+std::shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(ClientContext &context,
+                                                                         const std::vector<LogicalType> &arguments) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);

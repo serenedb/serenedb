@@ -6,8 +6,8 @@
 
 namespace duckdb {
 
-CompiledGrammar::CompiledGrammar(MatcherAllocator &&allocator_p, unique_ptr<PEGKeywordHelper> &&keyword_helper_p,
-                                 unique_ptr<Tokenizer> &&tokenizer_p, compiled_rules_map_t &&rules_p,
+CompiledGrammar::CompiledGrammar(MatcherAllocator &&allocator_p, std::unique_ptr<PEGKeywordHelper> &&keyword_helper_p,
+                                 std::unique_ptr<Tokenizer> &&tokenizer_p, compiled_rules_map_t &&rules_p,
                                  const Matcher &program_matcher, const Matcher &top_level_statement_matcher)
     : allocator(std::move(allocator_p)), keyword_helper(std::move(keyword_helper_p)), tokenizer(std::move(tokenizer_p)),
       rules(std::move(rules_p)), program_matcher(program_matcher),
@@ -52,7 +52,7 @@ terminal_rule_overrides_t ParsedGrammar::BuildTerminalRuleOverrides(const PEGKey
 
 #include <absl/strings/match.h>
 
-	AddTerminalRuleOverride(overrides, "EndOfInput", make_uniq<EndOfInputMatcher>());
+	AddTerminalRuleOverride(overrides, "EndOfInput", std::make_unique<EndOfInputMatcher>());
 	for (auto &callback : terminal_rule_override_callbacks) {
 		callback(keyword_helper, overrides);
 	}
@@ -67,12 +67,12 @@ CompiledGrammar CompiledGrammar::Compile(ParsedGrammar &grammar) {
 		CheckReference(grammar, parsed_rule, expression);
 	}
 
-	auto keyword_helper = make_uniq<ParsedGrammarKeywordHelper>(grammar);
-	auto tokenizer = make_uniq<Tokenizer>(*keyword_helper);
+	auto keyword_helper = std::make_unique<ParsedGrammarKeywordHelper>(grammar);
+	auto tokenizer = std::make_unique<Tokenizer>(*keyword_helper);
 	compiled_rules_map_t rules;
 	for (auto &entry : grammar.rules) {
 		auto &rule = *entry.second;
-		rules.emplace(rule.name, make_uniq<CompiledGrammarRule>(rule.name, rule.transform_process, rule.collapsible,
+		rules.emplace(rule.name, std::make_unique<CompiledGrammarRule>(rule.name, rule.transform_process, rule.collapsible,
 		                                                        rule.generated_transform));
 	}
 

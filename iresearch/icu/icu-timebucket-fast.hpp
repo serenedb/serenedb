@@ -423,7 +423,7 @@ struct ICUTimeBucketFast {
 	static bool TryZonedBuckets(DataChunk &args, Vector &result, optional_ptr<Vector> origin_arg) {
 		interval_t width;
 		Kind kind;
-		string tz_name;
+		std::string tz_name;
 		if (!TryGetConstantWidth(args.data[0], width, kind) || !ICUConstantArgs::TryGetString(args.data[2], tz_name)) {
 			return false;
 		}

@@ -9,8 +9,8 @@ CreateSequenceInfo::CreateSequenceInfo()
       max_value(NumericLimits<int64_t>::Maximum()), start_value(1), cycle(false), cache(1) {
 }
 
-unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
-	auto result = make_uniq<CreateSequenceInfo>();
+std::unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
+	auto result = std::make_unique<CreateSequenceInfo>();
 	CopyProperties(*result);
 	result->usage_count = usage_count;
 	result->increment = increment;
@@ -27,7 +27,7 @@ unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateSequenceInfo::ToString() const {
+std::string CreateSequenceInfo::ToString() const {
 	const bool has_cache = cache != 1;
 	return absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
 	                    temporary ? " TEMPORARY" : "", " SEQUENCE ",

@@ -165,7 +165,7 @@ void Vector::Reinterpret(const Vector &other) {
 		Vector new_vector(this_type, nullptr);
 		new_vector.Reinterpret(DictionaryVector::Child(other));
 		auto &old_dict = buffer->Cast<DictionaryBuffer>();
-		auto new_entry = make_shared_ptr<DictionaryEntry>(std::move(new_vector));
+		auto new_entry = std::make_shared<DictionaryEntry>(std::move(new_vector));
 		// reinterpret re-mints the entry; the id and global flag are one contract and must survive together
 		new_entry->id = old_dict.GetEntry().id;
 		new_entry->global_dictionary = old_dict.GetEntry().global_dictionary;
@@ -271,7 +271,7 @@ void Vector::Initialize(VectorDataInitialization data_initialize, idx_t capacity
 	}
 }
 
-void Vector::AddAuxiliaryData(unique_ptr<AuxiliaryDataHolder> data) {
+void Vector::AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data) {
 	buffer->AddAuxiliaryData(std::move(data));
 }
 
@@ -284,7 +284,7 @@ void Vector::AddHeapReference(const Vector &other) {
 	if (!auxiliary_data) {
 		return;
 	}
-	AddAuxiliaryData(make_uniq<AuxiliaryDataSetHolder>(auxiliary_data));
+	AddAuxiliaryData(std::make_unique<AuxiliaryDataSetHolder>(auxiliary_data));
 }
 
 void Vector::Reserve(idx_t to_reserve_p) {
@@ -360,7 +360,7 @@ idx_t Vector::GetAllocationSize() const {
 	return Buffer().GetAllocationSize();
 }
 
-string Vector::ToString() const {
+std::string Vector::ToString() const {
 	auto count = size();
 	return absl::StrCat(VectorTypeToString(GetVectorType()), " ", GetType().ToString(), ": ", count, " = [ ",
 	                    Buffer().ToString(GetType(), count), "]");
@@ -451,7 +451,7 @@ void FillPart(PUT &put, ALLOC &alloc, idx_t size, FILL fill) {
 		fill(target);
 		return;
 	}
-	const auto temp = make_unsafe_uniq_array_uninitialized<data_t>(size);
+	const auto temp = std::make_unique_for_overwrite<data_t[]>(size);
 	fill(temp.get());
 	put(temp.get(), size);
 }
@@ -568,7 +568,7 @@ void Vector::SerializeParts(Serializer &serializer, const LogicalType &type, std
 		joined.Serialize(serializer);
 		return;
 	}
-	vector<SerializedPart> serialized(parts.size());
+	std::vector<SerializedPart> serialized(parts.size());
 	for (idx_t i = 0; i < parts.size(); i++) {
 		serialized[i].vector = parts[i];
 		serialized[i].count = parts[i]->size();
@@ -643,7 +643,7 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 			auto list_size = ListVector::GetListSize(*this);
 
 			// serialize the list entries in a flat array
-			auto entries = make_unsafe_uniq_array_uninitialized<list_entry_t>(count);
+			auto entries = std::make_unique_for_overwrite<list_entry_t[]>(count);
 			auto source_array = UnifiedVectorFormat::GetData<list_entry_t>(vdata);
 			for (idx_t i = 0; i < count; i++) {
 				auto idx = vdata.sel->get_index(i);
@@ -687,9 +687,9 @@ void Vector::Serialize(Serializer &serializer, bool compressed_serialization) {
 class StringDeserializeHolder : public AuxiliaryDataHolder {
 public:
 	explicit StringDeserializeHolder(idx_t size) {
-		data = unique_ptr<data_t[]>(new data_t[size]);
+		data = std::unique_ptr<data_t[]>(new data_t[size]);
 	}
-	unique_ptr<data_t[]> data;
+	std::unique_ptr<data_t[]> data;
 };
 
 void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
@@ -730,7 +730,7 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 	} else if (logical_type.id() == LogicalTypeId::GEOMETRY) {
 		auto blobs = FlatVector::GetDataMutable<string_t>(*this);
 		deserializer.ReadList(102, "data", [&](Deserializer::List &list, idx_t i) {
-			auto geom = list.ReadElement<string>();
+			auto geom = list.ReadElement<std::string>();
 			if (validity.RowIsValid(i)) {
 				blobs[i] = StringVector::AddStringOrBlob(*this, geom);
 			}
@@ -741,10 +741,10 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 			auto strings = FlatVector::GetDataMutable<string_t>(*this);
 			auto byte_data_length = deserializer.ReadProperty<optional_idx>(107, "byte_data_length").GetIndex();
 			auto length_data_length = count * sizeof(uint32_t);
-			auto length_data = make_unsafe_uniq_array_uninitialized<data_t>(length_data_length);
+			auto length_data = std::make_unique_for_overwrite<data_t[]>(length_data_length);
 			deserializer.ReadProperty(108, "length_data", length_data.get(), length_data_length);
 
-			auto byte_data_buffer = make_uniq<StringDeserializeHolder>(byte_data_length);
+			auto byte_data_buffer = std::make_unique<StringDeserializeHolder>(byte_data_length);
 			// directly read into a string buffer we can glue to the vector
 			deserializer.ReadProperty(109, "byte_data", byte_data_buffer->data.get(), byte_data_length);
 			auto lengths_read_ptr = reinterpret_cast<uint32_t *>(length_data.get());

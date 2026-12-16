@@ -25,7 +25,7 @@ PostgresDelete::PostgresDelete(PhysicalPlan &physical_plan, LogicalOperator &op,
 //===--------------------------------------------------------------------===//
 // States
 //===--------------------------------------------------------------------===//
-string GetDeleteSQL(const PostgresTableEntry &table, const string &ctid_list) {
+std::string GetDeleteSQL(const PostgresTableEntry &table, const std::string &ctid_list) {
 	return absl::StrCat("DELETE FROM ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()),
 	                    ".", PostgresUtils::QuotePostgresIdentifier(table.name.GetIdentifierName()),
 	                    " WHERE ctid IN (", ctid_list, ")");
@@ -37,7 +37,7 @@ public:
 	}
 
 	PostgresTableEntry &table;
-	string ctid_list;
+	std::string ctid_list;
 	idx_t delete_count;
 
 	void Flush(ClientContext &context) {
@@ -50,11 +50,11 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PostgresDelete::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresDelete::GetGlobalSinkState(ClientContext &context) const {
 	auto &postgres_table = table.Cast<PostgresTableEntry>();
 
 	auto &transaction = PostgresTransaction::Get(context, postgres_table.catalog);
-	auto result = make_uniq<PostgresDeleteGlobalState>(postgres_table);
+	auto result = std::make_unique<PostgresDeleteGlobalState>(postgres_table);
 	return std::move(result);
 }
 
@@ -107,12 +107,12 @@ SourceResultType PostgresDelete::GetDataInternal(ExecutionContext &context, Data
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string PostgresDelete::GetName() const {
+std::string PostgresDelete::GetName() const {
 	return "PG_DELETE";
 }
 
-InsertionOrderPreservingMap<string> PostgresDelete::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PostgresDelete::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table.name.GetIdentifierName();
 	return result;
 }

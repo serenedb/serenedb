@@ -41,7 +41,7 @@ std::optional<duckdb::TableIndex> SingleReferencedTableIndex(
 
 bool TryClaimIResearchConjunct(
   irs::BooleanFilter& root,
-  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,
   const connector::ExpressionGetter& expr_getter,
   duckdb::ClientContext& context, connector::FilterScorers* scorers = nullptr);

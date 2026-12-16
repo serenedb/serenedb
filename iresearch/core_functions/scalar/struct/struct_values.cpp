@@ -53,7 +53,7 @@ static void StructValuesFunction(DataChunk &args, ExpressionState &state, Vector
 }
 
 // Ensure input is a STRUCT, set return type to an unnamed STRUCT with same child types
-static unique_ptr<FunctionData> StructValuesBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructValuesBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	const auto arg_type = arguments[0]->GetReturnType();
@@ -66,7 +66,7 @@ static unique_ptr<FunctionData> StructValuesBind(BindScalarFunctionInput &input)
 	bound_function.GetArguments()[0] = arg_type;
 
 	// Build unnamed TUPLE child list using only the types
-	vector<LogicalType> unnamed_children;
+	std::vector<LogicalType> unnamed_children;
 	auto &children = StructType::GetChildTypes(arguments[0]->GetReturnType());
 	unnamed_children.reserve(children.size());
 	for (auto &child : children) {

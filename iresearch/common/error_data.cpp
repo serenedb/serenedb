@@ -4,7 +4,7 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -19,8 +19,8 @@
 
 namespace duckdb {
 
-string SqlState(int code) {
-	string text(5, '0');
+std::string SqlState(int code) {
+	std::string text(5, '0');
 	for (int i = 0; i < 5; ++i) {
 		text[i] = static_cast<char>(PGUNSIXBIT(code >> (6 * i)));
 	}
@@ -94,13 +94,13 @@ const irs::pg::SqlErrorData &ErrorData::NoError() {
 	return no_error;
 }
 
-string ErrorData::SanitizeErrorMessage(string error) {
+std::string ErrorData::SanitizeErrorMessage(std::string error) {
 	return absl::StrReplaceAll(error, {{std::string_view("\0", 1), "\\0"}});
 }
 
-string ErrorData::ConstructFinalMessage(std::string_view query) const {
+std::string ErrorData::ConstructFinalMessage(std::string_view query) const {
 	const bool internal = IsInternal();
-	string resolved_stack_trace;
+	std::string resolved_stack_trace;
 	std::string_view stack_trace;
 	if (auto entry = extra_info.find("stack_trace"); entry != extra_info.end()) {
 		stack_trace = entry->second;
@@ -216,7 +216,7 @@ void ErrorData::AddContext(std::string_view line) {
 	if (!error || type != ExceptionType::INVALID) {
 		return;
 	}
-	error->context = error->context.empty() ? string(line) : absl::StrCat(error->context, "\n", line);
+	error->context = error->context.empty() ? std::string(line) : absl::StrCat(error->context, "\n", line);
 	exception_ptr = nullptr;
 }
 

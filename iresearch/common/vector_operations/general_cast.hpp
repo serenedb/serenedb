@@ -28,7 +28,7 @@ struct HandleVectorCastError {
 	}
 
 	template <class RESULT_TYPE, class MASK_TYPE>
-	static RESULT_TYPE Operation(const string &error_message, MASK_TYPE &mask, idx_t idx, VectorTryCastData &cast_data,
+	static RESULT_TYPE Operation(const std::string &error_message, MASK_TYPE &mask, idx_t idx, VectorTryCastData &cast_data,
 	                             int sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION) {
 		if (NeedsMessage(cast_data)) {
 			HandleCastError::AssignError(error_message, cast_data.parameters, sqlstate);

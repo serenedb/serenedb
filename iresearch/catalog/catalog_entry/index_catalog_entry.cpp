@@ -29,8 +29,8 @@ IndexCatalogEntry::IndexCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	}
 }
 
-unique_ptr<CreateInfo> IndexCatalogEntry::GetInfo() const {
-	auto result = make_uniq<CreateIndexInfo>();
+std::unique_ptr<CreateInfo> IndexCatalogEntry::GetInfo() const {
+	auto result = std::make_unique<CreateIndexInfo>();
 	result->SetQualifiedName(GetQualifiedName(name));
 	result->table = GetTableName();
 	result->table_oid = table_oid;
@@ -66,7 +66,7 @@ optional_ptr<CatalogEntry> IndexCatalogEntry::GetRelation(CatalogTransaction tra
 	return ParentSchema(transaction).GetEntry(transaction, CatalogType::TABLE_ENTRY, GetTableName());
 }
 
-string IndexCatalogEntry::ToSQL() const {
+std::string IndexCatalogEntry::ToSQL() const {
 	auto info = GetInfo();
 	info->StripCatalogQualification();
 	return info->ToString();

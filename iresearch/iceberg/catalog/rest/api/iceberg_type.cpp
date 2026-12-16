@@ -19,8 +19,8 @@
 
 namespace duckdb {
 
-static string ConvertBlobDefault(const string_t &str) {
-	string result;
+static std::string ConvertBlobDefault(const string_t &str) {
+	std::string result;
 	result.resize(str.GetSize() * 2);
 	idx_t str_idx = 0;
 	auto data = str.GetData();
@@ -37,7 +37,7 @@ static string ConvertBlobDefault(const string_t &str) {
 	return result;
 }
 
-string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {
+std::string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::INTEGER:
 		return "int";
@@ -275,21 +275,21 @@ int32_t IcebergTypeHelper::MinimumFormatVersion(const LogicalType &type) {
 	}
 }
 
-rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const string &name, const LogicalType &type,
-                                                                       bool required, const string &doc,
+rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std::string &name, const LogicalType &type,
+                                                                       bool required, const std::string &doc,
                                                                        const Value &default_val,
                                                                        const std::function<idx_t()> &get_next_id,
                                                                        idx_t iceberg_version) {
 	rest_api_objects::StructField result;
 	result.id = static_cast<int32_t>(get_next_id());
 	result.name = name;
-	result.type = make_uniq<rest_api_objects::Type>();
+	result.type = std::make_unique<rest_api_objects::Type>();
 	result.required = required;
 	if (!doc.empty()) {
 		result._doc = doc;
 	}
 
-	case_insensitive_map_t<reference<const Value>> child_defaults;
+	case_insensitive_map_t<std::reference_wrapper<const Value>> child_defaults;
 	if (!default_val.IsNull() && type.id() != LogicalTypeId::STRUCT) {
 		result.initial_default = IcebergTypeHelper::PrimitiveTypeFromValue(default_val);
 		if (iceberg_version >= 3) {
@@ -331,7 +331,7 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const str
 			auto &child_name = child.first;
 			auto &child_type = child.second;
 			auto child_default = !default_val.IsNull() ? StructValue::GetChildren(default_val)[i] : Value();
-			auto struct_child = make_uniq<rest_api_objects::StructField>(IcebergTypeHelper::CreateIcebergRestType(
+			auto struct_child = std::make_unique<rest_api_objects::StructField>(IcebergTypeHelper::CreateIcebergRestType(
 			    child_name.GetIdentifierName(), child_type, false, "", child_default, get_next_id, iceberg_version));
 			rest_type.struct_type->fields.push_back(std::move(struct_child));
 		}

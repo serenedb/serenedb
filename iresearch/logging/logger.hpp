@@ -89,7 +89,7 @@ public:
 	DUCKDB_API static Logger &Get(const ClientContext &client_context);
 	DUCKDB_API static Logger &Get(const FileOpener &opener);
 	DUCKDB_API static Logger &Get(const DatabaseInstance &db);
-	DUCKDB_API static Logger &Get(const shared_ptr<Logger> &logger);
+	DUCKDB_API static Logger &Get(const std::shared_ptr<Logger> &logger);
 
 	template <class T>
 	static void Flush(T &log_context_source) {
@@ -111,14 +111,14 @@ protected:
 protected:
 	LogManager &manager;
 	// Lock-free gate read by LogEnabled(). NopLogger leaves it false; enabled loggers set it true.
-	atomic<bool> log_enabled = false;
+	std::atomic<bool> log_enabled = false;
 };
 
 // Thread-safe logger
 class ThreadSafeLogger : public Logger {
 public:
-	explicit ThreadSafeLogger(shared_ptr<const LogConfig> config_p, LoggingContext &context_p, LogManager &manager);
-	explicit ThreadSafeLogger(shared_ptr<const LogConfig> config_p, RegisteredLoggingContext context_p,
+	explicit ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, LoggingContext &context_p, LogManager &manager);
+	explicit ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, RegisteredLoggingContext context_p,
 	                          LogManager &manager);
 
 	// Main Logger API
@@ -134,10 +134,10 @@ public:
 	}
 
 protected:
-	const shared_ptr<const LogConfig> config;
-	mutex lock;
+	const std::shared_ptr<const LogConfig> config;
+	absl::Mutex lock;
 	LoggingContext context;
-	atomic<idx_t> context_id;
+	std::atomic<idx_t> context_id;
 };
 
 // Thread-safe Logger with mutable log settings
@@ -163,10 +163,10 @@ public:
 
 protected:
 	// Atomics for lock-free log setting checks (enabled lives in the base as log_enabled)
-	atomic<LogMode> mode;
-	atomic<LogLevel> level;
+	std::atomic<LogMode> mode;
+	std::atomic<LogLevel> level;
 
-	mutex lock;
+	absl::Mutex lock;
 	LogConfig config;
 	const RegisteredLoggingContext context;
 };

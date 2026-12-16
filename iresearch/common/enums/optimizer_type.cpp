@@ -69,8 +69,8 @@ std::string_view OptimizerTypeToString(OptimizerType type) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid optimizer type"));
 }
 
-vector<string> ListAllOptimizers() {
-	vector<string> result;
+std::vector<std::string> ListAllOptimizers() {
+	std::vector<std::string> result;
 	for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
 		result.push_back(internal_optimizer_types[i].name);
 	}
@@ -84,7 +84,7 @@ OptimizerType OptimizerTypeFromString(std::string_view str) {
 		}
 	}
 	// optimizer not found, construct candidate list
-	vector<string> optimizer_names;
+	std::vector<std::string> optimizer_names;
 	for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
 		optimizer_names.emplace_back(internal_optimizer_types[i].name);
 	}

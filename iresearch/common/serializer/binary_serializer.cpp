@@ -30,7 +30,7 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id, const char *ta
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 		                ERR_MSG("Duplicate field id/tag in field: \"", tag, "\":", field_id, ", other fields: ",
 		                        absl::StrJoin(seen_fields, "",
-		                                      [](string *out, const pair<const char *, field_id_t> &field) {
+		                                      [](std::string *out, const std::pair<const char *, field_id_t> &field) {
 			                                      absl::StrAppend(out, "\"", field.first, "\":", field.second, " ");
 		                                      })));
 	}
@@ -155,7 +155,7 @@ void BinarySerializer::WriteValue(double value) {
 	Write(value);
 }
 
-void BinarySerializer::WriteValue(const string &value) {
+void BinarySerializer::WriteValue(const std::string &value) {
 	auto len = NumericCast<uint32_t>(value.length());
 	VarIntEncode(len);
 	WriteData(value.c_str(), len);

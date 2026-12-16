@@ -43,7 +43,7 @@ struct TaskSchedulerThread {
 	explicit TaskSchedulerThread(std::function<void()> entry) {
 		// Box the entry on the heap so it can pass through pthread's void* arg;
 		// the running thread adopts and frees it in Trampoline.
-		auto boxed_entry = make_uniq<std::function<void()>>(std::move(entry));
+		auto boxed_entry = std::make_unique<std::function<void()>>(std::move(entry));
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
 		pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
@@ -60,13 +60,13 @@ struct TaskSchedulerThread {
 	bool IsCurrentThread() const {
 		return pthread_equal(handle, pthread_self()) != 0;
 	}
-	void SetAffinity(const vector<int> &, idx_t) {
+	void SetAffinity(const std::vector<int> &, idx_t) {
 	}
-	void SetAffinityAll(const vector<int> &) {
+	void SetAffinityAll(const std::vector<int> &) {
 	}
 
 	static void *Trampoline(void *arg) {
-		unique_ptr<std::function<void()>> fn(static_cast<std::function<void()> *>(arg));
+		std::unique_ptr<std::function<void()>> fn(static_cast<std::function<void()> *>(arg));
 		(*fn)();
 		return nullptr;
 	}
@@ -84,7 +84,7 @@ struct TaskSchedulerThread {
 	bool IsCurrentThread() const {
 		return internal_thread.get_id() == std::this_thread::get_id();
 	}
-	void SetAffinity(const vector<int> &available_cpus, idx_t thread_idx) {
+	void SetAffinity(const std::vector<int> &available_cpus, idx_t thread_idx) {
 #if defined(__GLIBC__)
 		if (thread_idx < available_cpus.size()) {
 			const auto cpu_id = available_cpus[thread_idx];
@@ -96,7 +96,7 @@ struct TaskSchedulerThread {
 		}
 #endif
 	}
-	void SetAffinityAll(const vector<int> &available_cpus) {
+	void SetAffinityAll(const std::vector<int> &available_cpus) {
 #if defined(__GLIBC__)
 		if (available_cpus.empty()) {
 			return;
@@ -110,15 +110,15 @@ struct TaskSchedulerThread {
 #endif
 	}
 
-	thread internal_thread;
+	std::thread internal_thread;
 };
 
 #endif
 
 struct TaskSchedulerSpare {
-	unique_ptr<TaskSchedulerThread> thread;
-	atomic<bool> marker {true};
-	atomic<bool> done {false};
+	std::unique_ptr<TaskSchedulerThread> thread;
+	std::atomic<bool> marker {true};
+	std::atomic<bool> done {false};
 };
 
 TaskSchedulerPool::TaskSchedulerPool(DatabaseInstance &db_p)
@@ -137,14 +137,14 @@ idx_t TaskSchedulerPool::NumberOfThreads() {
 }
 
 #ifndef DUCKDB_NO_THREADS
-static vector<int> GetProcessCPUMask() {
+static std::vector<int> GetProcessCPUMask() {
 #if defined(__GLIBC__)
 	cpu_set_t cpuset;
 	CPU_ZERO(&cpuset);
 	if (sched_getaffinity(getpid(), sizeof(cpu_set_t), &cpuset) != 0) {
 		return {};
 	}
-	vector<int> available_cpus;
+	std::vector<int> available_cpus;
 	for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
 		if (CPU_ISSET(cpu, &cpuset)) {
 			available_cpus.push_back(cpu);
@@ -158,7 +158,7 @@ static vector<int> GetProcessCPUMask() {
 
 // Returns the available CPU ids when the pool should pin its threads, or an empty vector to skip pinning.
 // Thread count means the number of threads that the pool should contain.
-static vector<int> GetAvailableCPUsForPinning(ThreadPinMode pin_thread_mode, idx_t thread_count,
+static std::vector<int> GetAvailableCPUsForPinning(ThreadPinMode pin_thread_mode, idx_t thread_count,
                                               idx_t external_threads) {
 	if (pin_thread_mode == ThreadPinMode::OFF) {
 		return {};
@@ -185,14 +185,14 @@ static vector<int> GetAvailableCPUsForPinning(ThreadPinMode pin_thread_mode, idx
 #endif
 
 #ifndef DUCKDB_NO_THREADS
-static void ThreadExecuteTasks(TaskScheduler *scheduler, atomic<bool> *marker) {
+static void ThreadExecuteTasks(TaskScheduler *scheduler, std::atomic<bool> *marker) {
 	scheduler->ExecuteForever(marker);
 }
 #endif
 
 void TaskSchedulerPool::ReapSpares() {
 #ifndef DUCKDB_NO_THREADS
-	std::erase_if(spares, [](const unique_ptr<TaskSchedulerSpare> &spare) {
+	std::erase_if(spares, [](const std::unique_ptr<TaskSchedulerSpare> &spare) {
 		if (!spare->done.load()) {
 			return false;
 		}
@@ -204,9 +204,9 @@ void TaskSchedulerPool::ReapSpares() {
 
 void TaskSchedulerPool::StopSpares(TaskScheduler &scheduler) {
 #ifndef DUCKDB_NO_THREADS
-	vector<unique_ptr<TaskSchedulerSpare>> stopped;
+	std::vector<std::unique_ptr<TaskSchedulerSpare>> stopped;
 	{
-		lock_guard<mutex> guard(spare_lock);
+		absl::MutexLock guard(spare_lock);
 		spares_stopped = true;
 		for (auto &spare : spares) {
 			spare->marker = false;
@@ -223,14 +223,14 @@ void TaskSchedulerPool::StopSpares(TaskScheduler &scheduler) {
 
 bool TaskSchedulerPool::SpawnSpare(TaskScheduler &scheduler) {
 #ifndef DUCKDB_NO_THREADS
-	lock_guard<mutex> guard(spare_lock);
+	absl::MutexLock guard(spare_lock);
 	if (spares_stopped) {
 		return false;
 	}
 	ReapSpares();
-	auto spare = make_uniq<TaskSchedulerSpare>();
+	auto spare = std::make_unique<TaskSchedulerSpare>();
 	try {
-		spare->thread = make_uniq<TaskSchedulerThread>([&scheduler, spare_ptr = spare.get()] {
+		spare->thread = std::make_unique<TaskSchedulerThread>([&scheduler, spare_ptr = spare.get()] {
 			scheduler.ExecuteSpare(&spare_ptr->marker);
 			spare_ptr->done = true;
 		});
@@ -261,7 +261,7 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 	if (destroy) {
 		StopSpares(scheduler);
 	} else if (spares_stopped.load(std::memory_order_relaxed)) {
-		lock_guard<mutex> guard(spare_lock);
+		absl::MutexLock guard(spare_lock);
 		spares_stopped = false;
 	}
 
@@ -274,7 +274,7 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 	// Resolve thread pinning once: it applies both to the kept caller (re-pinned to its new index below) and to the
 	// threads spawned afterwards.
 	const auto available_cpus = GetAvailableCPUsForPinning(pin_thread_mode, new_thread_count, external_threads);
-	const auto process_cpus = available_cpus.empty() ? GetProcessCPUMask() : vector<int>();
+	const auto process_cpus = available_cpus.empty() ? GetProcessCPUMask() : std::vector<int>();
 
 	// Stop every worker except the calling thread, detecting it in the same pass. A SET threads runs on the session's
 	// own pool worker, which cannot join itself, so it is kept alive and reconciled by the spawn step below. We stop
@@ -325,10 +325,10 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 
 		for (idx_t i = 0; i < create_new_threads; i++) {
 			// launch a thread and assign it a cancellation marker
-			auto marker = unique_ptr<atomic<bool>>(new atomic<bool>(true));
-			unique_ptr<TaskSchedulerThread> thread_wrapper;
+			auto marker = std::unique_ptr<std::atomic<bool>>(new std::atomic<bool>(true));
+			std::unique_ptr<TaskSchedulerThread> thread_wrapper;
 			try {
-				thread_wrapper = make_uniq<TaskSchedulerThread>(
+				thread_wrapper = std::make_unique<TaskSchedulerThread>(
 				    [&scheduler, marker_ptr = marker.get()] { ThreadExecuteTasks(&scheduler, marker_ptr); });
 				if (!available_cpus.empty()) {
 					thread_wrapper->SetAffinity(available_cpus, threads.size());

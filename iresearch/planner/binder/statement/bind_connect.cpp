@@ -38,7 +38,7 @@ BoundStatement Binder::Bind(ConnectStatement &stmt) {
 		BindExternalResource(*stmt.info->external_resource);
 	}
 
-	result.plan = make_uniq<LogicalConnect>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalConnect>(std::move(stmt.info));
 
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;
@@ -51,7 +51,7 @@ BoundStatement Binder::Bind(DisconnectStatement &stmt) {
 	result.types = {LogicalType::BOOLEAN};
 	result.names = {"Success"};
 
-	result.plan = make_uniq<LogicalDisconnect>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalDisconnect>(std::move(stmt.info));
 
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;

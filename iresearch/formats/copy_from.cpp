@@ -10,10 +10,10 @@ namespace duckdb {
 
 namespace {
 
-vector<unique_ptr<Expression>> BindDefaults(ClientContext &context, TableCatalogEntry &table,
-                                            const vector<Identifier> &names) {
+std::vector<std::unique_ptr<Expression>> BindDefaults(ClientContext &context, TableCatalogEntry &table,
+                                            const std::vector<Identifier> &names) {
 	auto binder = Binder::CreateTableBinder(context, table.ParentSchema(context));
-	vector<unique_ptr<Expression>> defaults;
+	std::vector<std::unique_ptr<Expression>> defaults;
 	defaults.reserve(names.size());
 	for (auto &name : names) {
 		auto &column = table.GetColumn(name);
@@ -31,7 +31,7 @@ vector<unique_ptr<Expression>> BindDefaults(ClientContext &context, TableCatalog
 
 void DuckDBDefaults(CopyInfo &info) {
 	auto &options = info.options;
-	options.try_emplace("allow_quoted_nulls", vector<Value> {Value::BOOLEAN(false)});
+	options.try_emplace("allow_quoted_nulls", std::vector<Value> {Value::BOOLEAN(false)});
 	if (info.is_format_auto_detected || options.contains("auto_detect")) {
 		return;
 	}
@@ -40,19 +40,19 @@ void DuckDBDefaults(CopyInfo &info) {
 		delimiter_given |= option.first.StartsWith("delim") || option.first.StartsWith("sep");
 	}
 	if (!delimiter_given) {
-		options.emplace("delimiter", vector<Value> {Value(",")});
+		options.emplace("delimiter", std::vector<Value> {Value(",")});
 	}
-	auto quote = options.try_emplace("quote", vector<Value> {Value("\"")}).first->second;
+	auto quote = options.try_emplace("quote", std::vector<Value> {Value("\"")}).first->second;
 	options.try_emplace("escape", std::move(quote));
-	options.try_emplace("comment", vector<Value> {Value("")});
-	options.try_emplace("skip", vector<Value> {Value::BIGINT(0)});
-	options.try_emplace("header", vector<Value> {Value::BOOLEAN(false)});
+	options.try_emplace("comment", std::vector<Value> {Value("")});
+	options.try_emplace("skip", std::vector<Value> {Value::BIGINT(0)});
+	options.try_emplace("header", std::vector<Value> {Value::BOOLEAN(false)});
 }
 
 } // namespace
 
-unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
-                                              vector<Identifier> &expected_names, vector<LogicalType> &expected_types,
+std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
+                                              std::vector<Identifier> &expected_names, std::vector<LogicalType> &expected_types,
                                               CopyFormat format, bool end_marker_stripped) {
 	auto options = ParseCopyFormatOptions(format, true, input.info.options);
 	input.tf.get_partition_data = nullptr;
@@ -64,7 +64,7 @@ unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyFromFu
 		return TableFunctionMultiFileWrapper::MultiFileBindCopy(context, duckdb_input, expected_names, expected_types);
 	}
 	CheckCopyFormatOptions(options, true);
-	auto rules = make_shared_ptr<CopyFromRules>();
+	auto rules = std::make_shared<CopyFromRules>();
 	rules->table = input.info.GetQualifiedName().Name().GetIdentifierName();
 	rules->names.reserve(expected_names.size());
 	for (auto &name : expected_names) {

@@ -19,14 +19,14 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Plan Merge Into
 //===--------------------------------------------------------------------===//
-unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &catalog, ClientContext &context,
+std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &catalog, ClientContext &context,
                                                           LogicalMergeInto &op, PhysicalPlanGenerator &planner,
                                                           BoundMergeIntoAction &action, PhysicalOperator &child_plan) {
-	auto result = make_uniq<MergeIntoOperator>();
+	auto result = std::make_unique<MergeIntoOperator>();
 
 	result->action_type = action.action_type;
 	result->condition = std::move(action.condition);
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	for (auto &constraint : op.bound_constraints) {
 		bound_constraints.push_back(constraint->Copy());
 	}
@@ -55,7 +55,7 @@ unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &catal
 	}
 	case MergeActionType::MERGE_DELETE: {
 		LogicalDelete delete_op(op.table, TableIndex(0));
-		auto ref = make_uniq<BoundReferenceExpression>(LogicalType::BIGINT, op.row_id_start);
+		auto ref = std::make_unique<BoundReferenceExpression>(LogicalType::BIGINT, op.row_id_start);
 		delete_op.expressions.push_back(std::move(ref));
 		delete_op.bound_constraints = std::move(bound_constraints);
 		result->op = catalog.PlanDelete(context, planner, delete_op, child_plan);
@@ -92,13 +92,13 @@ PhysicalOperator &PostgresCatalog::PlanMergeInto(ClientContext &context, Physica
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 		                ERR_MSG("RETURNING is not implemented for Postgres yet"));
 	}
-	map<MergeActionCondition, vector<unique_ptr<MergeIntoOperator>>> actions;
+	std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoOperator>>> actions;
 
 	// plan the merge into clauses
 	// disable parallelism when we have multiple operations
 	idx_t append_count = 0;
 	for (auto &entry : op.actions) {
-		vector<unique_ptr<MergeIntoOperator>> planned_actions;
+		std::vector<std::unique_ptr<MergeIntoOperator>> planned_actions;
 		for (auto &action : entry.second) {
 			if (action->action_type == MergeActionType::MERGE_INSERT ||
 			    action->action_type == MergeActionType::MERGE_UPDATE ||

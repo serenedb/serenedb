@@ -2,16 +2,16 @@
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/parallel/task_scheduler.hpp"
 
 namespace duckdb {
 
 InterruptState::InterruptState() : mode(InterruptMode::NO_INTERRUPTS) {
 }
-InterruptState::InterruptState(weak_ptr<Task> task) : mode(InterruptMode::TASK), current_task(std::move(task)) {
+InterruptState::InterruptState(std::weak_ptr<Task> task) : mode(InterruptMode::TASK), current_task(std::move(task)) {
 }
-InterruptState::InterruptState(weak_ptr<InterruptDoneSignalState> signal_state_p)
+InterruptState::InterruptState(std::weak_ptr<InterruptDoneSignalState> signal_state_p)
     : mode(InterruptMode::BLOCKING), signal_state(std::move(signal_state_p)) {
 }
 

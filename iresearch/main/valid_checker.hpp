@@ -10,7 +10,7 @@
 
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 
 namespace duckdb {
 class AttachedDatabase;
@@ -26,30 +26,30 @@ public:
 	DUCKDB_API static ValidChecker &Get(AttachedDatabase &db);
 	DUCKDB_API static ValidChecker &Get(MetaTransaction &transaction);
 
-	DUCKDB_API void Invalidate(string error);
+	DUCKDB_API void Invalidate(std::string error);
 	DUCKDB_API bool IsInvalidated();
-	DUCKDB_API string InvalidatedMessage();
+	DUCKDB_API std::string InvalidatedMessage();
 
 	template <class T>
 	static bool IsInvalidated(T &o) {
 		return Get(o).IsInvalidated();
 	}
 	template <class T>
-	static void Invalidate(T &o, string error) {
+	static void Invalidate(T &o, std::string error) {
 		Get(o).Invalidate(std::move(error));
 	}
 
 	template <class T>
-	static string InvalidatedMessage(T &o) {
+	static std::string InvalidatedMessage(T &o) {
 		return Get(o).InvalidatedMessage();
 	}
 
 private:
-	mutex invalidate_lock;
+	absl::Mutex invalidate_lock;
 	//! Set to true when encountering a fatal exception.
-	atomic<bool> is_invalidated;
+	std::atomic<bool> is_invalidated;
 	//! The message invalidating the database instance.
-	string invalidated_msg;
+	std::string invalidated_msg;
 	//! The database instance.
 	DatabaseInstance &db;
 	//! Which scope this checker represents — controls whether the

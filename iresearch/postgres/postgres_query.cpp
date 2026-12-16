@@ -27,15 +27,15 @@ static bool ExtractFlag(TableFunctionBindInput &input, std::string_view name, bo
 	return default_val;
 }
 
-static unique_ptr<FunctionData> BindDML(ClientContext &context, TableFunctionBindInput &input,
-                                        vector<LogicalType> &return_types, vector<Identifier> &names,
+static std::unique_ptr<FunctionData> BindDML(ClientContext &context, TableFunctionBindInput &input,
+                                        std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
                                         PostgresCatalog &pg_catalog, PostgresConnection &con, std::string sql,
                                         bool use_transaction, PostgresParameters params = PostgresParameters()) {
 	// The statement returns no result columns: it's a command (DDL, or DML without RETURNING).
 	// Instead of failing, run it as a command and return a single-row Success result. We reuse
 	// the prepare/describe just done — no extra round-trip — and defer execution to
 	// InitGlobalState (execution time, not bind, so EXPLAIN does not run it).
-	auto result = make_uniq<PostgresBindData>(context);
+	auto result = std::make_unique<PostgresBindData>(context);
 	result->command_only = true;
 	if (ExtractFlag(input, "suppress_dml_output", false)) {
 		// This invocation wraps a command with no result set (DDL, or DML without RETURNING). Tell the
@@ -58,15 +58,15 @@ static unique_ptr<FunctionData> BindDML(ClientContext &context, TableFunctionBin
 }
 
 static void TypeColumnsFromTable(ClientContext &context, const Identifier &catalog, TableFunctionBindInput &input,
-                                 vector<LogicalType> &return_types, PostgresBindData &bind_data) {
+                                 std::vector<LogicalType> &return_types, PostgresBindData &bind_data) {
 	auto schema = input.named_parameters.find("schema");
 	auto table = input.named_parameters.find("table");
 	if (schema == input.named_parameters.end() || table == input.named_parameters.end()) {
 		return;
 	}
-	bind_data.table_name = table->second.GetValue<string>();
+	bind_data.table_name = table->second.GetValue<std::string>();
 	auto attached =
-	    PostgresTableEntry::Lookup(context, QualifiedName(catalog, Identifier(schema->second.GetValue<string>()),
+	    PostgresTableEntry::Lookup(context, QualifiedName(catalog, Identifier(schema->second.GetValue<std::string>()),
 	                                                      Identifier(bind_data.table_name)));
 	auto &entry = attached.Get<PostgresTableEntry>();
 	for (idx_t c = 0; c < bind_data.names.size(); c++) {
@@ -82,8 +82,8 @@ static void TypeColumnsFromTable(ClientContext &context, const Identifier &catal
 }
 
 static void CastLookupColumnsToVarchar(PostgresBindData &bind_data) {
-	string columns;
-	string projection;
+	std::string columns;
+	std::string projection;
 	for (idx_t c = 0; c < bind_data.types.size(); c++) {
 		const std::string_view prefix = c == 0 ? "c" : ", c";
 		absl::StrAppend(&columns, prefix, c);
@@ -96,15 +96,15 @@ static void CastLookupColumnsToVarchar(PostgresBindData &bind_data) {
 	}
 }
 
-static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names,
+static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
                                                     bool lookup) {
 	if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Parameters to postgres_query cannot be NULL"));
 	}
 
 	// look up the database to query
-	auto db_name = input.inputs[0].GetValue<string>();
+	auto db_name = input.inputs[0].GetValue<std::string>();
 	auto &db_manager = DatabaseManager::Get(context);
 	auto db = db_manager.GetDatabase(context, Identifier(db_name));
 	if (!db) {
@@ -118,7 +118,7 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 	}
 	auto &pg_catalog = catalog.Cast<PostgresCatalog>();
 	auto &transaction = Transaction::Get(context, catalog).Cast<PostgresTransaction>();
-	auto sql = input.inputs[1].GetValue<string>();
+	auto sql = input.inputs[1].GetValue<std::string>();
 	// strip any trailing semicolons
 	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
@@ -128,7 +128,7 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 
 	bool use_transaction = ExtractFlag(input, "use_transaction", true);
 
-	vector<Value> param_values;
+	std::vector<Value> param_values;
 	auto params_it = input.named_parameters.find("params");
 	if (params_it != input.named_parameters.end()) {
 		Value &struct_val = params_it->second;
@@ -152,19 +152,19 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 	// passes a tiny constant variant whose describe result caches in the
 	// catalog, so repeated binds cost no round trip at all. Ignored when
 	// `params` are given: parameter-count validation needs the real statement.
-	string schema_query;
+	std::string schema_query;
 	auto schema_it = input.named_parameters.find("schema_query");
 	const bool has_schema_query =
 	    !lookup && param_values.empty() && schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
 	if (has_schema_query) {
-		schema_query = schema_it->second.GetValue<string>();
+		schema_query = schema_it->second.GetValue<std::string>();
 		absl::StripTrailingAsciiWhitespace(&schema_query);
 		while (!schema_query.empty() && schema_query.back() == ';') {
 			schema_query.pop_back();
 			absl::StripTrailingAsciiWhitespace(&schema_query);
 		}
 	}
-	const string &schema_sql = has_schema_query ? schema_query : sql;
+	const std::string &schema_sql = has_schema_query ? schema_query : sql;
 
 	auto &con = use_transaction ? transaction.GetConnection() : transaction.GetConnectionWithoutTransaction();
 
@@ -176,13 +176,13 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 		return BindDML(context, input, return_types, names, pg_catalog, con, std::move(sql), use_transaction);
 	}
 
-	auto result = make_uniq<PostgresBindData>(context);
+	auto result = std::make_unique<PostgresBindData>(context);
 	auto type_config = PostgresTypeConfig::FromContext(context);
-	vector<Oid> param_types;
+	std::vector<Oid> param_types;
 	// Parameterized statements have constant text, so the statement itself is
 	// the describe-cache key (param types included); plain statements key on
 	// the schema_query.
-	const string &cache_key = (param_values.empty() && !lookup) ? schema_sql : sql;
+	const std::string &cache_key = (param_values.empty() && !lookup) ? schema_sql : sql;
 	PostgresCatalog::DescribeCacheEntry cached;
 	if (pg_catalog.TryGetDescribe(cache_key, cached)) {
 		if (!lookup && cached.param_types.size() != param_values.size()) {
@@ -232,7 +232,7 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 			}
 			PostgresParameters command_params;
 			if (!param_values.empty()) {
-				vector<Oid> command_param_types;
+				std::vector<Oid> command_param_types;
 				for (int p = 0; p < nparams; p++) {
 					command_param_types.emplace_back(PQparamtype(describe_prepared, p));
 				}
@@ -289,13 +289,13 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 	return std::move(result);
 }
 
-static unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctionBindInput &input,
-                                            vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctionBindInput &input,
+                                            std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return PGQueryBindInternal(context, input, return_types, names, /*lookup=*/false);
 }
 
-static unique_ptr<FunctionData> PGLookupBind(ClientContext &context, TableFunctionBindInput &input,
-                                             vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PGLookupBind(ClientContext &context, TableFunctionBindInput &input,
+                                             std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return PGQueryBindInternal(context, input, return_types, names, /*lookup=*/true);
 }
 

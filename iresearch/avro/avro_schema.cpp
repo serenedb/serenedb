@@ -81,8 +81,8 @@ bool MakeDecimal(const JSONNode &object, LogicalType &type) {
 }
 
 struct NamedDefinition {
-	reference<const JSONNode> node;
-	string space;
+	std::reference_wrapper<const JSONNode> node;
+	std::string space;
 };
 
 class SchemaParser {
@@ -92,7 +92,7 @@ public:
 private:
 	AvroType Primitive(std::string_view type, const JSONNode *object);
 	AvroType Named(const JSONNode &object, std::string_view type, std::string_view space);
-	AvroType Record(const JSONNode &object, std::string_view name, const string &full_name,
+	AvroType Record(const JSONNode &object, std::string_view name, const std::string &full_name,
 	                std::string_view record_space);
 	AvroType Enum(const JSONNode &object);
 	AvroType Fixed(const JSONNode &object);
@@ -102,8 +102,8 @@ private:
 	AvroType Reference(std::string_view name, std::string_view space);
 
 private:
-	unordered_map<string, NamedDefinition> named;
-	unordered_set<string> expanding;
+	irs::containers::NodeHashMap<std::string, NamedDefinition> named;
+	irs::containers::NodeHashSet<std::string> expanding;
 };
 
 AvroType SchemaParser::Parse(const JSONNode &node, std::string_view space) {
@@ -230,14 +230,14 @@ AvroType SchemaParser::Named(const JSONNode &object, std::string_view type, std:
 		name_space = space;
 	}
 	const auto full_name = absl::StrCat(name_space, name_space.empty() ? "" : ".", name);
-	named.insert_or_assign(full_name, NamedDefinition {object, string(space)});
+	named.insert_or_assign(full_name, NamedDefinition {object, std::string(space)});
 	if (type == "record") {
 		return Record(object, name, full_name, name_space);
 	}
 	return type == "enum" ? Enum(object) : Fixed(object);
 }
 
-AvroType SchemaParser::Record(const JSONNode &object, std::string_view name, const string &full_name,
+AvroType SchemaParser::Record(const JSONNode &object, std::string_view name, const std::string &full_name,
                               std::string_view record_space) {
 	auto fields = object.Get("fields");
 	if (!fields || fields->type != JSONValueType::ARRAY) {
@@ -354,7 +354,7 @@ AvroType SchemaParser::Union(const JSONNode &array, std::string_view space) {
 		ThrowSchema("union type must have at least one branch");
 	}
 	child_list_t<AvroType> children;
-	unordered_map<idx_t, optional_idx> members;
+	irs::containers::NodeHashMap<idx_t, optional_idx> members;
 	idx_t member = 0;
 	for (auto &branch : array.Elements()) {
 		auto type = Parse(branch, space);
@@ -384,7 +384,7 @@ AvroType SchemaParser::Reference(std::string_view name, std::string_view space) 
 
 } // namespace
 
-AvroSchema ParseAvroSchema(const string &json) {
+AvroSchema ParseAvroSchema(const std::string &json) {
 	JSONTreeParser parser;
 	JSONParseError error;
 	auto root = parser.Parse(json.data(), json.size(), error);

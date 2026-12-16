@@ -11,7 +11,7 @@
 #include "iresearch/catalog/acl.hpp"
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/column_definition.hpp"
@@ -39,15 +39,15 @@ struct ChangeOwnershipInfo : public AlterInfo {
 
 	Identifier owner_schema;
 	Identifier owner_name;
-	vector<Identifier> owner_path;
+	std::vector<Identifier> owner_path;
 
 public:
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 	explicit ChangeOwnershipInfo();
 };
@@ -64,11 +64,11 @@ struct SetCommentInfo : public AlterInfo, public RoutineReference {
 
 public:
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 	explicit SetCommentInfo();
 };
@@ -84,14 +84,14 @@ struct SetSchemaInfo : public AlterInfo, public RoutineReference {
 
 public:
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	optional_ptr<const Identifier> GetNewSchema() const override {
 		return &new_schema;
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 	explicit SetSchemaInfo();
 };
@@ -103,14 +103,14 @@ struct AlterPermissionsInfo : public AlterInfo, public RoutineReference {
 	RoleSpec new_owner;
 	idx_t new_owner_id = 0;
 	AclMode privileges = AclMode::NoRights;
-	vector<ColumnPrivilege> column_privileges;
+	std::vector<ColumnPrivilege> column_privileges;
 	RoleSpec grantee;
 	idx_t grantee_id = ACL_ID_PUBLIC;
 	RoleSpec granted_by;
-	vector<idx_t> grantors;
+	std::vector<idx_t> grantors;
 	bool best_grantor = false;
-	vector<idx_t> inheriting_roles;
-	vector<idx_t> inherited_roles;
+	std::vector<idx_t> inheriting_roles;
+	std::vector<idx_t> inherited_roles;
 	bool revoke = false;
 	bool with_grant_option = false;
 	bool option_only = false;
@@ -121,41 +121,41 @@ struct AlterPermissionsInfo : public AlterInfo, public RoutineReference {
 	idx_t default_acl_oid = 0;
 	bool all_in_schema = false;
 	idx_t drop_owned_role_id = 0;
-	vector<ObjectReference> objects;
-	vector<RoleSpec> grantees;
-	vector<idx_t> grantee_ids;
-	vector<RoleSpec> for_roles;
-	vector<idx_t> target_roles;
-	vector<string> default_schemas;
-	vector<idx_t> default_scopes;
+	std::vector<ObjectReference> objects;
+	std::vector<RoleSpec> grantees;
+	std::vector<idx_t> grantee_ids;
+	std::vector<RoleSpec> for_roles;
+	std::vector<idx_t> target_roles;
+	std::vector<std::string> default_schemas;
+	std::vector<idx_t> default_scopes;
 
 public:
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
-	void ApplyTo(Permissions &permissions, CatalogType entry_type, optional_ptr<vector<ColumnAcl>> columns) const;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
+	void ApplyTo(Permissions &permissions, CatalogType entry_type, optional_ptr<std::vector<ColumnAcl>> columns) const;
 	void ApplyTo(Permissions &permissions, CatalogType entry_type, ColumnList &columns) const;
 	void ApplyToDatabase(CreatePermissions &permissions) const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 	explicit AlterPermissionsInfo();
 };
 
 struct ReplaceDefinitionInfo : public AlterInfo {
-	explicit ReplaceDefinitionInfo(unique_ptr<CreateInfo> definition);
+	explicit ReplaceDefinitionInfo(std::unique_ptr<CreateInfo> definition);
 	~ReplaceDefinitionInfo() override;
 
-	unique_ptr<CreateInfo> definition;
+	std::unique_ptr<CreateInfo> definition;
 
 public:
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 };
 
 struct AlterRoleInfo : public AlterInfo {
@@ -165,19 +165,19 @@ struct AlterRoleInfo : public AlterInfo {
 	RoleOption clear_options = RoleOption::None;
 	bool set_password = false;
 	bool null_password = false;
-	string password;
+	std::string password;
 	bool set_conn_limit = false;
 	int32_t conn_limit = -1;
 	bool set_valid_until = false;
 	int64_t valid_until = 0;
 	Identifier new_name;
 	bool reset_all_config = false;
-	vector<string> reset_config;
-	vector<string> set_config;
+	std::vector<std::string> reset_config;
+	std::vector<std::string> set_config;
 	RoleSpec grant_role;
-	vector<RoleSpec> granted_roles;
-	vector<idx_t> grantor_ids;
-	vector<RoleSpec> members;
+	std::vector<RoleSpec> granted_roles;
+	std::vector<idx_t> grantor_ids;
+	std::vector<RoleSpec> members;
 	bool revoke = false;
 	bool option_only = false;
 	int8_t admin_option = -1;
@@ -194,11 +194,11 @@ struct AlterRoleInfo : public AlterInfo {
 public:
 	RoleSpec Target() const;
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 	explicit AlterRoleInfo();
 };
@@ -210,8 +210,8 @@ struct AlterDatabaseSettingsInfo : public AlterInfo {
 	idx_t role_id = 0;
 	bool all_roles = false;
 	bool reset_all_config = false;
-	vector<string> reset_config;
-	vector<string> set_config;
+	std::vector<std::string> reset_config;
+	std::vector<std::string> set_config;
 	bool set_connection_limit = false;
 	int32_t connection_limit = -1;
 	bool set_allow_connections = false;
@@ -219,11 +219,11 @@ struct AlterDatabaseSettingsInfo : public AlterInfo {
 
 public:
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 	explicit AlterDatabaseSettingsInfo();
 };
@@ -231,21 +231,21 @@ public:
 struct AlterOwnedInfo : public AlterInfo {
 	AlterOwnedInfo();
 
-	vector<RoleSpec> roles;
+	std::vector<RoleSpec> roles;
 	RoleSpec new_owner;
 	bool cascade = false;
-	vector<idx_t> role_ids;
+	std::vector<idx_t> role_ids;
 	idx_t new_owner_id = 0;
-	vector<idx_t> grantors;
-	vector<ObjectReference> objects;
+	std::vector<idx_t> grantors;
+	std::vector<ObjectReference> objects;
 
 public:
 	CatalogType GetCatalogType() const override;
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 };
 
 //===--------------------------------------------------------------------===//
@@ -287,7 +287,7 @@ public:
 	CatalogType GetCatalogType() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 protected:
 	explicit AlterTableInfo(AlterTableType type);
@@ -306,11 +306,11 @@ struct RenameColumnInfo : public AlterTableInfo {
 	Identifier new_name;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameColumnInfo();
@@ -320,23 +320,23 @@ private:
 // RenameFieldInfo
 //===--------------------------------------------------------------------===//
 struct RenameFieldInfo : public AlterTableInfo {
-	RenameFieldInfo(const AlterEntryData &data, vector<Identifier> column_path, Identifier new_name_p);
+	RenameFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path, Identifier new_name_p);
 	~RenameFieldInfo() override;
 
 	//! Path to source field.
-	vector<Identifier> column_path;
+	std::vector<Identifier> column_path;
 	//! New name of the column (field).
 	Identifier new_name;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	Identifier GetColumnName() const override {
 		return column_path[0];
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameFieldInfo();
@@ -353,14 +353,14 @@ struct RenameTableInfo : public AlterTableInfo {
 	Identifier new_table_name;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	optional_ptr<const Identifier> GetNewName() const override {
 		return &new_table_name;
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameTableInfo();
@@ -391,11 +391,11 @@ struct AddColumnInfo : public AlterTableInfo {
 	AddColumnConstraints add_column_constraints;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	explicit AddColumnInfo(ColumnDefinition new_column);
@@ -405,26 +405,26 @@ private:
 // AddFieldInfo
 //===--------------------------------------------------------------------===//
 struct AddFieldInfo : public AlterTableInfo {
-	AddFieldInfo(const AlterEntryData &data, vector<Identifier> column_path, ColumnDefinition new_field,
+	AddFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path, ColumnDefinition new_field,
 	             bool if_field_not_exists);
 	~AddFieldInfo() override;
 
 	//! Path to source field.
-	vector<Identifier> column_path;
+	std::vector<Identifier> column_path;
 	//! New field to add.
 	ColumnDefinition new_field;
 	//! Whether or not an error should be thrown if the field does not exist.
 	bool if_field_not_exists;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	Identifier GetColumnName() const override {
 		return column_path[0];
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	explicit AddFieldInfo(ColumnDefinition new_column);
@@ -434,7 +434,7 @@ private:
 // RemoveColumnInfo
 //===--------------------------------------------------------------------===//
 struct RemoveColumnInfo : public AlterTableInfo {
-	RemoveColumnInfo(const AlterEntryData &data, string removed_column, bool if_column_exists, bool cascade);
+	RemoveColumnInfo(const AlterEntryData &data, std::string removed_column, bool if_column_exists, bool cascade);
 	~RemoveColumnInfo() override;
 
 	//! The column to remove
@@ -445,10 +445,10 @@ struct RemoveColumnInfo : public AlterTableInfo {
 	bool cascade;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 	Identifier GetColumnName() const override {
 		return removed_column;
 	}
@@ -461,25 +461,25 @@ private:
 // RemoveFieldInfo
 //===--------------------------------------------------------------------===//
 struct RemoveFieldInfo : public AlterTableInfo {
-	RemoveFieldInfo(const AlterEntryData &data, vector<Identifier> column_path, bool if_column_exists, bool cascade);
+	RemoveFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path, bool if_column_exists, bool cascade);
 	~RemoveFieldInfo() override;
 
 	//! Path to source field.
-	vector<Identifier> column_path;
+	std::vector<Identifier> column_path;
 	//! Whether or not an error should be thrown if the column does not exist.
 	bool if_column_exists;
 	//! Whether or not the column should be removed if a dependency conflict arises (used by GENERATED columns).
 	bool cascade;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	Identifier GetColumnName() const override {
 		return column_path[0];
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RemoveFieldInfo();
@@ -488,23 +488,23 @@ private:
 // ChangeColumnTypeInfo
 //===--------------------------------------------------------------------===//
 struct ChangeColumnTypeInfo : public AlterTableInfo {
-	ChangeColumnTypeInfo(const AlterEntryData &data, vector<Identifier> column_path, LogicalType target_type,
-	                     unique_ptr<ParsedExpression> expression, idx_t catalog_oid_p = 0);
+	ChangeColumnTypeInfo(const AlterEntryData &data, std::vector<Identifier> column_path, LogicalType target_type,
+	                     std::unique_ptr<ParsedExpression> expression, idx_t catalog_oid_p = 0);
 	~ChangeColumnTypeInfo() override;
 
 	//! Path to the column to alter, e.g. ["s", "a"] for "s.a"
-	vector<Identifier> column_path;
+	std::vector<Identifier> column_path;
 	//! The target type of the column
 	LogicalType target_type;
 	//! The expression used for data conversion
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 	idx_t catalog_oid = 0;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 	Identifier GetColumnName() const override {
 		return column_path[0];
 	}
@@ -517,20 +517,20 @@ private:
 // SetDefaultInfo
 //===--------------------------------------------------------------------===//
 struct SetDefaultInfo : public AlterTableInfo {
-	SetDefaultInfo(const AlterEntryData &data, vector<Identifier> column_path,
-	               unique_ptr<ParsedExpression> new_default);
+	SetDefaultInfo(const AlterEntryData &data, std::vector<Identifier> column_path,
+	               std::unique_ptr<ParsedExpression> new_default);
 	~SetDefaultInfo() override;
 
 	//! Path to the column to alter, e.g. ["s", "a"] for "s.a"
-	vector<Identifier> column_path;
+	std::vector<Identifier> column_path;
 	//! The expression used for data conversion
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetDefaultInfo();
@@ -540,23 +540,23 @@ private:
 // AlterForeignKeyInfo
 //===--------------------------------------------------------------------===//
 struct AlterForeignKeyInfo : public AlterTableInfo {
-	AlterForeignKeyInfo(const AlterEntryData &data, Identifier fk_table, vector<Identifier> pk_columns,
-	                    vector<Identifier> fk_columns, vector<PhysicalIndex> pk_keys, vector<PhysicalIndex> fk_keys,
+	AlterForeignKeyInfo(const AlterEntryData &data, Identifier fk_table, std::vector<Identifier> pk_columns,
+	                    std::vector<Identifier> fk_columns, std::vector<PhysicalIndex> pk_keys, std::vector<PhysicalIndex> fk_keys,
 	                    AlterForeignKeyType type);
 	~AlterForeignKeyInfo() override;
 
 	Identifier fk_table;
-	vector<Identifier> pk_columns;
-	vector<Identifier> fk_columns;
-	vector<PhysicalIndex> pk_keys;
-	vector<PhysicalIndex> fk_keys;
+	std::vector<Identifier> pk_columns;
+	std::vector<Identifier> fk_columns;
+	std::vector<PhysicalIndex> pk_keys;
+	std::vector<PhysicalIndex> fk_keys;
 	AlterForeignKeyType type;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	AlterForeignKeyInfo();
@@ -566,17 +566,17 @@ private:
 // SetNotNullInfo
 //===--------------------------------------------------------------------===//
 struct SetNotNullInfo : public AlterTableInfo {
-	SetNotNullInfo(const AlterEntryData &data, vector<Identifier> column_path);
+	SetNotNullInfo(const AlterEntryData &data, std::vector<Identifier> column_path);
 	~SetNotNullInfo() override;
 
 	//! Path to the column to alter, e.g. ["s", "a"] for "s.a"
-	vector<Identifier> column_path;
+	std::vector<Identifier> column_path;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetNotNullInfo();
@@ -595,10 +595,10 @@ struct SetColumnCompressionInfo : public AlterTableInfo {
 	uint8_t compression_level;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetColumnCompressionInfo();
@@ -608,17 +608,17 @@ private:
 // DropNotNullInfo
 //===--------------------------------------------------------------------===//
 struct DropNotNullInfo : public AlterTableInfo {
-	DropNotNullInfo(const AlterEntryData &data, vector<Identifier> column_path);
+	DropNotNullInfo(const AlterEntryData &data, std::vector<Identifier> column_path);
 	~DropNotNullInfo() override;
 
 	//! Path to the column to alter, e.g. ["s", "a"] for "s.a"
-	vector<Identifier> column_path;
+	std::vector<Identifier> column_path;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	DropNotNullInfo();
@@ -638,7 +638,7 @@ struct AlterViewInfo : public AlterInfo {
 public:
 	CatalogType GetCatalogType() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 protected:
 	explicit AlterViewInfo(AlterViewType type);
@@ -655,13 +655,13 @@ struct RenameViewInfo : public AlterViewInfo {
 	Identifier new_view_name;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	optional_ptr<const Identifier> GetNewName() const override {
 		return &new_view_name;
 	}
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterViewInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterViewInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameViewInfo();
@@ -681,7 +681,7 @@ struct AlterIndexInfo : public AlterInfo {
 public:
 	CatalogType GetCatalogType() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 protected:
 	explicit AlterIndexInfo(AlterIndexType type);
@@ -697,10 +697,10 @@ struct SetIndexOptionsInfo : public AlterIndexInfo {
 	case_insensitive_map_t<Value> options;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterIndexInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterIndexInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetIndexOptionsInfo();
@@ -717,10 +717,10 @@ struct ResetIndexOptionsInfo : public AlterIndexInfo {
 	case_insensitive_map_t<Value> values;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterIndexInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterIndexInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	ResetIndexOptionsInfo();
@@ -731,7 +731,7 @@ struct RenameIndexInfo : public RenameEntryInfo<RenameIndexInfo, AlterIndexInfo,
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterIndexInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterIndexInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameIndexInfo() = default;
@@ -741,17 +741,17 @@ private:
 // AddConstraintInfo
 //===--------------------------------------------------------------------===//
 struct AddConstraintInfo : public AlterTableInfo {
-	AddConstraintInfo(const AlterEntryData &data, unique_ptr<Constraint> constraint);
+	AddConstraintInfo(const AlterEntryData &data, std::unique_ptr<Constraint> constraint);
 	~AddConstraintInfo() override;
 
 	//! The constraint to add.
-	unique_ptr<Constraint> constraint;
+	std::unique_ptr<Constraint> constraint;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	AddConstraintInfo();
@@ -761,21 +761,21 @@ private:
 // DropConstraintInfo
 //===--------------------------------------------------------------------===//
 struct DropConstraintInfo : public AlterTableInfo {
-	DropConstraintInfo(AlterEntryData data, string constraint_name, bool if_constraint_not_found, bool cascade);
+	DropConstraintInfo(AlterEntryData data, std::string constraint_name, bool if_constraint_not_found, bool cascade);
 	~DropConstraintInfo() override;
 
 	//! The constraint to drop
-	string constraint_name;
+	std::string constraint_name;
 	//! Whether or not an error should be thrown if the constraint does not exist
 	bool if_constraint_not_found;
 	//! Whether or not to cascade
 	bool cascade;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	DropConstraintInfo();
@@ -785,20 +785,20 @@ private:
 // RenameConstraintInfo
 //===--------------------------------------------------------------------===//
 struct RenameConstraintInfo : public AlterTableInfo {
-	RenameConstraintInfo(const AlterEntryData &data, string old_name, string new_name);
+	RenameConstraintInfo(const AlterEntryData &data, std::string old_name, std::string new_name);
 	~RenameConstraintInfo() override;
 
 	//! Constraint old name
-	string old_name;
+	std::string old_name;
 	//! Constraint new name
-	string new_name;
+	std::string new_name;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameConstraintInfo();
@@ -816,11 +816,11 @@ struct SetTriggerFiringInfo : public AlterTableInfo {
 	TriggerFiring firing;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetTriggerFiringInfo();
@@ -830,17 +830,17 @@ private:
 // SetPartitionedByInfo
 //===--------------------------------------------------------------------===//
 struct SetPartitionedByInfo : public AlterTableInfo {
-	SetPartitionedByInfo(const AlterEntryData &data, vector<unique_ptr<ParsedExpression>> partition_keys);
+	SetPartitionedByInfo(const AlterEntryData &data, std::vector<std::unique_ptr<ParsedExpression>> partition_keys);
 	~SetPartitionedByInfo() override;
 
 	//! The partition keys
-	vector<unique_ptr<ParsedExpression>> partition_keys;
+	std::vector<std::unique_ptr<ParsedExpression>> partition_keys;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetPartitionedByInfo();
@@ -850,17 +850,17 @@ private:
 // SetSortedByInfo
 //===--------------------------------------------------------------------===//
 struct SetSortedByInfo : public AlterTableInfo {
-	SetSortedByInfo(const AlterEntryData &data, vector<OrderByNode> orders);
+	SetSortedByInfo(const AlterEntryData &data, std::vector<OrderByNode> orders);
 	~SetSortedByInfo() override;
 
 	//! The sort keys
-	vector<OrderByNode> orders;
+	std::vector<OrderByNode> orders;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetSortedByInfo();
@@ -870,17 +870,17 @@ private:
 // SetOptionsInfo
 //===--------------------------------------------------------------------===//
 struct SetTableOptionsInfo : public AlterTableInfo {
-	SetTableOptionsInfo(const AlterEntryData &data, case_insensitive_map_t<unique_ptr<ParsedExpression>> table_options);
+	SetTableOptionsInfo(const AlterEntryData &data, case_insensitive_map_t<std::unique_ptr<ParsedExpression>> table_options);
 	~SetTableOptionsInfo() override;
 
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> table_options;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> table_options;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	SetTableOptionsInfo();
@@ -897,11 +897,11 @@ struct ResetTableOptionsInfo : public AlterTableInfo {
 	case_insensitive_map_t<Value> values;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterTableInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	ResetTableOptionsInfo();

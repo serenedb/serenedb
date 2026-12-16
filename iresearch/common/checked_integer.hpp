@@ -442,7 +442,7 @@ using ubigint_t = CheckedInteger<uint64_t>;
 namespace std { // NOLINT
 
 template <typename T, int SQLSTATE>
-struct atomic<duckdb::CheckedInteger<T, SQLSTATE>> {
+struct std::atomic<duckdb::CheckedInteger<T, SQLSTATE>> {
 	static_assert(std::is_integral_v<T>, "CheckedInteger only supports integral types");
 
 private:

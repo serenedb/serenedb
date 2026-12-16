@@ -43,19 +43,19 @@ HTTPHeaders::HTTPHeaders(DatabaseInstance &db) {
 
 HTTPHeaders::~HTTPHeaders() = default;
 
-void HTTPHeaders::Insert(string key, string value) {
-	headers.insert(make_pair(std::move(key), std::move(value)));
+void HTTPHeaders::Insert(std::string key, std::string value) {
+	headers.insert(std::make_pair(std::move(key), std::move(value)));
 }
 
-void HTTPHeaders::Append(string key, string value) {
+void HTTPHeaders::Append(std::string key, std::string value) {
 	auto entry = headers.find(key);
 	if (entry == headers.end()) {
-		headers.insert(make_pair(std::move(key), std::move(value)));
+		headers.insert(std::make_pair(std::move(key), std::move(value)));
 		return;
 	}
 	auto repeated_entry = repeated_headers.find(key);
 	if (repeated_entry == repeated_headers.end()) {
-		repeated_headers.insert(make_pair(std::move(key), header_values_t {entry->second, std::move(value)}));
+		repeated_headers.insert(std::make_pair(std::move(key), header_values_t {entry->second, std::move(value)}));
 	} else {
 		repeated_entry->second.push_back(std::move(value));
 	}
@@ -65,7 +65,7 @@ bool HTTPHeaders::HasHeader(std::string_view key) const {
 	return headers.contains(key);
 }
 
-const string &HTTPHeaders::GetHeaderValue(std::string_view key) const {
+const std::string &HTTPHeaders::GetHeaderValue(std::string_view key) const {
 	auto entry = headers.find(key);
 	if (entry == headers.end()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Header value not found"));
@@ -73,7 +73,7 @@ const string &HTTPHeaders::GetHeaderValue(std::string_view key) const {
 	return entry->second;
 }
 
-std::span<const string> HTTPHeaders::GetHeaderValues(std::string_view key) const {
+std::span<const std::string> HTTPHeaders::GetHeaderValues(std::string_view key) const {
 	auto repeated_entry = repeated_headers.find(key);
 	if (repeated_entry != repeated_headers.end()) {
 		return repeated_entry->second;
@@ -90,7 +90,7 @@ bool HTTPResponse::HasHeader(std::string_view key) const {
 	return headers.HasHeader(key);
 }
 
-const string &HTTPResponse::GetHeaderValue(std::string_view key) const {
+const std::string &HTTPResponse::GetHeaderValue(std::string_view key) const {
 	return headers.GetHeaderValue(key);
 }
 
@@ -102,11 +102,11 @@ bool HTTPResponse::HasRequestError() const {
 	return !request_error.empty();
 }
 
-const string &HTTPResponse::GetRequestError() const {
+const std::string &HTTPResponse::GetRequestError() const {
 	return request_error;
 }
 
-const string &HTTPResponse::GetError() const {
+const std::string &HTTPResponse::GetError() const {
 	return request_error.empty() ? reason : request_error;
 }
 
@@ -117,7 +117,7 @@ HTTPUtil &HTTPUtil::Get(DatabaseInstance &db) {
 	return db.config.GetHTTPUtil();
 }
 
-string HTTPUtil::GetName() const {
+std::string HTTPUtil::GetName() const {
 	return "none";
 }
 
@@ -152,12 +152,12 @@ bool HTTPUtil::ShouldRetry(const BaseRequest &request, const HTTPResponse &respo
 	return response.ShouldRetry();
 }
 
-unique_ptr<HTTPResponse> HTTPUtil::Request(BaseRequest &request) {
-	unique_ptr<HTTPClient> client;
+std::unique_ptr<HTTPResponse> HTTPUtil::Request(BaseRequest &request) {
+	std::unique_ptr<HTTPClient> client;
 	return Request(request, client);
 }
 
-unique_ptr<HTTPResponse> HTTPUtil::Request(BaseRequest &request, unique_ptr<HTTPClient> &client) {
+std::unique_ptr<HTTPResponse> HTTPUtil::Request(BaseRequest &request, std::unique_ptr<HTTPClient> &client) {
 	auto response = SendRequest(request, client);
 	if (!response) {
 		auto method = magic_enum::enum_name(request.type);
@@ -166,7 +166,7 @@ unique_ptr<HTTPResponse> HTTPUtil::Request(BaseRequest &request, unique_ptr<HTTP
 	return response;
 }
 
-BaseRequest::BaseRequest(RequestType type, const string &url, const HTTPHeaders &headers, HTTPParams &params)
+BaseRequest::BaseRequest(RequestType type, const std::string &url, const HTTPHeaders &headers, HTTPParams &params)
     : type(type), url(url), headers(MergeHeaders(headers, params)), params(params) {
 	HTTPUtil::DecomposeURL(url, path, proto_host_port);
 }
@@ -180,8 +180,8 @@ HeadRequestInfo::~HeadRequestInfo() = default;
 DeleteRequestInfo::~DeleteRequestInfo() = default;
 PostRequestInfo::~PostRequestInfo() = default;
 
-BodyRequestInfo::BodyRequestInfo(RequestType type, const string &path, const HTTPHeaders &headers, HTTPParams &params,
-                                 std::span<const HTTPBodyPiece> body, const string &content_type)
+BodyRequestInfo::BodyRequestInfo(RequestType type, const std::string &path, const HTTPHeaders &headers, HTTPParams &params,
+                                 std::span<const HTTPBodyPiece> body, const std::string &content_type)
     : BaseRequest(type, path, headers, params), buffer_in(nullptr), buffer_in_len(0), content_type(content_type) {
 	for (auto &piece : body) {
 		buffer_in_len += piece.size;
@@ -220,26 +220,26 @@ bool HTTPBodyReader::Seek(idx_t position) {
 	return position == 0 || piece < pieces.size();
 }
 
-unique_ptr<HTTPClient> HTTPUtil::InitializeClient(HTTPParams &http_params, const string &proto_host_port) {
+std::unique_ptr<HTTPClient> HTTPUtil::InitializeClient(HTTPParams &http_params, const std::string &proto_host_port) {
 	return nullptr;
 }
 
-unique_ptr<HTTPClient> HTTPUtil::InitializeClientExtended(HTTPParams &http_params, const string &proto_host_port,
+std::unique_ptr<HTTPClient> HTTPUtil::InitializeClientExtended(HTTPParams &http_params, const std::string &proto_host_port,
                                                           const HTTPClientInitializationOptions &) {
 	return InitializeClient(http_params, proto_host_port);
 }
 
-void HTTPUtil::CloseClient(unique_ptr<HTTPClient> &&) {
+void HTTPUtil::CloseClient(std::unique_ptr<HTTPClient> &&) {
 	// default: no-op, client is destroyed
 }
 
-unique_ptr<HTTPClient> HTTPUtil::InitializeClientWithPolicy(BaseRequest &request, HTTPClientCachePolicy cache_policy) {
+std::unique_ptr<HTTPClient> HTTPUtil::InitializeClientWithPolicy(BaseRequest &request, HTTPClientCachePolicy cache_policy) {
 	HTTPClientInitializationOptions options;
 	options.cache_policy = cache_policy;
 	return InitializeClientExtended(request.params, request.proto_host_port, options);
 }
 
-unique_ptr<HTTPResponse> HTTPUtil::SendRequestOnce(BaseRequest &request, HTTPClient &client,
+std::unique_ptr<HTTPResponse> HTTPUtil::SendRequestOnce(BaseRequest &request, HTTPClient &client,
                                                    HTTPClientCachePolicy initial_cache_policy,
                                                    HTTPClientCachePolicy &retry_cache_policy) {
 	retry_cache_policy = initial_cache_policy;
@@ -249,7 +249,7 @@ unique_ptr<HTTPResponse> HTTPUtil::SendRequestOnce(BaseRequest &request, HTTPCli
 		request.have_request_timing = request.params.logger->ShouldLog(HTTPLogType::NAME, HTTPLogType::LEVEL);
 	}
 
-	unique_ptr<HTTPResponse> response;
+	std::unique_ptr<HTTPResponse> response;
 	try {
 		request.request_system_start = Timestamp::GetCurrentTimestamp();
 		request.request_monotonic_start = TimePoint::Tick();
@@ -268,7 +268,7 @@ unique_ptr<HTTPResponse> HTTPUtil::SendRequestOnce(BaseRequest &request, HTTPCli
 	return response;
 }
 
-unique_ptr<HTTPResponse> HTTPUtil::SendRequest(BaseRequest &request, unique_ptr<HTTPClient> &client) {
+std::unique_ptr<HTTPResponse> HTTPUtil::SendRequest(BaseRequest &request, std::unique_ptr<HTTPClient> &client) {
 	TaskScheduler::BlockingScope blocking;
 	const auto initial_cache_policy =
 	    request.params.transport_manager ? HTTPClientCachePolicy::BYPASS_CACHE : HTTPClientCachePolicy::DEFAULT;
@@ -306,9 +306,9 @@ void HTTPUtil::LogRequest(BaseRequest &request, optional_ptr<HTTPResponse> respo
 	request.params.logger->WriteLog(HTTPLogType::NAME, HTTPLogType::LEVEL, log_string);
 }
 
-void HTTPUtil::ParseHTTPProxyHost(string &proxy_value, string &hostname_out, idx_t &port_out, idx_t default_port) {
+void HTTPUtil::ParseHTTPProxyHost(std::string &proxy_value, std::string &hostname_out, idx_t &port_out, idx_t default_port) {
 	const auto sanitized_proxy_value = absl::StripPrefix(proxy_value, "http://");
-	vector<std::string_view> proxy_split = absl::StrSplit(sanitized_proxy_value, ":", absl::SkipEmpty());
+	std::vector<std::string_view> proxy_split = absl::StrSplit(sanitized_proxy_value, ":", absl::SkipEmpty());
 	if (proxy_split.size() <= 1) {
 		hostname_out = proxy_split.empty() ? sanitized_proxy_value : proxy_split[0];
 		port_out = default_port;
@@ -331,7 +331,7 @@ namespace {
 enum class URISchemeType { HTTP, HTTPS, NONE, OTHER };
 
 struct URISchemeDetectionResult {
-	string lower_scheme;
+	std::string lower_scheme;
 	URISchemeType scheme_type = URISchemeType::NONE;
 };
 
@@ -340,12 +340,12 @@ bool IsValidSchemeChar(char c) {
 }
 
 //! See https://datatracker.ietf.org/doc/html/rfc3986#section-3.1
-URISchemeDetectionResult DetectURIScheme(const string &uri) {
+URISchemeDetectionResult DetectURIScheme(const std::string &uri) {
 	URISchemeDetectionResult result;
 	auto colon_pos = uri.find(':');
 
 	// No colon or it's before any non-scheme content
-	if (colon_pos == string::npos || colon_pos == 0) {
+	if (colon_pos == std::string::npos || colon_pos == 0) {
 		result.lower_scheme = "";
 		result.scheme_type = URISchemeType::NONE;
 		return result;
@@ -368,7 +368,7 @@ URISchemeDetectionResult DetectURIScheme(const string &uri) {
 		}
 	}
 
-	string scheme = uri.substr(0, colon_pos);
+	std::string scheme = uri.substr(0, colon_pos);
 	result.lower_scheme = absl::AsciiStrToLower(scheme);
 
 	if (result.lower_scheme == "http") {
@@ -385,9 +385,9 @@ URISchemeDetectionResult DetectURIScheme(const string &uri) {
 
 } // namespace
 
-void HTTPUtil::DecomposeURL(const string &input, string &path_out, string &proto_host_port_out) {
+void HTTPUtil::DecomposeURL(const std::string &input, std::string &path_out, std::string &proto_host_port_out) {
 	auto detection_result = DetectURIScheme(input);
-	string prefixed_url;
+	std::string prefixed_url;
 	std::string_view url = input;
 	if (detection_result.scheme_type == URISchemeType::NONE) {
 		//! Assume it's HTTP
@@ -396,7 +396,7 @@ void HTTPUtil::DecomposeURL(const string &input, string &path_out, string &proto
 	}
 
 	auto slash_pos = url.find('/', 8);
-	if (slash_pos == string::npos) {
+	if (slash_pos == std::string::npos) {
 		throw IOException("URL needs to contain a '/' after the host");
 	}
 	proto_host_port_out = url.substr(0, slash_pos);
@@ -409,8 +409,8 @@ void HTTPUtil::DecomposeURL(const string &input, string &path_out, string &proto
 }
 
 // Retry eligible requests using an operation-local budget and the existing transport retry hook.
-duckdb::unique_ptr<HTTPResponse>
-HTTPUtil::RunRequestWithRetry(const std::function<unique_ptr<HTTPResponse>(void)> &on_request,
+std::unique_ptr<HTTPResponse>
+HTTPUtil::RunRequestWithRetry(const std::function<std::unique_ptr<HTTPResponse>(void)> &on_request,
                               const BaseRequest &request, const std::function<void(void)> &retry_cb) {
 	auto &params = request.params;
 	HTTPRetryBudget local_retry_budget(params);
@@ -419,17 +419,17 @@ HTTPUtil::RunRequestWithRetry(const std::function<unique_ptr<HTTPResponse>(void)
 		retry_budget = local_retry_budget;
 	}
 
-	unique_ptr<HTTPResponse> response;
+	std::unique_ptr<HTTPResponse> response;
 	std::exception_ptr caught_e;
-	string exception_error;
+	std::string exception_error;
 	bool should_retry = false;
 	retry_budget->Run(
 	    [&]() {
 		    response.reset();
 		    caught_e = nullptr;
 		    exception_error.clear();
-		    string caught_status;
-		    string caught_retry_after;
+		    std::string caught_status;
+		    std::string caught_retry_after;
 		    try {
 			    response = on_request();
 			    if (response) {
@@ -482,7 +482,7 @@ HTTPUtil::RunRequestWithRetry(const std::function<unique_ptr<HTTPResponse>(void)
 	}
 	if (request.try_request) {
 		if (!response) {
-			response = make_uniq<HTTPResponse>(HTTPStatusCode::INVALID);
+			response = std::make_unique<HTTPResponse>(HTTPStatusCode::INVALID);
 			response->request_error = exception_error.empty() ? "Unknown error" : std::move(exception_error);
 		}
 		response->success = false;
@@ -496,7 +496,7 @@ HTTPUtil::RunRequestWithRetry(const std::function<unique_ptr<HTTPResponse>(void)
 		throw HTTPException(*response, "Request returned HTTP %d for HTTP %s to '%s'",
 		                    static_cast<int>(response->status), method, request.url);
 	}
-	string error = response ? response->GetError() : "Unknown error";
+	std::string error = response ? response->GetError() : "Unknown error";
 	throw IOException("%s error for HTTP %s to '%s'", error, method, request.url);
 }
 
@@ -506,7 +506,7 @@ void HTTPParams::Initialize(optional_ptr<FileOpener> opener) {
 		auto &http_proxy_setting = db->config.options.http_proxy;
 		if (!http_proxy_setting.empty()) {
 			idx_t port;
-			string host;
+			std::string host;
 			HTTPUtil::ParseHTTPProxyHost(http_proxy_setting, host, port);
 			http_proxy = host;
 			http_proxy_port = port;
@@ -523,28 +523,28 @@ void HTTPParams::Initialize(optional_ptr<FileOpener> opener) {
 	}
 }
 
-unique_ptr<HTTPParams> HTTPUtil::InitializeParameters(DatabaseInstance &db, const string &url) {
+std::unique_ptr<HTTPParams> HTTPUtil::InitializeParameters(DatabaseInstance &db, const std::string &url) {
 	DatabaseFileOpener opener(db);
 	FileOpenerInfo info;
 	info.file_path = url;
 	return InitializeParameters(&opener, &info);
 }
 
-unique_ptr<HTTPParams> HTTPUtil::InitializeParameters(ClientContext &context, const string &url) {
+std::unique_ptr<HTTPParams> HTTPUtil::InitializeParameters(ClientContext &context, const std::string &url) {
 	ClientContextFileOpener opener(context);
 	FileOpenerInfo info;
 	info.file_path = url;
 	return InitializeParameters(&opener, &info);
 }
 
-unique_ptr<HTTPParams> HTTPUtil::InitializeParameters(optional_ptr<FileOpener> opener,
+std::unique_ptr<HTTPParams> HTTPUtil::InitializeParameters(optional_ptr<FileOpener> opener,
                                                       optional_ptr<FileOpenerInfo> info) {
-	auto result = make_uniq<HTTPParams>(*this);
+	auto result = std::make_unique<HTTPParams>(*this);
 	result->Initialize(opener);
 	return result;
 }
 
-unique_ptr<HTTPResponse> HTTPClient::Request(BaseRequest &request) {
+std::unique_ptr<HTTPResponse> HTTPClient::Request(BaseRequest &request) {
 	switch (request.type) {
 	case RequestType::GET_REQUEST:
 		return Get(request.Cast<GetRequestInfo>());
@@ -569,7 +569,7 @@ bool HTTPClient::CanReuse(const HTTPParams &) const {
 	return false;
 }
 
-string HTTPUtil::CreateSignatureV4(EncryptionUtil &encryption_util, const SignatureV4Params &sig_params) {
+std::string HTTPUtil::CreateSignatureV4(EncryptionUtil &encryption_util, const SignatureV4Params &sig_params) {
 	hash_bytes canonical_request_hash;
 	hash_str canonical_request_hash_str;
 	sha256(encryption_util, const_data_ptr_cast(sig_params.canonical_request.data()),
@@ -589,7 +589,7 @@ string HTTPUtil::CreateSignatureV4(EncryptionUtil &encryption_util, const Signat
 
 	hash_str signature_str;
 	hex256(signature, signature_str);
-	return string(const_char_ptr_cast(signature_str), sizeof(hash_str));
+	return std::string(const_char_ptr_cast(signature_str), sizeof(hash_str));
 }
 
 } // namespace duckdb

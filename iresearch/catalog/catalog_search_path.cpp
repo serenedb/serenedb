@@ -28,7 +28,7 @@ CatalogSearchEntry::CatalogSearchEntry(Identifier catalog_p, Identifier schema_p
       default_schema_precedence(default_schema_precedence_p) {
 }
 
-string CatalogSearchEntry::ToString() const {
+std::string CatalogSearchEntry::ToString() const {
 	if (catalog.empty()) {
 		return WriteOptionallyQuoted(schema);
 	} else {
@@ -36,7 +36,7 @@ string CatalogSearchEntry::ToString() const {
 	}
 }
 
-string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
+std::string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
 	auto &input = input_p.GetIdentifierName();
 	// PG-compliant: always quote the "$user" placeholder so it is visually
 	// distinct from a schema literally named $user.
@@ -70,21 +70,21 @@ string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
 	return input;
 }
 
-string CatalogSearchEntry::ListToString(const vector<CatalogSearchEntry> &input) {
+std::string CatalogSearchEntry::ListToString(const std::vector<CatalogSearchEntry> &input) {
 	return absl::StrJoin(input, ", ", ToStringFormatter());
 }
 
 CatalogSearchEntry CatalogSearchEntry::ParseInternal(std::string_view input, idx_t &idx) {
-	string catalog;
-	string schema;
-	string entry;
+	std::string catalog;
+	std::string schema;
+	std::string entry;
 	idx_t quoted_size = 0;
 	bool finished = false;
 normal:
 	idx = input.size() - absl::StripLeadingAsciiWhitespace(input.substr(idx)).size();
 	for (; idx < input.size();) {
 		if (input[idx] == '"') {
-			string quoted;
+			std::string quoted;
 			if (!StringUtil::TryParseQuotedString(input, idx, quoted)) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 				                ERR_MSG("Unterminated quote in qualified name!"));
@@ -143,22 +143,22 @@ CatalogSearchEntry CatalogSearchEntry::Parse(std::string_view input) {
 	return result;
 }
 
-vector<CatalogSearchEntry> CatalogSearchEntry::ParseList(std::string_view input) {
+std::vector<CatalogSearchEntry> CatalogSearchEntry::ParseList(std::string_view input) {
 	idx_t pos = 0;
-	vector<CatalogSearchEntry> result;
+	std::vector<CatalogSearchEntry> result;
 	while (pos < input.size()) {
 		result.push_back(ParseInternal(input, pos));
 	}
 	return result;
 }
 
-CatalogSearchPath::CatalogSearchPath(ClientContext &context_p, vector<CatalogSearchEntry> entries,
+CatalogSearchPath::CatalogSearchPath(ClientContext &context_p, std::vector<CatalogSearchEntry> entries,
                                      bool session_objects_p)
     : context(context_p), session_objects(session_objects_p) {
 	SetPathsInternal(std::move(entries));
 }
 
-shared_ptr<CatalogSearchPath> CatalogSearchPath::ForTable(ClientContext &context, const SchemaCatalogEntry &schema) {
+std::shared_ptr<CatalogSearchPath> CatalogSearchPath::ForTable(ClientContext &context, const SchemaCatalogEntry &schema) {
 	// pg_catalog, the table's schema, the database's default schema and any schema of the table's database
 	static constexpr idx_t MAX_TABLE_PATH_SIZE = 4;
 	auto &catalog = schema.ParentCatalog();
@@ -168,7 +168,7 @@ shared_ptr<CatalogSearchPath> CatalogSearchPath::ForTable(ClientContext &context
 	const bool is_nested = !schema.GetParentSchemaPath().empty();
 	const bool is_default_schema = !is_nested && schema.name == *default_schema;
 
-	vector<CatalogSearchEntry> paths;
+	std::vector<CatalogSearchEntry> paths;
 	paths.reserve(MAX_TABLE_PATH_SIZE);
 	// built-ins first, so an object created later in the table's schema can't shadow one
 	paths.emplace_back(catalog_name, "pg_catalog");
@@ -181,7 +181,7 @@ shared_ptr<CatalogSearchPath> CatalogSearchPath::ForTable(ClientContext &context
 	// a schema-qualified name without a database resolves in the table's database
 	paths.emplace_back(catalog_name, INVALID_SCHEMA);
 
-	auto result = make_shared_ptr<CatalogSearchPath>(context, vector<CatalogSearchEntry>());
+	auto result = std::make_shared<CatalogSearchPath>(context, std::vector<CatalogSearchEntry>());
 	result->paths = std::move(paths);
 	return result;
 }
@@ -197,7 +197,7 @@ void CatalogSearchPath::Reset() {
 	context.BumpBindingGeneration();
 }
 
-void CatalogSearchPath::SetDefaultPaths(vector<CatalogSearchEntry> new_defaults) {
+void CatalogSearchPath::SetDefaultPaths(std::vector<CatalogSearchEntry> new_defaults) {
 	for (auto &entry : new_defaults) {
 		if (entry.GetSchema().empty()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SetDefaultPaths requires a schema in every entry"));
@@ -206,7 +206,7 @@ void CatalogSearchPath::SetDefaultPaths(vector<CatalogSearchEntry> new_defaults)
 	default_paths = std::move(new_defaults);
 }
 
-string CatalogSearchPath::GetSetName(CatalogSetPathType set_type) {
+std::string CatalogSearchPath::GetSetName(CatalogSetPathType set_type) {
 	switch (set_type) {
 	case CatalogSetPathType::SET_SCHEMA:
 		return "SET schema";
@@ -217,7 +217,7 @@ string CatalogSearchPath::GetSetName(CatalogSetPathType set_type) {
 	}
 }
 
-void CatalogSearchPath::Set(vector<CatalogSearchEntry> new_paths, CatalogSetPathType set_type) {
+void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSetPathType set_type) {
 	if (set_type == CatalogSetPathType::SET_SCHEMA && new_paths.size() != 1) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG(GetSetName(set_type), " can set only 1 schema. This has ", new_paths.size()));
@@ -285,7 +285,7 @@ void CatalogSearchPath::Set(vector<CatalogSearchEntry> new_paths, CatalogSetPath
 		}
 		if (!path.GetCatalog().empty()) {
 			// "a.b" can also name a nested schema - give a clearer error in that case
-			vector<Identifier> nested_path {path.GetCatalog(), path.GetSchema()};
+			std::vector<Identifier> nested_path {path.GetCatalog(), path.GetSchema()};
 			if (Catalog::FindSchema(retriever, Identifier(), nested_path, OnEntryNotFound::RETURN_NULL).schema) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 				                ERR_MSG(GetSetName(set_type), ": \"", path.ToString(),
@@ -320,14 +320,14 @@ void CatalogSearchPath::Set(vector<CatalogSearchEntry> new_paths, CatalogSetPath
 }
 
 void CatalogSearchPath::Set(CatalogSearchEntry new_value, CatalogSetPathType set_type) {
-	vector<CatalogSearchEntry> new_paths {std::move(new_value)};
+	std::vector<CatalogSearchEntry> new_paths {std::move(new_value)};
 	Set(std::move(new_paths), set_type);
 }
 
 // Resolves the literal "$user" placeholder to the current session user.
 // Returns empty when the entry has no schema, or when it is "$user" but no
 // session user is set — caller should skip such entries.
-static string ResolveSchema(ClientContext &context, const CatalogSearchEntry &entry) {
+static std::string ResolveSchema(ClientContext &context, const CatalogSearchEntry &entry) {
 	if (entry.GetSchema().empty()) {
 		return {};
 	}
@@ -342,7 +342,7 @@ static bool IsBuiltinPath(const CatalogSearchEntry &path) {
 }
 
 template <class F>
-static void ForEachInLookupOrder(const vector<CatalogSearchEntry> &paths, bool builtins_first, bool temporary_first,
+static void ForEachInLookupOrder(const std::vector<CatalogSearchEntry> &paths, bool builtins_first, bool temporary_first,
                                  F &&visit) {
 	if (!builtins_first) {
 		for (auto &path : paths) {
@@ -366,8 +366,8 @@ static void ForEachInLookupOrder(const vector<CatalogSearchEntry> &paths, bool b
 	}
 }
 
-vector<CatalogSearchEntry> CatalogSearchPath::Get() const {
-	vector<CatalogSearchEntry> res;
+std::vector<CatalogSearchEntry> CatalogSearchPath::Get() const {
+	std::vector<CatalogSearchEntry> res;
 	res.reserve(paths.size());
 	ForEachInLookupOrder(paths, builtins_first_order, temporary_first, [&](const CatalogSearchEntry &path) {
 		auto resolved = ResolveSchema(context, path);
@@ -378,8 +378,8 @@ vector<CatalogSearchEntry> CatalogSearchPath::Get() const {
 	return res;
 }
 
-vector<CatalogSearchEntry> CatalogSearchPath::GetResolvedSetPaths() const {
-	vector<CatalogSearchEntry> res;
+std::vector<CatalogSearchEntry> CatalogSearchPath::GetResolvedSetPaths() const {
+	std::vector<CatalogSearchEntry> res;
 	res.reserve(set_paths.size());
 	for (auto &path : set_paths) {
 		auto resolved = ResolveSchema(context, path);
@@ -391,9 +391,9 @@ vector<CatalogSearchEntry> CatalogSearchPath::GetResolvedSetPaths() const {
 	return res;
 }
 
-string CatalogSearchPath::SettingValue() const {
+std::string CatalogSearchPath::SettingValue() const {
 	auto current_catalog = DatabaseManager::TryGetDefaultDatabase(context);
-	vector<CatalogSearchEntry> shown;
+	std::vector<CatalogSearchEntry> shown;
 	shown.reserve(set_paths.size());
 	for (auto &entry : set_paths) {
 		if (!entry.GetCatalog().empty() && entry.GetCatalog() != current_catalog) {
@@ -404,7 +404,7 @@ string CatalogSearchPath::SettingValue() const {
 	return CatalogSearchEntry::ListToString(shown);
 }
 
-optional<Identifier> CatalogSearchPath::GetDefaultSchema(ClientContext &context_p, const Identifier &catalog) const {
+std::optional<Identifier> CatalogSearchPath::GetDefaultSchema(ClientContext &context_p, const Identifier &catalog) const {
 	for (auto &path : paths) {
 		if (path.GetCatalog() == TEMP_CATALOG) {
 			continue;
@@ -463,8 +463,8 @@ Identifier CatalogSearchPath::ResolveCatalog(const Identifier &schema) const {
 	return catalog;
 }
 
-vector<Identifier> CatalogSearchPath::GetCatalogsForSchema(const Identifier &schema) const {
-	vector<Identifier> catalogs;
+std::vector<Identifier> CatalogSearchPath::GetCatalogsForSchema(const Identifier &schema) const {
+	std::vector<Identifier> catalogs;
 	if (DefaultSchemaGenerator::IsDefaultSchema(schema)) {
 		// Check attached catalogs first, system catalog as fallback.
 		// This lets attached catalogs (e.g. SereneDB) serve pg_catalog/information_schema
@@ -495,8 +495,8 @@ vector<Identifier> CatalogSearchPath::GetCatalogsForSchema(const Identifier &sch
 	return catalogs;
 }
 
-vector<Identifier> CatalogSearchPath::GetSchemasForCatalog(const Identifier &catalog) const {
-	vector<Identifier> schemas;
+std::vector<Identifier> CatalogSearchPath::GetSchemasForCatalog(const Identifier &catalog) const {
+	std::vector<Identifier> schemas;
 	schemas.reserve(paths.size());
 	for (auto &path : paths) {
 		if (path.GetCatalog() != catalog) {
@@ -511,9 +511,9 @@ vector<Identifier> CatalogSearchPath::GetSchemasForCatalog(const Identifier &cat
 	return schemas;
 }
 
-vector<CatalogSearchEntry> CatalogSearchPath::GetImplicitSearchCatalogs() const {
+std::vector<CatalogSearchEntry> CatalogSearchPath::GetImplicitSearchCatalogs() const {
 	// Get the implicit entries that were not already resolved by the precedence flag.
-	vector<CatalogSearchEntry> catalogs;
+	std::vector<CatalogSearchEntry> catalogs;
 	for (auto &path : paths) {
 		if (path.GetSchema().empty() && !path.GetCatalog().empty() && !path.DefaultSchemaPrecedence()) {
 			catalogs.push_back(path);
@@ -522,8 +522,8 @@ vector<CatalogSearchEntry> CatalogSearchPath::GetImplicitSearchCatalogs() const 
 	return catalogs;
 }
 
-vector<CatalogSearchEntry> CatalogSearchPath::GetWithPrecedenceSchemas(ClientContext &context) const {
-	vector<CatalogSearchEntry> res;
+std::vector<CatalogSearchEntry> CatalogSearchPath::GetWithPrecedenceSchemas(ClientContext &context) const {
+	std::vector<CatalogSearchEntry> res;
 	ForEachInLookupOrder(paths, builtins_first_order, temporary_first, [&](const CatalogSearchEntry &path) {
 		// Resolve implicit entries with default_schema_precedence to the catalog's default schema.
 		if (!path.GetSchema().empty()) {
@@ -617,7 +617,7 @@ static bool PostgresDatabase(ClientContext &context, const Identifier &name) {
 	return database && database->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES;
 }
 
-void CatalogSearchPath::SetPathsInternal(vector<CatalogSearchEntry> new_paths) {
+void CatalogSearchPath::SetPathsInternal(std::vector<CatalogSearchEntry> new_paths) {
 	this->set_paths = std::move(new_paths);
 	paths.clear();
 	paths.reserve(set_paths.size() + 5);

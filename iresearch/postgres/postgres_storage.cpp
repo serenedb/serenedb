@@ -19,14 +19,14 @@
 
 namespace duckdb {
 
-static vector<string> ExtractSchemas(Value &value) {
+static std::vector<std::string> ExtractSchemas(Value &value) {
 	if (value.IsNull()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Value for \"SCHEMA\" option must not be null"));
 	}
 	switch (value.type().id()) {
 	case LogicalTypeId::VARCHAR: {
-		vector<string> res;
-		const string &name = StringValue::Get(value);
+		std::vector<std::string> res;
+		const std::string &name = StringValue::Get(value);
 		if (name.empty()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Value \"SCHEMA\" option must be not empty"));
 		}
@@ -39,13 +39,13 @@ static vector<string> ExtractSchemas(Value &value) {
 			                ERR_MSG("Value for \"SCHEMA\" option must be either \"VARCHAR\" or \"VARCHAR[]\", was: \"",
 			                        value.type().ToString(), "\""));
 		}
-		vector<string> res;
+		std::vector<std::string> res;
 		for (const Value &en : ListValue::GetChildren(value)) {
 			if (en.IsNull()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
 				                ERR_MSG("Values for \"SCHEMA\" option must not be null"));
 			}
-			const string &name = StringValue::Get(en);
+			const std::string &name = StringValue::Get(en);
 			if (name.empty()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 				                ERR_MSG("Values \"SCHEMA\" option must be not empty"));
@@ -63,7 +63,7 @@ static vector<string> ExtractSchemas(Value &value) {
 
 //! The connect display is rendered verbatim into the shell prompt, so reject anything that could take over the
 //! terminal or trip up the code that renders it
-static string ExtractConnectDisplay(Value &value) {
+static std::string ExtractConnectDisplay(Value &value) {
 	if (value.IsNull()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
 		                ERR_MSG("Value for \"CONNECT_DISPLAY\" option must not be null"));
@@ -125,26 +125,26 @@ static PostgresTextProtocolMode ExtractTextProtocolMode(Value &value) {
 	                ERR_MSG("Invalid value \"", param, "\" for use_text_protocol, expected TRUE, FALSE or AUTO"));
 }
 
-static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
-                                          AttachedDatabase &db, const string &name, AttachInfo &info,
+static std::unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
+                                          AttachedDatabase &db, const std::string &name, AttachInfo &info,
                                           AttachOptions &attach_options) {
 	auto &config = DBConfig::GetConfig(context);
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
 		                ERR_MSG("Attaching Postgres databases is disabled through configuration"));
 	}
-	string attach_path = info.path;
+	std::string attach_path = info.path;
 
-	string secret_name;
-	vector<string> schemas_to_load;
+	std::string secret_name;
+	std::vector<std::string> schemas_to_load;
 	PostgresIsolationLevel isolation_level = PostgresIsolationLevel::REPEATABLE_READ;
 	PostgresTextProtocolMode text_protocol_mode = PostgresTextProtocolMode::AUTO;
 	PostgresRemoteMode remote_mode = PostgresRemoteMode::AUTO;
-	string secret_storage_table_name;
+	std::string secret_storage_table_name;
 	bool secret_storage_table_specified_explicitly = false;
-	string connect_display;
-	string connection_options;
-	string credentials;
+	std::string connect_display;
+	std::string connection_options;
+	std::string credentials;
 	for (auto &entry : attach_options.options) {
 		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
@@ -194,16 +194,16 @@ static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> sto
 	attach_path.insert(0, connection_options);
 	SecretStorageTable secret_storage_table(std::move(secret_storage_table_name),
 	                                        secret_storage_table_specified_explicitly);
-	return make_uniq<PostgresCatalog>(context, db, std::move(attach_path), std::move(credentials),
+	return std::make_unique<PostgresCatalog>(context, db, std::move(attach_path), std::move(credentials),
 	                                  attach_options.access_mode, std::move(schemas_to_load), isolation_level,
 	                                  secret_name, std::move(secret_storage_table), text_protocol_mode, remote_mode,
 	                                  std::move(connect_display));
 }
 
-static unique_ptr<TransactionManager> PostgresCreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
+static std::unique_ptr<TransactionManager> PostgresCreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
                                                                        AttachedDatabase &db, Catalog &catalog) {
 	auto &postgres_catalog = catalog.Cast<PostgresCatalog>();
-	return make_uniq<PostgresTransactionManager>(db, postgres_catalog);
+	return std::make_unique<PostgresTransactionManager>(db, postgres_catalog);
 }
 
 PostgresStorageExtension::PostgresStorageExtension() {

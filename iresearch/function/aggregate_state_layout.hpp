@@ -9,7 +9,7 @@
 
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -62,7 +62,7 @@ struct IsStateTypeSource
 //! only known after binding (see StateReturnType / StateInputType).
 struct StateLayoutTypeInfo {
 	const LogicalType &return_type;
-	const vector<LogicalType> &argument_types;
+	const std::vector<LogicalType> &argument_types;
 };
 
 //! Resolves a type source marker (StateReturnType or StateInputType<INDEX>) to a LogicalType.
@@ -244,7 +244,7 @@ struct AggregateStateField {
 	OrderType sort_key_order = OrderType::ASCENDING; // only meaningful when kind == SORT_KEY
 	//! For LIST: always holds a single element descriptor (children[0]). A SORT_KEY element means the linked list
 	//! physically stores binary sort keys; any other kind means the elements are stored directly.
-	vector<AggregateStateField> children;
+	std::vector<AggregateStateField> children;
 	//! The segment functions used to read/write the linked list - only set when kind is LIST
 	//! (populated by PopulateListFunctions, which requires the resolved logical type)
 	ListSegmentFunctions list_functions;
@@ -517,7 +517,7 @@ struct AggregateStateLayout {
 	AggregateStateField field;
 	idx_t total_state_size = 0;
 	//! Constant values for arguments that must be re-bound with a specific constant rather than only the type
-	unordered_map<idx_t, Value> constant_parameters;
+	irs::containers::NodeHashMap<idx_t, Value> constant_parameters;
 };
 
 } // namespace duckdb

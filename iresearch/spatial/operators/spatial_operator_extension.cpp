@@ -26,8 +26,8 @@ public:
 		return "duckdb_spatial";
 	}
 
-	unique_ptr<LogicalExtensionOperator> Deserialize(Deserializer &reader) override {
-		const auto operator_type = reader.ReadPropertyWithDefault<string>(300, "operator_type");
+	std::unique_ptr<LogicalExtensionOperator> Deserialize(Deserializer &reader) override {
+		const auto operator_type = reader.ReadPropertyWithDefault<std::string>(300, "operator_type");
 
 #if SPATIAL_USE_RTREE
 		if (operator_type == LogicalCreateRTreeIndex::OPERATOR_TYPE_NAME) {
@@ -47,7 +47,7 @@ public:
 } // namespace
 
 void RegisterSpatialOperatorExtension(DatabaseInstance &db) {
-	OperatorExtension::Register(db.config, make_shared_ptr<SpatialOperatorExtension>());
+	OperatorExtension::Register(db.config, std::make_shared<SpatialOperatorExtension>());
 }
 
 } // namespace duckdb

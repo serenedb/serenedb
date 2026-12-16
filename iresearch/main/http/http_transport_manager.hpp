@@ -8,7 +8,7 @@
 #pragma once
 
 #include "iresearch/main/http/http_client_pool.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 
 namespace duckdb {
 
@@ -32,11 +32,11 @@ public:
 		friend class HTTPTransportManager;
 
 		Session(HTTPTransportManager &manager, HTTPTransportManagerState &state, idx_t session_id,
-		        unique_ptr<HTTPParams> params);
+		        std::unique_ptr<HTTPParams> params);
 
 	public:
 		DUCKDB_API HTTPParams &Parameters();
-		DUCKDB_API unique_ptr<HTTPResponse> Request(BaseRequest &request);
+		DUCKDB_API std::unique_ptr<HTTPResponse> Request(BaseRequest &request);
 		DUCKDB_API void Invalidate() noexcept;
 
 	private:
@@ -50,25 +50,25 @@ public:
 		//! Unique non-recycled identity issued by the manager.
 		idx_t session_id = DConstants::INVALID_INDEX;
 		//! Parameters owned for the lifetime of this session.
-		unique_ptr<HTTPParams> params;
+		std::unique_ptr<HTTPParams> params;
 	};
 
 public:
 	DUCKDB_API ~HTTPTransportManager();
 
 	//! Retire excess idle clients and discard excess active clients on release
-	DUCKDB_API void SetCapacity(idx_t capacity) DUCKDB_EXCLUDES(lock);
-	DUCKDB_API idx_t GetCapacity() const DUCKDB_EXCLUDES(lock);
+	DUCKDB_API void SetCapacity(idx_t capacity) ABSL_LOCKS_EXCLUDED(lock);
+	DUCKDB_API idx_t GetCapacity() const ABSL_LOCKS_EXCLUDED(lock);
 	DUCKDB_API static idx_t AutomaticCapacity(const DBConfig &config);
 	DUCKDB_API static idx_t AutomaticCapacity(const DBConfig &config, int64_t async_threads);
 
 private:
-	explicit HTTPTransportManager(const shared_ptr<HTTPUtil> &initial_http_util);
+	explicit HTTPTransportManager(const std::shared_ptr<HTTPUtil> &initial_http_util);
 
 public:
-	DUCKDB_API Session CreateSession(ClientContext &context, const string &path) DUCKDB_EXCLUDES(lock);
+	DUCKDB_API Session CreateSession(ClientContext &context, const std::string &path) ABSL_LOCKS_EXCLUDED(lock);
 	DUCKDB_API Session CreateSession(optional_ptr<FileOpener> opener, optional_ptr<FileOpenerInfo> info)
-	    DUCKDB_EXCLUDES(lock);
+	    ABSL_LOCKS_EXCLUDED(lock);
 
 private:
 	using ClientKey = HTTPClientPool::ClientKey;
@@ -88,10 +88,10 @@ private:
 		friend class HTTPTransportManager;
 
 		Lease(HTTPTransportManager &manager, HTTPTransportManagerState &state, BucketHandle bucket,
-		      unique_ptr<HTTPClient> client);
+		      std::unique_ptr<HTTPClient> client);
 
 	public:
-		unique_ptr<HTTPClient> &Client();
+		std::unique_ptr<HTTPClient> &Client();
 		void InvalidateClient() noexcept;
 
 	private:
@@ -105,7 +105,7 @@ private:
 		//! Stable bucket accounting for this reusable reservation.
 		BucketHandle bucket;
 		//! Client held exclusively by the synchronous request.
-		unique_ptr<HTTPClient> client;
+		std::unique_ptr<HTTPClient> client;
 		//! Whether this request may return its client to the idle pool.
 		bool reusable = true;
 	};
@@ -123,56 +123,56 @@ private:
 	friend struct HTTPTransportManagerTestHelper;
 
 	//! Database lifecycle helpers.
-	static unique_ptr<HTTPTransportManager> Create(const shared_ptr<HTTPUtil> &initial_http_util);
-	void Initialize(const DBConfig &config) DUCKDB_EXCLUDES(lock);
-	void Close() noexcept DUCKDB_EXCLUDES(lock);
+	static std::unique_ptr<HTTPTransportManager> Create(const std::shared_ptr<HTTPUtil> &initial_http_util);
+	void Initialize(const DBConfig &config) ABSL_LOCKS_EXCLUDED(lock);
+	void Close() noexcept ABSL_LOCKS_EXCLUDED(lock);
 	static idx_t CalculateCapacity(idx_t system_concurrency, optional_idx file_descriptor_limit,
 	                               idx_t io_concurrency = 0);
 	static optional_idx GetFileDescriptorLimit();
 	static bool AdvanceConnectionEpoch(uint64_t &connection_epoch, bool &reuse_poisoned) noexcept;
-	void SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) DUCKDB_EXCLUDES(lock);
-	HTTPUtil &GetHTTPUtil() const DUCKDB_EXCLUDES(lock);
+	void SetHTTPUtil(const std::shared_ptr<HTTPUtil> &new_http_util) ABSL_LOCKS_EXCLUDED(lock);
+	HTTPUtil &GetHTTPUtil() const ABSL_LOCKS_EXCLUDED(lock);
 
 	//! Session lifecycle helpers.
 	void ValidateDatabase(DatabaseInstance &db) const;
-	SessionReservation ReserveSession() DUCKDB_EXCLUDES(lock);
-	Session FinishSession(SessionReservation reservation, unique_ptr<HTTPParams> params) DUCKDB_EXCLUDES(lock);
-	void DestroySession(idx_t session_id) noexcept DUCKDB_EXCLUDES(lock);
-	void Invalidate(optional_ptr<HTTPTransportManagerState> state) noexcept DUCKDB_EXCLUDES(lock);
+	SessionReservation ReserveSession() ABSL_LOCKS_EXCLUDED(lock);
+	Session FinishSession(SessionReservation reservation, std::unique_ptr<HTTPParams> params) ABSL_LOCKS_EXCLUDED(lock);
+	void DestroySession(idx_t session_id) noexcept ABSL_LOCKS_EXCLUDED(lock);
+	void Invalidate(optional_ptr<HTTPTransportManagerState> state) noexcept ABSL_LOCKS_EXCLUDED(lock);
 
 	//! Request lifecycle helpers.
-	unique_ptr<HTTPResponse> PerformRequest(Session &session, BaseRequest &request) DUCKDB_EXCLUDES(lock);
-	Lease Acquire(Session &session, HTTPParams &params, const string &origin) DUCKDB_EXCLUDES(lock);
-	Reservation ReserveClientLocked(HTTPTransportManagerState &state, ClientKey key, const string &origin,
+	std::unique_ptr<HTTPResponse> PerformRequest(Session &session, BaseRequest &request) ABSL_LOCKS_EXCLUDED(lock);
+	Lease Acquire(Session &session, HTTPParams &params, const std::string &origin) ABSL_LOCKS_EXCLUDED(lock);
+	Reservation ReserveClientLocked(HTTPTransportManagerState &state, ClientKey key, const std::string &origin,
 	                                const HTTPTransportConfig &transport_config,
-	                                annotated_unique_lock<annotated_mutex> &guard) DUCKDB_REQUIRES(lock);
+	                                std::unique_lock<absl::Mutex> &guard) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void PrepareClient(Reservation &reservation, HTTPTransportManagerState &state, HTTPParams &params,
-	                   const string &origin) DUCKDB_EXCLUDES(lock);
-	void Release(Lease &lease) noexcept DUCKDB_EXCLUDES(lock);
-	void DropReservation(unique_ptr<HTTPClient> client, BucketHandle bucket) noexcept DUCKDB_EXCLUDES(lock);
+	                   const std::string &origin) ABSL_LOCKS_EXCLUDED(lock);
+	void Release(Lease &lease) noexcept ABSL_LOCKS_EXCLUDED(lock);
+	void DropReservation(std::unique_ptr<HTTPClient> client, BucketHandle bucket) noexcept ABSL_LOCKS_EXCLUDED(lock);
 
 	//! Lock-held state helpers.
-	void ValidateStateLocked(const HTTPTransportManagerState &state) const DUCKDB_REQUIRES(lock);
-	bool IsStateValidLocked(const HTTPTransportManagerState &state) const DUCKDB_REQUIRES(lock);
-	bool CanReturnClientLocked(const Lease &lease, bool cleanup_succeeded) const DUCKDB_REQUIRES(lock);
+	void ValidateStateLocked(const HTTPTransportManagerState &state) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	bool IsStateValidLocked(const HTTPTransportManagerState &state) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	bool CanReturnClientLocked(const Lease &lease, bool cleanup_succeeded) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	//! Idle disposal helpers.
 	void DisposeIdle(IdleFilter filter, idx_t first = DConstants::INVALID_INDEX, uint64_t second = 0) noexcept
-	    DUCKDB_EXCLUDES(lock);
+	    ABSL_LOCKS_EXCLUDED(lock);
 
 private:
 	//! Protects all mutable manager state below.
-	mutable annotated_mutex lock;
+	mutable absl::Mutex lock;
 	//! Retained provider publications indexed by provider epoch.
-	vector<unique_ptr<HTTPTransportManagerState>> providers DUCKDB_GUARDED_BY(lock);
+	std::vector<std::unique_ptr<HTTPTransportManagerState>> providers ABSL_GUARDED_BY(lock);
 	//! Client storage, admission and reservation accounting under the manager lock.
-	HTTPClientPool clients DUCKDB_GUARDED_BY(lock);
+	HTTPClientPool clients ABSL_GUARDED_BY(lock);
 	//! Provider epoch selected for new sessions.
-	idx_t current_provider_epoch DUCKDB_GUARDED_BY(lock) = 0;
+	idx_t current_provider_epoch ABSL_GUARDED_BY(lock) = 0;
 	//! Next non-recycled manager session identity.
-	idx_t next_session_id DUCKDB_GUARDED_BY(lock) = 1;
+	idx_t next_session_id ABSL_GUARDED_BY(lock) = 1;
 	//! Whether Configure installed the capacity and bucket indexes.
-	bool initialized DUCKDB_GUARDED_BY(lock) = false;
+	bool initialized ABSL_GUARDED_BY(lock) = false;
 };
 
 } // namespace duckdb

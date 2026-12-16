@@ -5,13 +5,13 @@
 
 namespace duckdb {
 
-ConstantBinder::ConstantBinder(Binder &binder, ClientContext &context, string clause, int column_reference_code,
+ConstantBinder::ConstantBinder(Binder &binder, ClientContext &context, std::string clause, int column_reference_code,
                                int subquery_code)
     : ExpressionBinder(binder, context), clause(std::move(clause)), column_reference_code(column_reference_code),
       subquery_code(subquery_code) {
 }
 
-BindResult ConstantBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
@@ -40,7 +40,7 @@ BindResult ConstantBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr
 	}
 }
 
-string ConstantBinder::UnsupportedAggregateMessage() {
+std::string ConstantBinder::UnsupportedAggregateMessage() {
 	return absl::StrCat(clause, " cannot contain aggregates!");
 }
 

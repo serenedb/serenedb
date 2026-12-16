@@ -204,7 +204,7 @@ public:
 		return false;
 	}
 
-	string GetErrorMessage() const {
+	std::string GetErrorMessage() const {
 		return absl::StrCat("Failed to parse geometry: ", error_message, " at offset ", error_offset);
 	}
 
@@ -232,7 +232,7 @@ private:
 	const char *pos;
 	const char *end;
 	QueryLocation query_location;
-	string error_message;
+	std::string error_message;
 	idx_t error_offset = 0;
 };
 
@@ -1067,11 +1067,11 @@ bool Geometry::FromBinary(const Vector &source, Vector &result, idx_t count, boo
 	}
 
 	auto all_ok = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
 		string_t geom;
 		if (!FromBinary(wkb, geom, heap, false)) {
 			all_ok = false;
-			return nullopt;
+			return std::nullopt;
 		}
 		return geom;
 	});
@@ -1128,7 +1128,7 @@ static bool TryParseText(const string_t &text, TextReader &reader, string_t &res
 	return TryParseWKT(reader, result, heap, trailing_text);
 }
 
-bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, string &error_message) {
+bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, std::string &error_message) {
 	TextReader reader(wkt_text.GetData(), static_cast<uint32_t>(wkt_text.GetSize()));
 	bool trailing_text;
 	if (!TryParseText(wkt_text, reader, result, heap, trailing_text)) {
@@ -1176,7 +1176,7 @@ string_t Geometry::ToString(StringHeap &heap, const string_t &geom) {
 	                                              NumericCast<idx_t>(end - char_ptr_cast(buffer)));
 }
 
-pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
+std::pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
 	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));
 	return reader.ReadHeader();
 }

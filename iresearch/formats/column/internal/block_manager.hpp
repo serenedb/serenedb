@@ -45,13 +45,13 @@ class BlockManager : public duckdb::BlockManager {
 
   duckdb::DatabaseInstance& Database() noexcept { return *_db; }
 
-  duckdb::unique_ptr<duckdb::Block> CreateBlock(
+  std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
     if (source_buffer) {
-      return duckdb::make_uniq<duckdb::Block>(*source_buffer, block_id,
+      return std::make_unique<duckdb::Block>(*source_buffer, block_id,
                                               GetBlockHeaderSize());
     }
-    return duckdb::make_uniq<duckdb::Block>(*_allocator, block_id, *this);
+    return std::make_unique<duckdb::Block>(*_allocator, block_id, *this);
   }
 
  protected:

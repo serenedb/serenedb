@@ -60,8 +60,8 @@ const CompiledGrammar &Parser::GetGrammar() const {
 	return options.grammar ? *options.grammar : CompiledGrammar::Base();
 }
 
-static std::string_view ReplaceUnicodeSpaces(std::string_view query, vector<char> &new_query,
-                                             vector<UnicodeSpace> &unicode_spaces) {
+static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector<char> &new_query,
+                                             std::vector<UnicodeSpace> &unicode_spaces) {
 	if (unicode_spaces.empty()) {
 		// no unicode spaces found
 		return query;
@@ -101,13 +101,13 @@ static UnicodeType ValidateUTF8Query(std::string_view query) {
 
 // This function strips unicode space characters from the query and replaces them with regular spaces
 // See here for a list of unicode space characters - https://jkorpela.fi/chars/spaces.html
-std::string_view Parser::StripUnicodeSpaces(std::string_view query_str, vector<char> &new_query) {
+std::string_view Parser::StripUnicodeSpaces(std::string_view query_str, std::vector<char> &new_query) {
 	const idx_t NBSP_LEN = 2;
 	const idx_t USP_LEN = 3;
 	idx_t pos = 0;
 	unsigned char quote;
 	string_t dollar_quote_tag;
-	vector<UnicodeSpace> unicode_spaces;
+	std::vector<UnicodeSpace> unicode_spaces;
 	auto query = const_uchar_ptr_cast(query_str.data());
 	auto qsize = query_str.size();
 
@@ -210,7 +210,7 @@ end:
 	return ReplaceUnicodeSpaces(query_str, new_query, unicode_spaces);
 }
 
-std::string_view Parser::NormalizeSQLString(std::string_view query, vector<char> &stripped) {
+std::string_view Parser::NormalizeSQLString(std::string_view query, std::vector<char> &stripped) {
 	// Validate before strip: StripUnicodeSpaces walks multi-byte sequences and assumes valid UTF-8.
 	if (ValidateUTF8Query(query) == UnicodeType::ASCII) {
 		return query;
@@ -219,9 +219,9 @@ std::string_view Parser::NormalizeSQLString(std::string_view query, vector<char>
 }
 
 void Parser::ParseQuery(std::string_view query_p) {
-	vector<char> stripped;
+	std::vector<char> stripped;
 	const auto query = NormalizeSQLString(query_p, stripped);
-	vector<MatcherToken> tokens;
+	std::vector<MatcherToken> tokens;
 	ParserTokenizerBehavior behavior(query, tokens);
 	auto &tokenizer = GetGrammar().GetTokenizer();
 	tokenizer.TokenizeInput(behavior);
@@ -252,7 +252,7 @@ void Parser::ParseQuery(std::string_view query_p) {
 }
 
 static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &check) {
-	auto verify = [&](unique_ptr<ParsedExpression> &expr) {
+	auto verify = [&](std::unique_ptr<ParsedExpression> &expr) {
 		if (expr) {
 			check.Verify(*expr);
 		}
@@ -353,7 +353,7 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 	}
 }
 
-unique_ptr<SQLStatement> Parser::ParseTopLevelStatement(TokenIterator &token_iterator) {
+std::unique_ptr<SQLStatement> Parser::ParseTopLevelStatement(TokenIterator &token_iterator) {
 	if (!token_iterator.Current()) {
 		return nullptr;
 	}
@@ -379,14 +379,14 @@ unique_ptr<SQLStatement> Parser::ParseTopLevelStatement(TokenIterator &token_ite
 	return statement;
 }
 
-vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
+std::vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
 	auto &keyword_helper = DuckDBKeywordHelper::Instance();
-	vector<MatcherToken> tokens;
+	std::vector<MatcherToken> tokens;
 	HighlightTokenizerBehavior behavior(query, tokens);
 	Tokenizer tokenizer(keyword_helper);
 	tokenizer.TokenizeInput(behavior);
 
-	vector<SimplifiedToken> result;
+	std::vector<SimplifiedToken> result;
 	result.reserve(tokens.size());
 	for (auto &token : tokens) {
 		if (token.type == TokenType::END_OF_INPUT || token.type == TokenType::END_OF_INPUT_AUTOCOMPLETE) {
@@ -420,14 +420,14 @@ vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
 	return result;
 }
 
-vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
+std::vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 	idx_t error_start = 0;
 	idx_t error_end = error_msg.size();
 
-	vector<SimplifiedToken> tokens;
+	std::vector<SimplifiedToken> tokens;
 	// find "XXX Error:" - this marks the start of the error message
 	const auto error = error_msg.find("Error:");
-	if (error != string::npos) {
+	if (error != std::string::npos) {
 		SimplifiedToken token;
 		token.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_ERROR_EMPHASIS;
 		token.start = 0;
@@ -447,7 +447,7 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 
 	// find "LINE (number)" - this marks the end of the message
 	const auto line_pos = error_msg.find("\nLINE ");
-	if (line_pos != string::npos) {
+	if (line_pos != std::string::npos) {
 		// tokenize between
 		error_end = line_pos;
 	}
@@ -485,7 +485,7 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 		// unterminated quotes at the end of the error - pop back the quoted state
 		tokens.pop_back();
 	}
-	if (line_pos != string::npos) {
+	if (line_pos != std::string::npos) {
 		SimplifiedToken token;
 		token.start = line_pos + 1;
 		token.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_ERROR_EMPHASIS;
@@ -561,12 +561,12 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 	return tokens;
 }
 
-vector<ParserKeyword> Parser::KeywordList() {
+std::vector<ParserKeyword> Parser::KeywordList() {
 	auto &keyword_helper = DuckDBKeywordHelper::Instance();
 	return keyword_helper.KeywordList();
 }
 
-unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {
+std::unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {
 	Parser parser(options);
 	parser.ParseQuery(query);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
@@ -575,9 +575,9 @@ unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {
 	return std::move(parser.statements[0]->Cast<SelectStatement>().node);
 }
 
-vector<unique_ptr<ParsedExpression>> Parser::ParseExpressionList(std::string_view select_list) {
+std::vector<std::unique_ptr<ParsedExpression>> Parser::ParseExpressionList(std::string_view select_list) {
 	// construct a mock query prefixed with SELECT
-	string mock_query = absl::StrCat("SELECT ", select_list);
+	std::string mock_query = absl::StrCat("SELECT ", select_list);
 	// parse the query
 	Parser parser(options);
 	parser.ParseQuery(mock_query);
@@ -613,7 +613,7 @@ vector<unique_ptr<ParsedExpression>> Parser::ParseExpressionList(std::string_vie
 	return std::move(select_node.select_list);
 }
 
-unique_ptr<ParsedExpression> Parser::ParseSingleExpression(std::string_view expression) {
+std::unique_ptr<ParsedExpression> Parser::ParseSingleExpression(std::string_view expression) {
 	auto expressions = ParseExpressionList(expression);
 	if (expressions.size() != 1) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a single expression"));
@@ -621,9 +621,9 @@ unique_ptr<ParsedExpression> Parser::ParseSingleExpression(std::string_view expr
 	return std::move(expressions[0]);
 }
 
-vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
+std::vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
 	// construct a mock query
-	string mock_query = absl::StrCat("SELECT * FROM tbl ORDER BY ", select_list);
+	std::string mock_query = absl::StrCat("SELECT * FROM tbl ORDER BY ", select_list);
 	// parse the query
 	Parser parser(options);
 	parser.ParseQuery(mock_query);
@@ -643,7 +643,7 @@ vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
 }
 
 ColumnList Parser::ParseColumnList(std::string_view column_list) {
-	string mock_query = absl::StrCat("CREATE TABLE tbl (", column_list, ")");
+	std::string mock_query = absl::StrCat("CREATE TABLE tbl (", column_list, ")");
 	Parser parser(options);
 	parser.ParseQuery(mock_query);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::CREATE_STATEMENT) {

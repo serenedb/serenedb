@@ -12,7 +12,7 @@ public:
 	AtomicMatchProcess(const AtomicMatcher &matcher_p, MatchState &state_p) : matcher(matcher_p), state(state_p) {
 	}
 
-	MatchStep Resume(const optional<MatcherResult> &child_result) override {
+	MatchStep Resume(const std::optional<MatcherResult> &child_result) override {
 		D_ASSERT(!child_result);
 		D_ASSERT(!completed);
 		completed = true;
@@ -40,7 +40,7 @@ public:
 		}
 	}
 
-	MatchStep Resume(const optional<MatcherResult> &child_result) override {
+	MatchStep Resume(const std::optional<MatcherResult> &child_result) override {
 		D_ASSERT(awaiting_child == child_result.has_value());
 		auto &allocator = state.context.allocator;
 		auto &suggestions = state.context.suggestions;
@@ -105,11 +105,11 @@ arena_ptr<MatchProcess> ListMatcher::StartMatch(MatchState &state) const {
 	return state.Make<ListMatchProcess>(*this, state);
 }
 
-void ListMatcher::EraseSuggestions(vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size) {
+void ListMatcher::EraseSuggestions(std::vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size) {
 	suggestions.erase(suggestions.begin() + NumericCast<int64_t>(saved_suggestion_size), suggestions.end());
 }
 
-optional_ptr<ParseResult> ListMatcher::FindCollapsibleResult(std::span<const reference<ParseResult>> children) {
+optional_ptr<ParseResult> ListMatcher::FindCollapsibleResult(std::span<const std::reference_wrapper<ParseResult>> children) {
 	optional_ptr<ParseResult> collapsible;
 	for (auto &child : children) {
 		auto &child_result = child.get();
@@ -146,7 +146,7 @@ public:
 		}
 	}
 
-	MatchStep Resume(const optional<MatcherResult> &child_result) override {
+	MatchStep Resume(const std::optional<MatcherResult> &child_result) override {
 		D_ASSERT(awaiting_child == child_result.has_value());
 		if (child_result) {
 			awaiting_child = false;
@@ -181,7 +181,7 @@ public:
 private:
 	const ChoiceMatcher &matcher;
 	MatchState &state;
-	optional<MatchState> child_state;
+	std::optional<MatchState> child_state;
 	idx_t child_index = 0;
 	optional_idx start_offset;
 	bool awaiting_child = false;
@@ -204,7 +204,7 @@ public:
 		}
 	}
 
-	MatchStep Resume(const optional<MatcherResult> &child_result) override {
+	MatchStep Resume(const std::optional<MatcherResult> &child_result) override {
 		D_ASSERT(awaiting_child == child_result.has_value());
 		if (!child_result) {
 			awaiting_child = true;
@@ -244,7 +244,7 @@ public:
 		}
 	}
 
-	MatchStep Resume(const optional<MatcherResult> &child_result) override {
+	MatchStep Resume(const std::optional<MatcherResult> &child_result) override {
 		D_ASSERT(awaiting_child == child_result.has_value());
 		if (child_result) {
 			awaiting_child = false;

@@ -29,20 +29,20 @@ const Identifier &AlterSchemaInfo::SchemaCatalog() const {
 	return GetQualifiedName().Catalog();
 }
 
-vector<Identifier> AlterSchemaInfo::SchemaPath() const {
+std::vector<Identifier> AlterSchemaInfo::SchemaPath() const {
 	auto &path = GetQualifiedName().Path();
 	// skip the catalog (if any) and the empty trailing name
 	idx_t start = path.size() >= 3 ? 1 : 0;
-	vector<Identifier> result;
+	std::vector<Identifier> result;
 	for (idx_t i = start; i + 1 < path.size(); i++) {
 		result.push_back(path[i]);
 	}
 	return result;
 }
 
-string AlterSchemaInfo::QualifiedSchemaToString() const {
+std::string AlterSchemaInfo::QualifiedSchemaToString() const {
 	auto &path = GetQualifiedName().Path();
-	string schema;
+	std::string schema;
 	if (!path.empty()) {
 		schema = absl::StrJoin(path.begin(), path.end() - 1, ".", SQLIdentifierFormatter());
 	}
@@ -56,23 +56,23 @@ SetSchemaOptionsInfo::SetSchemaOptionsInfo() : AlterSchemaInfo(AlterSchemaType::
 }
 
 SetSchemaOptionsInfo::SetSchemaOptionsInfo(const AlterEntryData &data,
-                                           case_insensitive_map_t<unique_ptr<ParsedExpression>> options)
+                                           case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options)
     : AlterSchemaInfo(AlterSchemaType::SET_SCHEMA_OPTIONS, data), options(std::move(options)) {
 }
 
 SetSchemaOptionsInfo::~SetSchemaOptionsInfo() {
 }
 
-unique_ptr<AlterInfo> SetSchemaOptionsInfo::Copy() const {
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> options_copy;
+std::unique_ptr<AlterInfo> SetSchemaOptionsInfo::Copy() const {
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options_copy;
 	for (auto &option : options) {
 		options_copy.emplace(option.first, option.second->Copy());
 	}
-	return make_uniq<SetSchemaOptionsInfo>(GetAlterEntryData(), std::move(options_copy));
+	return std::make_unique<SetSchemaOptionsInfo>(GetAlterEntryData(), std::move(options_copy));
 }
 
-string SetSchemaOptionsInfo::ToString() const {
-	auto list = absl::StrJoin(options, ", ", [](string *out, const auto &entry) {
+std::string SetSchemaOptionsInfo::ToString() const {
+	auto list = absl::StrJoin(options, ", ", [](std::string *out, const auto &entry) {
 		absl::StrAppend(out, SQLString::ToString(entry.first), "=", entry.second->ToString());
 	});
 	auto result = QualifiedSchemaToString();
@@ -93,18 +93,18 @@ ResetSchemaOptionsInfo::ResetSchemaOptionsInfo(const AlterEntryData &data, ident
 ResetSchemaOptionsInfo::~ResetSchemaOptionsInfo() {
 }
 
-unique_ptr<AlterInfo> ResetSchemaOptionsInfo::Copy() const {
-	return make_uniq<ResetSchemaOptionsInfo>(GetAlterEntryData(), options);
+std::unique_ptr<AlterInfo> ResetSchemaOptionsInfo::Copy() const {
+	return std::make_unique<ResetSchemaOptionsInfo>(GetAlterEntryData(), options);
 }
 
-string ResetSchemaOptionsInfo::ToString() const {
+std::string ResetSchemaOptionsInfo::ToString() const {
 	auto list = absl::StrJoin(options, ", ", SQLStringFormatter());
 	auto result = QualifiedSchemaToString();
 	absl::StrAppend(&result, " RESET (", list, ")");
 	return result;
 }
 
-string RenameSchemaInfo::ToString() const {
+std::string RenameSchemaInfo::ToString() const {
 	auto result = QualifiedSchemaToString();
 	absl::StrAppend(&result, " RENAME TO ", SQLIdentifier::ToString(new_name), ";");
 	return result;

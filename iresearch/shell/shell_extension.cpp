@@ -28,7 +28,7 @@ namespace duckdb {
 static void GetEnvFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &heap = StringVector::GetStringHeap(result);
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, [&](string_t input) {
-		string env_name = input.GetString();
+		std::string env_name = input.GetString();
 		auto env_value = getenv(env_name.c_str());
 		if (!env_value) {
 			return heap.AddString("");
@@ -37,7 +37,7 @@ static void GetEnvFunction(DataChunk &args, ExpressionState &state, Vector &resu
 	});
 }
 
-static unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("getenv is disabled through configuration"));
@@ -45,7 +45,7 @@ static unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) {
 	return nullptr;
 }
 
-unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input,
+std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input,
                                          optional_ptr<ReplacementScanData> data) {
 	auto &table_name = input.table_name;
 	if (table_name != "_") {
@@ -56,7 +56,7 @@ unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScan
 	if (!state.last_result) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE), ERR_MSG("Failed to query last result \"_\": no result available"));
 	}
-	return make_uniq<ColumnDataRef>(state.last_result->Collection(), state.last_result->GetNames());
+	return std::make_unique<ColumnDataRef>(state.last_result->Collection(), state.last_result->GetNames());
 }
 
 // Runs after the binder has finished. Releases the previous last_result early if it's
@@ -89,8 +89,8 @@ struct ShellHistoryData : public GlobalTableFunctionState {
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> ShellHistoryBind(ClientContext &context, TableFunctionBindInput &input,
-                                                 vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ShellHistoryBind(ClientContext &context, TableFunctionBindInput &input,
+                                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("id");
 	return_types.emplace_back(LogicalType::BIGINT);
 	names.emplace_back("sql");
@@ -98,8 +98,8 @@ static unique_ptr<FunctionData> ShellHistoryBind(ClientContext &context, TableFu
 	return nullptr;
 }
 
-static unique_ptr<GlobalTableFunctionState> ShellHistoryInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<ShellHistoryData>();
+static std::unique_ptr<GlobalTableFunctionState> ShellHistoryInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<ShellHistoryData>();
 }
 
 static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -110,11 +110,11 @@ static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &dat
 	for (idx_t i = 0; i < chunk_count; i++) {
 		idx_t history_index = data.offset + i;
 #ifdef HAVE_LINENOISE
-		string entry = History::GetEntry(history_index);
+		std::string entry = History::GetEntry(history_index);
 		// multi-line history entries are stored with \r\n separators - normalize to \n
 		absl::StrReplaceAll({{"\r\n", "\n"}}, &entry);
 #else
-		string entry;
+		std::string entry;
 #endif
 		id_vec.Append(Value::BIGINT(NumericCast<int64_t>(history_index + 1)));
 		sql_vec.Append(Value(std::move(entry)));

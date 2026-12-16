@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-static unique_ptr<FunctionData> ListFilterBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ListFilterBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -31,7 +31,7 @@ static unique_ptr<FunctionData> ListFilterBind(BindScalarFunctionInput &input) {
 	return LambdaFunctions::ListLambdaBind(context, bound_function, arguments, has_index);
 }
 
-static LogicalType ListFilterBindLambda(ClientContext &context, const vector<LogicalType> &function_child_types,
+static LogicalType ListFilterBindLambda(ClientContext &context, const std::vector<LogicalType> &function_child_types,
                                         const idx_t parameter_idx,
                                         optional_ptr<BindLambdaContext> bind_lambda_context) {
 	return LambdaFunctions::BindBinaryChildren(function_child_types, parameter_idx);

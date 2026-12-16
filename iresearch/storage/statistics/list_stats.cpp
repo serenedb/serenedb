@@ -10,7 +10,7 @@
 namespace duckdb {
 
 void ListStats::Construct(BaseStatistics &stats) {
-	stats.child_stats = unsafe_unique_array<BaseStatistics>(new BaseStatistics[1]);
+	stats.child_stats = std::unique_ptr<BaseStatistics[]>(new BaseStatistics[1]);
 	BaseStatistics::Construct(stats.child_stats[0], ListType::GetChildType(stats.GetType()));
 }
 
@@ -49,7 +49,7 @@ BaseStatistics &ListStats::GetChildStats(BaseStatistics &stats) {
 	return stats.child_stats[0];
 }
 
-void ListStats::SetChildStats(BaseStatistics &stats, unique_ptr<BaseStatistics> new_stats) {
+void ListStats::SetChildStats(BaseStatistics &stats, std::unique_ptr<BaseStatistics> new_stats) {
 	if (!new_stats) {
 		stats.child_stats[0] = BaseStatistics::CreateUnknown(ListType::GetChildType(stats.GetType()));
 	} else {

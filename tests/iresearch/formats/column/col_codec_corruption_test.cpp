@@ -223,8 +223,8 @@ class ColCodecCorruptionTest : public TestBase {
       const duckdb::ExpressionFilter filter{
         duckdb::BoundComparisonExpression::Create(
           duckdb::ExpressionType::COMPARE_EQUAL,
-          duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0),
-          duckdb::make_uniq<duckdb::BoundConstantExpression>(probe))};
+          std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0),
+          std::make_unique<duckdb::BoundConstantExpression>(probe))};
       auto filter_state =
         duckdb::TableFilterState::Initialize(*con.context, filter);
       auto state = col->InitScan(r.Ctx());

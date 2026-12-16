@@ -33,7 +33,7 @@ using Config = GoogleAuthorization::Config;
 using Mode = GoogleAuthorization::Mode;
 
 struct MintedToken {
-	string access_token;
+	std::string access_token;
 	int32_t expires_in = 0;
 };
 
@@ -50,7 +50,7 @@ const case_insensitive_map_view_t<LogicalType> &GoogleSecretOptions() {
 	return options;
 }
 
-string JwtHeader(const Config &config) {
+std::string JwtHeader(const Config &config) {
 	JSONWriter writer;
 	auto root = writer.CreateObject();
 	root.AddString("alg", "RS256");
@@ -62,7 +62,7 @@ string JwtHeader(const Config &config) {
 	return writer.ToString();
 }
 
-string JwtClaims(const Config &config, int64_t now) {
+std::string JwtClaims(const Config &config, int64_t now) {
 	JSONWriter writer;
 	auto root = writer.CreateObject();
 	root.AddString("iss", config.client_email);
@@ -74,12 +74,12 @@ string JwtClaims(const Config &config, int64_t now) {
 	return writer.ToString();
 }
 
-string OpenSslError() {
+std::string OpenSslError() {
 	auto reason = ERR_reason_error_string(ERR_get_error());
 	return reason ? reason : "unknown OpenSSL error";
 }
 
-string SignRs256(const string &private_key_pem, const string &message) {
+std::string SignRs256(const std::string &private_key_pem, const std::string &message) {
 	ERR_clear_error();
 	std::unique_ptr<BIO, decltype(&BIO_free)> bio(
 	    BIO_new_mem_buf(private_key_pem.data(), static_cast<int>(private_key_pem.size())), BIO_free);
@@ -102,7 +102,7 @@ string SignRs256(const string &private_key_pem, const string &message) {
 	    EVP_DigestSign(md_ctx.get(), nullptr, &signature_length, data, message.size()) != 1) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to sign the service-account JWT (", OpenSslError(), ")"));
 	}
-	string signature(signature_length, '\0');
+	std::string signature(signature_length, '\0');
 	if (EVP_DigestSign(md_ctx.get(), reinterpret_cast<unsigned char *>(signature.data()), &signature_length, data,
 	                   message.size()) != 1) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to sign the service-account JWT (", OpenSslError(), ")"));
@@ -111,7 +111,7 @@ string SignRs256(const string &private_key_pem, const string &message) {
 	return signature;
 }
 
-rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPResponse &response) {
+rest_api_objects::OAuthTokenResponse ParseTokenResponse(const std::string &uri, HTTPResponse &response) {
 	if (response.status < HTTPStatusCode::OK_200 || response.status >= HTTPStatusCode::MultipleChoices_300) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
 		                ERR_MSG("Could not get token from ", uri, ": HTTP ", magic_enum::enum_name(response.status),
@@ -132,10 +132,10 @@ rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPR
 	return token_response;
 }
 
-MintedToken FetchToken(ClientContext &context, RequestType request_type, const string &url,
-                       IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers, const string &body,
-                       const string &transport_error_hint) {
-	unique_ptr<HTTPResponse> response;
+MintedToken FetchToken(ClientContext &context, RequestType request_type, const std::string &url,
+                       IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers, const std::string &body,
+                       const std::string &transport_error_hint) {
+	std::unique_ptr<HTTPResponse> response;
 	try {
 		response = APIUtils::Request(request_type, context, endpoint_builder, headers, body);
 	} catch (std::exception &ex) {
@@ -232,10 +232,10 @@ GoogleAuthorization::GoogleAuthorization(AttachedDatabase &db, Config config_p)
     : OAuth2Authorization(db, nullptr, config_p.token_uri, config_p.scope), config(std::move(config_p)) {
 }
 
-unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientContext &context,
+std::unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientContext &context,
                                                                         CreateSecretInput &input) {
-	vector<string> prefix_paths;
-	auto result = make_uniq<KeyValueSecret>(prefix_paths, "iceberg", "google", input.name);
+	std::vector<std::string> prefix_paths;
+	auto result = std::make_unique<KeyValueSecret>(prefix_paths, "iceberg", "google", input.name);
 	result->redact_keys = {"token", "private_key"};
 
 	auto &accepted_parameters = GoogleSecretOptions();
@@ -269,12 +269,12 @@ void GoogleAuthorization::SetCatalogSecretParameters(CreateSecretFunction &funct
 	}
 }
 
-unique_ptr<GoogleAuthorization> GoogleAuthorization::FromSecret(AttachedDatabase &db, ClientContext &context,
+std::unique_ptr<GoogleAuthorization> GoogleAuthorization::FromSecret(AttachedDatabase &db, ClientContext &context,
                                                                 const KeyValueSecret &secret) {
-	auto result = make_uniq<GoogleAuthorization>(db, ConfigFromSecret(secret));
+	auto result = std::make_unique<GoogleAuthorization>(db, ConfigFromSecret(secret));
 	IcebergAuthorization::ParseExtraHttpHeaders(secret.TryGetValue("extra_http_headers"), result->extra_http_headers);
 
-	annotated_lock_guard<annotated_mutex> lock(result->token_mutex);
+	absl::MutexLock lock(result->token_mutex);
 	auto token = secret.TryGetValue("token");
 	if (!token.IsNull()) {
 		auto expires_in = secret.TryGetValue("expires_in");

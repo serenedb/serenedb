@@ -16,7 +16,7 @@ namespace duckdb {
 namespace {
 
 static IcebergSchemaEntry &LoadIcebergSchema(ClientContext &context, const QualifiedName &table_name,
-                                             const string &function_name) {
+                                             const std::string &function_name) {
 	auto &catalog = Catalog::GetCatalog(context, table_name.Catalog());
 	if (catalog.GetCatalogType() != "iceberg") {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
@@ -39,8 +39,8 @@ static IcebergSchemaEntry &LoadIcebergSchema(ClientContext &context, const Quali
 
 } // namespace
 
-shared_ptr<IcebergTable> ReloadIcebergTableShared(ClientContext &context, const QualifiedName &table_name,
-                                                  const string &function_name) {
+std::shared_ptr<IcebergTable> ReloadIcebergTableShared(ClientContext &context, const QualifiedName &table_name,
+                                                  const std::string &function_name) {
 	auto &iceberg_schema = LoadIcebergSchema(context, table_name, function_name);
 	auto &tables = iceberg_schema.tables;
 	auto table_name_string = table_name.Name().GetIdentifierName();

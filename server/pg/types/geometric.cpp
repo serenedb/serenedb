@@ -2472,8 +2472,8 @@ bool TextToGeometric(duckdb::Vector& source, duckdb::Vector& result,
 struct TextCastData final : duckdb::BoundCastData {
   explicit TextCastData(GeometricText text) : text{text} {}
 
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<TextCastData>(text);
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<TextCastData>(text);
   }
 
   GeometricText text;
@@ -2504,7 +2504,7 @@ template<Geometric K>
 duckdb::BoundCastInfo BindGeometricToText(duckdb::BindCastInput& input,
                                           const duckdb::LogicalType&,
                                           const duckdb::LogicalType&) {
-  return {GeometricToText, duckdb::make_uniq<TextCastData>(GeometricTextOf(
+  return {GeometricToText, std::make_unique<TextCastData>(GeometricTextOf(
                              K, static_cast<int8_t>(GetSignedIntSetting(
                                   *input.context, "extra_float_digits"))))};
 }

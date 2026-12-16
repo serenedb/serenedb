@@ -40,7 +40,7 @@ struct SHPHandleDeleter {
 		}
 	}
 };
-using SHPHandlePtr = unique_ptr<SHPInfo, SHPHandleDeleter>;
+using SHPHandlePtr = std::unique_ptr<SHPInfo, SHPHandleDeleter>;
 
 struct DBFHandleDeleter {
 	void operator()(DBFInfo *info) const {
@@ -49,7 +49,7 @@ struct DBFHandleDeleter {
 		}
 	}
 };
-using DBFHandlePtr = unique_ptr<DBFInfo, DBFHandleDeleter>;
+using DBFHandlePtr = std::unique_ptr<DBFInfo, DBFHandleDeleter>;
 
 struct SHPObjectDeleter {
 	void operator()(SHPObject *obj) const {
@@ -58,7 +58,7 @@ struct SHPObjectDeleter {
 		}
 	}
 };
-using SHPObjectPtr = unique_ptr<SHPObject, SHPObjectDeleter>;
+using SHPObjectPtr = std::unique_ptr<SHPObject, SHPObjectDeleter>;
 
 enum class AttributeEncoding {
 	UTF8,
@@ -130,7 +130,7 @@ struct ShapefileIO {
 	}
 
 	FileSystem &fs;
-	string error;
+	std::string error;
 	ErrorData open_error;
 };
 
@@ -234,14 +234,14 @@ void DuckDBShapefileError(void *userData, const char *message) {
 	}
 }
 
-[[noreturn]] void ThrowShapefileError(const SAHooks &hooks, const string &fallback) {
+[[noreturn]] void ThrowShapefileError(const SAHooks &hooks, const std::string &fallback) {
 	const auto &io = *static_cast<const ShapefileIO *>(hooks.userData);
 	throw IOException(io.error.empty() ? fallback : io.error);
 }
 
 void CheckShapefileError(const SAHooks &hooks) {
 	if (!static_cast<const ShapefileIO *>(hooks.userData)->error.empty()) {
-		ThrowShapefileError(hooks, string());
+		ThrowShapefileError(hooks, std::string());
 	}
 }
 
@@ -262,7 +262,7 @@ SAHooks GetDuckDBHooks(ShapefileIO &io) {
 	return hooks;
 }
 
-DBFHandlePtr OpenDBFFile(ShapefileIO &io, const string &filename) {
+DBFHandlePtr OpenDBFFile(ShapefileIO &io, const std::string &filename) {
 	const auto hooks = GetDuckDBHooks(io);
 	const auto handle = DBFOpenLL(filename.c_str(), "rb", &hooks);
 
@@ -279,7 +279,7 @@ DBFHandlePtr OpenDBFFile(ShapefileIO &io, const string &filename) {
 	return DBFHandlePtr(handle);
 }
 
-SHPHandlePtr OpenSHPFile(ShapefileIO &io, const string &filename) {
+SHPHandlePtr OpenSHPFile(ShapefileIO &io, const std::string &filename) {
 	const auto hooks = GetDuckDBHooks(io);
 	const auto handle = SHPOpenLL(filename.c_str(), "rb", &hooks);
 	if (!handle) {
@@ -311,13 +311,13 @@ struct ST_ReadSHP {
 	// Bind
 	//------------------------------------------------------------------------------------------------------------------
 	struct ShapefileBindData final : TableFunctionData {
-		string file_name;
+		std::string file_name;
 		int shape_count;
 		int shape_type;
 		double min_bound[4];
 		double max_bound[4];
 		AttributeEncoding attribute_encoding;
-		vector<LogicalType> attribute_types;
+		std::vector<LogicalType> attribute_types;
 
 		explicit ShapefileBindData(std::string_view file_name_p)
 		    : file_name(file_name_p), shape_count(0),
@@ -326,11 +326,11 @@ struct ST_ReadSHP {
 		}
 	};
 
-	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
+	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 
 		const std::string_view file_name = StringValue::Get(input.inputs[0]);
-		auto result = make_uniq<ShapefileBindData>(file_name);
+		auto result = std::make_unique<ShapefileBindData>(file_name);
 
 		auto &fs = FileSystem::GetFileSystem(context);
 		ShapefileIO io(fs);
@@ -381,7 +381,7 @@ struct ST_ReadSHP {
 					// Otherwise, parse as blob
 					result->attribute_encoding = AttributeEncoding::BLOB;
 				} else {
-					vector<string> candidates = {"utf-8", "iso-8859-1", "blob"};
+					std::vector<std::string> candidates = {"utf-8", "iso-8859-1", "blob"};
 					auto msg = StringUtil::CandidatesErrorMessage(candidates, encoding, "encoding");
 					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid encoding ", encoding));
 				}
@@ -463,9 +463,9 @@ struct ST_ReadSHP {
 		SHPHandlePtr shp_handle;
 		DBFHandlePtr dbf_handle;
 		ArenaAllocator arena;
-		vector<idx_t> column_ids;
+		std::vector<idx_t> column_ids;
 
-		explicit ShapefileGlobalState(ClientContext &context, const string &file_name, vector<idx_t> column_ids_p)
+		explicit ShapefileGlobalState(ClientContext &context, const std::string &file_name, std::vector<idx_t> column_ids_p)
 		    : shape_idx(0), io(FileSystem::GetFileSystem(context)), arena(BufferAllocator::Get(context)),
 		      column_ids(std::move(column_ids_p)) {
 			shp_handle = OpenSHPFile(io, file_name);
@@ -476,9 +476,9 @@ struct ST_ReadSHP {
 		}
 	};
 
-	static unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
+	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
 		auto &bind_data = input.bind_data->Cast<ShapefileBindData>();
-		auto result = make_uniq<ShapefileGlobalState>(context, bind_data.file_name, input.column_ids);
+		auto result = std::make_unique<ShapefileGlobalState>(context, bind_data.file_name, input.column_ids);
 		return std::move(result);
 	}
 
@@ -561,7 +561,7 @@ struct ST_ReadSHP {
 			// First off, check if there are more than one polygon.
 			// Each polygon is identified by a part with clockwise winding order
 			// we calculate the winding order by checking the sign of the area
-			vector<int> polygon_part_starts;
+			std::vector<int> polygon_part_starts;
 			for (int i = 0; i < shape->nParts; i++) {
 				const auto start = shape->panPartStart[i];
 				const auto end = i == shape->nParts - 1 ? shape->nVertices : shape->panPartStart[i + 1];
@@ -793,7 +793,7 @@ struct ST_ReadSHP {
 	static void ConvertStringAttributeLoop(Vector &result, int record_start, idx_t count, DBFHandle dbf_handle,
 	                                       int field_idx, AttributeEncoding attribute_encoding) {
 		int record_idx = record_start;
-		vector<data_t> conversion_buffer;
+		std::vector<data_t> conversion_buffer;
 		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
 			if (DBFIsAttributeNULL(dbf_handle, record_idx, field_idx)) {
 				CheckShapefileError(dbf_handle->sHooks);
@@ -901,9 +901,9 @@ struct ST_ReadSHP {
 		return static_cast<double>(gstate.shape_idx) / static_cast<double>(bind_data.shape_count);
 	}
 
-	static unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const FunctionData *data) {
+	static std::unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const FunctionData *data) {
 		auto &bind_data = data->Cast<ShapefileBindData>();
-		auto result = make_uniq<NodeStatistics>();
+		auto result = std::make_unique<NodeStatistics>();
 
 		// This is the maximum number of shapes in a single file
 		result->has_max_cardinality = true;
@@ -912,7 +912,7 @@ struct ST_ReadSHP {
 		return result;
 	}
 
-	static unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input,
+	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input,
 	                                               optional_ptr<ReplacementScanData> data) {
 		auto &table_name = input.table_name;
 		// Check if the table name ends with .shp
@@ -920,10 +920,10 @@ struct ST_ReadSHP {
 			return nullptr;
 		}
 
-		auto table_function = make_uniq<TableFunctionRef>();
-		vector<unique_ptr<ParsedExpression>> children;
+		auto table_function = std::make_unique<TableFunctionRef>();
+		std::vector<std::unique_ptr<ParsedExpression>> children;
 		children.push_back(ConstantExpression::FromValue(Value(table_name)));
-		table_function->function = make_uniq<FunctionExpression>("ST_ReadSHP", std::move(children));
+		table_function->function = std::make_unique<FunctionExpression>("ST_ReadSHP", std::move(children));
 		return std::move(table_function);
 	}
 
@@ -943,7 +943,7 @@ struct ST_ReadSHP {
 		read_func.parallelism = TableFunctionParallelism::SEQUENTIAL;
 		loader.RegisterFunction(read_func);
 
-		InsertionOrderPreservingMap<string> tags;
+		InsertionOrderPreservingMap<std::string> tags;
 		tags.insert("ext", "spatial");
 		FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadSHP", "Read a Shapefile into a table", "", tags);
 
@@ -985,13 +985,13 @@ constexpr ShapeTypeEntry shape_type_map[] = {
 struct Shapefile_Meta {
 
 	struct ShapeFileMetaBindData final : TableFunctionData {
-		vector<OpenFileInfo> files;
+		std::vector<OpenFileInfo> files;
 	};
 
-	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
+	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 
-		auto result = make_uniq<ShapeFileMetaBindData>();
+		auto result = std::make_unique<ShapeFileMetaBindData>();
 
 		auto multi_file_reader = MultiFileReader::Create(input.table_function);
 		auto file_list = multi_file_reader->CreateFileList(context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
@@ -1027,12 +1027,12 @@ struct Shapefile_Meta {
 		ShapeFileMetaGlobalState() : current_file_idx(0) {
 		}
 		idx_t current_file_idx;
-		vector<OpenFileInfo> files;
+		std::vector<OpenFileInfo> files;
 	};
 
-	static unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
+	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
 		auto &bind_data = input.bind_data->Cast<ShapeFileMetaBindData>();
-		auto result = make_uniq<ShapeFileMetaGlobalState>();
+		auto result = std::make_unique<ShapeFileMetaGlobalState>();
 
 		result->files = bind_data.files;
 		result->current_file_idx = 0;
@@ -1102,9 +1102,9 @@ struct Shapefile_Meta {
 		return static_cast<double>(state.current_file_idx) / static_cast<double>(state.files.size());
 	}
 
-	static unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+	static std::unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 		auto &bind_data = bind_data_p->Cast<ShapeFileMetaBindData>();
-		auto result = make_uniq<NodeStatistics>();
+		auto result = std::make_unique<NodeStatistics>();
 		result->has_max_cardinality = true;
 		result->max_cardinality = bind_data.files.size();
 		result->has_estimated_cardinality = true;

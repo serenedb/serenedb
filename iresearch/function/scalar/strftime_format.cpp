@@ -1,7 +1,7 @@
 #include "iresearch/function/scalar/strftime_format.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -59,17 +59,17 @@ static void StrfTimeSplitOffset(int offset, int &hh, int &mm, int &ss) {
 	ss = offset % Interval::SECS_PER_MINUTE;
 }
 
-void StrTimeFormat::AddLiteral(string literal) {
+void StrTimeFormat::AddLiteral(std::string literal) {
 	constant_size += literal.size();
 	literals.push_back(std::move(literal));
 }
 
-void StrTimeFormat::AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) {
+void StrTimeFormat::AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) {
 	AddLiteral(std::move(preceding_literal));
 	specifiers.push_back(specifier);
 }
 
-void StrfTimeFormat::AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) {
+void StrfTimeFormat::AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) {
 	is_date_specifier.push_back(IsDateSpecifier(specifier));
 	idx_t specifier_size = StrfTimepecifierSize(specifier);
 	if (specifier_size == 0) {
@@ -469,7 +469,7 @@ void StrfTimeFormat::FormatString(date_t date, dtime_t time, char *target) {
 	FormatString(date, data, nullptr, target);
 }
 
-string StrfTimeFormat::Format(timestamp_t timestamp, const string &format_str) {
+std::string StrfTimeFormat::Format(timestamp_t timestamp, const std::string &format_str) {
 	StrfTimeFormat format;
 	format.ParseFormatSpecifier(format_str, format);
 
@@ -477,7 +477,7 @@ string StrfTimeFormat::Format(timestamp_t timestamp, const string &format_str) {
 	auto time = Timestamp::GetTime(timestamp);
 
 	auto len = format.GetLength(date, time, 0, nullptr);
-	string result;
+	std::string result;
 	result.resize_and_overwrite(len, [&](char *buffer, size_t size) {
 		format.FormatString(date, time, buffer);
 		return size;
@@ -485,7 +485,7 @@ string StrfTimeFormat::Format(timestamp_t timestamp, const string &format_str) {
 	return result;
 }
 
-string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeFormat &format) {
+std::string StrTimeFormat::ParseFormatSpecifier(const std::string &format_string, StrTimeFormat &format) {
 	if (format_string.empty()) {
 		return "Empty format string";
 	}
@@ -495,7 +495,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 	format.numeric_width.clear();
 	format.constant_size = 0;
 	idx_t pos = 0;
-	string current_literal;
+	std::string current_literal;
 	for (idx_t i = 0; i < format_string.size(); i++) {
 		if (format_string[i] == '%') {
 			if (i + 1 == format_string.size()) {
@@ -626,7 +626,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 				case 'x':
 				case 'X':
 				case 'T': {
-					string subformat;
+					std::string subformat;
 					if (format_char == 'c') {
 						// %c: Locale’s appropriate date and time representation.
 						// we push the ISO timestamp representation here
@@ -642,7 +642,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 					}
 					// parse the subformat in a separate format specifier
 					StrfTimeFormat locale_format;
-					string error = StrTimeFormat::ParseFormatSpecifier(subformat, locale_format);
+					std::string error = StrTimeFormat::ParseFormatSpecifier(subformat, locale_format);
 					if (!error.empty()) {
 						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 						                ERR_MSG("Failed to bind sub-format specifier \"", subformat, "\": ", error));
@@ -672,7 +672,7 @@ string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeF
 		current_literal.append(format_string, pos);
 	}
 	format.AddLiteral(std::move(current_literal));
-	return string();
+	return std::string();
 }
 
 void StrfTimeFormat::ConvertDateVector(const Vector &input, Vector &result) {
@@ -758,7 +758,7 @@ void StrfTimeFormat::ConvertTimestampNSVector(const Vector &input, Vector &resul
 	    input, result, [&](timestamp_ns_t ts) { return ConvertTimestampValue(ts, heap); });
 }
 
-void StrpTimeFormat::AddFormatSpecifier(string preceding_literal, StrTimeSpecifier specifier) {
+void StrpTimeFormat::AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) {
 	numeric_width.push_back(NumericSpecifierWidth(specifier));
 	StrTimeFormat::AddFormatSpecifier(std::move(preceding_literal), specifier);
 }
@@ -1436,10 +1436,10 @@ bool StrpTimeFormat::Parse(string_t str, ParseResult &result, bool strict) const
 	return Parse(data, size, result, strict);
 }
 
-bool StrpTimeFormat::TryParse(const string &format_string, const string &text, ParseResult &result) {
+bool StrpTimeFormat::TryParse(const std::string &format_string, const std::string &text, ParseResult &result) {
 	StrpTimeFormat format;
 	format.format_specifier = format_string;
-	string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
+	std::string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 	if (!error.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
 		                ERR_MSG("Failed to parse format specifier ", format_string, ": ", error));
@@ -1451,11 +1451,11 @@ bool StrTimeFormat::Empty() const {
 	return format_specifier.empty();
 }
 
-string StrpTimeFormat::FormatStrpTimeError(std::string_view input, optional_idx position) {
+std::string StrpTimeFormat::FormatStrpTimeError(std::string_view input, optional_idx position) {
 	if (!position.IsValid()) {
-		return string();
+		return std::string();
 	}
-	return absl::StrCat(input, "\n", string(position.GetIndex(), ' '), "^");
+	return absl::StrCat(input, "\n", std::string(position.GetIndex(), ' '), "^");
 }
 
 date_t StrpTimeFormat::ParseResult::ToDate() {
@@ -1554,14 +1554,14 @@ bool StrpTimeFormat::ParseResult::TryToTimestampNS(timestamp_ns_t &result) {
 	return result.IsFinite();
 }
 
-string StrpTimeFormat::ParseResult::FormatError(string_t input, const string &format_specifier) {
+std::string StrpTimeFormat::ParseResult::FormatError(string_t input, const std::string &format_specifier) {
 	return absl::StrCat("Could not parse string \"", input.AsView(), "\" according to format specifier \"",
 	                    format_specifier, "\"\n", FormatStrpTimeError(input.AsView(), error_position),
 	                    "\nError: ", error_message);
 }
 
-static bool ConvertedOrError(bool converted, string_t input, const string &format_specifier, const char *type,
-                             string &error_message) {
+static bool ConvertedOrError(bool converted, string_t input, const std::string &format_specifier, const char *type,
+                             std::string &error_message) {
 	if (!converted) {
 		error_message = absl::StrCat("Could not convert string \"", input.AsView(),
 		                             "\" according to format specifier \"", format_specifier, "\" to a valid ", type);
@@ -1569,7 +1569,7 @@ static bool ConvertedOrError(bool converted, string_t input, const string &forma
 	return converted;
 }
 
-bool StrpTimeFormat::TryParseDate(string_t input, date_t &result, string &error_message) const {
+bool StrpTimeFormat::TryParseDate(string_t input, date_t &result, std::string &error_message) const {
 	ParseResult parse_result;
 	if (!Parse(input, parse_result)) {
 		error_message = parse_result.FormatError(input, format_specifier);
@@ -1586,7 +1586,7 @@ bool StrpTimeFormat::TryParseDate(const char *data, size_t size, date_t &result)
 	return parse_result.TryToDate(result);
 }
 
-bool StrpTimeFormat::TryParseTimestamp(string_t input, timestamp_t &result, string &error_message) const {
+bool StrpTimeFormat::TryParseTimestamp(string_t input, timestamp_t &result, std::string &error_message) const {
 	ParseResult parse_result;
 	if (!Parse(input, parse_result)) {
 		error_message = parse_result.FormatError(input, format_specifier);
@@ -1603,7 +1603,7 @@ bool StrpTimeFormat::TryParseTimestamp(const char *data, size_t size, timestamp_
 	return parse_result.TryToTimestamp(result);
 }
 
-bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t &result, string &error_message) const {
+bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t &result, std::string &error_message) const {
 	ParseResult parse_result;
 	if (!Parse(input, parse_result)) {
 		error_message = parse_result.FormatError(input, format_specifier);

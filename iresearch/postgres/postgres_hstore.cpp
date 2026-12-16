@@ -12,7 +12,7 @@ namespace duckdb {
 
 struct HstorePair {
 	std::string key;
-	unique_ptr<std::string> value;
+	std::unique_ptr<std::string> value;
 };
 
 namespace {
@@ -28,7 +28,7 @@ void SkipWhitespace(std::string_view input, size_t &pos) {
 	}
 }
 
-unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_key) {
+std::unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_key) {
 	SkipWhitespace(input, pos);
 	if (pos >= input.size()) {
 		return nullptr;
@@ -43,7 +43,7 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 			char c = input[pos];
 			++pos;
 			if (c == '"') {
-				return make_uniq<std::string>(std::move(result));
+				return std::make_unique<std::string>(std::move(result));
 			}
 			if (c == '\\') {
 				if (pos >= input.size()) {
@@ -84,7 +84,7 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 	if (!is_key && absl::EqualsIgnoreCase(result, "NULL")) {
 		return nullptr;
 	}
-	return make_uniq<std::string>(std::move(result));
+	return std::make_unique<std::string>(std::move(result));
 }
 
 void ExpectArrow(std::string_view input, size_t &pos) {
@@ -167,18 +167,18 @@ void PostgresHstoreGetFun(DataChunk &args, ExpressionState &state, Vector &resul
 	auto &key_vector = args.data[1];
 
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    hstore_vector, key_vector, result, args.size(), [&](string_t hstore, string_t key) -> optional<string_t> {
+	    hstore_vector, key_vector, result, args.size(), [&](string_t hstore, string_t key) -> std::optional<string_t> {
 		    auto pairs = ParseHstore(hstore.AsView());
 
 		    for (auto it = pairs.rbegin(); it != pairs.rend(); ++it) {
 			    if (it->key == key.AsView()) {
 				    if (!it->value) {
-					    return nullopt;
+					    return std::nullopt;
 				    }
 				    return StringVector::AddString(result, *it->value);
 			    }
 		    }
-		    return nullopt;
+		    return std::nullopt;
 	    });
 }
 

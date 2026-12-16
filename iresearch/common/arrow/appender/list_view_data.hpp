@@ -30,7 +30,7 @@ public:
 		UnifiedVectorFormat format;
 		input.ToUnifiedFormat(format);
 		idx_t size = to - from;
-		vector<sel_t> child_indices;
+		std::vector<sel_t> child_indices;
 		append_data.AppendValidity(format, from, to);
 		AppendListMetadata(append_data, format, from, to, child_indices);
 
@@ -58,7 +58,7 @@ public:
 
 public:
 	static void AppendListMetadata(ArrowAppendData &append_data, UnifiedVectorFormat &format, idx_t from, idx_t to,
-	                               vector<sel_t> &child_sel) {
+	                               std::vector<sel_t> &child_sel) {
 		// resize the offset buffer - the offset buffer holds the offsets into the child array
 		idx_t size = to - from;
 		append_data.GetMainBuffer().resize(append_data.GetMainBuffer().size() + sizeof(BUFTYPE) * size);

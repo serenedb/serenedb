@@ -12,7 +12,7 @@ class GrammarTypeInfo:
     """Per-rule type metadata loaded from grammar_types.yml."""
 
     cpp_type: str
-    by_value: bool = False  # True for unique_ptr<T>, vector<unique_ptr<T>> (non-copyable)
+    by_value: bool = False  # True for std::unique_ptr<T>, std::vector<std::unique_ptr<T>> (non-copyable)
     default_initializer: str = ""  # Optional enum member/full C++ initializer for Optional(...) values
     pass_location: bool = False  # Pass parse_result.offset to the hand-written body
 
@@ -74,7 +74,7 @@ def load_grammar_types(types_file):
     Loads grammar_types.yml and returns (rule_types, excluded_rules) where
     rule_types maps rule name -> GrammarTypeInfo (cpp_type + by_value + default_initializer), and excluded_rules is
     the set of rules that should be skipped during stub generation.
-    Override rules default to by_value=False; a startswith('unique_ptr<') fallback covers
+    Override rules default to by_value=False; a startswith('std::unique_ptr<') fallback covers
     any override types that are move-only.
     """
     data = load_grammar_types_yaml(types_file)

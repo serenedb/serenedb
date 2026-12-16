@@ -23,10 +23,10 @@
 
 namespace duckdb {
 
-static unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer,
+static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer,
                                                              const TokenIterator &token_iterator, ParseResult &stmt_pr,
                                                              optional_idx terminator_offset) {
-	auto stmt = transformer.Transform<unique_ptr<SQLStatement>>(stmt_pr);
+	auto stmt = transformer.Transform<std::unique_ptr<SQLStatement>>(stmt_pr);
 
 	if (!transformer.named_parameter_map.empty()) {
 		stmt->named_param_map = transformer.named_parameter_map;
@@ -48,7 +48,7 @@ static unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &tra
 	return stmt;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(TokenIterator &token_iterator,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(TokenIterator &token_iterator,
                                                                            ParserOptions &options,
                                                                            const CompiledGrammar &grammar,
                                                                            ParseResultAllocator &parse_result_allocator,
@@ -56,7 +56,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(Token
 	if (!token_iterator.Current()) {
 		return nullptr;
 	}
-	vector<MatcherSuggestion> suggestions;
+	std::vector<MatcherSuggestion> suggestions;
 	parse_result_allocator.Reset();
 	ParserPackratCache packrat_cache(parse_result_allocator.GetArena(), token_iterator.Position(),
 	                                 grammar.PackratSlotCount());
@@ -130,9 +130,9 @@ void PEGTransformerFactory::RegisterDefaultTransforms(ParsedGrammar &grammar) {
 	PEGTransformerFactory factory(grammar);
 }
 
-vector<reference<ParseResult>> PEGTransformerFactory::ExtractParseResultsFromList(ParseResult &parse_result) {
+std::vector<std::reference_wrapper<ParseResult>> PEGTransformerFactory::ExtractParseResultsFromList(ParseResult &parse_result) {
 	// List(D) <- D (',' D)* ','?
-	vector<reference<ParseResult>> result;
+	std::vector<std::reference_wrapper<ParseResult>> result;
 	auto &list_pr = parse_result.Cast<ListParseResult>();
 	result.push_back(list_pr.GetChild(0));
 	auto &opt_child = list_pr.Child<OptionalParseResult>(1);
@@ -172,7 +172,7 @@ bool PEGTransformerFactory::ExpressionIsEmptyStar(const ParsedExpression &expr) 
 	return true;
 }
 
-QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const string> input) {
+QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const std::string> input) {
 	if (input.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("QualifiedName cannot be made with an empty input."));
 	}
@@ -188,7 +188,7 @@ QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const strin
 	}
 }
 
-QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const vector<string> &input) {
+QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const std::vector<std::string> &input) {
 	if (input.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("QualifiedColumnName cannot be made with an empty input."));
 	}
@@ -239,8 +239,8 @@ LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_
 	}
 }
 
-LogicalType PEGTransformerFactory::ApplyColumnCollation(const optional<LogicalType> &type,
-                                                        unique_ptr<ParsedExpression> collation) {
+LogicalType PEGTransformerFactory::ApplyColumnCollation(const std::optional<LogicalType> &type,
+                                                        std::unique_ptr<ParsedExpression> collation) {
 	if (!type) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Specify the VARCHAR type to set a collation"));
 	}
@@ -255,9 +255,9 @@ LogicalType PEGTransformerFactory::ApplyColumnCollation(const optional<LogicalTy
 	if (DefaultTypeGenerator::GetDefaultType(type_expr.GetTypeName()) != LogicalTypeId::VARCHAR) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Only VARCHAR columns can have collations!"));
 	}
-	vector<unique_ptr<ParsedExpression>> type_children;
+	std::vector<std::unique_ptr<ParsedExpression>> type_children;
 	type_children.push_back(std::move(collation));
-	return LogicalType::UNBOUND(make_uniq<TypeExpression>(Identifier("VARCHAR"), std::move(type_children)));
+	return LogicalType::UNBOUND(std::make_unique<TypeExpression>(Identifier("VARCHAR"), std::move(type_children)));
 }
 
 } // namespace duckdb

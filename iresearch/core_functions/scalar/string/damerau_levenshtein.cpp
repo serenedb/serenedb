@@ -1,6 +1,6 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <algorithm>
 
@@ -44,7 +44,7 @@ static idx_t DamerauLevenshteinDistance(ExpressionState &state, const string_t &
 		                        " bytes are too long for damerau_levenshtein"));
 	}
 	const idx_t cell_count = (source_len + 2) * row_size;
-	vector<idx_t> small_distance;
+	std::vector<idx_t> small_distance;
 	AllocatedData large_distance;
 	idx_t *distance;
 	if (cell_count * sizeof(idx_t) <= DAMERAU_UNTRACKED_BYTES) {

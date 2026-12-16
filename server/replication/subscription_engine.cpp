@@ -46,6 +46,7 @@
 #include "pg/connection_context.h"
 #include "pg/types/mapping.h"
 #include "replication/settings.h"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::replication {
 namespace {
@@ -64,7 +65,7 @@ bool SameConfig(ReplicationTarget running, const ReplicationTarget& target) {
   return running == target;
 }
 
-duckdb::shared_ptr<duckdb::AttachedDatabase> FindDatabase(
+std::shared_ptr<duckdb::AttachedDatabase> FindDatabase(
   std::string_view name) {
   auto& manager =
     duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance());
@@ -143,13 +144,12 @@ std::optional<ReplicationTarget> ResolveTarget(std::string_view database,
   if (!attached) {
     return std::nullopt;
   }
-  duckdb::unique_ptr<duckdb::CreateSubscriptionInfo> config;
+  std::unique_ptr<duckdb::CreateSubscriptionInfo> config;
   ReadCommitted(*attached, subscription,
                 [&](const catalog::SubscriptionCatalogEntry& entry) {
                   if (entry.Config().enabled) {
                     config =
-                      duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                                              duckdb::CreateSubscriptionInfo>(
+                      irs::utils::downCast<duckdb::CreateSubscriptionInfo>(
                         entry.GetInfo());
                   }
                 });
@@ -404,8 +404,7 @@ void SubscriptionEngine::Disable(std::string_view database,
       return;
     }
     auto& current = entry->Cast<catalog::SubscriptionCatalogEntry>();
-    auto definition = duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                                              duckdb::CreateSubscriptionInfo>(
+    auto definition = irs::utils::downCast<duckdb::CreateSubscriptionInfo>(
       current.GetInfo());
     definition->enabled = false;
     duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
@@ -468,7 +467,7 @@ yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
       host_seed = state.host_seed;
       any_session = state.any_session;
     }
-    duckdb::shared_ptr<PgReplicationClient> client;
+    std::shared_ptr<PgReplicationClient> client;
     auto target_attrs = SessionAttrs::Any;
     size_t hosts = 1;
     try {
@@ -481,7 +480,7 @@ yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
       target_attrs = target->conninfo.target_session_attrs;
       hosts = std::max<size_t>(target->conninfo.hosts.size(), 1);
       host %= hosts;
-      client = duckdb::make_shared_ptr<PgReplicationClient>(exec, *target, host,
+      client = std::make_shared<PgReplicationClient>(exec, *target, host,
                                                             encryption);
       absl::MutexLock lock{&_mu};
       auto it = _subs.find(subscription);

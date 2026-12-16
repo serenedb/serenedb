@@ -24,10 +24,10 @@ public:
 	//! The expression rewriter this rule belongs to
 	ExpressionRewriter &rewriter;
 	//! The expression matcher of the rule
-	unique_ptr<ExpressionMatcher> root;
+	std::unique_ptr<ExpressionMatcher> root;
 
 	ClientContext &GetContext() const;
-	virtual unique_ptr<Expression> Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+	virtual std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
 	                                     bool &fixed_point, bool is_root) = 0;
 };
 

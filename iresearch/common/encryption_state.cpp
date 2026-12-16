@@ -42,7 +42,7 @@ void CryptoHashState::HashHex(const_data_ptr_t input, idx_t input_len, char *out
 	CryptoHash::ToHex(digest, digest_size, output);
 }
 
-EncryptionState::EncryptionState(unique_ptr<EncryptionStateMetadata> metadata_p) : metadata(std::move(metadata_p)) {
+EncryptionState::EncryptionState(std::unique_ptr<EncryptionStateMetadata> metadata_p) : metadata(std::move(metadata_p)) {
 }
 
 EncryptionState::~EncryptionState() {
@@ -94,8 +94,8 @@ private:
 	const EncryptionUtil &encryption_util;
 };
 
-unique_ptr<CryptoHashState> EncryptionUtil::CreateHashState(CryptoHashFunction function) const {
-	return make_uniq<EncryptionUtilCryptoHashState>(*this, function);
+std::unique_ptr<CryptoHashState> EncryptionUtil::CreateHashState(CryptoHashFunction function) const {
+	return std::make_unique<EncryptionUtilCryptoHashState>(*this, function);
 }
 
 void EncryptionUtil::Hmac(CryptoHashFunction, const_data_ptr_t, idx_t, const_data_ptr_t, idx_t, data_ptr_t) const {

@@ -23,7 +23,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/function/scalar/date_functions.hpp"
@@ -340,7 +340,7 @@ struct ICUBucket : public ICUDateFunc {
 	class Rewrite : public BucketRewrite {
 	public:
 		Rewrite(BucketSpec spec_p, const BindData &info_p, Value part_p)
-		    : spec(spec_p), info(make_uniq<BindData>(info_p)), part(std::move(part_p)) {
+		    : spec(spec_p), info(std::make_unique<BindData>(info_p)), part(std::move(part_p)) {
 		}
 
 		idx_t InputIndex() const override {
@@ -386,7 +386,7 @@ struct ICUBucket : public ICUDateFunc {
 			}
 			return std::gcd(spec.width, spec.anchor);
 		}
-		unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override {
+		std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override {
 			Value session_zone;
 			if (!context.TryGetCurrentSetting("TimeZone", session_zone) || session_zone.IsNull() ||
 			    session_zone.ToString() != info->tz_setting || !info->lut) {
@@ -434,10 +434,10 @@ struct ICUBucket : public ICUDateFunc {
 			max_bucket = BucketOf(lut, spec, max.value);
 			return true;
 		}
-		unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override {
+		std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
 			return MakeCall(GetBucketFunction(HasExplicitBounds()), std::move(input));
 		}
-		unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override {
+		std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override {
 			return MakeCall(GetUnbucketFunction(HasExplicitBounds()), std::move(bucket));
 		}
 
@@ -447,19 +447,19 @@ struct ICUBucket : public ICUDateFunc {
 			return !TryGetBucketSpec(spec.part, base) || base.width != spec.width || base.anchor != spec.anchor;
 		}
 
-		unique_ptr<Expression> MakeCall(const ScalarFunction &function, unique_ptr<Expression> input) const {
-			vector<unique_ptr<Expression>> arguments;
-			arguments.push_back(make_uniq<BoundConstantExpression>(part));
+		std::unique_ptr<Expression> MakeCall(const ScalarFunction &function, std::unique_ptr<Expression> input) const {
+			std::vector<std::unique_ptr<Expression>> arguments;
+			arguments.push_back(std::make_unique<BoundConstantExpression>(part));
 			arguments.push_back(std::move(input));
 			if (HasExplicitBounds()) {
-				arguments.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(spec.width)));
-				arguments.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(spec.anchor)));
+				arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(spec.width)));
+				arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(spec.anchor)));
 			}
-			return MakeBucketCall(function, std::move(arguments), make_uniq<BindData>(*info));
+			return MakeBucketCall(function, std::move(arguments), std::make_unique<BindData>(*info));
 		}
 
 		BucketSpec spec;
-		unique_ptr<BindData> info;
+		std::unique_ptr<BindData> info;
 		Value part;
 		int64_t max_year_span = 0;
 	};
@@ -473,7 +473,7 @@ struct ICUBucket : public ICUDateFunc {
 		idx_t InputIndex() const override {
 			return 0;
 		}
-		unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override {
+		std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override {
 			return BoundCastExpression::AddCastToType(context, Rewrite::Unbucket(std::move(bucket)), LogicalType::DATE);
 		}
 
@@ -487,9 +487,9 @@ struct ICUBucket : public ICUDateFunc {
 		const auto &lut = *info.lut;
 		CalendarPtr calendar;
 		UnaryExecutor::Execute<timestamp_tz_t, int64_t>(input, result, count,
-		                                                [&](timestamp_tz_t input) -> optional<int64_t> {
+		                                                [&](timestamp_tz_t input) -> std::optional<int64_t> {
 			                                                if (!input.IsFinite()) {
-				                                                return nullopt;
+				                                                return std::nullopt;
 			                                                }
 			                                                ICUDatePartLUT::LocalTime local;
 			                                                if (ICUDatePartLUT::TryLocalTime(lut, input, local)) {
@@ -551,9 +551,9 @@ struct ICUBucket : public ICUDateFunc {
 		return function;
 	}
 
-	static unique_ptr<BucketRewrite> ZonedTimeOfDay(ClientContext &context, const BindData &info, int64_t width,
+	static std::unique_ptr<BucketRewrite> ZonedTimeOfDay(ClientContext &context, const BindData &info, int64_t width,
 	                                                const Value &format, optional_ptr<Expression> input) {
-		return TimeOfDayRewrite(context, GetTimeOfDayFunction(), make_uniq<BindData>(info), 0, width, format, input);
+		return TimeOfDayRewrite(context, GetTimeOfDayFunction(), std::make_unique<BindData>(info), 0, width, format, input);
 	}
 
 	static ScalarFunction GetCyclicFunction() {
@@ -567,28 +567,28 @@ struct ICUBucket : public ICUDateFunc {
 	class CyclicRewrite : public CyclicBucketRewrite {
 	public:
 		CyclicRewrite(const BindData &info_p, std::string_view part_p, ScalarFunction unbucket, int64_t lo, int64_t hi)
-		    : CyclicBucketRewrite(std::move(unbucket), lo, hi), info(make_uniq<BindData>(info_p)), part(part_p) {
+		    : CyclicBucketRewrite(std::move(unbucket), lo, hi), info(std::make_unique<BindData>(info_p)), part(part_p) {
 		}
 
-		unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override {
-			vector<unique_ptr<Expression>> arguments;
-			arguments.push_back(make_uniq<BoundConstantExpression>(Value(part)));
+		std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
+			std::vector<std::unique_ptr<Expression>> arguments;
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value(part)));
 			arguments.push_back(std::move(input));
-			return MakeBucketCall(GetCyclicFunction(), std::move(arguments), make_uniq<BindData>(*info));
+			return MakeBucketCall(GetCyclicFunction(), std::move(arguments), std::make_unique<BindData>(*info));
 		}
 
 	private:
-		unique_ptr<BindData> info;
-		string part;
+		std::unique_ptr<BindData> info;
+		std::string part;
 	};
 
-	static unique_ptr<BucketRewrite> NameRewrite(const BoundFunctionExpression &expr, std::string_view part,
+	static std::unique_ptr<BucketRewrite> NameRewrite(const BoundFunctionExpression &expr, std::string_view part,
 	                                             ScalarFunction unbucket, int64_t lo, int64_t hi) {
 		auto info = ZonedBindData(expr, 0, 1, 1);
 		if (!info) {
 			return nullptr;
 		}
-		return make_uniq<CyclicRewrite>(*info, part, std::move(unbucket), lo, hi);
+		return std::make_unique<CyclicRewrite>(*info, part, std::move(unbucket), lo, hi);
 	}
 
 	static std::string_view PartName(const BucketSpec &spec) {
@@ -598,7 +598,7 @@ struct ICUBucket : public ICUDateFunc {
 		return DateTruncPartName(spec.part);
 	}
 
-	static unique_ptr<BucketRewrite> StrfTimeRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+	static std::unique_ptr<BucketRewrite> StrfTimeRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 		auto &children = expr.GetChildren();
 		auto info = ZonedBindData(expr, 0, 2, 2);
 		if (!info || children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
@@ -619,25 +619,25 @@ struct ICUBucket : public ICUDateFunc {
 			}
 			return ZonedTimeOfDay(context, *info, width, format_value, nullptr);
 		}
-		auto inner = make_uniq<Rewrite>(spec, *info, Value(DateTruncPartName(part)));
+		auto inner = std::make_unique<Rewrite>(spec, *info, Value(DateTruncPartName(part)));
 		if (two_digit_year) {
 			inner->RequireYearSpanBelow(100);
 		}
-		return make_uniq<FunctionBucketRewrite>(std::move(inner), expr, 0);
+		return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, 0);
 	}
 
-	static unique_ptr<BucketRewrite> LastDayRewrite(const BoundFunctionExpression &expr) {
+	static std::unique_ptr<BucketRewrite> LastDayRewrite(const BoundFunctionExpression &expr) {
 		auto info = ZonedBindData(expr, 0, 1, 1);
 		if (!info) {
 			return nullptr;
 		}
 		BucketSpec spec;
 		TryGetBucketSpec(DatePartSpecifier::MONTH, spec);
-		auto inner = make_uniq<Rewrite>(spec, *info, Value("month"));
-		return make_uniq<FunctionBucketRewrite>(std::move(inner), expr, 0);
+		auto inner = std::make_unique<Rewrite>(spec, *info, Value("month"));
+		return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, 0);
 	}
 
-	static unique_ptr<BucketRewrite> DateTruncRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+	static std::unique_ptr<BucketRewrite> DateTruncRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 		auto &children = expr.GetChildren();
 		auto info = ZonedBindData(expr, 1, 2, 2);
 		if (!info || children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
@@ -650,10 +650,10 @@ struct ICUBucket : public ICUDateFunc {
 		    !TryGetBucketSpec(specifier, spec)) {
 			return nullptr;
 		}
-		return make_uniq<Rewrite>(spec, *info, part);
+		return std::make_unique<Rewrite>(spec, *info, part);
 	}
 
-	static unique_ptr<BucketRewrite> DateCastRewriteCallback(ClientContext &context,
+	static std::unique_ptr<BucketRewrite> DateCastRewriteCallback(ClientContext &context,
 	                                                         const BoundFunctionExpression &cast) {
 		if (BoundCastExpression::Child(cast).GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ ||
 		    cast.GetReturnType().id() != LogicalTypeId::DATE) {
@@ -669,10 +669,10 @@ struct ICUBucket : public ICUDateFunc {
 		}
 		BucketSpec spec;
 		TryGetBucketSpec(DatePartSpecifier::DAY, spec);
-		return make_uniq<DateCastRewrite>(context, spec, info);
+		return std::make_unique<DateCastRewrite>(context, spec, info);
 	}
 
-	static unique_ptr<BucketRewrite> TimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+	static std::unique_ptr<BucketRewrite> TimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 		auto &children = expr.GetChildren();
 		if (children.size() < 2 || children.size() > 4 ||
 		    children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
@@ -750,14 +750,14 @@ struct ICUBucket : public ICUDateFunc {
 			}
 			return ZonedTimeBucketRewrite(context, expr, width, StringValue::Get(zone), origin, true);
 		}
-		return make_uniq<DateBucketRewrite>(context, spec, 1, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ,
+		return std::make_unique<DateBucketRewrite>(context, spec, 1, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ,
 		                                    true);
 	}
 
-	static unique_ptr<BucketRewrite> ZonedTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr,
-	                                                        interval_t width, string tz, timestamp_tz_t origin,
+	static std::unique_ptr<BucketRewrite> ZonedTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr,
+	                                                        interval_t width, std::string tz, timestamp_tz_t origin,
 	                                                        bool has_origin) {
-		string error;
+		std::string error;
 		if (!ICUHelpers::GetTimeZone(tz, &error) || !expr.BindInfo()) {
 			return nullptr;
 		}
@@ -782,7 +782,7 @@ struct ICUBucket : public ICUDateFunc {
 			DateBucketSpec fixed;
 			fixed.width = width.micros;
 			fixed.anchor = anchor.value;
-			return make_uniq<DateBucketRewrite>(context, fixed, 1, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ,
+			return std::make_unique<DateBucketRewrite>(context, fixed, 1, LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ,
 			                                    true);
 		}
 		case ICUTimeBucketFast::Kind::DAYS:
@@ -807,38 +807,38 @@ struct ICUBucket : public ICUDateFunc {
 		default:
 			return nullptr;
 		}
-		auto inner = make_uniq<Rewrite>(spec, zoned, Value(PartName(spec)));
-		return make_uniq<FunctionBucketRewrite>(std::move(inner), expr, 1);
+		auto inner = std::make_unique<Rewrite>(spec, zoned, Value(PartName(spec)));
+		return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, 1);
 	}
 };
 
 } // namespace
 
-unique_ptr<BucketRewrite> ICUDateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> ICUDateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return ICUBucket::DateTruncRewrite(context, expr);
 }
 
-unique_ptr<BucketRewrite> ICUTimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> ICUTimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return ICUBucket::TimeBucketRewrite(context, expr);
 }
 
-unique_ptr<BucketRewrite> ICUDateCastBucketRewrite(ClientContext &context, const BoundFunctionExpression &cast) {
+std::unique_ptr<BucketRewrite> ICUDateCastBucketRewrite(ClientContext &context, const BoundFunctionExpression &cast) {
 	return ICUBucket::DateCastRewriteCallback(context, cast);
 }
 
-unique_ptr<BucketRewrite> ICUStrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> ICUStrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return ICUBucket::StrfTimeRewrite(context, expr);
 }
 
-unique_ptr<BucketRewrite> ICUMonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> ICUMonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return ICUBucket::NameRewrite(expr, "month", InternalMonthNameFun::GetFunction(), 1, 12);
 }
 
-unique_ptr<BucketRewrite> ICUDayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> ICUDayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return ICUBucket::NameRewrite(expr, "dow", InternalDayNameFun::GetFunction(), 0, 6);
 }
 
-unique_ptr<BucketRewrite> ICULastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> ICULastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return ICUBucket::LastDayRewrite(expr);
 }
 

@@ -1,8 +1,8 @@
 #include "iresearch/storage/shared_object_cache.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <absl/synchronization/mutex.h>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 
 #include "absl/hash/hash.h"
@@ -15,7 +15,7 @@ struct SharedObjectCache::FullKey {
 	}
 
 	std::string_view type;
-	string key;
+	std::string key;
 };
 
 struct SharedObjectCache::KeyHash {
@@ -44,7 +44,7 @@ struct SharedObjectCache::KeyEq {
 };
 
 struct SharedObjectCache::Slot {
-	weak_ptr<ObjectCacheEntry> value;
+	std::weak_ptr<ObjectCacheEntry> value;
 	idx_t reserved = 0;
 	//! True while one thread runs `build` for this slot; other threads Await on it.
 	bool building = false;
@@ -53,20 +53,20 @@ struct SharedObjectCache::Slot {
 };
 
 struct SharedObjectCache::Registry {
-	explicit Registry(shared_ptr<BufferPool> buffer_pool_p) : buffer_pool(std::move(buffer_pool_p)) {
+	explicit Registry(std::shared_ptr<BufferPool> buffer_pool_p) : buffer_pool(std::move(buffer_pool_p)) {
 	}
 
-	mutex lock;
-	unordered_map<FullKey, Slot, KeyHash, KeyEq> slots;
-	shared_ptr<BufferPool> buffer_pool;
+	absl::Mutex lock;
+	irs::containers::NodeHashMap<FullKey, Slot, KeyHash, KeyEq> slots;
+	std::shared_ptr<BufferPool> buffer_pool;
 };
 
 //! Deleter of an interned entry: destroys the payload, releases its buffer pool reservation, and drops the
 //! registry slot unless it is still in use by a rebuild or its waiters.
 struct SharedObjectCache::Deleter {
-	shared_ptr<Registry> registry;
+	std::shared_ptr<Registry> registry;
 	FullKey key;
-	shared_ptr<TempBufferPoolReservation> reservation;
+	std::shared_ptr<TempBufferPoolReservation> reservation;
 
 	void operator()(ObjectCacheEntry *entry) {
 		delete entry;
@@ -80,8 +80,8 @@ struct SharedObjectCache::Deleter {
 	}
 };
 
-SharedObjectCache::SharedObjectCache(shared_ptr<BufferPool> buffer_pool)
-    : registry(make_shared_ptr<Registry>(std::move(buffer_pool))) {
+SharedObjectCache::SharedObjectCache(std::shared_ptr<BufferPool> buffer_pool)
+    : registry(std::make_shared<Registry>(std::move(buffer_pool))) {
 }
 
 SharedObjectCache::~SharedObjectCache() = default;
@@ -89,7 +89,7 @@ SharedObjectCache::~SharedObjectCache() = default;
 //! Wait until the key is either live (return it) or unclaimed (mark it building, return nullptr). A waiter's
 //! slot pointer stays valid across Await: the map is node-based, and a slot with building == true or waiters > 0
 //! is never erased.
-shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(const LookupKey &lookup) {
+std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(const LookupKey &lookup) {
 	const absl::MutexLock guard(&registry->lock);
 	auto *slot = &registry->slots.try_emplace(FullKey {lookup}).first->second;
 	while (true) {
@@ -107,9 +107,9 @@ shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(const LookupKey &looku
 	}
 }
 
-shared_ptr<ObjectCacheEntry>
+std::shared_ptr<ObjectCacheEntry>
 SharedObjectCache::GetOrBuildInternal(std::string_view type, std::string_view key,
-                                      const std::function<unique_ptr<ObjectCacheEntry>()> &build) {
+                                      const std::function<std::unique_ptr<ObjectCacheEntry>()> &build) {
 	const LookupKey lookup {type, key};
 	{
 		const absl::ReaderMutexLock guard(&registry->lock);
@@ -135,8 +135,8 @@ SharedObjectCache::GetOrBuildInternal(std::string_view type, std::string_view ke
 		// Fully construct the deleter before releasing `built`: a throw here leaves the entry owned.
 		Deleter deleter {
 		    registry, FullKey {lookup},
-		    make_shared_ptr<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, *registry->buffer_pool, size)};
-		shared_ptr<ObjectCacheEntry> value(built.release(), std::move(deleter));
+		    std::make_shared<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, *registry->buffer_pool, size)};
+		std::shared_ptr<ObjectCacheEntry> value(built.release(), std::move(deleter));
 		const absl::MutexLock guard(&registry->lock);
 		auto it = registry->slots.find(lookup);
 		D_ASSERT(it != registry->slots.end());
@@ -157,7 +157,7 @@ SharedObjectCache::GetOrBuildInternal(std::string_view type, std::string_view ke
 	}
 }
 
-shared_ptr<ObjectCacheEntry> SharedObjectCache::GetInternal(std::string_view type, std::string_view key) {
+std::shared_ptr<ObjectCacheEntry> SharedObjectCache::GetInternal(std::string_view type, std::string_view key) {
 	const absl::ReaderMutexLock guard(&registry->lock);
 	auto it = registry->slots.find(LookupKey {type, key});
 	if (it == registry->slots.end()) {

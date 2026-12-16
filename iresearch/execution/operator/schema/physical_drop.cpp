@@ -22,10 +22,10 @@ namespace duckdb {
 
 static void DropTemporaryObjects(ClientContext &context) {
 	auto &catalog = Catalog::GetCatalog(context, TEMP_CATALOG);
-	vector<CatalogType> types {CatalogType::TABLE_ENTRY,       CatalogType::SEQUENCE_ENTRY, CatalogType::MACRO_ENTRY,
+	std::vector<CatalogType> types {CatalogType::TABLE_ENTRY,       CatalogType::SEQUENCE_ENTRY, CatalogType::MACRO_ENTRY,
 	                           CatalogType::TABLE_MACRO_ENTRY, CatalogType::TYPE_ENTRY,     CatalogType::JOB_ENTRY};
 	catalog_entry_vector_t entries;
-	catalog_entry_map_t<vector<DropInfo>> drops;
+	catalog_entry_map_t<std::vector<DropInfo>> drops;
 	catalog.ScanSchemas(context, [&](SchemaCatalogEntry &schema) {
 		for (auto type : types) {
 			schema.Scan(context, type, [&](CatalogEntry &entry) {
@@ -47,7 +47,7 @@ static void DropTemporaryObjects(ClientContext &context) {
 
 static void ResetSequences(ClientContext &context) {
 	auto &session = SequenceSession::Get(context);
-	lock_guard<mutex> guard(session.lock);
+	absl::MutexLock guard(session.lock);
 	session.values.clear();
 }
 
@@ -91,7 +91,7 @@ static Catalog &DropCatalog(ClientContext &context, const DropInfo &target) {
 static optional_ptr<CatalogEntry> DropTarget(ClientContext &context, const DropInfo &target) {
 	if (target.type == CatalogType::SCHEMA_ENTRY) {
 		auto &path = target.GetQualifiedName().Path();
-		return Catalog::GetSchema(NoCheck, context, path.front(), vector<Identifier>(path.begin() + 1, path.end()),
+		return Catalog::GetSchema(NoCheck, context, path.front(), std::vector<Identifier>(path.begin() + 1, path.end()),
 		                          OnEntryNotFound::RETURN_NULL)
 		    .get();
 	}
@@ -117,7 +117,7 @@ static std::string_view DropNoun(CatalogType type) {
 	}
 }
 
-static string DropSkippedNotice(ClientContext &context, const DropInfo &drop) {
+static std::string DropSkippedNotice(ClientContext &context, const DropInfo &drop) {
 	const auto &name = drop.GetQualifiedName();
 	if (drop.type == CatalogType::SCHEMA_ENTRY) {
 		return absl::StrCat("schema \"", name.Path().back().GetIdentifierName(), "\" does not exist, skipping");
@@ -133,7 +133,7 @@ static string DropSkippedNotice(ClientContext &context, const DropInfo &drop) {
 		return absl::StrCat(absl::AsciiStrToLower(ParseInfo::RoutineKeyword(drop.include_functions,
 		                                                                   drop.include_procedures)),
 		                    " ", name.Name().GetIdentifierName(), "(",
-		                    drop.has_func_args ? MacroFunction::ParameterTypesToString(drop.func_parameters) : string(),
+		                    drop.has_func_args ? MacroFunction::ParameterTypesToString(drop.func_parameters) : std::string(),
 		                    ") does not exist, skipping");
 	}
 	return absl::StrCat(DropNoun(drop.type), " \"", name.Name().GetIdentifierName(), "\" does not exist, skipping");
@@ -150,9 +150,9 @@ static void DropTogether(ClientContext &context, const DropInfo &info) {
 	DropInfo statement(info);
 	statement.objects.clear();
 	statement.skipped.clear();
-	vector<reference<Catalog>> catalogs;
+	std::vector<std::reference_wrapper<Catalog>> catalogs;
 	reference_map_t<Catalog, catalog_entry_vector_t> entries;
-	reference_map_t<Catalog, catalog_entry_map_t<vector<DropInfo>>> drops;
+	reference_map_t<Catalog, catalog_entry_map_t<std::vector<DropInfo>>> drops;
 	for (auto &object : info.objects) {
 		DropInfo drop(statement);
 		drop.type = object.type;

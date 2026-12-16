@@ -114,7 +114,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		auto &path = object.name.Path();
 		auto &catalog = Catalog::GetCatalog(context, path.front());
 		properties.RegisterDBModify(catalog, context, DatabaseModificationType::DROP_CATALOG_ENTRY);
-		const vector<Identifier> schema_path(path.begin() + 1, path.end());
+		const std::vector<Identifier> schema_path(path.begin() + 1, path.end());
 		auto found = entry_retriever.FindSchema(AclMode::Drop, path.front(), schema_path, OnEntryNotFound::RETURN_NULL);
 		if (found.schema || !found.hidden) {
 			return true;
@@ -220,7 +220,7 @@ BoundStatement Binder::Bind(DropStatement &stmt) {
 		BindDropTrigger(info, properties);
 		break;
 	default: {
-		vector<ObjectReference> visible;
+		std::vector<ObjectReference> visible;
 		for (auto &object : info.objects) {
 			if (BindDrop(info, object, properties)) {
 				visible.push_back(std::move(object));
@@ -232,7 +232,7 @@ BoundStatement Binder::Bind(DropStatement &stmt) {
 		break;
 	}
 	}
-	result.plan = make_uniq<LogicalDrop>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalDrop>(std::move(stmt.info));
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
 

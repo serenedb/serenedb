@@ -11,12 +11,12 @@ DefaultGenerator::DefaultGenerator(Catalog &catalog) : catalog(catalog), created
 DefaultGenerator::~DefaultGenerator() {
 }
 
-unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) {
+std::unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 	                ERR_MSG("CreateDefaultEntry with ClientContext called but not supported in this generator"));
 }
 
-unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(CatalogTransaction transaction,
+std::unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(CatalogTransaction transaction,
                                                               const Identifier &entry_name) {
 	if (!transaction.context) {
 		// no context - cannot create default entry
@@ -33,13 +33,13 @@ bool DefaultGenerator::ServesDefaults(const Identifier &schema, const Identifier
 	return defaults == DEFAULT_SCHEMA && default_schema && schema == *default_schema;
 }
 
-string DefaultGenerator::SystemObjectSQL(const char *sql, const char *const references[]) const {
+std::string DefaultGenerator::SystemObjectSQL(const char *sql, const char *const references[]) const {
 	auto &config = DBConfig::GetConfig(catalog.GetDatabase());
-	vector<string> names;
+	std::vector<std::string> names;
 	for (idx_t index = 0; references[index]; index++) {
 		names.push_back(config.SystemObjectName(references[index]));
 	}
-	vector<FormatArgument> arguments;
+	std::vector<FormatArgument> arguments;
 	for (auto &name : names) {
 		arguments.emplace_back(std::string_view(name));
 	}

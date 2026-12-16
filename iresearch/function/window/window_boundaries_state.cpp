@@ -442,13 +442,13 @@ WindowBoundariesState::WindowBoundariesState(ExecutionContext &context, const Wi
 		AddImpliedBounds(required, gstate.executor.wexpr);
 	}
 
-	vector<LogicalType> bounds_types(8, LogicalType(LogicalTypeId::UBIGINT));
+	std::vector<LogicalType> bounds_types(8, LogicalType(LogicalTypeId::UBIGINT));
 	bounds.Initialize(Allocator::Get(context.client), bounds_types);
 }
 
 void WindowBoundariesState::Finalize(CollectionPtr collection) {
 	if (range_idx != DConstants::INVALID_INDEX) {
-		range = make_uniq<WindowCursor>(*collection, range_idx);
+		range = std::make_unique<WindowCursor>(*collection, range_idx);
 	}
 }
 

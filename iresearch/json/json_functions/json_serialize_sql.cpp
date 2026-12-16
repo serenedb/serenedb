@@ -28,15 +28,15 @@ struct JsonSerializeBindData : public FunctionData {
 	}
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<JsonSerializeBindData>(skip_if_null, skip_if_empty, skip_if_default, format);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<JsonSerializeBindData>(skip_if_null, skip_if_empty, skip_if_default, format);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return true;
 	}
 };
 
-static unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("json_serialize_sql takes at least one argument"));
@@ -86,7 +86,7 @@ static unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &input
 			                ERR_MSG("json_serialize_sql: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
 		}
 	}
-	return make_uniq<JsonSerializeBindData>(skip_if_null, skip_if_empty, skip_if_default, format);
+	return std::make_unique<JsonSerializeBindData>(skip_if_null, skip_if_empty, skip_if_default, format);
 }
 
 static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -116,7 +116,7 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 					}
 					auto &select = statement->Cast<SelectStatement>();
 
-					auto options = make_uniq<SerializationOptions>();
+					auto options = std::make_unique<SerializationOptions>();
 					options->storage_compatibility = state.GetContext().db->config.options.storage_compatibility;
 					auto json = JsonSerializer::Serialize(select, builder, info.skip_if_null, info.skip_if_empty,
 					                                      info.skip_if_default, *options);
@@ -172,7 +172,7 @@ ScalarFunctionSet JSONFunctions::GetSerializeSqlFunction() {
 //----------------------------------------------------------------------
 // JSON DESERIALIZE
 //----------------------------------------------------------------------
-static vector<unique_ptr<SelectStatement>> DeserializeSelectStatement(string_t input, JSONTreeParser &parser) {
+static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(string_t input, JSONTreeParser &parser) {
 	auto &root = JSONCommon::ReadDocument(parser, input);
 	auto err = root.Get("error");
 	if (err && err->type == JSONValueType::BOOLEAN && err->boolean) {
@@ -196,7 +196,7 @@ static vector<unique_ptr<SelectStatement>> DeserializeSelectStatement(string_t i
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Error parsing json: no statements"));
 	}
 
-	vector<unique_ptr<SelectStatement>> result;
+	std::vector<std::unique_ptr<SelectStatement>> result;
 
 	for (auto &stmt_json : statements->Elements()) {
 		JsonDeserializer deserializer(&stmt_json, JsonDocumentSource::INPUT);
@@ -205,7 +205,7 @@ static vector<unique_ptr<SelectStatement>> DeserializeSelectStatement(string_t i
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
 			                ERR_MSG("Error parsing json: no select node found in json"));
 		}
-		ParsedExpressionIterator::EnumerateQueryNodeChildren(*stmt->node, [](unique_ptr<ParsedExpression> &child) {
+		ParsedExpressionIterator::EnumerateQueryNodeChildren(*stmt->node, [](std::unique_ptr<ParsedExpression> &child) {
 			if (!child) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
 				                ERR_MSG("Error parsing json: null expression found in json"));
@@ -245,7 +245,7 @@ ScalarFunctionSet JSONFunctions::GetDeserializeSqlFunction() {
 //----------------------------------------------------------------------
 // JSON EXECUTE SERIALIZED SQL (PRAGMA)
 //----------------------------------------------------------------------
-static string ExecuteJsonSerializedSqlPragmaFunction(ClientContext &, const FunctionParameters &parameters) {
+static std::string ExecuteJsonSerializedSqlPragmaFunction(ClientContext &, const FunctionParameters &parameters) {
 	JSONTreeParser parser(JSONCommon::READ_FLAG);
 
 	if (parameters.values[0].IsNull()) {
@@ -271,20 +271,20 @@ PragmaFunctionSet JSONFunctions::GetExecuteJsonSerializedSqlPragmaFunction() {
 //----------------------------------------------------------------------
 // JSON EXECUTE SERIALIZED SQL (TABLE FUNCTION)
 //----------------------------------------------------------------------
-static unique_ptr<TableRef> ExecuteJsonSerializedSqlBindReplace(ClientContext &, TableFunctionBindInput &input) {
+static std::unique_ptr<TableRef> ExecuteJsonSerializedSqlBindReplace(ClientContext &, TableFunctionBindInput &input) {
 	JSONTreeParser parser(JSONCommon::READ_FLAG);
 
 	if (input.inputs[0].IsNull()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
 		                ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
 	}
-	auto serialized = input.inputs[0].GetValueUnsafe<string>();
+	auto serialized = input.inputs[0].GetValueUnsafe<std::string>();
 	auto stmts = DeserializeSelectStatement(serialized, parser);
 	if (stmts.size() != 1) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("json_execute_serialized_sql expects exactly one statement"));
 	}
-	return make_uniq<SubqueryRef>(std::move(stmts[0]));
+	return std::make_unique<SubqueryRef>(std::move(stmts[0]));
 }
 
 TableFunctionSet JSONFunctions::GetExecuteJsonSerializedSqlFunction() {

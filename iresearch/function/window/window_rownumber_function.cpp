@@ -28,7 +28,7 @@ public:
 			if (!optimize || BoundWindowExpression::GetSharedOrders(wexpr.OrderBy(), arg_orders) != arg_orders.size()) {
 				//	"The ROW_NUMBER function can be computed by disambiguating duplicate elements based on their
 				//	position in the input data, such that two elements never compare as equal."
-				token_tree = make_uniq<WindowTokenTree>(client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
+				token_tree = std::make_unique<WindowTokenTree>(client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
 				                                        payload_count, true);
 			}
 		}
@@ -38,7 +38,7 @@ public:
 	bool use_framing = false;
 
 	//! The token tree for ORDER BY arguments
-	unique_ptr<WindowTokenTree> token_tree;
+	std::unique_ptr<WindowTokenTree> token_tree;
 };
 
 //===--------------------------------------------------------------------===//
@@ -62,7 +62,7 @@ public:
 	//! The corresponding global peer state
 	const WindowRowNumberGlobalState &grstate;
 	//! The optional sorting state for secondary sorts
-	unique_ptr<LocalSinkState> local_tree;
+	std::unique_ptr<LocalSinkState> local_tree;
 };
 
 void WindowRowNumberLocalState::Sinker(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
@@ -108,10 +108,10 @@ struct WindowRowNumberExecutor {
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 	static void GetSharing(WindowExecutor &executor, WindowSharedExpressions &shared);
 
-	static unique_ptr<GlobalSinkState> GetGlobal(ClientContext &client, const WindowExecutor &executor,
+	static std::unique_ptr<GlobalSinkState> GetGlobal(ClientContext &client, const WindowExecutor &executor,
 	                                             const idx_t payload_count, const ValidityMask &partition_mask,
 	                                             const ValidityMask &order_mask);
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
@@ -120,9 +120,9 @@ struct WindowRowNumberExecutor {
 	static bool CanStream(ClientContext &client, const BoundWindowExpression &wexpr, idx_t max_delta) {
 		return true;
 	}
-	static unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
+	static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
 	                                                                  const BoundWindowExpression &wexpr) {
-		return make_uniq<WindowRowNumberStreamingState>();
+		return std::make_unique<WindowRowNumberStreamingState>();
 	}
 	static void StreamData(ExecutionContext &context, DataChunk &input, DataChunk &delayed, idx_t delayed_capacity,
 	                       Vector &result, WindowExecutorStreamingState &state) {
@@ -166,15 +166,15 @@ void WindowRowNumberExecutor::GetSharing(WindowExecutor &executor, WindowSharedE
 	}
 }
 
-unique_ptr<GlobalSinkState> WindowRowNumberExecutor::GetGlobal(ClientContext &client, const WindowExecutor &executor,
+std::unique_ptr<GlobalSinkState> WindowRowNumberExecutor::GetGlobal(ClientContext &client, const WindowExecutor &executor,
                                                                const idx_t payload_count,
                                                                const ValidityMask &partition_mask,
                                                                const ValidityMask &order_mask) {
-	return make_uniq<WindowRowNumberGlobalState>(client, executor, payload_count, partition_mask, order_mask);
+	return std::make_unique<WindowRowNumberGlobalState>(client, executor, payload_count, partition_mask, order_mask);
 }
 
-unique_ptr<LocalSinkState> WindowRowNumberExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
-	return make_uniq<WindowRowNumberLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
+std::unique_ptr<LocalSinkState> WindowRowNumberExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
+	return std::make_unique<WindowRowNumberLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
 }
 
 void WindowRowNumberExecutor::GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds,
@@ -214,7 +214,7 @@ void WindowRowNumberExecutor::GetData(ExecutionContext &context, DataChunk &eval
 struct WindowNtileExecutor : public WindowRowNumberExecutor {
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
@@ -247,8 +247,8 @@ void WindowNtileExecutor::GetBounds(WindowBoundsSet &required, const BoundWindow
 	}
 }
 
-unique_ptr<LocalSinkState> WindowNtileExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
-	return make_uniq<WindowNtileLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
+std::unique_ptr<LocalSinkState> WindowNtileExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
+	return std::make_unique<WindowNtileLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
 }
 
 void WindowNtileExecutor::GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,

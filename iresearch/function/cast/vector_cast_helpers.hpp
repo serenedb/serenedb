@@ -36,7 +36,7 @@ template <class RESULT_TYPE, class INPUT_TYPE>
 	const bool datetime_text = std::is_same_v<INPUT_TYPE, string_t> && TypeIsDateTime<RESULT_TYPE>();
 	const bool datetime_out_of_range = TypeIsDateTime<INPUT_TYPE>() || TypeIsDateTime<RESULT_TYPE>();
 	return HandleVectorCastError::Operation<RESULT_TYPE>(
-	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(), mask,
+	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : std::string(), mask,
 	    idx, data,
 	    out_of_range            ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
 	    : datetime_text         ? ERRCODE_INVALID_DATETIME_FORMAT
@@ -49,7 +49,7 @@ template <class RESULT_TYPE, class INPUT_TYPE>
                                                          VectorTryCastData &data) {
 	return HandleVectorCastError::Operation<RESULT_TYPE>(
 	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
-	                                              : string(),
+	                                              : std::string(),
 	    mask, idx, data);
 }
 
@@ -299,8 +299,8 @@ struct VectorStringToArray {
 };
 
 struct VectorStringToStruct {
-	static bool SplitStruct(const string_t &input, vector<Vector> &varchar_vectors, idx_t &row_idx,
-	                        string_map_t<idx_t> &child_names, vector<reference<ValidityMask>> &child_masks);
+	static bool SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
+	                        string_map_t<idx_t> &child_names, std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
 	static bool StringToNestedTypeCastLoop(const string_t *source_data, ValidityMask &source_mask, Vector &result,
 	                                       ValidityMask &result_mask, idx_t count, CastParameters &parameters,
 	                                       const SelectionVector *sel);

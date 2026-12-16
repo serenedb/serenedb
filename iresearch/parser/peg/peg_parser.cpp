@@ -32,7 +32,7 @@ enum class PEGParseState {
 
 class PEGExpressionParser {
 public:
-	explicit PEGExpressionParser(const vector<PEGToken> &tokens_p) : tokens(tokens_p), pos(0) {
+	explicit PEGExpressionParser(const std::vector<PEGToken> &tokens_p) : tokens(tokens_p), pos(0) {
 	}
 
 	PEGExpression Parse() {
@@ -44,7 +44,7 @@ public:
 	}
 
 private:
-	const vector<PEGToken> &tokens;
+	const std::vector<PEGToken> &tokens;
 	idx_t pos;
 
 	bool HasNext() const {
@@ -160,7 +160,7 @@ private:
 	}
 };
 
-static PEGExpression BuildExpression(const vector<PEGToken> &tokens) {
+static PEGExpression BuildExpression(const std::vector<PEGToken> &tokens) {
 	PEGExpressionParser parser(tokens);
 	return parser.Parse();
 }
@@ -178,7 +178,7 @@ void PEGParser::ParseRules(const char *grammar) {
 	string_t rule_name;
 	PEGParseState parse_state = PEGParseState::RULE_NAME;
 	idx_t bracket_count = 0;
-	vector<PEGToken> tokens;
+	std::vector<PEGToken> tokens;
 	string_map_t<idx_t> parameters;
 	auto clear_state = [&tokens, &parameters]() {
 		tokens.clear();
@@ -249,7 +249,7 @@ void PEGParser::ParseRules(const char *grammar) {
 					                ERR_MSG("Failed to parse grammar - expected a parameter at position ", c));
 				}
 				parameters.insert(
-				    make_pair(string_t(grammar + parameter_start, UnsafeNumericCast<uint32_t>(c - parameter_start)),
+				    std::make_pair(string_t(grammar + parameter_start, UnsafeNumericCast<uint32_t>(c - parameter_start)),
 				              parameters.size()));
 				if (grammar[c] != ')') {
 					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),

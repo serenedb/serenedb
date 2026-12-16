@@ -72,7 +72,7 @@ sdb::pg::SerializationContext BinaryCopyContext(
 
 class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
  public:
-  PgBinaryCopyBindData(duckdb::vector<duckdb::LogicalType> types,
+  PgBinaryCopyBindData(std::vector<duckdb::LogicalType> types,
                        std::optional<int64_t> compression_level)
     : _sql_types{std::move(types)}, _compression_level{compression_level} {}
 
@@ -80,9 +80,9 @@ class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
     return _compression_level;
   }
 
-  duckdb::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
+  std::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
-    return duckdb::make_uniq<PgCopyEncoder>(
+    return std::make_unique<PgCopyEncoder>(
       BinaryCopyContext(context), _sql_types,
       std::vector<sdb::pg::VarFormat>(_sql_types.size(),
                                       sdb::pg::VarFormat::Binary),
@@ -103,23 +103,23 @@ class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
   }
 
  private:
-  duckdb::vector<duckdb::LogicalType> _sql_types;
+  std::vector<duckdb::LogicalType> _sql_types;
   std::optional<int64_t> _compression_level;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
+std::unique_ptr<duckdb::FunctionData> BindCopyTo(
   duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
-  const duckdb::vector<duckdb::Identifier>&,
-  const duckdb::vector<duckdb::LogicalType>& sql_types) {
+  const std::vector<duckdb::Identifier>&,
+  const std::vector<duckdb::LogicalType>& sql_types) {
   sdb::pg::CheckColumnCount(sql_types.size());
-  return duckdb::make_uniq<PgBinaryCopyBindData>(
+  return std::make_unique<PgBinaryCopyBindData>(
     sql_types, CheckBinaryOptions(input.info, false).compression_level);
 }
 
 struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   std::string path;
   std::string source;
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   std::vector<std::string> names;
   duckdb::idx_t file_size = 0;
   bool seekable = false;
@@ -129,8 +129,8 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
     return std::move(file);
   }
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    auto result = duckdb::make_uniq<ReadPgBinaryBindData>();
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    auto result = std::make_unique<ReadPgBinaryBindData>();
     result->path = path;
     result->source = source;
     result->types = types;
@@ -150,11 +150,11 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   mutable std::unique_ptr<duckdb::ScanFile> file;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> BindRead(
+std::unique_ptr<duckdb::FunctionData> BindRead(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
-  auto result = duckdb::make_uniq<ReadPgBinaryBindData>();
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  auto result = std::make_unique<ReadPgBinaryBindData>();
   result->path =
     duckdb::TableFunctionFileBindInput::GetFile(context, input).path;
   const auto& file_input = duckdb::TableFunctionFileBindInput::Get(input);
@@ -189,7 +189,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindRead(
   return result;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
+std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<ReadPgBinaryBindData>();
   auto file = bind.TakeFile();
@@ -246,11 +246,11 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
     std::move(settings));
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindFrom(
+std::unique_ptr<duckdb::FunctionData> BindFrom(
   duckdb::ClientContext& context, duckdb::CopyFromFunctionBindInput& input,
-  duckdb::vector<duckdb::Identifier>& expected_names,
-  duckdb::vector<duckdb::LogicalType>& expected_types) {
-  auto rules = duckdb::make_shared_ptr<duckdb::CopyFromRules>();
+  std::vector<duckdb::Identifier>& expected_names,
+  std::vector<duckdb::LogicalType>& expected_types) {
+  auto rules = std::make_shared<duckdb::CopyFromRules>();
   rules->options = CheckBinaryOptions(input.info, true);
   rules->table = input.info.GetQualifiedName().Name().GetIdentifierName();
   rules->names = CopyNames(expected_names);

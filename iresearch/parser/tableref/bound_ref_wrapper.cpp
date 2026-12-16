@@ -2,11 +2,11 @@
 
 namespace duckdb {
 
-BoundRefWrapper::BoundRefWrapper(BoundStatement bound_ref_p, shared_ptr<Binder> binder_p)
+BoundRefWrapper::BoundRefWrapper(BoundStatement bound_ref_p, std::shared_ptr<Binder> binder_p)
     : TableRef(TableReferenceType::BOUND_TABLE_REF), bound_ref(std::move(bound_ref_p)), binder(std::move(binder_p)) {
 }
 
-string BoundRefWrapper::ToString() const {
+std::string BoundRefWrapper::ToString() const {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
@@ -14,7 +14,7 @@ bool BoundRefWrapper::Equals(const TableRef &other_p) const {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
-unique_ptr<TableRef> BoundRefWrapper::Copy() {
+std::unique_ptr<TableRef> BoundRefWrapper::Copy() {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 

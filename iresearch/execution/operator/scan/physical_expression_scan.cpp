@@ -20,7 +20,7 @@ public:
 	idx_t expression_index;
 	//! Temporary chunk for evaluating expressions
 	DataChunk temp_chunk;
-	vector<unique_ptr<ExpressionExecutor>> executors;
+	std::vector<std::unique_ptr<ExpressionExecutor>> executors;
 
 private:
 	void ResetState() {
@@ -38,8 +38,8 @@ public:
 	}
 };
 
-unique_ptr<OperatorState> PhysicalExpressionScan::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<ExpressionScanState>(Allocator::Get(context.client), *this);
+std::unique_ptr<OperatorState> PhysicalExpressionScan::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<ExpressionScanState>(Allocator::Get(context.client), *this);
 }
 
 OperatorResultType PhysicalExpressionScan::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -55,7 +55,7 @@ OperatorResultType PhysicalExpressionScan::Execute(ExecutionContext &context, Da
 		}
 		auto &executor = state.executors[state.expression_index];
 		if (!executor) {
-			executor = make_uniq<ExpressionExecutor>(context.client, expressions[state.expression_index]);
+			executor = std::make_unique<ExpressionExecutor>(context.client, expressions[state.expression_index]);
 		}
 		input.Verify(context.client.db);
 		executor->Execute(input, state.temp_chunk);

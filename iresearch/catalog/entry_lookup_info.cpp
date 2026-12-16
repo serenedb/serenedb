@@ -29,7 +29,7 @@ EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, optional_ptr<Bou
 	argument_count = parent.argument_count;
 }
 
-EntryLookupInfo EntryLookupInfo::SchemaLookup(const EntryLookupInfo &parent, vector<Identifier> schema_path) {
+EntryLookupInfo EntryLookupInfo::SchemaLookup(const EntryLookupInfo &parent, std::vector<Identifier> schema_path) {
 	return EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName::FromPath(std::move(schema_path)), parent.at_clause,
 	                       parent.error_context);
 }
@@ -46,7 +46,7 @@ const Identifier &EntryLookupInfo::GetEntryIdentifier() const {
 	return name.Name();
 }
 
-const string &EntryLookupInfo::GetEntryName() const {
+const std::string &EntryLookupInfo::GetEntryName() const {
 	return name.Name().GetIdentifierName();
 }
 
@@ -78,8 +78,8 @@ irs::pg::SqlErrorData MissingEntryError(const EntryLookupInfo &lookup_info, std:
 	    ERR_CODE(CatalogTypeUndefinedCode(type)),
 	    ERR_MSG(CatalogTypeToString(type), " with name ", lookup_info.GetEntryName(), " does not exist",
 	            at_clause ? " at " : "",
-	            at_clause ? StringUtil::Lower(at_clause->Unit().GetIdentifierName()) : string(), at_clause ? " " : "",
-	            at_clause ? at_clause->GetValue().ToString() : string(), "!",
+	            at_clause ? StringUtil::Lower(at_clause->Unit().GetIdentifierName()) : std::string(), at_clause ? " " : "",
+	            at_clause ? at_clause->GetValue().ToString() : std::string(), "!",
 	            has_suggestion ? "\nDid you mean \"" : "", suggestion, has_suggestion ? "\"?" : ""),
 	    CURSOR_POS(lookup_info.GetErrorContext().query_location));
 }

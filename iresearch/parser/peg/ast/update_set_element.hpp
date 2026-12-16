@@ -4,8 +4,8 @@
 
 namespace duckdb {
 struct UpdateSetElement {
-	string column;
-	unique_ptr<ParsedExpression> expression;
+	std::string column;
+	std::unique_ptr<ParsedExpression> expression;
 	QueryLocation location;
 };
 } // namespace duckdb

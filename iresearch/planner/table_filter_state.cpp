@@ -18,11 +18,11 @@
 
 namespace duckdb {
 
-static unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expression &expression,
+static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expression &expression,
                                                                   bool inside_selectivity_optional);
 
 static void InitializeExecutor(ClientContext &context, const Expression &expression, ExpressionFilterState &state) {
-	state.executor = make_uniq<ExpressionExecutor>(context);
+	state.executor = std::make_unique<ExpressionExecutor>(context);
 	state.executor->AddExpression(expression);
 }
 
@@ -67,7 +67,7 @@ static idx_t MaskToSelection(const uint64_t *mask, idx_t count, SelectionVector 
 
 class ConjunctionAndFilterExecutor final : public ExpressionFilterExecutor {
 public:
-	explicit ConjunctionAndFilterExecutor(vector<unique_ptr<ExpressionFilterExecutor>> children_p)
+	explicit ConjunctionAndFilterExecutor(std::vector<std::unique_ptr<ExpressionFilterExecutor>> children_p)
 	    : children(std::move(children_p)) {
 		filters_values = true;
 		filters_masks = true;
@@ -130,7 +130,7 @@ public:
 private:
 	static constexpr idx_t MASKED_SHARE = 4;
 
-	vector<unique_ptr<ExpressionFilterExecutor>> children;
+	std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
 	SelectionVector result_sel;
 	bool filters_values;
 	bool filters_masks;
@@ -371,7 +371,7 @@ private:
 
 class DynamicFilterExecutor final : public ExpressionFilterExecutor {
 public:
-	DynamicFilterExecutor(shared_ptr<DynamicFilterData> filter_data_p, LogicalType column_type_p)
+	DynamicFilterExecutor(std::shared_ptr<DynamicFilterData> filter_data_p, LogicalType column_type_p)
 	    : filter_data(std::move(filter_data_p)), column_type(std::move(column_type_p)) {
 	}
 
@@ -400,7 +400,7 @@ private:
 		}
 		Value constant;
 		{
-			lock_guard<mutex> guard(filter_data->lock);
+			absl::MutexLock guard(filter_data->lock);
 			constant = filter_data->constant;
 			version = filter_data->version.load(std::memory_order_relaxed);
 		}
@@ -409,20 +409,20 @@ private:
 		} else if (comparison) {
 			comparison->SetConstant(std::move(constant));
 		} else {
-			comparison = make_uniq<ComparisonFilterExecutor>(filter_data->comparison_type, std::move(constant));
+			comparison = std::make_unique<ComparisonFilterExecutor>(filter_data->comparison_type, std::move(constant));
 		}
 	}
 
-	shared_ptr<DynamicFilterData> filter_data;
+	std::shared_ptr<DynamicFilterData> filter_data;
 	LogicalType column_type;
 	idx_t version = 0;
-	unique_ptr<ComparisonFilterExecutor> comparison;
+	std::unique_ptr<ComparisonFilterExecutor> comparison;
 };
 
 template <class T>
 class InFilterExecutor final : public ExpressionFilterExecutor {
 public:
-	explicit InFilterExecutor(vector<Value> literals_p) : literals(std::move(literals_p)) {
+	explicit InFilterExecutor(std::vector<Value> literals_p) : literals(std::move(literals_p)) {
 		constants.reserve(literals.size());
 		for (const auto &literal : literals) {
 			constants.push_back(literal.GetValueUnsafe<T>());
@@ -579,12 +579,12 @@ private:
 
 	static constexpr idx_t MAX_VERDICT_ENTRIES = 200000;
 
-	vector<Value> literals;
-	vector<T> constants;
+	std::vector<Value> literals;
+	std::vector<T> constants;
 	SelectionVector result_sel;
 	idx_t current_capacity = 0;
-	string verdicts_id;
-	vector<uint8_t> verdicts;
+	std::string verdicts_id;
+	std::vector<uint8_t> verdicts;
 };
 
 template <bool IS_NULL>
@@ -634,7 +634,7 @@ private:
 
 class SelectivityOptionalFilterExecutor final : public ExpressionFilterExecutor {
 public:
-	SelectivityOptionalFilterExecutor(unique_ptr<ExpressionFilterExecutor> child_p, idx_t n_vectors_to_check,
+	SelectivityOptionalFilterExecutor(std::unique_ptr<ExpressionFilterExecutor> child_p, idx_t n_vectors_to_check,
 	                                  float selectivity_threshold)
 	    : child(std::move(child_p)), stats(n_vectors_to_check, selectivity_threshold) {
 	}
@@ -666,7 +666,7 @@ public:
 	}
 
 private:
-	unique_ptr<ExpressionFilterExecutor> child;
+	std::unique_ptr<ExpressionFilterExecutor> child;
 	SelectivityOptionalFilterState::SelectivityStats stats;
 };
 
@@ -675,7 +675,7 @@ public:
 	BloomFilterExecutor(const BloomFilterFunctionData &data, bool inside_selectivity_optional)
 	    : filter(data.filter), filters_null_values(data.filters_null_values), hashes(LogicalType::HASH) {
 		if (!inside_selectivity_optional && data.n_vectors_to_check != 0) {
-			stats = make_uniq<SelectivityOptionalFilterState::SelectivityStats>(data.n_vectors_to_check,
+			stats = std::make_unique<SelectivityOptionalFilterState::SelectivityStats>(data.n_vectors_to_check,
 			                                                                    data.selectivity_threshold);
 		}
 	}
@@ -811,7 +811,7 @@ private:
 	SelectionVector result_sel;
 	idx_t current_capacity = 0;
 	idx_t result_capacity = 0;
-	unique_ptr<SelectivityOptionalFilterState::SelectivityStats> stats;
+	std::unique_ptr<SelectivityOptionalFilterState::SelectivityStats> stats;
 };
 
 class PrefixRangeFilterExecutor final : public ExpressionFilterExecutor {
@@ -819,7 +819,7 @@ public:
 	PrefixRangeFilterExecutor(const PrefixRangeFunctionData &data, bool inside_selectivity_optional)
 	    : filter(data.filter), filters_null_values(data.filters_null_values) {
 		if (!inside_selectivity_optional && data.n_vectors_to_check != 0) {
-			stats = make_uniq<SelectivityOptionalFilterState::SelectivityStats>(data.n_vectors_to_check,
+			stats = std::make_unique<SelectivityOptionalFilterState::SelectivityStats>(data.n_vectors_to_check,
 			                                                                    data.selectivity_threshold);
 		}
 	}
@@ -908,7 +908,7 @@ private:
 	SelectionVector local_sel;
 	SelectionVector result_sel;
 	idx_t current_capacity = 0;
-	unique_ptr<SelectivityOptionalFilterState::SelectivityStats> stats;
+	std::unique_ptr<SelectivityOptionalFilterState::SelectivityStats> stats;
 };
 
 static bool IsColumnReferenceFunction(const BoundFunctionExpression &func) {
@@ -951,7 +951,7 @@ static bool IsSupportedComparisonType(PhysicalType type) {
 	}
 }
 
-static unique_ptr<ExpressionFilterExecutor> TryCreateComparisonExecutor(const BoundFunctionExpression &func) {
+static std::unique_ptr<ExpressionFilterExecutor> TryCreateComparisonExecutor(const BoundFunctionExpression &func) {
 	auto comparison_type = func.GetExpressionType();
 	switch (comparison_type) {
 	case ExpressionType::COMPARE_EQUAL:
@@ -985,10 +985,10 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateComparisonExecutor(const Bo
 	if (column_type != constant_type || !IsSupportedComparisonType(column_type)) {
 		return nullptr;
 	}
-	return make_uniq<ComparisonFilterExecutor>(comparison_type, constant->GetValue());
+	return std::make_unique<ComparisonFilterExecutor>(comparison_type, constant->GetValue());
 }
 
-static unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(const BoundFunctionExpression &func) {
+static std::unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(const BoundFunctionExpression &func) {
 	if (!BoundBetweenExpression::HasValidBindData(func) ||
 	    !IsColumnReferenceExpression(BoundBetweenExpression::Input(func))) {
 		return nullptr;
@@ -997,7 +997,7 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(const Bound
 	if (!IsSupportedComparisonType(column_type)) {
 		return nullptr;
 	}
-	vector<unique_ptr<ExpressionFilterExecutor>> children;
+	std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
 	const auto add = [&](const Expression &bound, ExpressionType comparison_type) {
 		if (bound.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 			return false;
@@ -1006,17 +1006,17 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateBetweenExecutor(const Bound
 		if (constant.type().InternalType() != column_type) {
 			return false;
 		}
-		children.push_back(make_uniq<ComparisonFilterExecutor>(comparison_type, constant));
+		children.push_back(std::make_unique<ComparisonFilterExecutor>(comparison_type, constant));
 		return true;
 	};
 	if (!add(BoundBetweenExpression::LowerBound(func), BoundBetweenExpression::LowerComparisonType(func)) ||
 	    !add(BoundBetweenExpression::UpperBound(func), BoundBetweenExpression::UpperComparisonType(func))) {
 		return nullptr;
 	}
-	return make_uniq<ConjunctionAndFilterExecutor>(std::move(children));
+	return std::make_unique<ConjunctionAndFilterExecutor>(std::move(children));
 }
 
-static unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(const BoundOperatorExpression &expr) {
+static std::unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(const BoundOperatorExpression &expr) {
 	auto &expressions = expr.GetChildren();
 	if (expressions.size() < 2 || !IsColumnReferenceExpression(*expressions[0])) {
 		return nullptr;
@@ -1025,7 +1025,7 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(const BoundOpera
 	if (!IsSupportedComparisonType(type)) {
 		return nullptr;
 	}
-	vector<Value> literals;
+	std::vector<Value> literals;
 	for (idx_t i = 1; i < expressions.size(); i++) {
 		if (expressions[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 			return nullptr;
@@ -1038,12 +1038,12 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateInExecutor(const BoundOpera
 			literals.push_back(constant);
 		}
 	}
-	return VisitPhysicalType<true>(type, [&]<class T>() -> unique_ptr<ExpressionFilterExecutor> {
-		return make_uniq<InFilterExecutor<T>>(std::move(literals));
+	return VisitPhysicalType<true>(type, [&]<class T>() -> std::unique_ptr<ExpressionFilterExecutor> {
+		return std::make_unique<InFilterExecutor<T>>(std::move(literals));
 	});
 }
 
-static unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(const BoundFunctionExpression &func,
+static std::unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(const BoundFunctionExpression &func,
                                                                       bool inside_selectivity_optional) {
 	if (!inside_selectivity_optional && func.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
 		return TryCreateBetweenExecutor(func);
@@ -1058,7 +1058,7 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(const Boun
 
 	const auto &func_name = func.Function().GetName();
 	if (func_name == OptionalFilterScalarFun::NAME) {
-		return make_uniq<OptionalFilterExecutor>();
+		return std::make_unique<OptionalFilterExecutor>();
 	}
 	if (func_name == DynamicFilterScalarFun::NAME) {
 		if (!func.BindInfo()) {
@@ -1069,39 +1069,39 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateFunctionExecutor(const Boun
 		if (!filter_data || !IsSupportedComparisonType(column_type.InternalType())) {
 			return nullptr;
 		}
-		return make_uniq<DynamicFilterExecutor>(filter_data, column_type);
+		return std::make_unique<DynamicFilterExecutor>(filter_data, column_type);
 	}
 	if (func_name == SelectivityOptionalFilterScalarFun::NAME) {
 		auto optional_child = ExpressionFilter::GetOptionalFilterChild(func);
 		if (!optional_child) {
-			return make_uniq<OptionalFilterExecutor>();
+			return std::make_unique<OptionalFilterExecutor>();
 		}
 		auto child = TryCreateFastExecutor(*optional_child, true);
 		if (!child) {
 			return nullptr;
 		}
 		auto &data = func.BindInfo()->Cast<SelectivityOptionalFilterFunctionData>();
-		return make_uniq<SelectivityOptionalFilterExecutor>(std::move(child), data.n_vectors_to_check,
+		return std::make_unique<SelectivityOptionalFilterExecutor>(std::move(child), data.n_vectors_to_check,
 		                                                    data.selectivity_threshold);
 	}
 	if (func_name == BloomFilterScalarFun::NAME) {
 		if (!func.BindInfo()) {
 			return nullptr;
 		}
-		return make_uniq<BloomFilterExecutor>(func.BindInfo()->Cast<BloomFilterFunctionData>(),
+		return std::make_unique<BloomFilterExecutor>(func.BindInfo()->Cast<BloomFilterFunctionData>(),
 		                                      inside_selectivity_optional);
 	}
 	if (func_name == PrefixRangeScalarFun::NAME) {
 		if (!func.BindInfo()) {
 			return nullptr;
 		}
-		return make_uniq<PrefixRangeFilterExecutor>(func.BindInfo()->Cast<PrefixRangeFunctionData>(),
+		return std::make_unique<PrefixRangeFilterExecutor>(func.BindInfo()->Cast<PrefixRangeFunctionData>(),
 		                                            inside_selectivity_optional);
 	}
 	return nullptr;
 }
 
-static unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expression &expression,
+static std::unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expression &expression,
                                                                   bool inside_selectivity_optional) {
 	switch (expression.GetExpressionClass()) {
 	case ExpressionClass::BOUND_FUNCTION:
@@ -1116,9 +1116,9 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expressi
 		}
 		switch (op.GetExpressionType()) {
 		case ExpressionType::OPERATOR_IS_NULL:
-			return make_uniq<NullFilterExecutor<true>>();
+			return std::make_unique<NullFilterExecutor<true>>();
 		case ExpressionType::OPERATOR_IS_NOT_NULL:
-			return make_uniq<NullFilterExecutor<false>>();
+			return std::make_unique<NullFilterExecutor<false>>();
 		default:
 			return nullptr;
 		}
@@ -1128,7 +1128,7 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expressi
 			return nullptr;
 		}
 		auto &conjunction = expression.Cast<BoundConjunctionExpression>();
-		vector<unique_ptr<ExpressionFilterExecutor>> children;
+		std::vector<std::unique_ptr<ExpressionFilterExecutor>> children;
 		for (auto &child_expr : conjunction.GetChildren()) {
 			auto child_executor = TryCreateFastExecutor(*child_expr, inside_selectivity_optional);
 			if (!child_executor) {
@@ -1136,16 +1136,16 @@ static unique_ptr<ExpressionFilterExecutor> TryCreateFastExecutor(const Expressi
 			}
 			children.push_back(std::move(child_executor));
 		}
-		return make_uniq<ConjunctionAndFilterExecutor>(std::move(children));
+		return std::make_unique<ConjunctionAndFilterExecutor>(std::move(children));
 	}
 	default:
 		return nullptr;
 	}
 }
 
-unique_ptr<TableFilterState> TableFilterState::Initialize(ClientContext &context, const TableFilter &filter) {
+std::unique_ptr<TableFilterState> TableFilterState::Initialize(ClientContext &context, const TableFilter &filter) {
 	auto &expr_filter = ExpressionFilter::GetExpressionFilter(filter, "TableFilterState::Initialize");
-	return make_uniq<ExpressionFilterState>(context, *expr_filter.expr);
+	return std::make_unique<ExpressionFilterState>(context, *expr_filter.expr);
 }
 
 } // namespace duckdb

@@ -6,7 +6,7 @@
 #include <libpq-fe.h>
 
 #include "iresearch/main/extension/extension_loader.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 
@@ -31,28 +31,28 @@ static constexpr uint32_t POSTGRES_TID_MAX = 4294967295;
 struct PostgresGlobalState;
 
 struct PostgresLookupState {
-	unique_ptr<PostgresBinaryParser> parser;
-	unique_ptr<PostgresResult> result;
+	std::unique_ptr<PostgresBinaryParser> parser;
+	std::unique_ptr<PostgresResult> result;
 	idx_t row = 0;
-	vector<vector<char>> param_bufs;
+	std::vector<std::vector<char>> param_bufs;
 	//! Keys in the in-flight request; dedups result ordinals so a duplicate
 	//! remote row cannot claim a second survivor slot.
 	idx_t key_count = 0;
-	vector<bool> seen;
+	std::vector<bool> seen;
 };
 
 struct PostgresLocalState : public LocalTableFunctionState {
 	bool done = false;
 	bool exec = false;
 	bool no_connection = false;
-	string sql;
-	vector<column_t> column_ids;
+	std::string sql;
+	std::vector<column_t> column_ids;
 	TableFilterSet *filters;
-	string col_names;
+	std::string col_names;
 	PostgresConnection connection;
 	idx_t batch_idx = 0;
 	PostgresPoolConnection pool_connection;
-	unique_ptr<PostgresResultReader> reader;
+	std::unique_ptr<PostgresResultReader> reader;
 
 	void ScanChunk(ClientContext &context, const PostgresBindData &bind_data, PostgresGlobalState &gstate,
 	               DataChunk &output);
@@ -62,18 +62,18 @@ struct PostgresGlobalState : public GlobalTableFunctionState {
 	explicit PostgresGlobalState(idx_t max_threads) : page_idx(0), batch_idx(0), max_threads(max_threads) {
 	}
 
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	idx_t page_idx;
 	idx_t batch_idx;
 	idx_t max_threads;
-	unique_ptr<ColumnDataCollection> collection;
+	std::unique_ptr<ColumnDataCollection> collection;
 	ColumnDataScanState scan_state;
 	bool used_main_thread = false;
-	string snapshot;
+	std::string snapshot;
 
 	PostgresConnection &GetConnection();
 	void SetConnection(PostgresConnection connection);
-	void SetConnection(shared_ptr<OwnedPostgresConnection> connection);
+	void SetConnection(std::shared_ptr<OwnedPostgresConnection> connection);
 
 	bool TryOpenNewConnection(ClientContext &context, PostgresLocalState &lstate, const PostgresBindData &bind_data);
 	idx_t MaxThreads() const override {
@@ -180,17 +180,17 @@ void PostgresGlobalState::SetConnection(PostgresConnection connection) {
 	this->connection = std::move(connection);
 }
 
-void PostgresGlobalState::SetConnection(shared_ptr<OwnedPostgresConnection> connection) {
+void PostgresGlobalState::SetConnection(std::shared_ptr<OwnedPostgresConnection> connection) {
 	this->connection = PostgresConnection(std::move(connection));
 }
 
-static unique_ptr<FunctionData> PostgresBind(ClientContext &context, TableFunctionBindInput &input,
-                                             vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto bind_data = make_uniq<PostgresBindData>(context);
+static std::unique_ptr<FunctionData> PostgresBind(ClientContext &context, TableFunctionBindInput &input,
+                                             std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto bind_data = std::make_unique<PostgresBindData>(context);
 
-	bind_data->dsn = input.inputs[0].GetValue<string>();
-	bind_data->schema_name = input.inputs[1].GetValue<string>();
-	bind_data->table_name = input.inputs[2].GetValue<string>();
+	bind_data->dsn = input.inputs[0].GetValue<std::string>();
+	bind_data->schema_name = input.inputs[1].GetValue<std::string>();
+	bind_data->table_name = input.inputs[2].GetValue<std::string>();
 	bind_data->attach_path = bind_data->dsn;
 
 	auto con = PostgresConnection::Open(bind_data->dsn, bind_data->attach_path);
@@ -219,7 +219,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 
 	auto bind_data = (const PostgresBindData *)bind_data_p;
 
-	const auto col_names = absl::StrJoin(lstate.column_ids, ", ", [&](string *out, column_t column_id) {
+	const auto col_names = absl::StrJoin(lstate.column_ids, ", ", [&](std::string *out, column_t column_id) {
 		if (column_id == COLUMN_IDENTIFIER_ROW_ID) {
 			if (bind_data->table_name.empty()) {
 				// count(*) over postgres_query: no base table to take a ctid from.
@@ -238,10 +238,10 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 		}
 	});
 
-	string filter_string =
+	std::string filter_string =
 	    PostgresFilterPushdown::TransformFilters(lstate.column_ids, lstate.filters, bind_data->names);
 
-	string filter;
+	std::string filter;
 
 	lstate.exec = false;
 	lstate.done = false;
@@ -252,7 +252,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 		absl::StrAppend(&filter, filter.empty() ? "WHERE " : " AND ", filter_string);
 	}
 	const bool binary = !bind_data->use_text_protocol && bind_data->params.Empty();
-	string query;
+	std::string query;
 	if (bind_data->table_name.empty()) {
 		D_ASSERT(!bind_data->sql.empty());
 		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM (", bind_data->sql,
@@ -279,7 +279,7 @@ static idx_t PostgresMaxThreads(ClientContext &context, const FunctionData *bind
 	return bind_data.max_threads;
 }
 
-static unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context, TableFunctionInitInput &input,
+static std::unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context, TableFunctionInitInput &input,
                                                          PostgresGlobalState &gstate);
 
 static void PostgresScanConnect(ClientContext &context, PostgresConnection &conn, std::string_view snapshot,
@@ -300,10 +300,10 @@ static void PostgresScanConnect(ClientContext &context, PostgresConnection &conn
 	}
 }
 
-static unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContext &context,
                                                                     TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
-	auto result = make_uniq<PostgresGlobalState>(PostgresMaxThreads(context, input.bind_data.get()));
+	auto result = std::make_unique<PostgresGlobalState>(PostgresMaxThreads(context, input.bind_data.get()));
 	optional_ptr<PostgresCatalog> pg_catalog = nullptr;
 	dbconnector::attached::AttachedCatalog attached_catalog;
 	if (!bind_data.catalog_name.empty()) {
@@ -318,14 +318,14 @@ static unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContex
 		// when a collection is present, so no postgres scan connection is opened).
 		D_ASSERT(pg_catalog);
 		auto &transaction = Transaction::Get(context, *pg_catalog).Cast<PostgresTransaction>();
-		unique_ptr<PostgresResult> pg_res;
+		std::unique_ptr<PostgresResult> pg_res;
 		if (bind_data.use_transaction) {
 			pg_res = transaction.Query(bind_data.sql, bind_data.params);
 		} else {
 			pg_res = transaction.QueryWithoutTransaction(bind_data.sql, bind_data.params);
 		}
-		vector<LogicalType> rowcount_types {LogicalType::BIGINT};
-		auto materialized = make_uniq<ColumnDataCollection>(Allocator::Get(context), rowcount_types);
+		std::vector<LogicalType> rowcount_types {LogicalType::BIGINT};
+		auto materialized = std::make_unique<ColumnDataCollection>(Allocator::Get(context), rowcount_types);
 		DataChunk rowcount_chunk;
 		rowcount_chunk.Initialize(Allocator::Get(context), rowcount_types);
 		rowcount_chunk.SetChildCardinality(1);
@@ -365,11 +365,11 @@ static unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContex
 	}
 	if (bind_data.requires_materialization) {
 		// if requires_materialization is enabled we scan and materialize the table in its entirety up-front
-		vector<LogicalType> types;
+		std::vector<LogicalType> types;
 		for (auto column_id : input.column_ids) {
 			types.push_back(column_id == COLUMN_IDENTIFIER_ROW_ID ? LogicalType::BIGINT : bind_data.types[column_id]);
 		}
-		auto materialized = make_uniq<ColumnDataCollection>(Allocator::Get(context), types);
+		auto materialized = std::make_unique<ColumnDataCollection>(Allocator::Get(context), types);
 		DataChunk scan_chunk;
 		scan_chunk.Initialize(Allocator::Get(context), types);
 
@@ -399,7 +399,7 @@ static bool PostgresParallelStateNext(ClientContext &context, const FunctionData
 	D_ASSERT(bind_data_p);
 	auto bind_data = (const PostgresBindData *)bind_data_p;
 
-	lock_guard<mutex> parallel_lock(gstate.lock);
+	absl::MutexLock parallel_lock(gstate.lock);
 	lstate.batch_idx = gstate.batch_idx++;
 	if (gstate.page_idx < bind_data->pages_approx) {
 		auto page_max = gstate.page_idx + bind_data->pages_per_task;
@@ -425,7 +425,7 @@ bool PostgresGlobalState::TryOpenNewConnection(ClientContext &context, PostgresL
 		pg_catalog = &attached_catalog.Get<PostgresCatalog>();
 	}
 	{
-		lock_guard<mutex> parallel_lock(lock);
+		absl::MutexLock parallel_lock(lock);
 		if (!used_main_thread) {
 			if (bind_data.can_use_main_thread) {
 				lstate.connection = PostgresConnection(GetConnection().GetConnection());
@@ -464,11 +464,11 @@ bool PostgresGlobalState::TryOpenNewConnection(ClientContext &context, PostgresL
 	return true;
 }
 
-static unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context, TableFunctionInitInput &input,
+static std::unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context, TableFunctionInitInput &input,
                                                          PostgresGlobalState &gstate) {
 	auto &bind_data = (PostgresBindData &)*input.bind_data;
 
-	auto local_state = make_uniq<PostgresLocalState>();
+	auto local_state = std::make_unique<PostgresLocalState>();
 	if (gstate.collection) {
 		return std::move(local_state);
 	}
@@ -482,7 +482,7 @@ static unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context,
 	}
 	if (bind_data.pages_approx == 0 || bind_data.requires_materialization) {
 		PostgresInitInternal(context, &bind_data, *local_state, 0, POSTGRES_TID_MAX);
-		lock_guard<mutex> parallel_lock(gstate.lock);
+		absl::MutexLock parallel_lock(gstate.lock);
 		gstate.page_idx = POSTGRES_TID_MAX;
 	} else if (!PostgresParallelStateNext(context, input.bind_data.get(), *local_state, gstate)) {
 		local_state->done = true;
@@ -490,7 +490,7 @@ static unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context,
 	return std::move(local_state);
 }
 
-static unique_ptr<LocalTableFunctionState> PostgresInitLocalState(ExecutionContext &context,
+static std::unique_ptr<LocalTableFunctionState> PostgresInitLocalState(ExecutionContext &context,
                                                                   TableFunctionInitInput &input,
                                                                   GlobalTableFunctionState *global_state) {
 	auto &gstate = global_state->Cast<PostgresGlobalState>();
@@ -502,11 +502,11 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
 	idx_t output_offset = 0;
 	if (!reader) {
 		if (!bind_data.params.Empty()) {
-			reader = make_uniq<PostgresParamBinaryReader>(connection, column_ids, bind_data);
+			reader = std::make_unique<PostgresParamBinaryReader>(connection, column_ids, bind_data);
 		} else if (bind_data.use_text_protocol) {
-			reader = make_uniq<PostgresTextReader>(context, connection, column_ids, bind_data);
+			reader = std::make_unique<PostgresTextReader>(context, connection, column_ids, bind_data);
 		} else {
-			reader = make_uniq<PostgresBinaryReader>(connection, column_ids, bind_data);
+			reader = std::make_unique<PostgresBinaryReader>(connection, column_ids, bind_data);
 		}
 	}
 	while (true) {
@@ -543,9 +543,9 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		}
 		const idx_t nparams = key_count;
 		state.param_bufs.resize(nparams);
-		vector<const char *> values(nparams);
-		vector<int> lengths(nparams);
-		vector<int> formats(nparams);
+		std::vector<const char *> values(nparams);
+		std::vector<int> lengths(nparams);
+		std::vector<int> formats(nparams);
 		for (idx_t k = 0; k < nparams; k++) {
 			auto slot =
 			    CreateVectorArrayParam(bind_data.lookup_param_types[k], keys.data[k], keys.size(), state.param_bufs[k]);
@@ -560,11 +560,11 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 			lookup = PQexecParams(conn, bind_data.sql.c_str(), static_cast<int>(nparams), nullptr, values.data(),
 			                      lengths.data(), formats.data(), 1);
 		}
-		state.result = make_uniq<PostgresResult>(lookup);
+		state.result = std::make_unique<PostgresResult>(lookup);
 		PostgresConnection::LogQuery(context, bind_data.sql, start);
 		auto res = state.result->res;
 		if (!res || PQresultStatus(res) != PGRES_TUPLES_OK) {
-			string err = res ? PQresultErrorMessage(res) : PQerrorMessage(conn);
+			std::string err = res ? PQresultErrorMessage(res) : PQerrorMessage(conn);
 			state.result.reset();
 			throw IOException("Failed to execute lookup statement \"%s\": %s", bind_data.sql, err);
 		}
@@ -585,7 +585,7 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 	}
 	if (!state.parser) {
 		state.parser =
-		    make_uniq<PostgresBinaryParser>(bind_data.types, bind_data.postgres_types, bind_data.type_config);
+		    std::make_unique<PostgresBinaryParser>(bind_data.types, bind_data.postgres_types, bind_data.type_config);
 	}
 	idx_t dst = output.size();
 	while (state.row < total && dst < STANDARD_VECTOR_SIZE) {
@@ -640,7 +640,7 @@ struct PostgresTableLookupGlobalState : public GlobalTableFunctionState {
 
 	PostgresBindData lookup_bind;
 	idx_t max_threads = 1;
-	mutex lock;
+	absl::Mutex lock;
 	bool used_main_connection = false;
 };
 
@@ -650,10 +650,10 @@ struct PostgresTableLookupLocalState : public LocalTableFunctionState {
 	PostgresLookupState lookup;
 };
 
-static unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(ClientContext &context,
                                                                           TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
-	auto result = make_uniq<PostgresTableLookupGlobalState>(context);
+	auto result = std::make_unique<PostgresTableLookupGlobalState>(context);
 	auto &lookup = result->lookup_bind;
 	lookup.catalog_name = bind_data.catalog_name;
 	lookup.type_config = bind_data.type_config;
@@ -662,7 +662,7 @@ static unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(Client
 	lookup.types.push_back(LogicalType::BIGINT);
 	lookup.postgres_types.emplace_back();
 	lookup.names.emplace_back("ord");
-	string columns;
+	std::string columns;
 	const auto output_count = input.projection_ids.empty() ? input.column_ids.size() : input.projection_ids.size();
 	for (idx_t c = 0; c < output_count; c++) {
 		const auto column_id = input.column_ids[input.projection_ids.empty() ? c : input.projection_ids[c]];
@@ -681,15 +681,15 @@ static unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(Client
 	return std::move(result);
 }
 
-static unique_ptr<LocalTableFunctionState>
+static std::unique_ptr<LocalTableFunctionState>
 PostgresTableLookupInitLocal(ExecutionContext &context, TableFunctionInitInput &, GlobalTableFunctionState *gstate_p) {
 	auto &gstate = gstate_p->Cast<PostgresTableLookupGlobalState>();
 	auto attached_catalog = PostgresCatalog::Lookup(context.client, gstate.lookup_bind.catalog_name);
 	auto &pg_catalog = attached_catalog.Get<PostgresCatalog>();
 	auto &transaction = Transaction::Get(context.client, pg_catalog).Cast<PostgresTransaction>();
-	auto result = make_uniq<PostgresTableLookupLocalState>();
+	auto result = std::make_unique<PostgresTableLookupLocalState>();
 	{
-		lock_guard<mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		if (!gstate.used_main_connection) {
 			gstate.used_main_connection = true;
 			result->connection = PostgresConnection(transaction.GetConnection().GetConnection());
@@ -710,7 +710,7 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
                                               DataChunk &output) {
 	auto &gstate = data.global_state->Cast<PostgresTableLookupGlobalState>();
 	auto &lstate = data.local_state->Cast<PostgresTableLookupLocalState>();
-	lock_guard<mutex> guard(lstate.connection.GetConnection()->connection_lock);
+	absl::MutexLock guard(lstate.connection.GetConnection()->connection_lock);
 	while (PostgresLookupRows(context.client, gstate.lookup_bind, lstate.connection.GetConn(), lstate.lookup, input,
 	                          data.pk_survivors, output) == OperatorResultType::HAVE_MORE_OUTPUT) {
 	}
@@ -752,7 +752,7 @@ static bool PostgresScanSupportsLookup(ClientContext &context, const LogicalGet 
 	return true;
 }
 
-static vector<column_t> PostgresScanGetRowIdColumns(ClientContext &, optional_ptr<FunctionData>) {
+static std::vector<column_t> PostgresScanGetRowIdColumns(ClientContext &, optional_ptr<FunctionData>) {
 	return {COLUMN_IDENTIFIER_ROW_ID};
 }
 
@@ -797,15 +797,15 @@ static OperatorPartitionData PostgresGetPartitionData(ClientContext &context, Ta
 	return OperatorPartitionData(local_state.batch_idx);
 }
 
-static InsertionOrderPreservingMap<string> PostgresScanToString(TableFunctionToStringInput &input) {
+static InsertionOrderPreservingMap<std::string> PostgresScanToString(TableFunctionToStringInput &input) {
 	D_ASSERT(input.bind_data);
-	InsertionOrderPreservingMap<string> result;
+	InsertionOrderPreservingMap<std::string> result;
 	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
 	result["Table"] = bind_data.table_name;
 	return result;
 }
 
-unique_ptr<NodeStatistics> PostgresScanCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+std::unique_ptr<NodeStatistics> PostgresScanCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 	auto &bind_data = bind_data_p->Cast<PostgresBindData>();
 	// see https://www.postgresql.org/docs/current/storage-page-layout.html
 	// pages are 8KB
@@ -818,7 +818,7 @@ unique_ptr<NodeStatistics> PostgresScanCardinality(ClientContext &context, const
 	auto row_size = ROW_META_DATA_SIZE + bind_data.types.size() * 8;
 	auto rows_per_page = MaxValue<idx_t>(1, POSTGRES_PAGE_SIZE / row_size);
 	auto estimated_cardinality = bind_data.pages_approx * rows_per_page;
-	return make_uniq<NodeStatistics>(estimated_cardinality);
+	return std::make_unique<NodeStatistics>(estimated_cardinality);
 }
 
 double PostgresScanProgress(ClientContext &context, const FunctionData *bind_data_p,
@@ -826,7 +826,7 @@ double PostgresScanProgress(ClientContext &context, const FunctionData *bind_dat
 	auto &bind_data = bind_data_p->Cast<PostgresBindData>();
 	auto &gstate = global_state->Cast<PostgresGlobalState>();
 
-	lock_guard<mutex> parallel_lock(gstate.lock);
+	absl::MutexLock parallel_lock(gstate.lock);
 	double progress = 100 * double(gstate.page_idx) / double(bind_data.pages_approx);
 	return MinValue<double>(100, progress);
 }
@@ -836,14 +836,14 @@ static void PostgresScanSerialize(Serializer &serializer, const optional_ptr<Fun
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("PostgresScanSerialize"));
 }
 
-static unique_ptr<FunctionData> PostgresScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
+static std::unique_ptr<FunctionData> PostgresScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("PostgresScanDeserialize"));
 }
 
 static BindInfo PostgresGetBindInfo(const optional_ptr<FunctionData> bind_data_p) {
 	auto &bdata = bind_data_p->Cast<PostgresBindData>();
 	BindInfo info(ScanType::EXTERNAL);
-	shared_ptr<ClientContext> ctx = bdata.context_ptr.lock();
+	std::shared_ptr<ClientContext> ctx = bdata.context_ptr.lock();
 	if (ctx) { // cannot fail in known scenarios
 		auto attached_table = PostgresTableEntry::Lookup(*ctx, bdata.qualified_table_name);
 		info.table = attached_table.Get<PostgresTableEntry>();

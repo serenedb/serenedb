@@ -4,10 +4,10 @@
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -42,7 +42,7 @@ void PlanPositions::Build(LogicalOperator &op) {
 	for (auto &child : op.children) {
 		Build(*child);
 	}
-	subtrees.emplace(op, make_pair(position, next_position));
+	subtrees.emplace(op, std::make_pair(position, next_position));
 }
 
 bool PlanPositions::InSubtree(LogicalOperator &subtree_root, TableIndex table_index) const {
@@ -128,7 +128,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 	}
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
 		auto &projection = op.Cast<LogicalProjection>();
-		unordered_map<idx_t, vector<idx_t>> reference_records;
+		irs::containers::NodeHashMap<idx_t, std::vector<idx_t>> reference_records;
 		// for select distinct * from table, first projection then distinct. distinct_groups has record projection table
 		// id for select * from table group by col, first aggregate then projection. projection has aggregate table id.
 
@@ -177,7 +177,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 	if (op.children.size() == 1) {
 		// UNNEST emits multiple rows per input row, so a distinct group found below it does not hold above it
 		const auto invalidates_distinct = op.type == LogicalOperatorType::LOGICAL_UNNEST;
-		unordered_map<TableIndex, column_binding_set_t> distinct_groups_above;
+		irs::containers::NodeHashMap<TableIndex, column_binding_set_t> distinct_groups_above;
 		if (invalidates_distinct) {
 			distinct_groups_above = pipe_info.distinct_groups;
 		}
@@ -199,7 +199,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
 		auto &projection = op.Cast<LogicalProjection>();
 		// after traversed children, here check whether any distinct group added in children
-		unordered_map<TableIndex, DistinctGroupRef> ref_table_columns;
+		irs::containers::NodeHashMap<TableIndex, DistinctGroupRef> ref_table_columns;
 		for (idx_t proj_idx = 0; proj_idx < projection.expressions.size(); proj_idx++) {
 			auto &expression = projection.expressions.get(proj_idx);
 			if (expression->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
@@ -233,7 +233,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 	}
 }
 
-unique_ptr<LogicalOperator> JoinElimination::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> JoinElimination::Optimize(std::unique_ptr<LogicalOperator> op) {
 	positions.Build(*op);
 	OptimizeInternal(std::move(op));
 	if (pipe_info.join_parent || !children.empty()) {
@@ -242,7 +242,7 @@ unique_ptr<LogicalOperator> JoinElimination::Optimize(unique_ptr<LogicalOperator
 	return std::move(pipe_info.root);
 }
 
-void JoinElimination::OptimizeInternal(unique_ptr<LogicalOperator> op) {
+void JoinElimination::OptimizeInternal(std::unique_ptr<LogicalOperator> op) {
 	pipe_info.root = std::move(op);
 	OptimizeChildren(*pipe_info.root, nullptr, 0);
 	for (auto table_index : references) {
@@ -255,7 +255,7 @@ void JoinElimination::OptimizeInternal(unique_ptr<LogicalOperator> op) {
 	references.clear();
 }
 
-unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
+std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 	D_ASSERT(pipe_info.root);
 	if (!children.empty()) {
 		D_ASSERT(!pipe_info.join_parent);
@@ -315,7 +315,7 @@ unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 	if (!is_output_unique) {
 		is_output_unique = true;
 		// 2. inner table join condition columns contains a whole distinct group
-		vector<ColumnBinding> col_bindings;
+		std::vector<ColumnBinding> col_bindings;
 		for (auto &condition : join.conditions) {
 			if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
 			    condition.GetLHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
@@ -345,14 +345,14 @@ unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 	return std::move(pipe_info.root);
 }
 
-bool JoinElimination::ContainDistinctGroup(vector<ColumnBinding> &column_bindings) {
+bool JoinElimination::ContainDistinctGroup(std::vector<ColumnBinding> &column_bindings) {
 	D_ASSERT(!column_bindings.empty());
 	auto &column_binding = column_bindings[0];
 	auto it = pipe_info.distinct_groups.find(column_binding.table_index);
 	if (it == pipe_info.distinct_groups.end()) {
 		return false;
 	}
-	unordered_set<ProjectionIndex> used_column_ids;
+	irs::containers::NodeHashSet<ProjectionIndex> used_column_ids;
 	for (auto &binding : column_bindings) {
 		if (it->second.find(binding) == it->second.end()) {
 			continue;
@@ -362,7 +362,7 @@ bool JoinElimination::ContainDistinctGroup(vector<ColumnBinding> &column_binding
 	return used_column_ids.size() == it->second.size();
 }
 
-unique_ptr<Expression> JoinElimination::VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> JoinElimination::VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) {
 	referenced_tables[expr.Binding().table_index]++;
 	references.push_back(expr.Binding().table_index);
 	return nullptr;

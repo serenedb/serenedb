@@ -47,7 +47,7 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64_t length);
 //! Whether the offset and length are within the range supported by substring - it throws for values outside of it
 bool SubstringInSupportedRange(int64_t offset, int64_t length);
-unique_ptr<BaseStatistics> PropagateStringSliceStats(FunctionStatisticsInput &input, idx_t start_character_index,
+std::unique_ptr<BaseStatistics> PropagateStringSliceStats(FunctionStatisticsInput &input, idx_t start_character_index,
                                                      optional_idx character_count);
 //! Common util zonemap pruning for `prefix(s, constant)`.
 FilterPropagateResult PrefixFilterPrune(const FunctionStatisticsPruneInput &input);

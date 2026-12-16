@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/vector_operations/scalar_executor.hpp"
@@ -24,7 +24,7 @@ namespace duckdb {
 struct VariadicLambdaWrapper {
 	template <class FUN, class RESULT_TYPE, class... ARGS>
 	static inline RESULT_TYPE Operation(FUN &fun, ValidityMask &mask, idx_t idx, ARGS... args) {
-		if constexpr (std::is_same<decltype(fun(args...)), optional<RESULT_TYPE>>::value) {
+		if constexpr (std::is_same<decltype(fun(args...)), std::optional<RESULT_TYPE>>::value) {
 			auto result = fun(args...);
 			if (!result.has_value()) {
 				mask.SetInvalid(idx);
@@ -48,7 +48,7 @@ struct VariadicStandardOperatorWrapper {
 template <class RESULT_TYPE, class FUN, class... ARGS>
 struct VariadicLambdaAdapter {
 	static constexpr bool ADDS_NULLS =
-	    std::is_same<std::invoke_result_t<FUN &, ARGS &...>, optional<RESULT_TYPE>>::value;
+	    std::is_same<std::invoke_result_t<FUN &, ARGS &...>, std::optional<RESULT_TYPE>>::value;
 
 	explicit VariadicLambdaAdapter(FUN &fun_p) : fun(fun_p) {
 	}

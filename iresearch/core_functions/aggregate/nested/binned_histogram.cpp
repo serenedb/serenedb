@@ -21,8 +21,8 @@ template <class T>
 struct HistogramBinState {
 	using TYPE = T;
 
-	unsafe_vector<T> *bin_boundaries;
-	unsafe_vector<idx_t> *counts;
+	std::vector<T> *bin_boundaries;
+	std::vector<idx_t> *counts;
 
 	void Destroy() {
 		if (bin_boundaries) {
@@ -41,8 +41,8 @@ struct HistogramBinState {
 
 	template <class OP>
 	void InitializeBins(Vector &bin_vector, idx_t pos, AggregateInputData &aggr_input) {
-		bin_boundaries = new unsafe_vector<T>();
-		counts = new unsafe_vector<idx_t>();
+		bin_boundaries = new std::vector<T>();
+		counts = new std::vector<idx_t>();
 		auto bin_counts = bin_vector.Values<list_entry_t>();
 		auto bin_entry = bin_counts[pos];
 		if (!bin_entry.IsValid()) {
@@ -68,7 +68,7 @@ struct HistogramBinState {
 		// ensure there are no duplicate bin boundaries
 		for (idx_t i = 1; i < bin_boundaries->size(); i++) {
 			if (Equals::Operation((*bin_boundaries)[i - 1], (*bin_boundaries)[i])) {
-				bin_boundaries->erase_at(i);
+				bin_boundaries->erase(bin_boundaries->begin() + i);
 				i--;
 			}
 		}
@@ -95,8 +95,8 @@ struct HistogramBinFunction {
 		}
 		if (!target.bin_boundaries) {
 			// target does not have bin boundaries - copy everything over
-			target.bin_boundaries = new unsafe_vector<typename STATE::TYPE>();
-			target.counts = new unsafe_vector<idx_t>();
+			target.bin_boundaries = new std::vector<typename STATE::TYPE>();
+			target.counts = new std::vector<idx_t>();
 			*target.bin_boundaries = *source.bin_boundaries;
 			*target.counts = *source.counts;
 		} else {
@@ -122,7 +122,7 @@ struct HistogramRange {
 	static constexpr bool EXACT = false;
 
 	template <class T>
-	static idx_t GetBin(T value, const unsafe_vector<T> &bin_boundaries) {
+	static idx_t GetBin(T value, const std::vector<T> &bin_boundaries) {
 		auto entry = absl::c_lower_bound(bin_boundaries, value);
 		return UnsafeNumericCast<idx_t>(entry - bin_boundaries.begin());
 	}
@@ -132,7 +132,7 @@ struct HistogramExact {
 	static constexpr bool EXACT = true;
 
 	template <class T>
-	static idx_t GetBin(T value, const unsafe_vector<T> &bin_boundaries) {
+	static idx_t GetBin(T value, const std::vector<T> &bin_boundaries) {
 		auto entry = absl::c_lower_bound(bin_boundaries, value);
 		if (entry == bin_boundaries.end() || !(*entry == value)) {
 			// entry not found - return last bucket
@@ -239,12 +239,12 @@ Value OtherBucketValue(const LogicalType &type) {
 		auto &child_types = StructType::GetChildTypes(type);
 		child_list_t<Value> child_list;
 		for (auto &child_type : child_types) {
-			child_list.push_back(make_pair(child_type.first, Value(child_type.second)));
+			child_list.push_back(std::make_pair(child_type.first, Value(child_type.second)));
 		}
 		return Value::STRUCT(std::move(child_list));
 	}
 	case LogicalTypeId::LIST:
-		return Value::LIST(ListType::GetChildType(type), vector<Value>());
+		return Value::LIST(ListType::GetChildType(type), std::vector<Value>());
 	default:
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for other bucket"));
 	}
@@ -386,7 +386,7 @@ AggregateFunction GetHistogramBinFunction(const LogicalType &type) {
 }
 
 template <class HIST>
-unique_ptr<FunctionData> HistogramBinBindFunction(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> HistogramBinBindFunction(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	for (auto &arg : arguments) {

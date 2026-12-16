@@ -75,7 +75,7 @@ namespace irs::pg {
 namespace {
 
 uint32_t LocationLength(
-  const duckdb::unordered_map<std::string, std::string>& extra) {
+  const irs::containers::NodeHashMap<std::string, std::string>& extra) {
   const auto it = extra.find("location");
   if (it == extra.end()) {
     return 0;

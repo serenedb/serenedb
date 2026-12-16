@@ -42,7 +42,7 @@
 
 namespace duckdb {
 
-ClickHouseSchemaEntry::ClickHouseSchemaEntry(Catalog &catalog, CreateSchemaInfo &info, string database_p)
+ClickHouseSchemaEntry::ClickHouseSchemaEntry(Catalog &catalog, CreateSchemaInfo &info, std::string database_p)
     : SchemaCatalogEntry(catalog, info), database(std::move(database_p)) {
 }
 
@@ -50,7 +50,7 @@ ClickHouseCatalog &ClickHouseSchemaEntry::GetClickHouseCatalog() {
 	return catalog.Cast<ClickHouseCatalog>();
 }
 
-static void RunClickHouseDDL(optional_ptr<ClientContext> context, ClickHouseCatalog &ch_catalog, const string &sql) {
+static void RunClickHouseDDL(optional_ptr<ClientContext> context, ClickHouseCatalog &ch_catalog, const std::string &sql) {
 	auto conn = ch_catalog.GetConnectionPool().GetConnection();
 	try {
 		conn->Execute(context, sql);
@@ -69,7 +69,7 @@ static void RunClickHouseDDL(optional_ptr<ClientContext> context, ClickHouseCata
 // Render a *constant* column DEFAULT into ClickHouse DDL. Non-constant defaults
 // (e.g. now(), nextval) are dropped rather than mistranslated -- matching the
 // postgres connector, which only forwards defaults it can render safely.
-static string RenderConstantDefault(const ColumnDefinition &col) {
+static std::string RenderConstantDefault(const ColumnDefinition &col) {
 	if (!col.HasDefaultValue()) {
 		return "";
 	}
@@ -109,11 +109,11 @@ static string RenderConstantDefault(const ColumnDefinition &col) {
 	}
 }
 
-static string GetCreateTableSQL(const string &database, CreateTableInfo &info) {
+static std::string GetCreateTableSQL(const std::string &database, CreateTableInfo &info) {
 	auto &columns = info.columns;
 
-	vector<idx_t> not_null_columns;
-	vector<std::string_view> order_by;
+	std::vector<idx_t> not_null_columns;
+	std::vector<std::string_view> order_by;
 	for (auto &constraint : info.constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL) {
 			not_null_columns.push_back(constraint->Cast<NotNullConstraint>().index.index);
@@ -135,7 +135,7 @@ static string GetCreateTableSQL(const string &database, CreateTableInfo &info) {
 		return absl::c_linear_search(not_null_columns, logical_index) || absl::c_linear_search(order_by, col_name);
 	};
 	const auto column_definitions = absl::StrJoin(
-	    std::views::iota(idx_t {0}, columns.LogicalColumnCount()), ", ", [&](string *out, idx_t i) {
+	    std::views::iota(idx_t {0}, columns.LogicalColumnCount()), ", ", [&](std::string *out, idx_t i) {
 		    auto &col = columns.GetColumn(LogicalIndex(i));
 		    const auto &name = col.Name().GetIdentifierName();
 		    const auto type = LogicalTypeToClickHouseType(col.Type(), !is_not_null(i, name));
@@ -143,7 +143,7 @@ static string GetCreateTableSQL(const string &database, CreateTableInfo &info) {
 		    absl::StrAppend(out, ClickHouseQuoteIdentifier(name), " ", type, default_literal.empty() ? "" : " DEFAULT ",
 		                    default_literal);
 	    });
-	const auto order_by_keys = absl::StrJoin(order_by, ", ", [](string *out, std::string_view key) {
+	const auto order_by_keys = absl::StrJoin(order_by, ", ", [](std::string *out, std::string_view key) {
 		absl::StrAppend(out, ClickHouseQuoteIdentifier(key));
 	});
 
@@ -168,7 +168,7 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateTable(CatalogTransaction
 	RunClickHouseDDL(transaction.context, GetClickHouseCatalog(), GetCreateTableSQL(database, base));
 
 	{
-		lock_guard<mutex> l(tables_lock);
+		absl::MutexLock l(tables_lock);
 		RetireTableLocked(base.GetTableName().GetIdentifierName());
 	}
 	return &GetOrCreateTableEntry(transaction.context, base.GetTableName().GetIdentifierName());
@@ -193,10 +193,10 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateIndex(CatalogTransaction
 // reference qualified with a DIFFERENT catalog is REFUSED, not silently
 // retargeted: blanking `other_ch.db.t` -> `db.t` would run it on this server and
 // read the wrong table.
-static void StripCatalogFromTableRef(TableRef &ref, const string &catalog_name);
-static void StripCatalogFromQueryNode(QueryNode &node, const string &catalog_name);
+static void StripCatalogFromTableRef(TableRef &ref, const std::string &catalog_name);
+static void StripCatalogFromQueryNode(QueryNode &node, const std::string &catalog_name);
 
-static void StripCatalogFromExpression(unique_ptr<ParsedExpression> &expr, const string &catalog_name) {
+static void StripCatalogFromExpression(std::unique_ptr<ParsedExpression> &expr, const std::string &catalog_name) {
 	if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
 		auto &subquery = expr->Cast<SubqueryExpression>();
 		if (subquery.Subquery() && subquery.Subquery()->node) {
@@ -210,10 +210,10 @@ static void StripCatalogFromExpression(unique_ptr<ParsedExpression> &expr, const
 		}
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<ParsedExpression> &child) { StripCatalogFromExpression(child, catalog_name); });
+	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { StripCatalogFromExpression(child, catalog_name); });
 }
 
-static void StripCatalogFromTableRef(TableRef &ref, const string &catalog_name) {
+static void StripCatalogFromTableRef(TableRef &ref, const std::string &catalog_name) {
 	// Leaf action only. EnumerateQueryNodeChildren / EnumerateTableRefChildren already
 	// invoke this callback on every nested table ref (joins, sub-queries) -- and
 	// EnumerateTableRefChildren calls ref_callback on the ref itself at the end, so
@@ -236,13 +236,13 @@ static void StripCatalogFromTableRef(TableRef &ref, const string &catalog_name) 
 	base.SetQualifiedName(Identifier(), base.GetQualifiedName().Schema(), base.GetQualifiedName().Name());
 }
 
-static void StripCatalogFromQueryNode(QueryNode &node, const string &catalog_name) {
+static void StripCatalogFromQueryNode(QueryNode &node, const std::string &catalog_name) {
 	ParsedExpressionIterator::EnumerateQueryNodeChildren(
-	    node, [&](unique_ptr<ParsedExpression> &child) { StripCatalogFromExpression(child, catalog_name); },
+	    node, [&](std::unique_ptr<ParsedExpression> &child) { StripCatalogFromExpression(child, catalog_name); },
 	    [&](TableRef &ref) { StripCatalogFromTableRef(ref, catalog_name); });
 }
 
-static string GetCreateViewSQL(const string &catalog_name, const string &database, CreateViewInfo &info) {
+static std::string GetCreateViewSQL(const std::string &catalog_name, const std::string &database, CreateViewInfo &info) {
 	// ClickHouse CREATE VIEW takes no column-alias list after the name (unlike
 	// postgres); the SELECT's own output names define the view's columns. Render a
 	// catalog-stripped copy of the query so its table references are valid CH SQL.
@@ -267,7 +267,7 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateView(CatalogTransaction 
 	RunClickHouseDDL(transaction.context, GetClickHouseCatalog(),
 	                 GetCreateViewSQL(GetClickHouseCatalog().GetName().GetIdentifierName(), database, info));
 	{
-		lock_guard<mutex> l(tables_lock);
+		absl::MutexLock l(tables_lock);
 		RetireTableLocked(info.GetViewName().GetIdentifierName());
 	}
 	return &GetOrCreateTableEntry(transaction.context, info.GetViewName().GetIdentifierName());
@@ -316,7 +316,7 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &inf
 	const auto quoted_database = ClickHouseQuoteIdentifier(database);
 	const auto quoted_table = ClickHouseQuoteIdentifier(alter.GetQualifiedName().Name().GetIdentifierName());
 
-	const auto sql = [&]() -> string {
+	const auto sql = [&]() -> std::string {
 		switch (alter.alter_table_type) {
 		case AlterTableType::RENAME_TABLE: {
 			auto &rename = alter.Cast<RenameTableInfo>();
@@ -347,12 +347,12 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &inf
 	}();
 
 	RunClickHouseDDL(transaction.context, GetClickHouseCatalog(), sql);
-	lock_guard<mutex> l(tables_lock);
+	absl::MutexLock l(tables_lock);
 	RetireTableLocked(alter.GetQualifiedName().Name().GetIdentifierName());
 }
 
 ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientContext> context,
-                                                            const string &table_name) {
+                                                            const std::string &table_name) {
 	// The pg_array_as_varchar analog: ch_binary_as_blob widens String/FixedString
 	// to BLOB for attached tables too, not just ad-hoc scans. Changing the setting
 	// clears the catalog caches (ClearCacheOnSetting), so cached entries never
@@ -374,11 +374,11 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 	// PK columns from the engine's own metadata. ClickHouse's primary key is the
 	// MergeTree sorting prefix -- not a uniqueness constraint -- but it is the
 	// stable lookup key serenedb keys an inverted index on (PkSpec::ExternalDBKey).
-	vector<Identifier> pk_columns;
-	vector<string> clickhouse_types;
-	vector<bool> stringified_columns;
+	std::vector<Identifier> pk_columns;
+	std::vector<std::string> clickhouse_types;
+	std::vector<bool> stringified_columns;
 	{
-		string sql = absl::StrCat(
+		std::string sql = absl::StrCat(
 		    "SELECT name, type, is_in_primary_key, default_kind, default_expression FROM system.columns WHERE "
 		    "database = ",
 		    ClickHouseStringLiteral(database), " AND table = ", ClickHouseStringLiteral(table_name),
@@ -396,7 +396,7 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 				auto def_exprs = block.GetColumnCount() > 4 ? block[4]->As<clickhouse::ColumnString>() : nullptr;
 				for (size_t row = 0; row < block.GetRowCount(); row++) {
 					const auto column_name = names->At(row);
-					string type_str(types->At(row));
+					std::string type_str(types->At(row));
 					LogicalType logical_type;
 					bool needs_to_string = false;
 					try {
@@ -421,7 +421,7 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 					// column so the projection evaluates it. A ClickHouse-dialect default
 					// DuckDB cannot parse degrades to NULL for omitted columns.
 					if (def_kinds && def_exprs && def_kinds->At(row) == "DEFAULT") {
-						string default_expr(def_exprs->At(row));
+						std::string default_expr(def_exprs->At(row));
 						if (!default_expr.empty()) {
 							try {
 								auto expressions = Parser::GetBuiltinParser().ParseExpressionList(default_expr);
@@ -466,10 +466,10 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 		                        "\" has no columns (it may have been dropped concurrently)"));
 	}
 	if (!pk_columns.empty()) {
-		create_info.constraints.push_back(make_uniq<UniqueConstraint>(std::move(pk_columns), /*is_primary_key=*/true));
+		create_info.constraints.push_back(std::make_unique<UniqueConstraint>(std::move(pk_columns), /*is_primary_key=*/true));
 	}
 
-	auto entry = make_uniq<ClickHouseTableEntry>(catalog, *this, create_info);
+	auto entry = std::make_unique<ClickHouseTableEntry>(catalog, *this, create_info);
 	entry->params = params;
 	entry->database = database;
 	entry->table = table_name;
@@ -481,8 +481,8 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 }
 
 ClickHouseTableEntry &ClickHouseSchemaEntry::GetOrCreateTableEntry(optional_ptr<ClientContext> context,
-                                                                   const string &table_name) {
-	lock_guard<mutex> l(tables_lock);
+                                                                   const std::string &table_name) {
+	absl::MutexLock l(tables_lock);
 	auto entry = tables.find(table_name);
 	if (entry != tables.end()) {
 		return *entry->second;
@@ -490,7 +490,7 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::GetOrCreateTableEntry(optional_ptr<
 	return LoadTableEntry(context, table_name);
 }
 
-void ClickHouseSchemaEntry::RetireTableLocked(const string &table_name) {
+void ClickHouseSchemaEntry::RetireTableLocked(const std::string &table_name) {
 	auto entry = tables.find(table_name);
 	if (entry == tables.end()) {
 		return;
@@ -502,7 +502,7 @@ void ClickHouseSchemaEntry::RetireTableLocked(const string &table_name) {
 }
 
 void ClickHouseSchemaEntry::ClearCache() {
-	lock_guard<mutex> l(tables_lock);
+	absl::MutexLock l(tables_lock);
 	for (auto &entry : tables) {
 		retired_tables.push_back(std::move(entry.second));
 	}
@@ -516,9 +516,9 @@ void ClickHouseSchemaEntry::Scan(ClientContext &context, CatalogType type,
 	}
 	auto &clickhouse_catalog = GetClickHouseCatalog();
 
-	vector<string> table_names;
+	std::vector<std::string> table_names;
 	{
-		string sql = absl::StrCat("SELECT name FROM system.tables WHERE database = ", ClickHouseStringLiteral(database));
+		std::string sql = absl::StrCat("SELECT name FROM system.tables WHERE database = ", ClickHouseStringLiteral(database));
 		auto conn = clickhouse_catalog.GetConnectionPool().GetConnection();
 		try {
 			conn->Select(context, sql, [&](const clickhouse::Block &block) {
@@ -570,10 +570,10 @@ void ClickHouseSchemaEntry::DropEntry(ClientContext &context, DropInfo &info) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ClickHouse: cannot drop entry of this type"));
 	}
 	const char *kind = info.type == CatalogType::VIEW_ENTRY ? "VIEW" : "TABLE";
-	string sql = absl::StrCat("DROP ", kind, " IF EXISTS ", ClickHouseQuoteIdentifier(database), ".",
+	std::string sql = absl::StrCat("DROP ", kind, " IF EXISTS ", ClickHouseQuoteIdentifier(database), ".",
 	                          ClickHouseQuoteIdentifier(info.GetQualifiedName().Name().GetIdentifierName()));
 	RunClickHouseDDL(context, GetClickHouseCatalog(), sql);
-	lock_guard<mutex> l(tables_lock);
+	absl::MutexLock l(tables_lock);
 	RetireTableLocked(info.GetQualifiedName().Name().GetIdentifierName());
 }
 
@@ -585,7 +585,7 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::LookupEntry(CatalogTransaction
 	auto &table_name = lookup_info.GetEntryName();
 
 	{
-		lock_guard<mutex> l(tables_lock);
+		absl::MutexLock l(tables_lock);
 		auto entry = tables.find(table_name);
 		if (entry != tables.end()) {
 			return entry->second.get();

@@ -21,11 +21,11 @@ struct PipelineScheduleStageStack {
 
 using pipeline_schedule_stage_map_t = reference_map_t<Pipeline, PipelineScheduleStageStack>;
 
-PipelineScheduleStage::PipelineScheduleStage(PipelineScheduleStageType type_p, shared_ptr<Pipeline> pipeline_p)
+PipelineScheduleStage::PipelineScheduleStage(PipelineScheduleStageType type_p, std::shared_ptr<Pipeline> pipeline_p)
     : type(type_p), pipeline(std::move(pipeline_p)) {
 }
 
-static idx_t AddStage(PipelineSchedule &result, PipelineScheduleStageType type, const shared_ptr<Pipeline> &pipeline) {
+static idx_t AddStage(PipelineSchedule &result, PipelineScheduleStageType type, const std::shared_ptr<Pipeline> &pipeline) {
 	result.stages.emplace_back(type, pipeline);
 	return result.stages.size() - 1;
 }
@@ -53,13 +53,13 @@ static optional_ptr<Pipeline> GetExternalInputConsumer(const PipelineSchedule &s
 
 enum class CycleVisitState : uint8_t { UNVISITED, VISITING, VISITED };
 
-vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
-	vector<CycleVisitState> states(stages.size(), CycleVisitState::UNVISITED);
+std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
+	std::vector<CycleVisitState> states(stages.size(), CycleVisitState::UNVISITED);
 	for (idx_t stage_idx = 0; stage_idx < stages.size(); stage_idx++) {
 		if (states[stage_idx] != CycleVisitState::UNVISITED) {
 			continue;
 		}
-		vector<pair<idx_t, idx_t>> stack;
+		std::vector<std::pair<idx_t, idx_t>> stack;
 		stack.emplace_back(stage_idx, 0);
 		states[stage_idx] = CycleVisitState::VISITING;
 		while (!stack.empty()) {
@@ -80,7 +80,7 @@ vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
 			if (states[dependency] != CycleVisitState::VISITING) {
 				continue;
 			}
-			vector<PipelineScheduleEdge> result;
+			std::vector<PipelineScheduleEdge> result;
 			idx_t cycle_start = 0;
 			while (stack[cycle_start].first != dependency) {
 				cycle_start++;
@@ -105,7 +105,7 @@ bool PipelineSchedule::HasCycle() const {
 	return !GetCycle().empty();
 }
 
-static PipelineScheduleStageStack AddBasePipeline(PipelineSchedule &result, const shared_ptr<Pipeline> &pipeline) {
+static PipelineScheduleStageStack AddBasePipeline(PipelineSchedule &result, const std::shared_ptr<Pipeline> &pipeline) {
 	auto initialize = AddStage(result, PipelineScheduleStageType::INITIALIZE, pipeline);
 	auto execute = AddStage(result, PipelineScheduleStageType::EXECUTE, pipeline);
 	auto prepare_finish = AddStage(result, PipelineScheduleStageType::PREPARE_FINISH, pipeline);
@@ -130,7 +130,7 @@ static bool RequiresInitializeOnSchedule(Pipeline &pipeline) {
 
 static void AddMetaPipeline(PipelineSchedule &result, MetaPipeline &meta_pipeline,
                             pipeline_schedule_stage_map_t &stage_map) {
-	vector<shared_ptr<Pipeline>> pipelines;
+	std::vector<std::shared_ptr<Pipeline>> pipelines;
 	meta_pipeline.GetPipelines(pipelines, false);
 	D_ASSERT(!pipelines.empty());
 
@@ -183,9 +183,9 @@ static void AddMetaPipeline(PipelineSchedule &result, MetaPipeline &meta_pipelin
 	}
 }
 
-unique_ptr<PipelineSchedule> BuildPipelineSchedule(const vector<shared_ptr<MetaPipeline>> &meta_pipelines,
+std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
                                                    PipelineScheduleMode mode) {
-	auto result = make_uniq<PipelineSchedule>();
+	auto result = std::make_unique<PipelineSchedule>();
 	pipeline_schedule_stage_map_t stage_map;
 	const bool allow_missing_meta_pipelines = mode == PipelineScheduleMode::ACTIVE_SUBSET;
 
@@ -239,7 +239,7 @@ unique_ptr<PipelineSchedule> BuildPipelineSchedule(const vector<shared_ptr<MetaP
 	// Operators communicate their memory usage through the TemporaryMemoryManager in PrepareFinalize. When the
 	// child pipelines Finalize, all required memory is known and the manager can make an informed decision.
 	for (auto &meta_pipeline : meta_pipelines) {
-		vector<shared_ptr<MetaPipeline>> children;
+		std::vector<std::shared_ptr<MetaPipeline>> children;
 		meta_pipeline->GetMetaPipelines(children, false, true);
 		for (auto &child1 : children) {
 			if (child1->Type() != MetaPipelineType::JOIN_BUILD) {

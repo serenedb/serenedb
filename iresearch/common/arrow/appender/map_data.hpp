@@ -29,7 +29,7 @@ public:
 
 		auto &key_type = MapType::KeyType(type);
 		auto &value_type = MapType::ValueType(type);
-		auto internal_struct = make_uniq<ArrowAppendData>(result.options);
+		auto internal_struct = std::make_unique<ArrowAppendData>(result.options);
 		internal_struct->child_data.push_back(ArrowAppender::InitializeChild(key_type, capacity, result.options));
 		internal_struct->child_data.push_back(ArrowAppender::InitializeChild(value_type, capacity, result.options));
 
@@ -41,7 +41,7 @@ public:
 		input.ToUnifiedFormat(format);
 		idx_t size = to - from;
 		append_data.AppendValidity(format, from, to);
-		vector<sel_t> child_indices;
+		std::vector<sel_t> child_indices;
 		ArrowListData<BUFTYPE>::AppendOffsets(append_data, format, from, to, child_indices);
 
 		SelectionVector child_sel(child_indices.data(), child_indices.size());

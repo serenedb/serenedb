@@ -31,9 +31,9 @@ ValidChecker &ValidChecker::Get(MetaTransaction &transaction) {
 }
 
 void MetaTransaction::RefreshStartTime() {
-	vector<std::pair<reference<AttachedDatabase>, reference<Transaction>>> to_refresh;
+	std::vector<std::pair<std::reference_wrapper<AttachedDatabase>, std::reference_wrapper<Transaction>>> to_refresh;
 	{
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		for (auto &db : all_transactions) {
 			auto entry = transactions.find(db.get());
 			if (entry == transactions.end()) {
@@ -53,7 +53,7 @@ Transaction &Transaction::Get(ClientContext &context, AttachedDatabase &db) {
 }
 
 #ifdef DEBUG
-static void VerifyAllTransactionsUnique(AttachedDatabase &db, vector<reference<AttachedDatabase>> &all_transactions) {
+static void VerifyAllTransactionsUnique(AttachedDatabase &db, std::vector<std::reference_wrapper<AttachedDatabase>> &all_transactions) {
 	for (auto &tx : all_transactions) {
 		if (RefersToSameObject(db, tx.get())) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Database is already present in all_transactions"));
@@ -63,7 +63,7 @@ static void VerifyAllTransactionsUnique(AttachedDatabase &db, vector<reference<A
 #endif
 
 optional_ptr<Transaction> MetaTransaction::TryGetTransaction(AttachedDatabase &db) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto entry = transactions.find(db);
 	if (entry == transactions.end()) {
 		return nullptr;
@@ -77,7 +77,7 @@ Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 		throw IOException("%s", ValidChecker::InvalidatedMessage(db));
 	}
 	{
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto entry = transactions.find(db);
 		if (entry != transactions.end()) {
 			D_ASSERT(entry->second.transaction.active_query == active_query);
@@ -86,7 +86,7 @@ Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 	}
 	auto &new_transaction = db.GetTransactionManager().StartTransaction(context);
 	new_transaction.active_query = active_query.load();
-	unique_lock<mutex> guard(lock);
+	std::unique_lock<absl::Mutex> guard(lock);
 	auto existing = transactions.find(db);
 	if (existing != transactions.end()) {
 		auto &transaction = existing->second.transaction;
@@ -218,7 +218,7 @@ idx_t MetaTransaction::GetActiveQuery() {
 }
 
 void MetaTransaction::SetActiveQuery(transaction_t query_number) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	active_query = query_number;
 	statement_databases.clear();
 	for (auto &entry : transactions) {
@@ -227,7 +227,7 @@ void MetaTransaction::SetActiveQuery(transaction_t query_number) {
 }
 
 optional_ptr<AttachedDatabase> MetaTransaction::GetReferencedDatabase(const Identifier &name) {
-	lock_guard<mutex> guard(referenced_database_lock);
+	absl::MutexLock guard(referenced_database_lock);
 	auto entry = used_databases.find(name);
 	if (entry != used_databases.end()) {
 		return entry->second.get();
@@ -236,23 +236,23 @@ optional_ptr<AttachedDatabase> MetaTransaction::GetReferencedDatabase(const Iden
 }
 
 void MetaTransaction::DetachDatabase(AttachedDatabase &database) {
-	lock_guard<mutex> guard(referenced_database_lock);
+	absl::MutexLock guard(referenced_database_lock);
 	used_databases.erase(database.GetName());
 }
 
-AttachedDatabase &MetaTransaction::UseDatabase(shared_ptr<AttachedDatabase> &database) {
+AttachedDatabase &MetaTransaction::UseDatabase(std::shared_ptr<AttachedDatabase> &database) {
 	auto &db_ref = *database;
-	lock_guard<mutex> guard(referenced_database_lock);
+	absl::MutexLock guard(referenced_database_lock);
 	auto entry = referenced_databases.find(db_ref);
 	if (entry == referenced_databases.end()) {
 		used_databases.emplace(db_ref.GetName(), db_ref);
-		referenced_databases.emplace(reference<AttachedDatabase>(db_ref), database);
+		referenced_databases.emplace(std::reference_wrapper<AttachedDatabase>(db_ref), database);
 	}
 	return db_ref;
 }
 
-vector<shared_ptr<AttachedDatabase>> &MetaTransaction::GetStatementDatabases(ClientContext &context) {
-	lock_guard<mutex> guard(lock);
+std::vector<std::shared_ptr<AttachedDatabase>> &MetaTransaction::GetStatementDatabases(ClientContext &context) {
+	absl::MutexLock guard(lock);
 	if (statement_databases.empty()) {
 		statement_databases = DatabaseManager::Get(context).GetDatabases(context);
 	}

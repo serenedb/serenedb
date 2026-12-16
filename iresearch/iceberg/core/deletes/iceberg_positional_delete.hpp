@@ -12,7 +12,7 @@ struct RoaringBitmapFree {
 	}
 };
 
-struct IcebergPositionalDeleteData : public enable_shared_from_this<IcebergPositionalDeleteData>, IcebergDeleteData {
+struct IcebergPositionalDeleteData : public std::enable_shared_from_this<IcebergPositionalDeleteData>, IcebergDeleteData {
 public:
 	IcebergPositionalDeleteData(const IcebergFileIdentity &file)
 	    : IcebergDeleteData(IcebergDeleteType::POSITIONAL_DELETE, file),
@@ -35,12 +35,12 @@ public:
 		// A union can replace containers referenced by the insertion context.
 		insert_context = {};
 	}
-	unique_ptr<DeleteFilter> ToFilter() const override;
-	void ToSet(set<idx_t> &out) const override;
+	std::unique_ptr<DeleteFilter> ToFilter() const override;
+	void ToSet(std::set<idx_t> &out) const override;
 
 public:
 	//! Compressed positions retaining all 64 bits of each row ID.
-	unique_ptr<roaring::api::roaring64_bitmap_t, RoaringBitmapFree> invalid_rows;
+	std::unique_ptr<roaring::api::roaring64_bitmap_t, RoaringBitmapFree> invalid_rows;
 
 private:
 	//! Reuse the container lookup across adjacent positions while loading deletes.
@@ -49,7 +49,7 @@ private:
 
 struct IcebergPositionalDeleteFilter : public DeleteFilter {
 public:
-	IcebergPositionalDeleteFilter(shared_ptr<const IcebergPositionalDeleteData> data) : data(data) {
+	IcebergPositionalDeleteFilter(std::shared_ptr<const IcebergPositionalDeleteData> data) : data(data) {
 	}
 
 public:
@@ -57,7 +57,7 @@ public:
 
 public:
 	//! Immutable state of the positional delete
-	shared_ptr<const IcebergPositionalDeleteData> data;
+	std::shared_ptr<const IcebergPositionalDeleteData> data;
 };
 
 } // namespace duckdb

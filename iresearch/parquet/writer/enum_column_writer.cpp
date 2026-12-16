@@ -44,14 +44,14 @@ public:
 };
 
 EnumColumnWriter::EnumColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema,
-                                   vector<Identifier> schema_path_p)
+                                   std::vector<Identifier> schema_path_p)
     : PrimitiveColumnWriter(writer, std::move(column_schema), std::move(schema_path_p)) {
 	bit_width = RleBpDecoder::ComputeBitWidthFromValueCount(EnumType::GetSize(Type()));
 	seen_enum.resize(EnumType::GetSize(Type()), false);
 }
 
-unique_ptr<ColumnWriterStatistics> EnumColumnWriter::InitializeStatsState() {
-	return make_uniq<EnumStatisticsState>();
+std::unique_ptr<ColumnWriterStatistics> EnumColumnWriter::InitializeStatsState() {
+	return std::make_unique<EnumStatisticsState>();
 }
 
 template <class T>
@@ -92,9 +92,9 @@ void EnumColumnWriter::WriteVector(WriteStream &temp_writer, ColumnWriterStatist
 	}
 }
 
-unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(PrimitiveColumnWriterState &state,
+std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(PrimitiveColumnWriterState &state,
                                                                         idx_t page_idx) {
-	return make_uniq<EnumWriterPageState>(bit_width);
+	return std::make_unique<EnumWriterPageState>(bit_width);
 }
 
 void EnumColumnWriter::FlushPageState(WriteStream &temp_writer, ColumnWriterPageState *state_p) {
@@ -126,7 +126,7 @@ void EnumColumnWriter::FlushDictionary(PrimitiveColumnWriterState &state, Column
 	auto enum_count = EnumType::GetSize(Type());
 	auto string_values = FlatVector::GetData<string_t>(enum_values);
 	// first write the contents of the dictionary page to a temporary buffer
-	auto temp_writer = make_uniq<MemoryStream>(BufferAllocator::Get(writer.GetContext()));
+	auto temp_writer = std::make_unique<MemoryStream>(BufferAllocator::Get(writer.GetContext()));
 	for (idx_t r = 0; r < enum_count; r++) {
 		D_ASSERT(!FlatVector::IsNull(enum_values, r));
 		if (seen_enum[r]) {

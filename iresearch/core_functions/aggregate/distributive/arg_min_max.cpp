@@ -206,7 +206,7 @@ struct ArgMinMaxBase {
 	}
 
 	template <ArgMinMaxNullHandling NULL_HANDLING>
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &context = input.GetClientContext();
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
@@ -217,8 +217,8 @@ struct ArgMinMaxBase {
 		function.GetArguments()[1] = arguments[1]->GetReturnType();
 		function.SetReturnType(arguments[0]->GetReturnType());
 
-		auto function_data = make_uniq<ArgMinMaxFunctionData>(NULL_HANDLING);
-		return unique_ptr<FunctionData>(std::move(function_data));
+		auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
+		return std::unique_ptr<FunctionData>(std::move(function_data));
 	}
 };
 
@@ -375,7 +375,7 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
 	}
 
 	template <ArgMinMaxNullHandling NULL_HANDLING>
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &context = input.GetClientContext();
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
@@ -384,8 +384,8 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
 		function.GetArguments()[1] = arguments[1]->GetReturnType();
 		function.SetReturnType(arguments[0]->GetReturnType());
 
-		auto function_data = make_uniq<ArgMinMaxFunctionData>(NULL_HANDLING);
-		return unique_ptr<FunctionData>(std::move(function_data));
+		auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
+		return std::unique_ptr<FunctionData>(std::move(function_data));
 	}
 };
 
@@ -459,8 +459,8 @@ AggregateFunction GetVectorArgMinMaxFunctionBy(const LogicalType &by_type, const
 }
 #endif
 
-const vector<LogicalType> ArgMaxByTypes() {
-	vector<LogicalType> types = {LogicalType::INTEGER,   LogicalType::BIGINT,       LogicalType::HUGEINT,
+const std::vector<LogicalType> ArgMaxByTypes() {
+	std::vector<LogicalType> types = {LogicalType::INTEGER,   LogicalType::BIGINT,       LogicalType::HUGEINT,
 	                             LogicalType::DOUBLE,    LogicalType::VARCHAR,      LogicalType::DATE,
 	                             LogicalType::TIMESTAMP, LogicalType::TIMESTAMP_TZ, LogicalType::BLOB};
 	return types;
@@ -552,7 +552,7 @@ AggregateFunction GetDecimalArgMinMaxFunction(const LogicalType &by_type, const 
 }
 
 template <class OP, ArgMinMaxNullHandling NULL_HANDLING>
-unique_ptr<FunctionData> BindDecimalArgMinMax(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalArgMinMax(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -590,8 +590,8 @@ unique_ptr<FunctionData> BindDecimalArgMinMax(BindAggregateFunctionInput &input)
 	function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
 	function.SetReturnType(decimal_type);
 
-	auto function_data = make_uniq<ArgMinMaxFunctionData>(NULL_HANDLING);
-	return unique_ptr<FunctionData>(std::move(function_data));
+	auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
+	return std::unique_ptr<FunctionData>(std::move(function_data));
 }
 
 template <class OP>
@@ -913,7 +913,7 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType val_type, PhysicalType arg_ty
 }
 
 template <ArgMinMaxNullHandling NULL_HANDLING, bool NULLS_LAST, class COMPARATOR>
-unique_ptr<FunctionData> ArgMinMaxNBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> ArgMinMaxNBind(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -929,14 +929,14 @@ unique_ptr<FunctionData> ArgMinMaxNBind(BindAggregateFunctionInput &input) {
 	function.SetReturnType(LogicalType::LIST(arguments[0]->GetReturnType()));
 
 	// Specialize the function based on the input types
-	auto function_data = make_uniq<ArgMinMaxFunctionData>(NULL_HANDLING, NULLS_LAST);
+	auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING, NULLS_LAST);
 	if (NULL_HANDLING != ArgMinMaxNullHandling::IGNORE_ANY_NULL) {
 		SpecializeArgMinMaxNullNFunction<NULLS_LAST, COMPARATOR>(val_type, arg_type, function);
 	} else {
 		SpecializeArgMinMaxNFunction<COMPARATOR>(val_type, arg_type, function);
 	}
 
-	return unique_ptr<FunctionData>(std::move(function_data));
+	return std::unique_ptr<FunctionData>(std::move(function_data));
 }
 
 template <ArgMinMaxNullHandling NULL_HANDLING, bool NULLS_LAST, class COMPARATOR>

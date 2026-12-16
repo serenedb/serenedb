@@ -36,7 +36,7 @@ void ArrayValueFunction(DataChunk &args, ExpressionState &state, Vector &result)
 			staged.Append(column, num_rows, VectorAppendMode::ALLOW_RESIZE);
 		} else {
 			Vector cast(child_type, num_rows);
-			string error;
+			std::string error;
 			if (!VectorOperations::DefaultTryCast(column, cast, num_rows, &error)) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Failed to cast value: ", error));
 			}
@@ -54,7 +54,7 @@ void ArrayValueFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	result.Verify();
 }
 
-unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -81,10 +81,10 @@ unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput &input) {
 	}
 
 	bound_function.SetReturnType(LogicalType::ARRAY(child_type, arguments.size()));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-unique_ptr<BaseStatistics> ArrayValueStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> ArrayValueStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	auto list_stats = ArrayStats::CreateEmpty(expr.GetReturnType());

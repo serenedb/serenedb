@@ -8,8 +8,8 @@ namespace duckdb {
 CommonTableExpressionInfo::~CommonTableExpressionInfo() {
 }
 
-unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy() const {
-	auto result = make_uniq<CommonTableExpressionInfo>();
+std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy() const {
+	auto result = std::make_unique<CommonTableExpressionInfo>();
 	result->aliases = aliases;
 	if (query_node) {
 		result->query_node = query_node->Copy();

@@ -61,7 +61,7 @@ static void IcebergScanSerialize(Serializer &serializer, const optional_ptr<Func
                                  const BoundTableFunction &function) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("IcebergScan serialization not implemented"));
 }
-static unique_ptr<FunctionData> IcebergScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
+static std::unique_ptr<FunctionData> IcebergScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("IcebergScan deserialization not implemented"));
 }
 
@@ -88,7 +88,7 @@ BindInfo IcebergBindInfo(const optional_ptr<FunctionData> bind_data) {
 	return result;
 }
 
-static void IcebergSetScanOrder(ClientContext &context, unique_ptr<RowGroupOrderOptions> order_options,
+static void IcebergSetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> order_options,
                                 optional_ptr<FunctionData> bind_data) {
 	auto &multi_file_data = bind_data->Cast<MultiFileBindData>();
 	auto &file_list = multi_file_data.file_list->Cast<IcebergMultiFileList>();

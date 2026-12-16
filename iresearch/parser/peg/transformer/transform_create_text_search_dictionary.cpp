@@ -8,16 +8,16 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTSDictionaryStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTSDictionaryStatement(PEGTransformer &transformer,
                                                                                      ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = make_uniq<CreateTokenizerInfo>();
+	auto info = std::make_unique<CreateTokenizerInfo>();
 	info->SetQualifiedName(transformer.Transform<QualifiedName>(list_pr.Child<ListParseResult>(5)));
 	info->on_conflict = list_pr.Child<OptionalParseResult>(4).HasResult() ? OnCreateConflict::IGNORE_ON_CONFLICT
 	                                                                      : OnCreateConflict::ERROR_ON_CONFLICT;
 
 	auto &expr_pr = list_pr.Child<ListParseResult>(6);
-	info->parsed_definition = transformer.Transform<unique_ptr<ParsedExpression>>(expr_pr.GetChild(1));
+	info->parsed_definition = transformer.Transform<std::unique_ptr<ParsedExpression>>(expr_pr.GetChild(1));
 	info->definition = info->parsed_definition->ToString();
 	transformer.ClearParameters();
 
@@ -27,12 +27,12 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTSDictionaryState
 		auto &list_inside = ExtractResultFromParens(definition_pr.GetChild(0));
 		for (auto &elem_ref : ExtractParseResultsFromList(list_inside)) {
 			auto &elem_pr = elem_ref.get().Cast<ListParseResult>();
-			auto opt_name = transformer.Transform<string>(elem_pr.GetChild(0));
+			auto opt_name = transformer.Transform<std::string>(elem_pr.GetChild(0));
 			auto &arg_opt = elem_pr.Child<OptionalParseResult>(1);
-			unique_ptr<ParsedExpression> value_expr;
+			std::unique_ptr<ParsedExpression> value_expr;
 			if (arg_opt.HasResult()) {
 				auto &arg_list = arg_opt.GetResult().Cast<ListParseResult>();
-				value_expr = transformer.Transform<unique_ptr<ParsedExpression>>(arg_list.GetChild(1));
+				value_expr = transformer.Transform<std::unique_ptr<ParsedExpression>>(arg_list.GetChild(1));
 			} else {
 				value_expr = ConstantExpression::Boolean(true);
 			}
@@ -43,20 +43,20 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTSDictionaryState
 			}
 		}
 	}
-	auto result = make_uniq<CreateStatement>();
+	auto result = std::make_unique<CreateStatement>();
 	result->info = std::move(info);
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropTSDictionaryStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropTSDictionaryStatement(PEGTransformer &transformer,
                                                                                    ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = make_uniq<DropInfo>();
+	auto info = std::make_unique<DropInfo>();
 	info->type = CatalogType::TOKENIZER_ENTRY;
 	info->if_not_found = list_pr.Child<OptionalParseResult>(4).HasResult() ? OnEntryNotFound::RETURN_NULL
 	                                                                       : OnEntryNotFound::THROW_EXCEPTION;
 	transformer.TransformOptional<bool>(list_pr, 6, info->cascade);
-	vector<QualifiedName> names;
+	std::vector<QualifiedName> names;
 	for (auto &name : ExtractParseResultsFromList(list_pr.GetChild(5))) {
 		names.push_back(transformer.Transform<QualifiedName>(name.get()));
 	}

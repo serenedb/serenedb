@@ -47,24 +47,24 @@ static const case_insensitive_map_t<LogicalType> &IcebergSecretOptions() {
 
 } // namespace
 
-OAuth2Authorization::OAuth2Authorization(AttachedDatabase &db, unique_ptr<const OAuth2Credentials> credentials,
-                                         const string &uri, const string &scope, const string &default_region)
+OAuth2Authorization::OAuth2Authorization(AttachedDatabase &db, std::unique_ptr<const OAuth2Credentials> credentials,
+                                         const std::string &uri, const std::string &scope, const std::string &default_region)
     : IcebergAuthorization(db, IcebergAuthorizationType::OAUTH2), uri(uri), scope(scope),
       default_region(default_region), credentials(std::move(credentials)) {
 }
 
 namespace {
 
-static unique_ptr<OAuth2Credentials> ExtractOAuth2CredentialsFromSecret(const KeyValueSecret &secret) {
+static std::unique_ptr<OAuth2Credentials> ExtractOAuth2CredentialsFromSecret(const KeyValueSecret &secret) {
 	// Extra headers are forwarded to the OAuth2 token endpoint as well, not just to catalog requests (issue #978).
-	unordered_map<string, string> extra_http_headers;
+	irs::containers::NodeHashMap<std::string, std::string> extra_http_headers;
 	IcebergAuthorization::ParseExtraHttpHeaders(secret.TryGetValue("extra_http_headers"), extra_http_headers);
 
 	auto client_id = secret.TryGetValue("client_id");
 	auto client_secret = secret.TryGetValue("client_secret");
-	unique_ptr<ClientCredentials> client;
+	std::unique_ptr<ClientCredentials> client;
 	if (!client_id.IsNull() && !client_secret.IsNull()) {
-		client = make_uniq<ClientCredentials>(client_id.ToString(), client_secret.ToString());
+		client = std::make_unique<ClientCredentials>(client_id.ToString(), client_secret.ToString());
 	}
 	auto refresh_token = secret.TryGetValue("refresh_token");
 	if (!refresh_token.IsNull()) {
@@ -72,7 +72,7 @@ static unique_ptr<OAuth2Credentials> ExtractOAuth2CredentialsFromSecret(const Ke
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 			                ERR_MSG("Refresh-token credentials require both 'client_id' and 'client_secret'"));
 		}
-		auto refresh_credentials = make_uniq<RefreshTokenCredentials>(*client, refresh_token.ToString());
+		auto refresh_credentials = std::make_unique<RefreshTokenCredentials>(*client, refresh_token.ToString());
 		refresh_credentials->extra_http_headers = extra_http_headers;
 		return std::move(refresh_credentials);
 	}
@@ -103,8 +103,8 @@ static const ClientCredentials &GetClientCredentials(const OAuth2Credentials &cr
 //! Relies on DuckDB's built-in HTTP retry infrastructure (RunRequestWithRetry) for transient errors.
 static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientContext &context,
                                                                      const OAuth2Credentials &credentials,
-                                                                     const string &uri, const string &scope) {
-	string post_data;
+                                                                     const std::string &uri, const std::string &scope) {
+	std::string post_data;
 	HTTPHeaders headers(*context.db);
 	// Forward user-supplied headers (e.g. `Polaris-Realm` for multi-tenant Polaris catalogs, see
 	// issue #978) before the service headers so the latter always take precedence.
@@ -137,7 +137,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported OAuth2 credentials grant type"));
 	}
 
-	unique_ptr<HTTPResponse> response;
+	std::unique_ptr<HTTPResponse> response;
 	try {
 		auto endpoint_builder = IRCEndpointBuilder::FromURL(uri);
 		response = APIUtils::Request(RequestType::POST_REQUEST, context, endpoint_builder, headers, post_data);
@@ -205,14 +205,14 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 
 } // namespace
 
-unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedDatabase &db, ClientContext &context,
+std::unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedDatabase &db, ClientContext &context,
                                                                        IcebergAttachOptions &input) {
-	unordered_map<string, Value> remaining_options;
+	irs::containers::NodeHashMap<std::string, Value> remaining_options;
 	case_insensitive_map_t<Value> create_secret_options;
-	string secret;
-	string default_region;
+	std::string secret;
+	std::string default_region;
 
-	static const unordered_set<string> recognized_create_secret_options {
+	static const irs::containers::NodeHashSet<std::string> recognized_create_secret_options {
 	    "oauth2_scope", "oauth2_server_uri", "oauth2_grant_type",      "token",
 	    "client_id",    "client_secret",     "access_delegation_mode", "extra_http_headers"};
 
@@ -229,8 +229,8 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 		}
 	}
 
-	unique_ptr<SecretEntry> iceberg_secret;
-	unique_ptr<BaseSecret> new_secret;
+	std::unique_ptr<SecretEntry> iceberg_secret;
+	std::unique_ptr<BaseSecret> new_secret;
 
 	if (create_secret_options.empty()) {
 		//! Look up an ICEBERG secret
@@ -275,7 +275,7 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 		}
 	} else {
 		if (!secret.empty()) {
-			set<string> option_names;
+			std::set<std::string> option_names;
 			for (auto &entry : create_secret_options) {
 				option_names.insert(entry.first);
 			}
@@ -295,7 +295,7 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 	const auto &kv_secret = dynamic_cast<const KeyValueSecret &>(new_secret ? *new_secret : *iceberg_secret->secret);
 	const auto server_uri = kv_secret.TryGetValue("oauth2_server_uri");
 	const auto scope = kv_secret.TryGetValue("oauth2_scope");
-	auto result = make_uniq<OAuth2Authorization>(db, ExtractOAuth2CredentialsFromSecret(kv_secret),
+	auto result = std::make_unique<OAuth2Authorization>(db, ExtractOAuth2CredentialsFromSecret(kv_secret),
 	                                             server_uri.IsNull() ? "" : server_uri.ToString(),
 	                                             scope.IsNull() ? "" : scope.ToString(), default_region);
 	const auto token = kv_secret.TryGetValue("token");
@@ -303,7 +303,7 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 		throw HTTPException(absl::StrCat("Failed to retrieve OAuth2 token from ", result->uri));
 	}
 	{
-		annotated_lock_guard<annotated_mutex> lock(result->token_mutex);
+		absl::MutexLock lock(result->token_mutex);
 		result->token = token.ToString();
 
 		const auto expires_in = kv_secret.TryGetValue("expires_in");
@@ -321,11 +321,11 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 	return result;
 }
 
-unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientContext &context,
+std::unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientContext &context,
                                                                         CreateSecretInput &input) {
 	// apply any overridden settings
-	vector<string> prefix_paths;
-	auto result = make_uniq<KeyValueSecret>(prefix_paths, "iceberg", "config", input.name);
+	std::vector<std::string> prefix_paths;
+	auto result = std::make_unique<KeyValueSecret>(prefix_paths, "iceberg", "config", input.name);
 	result->redact_keys = {"token", "client_id", "client_secret", "refresh_token"};
 
 	auto &accepted_parameters = IcebergSecretOptions();
@@ -375,7 +375,7 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 	}
 
 	//! ---- OAuth2 Server URI (with deprecated catalog-relative fallback) ----
-	string server_uri;
+	std::string server_uri;
 	auto oauth2_server_uri_it = result->secret_map.find("oauth2_server_uri");
 	auto catalog_uri_it = result->secret_map.find("uri");
 	if (oauth2_server_uri_it != result->secret_map.end()) {
@@ -403,7 +403,7 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 
 	//! ---- Grant Type and Token Acquisition ----
 	// Determine which grant type to use for initial token acquisition
-	string scope_to_use;
+	std::string scope_to_use;
 
 	// Check if refresh_token was provided
 	auto refresh_token_it = result->secret_map.find("refresh_token");
@@ -454,17 +454,17 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 	return std::move(result);
 }
 
-unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, ClientContext &context,
+std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, ClientContext &context,
                                                       const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
-                                                      const string &data) {
+                                                      const std::string &data) {
 	// --- Step 1: Proactive refresh under lock, then copy token ---
 	// Serialized refresh: at most one thread refreshes at a time.
 	// Refresh I/O under lock is acceptable (rare, bounded by token lifetime).
 	// Threads that queue behind the mutex will re-check expiry, see the
 	// fresh token, and skip refresh.
-	string bearer_token;
+	std::string bearer_token;
 	{
-		annotated_lock_guard<annotated_mutex> lock(token_mutex);
+		absl::MutexLock lock(token_mutex);
 		if (IsTokenExpiredUnlocked(context) && CanRefreshUnlocked()) {
 			RefreshAccessTokenUnlocked(context);
 		}
@@ -488,7 +488,7 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 	if (response->status == HTTPStatusCode::Unauthorized_401) {
 		bool should_retry = false;
 		{
-			annotated_lock_guard<annotated_mutex> lock(token_mutex);
+			absl::MutexLock lock(token_mutex);
 			if (CanRefreshUnlocked()) {
 				RefreshAccessTokenUnlocked(context);
 				bearer_token = token;
@@ -512,8 +512,8 @@ void OAuth2Authorization::SetCatalogSecretParameters(CreateSecretFunction &funct
 	}
 }
 
-void OAuth2Authorization::UpdateTokenState(const string &new_token, int32_t expires_in_seconds,
-                                           const string &new_refresh_token) {
+void OAuth2Authorization::UpdateTokenState(const std::string &new_token, int32_t expires_in_seconds,
+                                           const std::string &new_refresh_token) {
 	token = new_token;
 
 	// Only update refresh_token if a new one is provided (RFC 6749 Section 6)
@@ -526,7 +526,7 @@ void OAuth2Authorization::UpdateTokenState(const string &new_token, int32_t expi
 	// to client_credentials if available. This is a known limitation.
 	if (!new_refresh_token.empty()) {
 		D_ASSERT(credentials);
-		credentials = make_uniq<RefreshTokenCredentials>(GetClientCredentials(*credentials), new_refresh_token);
+		credentials = std::make_unique<RefreshTokenCredentials>(GetClientCredentials(*credentials), new_refresh_token);
 	}
 
 	// Determine which expires_in to use
@@ -596,7 +596,7 @@ void OAuth2Authorization::RefreshAccessTokenUnlocked(ClientContext &context) {
 		} catch (std::exception &) {
 			// A failed refresh-token grant can fall back to client credentials.
 			const auto &client = GetClientCredentials(*credentials);
-			credentials = make_uniq<ClientCredentials>(client.client_id, client.client_secret);
+			credentials = std::make_unique<ClientCredentials>(client.client_id, client.client_secret);
 			token_response = FetchOAuth2TokenResponse(context, *credentials, uri, scope);
 		}
 	} else {

@@ -22,7 +22,7 @@ public:
 	static constexpr const idx_t MAX_LIMIT_VALUE = 1ULL << 62ULL;
 
 public:
-	PhysicalLimit(PhysicalPlan &physical_plan, vector<LogicalType> types, BoundLimitNode limit_val,
+	PhysicalLimit(PhysicalPlan &physical_plan, std::vector<LogicalType> types, BoundLimitNode limit_val,
 	              BoundLimitNode offset_val, idx_t estimated_cardinality);
 
 	BoundLimitNode limit_val;
@@ -35,7 +35,7 @@ public:
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
@@ -48,8 +48,8 @@ public:
 	// Sink Interface
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	bool IsSink() const override {
 		return true;
@@ -76,7 +76,7 @@ public:
 	static Value GetDelimiter(ExecutionContext &context, DataChunk &input, const Expression &expr);
 	static idx_t GetLimitValue(const Value &val, bool is_offset);
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

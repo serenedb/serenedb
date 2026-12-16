@@ -2,7 +2,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -17,7 +17,7 @@ ColumnList::ColumnList(bool allow_duplicate_names, bool case_sensitive)
       allow_duplicate_names(allow_duplicate_names), case_sensitive(case_sensitive) {
 }
 
-ColumnList::ColumnList(vector<ColumnDefinition> columns, bool allow_duplicate_names, bool case_sensitive)
+ColumnList::ColumnList(std::vector<ColumnDefinition> columns, bool allow_duplicate_names, bool case_sensitive)
     : ColumnList(allow_duplicate_names, case_sensitive) {
 	for (auto &col : columns) {
 		AddColumn(std::move(col));
@@ -55,7 +55,7 @@ void ColumnList::AddColumn(ColumnDefinition column) {
 void ColumnList::AddToNameMap(ColumnDefinition &col) {
 	if (allow_duplicate_names) {
 		idx_t index = 1;
-		string base_name = col.Name().GetIdentifierName();
+		std::string base_name = col.Name().GetIdentifierName();
 		while (name_map.find(col.Name()) != name_map.end()) {
 			col.SetName(Identifier(absl::StrCat(base_name, "_", index++)));
 		}
@@ -126,8 +126,8 @@ const ColumnDefinition &ColumnList::GetColumn(const Identifier &name) const {
 	return columns[logical_index];
 }
 
-vector<string> ColumnList::GetColumnNames() const {
-	vector<string> names;
+std::vector<std::string> ColumnList::GetColumnNames() const {
+	std::vector<std::string> names;
 	names.reserve(columns.size());
 	for (auto &column : columns) {
 		names.emplace_back(column.Name());
@@ -135,8 +135,8 @@ vector<string> ColumnList::GetColumnNames() const {
 	return names;
 }
 
-vector<LogicalType> ColumnList::GetColumnTypes() const {
-	vector<LogicalType> types;
+std::vector<LogicalType> ColumnList::GetColumnTypes() const {
+	std::vector<LogicalType> types;
 	types.reserve(columns.size());
 	for (auto &column : columns) {
 		types.push_back(column.Type());
@@ -149,17 +149,17 @@ bool ColumnList::ColumnExists(const Identifier &name) const {
 	return entry != name_map.end();
 }
 
-unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnDefinition &column) const {
+std::unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnDefinition &column) const {
 	auto expression = column.GeneratedExpression().Copy();
-	vector<idx_t> uses(columns.size(), 0);
+	std::vector<idx_t> uses(columns.size(), 0);
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(*expression, [&](const ColumnRefExpression &colref) {
 		auto &referenced = GetColumn(colref.GetColumnName());
 		if (referenced.Generated()) {
 			uses[referenced.Logical().index]++;
 		}
 	});
-	vector<string> parameters;
-	vector<unique_ptr<ParsedExpression>> arguments;
+	std::vector<std::string> parameters;
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.emplace_back();
 	identifier_map_t<Identifier> renamed;
 	for (auto &referenced : Logical()) {
@@ -169,7 +169,7 @@ unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnD
 		Identifier parameter(absl::StrCat(SHARED_GENERATED_PREFIX, referenced.Name().GetIdentifierName()));
 		parameters.push_back(parameter.GetIdentifierName());
 		renamed.emplace(referenced.Name(), std::move(parameter));
-		arguments.push_back(make_uniq<ColumnRefExpression>(referenced.Name()));
+		arguments.push_back(std::make_unique<ColumnRefExpression>(referenced.Name()));
 	}
 	if (parameters.empty()) {
 		return expression;
@@ -178,11 +178,11 @@ unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const ColumnD
 	    *expression, [&](ColumnRefExpression &colref) {
 		    auto entry = renamed.find(colref.GetColumnName());
 		    if (entry != renamed.end()) {
-			    colref.ColumnNamesMutable() = vector<Identifier> {entry->second};
+			    colref.ColumnNamesMutable() = std::vector<Identifier> {entry->second};
 		    }
 	    });
-	arguments[0] = make_uniq<LambdaExpression>(std::move(parameters), std::move(expression));
-	auto invoke = make_uniq<FunctionExpression>("invoke", std::move(arguments));
+	arguments[0] = std::make_unique<LambdaExpression>(std::move(parameters), std::move(expression));
+	auto invoke = std::make_unique<FunctionExpression>("invoke", std::move(arguments));
 	invoke->BuiltinMutable() = true;
 	return std::move(invoke);
 }

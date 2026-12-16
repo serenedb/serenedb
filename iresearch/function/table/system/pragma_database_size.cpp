@@ -3,7 +3,7 @@
 
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -28,13 +28,13 @@ struct PragmaDatabaseSizeData : public GlobalTableFunctionState {
 	}
 
 	idx_t index;
-	vector<ListedDatabaseSize> databases;
+	std::vector<ListedDatabaseSize> databases;
 	Value memory_usage;
 	Value memory_limit;
 };
 
-static unique_ptr<FunctionData> PragmaDatabaseSizeBind(ClientContext &context, TableFunctionBindInput &input,
-                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PragmaDatabaseSizeBind(ClientContext &context, TableFunctionBindInput &input,
+                                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -65,8 +65,8 @@ static unique_ptr<FunctionData> PragmaDatabaseSizeBind(ClientContext &context, T
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> PragmaDatabaseSizeInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<PragmaDatabaseSizeData>();
+std::unique_ptr<GlobalTableFunctionState> PragmaDatabaseSizeInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<PragmaDatabaseSizeData>();
 	for (auto &database : DatabaseManager::Get(context).GetDatabases(context)) {
 		auto &db = *database;
 		if (db.IsSystem() || db.IsTemporary() || db.GetVisibility() == AttachVisibility::HIDDEN) {

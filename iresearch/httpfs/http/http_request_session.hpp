@@ -3,8 +3,8 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/main/http/http_transport_manager.hpp"
 #include "iresearch/main/http/http_util.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <absl/synchronization/mutex.h>
+#include <memory>
 #include "iresearch/httpfs/http/httpfs_client.hpp"
 
 namespace duckdb {
@@ -16,13 +16,13 @@ class Logger;
 enum class HTTPRequestSnapshotType : uint8_t { HTTP, S3 };
 
 struct HTTPConfiguredHeaders {
-	string user_agent;
-	unordered_map<string, string> extra_headers;
+	std::string user_agent;
+	irs::containers::NodeHashMap<std::string, std::string> extra_headers;
 };
 
 struct HTTPSessionRequest {
 	HTTPHeaders headers;
-	unique_ptr<HTTPFSParams> params;
+	std::unique_ptr<HTTPFSParams> params;
 	HTTPConfiguredHeaders configured_headers;
 };
 
@@ -64,7 +64,7 @@ private:
 };
 
 struct CapturedHTTPRequestSnapshot {
-	shared_ptr<const HTTPRequestSnapshot> snapshot;
+	std::shared_ptr<const HTTPRequestSnapshot> snapshot;
 };
 
 struct HTTPRequestSnapshotPublication {
@@ -74,24 +74,24 @@ struct HTTPRequestSnapshotPublication {
 
 class HTTPRequestSession {
 public:
-	explicit HTTPRequestSession(shared_ptr<const HTTPRequestSnapshot> snapshot_p);
+	explicit HTTPRequestSession(std::shared_ptr<const HTTPRequestSnapshot> snapshot_p);
 	HTTPRequestSession(HTTPTransportManager::Session transport_session_p,
-	                   shared_ptr<const HTTPRequestSnapshot> snapshot_p);
+	                   std::shared_ptr<const HTTPRequestSnapshot> snapshot_p);
 
 public:
-	static shared_ptr<HTTPRequestSession> Create(optional_ptr<FileOpener> opener, optional_ptr<FileOpenerInfo> info);
+	static std::shared_ptr<HTTPRequestSession> Create(optional_ptr<FileOpener> opener, optional_ptr<FileOpenerInfo> info);
 
 public:
-	CapturedHTTPRequestSnapshot Capture() const DUCKDB_EXCLUDES(lock);
-	HTTPRequestSnapshotPublication TryPublish(const shared_ptr<const HTTPRequestSnapshot> &expected,
-	                                          shared_ptr<const HTTPRequestSnapshot> replacement) DUCKDB_EXCLUDES(lock);
-	unique_ptr<HTTPResponse> Request(BaseRequest &request);
+	CapturedHTTPRequestSnapshot Capture() const ABSL_LOCKS_EXCLUDED(lock);
+	HTTPRequestSnapshotPublication TryPublish(const std::shared_ptr<const HTTPRequestSnapshot> &expected,
+	                                          std::shared_ptr<const HTTPRequestSnapshot> replacement) ABSL_LOCKS_EXCLUDED(lock);
+	std::unique_ptr<HTTPResponse> Request(BaseRequest &request);
 	void InvalidateConnections() noexcept;
 
 private:
-	mutable annotated_mutex lock;
-	shared_ptr<const HTTPRequestSnapshot> current_snapshot DUCKDB_GUARDED_BY(lock);
-	unique_ptr<HTTPTransportManager::Session> transport_session;
+	mutable absl::Mutex lock;
+	std::shared_ptr<const HTTPRequestSnapshot> current_snapshot ABSL_GUARDED_BY(lock);
+	std::unique_ptr<HTTPTransportManager::Session> transport_session;
 };
 
 } // namespace duckdb

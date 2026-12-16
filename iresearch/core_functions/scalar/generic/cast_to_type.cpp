@@ -9,7 +9,7 @@ void CastToTypeFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CastToType function cannot be executed directly"));
 }
 
-unique_ptr<Expression> BindCastToTypeFunction(FunctionBindExpressionInput &input) {
+std::unique_ptr<Expression> BindCastToTypeFunction(FunctionBindExpressionInput &input) {
 	auto &return_type = input.children[1]->GetReturnType();
 	if (return_type.id() == LogicalTypeId::UNKNOWN) {
 		// parameter - unknown return type

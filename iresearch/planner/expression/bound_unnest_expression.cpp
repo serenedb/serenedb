@@ -15,7 +15,7 @@ bool BoundUnnestExpression::IsFoldable() const {
 	return false;
 }
 
-string BoundUnnestExpression::ToString() const {
+std::string BoundUnnestExpression::ToString() const {
 	return absl::StrCat("UNNEST(", child->ToString(), ")");
 }
 
@@ -35,8 +35,8 @@ bool BoundUnnestExpression::Equals(const BaseExpression &other_p) const {
 	return true;
 }
 
-unique_ptr<Expression> BoundUnnestExpression::Copy() const {
-	auto copy = make_uniq<BoundUnnestExpression>(return_type);
+std::unique_ptr<Expression> BoundUnnestExpression::Copy() const {
+	auto copy = std::make_unique<BoundUnnestExpression>(return_type);
 	copy->child = child->Copy();
 	return std::move(copy);
 }

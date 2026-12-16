@@ -9,8 +9,8 @@ ExtraDropTriggerInfo::ExtraDropTriggerInfo(const ExtraDropTriggerInfo &info)
     : ExtraDropInfo(ExtraDropInfoType::TRIGGER_INFO), base_table(info.base_table ? info.base_table->Copy() : nullptr) {
 }
 
-unique_ptr<ExtraDropInfo> ExtraDropTriggerInfo::Copy() const {
-	return make_uniq<ExtraDropTriggerInfo>(*this);
+std::unique_ptr<ExtraDropInfo> ExtraDropTriggerInfo::Copy() const {
+	return std::make_unique<ExtraDropTriggerInfo>(*this);
 }
 
 ExtraDropSecretInfo::ExtraDropSecretInfo() : ExtraDropInfo(ExtraDropInfoType::SECRET_INFO) {
@@ -22,8 +22,8 @@ ExtraDropSecretInfo::ExtraDropSecretInfo(const ExtraDropSecretInfo &info)
 	secret_storage = info.secret_storage;
 }
 
-unique_ptr<ExtraDropInfo> ExtraDropSecretInfo::Copy() const {
-	return std::move(make_uniq<ExtraDropSecretInfo>(*this));
+std::unique_ptr<ExtraDropInfo> ExtraDropSecretInfo::Copy() const {
+	return std::move(std::make_unique<ExtraDropSecretInfo>(*this));
 }
 
 ExtraDropDiscardInfo::ExtraDropDiscardInfo() : ExtraDropInfo(ExtraDropInfoType::DISCARD_INFO) {
@@ -33,8 +33,8 @@ ExtraDropDiscardInfo::ExtraDropDiscardInfo(DiscardTarget target)
     : ExtraDropInfo(ExtraDropInfoType::DISCARD_INFO), target(target) {
 }
 
-unique_ptr<ExtraDropInfo> ExtraDropDiscardInfo::Copy() const {
-	return make_uniq<ExtraDropDiscardInfo>(target);
+std::unique_ptr<ExtraDropInfo> ExtraDropDiscardInfo::Copy() const {
+	return std::make_unique<ExtraDropDiscardInfo>(target);
 }
 
 } // namespace duckdb

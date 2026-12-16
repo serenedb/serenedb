@@ -31,7 +31,7 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 		if (ex.Error().errcode != ERRCODE_SYNTAX_ERROR) {
 			throw;
 		}
-		const vector<string> suggested_types {"BIGINT",
+		const std::vector<std::string> suggested_types {"BIGINT",
 		                                      "INT8",
 		                                      "LONG",
 		                                      "BIT",
@@ -79,7 +79,7 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 		                                      "MAP(INTEGER, VARCHAR)",
 		                                      "UNION(num INTEGER, text VARCHAR)"};
 		const auto suggestions = absl::StrJoin(StringUtil::TopNJaroWinkler(suggested_types, str), "",
-		                                       [](string *out, const string &suggestion) {
+		                                       [](std::string *out, const std::string &suggestion) {
 			                                       absl::StrAppend(out, "* ", suggestion, "\n");
 		                                       });
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -108,7 +108,7 @@ TypeManager &TypeManager::Get(ClientContext &context) {
 }
 
 TypeManager::TypeManager() {
-	cast_functions = make_uniq<CastFunctionSet>();
+	cast_functions = std::make_unique<CastFunctionSet>();
 }
 
 TypeManager::~TypeManager() {

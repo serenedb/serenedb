@@ -4,7 +4,7 @@
 
 namespace duckdb {
 
-AddSchemaUpdate::AddSchemaUpdate(shared_ptr<IcebergTableSchema> schema_p, optional_idx last_column_id_p)
+AddSchemaUpdate::AddSchemaUpdate(std::shared_ptr<IcebergTableSchema> schema_p, optional_idx last_column_id_p)
     : IcebergTableUpdate(IcebergTableUpdateType::ADD_SCHEMA), last_column_id(last_column_id_p),
       schema(std::move(schema_p)) {
 	if (!schema) {
@@ -27,7 +27,7 @@ void AddSchemaUpdate::CreateUpdate(DatabaseInstance &db, ClientContext &context,
 	}
 }
 
-AssignUUIDUpdate::AssignUUIDUpdate(string uuid)
+AssignUUIDUpdate::AssignUUIDUpdate(std::string uuid)
     : IcebergTableUpdate(IcebergTableUpdateType::ASSIGN_UUID), uuid(std::move(uuid)) {
 }
 
@@ -53,7 +53,7 @@ void AssertCreateRequirement::CreateRequirement(DatabaseInstance &db, ClientCont
 	req.assert_create->type = "assert-create";
 }
 
-AssertTableUUIDRequirement::AssertTableUUIDRequirement(string uuid)
+AssertTableUUIDRequirement::AssertTableUUIDRequirement(std::string uuid)
     : IcebergTableRequirement(IcebergTableRequirementType::ASSERT_TABLE_UUID), uuid(std::move(uuid)) {
 }
 
@@ -202,7 +202,7 @@ void SetDefaultSpec::CreateUpdate(DatabaseInstance &db, ClientContext &context,
 	req.set_default_spec_update->spec_id = spec_id;
 }
 
-SetProperties::SetProperties(const case_insensitive_map_t<string> &properties)
+SetProperties::SetProperties(const case_insensitive_map_t<std::string> &properties)
     : IcebergTableUpdate(IcebergTableUpdateType::SET_PROPERTIES), properties(properties) {
 }
 
@@ -214,7 +214,7 @@ void SetProperties::CreateUpdate(DatabaseInstance &db, ClientContext &context, I
 	req.set_properties_update->updates = properties;
 }
 
-RemoveProperties::RemoveProperties(const vector<string> &properties)
+RemoveProperties::RemoveProperties(const std::vector<std::string> &properties)
     : IcebergTableUpdate(IcebergTableUpdateType::REMOVE_PROPERTIES), properties(properties) {
 }
 
@@ -227,7 +227,7 @@ void RemoveProperties::CreateUpdate(DatabaseInstance &db, ClientContext &context
 	req.remove_properties_update->removals = properties;
 }
 
-SetLocation::SetLocation(string location)
+SetLocation::SetLocation(std::string location)
     : IcebergTableUpdate(IcebergTableUpdateType::SET_LOCATION), location(std::move(location)) {
 }
 
@@ -239,7 +239,7 @@ void SetLocation::CreateUpdate(DatabaseInstance &db, ClientContext &context, Ice
 	req.set_location_update->location = location;
 }
 
-SetSnapshotRef::SetSnapshotRef(int64_t snapshot_id_p, string ref_name_p)
+SetSnapshotRef::SetSnapshotRef(int64_t snapshot_id_p, std::string ref_name_p)
     : IcebergTableUpdate(IcebergTableUpdateType::SET_SNAPSHOT_REF), snapshot_id(snapshot_id_p),
       ref_name(std::move(ref_name_p)) {
 }

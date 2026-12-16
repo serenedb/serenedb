@@ -39,9 +39,9 @@ void ScanBarrier::Release(duckdb::TableFunctionInput& input) {
     Finish(State::Released);
     return;
   }
-  duckdb::vector<duckdb::InterruptState> parked;
+  std::vector<duckdb::InterruptState> parked;
   {
-    duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{
+    absl::MutexLock guard{
       input.blockable->lock};
     if (!Finish(State::Released)) {
       return;
@@ -61,7 +61,7 @@ bool ScanBarrier::Park(duckdb::TableFunctionInput& input) {
         duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR) {
     return false;
   }
-  duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{
+  absl::MutexLock guard{
     input.blockable->lock};
   if (Released() || !input.blockable->BlockTask(*input.interrupt_state)) {
     return false;

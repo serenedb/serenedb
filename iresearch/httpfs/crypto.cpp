@@ -85,7 +85,7 @@ private:
 
 namespace duckdb {
 
-AESStateSSL::AESStateSSL(unique_ptr<EncryptionStateMetadata> metadata)
+AESStateSSL::AESStateSSL(std::unique_ptr<EncryptionStateMetadata> metadata)
     : EncryptionState(std::move(metadata)), context(EVP_CIPHER_CTX_new()) {
 	if (!(context)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OpenSSL AES failed with initializing context"));
@@ -314,14 +314,14 @@ AESStateSSLFactory::AESStateSSLFactory() {
 	});
 }
 
-duckdb::shared_ptr<duckdb::EncryptionState>
-AESStateSSLFactory::CreateEncryptionState(duckdb::unique_ptr<duckdb::EncryptionStateMetadata> metadata) const {
-	return duckdb::make_shared_ptr<duckdb::AESStateSSL>(std::move(metadata));
+std::shared_ptr<duckdb::EncryptionState>
+AESStateSSLFactory::CreateEncryptionState(std::unique_ptr<duckdb::EncryptionStateMetadata> metadata) const {
+	return std::make_shared<duckdb::AESStateSSL>(std::move(metadata));
 }
 
-duckdb::unique_ptr<duckdb::CryptoHashState>
+std::unique_ptr<duckdb::CryptoHashState>
 AESStateSSLFactory::CreateHashState(duckdb::CryptoHashFunction function) const {
-	return duckdb::make_uniq<OpenSSLCryptoHashState>(function);
+	return std::make_unique<OpenSSLCryptoHashState>(function);
 }
 
 void AESStateSSLFactory::Hash(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t input,

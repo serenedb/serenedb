@@ -13,8 +13,8 @@ struct CheckpointBindData : public FunctionData {
 	optional_ptr<AttachedDatabase> db;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<CheckpointBindData>(db);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<CheckpointBindData>(db);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -23,8 +23,8 @@ public:
 	}
 };
 
-static unique_ptr<FunctionData> CheckpointBind(ClientContext &context, TableFunctionBindInput &input,
-                                               vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> CheckpointBind(ClientContext &context, TableFunctionBindInput &input,
+                                               std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 
@@ -42,7 +42,7 @@ static unique_ptr<FunctionData> CheckpointBind(ClientContext &context, TableFunc
 	} else {
 		db = db_manager.GetDatabase(context, DatabaseManager::GetDefaultDatabase(context));
 	}
-	return make_uniq<CheckpointBindData>(db);
+	return std::make_unique<CheckpointBindData>(db);
 }
 
 template <bool FORCE>

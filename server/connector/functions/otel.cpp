@@ -64,8 +64,8 @@ void BindTarget(duckdb::ClientContext& context,
                 duckdb::optional_ptr<duckdb::Binder> binder,
                 std::string_view schema_name, std::string_view table_name,
                 TargetColumns& data,
-                duckdb::vector<duckdb::LogicalType>& return_types,
-                duckdb::vector<duckdb::Identifier>& names) {
+                std::vector<duckdb::LogicalType>& return_types,
+                std::vector<duckdb::Identifier>& names) {
   const duckdb::EntryLookupInfo lookup{
     duckdb::CatalogType::TABLE_ENTRY,
     duckdb::QualifiedName{duckdb::DatabaseManager::GetDefaultDatabase(context),
@@ -100,7 +100,7 @@ std::string ReadBodyArgument(const duckdb::Value& argument) {
 }
 
 // `protobuf` payloads are base64 so the binary body survives the SQL literal.
-bool ReadProtobufArgument(const duckdb::vector<duckdb::Value>& inputs) {
+bool ReadProtobufArgument(const std::vector<duckdb::Value>& inputs) {
   if (inputs.size() < 2 || inputs[1].IsNull()) {
     return false;
   }
@@ -365,16 +365,16 @@ duckdb::LogicalType Expected(const schema::Column& column) {
 }
 
 template<typename Source>
-duckdb::unique_ptr<SourceBindData> BindSource(
+std::unique_ptr<SourceBindData> BindSource(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,
   std::string_view schema_name,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   constexpr const auto& table = schema::TableOf(typename Source::Column{});
   TargetColumns target;
   BindTarget(context, binder, schema_name, table.name, target, return_types,
              names);
-  auto data = duckdb::make_uniq<SourceBindData>();
+  auto data = std::make_unique<SourceBindData>();
   data->slots.reserve(table.columns.size());
   for (const auto& column : table.columns) {
     const auto it = target.columns.find(column.name);
@@ -902,10 +902,10 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
     return typename Source::Cursor{request, bounds[batch], bounds[batch + 1]};
   }
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     using Request = const typename Source::Request;
-    auto state = duckdb::make_uniq<SourceState>();
+    auto state = std::make_unique<SourceState>();
     const auto& data = input.bind_data->Cast<SourceBindData>();
     const auto* request =
       data.request != nullptr
@@ -927,18 +927,18 @@ template<typename Source>
 struct SourceLocalState final : duckdb::LocalTableFunctionState {
   std::optional<typename Source::Cursor> cursor;
 
-  static duckdb::unique_ptr<duckdb::LocalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::LocalTableFunctionState> Init(
     duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
     duckdb::GlobalTableFunctionState*) {
-    return duckdb::make_uniq<SourceLocalState>();
+    return std::make_unique<SourceLocalState>();
   }
 };
 
 template<typename Source>
-duckdb::unique_ptr<duckdb::FunctionData> SourceBind(
+std::unique_ptr<duckdb::FunctionData> SourceBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   if (input.inputs[0].IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("schema name cannot be NULL"));
@@ -1006,10 +1006,10 @@ struct ParsedPayload {
 };
 
 template<typename Source>
-duckdb::unique_ptr<duckdb::FunctionData> ParseBind(
+std::unique_ptr<duckdb::FunctionData> ParseBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   auto data =
     BindSource<Source>(context, input.binder, kOtelSchema, return_types, names);
   const bool protobuf = ReadProtobufArgument(input.inputs);
@@ -1035,8 +1035,8 @@ void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
 
   const auto add = [&]<typename Source>(const char* name) {
     for (auto arguments :
-         {duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
-          duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
+         {std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
+          std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
                                               duckdb::LogicalType::VARCHAR}}) {
       loader.RegisterFunction(duckdb::TableFunction{
         name, std::move(arguments), SourceExecute<Source>, ParseBind<Source>,
@@ -1047,7 +1047,7 @@ void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
   const auto source = [&]<typename Source>(std::string_view name) {
     loader.RegisterFunction(duckdb::TableFunction{
       duckdb::Identifier{name},
-      duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
+      std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
       SourceExecute<Source>, SourceBind<Source>, SourceState<Source>::Init,
       SourceLocalState<Source>::Init});
   };

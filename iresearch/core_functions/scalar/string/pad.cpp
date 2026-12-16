@@ -4,7 +4,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 
 #include "iresearch/function/scalar/string_common.hpp"
 
@@ -27,13 +27,13 @@ static idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
 	return size;
 }
 
-static pair<idx_t, idx_t> PadCountChars(const idx_t len, const char *data, const idx_t size) {
+static std::pair<idx_t, idx_t> PadCountChars(const idx_t len, const char *data, const idx_t size) {
 	//  Count how much of str will fit in the output
 	if (size <= len) {
-		return pair<idx_t, idx_t>(size, Utf8CharacterCount(data, size));
+		return std::pair<idx_t, idx_t>(size, Utf8CharacterCount(data, size));
 	}
 	auto nbytes = CharacterOffset(data, size, len);
-	return pair<idx_t, idx_t>(nbytes, nbytes == size ? Utf8CharacterCount(data, size) : len);
+	return std::pair<idx_t, idx_t>(nbytes, nbytes == size ? Utf8CharacterCount(data, size) : len);
 }
 
 static idx_t PaddingByteCount(const idx_t len, const string_t &pad) {

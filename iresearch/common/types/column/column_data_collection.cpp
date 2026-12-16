@@ -28,7 +28,7 @@ typedef void (*column_data_copy_function_t)(ColumnDataMetaData &meta_data, const
 
 struct ColumnDataCopyFunction {
 	column_data_copy_function_t function;
-	vector<ColumnDataCopyFunction> child_functions;
+	std::vector<ColumnDataCopyFunction> child_functions;
 };
 
 struct ColumnDataMetaData {
@@ -60,28 +60,28 @@ ColumnDataCollection::ColumnDataCollection(Allocator &allocator_p) {
 	types.clear();
 	count = 0;
 	this->finished_append = false;
-	allocator = make_shared_ptr<ColumnDataAllocator>(allocator_p);
+	allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
 }
 
-ColumnDataCollection::ColumnDataCollection(Allocator &allocator_p, vector<LogicalType> types_p) {
+ColumnDataCollection::ColumnDataCollection(Allocator &allocator_p, std::vector<LogicalType> types_p) {
 	Initialize(std::move(types_p));
-	allocator = make_shared_ptr<ColumnDataAllocator>(allocator_p);
+	allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
 }
 
-ColumnDataCollection::ColumnDataCollection(BufferManager &buffer_manager, vector<LogicalType> types_p,
+ColumnDataCollection::ColumnDataCollection(BufferManager &buffer_manager, std::vector<LogicalType> types_p,
                                            ColumnDataCollectionLifetime lifetime) {
 	Initialize(std::move(types_p));
-	allocator = make_shared_ptr<ColumnDataAllocator>(buffer_manager, lifetime);
+	allocator = std::make_shared<ColumnDataAllocator>(buffer_manager, lifetime);
 }
 
-ColumnDataCollection::ColumnDataCollection(shared_ptr<ColumnDataAllocator> allocator_p, vector<LogicalType> types_p) {
+ColumnDataCollection::ColumnDataCollection(std::shared_ptr<ColumnDataAllocator> allocator_p, std::vector<LogicalType> types_p) {
 	Initialize(std::move(types_p));
 	this->allocator = std::move(allocator_p);
 }
 
-ColumnDataCollection::ColumnDataCollection(ClientContext &context, vector<LogicalType> types_p,
+ColumnDataCollection::ColumnDataCollection(ClientContext &context, std::vector<LogicalType> types_p,
                                            ColumnDataAllocatorType type, ColumnDataCollectionLifetime lifetime)
-    : ColumnDataCollection(make_shared_ptr<ColumnDataAllocator>(context, type, lifetime), std::move(types_p)) {
+    : ColumnDataCollection(std::make_shared<ColumnDataAllocator>(context, type, lifetime), std::move(types_p)) {
 	D_ASSERT(!types.empty());
 }
 
@@ -94,7 +94,7 @@ ColumnDataCollection::ColumnDataCollection(ColumnDataCollection &other)
 ColumnDataCollection::~ColumnDataCollection() {
 }
 
-void ColumnDataCollection::Initialize(vector<LogicalType> types_p) {
+void ColumnDataCollection::Initialize(std::vector<LogicalType> types_p) {
 	this->types = std::move(types_p);
 	this->count = 0;
 	this->finished_append = false;
@@ -106,7 +106,7 @@ void ColumnDataCollection::Initialize(vector<LogicalType> types_p) {
 }
 
 void ColumnDataCollection::CreateSegment() {
-	segments.emplace_back(make_uniq<ColumnDataCollectionSegment>(allocator, types));
+	segments.emplace_back(std::make_unique<ColumnDataCollectionSegment>(allocator, types));
 }
 
 Allocator &ColumnDataCollection::GetAllocator() const {
@@ -161,7 +161,7 @@ ColumnDataRowCollection::ColumnDataRowCollection(const ColumnDataCollection &col
 	ColumnDataScanState temp_scan_state;
 	collection.InitializeScan(temp_scan_state, properties);
 	while (true) {
-		auto chunk = make_uniq<DataChunk>();
+		auto chunk = std::make_unique<DataChunk>();
 		// Use default allocator so the chunk is independently usable even after the DB allocator is destroyed
 		if (properties == ColumnDataScanProperties::DISALLOW_ZERO_COPY) {
 			collection.InitializeScanChunk(Allocator::DefaultAllocator(), *chunk);
@@ -192,25 +192,25 @@ Value ColumnDataRowCollection::GetValue(idx_t column, idx_t index) const {
 // ColumnDataChunkIterator
 //===--------------------------------------------------------------------===//
 ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	for (idx_t i = 0; i < ColumnCount(); i++) {
 		column_ids.push_back(i);
 	}
 	return Chunks(column_ids);
 }
 
-ColumnDataChunkIterationHelper ColumnDataCollection::Chunks(vector<column_t> column_ids) const {
+ColumnDataChunkIterationHelper ColumnDataCollection::Chunks(std::vector<column_t> column_ids) const {
 	return ColumnDataChunkIterationHelper(*this, std::move(column_ids));
 }
 
 ColumnDataChunkIterationHelper::ColumnDataChunkIterationHelper(const ColumnDataCollection &collection_p,
-                                                               vector<column_t> column_ids_p)
+                                                               std::vector<column_t> column_ids_p)
     : collection(collection_p), column_ids(std::move(column_ids_p)) {
 }
 
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::ColumnDataChunkIterator(
-    optional_ptr<const ColumnDataCollection> collection_p, vector<column_t> column_ids_p)
-    : collection(collection_p), scan_chunk(make_uniq<DataChunk>()), row_index(0) {
+    optional_ptr<const ColumnDataCollection> collection_p, std::vector<column_t> column_ids_p)
+    : collection(collection_p), scan_chunk(std::make_unique<DataChunk>()), row_index(0) {
 	if (!collection) {
 		return;
 	}
@@ -1016,7 +1016,7 @@ void ColumnDataCollection::Append(const ColumnDataCollection &other) {
 // Scan
 //===--------------------------------------------------------------------===//
 void ColumnDataCollection::InitializeScan(ColumnDataScanState &state, ColumnDataScanProperties properties) const {
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	column_ids.reserve(types.size());
 	for (idx_t i = 0; i < types.size(); i++) {
 		column_ids.push_back(i);
@@ -1024,7 +1024,7 @@ void ColumnDataCollection::InitializeScan(ColumnDataScanState &state, ColumnData
 	InitializeScan(state, std::move(column_ids), properties);
 }
 
-void ColumnDataCollection::InitializeScan(ColumnDataScanState &state, vector<column_t> column_ids,
+void ColumnDataCollection::InitializeScan(ColumnDataScanState &state, std::vector<column_t> column_ids,
                                           ColumnDataScanProperties properties) const {
 	state.db = allocator->GetDatabase();
 	state.chunk_index = 0;
@@ -1041,7 +1041,7 @@ void ColumnDataCollection::InitializeScan(ColumnDataParallelScanState &state,
 	InitializeScan(state.scan_state, properties);
 }
 
-void ColumnDataCollection::InitializeScan(ColumnDataParallelScanState &state, vector<column_t> column_ids,
+void ColumnDataCollection::InitializeScan(ColumnDataParallelScanState &state, std::vector<column_t> column_ids,
                                           ColumnDataScanProperties properties) const {
 	InitializeScan(state.scan_state, std::move(column_ids), properties);
 }
@@ -1055,7 +1055,7 @@ bool ColumnDataCollection::Scan(ColumnDataParallelScanState &state, ColumnDataLo
 	idx_t segment_index;
 	idx_t row_index;
 	{
-		lock_guard<mutex> l(state.lock);
+		absl::MutexLock l(state.lock);
 		if (!NextScanIndex(state.scan_state, chunk_index, segment_index, row_index)) {
 			return false;
 		}
@@ -1074,7 +1074,7 @@ void ColumnDataCollection::InitializeScanChunk(Allocator &allocator, DataChunk &
 
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState &state, DataChunk &chunk) const {
 	D_ASSERT(!state.column_ids.empty());
-	vector<LogicalType> chunk_types;
+	std::vector<LogicalType> chunk_types;
 	chunk_types.reserve(state.column_ids.size());
 	for (idx_t i = 0; i < state.column_ids.size(); i++) {
 		auto column_idx = state.column_ids[i];
@@ -1205,7 +1205,7 @@ ColumnDataRowCollection ColumnDataCollection::GetRows() const {
 
 Value ColumnDataCollection::GetValue(idx_t column, idx_t index) const {
 	ColumnDataScanState state;
-	InitializeScan(state, vector<column_t> {column});
+	InitializeScan(state, std::vector<column_t> {column});
 	DataChunk chunk;
 	InitializeScanChunk(state, chunk);
 	if (!Seek(index, state, chunk)) {
@@ -1291,7 +1291,7 @@ void ColumnDataCollection::Verify() {
 }
 
 // LCOV_EXCL_START
-string ColumnDataCollection::ToString() const {
+std::string ColumnDataCollection::ToString() const {
 	DataChunk chunk;
 	InitializeScanChunk(chunk);
 
@@ -1317,7 +1317,7 @@ void ColumnDataCollection::Reset() {
 	segments.clear();
 
 	// Refreshes the ColumnDataAllocator to prevent holding on to allocated data unnecessarily
-	allocator = make_shared_ptr<ColumnDataAllocator>(*allocator);
+	allocator = std::make_shared<ColumnDataAllocator>(*allocator);
 }
 
 void ColumnDataCollection::ResetForReuse() {
@@ -1350,7 +1350,7 @@ struct ValueResultEquals {
 };
 
 bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right,
-                                        string &error_message, bool ordered) {
+                                        std::string &error_message, bool ordered) {
 	if (left.ColumnCount() != right.ColumnCount()) {
 		error_message = absl::StrCat("Column count mismatch (", left.Count(), " vs ", right.Count(), ")");
 		return false;
@@ -1414,12 +1414,12 @@ ColumnDataAllocatorType ColumnDataCollection::GetAllocatorType() const {
 	return allocator->GetType();
 }
 
-const vector<unique_ptr<ColumnDataCollectionSegment>> &ColumnDataCollection::GetSegments() const {
+const std::vector<std::unique_ptr<ColumnDataCollectionSegment>> &ColumnDataCollection::GetSegments() const {
 	return segments;
 }
 
 void ColumnDataCollection::Serialize(Serializer &serializer) const {
-	vector<vector<Value>> values;
+	std::vector<std::vector<Value>> values;
 	values.resize(ColumnCount());
 	for (auto &chunk : Chunks()) {
 		for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
@@ -1432,11 +1432,11 @@ void ColumnDataCollection::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(101, "values", values);
 }
 
-unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(Deserializer &deserializer) {
-	auto types = deserializer.ReadProperty<vector<LogicalType>>(100, "types");
-	auto values = deserializer.ReadProperty<vector<vector<Value>>>(101, "values");
+std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(Deserializer &deserializer) {
+	auto types = deserializer.ReadProperty<std::vector<LogicalType>>(100, "types");
+	auto values = deserializer.ReadProperty<std::vector<std::vector<Value>>>(101, "values");
 
-	auto collection = make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+	auto collection = std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
 	if (values.empty()) {
 		return collection;
 	}

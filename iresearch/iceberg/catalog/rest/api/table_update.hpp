@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/string.hpp"
+#include <vector>
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 
@@ -20,7 +20,7 @@ struct IcebergTable;
 
 struct AddSchemaUpdate : public IcebergTableUpdate {
 public:
-	AddSchemaUpdate(shared_ptr<IcebergTableSchema> schema, optional_idx last_column_id);
+	AddSchemaUpdate(std::shared_ptr<IcebergTableSchema> schema, optional_idx last_column_id);
 
 public:
 	static constexpr const IcebergTableUpdateType TYPE = IcebergTableUpdateType::ADD_SCHEMA;
@@ -29,7 +29,7 @@ public:
 
 public:
 	optional_idx last_column_id;
-	shared_ptr<IcebergTableSchema> schema;
+	std::shared_ptr<IcebergTableSchema> schema;
 };
 
 struct AssertCreateRequirement : public IcebergTableRequirement {
@@ -42,10 +42,10 @@ struct AssertCreateRequirement : public IcebergTableRequirement {
 struct AssertTableUUIDRequirement : public IcebergTableRequirement {
 	static constexpr const IcebergTableRequirementType TYPE = IcebergTableRequirementType::ASSERT_TABLE_UUID;
 
-	explicit AssertTableUUIDRequirement(string uuid);
+	explicit AssertTableUUIDRequirement(std::string uuid);
 	void CreateRequirement(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state);
 
-	string uuid;
+	std::string uuid;
 };
 
 struct AssertCurrentSchemaIdRequirement : public IcebergTableRequirement {
@@ -79,10 +79,10 @@ struct AssertLastAssignedPartitionIdRequirement : public IcebergTableRequirement
 struct AssignUUIDUpdate : public IcebergTableUpdate {
 	static constexpr const IcebergTableUpdateType TYPE = IcebergTableUpdateType::ASSIGN_UUID;
 
-	explicit AssignUUIDUpdate(string uuid);
+	explicit AssignUUIDUpdate(std::string uuid);
 	void CreateUpdate(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) const override;
 
-	string uuid;
+	std::string uuid;
 };
 
 struct UpgradeFormatVersion : public IcebergTableUpdate {
@@ -142,38 +142,38 @@ struct SetDefaultSpec : public IcebergTableUpdate {
 struct SetProperties : public IcebergTableUpdate {
 	static constexpr const IcebergTableUpdateType TYPE = IcebergTableUpdateType::SET_PROPERTIES;
 
-	explicit SetProperties(const case_insensitive_map_t<string> &properties);
+	explicit SetProperties(const case_insensitive_map_t<std::string> &properties);
 	void CreateUpdate(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) const override;
 
-	case_insensitive_map_t<string> properties;
+	case_insensitive_map_t<std::string> properties;
 };
 
 struct RemoveProperties : public IcebergTableUpdate {
 	static constexpr const IcebergTableUpdateType TYPE = IcebergTableUpdateType::REMOVE_PROPERTIES;
 
-	explicit RemoveProperties(const vector<string> &properties);
+	explicit RemoveProperties(const std::vector<std::string> &properties);
 	void CreateUpdate(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) const override;
 
-	vector<string> properties;
+	std::vector<std::string> properties;
 };
 
 struct SetLocation : public IcebergTableUpdate {
 	static constexpr const IcebergTableUpdateType TYPE = IcebergTableUpdateType::SET_LOCATION;
 
-	explicit SetLocation(string location);
+	explicit SetLocation(std::string location);
 	void CreateUpdate(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) const override;
 
-	string location;
+	std::string location;
 };
 
 struct SetSnapshotRef : public IcebergTableUpdate {
 	static constexpr const IcebergTableUpdateType TYPE = IcebergTableUpdateType::SET_SNAPSHOT_REF;
 
-	explicit SetSnapshotRef(int64_t snapshot_id, string ref_name = "main");
+	explicit SetSnapshotRef(int64_t snapshot_id, std::string ref_name = "main");
 	void CreateUpdate(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state) const override;
 
 	int64_t snapshot_id;
-	string ref_name;
+	std::string ref_name;
 };
 
 } // namespace duckdb

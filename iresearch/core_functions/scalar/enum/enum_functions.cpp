@@ -25,7 +25,7 @@ static void EnumRangeFunction(DataChunk &input, ExpressionState &state, Vector &
 	D_ASSERT(types.size() == 1);
 	auto enum_size = EnumType::GetSize(types[0]);
 	auto &enum_vector = EnumType::GetValuesInsertOrder(types[0]);
-	vector<Value> enum_values;
+	std::vector<Value> enum_values;
 	for (idx_t i = 0; i < enum_size; i++) {
 		enum_values.emplace_back(enum_vector.GetValue(i));
 	}
@@ -54,7 +54,7 @@ static void EnumRangeBoundaryFunction(DataChunk &input, ExpressionState &state, 
 	} else {
 		end = second_param.GetValue<uint32_t>() + 1;
 	}
-	vector<Value> enum_values;
+	std::vector<Value> enum_values;
 	for (idx_t i = start; i < end; i++) {
 		enum_values.emplace_back(enum_vector.GetValue(i));
 	}
@@ -73,7 +73,7 @@ static void CheckEnumParameter(const Expression &expr) {
 	}
 }
 
-static unique_ptr<FunctionData> BindEnumFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindEnumFunction(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	CheckEnumParameter(*arguments[0]);
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM) {
@@ -82,7 +82,7 @@ static unique_ptr<FunctionData> BindEnumFunction(BindScalarFunctionInput &input)
 	return nullptr;
 }
 
-static unique_ptr<FunctionData> BindEnumCodeFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindEnumCodeFunction(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	CheckEnumParameter(*arguments[0]);
@@ -111,7 +111,7 @@ static unique_ptr<FunctionData> BindEnumCodeFunction(BindScalarFunctionInput &in
 	return nullptr;
 }
 
-static unique_ptr<FunctionData> BindEnumRangeBoundaryFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindEnumRangeBoundaryFunction(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	CheckEnumParameter(*arguments[0]);
 	CheckEnumParameter(*arguments[1]);

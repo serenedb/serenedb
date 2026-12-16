@@ -37,13 +37,13 @@ VectorStringBuffer::VectorStringBuffer(AllocatedData &&data_p, count_t count, co
     : StandardVectorBuffer(std::move(data_p), count, sizeof(string_t)) {
 	auto auxiliary_data = other.GetAuxiliaryData();
 	if (auxiliary_data) {
-		AddAuxiliaryData(make_uniq<AuxiliaryDataSetHolder>(std::move(auxiliary_data)));
+		AddAuxiliaryData(std::make_unique<AuxiliaryDataSetHolder>(std::move(auxiliary_data)));
 	}
 	buffer_type = VectorBufferType::STRING_BUFFER;
 }
 
 StringHeap &VectorStringBuffer::AllocateHeap(Allocator &allocator) {
-	auto data = make_uniq<StringHeapHolder>(allocator);
+	auto data = std::make_unique<StringHeapHolder>(allocator);
 	auto &result = data->heap;
 	AddAuxiliaryData(std::move(data));
 	return result;
@@ -124,7 +124,7 @@ buffer_ptr<VectorBuffer> VectorStringBuffer::SliceInternal(const LogicalType &ty
 	auto count = count_t(end - offset);
 	auto result = make_buffer<VectorStringBuffer>(offset_ptr, count);
 	result->GetValidityMask().Slice(validity, offset, count);
-	result->AddAuxiliaryData(make_uniq<VectorBufferHolder>(shared_from_this()));
+	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
@@ -132,7 +132,7 @@ buffer_ptr<VectorBuffer> VectorStringBuffer::ConstantSliceInternal(const Logical
 	auto result = make_buffer<VectorStringBuffer>(data_ptr, count);
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
-	result->AddAuxiliaryData(make_uniq<VectorBufferHolder>(shared_from_this()));
+	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
@@ -172,7 +172,7 @@ string_t StringVector::AddString(Vector &vector, const char *data) {
 	return StringVector::AddString(vector, data, strlen(data));
 }
 
-string_t StringVector::AddString(Vector &vector, const string &data) {
+string_t StringVector::AddString(Vector &vector, const std::string &data) {
 	return StringVector::AddString(vector, data.data(), data.size());
 }
 
@@ -220,7 +220,7 @@ string_t StringVector::EmptyString(Vector &vector, idx_t len) {
 	return string_heap.EmptyString(len);
 }
 
-void StringVector::AddAuxiliaryData(Vector &vector, unique_ptr<AuxiliaryDataHolder> data) {
+void StringVector::AddAuxiliaryData(Vector &vector, std::unique_ptr<AuxiliaryDataHolder> data) {
 	vector.AddAuxiliaryData(std::move(data));
 }
 

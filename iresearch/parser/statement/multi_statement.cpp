@@ -14,11 +14,11 @@ MultiStatement::MultiStatement(const MultiStatement &other)
 	}
 }
 
-unique_ptr<SQLStatement> MultiStatement::Copy() const {
-	return unique_ptr<MultiStatement>(new MultiStatement(*this));
+std::unique_ptr<SQLStatement> MultiStatement::Copy() const {
+	return std::unique_ptr<MultiStatement>(new MultiStatement(*this));
 }
 
-string MultiStatement::ToString() const {
+std::string MultiStatement::ToString() const {
 	return absl::StrCat(absl::StrJoin(statements, ";", ToStringFormatter()), ";");
 }
 

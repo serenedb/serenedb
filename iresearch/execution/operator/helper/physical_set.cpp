@@ -69,7 +69,7 @@ void PhysicalSet::SetCustomVariable(ClientContext &context, const Identifier &na
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
 		                ERR_MSG("option ", SQLQuotedIdentifier::ToString(name), " cannot be set globally"));
 	}
-	Value text(value.IsNull() ? string() : value.ToString());
+	Value text(value.IsNull() ? std::string() : value.ToString());
 	auto &custom_settings = ClientConfig::GetConfig(context).custom_settings;
 	auto previous = custom_settings.find(name.GetIdentifierName());
 	context.OnSettingChange(name.GetIdentifierName(), scope,

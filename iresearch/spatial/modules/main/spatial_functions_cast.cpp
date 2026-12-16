@@ -30,7 +30,7 @@ public:
 	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
 	}
 
-	static unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &params);
+	static std::unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &params);
 	static LocalState &ResetAndGet(CastParameters &params);
 
 	// De/Serialize geometries
@@ -49,8 +49,8 @@ private:
 	GeometryAllocator allocator;
 };
 
-unique_ptr<FunctionLocalState> LocalState::InitCast(CastLocalStateParameters &parameters) {
-	return make_uniq<LocalState>(*parameters.context);
+std::unique_ptr<FunctionLocalState> LocalState::InitCast(CastLocalStateParameters &parameters) {
+	return std::make_unique<LocalState>(*parameters.context);
 }
 
 LocalState &LocalState::ResetAndGet(CastParameters &state) {
@@ -94,7 +94,7 @@ struct GeometryCasts {
 		bool success = true;
 
 		UnaryExecutor::Execute<string_t, string_t>(
-		    source, result, count, [&](const string_t &wkb) -> optional<string_t> {
+		    source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
 			    const auto wkb_ptr = wkb.GetDataUnsafe();
 			    const auto wkb_len = wkb.GetSize();
 
@@ -107,7 +107,7 @@ struct GeometryCasts {
 					    success = false;
 					    HandleCastError::AssignError(error, params.error_message);
 				    }
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    return lstate.Serialize(result, geom);
@@ -988,7 +988,7 @@ void CoreVectorOperations::LineString2DToVarchar(Vector &source, Vector &result,
 			return StringVector::AddString(result, "LINESTRING EMPTY");
 		}
 
-		string result_str = "LINESTRING (";
+		std::string result_str = "LINESTRING (";
 		for (idx_t i = offset; i < offset + length; i++) {
 			absl::StrAppend(&result_str, MathUtil::format_coord(x_data[i], y_data[i]),
 			                i < offset + length - 1 ? ", " : ")");
@@ -1015,7 +1015,7 @@ void CoreVectorOperations::LineString3DToVarchar(Vector &source, Vector &result,
 			return StringVector::AddString(result, "LINESTRING EMPTY");
 		}
 
-		string result_str = "LINESTRING Z (";
+		std::string result_str = "LINESTRING Z (";
 		for (idx_t i = offset; i < offset + length; i++) {
 			absl::StrAppend(&result_str, MathUtil::format_coord(x_data[i], y_data[i], z_data[i]),
 			                i < offset + length - 1 ? ", " : ")");
@@ -1044,7 +1044,7 @@ void CoreVectorOperations::Polygon2DToVarchar(Vector &source, Vector &result, id
 			return StringVector::AddString(result, "POLYGON EMPTY");
 		}
 
-		string result_str = "POLYGON (";
+		std::string result_str = "POLYGON (";
 		for (idx_t i = offset; i < offset + length; i++) {
 			auto ring_entry = ring_entries[i];
 			auto ring_offset = ring_entry.offset;
@@ -1081,7 +1081,7 @@ void CoreVectorOperations::Polygon3DToVarchar(Vector &source, Vector &result, id
 			return StringVector::AddString(result, "POLYGON EMPTY");
 		}
 
-		string result_str = "POLYGON Z (";
+		std::string result_str = "POLYGON Z (";
 		for (idx_t i = offset; i < offset + length; i++) {
 			auto ring_entry = ring_entries[i];
 			auto ring_offset = ring_entry.offset;

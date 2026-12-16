@@ -2,7 +2,7 @@
 
 namespace duckdb {
 
-void IcebergFieldMapping::ParseFieldMappings(JSONValue obj, vector<IcebergFieldMapping> &mappings, idx_t &mapping_index,
+void IcebergFieldMapping::ParseFieldMappings(JSONValue obj, std::vector<IcebergFieldMapping> &mappings, idx_t &mapping_index,
                                              idx_t parent_mapping_index) {
 	case_insensitive_map_t<IcebergFieldMapping> result;
 	obj.IterateArray([&](JSONValue val) {

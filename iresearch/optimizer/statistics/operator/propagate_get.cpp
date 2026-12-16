@@ -14,7 +14,7 @@
 
 namespace duckdb {
 
-static void GetColumnIndex(const unique_ptr<Expression> &expr, idx_t &index, Identifier &alias) {
+static void GetColumnIndex(const std::unique_ptr<Expression> &expr, idx_t &index, Identifier &alias) {
 	if (expr->GetExpressionType() == ExpressionType::BOUND_REF) {
 		auto &bound_ref = expr->Cast<BoundReferenceExpression>();
 		index = bound_ref.Index();
@@ -22,7 +22,7 @@ static void GetColumnIndex(const unique_ptr<Expression> &expr, idx_t &index, Ide
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(*expr,
-	                                      [&](unique_ptr<Expression> &child) { GetColumnIndex(child, index, alias); });
+	                                      [&](std::unique_ptr<Expression> &child) { GetColumnIndex(child, index, alias); });
 }
 
 FilterPropagateResult StatisticsPropagator::PropagateTableFilter(ColumnBinding stats_binding, BaseStatistics &stats,
@@ -42,10 +42,10 @@ FilterPropagateResult StatisticsPropagator::PropagateTableFilter(ColumnBinding s
 	// Save original expression for stats update (HandleFilter may modify filter_expr)
 	auto original_expr = expr_filter.expr->Copy();
 
-	auto column_ref = make_uniq<BoundColumnRefExpression>(column_alias, stats.GetType(), stats_binding);
+	auto column_ref = std::make_unique<BoundColumnRefExpression>(column_alias, stats.GetType(), stats_binding);
 	auto filter_expr = expr_filter.ToExpression(*column_ref);
 	auto propagate_result = HandleFilter(filter_expr);
-	auto colref = make_uniq<BoundReferenceExpression>(column_alias, stats.GetType(), physical_index);
+	auto colref = std::make_unique<BoundReferenceExpression>(column_alias, stats.GetType(), physical_index);
 
 	// replace BoundColumnRefs with BoundRefs
 	ExpressionFilter::ReplaceExpressionRecursive(filter_expr, *colref, ExpressionType::BOUND_COLUMN_REF);
@@ -139,8 +139,8 @@ static bool CanReplaceConstantOrNull(const TableFilter &table_filter) {
 	return true;
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalGet &get,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalGet &get,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	if (get.function.cardinality) {
 		node_stats = get.function.cardinality(context, get.bind_data.get());
 	}
@@ -150,7 +150,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalGet 
 	}
 	auto &column_ids = get.GetColumnIds();
 	for (idx_t i = 0; i < column_ids.size(); i++) {
-		unique_ptr<BaseStatistics> stats;
+		std::unique_ptr<BaseStatistics> stats;
 		if (get.function.statistics_extended) {
 			TableFunctionGetStatisticsInput input(get.bind_data.get(), column_ids[i]);
 			stats = get.function.statistics_extended(context, input);
@@ -160,11 +160,11 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalGet 
 
 		if (stats) {
 			ColumnBinding binding(get.table_index, ProjectionIndex(i));
-			statistics_map.insert(make_pair(binding, std::move(stats)));
+			statistics_map.insert(std::make_pair(binding, std::move(stats)));
 		}
 	}
 	// push table filters into the statistics
-	vector<ProjectionIndex> filter_columns;
+	std::vector<ProjectionIndex> filter_columns;
 	filter_columns.reserve(get.table_filters.FilterCount());
 	for (auto &kv : get.table_filters) {
 		filter_columns.push_back(kv.GetIndex());
@@ -196,16 +196,16 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalGet 
 			}
 			// filter is true or null; we can replace this with a not null filter
 			auto not_null = ExpressionFilter::CreateNullCheckExpression(
-			    make_uniq<BoundReferenceExpression>(stats.GetType(), 0ULL), ExpressionType::OPERATOR_IS_NOT_NULL);
+			    std::make_unique<BoundReferenceExpression>(stats.GetType(), 0ULL), ExpressionType::OPERATOR_IS_NOT_NULL);
 			get.table_filters.SetFilterByColumnIndex(table_filter_column,
-			                                         make_uniq<ExpressionFilter>(std::move(not_null)));
+			                                         std::make_unique<ExpressionFilter>(std::move(not_null)));
 			break;
 		}
 		case FilterPropagateResult::FILTER_FALSE_OR_NULL:
 		case FilterPropagateResult::FILTER_ALWAYS_FALSE:
 			// filter is always false; this entire filter should be replaced by an empty result block
 			ReplaceWithEmptyResult(node_ptr);
-			return make_uniq<NodeStatistics>(0U, 0U);
+			return std::make_unique<NodeStatistics>(0U, 0U);
 		default:
 			// general case: filter can be true or false, update this columns' statistics
 			UpdateFilterStatistics(stats, filter);

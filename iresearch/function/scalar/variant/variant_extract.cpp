@@ -13,7 +13,7 @@
 
 namespace duckdb {
 
-VariantExtractBindData::VariantExtractBindData(const string &str) : FunctionData(), component(str) {
+VariantExtractBindData::VariantExtractBindData(const std::string &str) : FunctionData(), component(str) {
 }
 VariantExtractBindData::VariantExtractBindData(uint32_t index) : FunctionData() {
 	if (index == 0) {
@@ -23,8 +23,8 @@ VariantExtractBindData::VariantExtractBindData(uint32_t index) : FunctionData() 
 	component = VariantPathComponent(index - 1);
 }
 
-unique_ptr<FunctionData> VariantExtractBindData::Copy() const {
-	return make_uniq<VariantExtractBindData>(*this);
+std::unique_ptr<FunctionData> VariantExtractBindData::Copy() const {
+	return std::make_unique<VariantExtractBindData>(*this);
 }
 
 bool VariantExtractBindData::Equals(const FunctionData &other) const {
@@ -32,7 +32,7 @@ bool VariantExtractBindData::Equals(const FunctionData &other) const {
 	return component == bind_data.component;
 }
 
-static unique_ptr<BaseStatistics> VariantExtractPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> VariantExtractPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &bind_data = input.bind_data;
 
@@ -59,7 +59,7 @@ static unique_ptr<BaseStatistics> VariantExtractPropagateStats(ClientContext &co
 	return result;
 }
 
-static unique_ptr<FunctionData> VariantExtractBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> VariantExtractBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 
 	if (arguments.size() != 2) {
@@ -77,16 +77,16 @@ static unique_ptr<FunctionData> VariantExtractBind(BindScalarFunctionInput &inpu
 	auto constant_arg = input.GetNonNullConstant(1);
 
 	if (constant_arg.type().id() == LogicalTypeId::VARCHAR) {
-		return make_uniq<VariantExtractBindData>(constant_arg.GetValue<string>());
+		return std::make_unique<VariantExtractBindData>(constant_arg.GetValue<std::string>());
 	} else if (constant_arg.type().IsIntegral()) {
-		return make_uniq<VariantExtractBindData>(constant_arg.GetValue<uint32_t>());
+		return std::make_unique<VariantExtractBindData>(constant_arg.GetValue<uint32_t>());
 	} else {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 		                ERR_MSG("Constant-folded argument was not of type VARCHAR or any integer type"));
 	}
 }
 
-static bool TryShreddedExtractRecursive(const Vector &input, const vector<VariantPathComponent> &components,
+static bool TryShreddedExtractRecursive(const Vector &input, const std::vector<VariantPathComponent> &components,
                                         Vector &result, idx_t count, idx_t path_index = 0) {
 	if (path_index >= components.size()) {
 		// reached the end of the path - shred
@@ -146,7 +146,7 @@ static bool TryShreddedExtractRecursive(const Vector &input, const vector<Varian
 	return false;
 }
 
-static bool TryFromShreddedExtract(const Vector &variant_vec, const vector<VariantPathComponent> &components,
+static bool TryFromShreddedExtract(const Vector &variant_vec, const std::vector<VariantPathComponent> &components,
                                    Vector &result, idx_t count) {
 	if (variant_vec.GetVectorType() != VectorType::SHREDDED_VECTOR) {
 		// input vector is not shredded
@@ -160,7 +160,7 @@ static bool TryFromShreddedExtract(const Vector &variant_vec, const vector<Varia
 	return TryShreddedExtractRecursive(shredded_vec, components, result, count);
 }
 
-void VariantUtils::VariantExtract(const Vector &variant_vec, const vector<VariantPathComponent> &components,
+void VariantUtils::VariantExtract(const Vector &variant_vec, const std::vector<VariantPathComponent> &components,
                                   Vector &result, idx_t count) {
 	if (TryFromShreddedExtract(variant_vec, components, result, count)) {
 		return;
@@ -182,7 +182,7 @@ void VariantUtils::VariantExtract(const Vector &variant_vec, const vector<Varian
 		value_index_sel[i] = 0;
 	}
 
-	const auto owned_nested_data = make_unsafe_uniq_array_uninitialized<VariantNestedData>(count);
+	const auto owned_nested_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
 	array_ptr nested_data(owned_nested_data.get(), count);
 
 	//! Perform the extract

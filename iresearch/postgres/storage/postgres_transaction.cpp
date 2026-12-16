@@ -36,9 +36,9 @@ void PostgresTransaction::Commit() {
 		transaction_state = PostgresTransactionState::TRANSACTION_FINISHED;
 		GetConnectionRaw().Execute(GetContext(), "COMMIT");
 	}
-	vector<pair<reference<PostgresCatalogSet>, string>> to_promote;
+	std::vector<std::pair<std::reference_wrapper<PostgresCatalogSet>, std::string>> to_promote;
 	{
-		lock_guard<mutex> l(pending_signatures_lock);
+		absl::MutexLock l(pending_signatures_lock);
 		to_promote = std::move(pending_signatures);
 	}
 	for (auto &entry : to_promote) {
@@ -57,15 +57,15 @@ void PostgresTransaction::Rollback() {
 			}
 		}
 	}
-	lock_guard<mutex> l(pending_signatures_lock);
+	absl::MutexLock l(pending_signatures_lock);
 	pending_signatures.clear();
 }
 
-string PostgresTransaction::GetBeginTransactionQuery() {
+std::string PostgresTransaction::GetBeginTransactionQuery() {
 	return GetBeginTransactionQuery(isolation_level, access_mode);
 }
 
-string PostgresTransaction::GetBeginTransactionQuery(PostgresIsolationLevel isolation_level, AccessMode access_mode) {
+std::string PostgresTransaction::GetBeginTransactionQuery(PostgresIsolationLevel isolation_level, AccessMode access_mode) {
 	const auto level = [&]() -> std::string_view {
 		switch (isolation_level) {
 		case PostgresIsolationLevel::READ_COMMITTED:
@@ -97,7 +97,7 @@ PostgresConnection &PostgresTransaction::GetConnectionWithoutTransaction() {
 PostgresConnection &PostgresTransaction::GetConnection() {
 	auto &con = GetConnectionRaw();
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
-		string query = GetBeginTransactionQuery();
+		std::string query = GetBeginTransactionQuery();
 		con.Execute(GetContext(), query);
 		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
 	}
@@ -108,18 +108,18 @@ PostgresConnection &PostgresTransaction::GetConnectionRaw() {
 	return connection.GetConnection();
 }
 
-string PostgresTransaction::GetDSN() {
+std::string PostgresTransaction::GetDSN() {
 	return GetConnectionRaw().GetDSN();
 }
 
-const string &PostgresTransaction::GetExportedSnapshot() {
+const std::string &PostgresTransaction::GetExportedSnapshot() {
 	if (exported_snapshot.empty()) {
 		exported_snapshot = Query("SELECT pg_export_snapshot()")->GetString(0, 0);
 	}
 	return exported_snapshot;
 }
 
-unique_ptr<PostgresResult> PostgresTransaction::Query(const string &query, const PostgresParameters &params) {
+std::unique_ptr<PostgresResult> PostgresTransaction::Query(const std::string &query, const PostgresParameters &params) {
 	auto &con = GetConnectionRaw();
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
@@ -134,7 +134,7 @@ unique_ptr<PostgresResult> PostgresTransaction::Query(const string &query, const
 	return con.Query(GetContext(), query, params);
 }
 
-unique_ptr<PostgresResult> PostgresTransaction::QueryWithoutTransaction(const string &query,
+std::unique_ptr<PostgresResult> PostgresTransaction::QueryWithoutTransaction(const std::string &query,
                                                                         const PostgresParameters &params) {
 	auto &con = GetConnectionRaw();
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
@@ -148,7 +148,7 @@ unique_ptr<PostgresResult> PostgresTransaction::QueryWithoutTransaction(const st
 	return con.Query(GetContext(), query, params);
 }
 
-vector<unique_ptr<PostgresResult>> PostgresTransaction::ExecuteQueries(ClientContext &context, const string &queries) {
+std::vector<std::unique_ptr<PostgresResult>> PostgresTransaction::ExecuteQueries(ClientContext &context, const std::string &queries) {
 	auto &con = GetConnectionRaw();
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
@@ -157,19 +157,19 @@ vector<unique_ptr<PostgresResult>> PostgresTransaction::ExecuteQueries(ClientCon
 	return con.ExecuteQueries(context, queries);
 }
 
-optional_ptr<CatalogEntry> PostgresTransaction::ReferenceEntry(shared_ptr<CatalogEntry> &entry) {
+optional_ptr<CatalogEntry> PostgresTransaction::ReferenceEntry(std::shared_ptr<CatalogEntry> &entry) {
 	auto &ref = *entry;
-	lock_guard<mutex> l(referenced_entries_lock);
+	absl::MutexLock l(referenced_entries_lock);
 	referenced_entries.emplace(ref, entry);
 	return ref;
 }
 
-void PostgresTransaction::StageStalenessSignature(PostgresCatalogSet &catalog_set, string signature) {
-	lock_guard<mutex> l(pending_signatures_lock);
+void PostgresTransaction::StageStalenessSignature(PostgresCatalogSet &catalog_set, std::string signature) {
+	absl::MutexLock l(pending_signatures_lock);
 	pending_signatures.emplace_back(catalog_set, std::move(signature));
 }
 
-string PostgresTransaction::GetTemporarySchema() {
+std::string PostgresTransaction::GetTemporarySchema() {
 	if (temporary_schema.empty()) {
 		auto result = Query("SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema();");
 		if (result->Count() < 1) {

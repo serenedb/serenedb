@@ -6,9 +6,8 @@
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -42,7 +41,7 @@ public:
 
 	//! The json object keys have to be null-terminated
 	//! But we don't receive them null-terminated
-	vector<string> strings;
+	std::vector<std::string> strings;
 };
 
 //! ------------ Value ------------

@@ -6,11 +6,11 @@
 namespace duckdb {
 
 //! Function to do schema discovery over one CSV file or a list/glob of CSV files
-CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, shared_ptr<CSVBufferManager> &buffer_manager,
+CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, std::shared_ptr<CSVBufferManager> &buffer_manager,
                                               CSVReaderOptions &options, const MultiFileOptions &file_options,
-                                              vector<LogicalType> &return_types, vector<Identifier> &names,
+                                              std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
                                               MultiFileList &multi_file_list, bool replace_null_with_varchar) {
-	vector<CSVSchema> schemas;
+	std::vector<CSVSchema> schemas;
 	const auto option_og = options;
 
 	const auto file_paths = multi_file_list.GetAllFiles();

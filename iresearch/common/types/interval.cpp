@@ -27,8 +27,8 @@ void AssignFieldOverflowErrorOrThrow(std::string_view input, CastParameters &par
 }
 } // namespace
 
-bool Interval::FromString(const string &str, interval_t &result) {
-	string error;
+bool Interval::FromString(const std::string &str, interval_t &result) {
+	std::string error;
 	CastParameters parameters(false, &error);
 	return Interval::FromCString(str.c_str(), str.size(), result, parameters);
 }
@@ -485,10 +485,10 @@ posix_interval:
 	}
 }
 
-string Interval::ToString(const interval_t &interval) {
+std::string Interval::ToString(const interval_t &interval) {
 	char buffer[IntervalToStringCast::MAX_LENGTH];
 	idx_t length = IntervalToStringCast::Format(interval, buffer);
-	return string(buffer, length);
+	return std::string(buffer, length);
 }
 
 int64_t Interval::GetMilli(const interval_t &val) {

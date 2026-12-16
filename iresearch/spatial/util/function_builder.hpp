@@ -30,9 +30,9 @@ public:
 
 	// TODO:
 	static void AddTableFunctionDocs(ExtensionLoader &loader, const char *name, const char *desc, const char *example,
-	                                 const InsertionOrderPreservingMap<string> &tags);
+	                                 const InsertionOrderPreservingMap<std::string> &tags);
 
-	static string RemoveIndentAndTrailingWhitespace(const char *str);
+	static std::string RemoveIndentAndTrailingWhitespace(const char *str);
 
 private:
 	static void Register(ExtensionLoader &loader, const char *name, ScalarFunctionBuilder &builder);
@@ -56,8 +56,8 @@ public:
 	void SetSerialize(function_serialize_t serialize);
 	void SetDeserialize(function_deserialize_t deserialize);
 	void SetFilterPrune(propagate_filter_t filter_prune);
-	void SetDescription(const string &desc);
-	void SetExample(const string &ex);
+	void SetDescription(const std::string &desc);
+	void SetExample(const std::string &ex);
 	void CanThrowErrors();
 
 private:
@@ -100,11 +100,11 @@ inline void ScalarFunctionVariantBuilder::SetFilterPrune(propagate_filter_t filt
 	function.SetFilterPruneCallback(filter_prune);
 }
 
-inline void ScalarFunctionVariantBuilder::SetDescription(const string &desc) {
+inline void ScalarFunctionVariantBuilder::SetDescription(const std::string &desc) {
 	description.description = desc;
 }
 
-inline void ScalarFunctionVariantBuilder::SetExample(const string &ex) {
+inline void ScalarFunctionVariantBuilder::SetExample(const std::string &ex) {
 	description.examples.emplace_back(ex);
 }
 
@@ -122,32 +122,32 @@ class ScalarFunctionBuilder {
 public:
 	template <class CALLBACK>
 	void AddVariant(CALLBACK &&callback);
-	void SetTag(const string &key, const string &value);
-	void SetDescription(const string &desc);
-	void SetExample(const string &ex);
+	void SetTag(const std::string &key, const std::string &value);
+	void SetDescription(const std::string &desc);
+	void SetExample(const std::string &ex);
 
 private:
 	explicit ScalarFunctionBuilder(const char *name) : set(name) {
 	}
 
 	ScalarFunctionSet set;
-	vector<FunctionDescription> descriptions = {};
-	InsertionOrderPreservingMap<string> tags = {};
+	std::vector<FunctionDescription> descriptions = {};
+	InsertionOrderPreservingMap<std::string> tags = {};
 
 	// If not set by a variant
-	string default_description;
-	string default_example;
+	std::string default_description;
+	std::string default_example;
 };
 
-inline void ScalarFunctionBuilder::SetDescription(const string &desc) {
+inline void ScalarFunctionBuilder::SetDescription(const std::string &desc) {
 	default_description = FunctionBuilder::RemoveIndentAndTrailingWhitespace(desc.c_str());
 }
 
-inline void ScalarFunctionBuilder::SetExample(const string &ex) {
+inline void ScalarFunctionBuilder::SetExample(const std::string &ex) {
 	default_example = FunctionBuilder::RemoveIndentAndTrailingWhitespace(ex.c_str());
 }
 
-inline void ScalarFunctionBuilder::SetTag(const string &key, const string &value) {
+inline void ScalarFunctionBuilder::SetTag(const std::string &key, const std::string &value) {
 	tags[key] = value;
 }
 
@@ -177,20 +177,20 @@ class MacroFunctionBuilder {
 	friend class FunctionBuilder;
 
 public:
-	void AddDefinition(const vector<string> &parameters, const string &body, const char *desc = nullptr,
+	void AddDefinition(const std::vector<std::string> &parameters, const std::string &body, const char *desc = nullptr,
 	                   const char *example = nullptr) {
 		macros.push_back({parameters, body, desc, example});
 	}
 
 private:
 	struct MacroDef {
-		vector<string> parameters;
-		string body;
+		std::vector<std::string> parameters;
+		std::string body;
 		const char *description;
 		const char *example;
 	};
 
-	vector<MacroDef> macros;
+	std::vector<MacroDef> macros;
 };
 
 //------------------------------------------------------------------------------
@@ -201,18 +201,18 @@ class AggregateFunctionBuilder {
 	friend class FunctionBuilder;
 
 public:
-	void SetTag(const string &key, const string &value);
-	void SetDescription(const string &desc);
-	void SetExample(const string &ex);
+	void SetTag(const std::string &key, const std::string &value);
+	void SetDescription(const std::string &desc);
+	void SetExample(const std::string &ex);
 	void SetFunction(const AggregateFunction &function);
 	void CanThrowErrors();
 
 private:
 	explicit AggregateFunctionBuilder(const char *name) : set(name) {
 	}
-	string description;
-	string example;
-	InsertionOrderPreservingMap<string> tags;
+	std::string description;
+	std::string example;
+	InsertionOrderPreservingMap<std::string> tags;
 	AggregateFunctionSet set;
 };
 
@@ -220,13 +220,13 @@ inline void AggregateFunctionBuilder::SetFunction(const AggregateFunction &funct
 	set.AddFunction(function);
 }
 
-inline void AggregateFunctionBuilder::SetDescription(const string &desc) {
+inline void AggregateFunctionBuilder::SetDescription(const std::string &desc) {
 	description = desc;
 }
-inline void AggregateFunctionBuilder::SetExample(const string &ex) {
+inline void AggregateFunctionBuilder::SetExample(const std::string &ex) {
 	example = ex;
 }
-inline void AggregateFunctionBuilder::SetTag(const string &key, const string &value) {
+inline void AggregateFunctionBuilder::SetTag(const std::string &key, const std::string &value) {
 	tags[key] = value;
 }
 

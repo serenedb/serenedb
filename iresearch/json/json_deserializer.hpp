@@ -35,7 +35,7 @@ private:
 	};
 
 	const char *current_tag = nullptr;
-	vector<StackFrame> stack;
+	std::vector<StackFrame> stack;
 
 	// Get the current json value
 	inline StackFrame &Current() {
@@ -86,7 +86,7 @@ private:
 	uint64_t ReadUnsignedInt64() final;
 	float ReadFloat() final;
 	double ReadDouble() final;
-	string ReadString() final;
+	std::string ReadString() final;
 	hugeint_t ReadHugeInt() final;
 	uhugeint_t ReadUhugeInt() final;
 	void ReadDataPtr(data_ptr_t &ptr, idx_t count) final;

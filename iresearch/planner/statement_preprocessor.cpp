@@ -35,6 +35,7 @@
 #include "iresearch/common/enums/current_transaction_state.hpp"
 
 #include <absl/strings/str_cat.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -53,20 +54,20 @@ enum class PreprocessingTransactionHandling : uint8_t {
 	NONE
 };
 
-void AddStatements(vector<unique_ptr<SQLStatement>> &body_statements,
+void AddStatements(std::vector<std::unique_ptr<SQLStatement>> &body_statements,
                    const PreprocessingTransactionHandling transaction_handling,
-                   vector<unique_ptr<SQLStatement>> &result_statements) {
+                   std::vector<std::unique_ptr<SQLStatement>> &result_statements) {
 	if (transaction_handling == PreprocessingTransactionHandling::WRAP_IN_TRANSACTION) {
-		auto begin_info = make_uniq<TransactionInfo>(
+		auto begin_info = std::make_unique<TransactionInfo>(
 		    TransactionType::BEGIN_TRANSACTION, TransactionInvalidationPolicy::ALL_ERRORS_INVALIDATE_TRANSACTION, true);
-		auto begin_stmt = make_uniq<TransactionStatement>(std::move(begin_info));
+		auto begin_stmt = std::make_unique<TransactionStatement>(std::move(begin_info));
 		begin_stmt->query = begin_stmt->ToString();
 		result_statements.push_back(std::move(begin_stmt));
 	} else if (transaction_handling == PreprocessingTransactionHandling::SET_INVALIDATION_POLICY) {
 		// Here we do a `SET current_transaction_invalidation_policy='ALL_ERRORS_INVALIDATE_TRANSACTION';`, for the
 		// current transaction, to make sure multistatements/pragmas are fully transactional, and invalidate even with
 		// minor errors such as binder, parser, etc.
-		auto set_stmt = make_uniq<SetVariableStatement>("current_transaction_invalidation_policy",
+		auto set_stmt = std::make_unique<SetVariableStatement>("current_transaction_invalidation_policy",
 		                                                ConstantExpression::String("ALL_ERRORS_INVALIDATE_TRANSACTION"),
 		                                                SetScope::GLOBAL);
 		set_stmt->query = set_stmt->ToString();
@@ -78,13 +79,13 @@ void AddStatements(vector<unique_ptr<SQLStatement>> &body_statements,
 	                         std::make_move_iterator(body_statements.end()));
 
 	if (transaction_handling == PreprocessingTransactionHandling::WRAP_IN_TRANSACTION) {
-		auto commit_info = make_uniq<TransactionInfo>(
+		auto commit_info = std::make_unique<TransactionInfo>(
 		    TransactionType::COMMIT, TransactionInvalidationPolicy::ALL_ERRORS_INVALIDATE_TRANSACTION, true);
-		auto commit_stmt = make_uniq<TransactionStatement>(std::move(commit_info));
+		auto commit_stmt = std::make_unique<TransactionStatement>(std::move(commit_info));
 		commit_stmt->query = commit_stmt->ToString();
 		result_statements.push_back(std::move(commit_stmt));
 	} else if (transaction_handling == PreprocessingTransactionHandling::SET_INVALIDATION_POLICY) {
-		auto set_stmt = make_uniq<SetVariableStatement>(
+		auto set_stmt = std::make_unique<SetVariableStatement>(
 		    "current_transaction_invalidation_policy", ConstantExpression::String("STANDARD_POLICY"), SetScope::GLOBAL);
 		set_stmt->query = set_stmt->ToString();
 		result_statements.push_back(std::move(set_stmt));
@@ -94,7 +95,7 @@ void AddStatements(vector<unique_ptr<SQLStatement>> &body_statements,
 StatementPreprocessor::StatementPreprocessor(ClientContext &context) : context(context) {
 }
 
-PreprocessingTransactionHandling GetTransactionHandling(vector<unique_ptr<SQLStatement>> &body_statements,
+PreprocessingTransactionHandling GetTransactionHandling(std::vector<std::unique_ptr<SQLStatement>> &body_statements,
                                                         CurrentTransactionState full_transaction_state,
                                                         bool skip_handling = false) {
 	if (body_statements.size() <= 1 || skip_handling) {
@@ -110,7 +111,7 @@ PreprocessingTransactionHandling GetTransactionHandling(vector<unique_ptr<SQLSta
 }
 
 void UnpackMultiStatement(MultiStatement &multi_statement, const CurrentTransactionState current_transaction_state,
-                          vector<unique_ptr<SQLStatement>> &new_statements, bool wrap_multi) {
+                          std::vector<std::unique_ptr<SQLStatement>> &new_statements, bool wrap_multi) {
 #ifdef DEBUG // MultiStatement should not contain transaction statements
 	for (auto &sub_statement : multi_statement.statements) {
 		D_ASSERT(sub_statement->type != StatementType::TRANSACTION_STATEMENT);
@@ -129,8 +130,8 @@ void UnpackMultiStatement(MultiStatement &multi_statement, const CurrentTransact
 	AddStatements(multi_statement.statements, handling, new_statements);
 }
 
-static unique_ptr<TableRef> TruncateTargetRef(ClientContext &context, TableCatalogEntry &table) {
-	auto ref = make_uniq<BaseTableRef>();
+static std::unique_ptr<TableRef> TruncateTargetRef(ClientContext &context, TableCatalogEntry &table) {
+	auto ref = std::make_unique<BaseTableRef>();
 	auto &catalog = table.ParentCatalog();
 	ref->SetQualifiedName(QualifiedName::FromCatalogSchema(
 	    catalog.GetName(), table.ParentSchemaPath(catalog.GetCatalogTransaction(context)), table.name));
@@ -154,7 +155,7 @@ void StatementPreprocessor::ExpandTruncate(MultiStatement &multi_statement) cons
 	if (!cascade && !restart_identity) {
 		return;
 	}
-	vector<reference<TableCatalogEntry>> group;
+	std::vector<std::reference_wrapper<TableCatalogEntry>> group;
 	auto add = [&](TableCatalogEntry &table) {
 		for (auto &member : group) {
 			if (member.get().oid == table.oid) {
@@ -183,8 +184,8 @@ void StatementPreprocessor::ExpandTruncate(MultiStatement &multi_statement) cons
 	auto &first = multi_statement.statements[0]->Cast<DeleteStatement>();
 	const auto query = first.query;
 	for (idx_t i = named; i < group.size(); i++) {
-		auto statement = make_uniq<DeleteStatement>();
-		statement->node = unique_ptr_cast<QueryNode, DeleteQueryNode>(first.node->Copy());
+		auto statement = std::make_unique<DeleteStatement>();
+		statement->node = irs::utils::downCast<DeleteQueryNode>(first.node->Copy());
 		statement->node->table = TruncateTargetRef(context, group[i].get());
 		statement->query = query;
 		multi_statement.statements.push_back(std::move(statement));
@@ -199,12 +200,12 @@ void StatementPreprocessor::ExpandTruncate(MultiStatement &multi_statement) cons
 	if (!restart_identity) {
 		return;
 	}
-	vector<unique_ptr<SQLStatement>> restarts;
+	std::vector<std::unique_ptr<SQLStatement>> restarts;
 	for (auto &member : group) {
 		for (auto &sequence : Binder::TruncateIdentitySequences(context, member.get())) {
-			auto statement = make_uniq<AlterStatement>();
-			statement->info = make_uniq<RestartSequenceInfo>(
-			    AlterEntryData(std::move(sequence), OnEntryNotFound::THROW_EXCEPTION), optional<int64_t>());
+			auto statement = std::make_unique<AlterStatement>();
+			statement->info = std::make_unique<RestartSequenceInfo>(
+			    AlterEntryData(std::move(sequence), OnEntryNotFound::THROW_EXCEPTION), std::optional<int64_t>());
 			statement->query = query;
 			restarts.push_back(std::move(statement));
 		}
@@ -213,10 +214,10 @@ void StatementPreprocessor::ExpandTruncate(MultiStatement &multi_statement) cons
 	                                  std::make_move_iterator(restarts.end()));
 }
 
-static unique_ptr<ParsedExpression> NextvalOf(const Identifier &sequence) {
-	vector<unique_ptr<ParsedExpression>> arguments;
+static std::unique_ptr<ParsedExpression> NextvalOf(const Identifier &sequence) {
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.push_back(ConstantExpression::String(Binder::SequenceText(QualifiedName(sequence))));
-	return make_uniq<FunctionExpression>(Identifier("nextval"), std::move(arguments));
+	return std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments));
 }
 
 void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) const {
@@ -284,8 +285,8 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 	}
 }
 
-void StatementPreprocessor::ExpandCopyDatabase(vector<unique_ptr<SQLStatement>> &statements) const {
-	vector<unique_ptr<SQLStatement>> expanded;
+void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLStatement>> &statements) const {
+	std::vector<std::unique_ptr<SQLStatement>> expanded;
 	for (auto &statement : statements) {
 		expanded.push_back(std::move(statement));
 		if (expanded.back()->type != StatementType::COPY_DATABASE_STATEMENT) {
@@ -310,14 +311,14 @@ void StatementPreprocessor::ExpandCopyDatabase(vector<unique_ptr<SQLStatement>> 
 				if (!column) {
 					continue;
 				}
-				auto ownership = make_uniq<ChangeOwnershipInfo>(
+				auto ownership = std::make_unique<ChangeOwnershipInfo>(
 				    CatalogType::SEQUENCE_ENTRY,
 				    AlterEntryData(
 				        QualifiedName::FromCatalogSchema(target, entry.get().ParentSchemaPath(), entry.get().name),
 				        OnEntryNotFound::THROW_EXCEPTION),
 				    Identifier(), Identifier());
 				ownership->owner_path = {table.name, column->Name()};
-				auto alter = make_uniq<AlterStatement>();
+				auto alter = std::make_unique<AlterStatement>();
 				alter->info = std::move(ownership);
 				alter->query = alter->ToString();
 				expanded.push_back(std::move(alter));
@@ -338,7 +339,7 @@ void StatementPreprocessor::ExpandCopyDatabase(vector<unique_ptr<SQLStatement>> 
 	statements = std::move(expanded);
 }
 
-vector<unique_ptr<SQLStatement>> StatementPreprocessor::TryReparsePragma(unique_ptr<SQLStatement> statement) const {
+std::vector<std::unique_ptr<SQLStatement>> StatementPreprocessor::TryReparsePragma(std::unique_ptr<SQLStatement> statement) const {
 	// Try reparsing
 	const auto info = statement->Cast<PragmaStatement>().info->Copy();
 	QueryErrorContext error_context(statement->stmt_location);
@@ -352,12 +353,12 @@ vector<unique_ptr<SQLStatement>> StatementPreprocessor::TryReparsePragma(unique_
 		parser.ParseQuery(query_to_reparse);
 		return std::move(parser.statements);
 	}
-	vector<unique_ptr<SQLStatement>> res;
+	std::vector<std::unique_ptr<SQLStatement>> res;
 	res.push_back(std::move(statement));
 	return res;
 }
 
-void StatementPreprocessor::Preprocess(ClientContextLock &lock, vector<unique_ptr<SQLStatement>> &statements,
+void StatementPreprocessor::Preprocess(ClientContextLock &lock, std::vector<std::unique_ptr<SQLStatement>> &statements,
                                        CurrentTransactionState transaction_context_state, bool wrap_multi) {
 	// Quick check: do we need preprocessing at all?
 	bool needs_preprocessing = false;
@@ -376,11 +377,11 @@ void StatementPreprocessor::Preprocess(ClientContextLock &lock, vector<unique_pt
 	    lock, [&] { PreprocessInternal(lock, statements, transaction_context_state, wrap_multi); });
 }
 
-void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, vector<unique_ptr<SQLStatement>> &statements,
+void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, std::vector<std::unique_ptr<SQLStatement>> &statements,
                                                const CurrentTransactionState transaction_context_state,
                                                bool wrap_multi) {
 	CurrentTransactionState chained_transaction_state = NOT_IN_ACTIVE_TRANSACTION;
-	vector<unique_ptr<SQLStatement>> new_statements;
+	std::vector<std::unique_ptr<SQLStatement>> new_statements;
 	for (idx_t i = 0; i < statements.size(); i++) {
 		auto query = statements[i]->query;
 		const CurrentTransactionState full_transaction_state =
@@ -397,7 +398,7 @@ void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, vector<u
 			break;
 		}
 		case StatementType::COPY_DATABASE_STATEMENT: {
-			vector<unique_ptr<SQLStatement>> expanded;
+			std::vector<std::unique_ptr<SQLStatement>> expanded;
 			expanded.push_back(std::move(statements[i]));
 			ExpandCopyDatabase(expanded);
 			const auto handling = GetTransactionHandling(expanded, full_transaction_state, !wrap_multi);

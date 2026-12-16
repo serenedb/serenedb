@@ -200,7 +200,7 @@ bool NumericStats::ConstantsCoverRange(const BaseStatistics &stats, array_ptr<co
 	    range >= NumericCast<int64_t>(constants.size())) {
 		return false;
 	}
-	vector<hugeint_t> values;
+	std::vector<hugeint_t> values;
 	values.reserve(constants.size());
 	for (auto &constant_value : constants) {
 		if (constant_value.type() != type) {

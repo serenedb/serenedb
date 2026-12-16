@@ -13,17 +13,17 @@
 namespace duckdb {
 
 void QualifiedName::Serialize(Serializer &serializer) const {
-	serializer.WritePropertyWithDefault<vector<Identifier>>(100, "path", path);
+	serializer.WritePropertyWithDefault<std::vector<Identifier>>(100, "path", path);
 }
 
 QualifiedName QualifiedName::Deserialize(Deserializer &deserializer) {
 	QualifiedName result;
-	result.path = deserializer.ReadPropertyWithDefault<vector<Identifier>>(100, "path");
+	result.path = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(100, "path");
 	return result;
 }
 
-string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) const {
-	string result;
+std::string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) const {
+	std::string result;
 	// render every qualification component (the path can hold a nested schema chain)
 	for (idx_t i = 0; i + 1 < path.size(); i++) {
 		auto &component = path[i];
@@ -40,7 +40,7 @@ string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) cons
 	return result;
 }
 
-string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
+std::string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
 	if (path.empty()) {
 		return {};
 	}
@@ -53,11 +53,11 @@ string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
 //! characters like ()'- and keywords without requiring double quotes. It only requires double quotes around .
 //! characters and doubled double quotes (which collapse into a single double quote). It's only possible to fully
 //! double quote a component or not quote it at all.
-vector<Identifier> QualifiedName::ParseComponents(std::string_view input, IdentifierCaseMode mode) {
-	vector<Identifier> result;
+std::vector<Identifier> QualifiedName::ParseComponents(std::string_view input, IdentifierCaseMode mode) {
+	std::vector<Identifier> result;
 	idx_t idx = 0;
 	while (idx < input.size()) {
-		string entry;
+		std::string entry;
 		if (input[idx] == '"') {
 			if (!StringUtil::TryParseQuotedString(input, idx, entry)) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
@@ -136,17 +136,17 @@ QualifiedColumnName::QualifiedColumnName(const BindingAlias &alias, Identifier c
     : catalog(alias.GetCatalog()), schema(alias.GetSchema()), table(alias.GetAlias()), column(std::move(column_p)) {
 }
 
-string QualifiedColumnName::ToString() const {
-	return absl::StrCat(catalog.empty() ? string() : SQLIdentifier::ToString(catalog), catalog.empty() ? "" : ".",
-	                    schema.empty() ? string() : SQLIdentifier::ToString(schema), schema.empty() ? "" : ".",
-	                    table.empty() ? string() : SQLIdentifier::ToString(table), table.empty() ? "" : ".",
+std::string QualifiedColumnName::ToString() const {
+	return absl::StrCat(catalog.empty() ? std::string() : SQLIdentifier::ToString(catalog), catalog.empty() ? "" : ".",
+	                    schema.empty() ? std::string() : SQLIdentifier::ToString(schema), schema.empty() ? "" : ".",
+	                    table.empty() ? std::string() : SQLIdentifier::ToString(table), table.empty() ? "" : ".",
 	                    SQLIdentifier::ToString(column));
 }
 
-string QualifiedColumnName::ToDisplayString() const {
-	return absl::StrCat(catalog.empty() ? string() : SQLQuotedIdentifier::ToString(catalog),
-	                    catalog.empty() ? "" : ".", schema.empty() ? string() : SQLQuotedIdentifier::ToString(schema),
-	                    schema.empty() ? "" : ".", table.empty() ? string() : SQLQuotedIdentifier::ToString(table),
+std::string QualifiedColumnName::ToDisplayString() const {
+	return absl::StrCat(catalog.empty() ? std::string() : SQLQuotedIdentifier::ToString(catalog),
+	                    catalog.empty() ? "" : ".", schema.empty() ? std::string() : SQLQuotedIdentifier::ToString(schema),
+	                    schema.empty() ? "" : ".", table.empty() ? std::string() : SQLQuotedIdentifier::ToString(table),
 	                    table.empty() ? "" : ".", SQLQuotedIdentifier::ToString(column));
 }
 

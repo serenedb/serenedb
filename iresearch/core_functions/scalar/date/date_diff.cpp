@@ -16,11 +16,11 @@ namespace {
 struct DateDiff {
 	template <class TA, class TB, class TR, class OP>
 	static inline void BinaryExecute(const Vector &left, const Vector &right, Vector &result) {
-		BinaryExecutor::Execute<TA, TB, TR>(left, right, result, [&](TA startdate, TB enddate) -> optional<TR> {
+		BinaryExecutor::Execute<TA, TB, TR>(left, right, result, [&](TA startdate, TB enddate) -> std::optional<TR> {
 			if (startdate.IsFinite() && enddate.IsFinite()) {
 				return OP::template Operation<TA, TB, TR>(startdate, enddate);
 			} else {
-				return nullopt;
+				return std::nullopt;
 			}
 		});
 	}
@@ -351,11 +351,11 @@ int64_t DifferenceDates(DatePartSpecifier type, TA startdate, TB enddate) {
 
 struct DateDiffTernaryOperator {
 	template <typename TS, typename TA, typename TB, typename TR>
-	static inline optional<TR> Operation(TS part, TA startdate, TB enddate) {
+	static inline std::optional<TR> Operation(TS part, TA startdate, TB enddate) {
 		if (startdate.IsFinite() && enddate.IsFinite()) {
 			return DifferenceDates<TA, TB, TR>(GetDatePartSpecifier(part.AsView()), startdate, enddate);
 		} else {
-			return nullopt;
+			return std::nullopt;
 		}
 	}
 };

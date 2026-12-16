@@ -3,7 +3,7 @@
 
 namespace duckdb {
 
-void StatisticsPropagator::AddCardinalities(unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats) {
+void StatisticsPropagator::AddCardinalities(std::unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats) {
 	if (!stats) {
 		return;
 	}
@@ -27,22 +27,22 @@ void StatisticsPropagator::AddCardinalities(unique_ptr<NodeStatistics> &stats, N
 	}
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateUnion(LogicalSetOperation &setop,
-                                                                unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateUnion(LogicalSetOperation &setop,
+                                                                std::unique_ptr<LogicalOperator> &node_ptr) {
 	// first propagate statistics in the child nodes
-	vector<unique_ptr<NodeStatistics>> stats;
+	std::vector<std::unique_ptr<NodeStatistics>> stats;
 	for (auto &child : setop.children) {
 		stats.push_back(PropagateStatistics(child));
 	}
 
 	// now fetch the column bindings of the children both sides
-	vector<vector<ColumnBinding>> child_bindings;
+	std::vector<std::vector<ColumnBinding>> child_bindings;
 	for (auto &child : setop.children) {
 		child_bindings.push_back(child->GetColumnBindings());
 	}
 	for (idx_t i = 0; i < setop.column_count; i++) {
 		// for each column binding, we fetch the statistics from both the lhs and the rhs
-		unique_ptr<BaseStatistics> new_stats;
+		std::unique_ptr<BaseStatistics> new_stats;
 		for (idx_t child_idx = 0; child_idx < setop.children.size(); child_idx++) {
 			auto stats_entry = statistics_map.find(child_bindings[child_idx][i]);
 			if (stats_entry == statistics_map.end()) {
@@ -74,8 +74,8 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateUnion(LogicalSetOperat
 	return std::move(stats[0]);
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalSetOperation &setop,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalSetOperation &setop,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	if (setop.type == LogicalOperatorType::LOGICAL_UNION) {
 		return PropagateUnion(setop, node_ptr);
 	}
@@ -98,7 +98,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalSetO
 			// no statistics on one of the sides: can't propagate stats
 			continue;
 		}
-		unique_ptr<BaseStatistics> new_stats;
+		std::unique_ptr<BaseStatistics> new_stats;
 		switch (setop.type) {
 		case LogicalOperatorType::LOGICAL_EXCEPT:
 			// except: use the stats of the LHS

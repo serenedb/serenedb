@@ -7,22 +7,22 @@
 namespace duckdb {
 
 struct RepeatRowFunctionData : public TableFunctionData {
-	RepeatRowFunctionData(vector<Value> values, idx_t target_count)
+	RepeatRowFunctionData(std::vector<Value> values, idx_t target_count)
 	    : values(std::move(values)), target_count(target_count) {
 	}
 
-	const vector<Value> values;
+	const std::vector<Value> values;
 	idx_t target_count;
 };
 
 struct RepeatRowOperatorData : public GlobalTableFunctionState {
 	RepeatRowOperatorData() : current_count(0) {
 	}
-	atomic<idx_t> current_count;
+	std::atomic<idx_t> current_count;
 };
 
-static unique_ptr<FunctionData> RepeatRowBind(ClientContext &context, TableFunctionBindInput &input,
-                                              vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> RepeatRowBind(ClientContext &context, TableFunctionBindInput &input,
+                                              std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto &inputs = input.inputs;
 	for (idx_t input_idx = 0; input_idx < inputs.size(); input_idx++) {
 		return_types.push_back(inputs[input_idx].type());
@@ -40,11 +40,11 @@ static unique_ptr<FunctionData> RepeatRowBind(ClientContext &context, TableFunct
 	if (repeat_rows < 0) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("num_rows cannot be less than zero"));
 	}
-	return make_uniq<RepeatRowFunctionData>(inputs, NumericCast<idx_t>(repeat_rows));
+	return std::make_unique<RepeatRowFunctionData>(inputs, NumericCast<idx_t>(repeat_rows));
 }
 
-static unique_ptr<GlobalTableFunctionState> RepeatRowInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<RepeatRowOperatorData>();
+static std::unique_ptr<GlobalTableFunctionState> RepeatRowInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<RepeatRowOperatorData>();
 }
 
 static void RepeatRowFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -70,9 +70,9 @@ static double RepeatRowProgress(ClientContext &, const FunctionData *bind_data_p
 	                                   : 100.0 * double(state.current_count.load()) / double(bind_data.target_count);
 }
 
-static unique_ptr<NodeStatistics> RepeatRowCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+static std::unique_ptr<NodeStatistics> RepeatRowCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 	auto &bind_data = bind_data_p->Cast<RepeatRowFunctionData>();
-	return make_uniq<NodeStatistics>(bind_data.target_count, bind_data.target_count);
+	return std::make_unique<NodeStatistics>(bind_data.target_count, bind_data.target_count);
 }
 
 void RepeatRowTableFunction::RegisterFunction(BuiltinFunctions &set) {

@@ -15,7 +15,7 @@ StorageCompatibility StorageCompatibility::FromIndex(StorageVersion storage_vers
 	return result;
 }
 
-StorageCompatibility StorageCompatibility::FromString(const string &input) {
+StorageCompatibility StorageCompatibility::FromString(const std::string &input) {
 	if (input.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Version string can not be empty"));
 	}

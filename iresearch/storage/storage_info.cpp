@@ -46,8 +46,8 @@ std::string_view StorageVersionInfo::GetStorageVersionString(const StorageVersio
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid storage version ", version));
 }
 
-vector<std::string_view> GetStorageCandidates() {
-	vector<std::string_view> candidates;
+std::vector<std::string_view> GetStorageCandidates() {
+	std::vector<std::string_view> candidates;
 	for (idx_t i = 0; storage_version_info[i].version_name; i++) {
 		candidates.push_back(storage_version_info[i].version_name);
 	}

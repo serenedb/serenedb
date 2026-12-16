@@ -20,7 +20,7 @@ namespace duckdb {
 class Uhugeint {
 public:
 	//! Convert a uhugeint object to a string
-	static string ToString(uhugeint_t input);
+	static std::string ToString(uhugeint_t input);
 
 	template <class T>
 	DUCKDB_API static bool TryCast(uhugeint_t input, T &result);

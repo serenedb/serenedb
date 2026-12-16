@@ -157,7 +157,7 @@ S3UploadConfig S3UploadConfig::ReadFrom(optional_ptr<FileOpener> opener, const S
 	Value value;
 
 	if (FileOpener::TryGetCurrentSetting(opener, "s3_uploader_max_filesize", value)) {
-		uploader_max_filesize = DBConfig::ParseMemoryLimit(value.GetValue<string>());
+		uploader_max_filesize = DBConfig::ParseMemoryLimit(value.GetValue<std::string>());
 	} else {
 		uploader_max_filesize = S3UploadConfig::DEFAULT_MAX_FILESIZE;
 	}
@@ -222,7 +222,7 @@ void S3Settings::Register(DBConfig &config) {
 	    "s3_url_scheme_aliases",
 	    "Additional URL schemes routed to the S3-compatible filesystem (e.g. ['oss', 'cos']). "
 	    "Can only be set globally; secrets for aliased schemes need an explicit SCOPE.",
-	    LogicalType::LIST(LogicalType::VARCHAR), Value::LIST(LogicalType::VARCHAR, vector<Value>()),
+	    LogicalType::LIST(LogicalType::VARCHAR), Value::LIST(LogicalType::VARCHAR, std::vector<Value>()),
 	    [](ClientContext &context, SetScope scope, Value &parameter) {
 		    if (scope == SetScope::SESSION || scope == SetScope::LOCAL) {
 			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
@@ -276,7 +276,7 @@ void S3Settings::Register(DBConfig &config) {
 }
 
 void S3Settings::Initialize(DBConfig &config) {
-	auto provider = make_uniq<AWSEnvironmentCredentialsProvider>(config);
+	auto provider = std::make_unique<AWSEnvironmentCredentialsProvider>(config);
 	provider->SetAll();
 }
 

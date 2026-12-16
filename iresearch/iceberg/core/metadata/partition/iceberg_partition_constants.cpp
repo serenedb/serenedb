@@ -31,8 +31,8 @@ optional_ptr<const LogicalType> IcebergPartitionConstants::GetType(int32_t field
 	return source_type;
 }
 
-unordered_map<int32_t, Value> IcebergPartitionConstants::Resolve(int32_t spec_id,
-                                                                 const vector<IcebergPartitionInfo> &partition_values,
+irs::containers::NodeHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(int32_t spec_id,
+                                                                 const std::vector<IcebergPartitionInfo> &partition_values,
                                                                  const IcebergTableMetadata &metadata,
                                                                  const IcebergTableSchema &schema) {
 	auto spec = metadata.partition_specs.find(spec_id);
@@ -40,11 +40,11 @@ unordered_map<int32_t, Value> IcebergPartitionConstants::Resolve(int32_t spec_id
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
 		                ERR_MSG("'partition_spec_id' ", spec_id, " doesn't exist in the metadata"));
 	}
-	unordered_map<int32_t, idx_t> field_indexes;
+	irs::containers::NodeHashMap<int32_t, idx_t> field_indexes;
 	for (idx_t i = 0; i < spec->second.fields.size(); i++) {
 		field_indexes[spec->second.fields[i].source_id] = i;
 	}
-	unordered_map<int32_t, Value> constants;
+	irs::containers::NodeHashMap<int32_t, Value> constants;
 	for (auto &item : field_indexes) {
 		auto &field = spec->second.fields[item.second];
 		if (field.transform != IcebergTransformType::IDENTITY) {

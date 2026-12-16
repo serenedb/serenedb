@@ -165,7 +165,7 @@ FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
                               " rows against a limit of ", t.limit));
     }
   }
-  auto chunk = duckdb::make_uniq<duckdb::DataChunk>();
+  auto chunk = std::make_unique<duckdb::DataChunk>();
   chunk->Initialize(ctx, g.projected_types, hits.size());
   if (tmp.ColumnCount() == 0) {
     tmp.Initialize(ctx, g.projected_types);
@@ -281,7 +281,7 @@ void FetchAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
   duckdb::TaskExecutor executor{ctx};
   for (size_t i = 1; i < fetchers; ++i) {
     executor.ScheduleTask(
-      duckdb::make_uniq<FetchTask>(executor, ctx, g, l.offsets_entries));
+      std::make_unique<FetchTask>(executor, ctx, g, l.offsets_entries));
   }
   FetchUnits(ctx, g, l, l.fetch_tmp);
   executor.WorkOnTasks();
@@ -323,7 +323,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
                  RankedLocalState& l) {
   auto& t = g.topk;
   const auto total = t.answer.size();
-  l.answer_chunk = duckdb::make_uniq<duckdb::DataChunk>();
+  l.answer_chunk = std::make_unique<duckdb::DataChunk>();
   l.answer_chunk->Initialize(ctx, g.projected_types,
                              std::max<size_t>(1, total));
   std::vector<irs::ScoreDoc> row_hits;

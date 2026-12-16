@@ -22,10 +22,10 @@ std::string_view MergeQueryNode::ActionConditionToString(MergeActionCondition co
 	}
 }
 
-string MergeQueryNode::ToString() const {
-	const auto action_list = absl::StrJoin(actions, "", [](string *out, const auto &entry) {
+std::string MergeQueryNode::ToString() const {
+	const auto action_list = absl::StrJoin(actions, "", [](std::string *out, const auto &entry) {
 		const auto condition = MergeQueryNode::ActionConditionToString(entry.first);
-		out->append(absl::StrJoin(entry.second, "", [&](string *entry_out, const auto &action) {
+		out->append(absl::StrJoin(entry.second, "", [&](std::string *entry_out, const auto &action) {
 			absl::StrAppend(entry_out, " ", condition, " ", action->ToString());
 		}));
 	});
@@ -85,8 +85,8 @@ bool MergeQueryNode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> MergeQueryNode::Copy() const {
-	auto result = make_uniq<MergeQueryNode>();
+std::unique_ptr<QueryNode> MergeQueryNode::Copy() const {
+	auto result = std::make_unique<MergeQueryNode>();
 	result->target = target ? target->Copy() : nullptr;
 	result->source = source ? source->Copy() : nullptr;
 	result->join_condition = join_condition ? join_condition->Copy() : nullptr;

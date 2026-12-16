@@ -381,7 +381,7 @@ size_t Utf8Proc::RenderWidth(std::string_view str) {
 	return render_width;
 }
 
-bool Utf8Proc::ValidUpperBound(std::string_view str, string &result) {
+bool Utf8Proc::ValidUpperBound(std::string_view str, std::string &result) {
 	if (str.empty()) {
 		return false;
 	}
@@ -396,7 +396,7 @@ bool Utf8Proc::ValidUpperBound(std::string_view str, string &result) {
 
 	const uint8_t lead = data[start];
 	if (!IsLead(lead)) {
-		result = string(str.data(), start);
+		result = std::string(str.data(), start);
 		return FindNextLegalUTF8(result);
 	}
 	const int total_len = ClassifyLead(lead).claimed;
@@ -411,7 +411,7 @@ bool Utf8Proc::ValidUpperBound(std::string_view str, string &result) {
 	return FindNextLegalUTF8(result);
 }
 
-bool Utf8Proc::ValidLowerBound(std::string_view str, string &result) {
+bool Utf8Proc::ValidLowerBound(std::string_view str, std::string &result) {
 	size_t invalid_pos;
 	if (Analyze(str.data(), str.size(), nullptr, &invalid_pos) != UnicodeType::INVALID) {
 		result = str;
@@ -424,7 +424,7 @@ bool Utf8Proc::ValidLowerBound(std::string_view str, string &result) {
 	return true;
 }
 
-bool Utf8Proc::FindNextLegalUTF8(string &str) {
+bool Utf8Proc::FindNextLegalUTF8(std::string &str) {
 	while (!str.empty()) {
 		// Find the start of the last codepoint.
 		idx_t last_codepoint_start;
@@ -446,7 +446,7 @@ bool Utf8Proc::FindNextLegalUTF8(string &str) {
 			char cp_bytes[4];
 			int cp_size;
 			Utf8Proc::CodepointToUtf8(0xE000, cp_size, cp_bytes);
-			str = str.substr(0, last_codepoint_start) + string(cp_bytes, static_cast<idx_t>(cp_size));
+			str = str.substr(0, last_codepoint_start) + std::string(cp_bytes, static_cast<idx_t>(cp_size));
 			return true;
 		}
 		int codepoint_size;
@@ -461,7 +461,7 @@ bool Utf8Proc::FindNextLegalUTF8(string &str) {
 		int next_codepoint_size;
 		if (Utf8Proc::CodepointToUtf8(codepoint, next_codepoint_size, next_codepoint_text)) {
 			auto s = static_cast<idx_t>(next_codepoint_size);
-			str = str.substr(0, last_codepoint_start) + string(next_codepoint_text, s);
+			str = str.substr(0, last_codepoint_start) + std::string(next_codepoint_text, s);
 			return true;
 		}
 		// Last codepoint was U+10FFFF; pop it and try the preceding one.

@@ -26,7 +26,7 @@ ClickHouseInsert::ClickHouseInsert(PhysicalPlan &physical_plan, LogicalOperator 
 }
 
 ClickHouseInsert::ClickHouseInsert(PhysicalPlan &physical_plan, LogicalOperator &op, SchemaCatalogEntry &schema,
-                                   unique_ptr<BoundCreateTableInfo> info)
+                                   std::unique_ptr<BoundCreateTableInfo> info)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(nullptr), schema(&schema),
       info(std::move(info)) {
 }
@@ -41,15 +41,15 @@ public:
 
 	ClickHouseTableEntry &table;
 	idx_t insert_count;
-	string qualified_table;
-	vector<string> column_names;
-	vector<string> column_types;
+	std::string qualified_table;
+	std::vector<std::string> column_names;
+	std::vector<std::string> column_types;
 	//! The connector's DuckDB-side mapping of column_types; Sink casts incoming
 	//! chunks to these before the byte-level append (see the CTAS note there).
-	vector<LogicalType> expected_types;
+	std::vector<LogicalType> expected_types;
 };
 
-unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(ClientContext &context) const {
 	optional_ptr<ClickHouseTableEntry> insert_table;
 	if (!table) {
 		auto &schema_ref = *schema.get_mutable();
@@ -58,7 +58,7 @@ unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(ClientContext &
 	} else {
 		insert_table = &table.get_mutable()->Cast<ClickHouseTableEntry>();
 	}
-	auto result = make_uniq<ClickHouseInsertGlobalState>(*insert_table);
+	auto result = std::make_unique<ClickHouseInsertGlobalState>(*insert_table);
 	result->qualified_table = absl::StrCat(ClickHouseQuoteIdentifier(insert_table->database), ".",
 	                                       ClickHouseQuoteIdentifier(insert_table->table));
 
@@ -140,12 +140,12 @@ SourceResultType ClickHouseInsert::GetDataInternal(ExecutionContext &context, Da
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string ClickHouseInsert::GetName() const {
+std::string ClickHouseInsert::GetName() const {
 	return table ? "CLICKHOUSE_INSERT" : "CLICKHOUSE_CREATE_TABLE_AS";
 }
 
-InsertionOrderPreservingMap<string> ClickHouseInsert::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> ClickHouseInsert::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table ? table->name.GetIdentifierName() : info->Base().GetTableName().GetIdentifierName();
 	return result;
 }

@@ -64,7 +64,7 @@ static const Expression &InconsistentPart(const Expression &expr) {
 	return expr;
 }
 
-unique_ptr<Expression> IndexBinder::BindKey(unique_ptr<ParsedExpression> &key) {
+std::unique_ptr<Expression> IndexBinder::BindKey(std::unique_ptr<ParsedExpression> &key) {
 	// The expressions are bound again when the index is loaded, so they cannot depend on the session or the query
 	// they are bound in (e.g. now(), getvariable()) - such functions are folded to constants while binding.
 	auto &properties = binder.GetStatementProperties();
@@ -87,7 +87,7 @@ unique_ptr<Expression> IndexBinder::BindKey(unique_ptr<ParsedExpression> &key) {
 	return result;
 }
 
-BindResult IndexBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult IndexBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::WINDOW:
@@ -103,7 +103,7 @@ BindResult IndexBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, i
 	}
 }
 
-string IndexBinder::UnsupportedAggregateMessage() {
+std::string IndexBinder::UnsupportedAggregateMessage() {
 	return "aggregate functions are not allowed in index expressions";
 }
 

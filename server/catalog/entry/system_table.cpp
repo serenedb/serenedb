@@ -44,7 +44,7 @@
 namespace sdb::catalog {
 namespace {
 
-duckdb::unique_ptr<duckdb::CatalogEntry> MakeTable(
+std::unique_ptr<duckdb::CatalogEntry> MakeTable(
   duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
   const pg::SystemTable& table) {
   duckdb::CreateTableInfo info{schema, duckdb::Identifier{table.Sql().name}};
@@ -54,13 +54,13 @@ duckdb::unique_ptr<duckdb::CatalogEntry> MakeTable(
   for (duckdb::idx_t i = 0; i < table.Sql().columns.size(); ++i) {
     if (table.Sql().columns[i].not_null) {
       info.constraints.emplace_back(
-        duckdb::make_uniq<duckdb::NotNullConstraint>(duckdb::LogicalIndex{i}));
+        std::make_unique<duckdb::NotNullConstraint>(duckdb::LogicalIndex{i}));
     }
   }
-  return duckdb::make_uniq<SystemTableEntry>(catalog, schema, info, table);
+  return std::make_unique<SystemTableEntry>(catalog, schema, info, table);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> MakeView(
+std::unique_ptr<duckdb::CatalogEntry> MakeView(
   duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
   const pg::StaticView* view) {
   if (!view) {
@@ -68,13 +68,13 @@ duckdb::unique_ptr<duckdb::CatalogEntry> MakeView(
   }
   auto info = view->info->Copy();
   info->oid = view->oid;
-  auto entry = duckdb::make_uniq<SystemViewEntry>(
+  auto entry = std::make_unique<SystemViewEntry>(
     catalog, schema, info->Cast<duckdb::CreateViewInfo>(), *view);
   entry->permissions = view->permissions;
   return entry;
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> MakeMacro(
+std::unique_ptr<duckdb::CatalogEntry> MakeMacro(
   duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
   const duckdb::CreateMacroInfo* function, duckdb::MacroType kind) {
   if (!function) {
@@ -84,10 +84,10 @@ duckdb::unique_ptr<duckdb::CatalogEntry> MakeMacro(
   auto& macro_info = copy->Cast<duckdb::CreateMacroInfo>();
   macro_info.oid = function->oid;
   if (kind == duckdb::MacroType::SCALAR_MACRO) {
-    return duckdb::make_uniq<duckdb::ScalarMacroCatalogEntry>(catalog, schema,
+    return std::make_unique<duckdb::ScalarMacroCatalogEntry>(catalog, schema,
                                                               macro_info);
   }
-  return duckdb::make_uniq<duckdb::TableMacroCatalogEntry>(catalog, schema,
+  return std::make_unique<duckdb::TableMacroCatalogEntry>(catalog, schema,
                                                            macro_info);
 }
 
@@ -104,7 +104,7 @@ class SystemEntryGenerator final : public duckdb::DefaultGenerator {
                        duckdb::CatalogType set)
     : DefaultGenerator{catalog}, _schema{schema}, _set{set} {}
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
+  std::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
     duckdb::CatalogTransaction, const duckdb::Identifier& name) final {
     const auto& schema = _schema.name.GetIdentifierName();
     const auto& entry = name.GetIdentifierName();
@@ -119,8 +119,8 @@ class SystemEntryGenerator final : public duckdb::DefaultGenerator {
     return MakeView(catalog, _schema, pg::GetSystemView(schema, entry));
   }
 
-  duckdb::vector<duckdb::Identifier> GetDefaultEntries() final {
-    duckdb::vector<duckdb::Identifier> names;
+  std::vector<duckdb::Identifier> GetDefaultEntries() final {
+    std::vector<duckdb::Identifier> names;
     const auto& schema = _schema.name.GetIdentifierName();
     if (_set != duckdb::CatalogType::TABLE_ENTRY) {
       pg::VisitSystemFunctions(
@@ -163,7 +163,7 @@ const duckdb::ColumnList& SystemTableEntry::GetColumns() const {
 }
 
 duckdb::TableFunction SystemTableEntry::GetScanFunction(
-  duckdb::ClientContext&, duckdb::unique_ptr<duckdb::FunctionData>& bind_data) {
+  duckdb::ClientContext&, std::unique_ptr<duckdb::FunctionData>& bind_data) {
   return pg::BindSystemTableScan(*this, bind_data);
 }
 
@@ -195,7 +195,7 @@ SystemViewEntry::SystemViewEntry(duckdb::Catalog& catalog,
                                  const pg::StaticView& view)
   : duckdb::ViewCatalogEntry{catalog, schema, info}, _view{view} {}
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo()
+std::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo()
   const {
   return _view.columns.atomic_load();
 }
@@ -210,8 +210,8 @@ void SystemViewEntry::BindView(duckdb::ClientContext& context,
 }
 
 void SystemViewEntry::UpdateBinding(
-  const duckdb::vector<duckdb::LogicalType>& types,
-  const duckdb::vector<duckdb::Identifier>& names) {
+  const std::vector<duckdb::LogicalType>& types,
+  const std::vector<duckdb::Identifier>& names) {
   const auto columns = GetColumnInfo();
   if (columns && columns->types == types && columns->names == names) {
     return;
@@ -245,7 +245,7 @@ void MountSystemSchemas(SereneDBCatalog& catalog) {
          {duckdb::CatalogType::TABLE_ENTRY, duckdb::CatalogType::MACRO_ENTRY,
           duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
       schema.Set(set).SetDefaults(
-        duckdb::make_uniq<SystemEntryGenerator>(catalog, schema, set));
+        std::make_unique<SystemEntryGenerator>(catalog, schema, set));
     }
     if (catalog.GetAttached().IsTemporary()) {
       continue;

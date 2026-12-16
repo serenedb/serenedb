@@ -12,7 +12,7 @@
 namespace duckdb {
 
 struct ICUTableRange {
-	using CalendarPtr = unique_ptr<Calendar>;
+	using CalendarPtr = std::unique_ptr<Calendar>;
 
 	struct ICURangeBindData : public TableFunctionData {
 		ICURangeBindData(const ICURangeBindData &other)
@@ -20,7 +20,7 @@ struct ICUTableRange {
 		      calendar(other.calendar->Copy()), cardinality(other.cardinality) {
 		}
 
-		explicit ICURangeBindData(ClientContext &context, const vector<Value> &inputs)
+		explicit ICURangeBindData(ClientContext &context, const std::vector<Value> &inputs)
 		    : cal_setting("gregorian"), cardinality(0) {
 			context.TryGetCurrentSetting("TimeZone", tz_setting);
 			context.TryGetCurrentSetting("Calendar", cal_setting);
@@ -58,8 +58,8 @@ struct ICUTableRange {
 			cardinality = idx_t(delta / increment);
 		}
 
-		string tz_setting;
-		string cal_setting;
+		std::string tz_setting;
+		std::string cal_setting;
 		CalendarPtr calendar;
 		idx_t cardinality;
 	};
@@ -67,9 +67,9 @@ struct ICUTableRange {
 	//! Progress of a range used as a source (i.e. with a single input row)
 	struct ICURangeGlobalState : public GlobalTableFunctionState {
 		//! The bounds of the range, and the timestamp that is generated next
-		atomic<int64_t> start {0};
-		atomic<int64_t> end {0};
-		atomic<int64_t> current {0};
+		std::atomic<int64_t> start {0};
+		std::atomic<int64_t> end {0};
+		std::atomic<int64_t> current {0};
 
 		void Initialize(timestamp_tz_t start_p, timestamp_tz_t end_p) {
 			start.store(start_p.value, std::memory_order_relaxed);
@@ -161,9 +161,9 @@ struct ICUTableRange {
 	}
 
 	template <bool GENERATE_SERIES>
-	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
-		auto result = make_uniq<ICURangeBindData>(context, input.inputs);
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
+	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+		auto result = std::make_unique<ICURangeBindData>(context, input.inputs);
 
 		return_types.push_back(LogicalType::TIMESTAMP_TZ);
 		if (GENERATE_SERIES) {
@@ -174,15 +174,15 @@ struct ICUTableRange {
 		return std::move(result);
 	}
 
-	static unique_ptr<LocalTableFunctionState> RangeDateTimeLocalInit(ExecutionContext &context,
+	static std::unique_ptr<LocalTableFunctionState> RangeDateTimeLocalInit(ExecutionContext &context,
 	                                                                  TableFunctionInitInput &input,
 	                                                                  GlobalTableFunctionState *global_state) {
-		return make_uniq<ICURangeLocalState>(global_state);
+		return std::make_unique<ICURangeLocalState>(global_state);
 	}
 
-	static unique_ptr<GlobalTableFunctionState> RangeDateTimeGlobalInit(ClientContext &context,
+	static std::unique_ptr<GlobalTableFunctionState> RangeDateTimeGlobalInit(ClientContext &context,
 	                                                                    TableFunctionInitInput &input) {
-		return make_uniq<ICURangeGlobalState>();
+		return std::make_unique<ICURangeGlobalState>();
 	}
 
 	static double Progress(ClientContext &context, const FunctionData *bind_data,
@@ -197,12 +197,12 @@ struct ICUTableRange {
 		return 100.0 * MaxValue<double>(MinValue<double>(fraction, 1.0), 0.0);
 	}
 
-	static unique_ptr<NodeStatistics> Cardinality(ClientContext &context, const FunctionData *bind_data_p) {
+	static std::unique_ptr<NodeStatistics> Cardinality(ClientContext &context, const FunctionData *bind_data_p) {
 		if (!bind_data_p) {
 			return nullptr;
 		}
 		auto &bind_data = bind_data_p->Cast<ICURangeBindData>();
-		return make_uniq<NodeStatistics>(bind_data.cardinality, bind_data.cardinality);
+		return std::make_unique<NodeStatistics>(bind_data.cardinality, bind_data.cardinality);
 	}
 
 	template <bool GENERATE_SERIES>

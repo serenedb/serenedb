@@ -271,8 +271,8 @@ public:
 	SelectionVector seq_sel_vec;
 };
 
-unique_ptr<OperatorState> PerfectHashJoinExecutor::GetOperatorState(ExecutionContext &context) {
-	auto state = make_uniq<PerfectHashJoinState>(context.client, join);
+std::unique_ptr<OperatorState> PerfectHashJoinExecutor::GetOperatorState(ExecutionContext &context) {
+	auto state = std::make_unique<PerfectHashJoinState>(context.client, join);
 	return std::move(state);
 }
 

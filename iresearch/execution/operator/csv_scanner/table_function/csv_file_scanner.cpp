@@ -9,11 +9,11 @@
 namespace duckdb {
 
 CSVFileScan::CSVFileScan(ClientContext &context, const OpenFileInfo &file_p, CSVReaderOptions options_p,
-                         const MultiFileOptions &file_options, const vector<Identifier> &names,
-                         const vector<LogicalType> &types, CSVSchema &file_schema, bool per_file_single_threaded,
-                         shared_ptr<CSVBufferManager> buffer_manager_p, bool fixed_schema)
+                         const MultiFileOptions &file_options, const std::vector<Identifier> &names,
+                         const std::vector<LogicalType> &types, CSVSchema &file_schema, bool per_file_single_threaded,
+                         std::shared_ptr<CSVBufferManager> buffer_manager_p, bool fixed_schema)
     : file(file_p), buffer_manager(std::move(buffer_manager_p)),
-      error_handler(make_shared_ptr<CSVErrorHandler>(options_p.ignore_errors.GetValue(), options_p.RejectTolerance())),
+      error_handler(std::make_shared<CSVErrorHandler>(options_p.ignore_errors.GetValue(), options_p.RejectTolerance())),
       options(std::move(options_p)) {
 	// Initialize Buffer Manager
 	if (!buffer_manager) {
@@ -45,10 +45,10 @@ CSVFileScan::CSVFileScan(ClientContext &context, const OpenFileInfo &file_p, CSV
 		options.dialect_options.state_machine_options.new_line =
 		    CSVSniffer::DetectNewLineDelimiter(*buffer_manager, options);
 	}
-	state_machine = make_shared_ptr<CSVStateMachine>(options);
+	state_machine = std::make_shared<CSVStateMachine>(options);
 }
 
-void CSVFileScan::SetNamesAndTypes(const vector<Identifier> &names_p, const vector<LogicalType> &types_p) {
+void CSVFileScan::SetNamesAndTypes(const std::vector<Identifier> &names_p, const std::vector<LogicalType> &types_p) {
 	names = IdentifiersToStrings(names_p);
 	types = types_p;
 	columns = MultiFileColumnDefinition::ColumnsFromNamesAndTypes(names_p, types);
@@ -96,17 +96,17 @@ void CSVFileScan::InitializeFileNamesTypes() {
 
 	// We sort the types on the order of the parsed chunk
 	absl::c_sort(projection_ids);
-	vector<LogicalType> sorted_types;
+	std::vector<LogicalType> sorted_types;
 	for (idx_t i = 0; i < projection_ids.size(); ++i) {
 		sorted_types.push_back(file_types[projection_ids[i].second]);
 	}
 	file_types = sorted_types;
 }
 
-const vector<string> &CSVFileScan::GetNames() {
+const std::vector<std::string> &CSVFileScan::GetNames() {
 	return names;
 }
-const vector<LogicalType> &CSVFileScan::GetTypes() {
+const std::vector<LogicalType> &CSVFileScan::GetTypes() {
 	return types;
 }
 

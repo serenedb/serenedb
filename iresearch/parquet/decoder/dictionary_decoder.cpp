@@ -12,11 +12,11 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
@@ -55,7 +55,7 @@ void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional
 	if (filter && CanFilter(*filter, *filter_state)) {
 		// no filter result yet - apply filter to the dictionary
 		// initialize the filter result - setting everything to false
-		filter_result = make_unsafe_uniq_array<bool>(duckdb_dictionary_size);
+		filter_result = std::make_unique<bool[]>(duckdb_dictionary_size);
 
 		// apply the filter
 		SelectionVector dict_sel;
@@ -74,7 +74,7 @@ void DictionaryDecoder::InitializePage() {
 	// where is it otherwise??
 	auto &block = reader.block;
 	auto dict_width = block->read<uint8_t>();
-	dict_decoder = make_uniq<RleBpDecoder>(block->ptr, block->len, dict_width);
+	dict_decoder = std::make_unique<RleBpDecoder>(block->ptr, block->len, dict_width);
 	block->inc(block->len);
 }
 

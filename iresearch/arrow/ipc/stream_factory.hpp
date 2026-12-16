@@ -33,9 +33,9 @@ public:
 	//! The schema of the arrow object, as a fresh copy the caller releases
 	void GetSchema(ArrowSchema &schema) override;
 	//! Called once when initializing Scan States, moves the reader into the stream
-	unique_ptr<ArrowArrayStreamWrapper> ProduceStream(ArrowStreamParameters &parameters) override;
+	std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(ArrowStreamParameters &parameters) override;
 	//! The projected top level columns in output order, empty when nothing is projected
-	static vector<idx_t> ProjectedColumnIndexes(const ArrowStreamParameters &parameters);
+	static std::vector<idx_t> ProjectedColumnIndexes(const ArrowStreamParameters &parameters);
 
 	//! Get the schema of the arrow object
 	void GetFileSchema(ArrowSchemaWrapper &schema) const;
@@ -47,15 +47,15 @@ public:
 	}
 
 	Allocator &allocator;
-	unique_ptr<IPCStreamReader> reader;
+	std::unique_ptr<IPCStreamReader> reader;
 };
 
 class BufferIPCStreamFactory final : public ArrowIPCStreamFactory {
 public:
-	explicit BufferIPCStreamFactory(ClientContext &context, const vector<ArrowIPCBuffer> &buffers);
+	explicit BufferIPCStreamFactory(ClientContext &context, const std::vector<ArrowIPCBuffer> &buffers);
 	void InitReader() override;
 
-	vector<ArrowIPCBuffer> buffers;
+	std::vector<ArrowIPCBuffer> buffers;
 };
 
 class FileIPCStreamFactory final : public ArrowIPCStreamFactory {
@@ -64,14 +64,14 @@ public:
 	FileIPCStreamFactory(ClientContext &context, OpenFileInfo file);
 	void InitReader() override;
 	//! Opens another reader with its own handle, for a scan that keeps its own position
-	unique_ptr<IPCFileStreamReader> OpenReader() const;
+	std::unique_ptr<IPCFileStreamReader> OpenReader() const;
 
 	FileSystem &fs;
 	TaskScheduler &scheduler;
 	QueryContext context;
 	OpenFileInfo file;
-	shared_ptr<MappedRowSource> rows;
-	shared_ptr<RowSource> host;
+	std::shared_ptr<MappedRowSource> rows;
+	std::shared_ptr<RowSource> host;
 };
 } // namespace ext_arrow
 } // namespace duckdb

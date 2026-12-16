@@ -56,19 +56,19 @@ public:
 	//! The (optionally qualified) name being looked up
 	QualifiedName name;
 	//! Backwards-compatible accessors pointing into the QualifiedName above
-	const string &catalog_name;
-	const string &schema_name;
-	const string &table_name;
+	const std::string &catalog_name;
+	const std::string &schema_name;
+	const std::string &table_name;
 	CatalogEntryRetriever &retriever;
 };
 
-typedef unique_ptr<TableRef> (*replacement_scan_t)(ClientContext &context, ReplacementScanInput &input,
+typedef std::unique_ptr<TableRef> (*replacement_scan_t)(ClientContext &context, ReplacementScanInput &input,
                                                    optional_ptr<ReplacementScanData> data);
 
 //! Replacement table scans are automatically attempted when a table name cannot be found in the schema
 //! This allows you to do e.g. SELECT * FROM 'filename.csv', and automatically convert this into a CSV scan
 struct ReplacementScan {
-	explicit ReplacementScan(replacement_scan_t function, unique_ptr<ReplacementScanData> data_p = nullptr)
+	explicit ReplacementScan(replacement_scan_t function, std::unique_ptr<ReplacementScanData> data_p = nullptr)
 	    : function(function), data(std::move(data_p)) {
 	}
 
@@ -87,8 +87,8 @@ struct ReplacementScan {
 	}
 
 	//! Joins every component of the name, which can be qualified deeper than [catalog, schema]
-	static string GetFullPath(const QualifiedName &name) {
-		string table_name;
+	static std::string GetFullPath(const QualifiedName &name) {
+		std::string table_name;
 		for (auto &component : name.Path()) {
 			if (component.empty()) {
 				continue;
@@ -98,12 +98,12 @@ struct ReplacementScan {
 		return table_name;
 	}
 
-	static string GetFullPath(ReplacementScanInput &input) {
+	static std::string GetFullPath(ReplacementScanInput &input) {
 		return GetFullPath(input.name);
 	}
 
 	replacement_scan_t function;
-	unique_ptr<ReplacementScanData> data;
+	std::unique_ptr<ReplacementScanData> data;
 };
 
 } // namespace duckdb

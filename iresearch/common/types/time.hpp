@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/text_form.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/datetime.hpp"
@@ -28,7 +28,7 @@ public:
 	                                      optional_ptr<int32_t> nanos = nullptr,
 	                                      optional_ptr<TextFailure> failure = nullptr);
 	DUCKDB_API static bool TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result,
-	                                        bool &has_offset, string_t &zone, optional<timestamp_t> &local,
+	                                        bool &has_offset, string_t &zone, std::optional<timestamp_t> &local,
 	                                        bool strict = false, optional_ptr<int32_t> nanos = nullptr,
 	                                        optional_ptr<TextFailure> failure = nullptr);
 	DUCKDB_API static bool TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result,
@@ -44,7 +44,7 @@ public:
 	DUCKDB_API static idx_t FieldsEnd(const char *buf, idx_t len);
 
 	//! Convert a UTC offset to ±HH[:MM]
-	DUCKDB_API static string ToUTCOffset(int hour_offset, int minute_offset);
+	DUCKDB_API static std::string ToUTCOffset(int hour_offset, int minute_offset);
 	static constexpr idx_t UTC_OFFSET_MAX_LENGTH = 1 + 2 + 1 + 2 + 1 + 2;
 	DUCKDB_API static idx_t WriteUTCOffset(int32_t offset_secs, bool seconds, char *data);
 
@@ -58,8 +58,8 @@ public:
 	DUCKDB_API static void Convert(dtime_t time, int32_t &out_hour, int32_t &out_min, int32_t &out_sec,
 	                               int32_t &out_micros);
 
-	DUCKDB_API static string ConversionError(std::string_view str);
-	DUCKDB_API static string ConversionError(string_t str);
+	DUCKDB_API static std::string ConversionError(std::string_view str);
+	DUCKDB_API static std::string ConversionError(string_t str);
 
 	DUCKDB_API static dtime_t FromTimeMs(int64_t time_ms);
 	DUCKDB_API static dtime_t FromTimeNs(int64_t time_ns);

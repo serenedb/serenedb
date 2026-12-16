@@ -24,12 +24,12 @@ namespace duckdb {
 
 // The access-mode parameter is deliberately unused: access control is delegated to
 // ClickHouse RBAC via the mapped remote user, not re-implemented client-side.
-ClickHouseCatalog::ClickHouseCatalog(AttachedDatabase &db_p, const string &connection_string, AccessMode access_mode_p,
+ClickHouseCatalog::ClickHouseCatalog(AttachedDatabase &db_p, const std::string &connection_string, AccessMode access_mode_p,
                                      ClientContext &context)
     : Catalog(db_p), params(ClickHouseConnectionParams::FromConnectionString(connection_string)),
       default_schema(params.database) {
 	// After `params` is set: the pool's CreateNewConnection reads GetConnectionParams().
-	connection_pool = make_shared_ptr<ClickHouseConnectionPool>(*this, context);
+	connection_pool = std::make_shared<ClickHouseConnectionPool>(*this, context);
 }
 
 ClickHouseCatalog::~ClickHouseCatalog() = default;
@@ -63,11 +63,11 @@ optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(CatalogTransaction tr
 		connection.Invalidate();
 		throw;
 	}
-	lock_guard<mutex> l(schema_lock);
+	absl::MutexLock l(schema_lock);
 	auto entry = schemas.find(info.GetQualifiedName().Schema().GetIdentifierName());
 	if (entry == schemas.end()) {
 		auto schema_entry =
-		    make_uniq<ClickHouseSchemaEntry>(*this, info, info.GetQualifiedName().Schema().GetIdentifierName());
+		    std::make_unique<ClickHouseSchemaEntry>(*this, info, info.GetQualifiedName().Schema().GetIdentifierName());
 		entry = schemas.emplace(info.GetQualifiedName().Schema().GetIdentifierName(), std::move(schema_entry)).first;
 	}
 	return entry->second.get();
@@ -89,7 +89,7 @@ void ClickHouseCatalog::DropSchema(ClientContext &context, DropInfo &info) {
 		connection.Invalidate();
 		throw;
 	}
-	lock_guard<mutex> l(schema_lock);
+	absl::MutexLock l(schema_lock);
 	auto it = schemas.find(info.GetQualifiedName().Name().GetIdentifierName());
 	if (it != schemas.end()) {
 		// Retire (do not destroy) the entry: a concurrently-bound statement may
@@ -101,26 +101,26 @@ void ClickHouseCatalog::DropSchema(ClientContext &context, DropInfo &info) {
 
 void ClickHouseCatalog::ClearCache() {
 	{
-		lock_guard<mutex> guard(describe_cache_lock);
+		absl::MutexLock guard(describe_cache_lock);
 		describe_cache.clear();
 	}
-	lock_guard<mutex> l(schema_lock);
+	absl::MutexLock l(schema_lock);
 	for (auto &entry : schemas) {
 		entry.second->ClearCache();
 	}
 }
 
-unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
+std::unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
                                                                TableCatalogEntry &table,
-                                                               unique_ptr<LogicalOperator> plan) {
+                                                               std::unique_ptr<LogicalOperator> plan) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 	                ERR_MSG("ClickHouse databases are read-only: CREATE INDEX not supported"));
 }
 
 void ClickHouseCatalog::ScanSchemas(ClientContext &context, std::function<void(SchemaCatalogEntry &)> callback) {
 	auto connection = connection_pool->GetConnection();
-	vector<string> schema_names;
-	const string sql = "SELECT name FROM system.databases";
+	std::vector<std::string> schema_names;
+	const std::string sql = "SELECT name FROM system.databases";
 	try {
 		connection->BeginSelect(context, sql);
 		while (auto block = connection->NextBlock()) {
@@ -146,12 +146,12 @@ void ClickHouseCatalog::ScanSchemas(ClientContext &context, std::function<void(S
 		throw;
 	}
 	for (auto &schema_name : schema_names) {
-		lock_guard<mutex> l(schema_lock);
+		absl::MutexLock l(schema_lock);
 		auto entry = schemas.find(schema_name);
 		if (entry == schemas.end()) {
 			CreateSchemaInfo info;
 			info.SetSchema(Identifier(schema_name));
-			auto schema_entry = make_uniq<ClickHouseSchemaEntry>(*this, info, schema_name);
+			auto schema_entry = std::make_unique<ClickHouseSchemaEntry>(*this, info, schema_name);
 			entry = schemas.emplace(schema_name, std::move(schema_entry)).first;
 		}
 		callback(*entry->second);
@@ -188,12 +188,12 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(CatalogTransact
 		}
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA), ERR_MSG("Schema with name \"", schema_name, "\" not found"));
 	}
-	lock_guard<mutex> l(schema_lock);
+	absl::MutexLock l(schema_lock);
 	auto entry = schemas.find(schema_name);
 	if (entry == schemas.end()) {
 		CreateSchemaInfo info;
 		info.SetSchema(Identifier(schema_name));
-		auto schema_entry = make_uniq<ClickHouseSchemaEntry>(*this, info, schema_name);
+		auto schema_entry = std::make_unique<ClickHouseSchemaEntry>(*this, info, schema_name);
 		entry = schemas.emplace(schema_name, std::move(schema_entry)).first;
 	}
 	return entry->second.get();
@@ -232,7 +232,7 @@ bool ClickHouseCatalog::InMemory() {
 	return false;
 }
 
-string ClickHouseCatalog::GetDBPath() {
+std::string ClickHouseCatalog::GetDBPath() {
 	return absl::StrCat(params.host, ":", params.port, "/", params.database);
 }
 

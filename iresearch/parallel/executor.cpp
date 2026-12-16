@@ -33,23 +33,23 @@
 namespace duckdb {
 
 Executor::DriverScope::DriverScope(Executor &executor_p) : executor(executor_p) {
-	lock_guard<mutex> slot_lock(executor.inline_task_lock);
+	absl::MutexLock slot_lock(executor.inline_task_lock);
 	executor.drivers.push_back(ThreadUtil::GetThreadId());
 }
 
 Executor::DriverScope::~DriverScope() {
-	lock_guard<mutex> slot_lock(executor.inline_task_lock);
+	absl::MutexLock slot_lock(executor.inline_task_lock);
 	auto entry = std::find(executor.drivers.rbegin(), executor.drivers.rend(), ThreadUtil::GetThreadId());
 	D_ASSERT(entry != executor.drivers.rend());
 	executor.drivers.erase(std::next(entry).base());
 }
 
-bool Executor::TrySubmitInlineTask(const shared_ptr<Task> &task_p) {
+bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
 	if (!caller_drives) {
 		return false;
 	}
 	{
-		lock_guard<mutex> slot_lock(inline_task_lock);
+		absl::MutexLock slot_lock(inline_task_lock);
 		if (inline_task) {
 			return false;
 		}
@@ -61,12 +61,12 @@ bool Executor::TrySubmitInlineTask(const shared_ptr<Task> &task_p) {
 			return true;
 		}
 	}
-	lock_guard<mutex> elock(executor_lock);
+	absl::MutexLock elock(executor_lock);
 	if (cancelled || !on_reschedule) {
 		return false;
 	}
 	{
-		lock_guard<mutex> slot_lock(inline_task_lock);
+		absl::MutexLock slot_lock(inline_task_lock);
 		if (inline_task) {
 			return false;
 		}
@@ -88,8 +88,8 @@ Executor &Executor::Get(ClientContext &context) {
 	return context.GetExecutor();
 }
 
-void Executor::AddEvent(shared_ptr<Event> event) {
-	lock_guard<mutex> elock(executor_lock);
+void Executor::AddEvent(std::shared_ptr<Event> event) {
+	absl::MutexLock elock(executor_lock);
 	if (cancelled) {
 		return;
 	}
@@ -97,33 +97,33 @@ void Executor::AddEvent(shared_ptr<Event> event) {
 }
 
 struct ScheduleEventData {
-	ScheduleEventData(const vector<shared_ptr<MetaPipeline>> &meta_pipelines, vector<shared_ptr<Event>> &events,
+	ScheduleEventData(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines, std::vector<std::shared_ptr<Event>> &events,
 	                  bool initial_schedule)
 	    : meta_pipelines(meta_pipelines), events(events), initial_schedule(initial_schedule) {
 	}
 
-	const vector<shared_ptr<MetaPipeline>> &meta_pipelines;
-	vector<shared_ptr<Event>> &events;
+	const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines;
+	std::vector<std::shared_ptr<Event>> &events;
 	bool initial_schedule;
 };
 
-static shared_ptr<Event> CreatePipelineScheduleEvent(const PipelineScheduleStage &stage, bool initial_schedule) {
+static std::shared_ptr<Event> CreatePipelineScheduleEvent(const PipelineScheduleStage &stage, bool initial_schedule) {
 	switch (stage.type) {
 	case PipelineScheduleStageType::INITIALIZE:
-		return make_shared_ptr<PipelineInitializeEvent>(stage.pipeline);
+		return std::make_shared<PipelineInitializeEvent>(stage.pipeline);
 	case PipelineScheduleStageType::EXECUTE: {
-		auto result = make_shared_ptr<PipelineEvent>(stage.pipeline);
+		auto result = std::make_shared<PipelineEvent>(stage.pipeline);
 		if (stage.pipeline->IsExternalInput()) {
 			stage.pipeline->SetExternalInputEvent(result);
 		}
 		return result;
 	}
 	case PipelineScheduleStageType::PREPARE_FINISH:
-		return make_shared_ptr<PipelinePrepareFinishEvent>(stage.pipeline);
+		return std::make_shared<PipelinePrepareFinishEvent>(stage.pipeline);
 	case PipelineScheduleStageType::FINISH:
-		return make_shared_ptr<PipelineFinishEvent>(stage.pipeline);
+		return std::make_shared<PipelineFinishEvent>(stage.pipeline);
 	case PipelineScheduleStageType::COMPLETE:
-		return make_shared_ptr<PipelineCompleteEvent>(stage.pipeline->executor, initial_schedule);
+		return std::make_shared<PipelineCompleteEvent>(stage.pipeline->executor, initial_schedule);
 	default:
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported pipeline schedule stage"));
 	}
@@ -164,30 +164,30 @@ void Executor::ScheduleEventsInternal(ScheduleEventData &event_data) {
 	}
 }
 
-void Executor::ScheduleEvents(const vector<shared_ptr<MetaPipeline>> &meta_pipelines) {
+void Executor::ScheduleEvents(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines) {
 	ScheduleEventData event_data(meta_pipelines, events, true);
 	ScheduleEventsInternal(event_data);
 }
 
-void Executor::VerifyScheduledEvents(const vector<shared_ptr<Event>> &events) {
+void Executor::VerifyScheduledEvents(const std::vector<std::shared_ptr<Event>> &events) {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
 	const idx_t count = events.size();
-	vector<reference<Event>> vertices;
+	std::vector<std::reference_wrapper<Event>> vertices;
 	vertices.reserve(count);
 	for (const auto &event : events) {
 		vertices.push_back(*event);
 	}
-	vector<bool> visited(count, false);
-	vector<bool> recursion_stack(count, false);
+	std::vector<bool> visited(count, false);
+	std::vector<bool> recursion_stack(count, false);
 	for (idx_t i = 0; i < count; i++) {
 		VerifyScheduledEventsInternal(i, vertices, visited, recursion_stack);
 	}
 #endif
 }
 
-void Executor::VerifyScheduledEventsInternal(const idx_t vertex, const vector<reference<Event>> &vertices,
-                                             vector<bool> &visited, vector<bool> &recursion_stack) {
+void Executor::VerifyScheduledEventsInternal(const idx_t vertex, const std::vector<std::reference_wrapper<Event>> &vertices,
+                                             std::vector<bool> &visited, std::vector<bool> &recursion_stack) {
 	D_ASSERT(!recursion_stack[vertex]); // this vertex is in the recursion stack: circular dependency!
 	if (visited[vertex]) {
 		return; // early out: we already visited this vertex
@@ -199,7 +199,7 @@ void Executor::VerifyScheduledEventsInternal(const idx_t vertex, const vector<re
 	}
 
 	// create a vector the indices of the adjacent events
-	vector<idx_t> adjacent;
+	std::vector<idx_t> adjacent;
 	const idx_t count = vertices.size();
 	for (auto parent : parents) {
 		idx_t i;
@@ -234,7 +234,7 @@ bool Executor::NextExecutor() {
 		return false;
 	}
 	root_pipelines[root_pipeline_idx]->Reset();
-	root_executor = make_uniq<PipelineExecutor>(context, *root_pipelines[root_pipeline_idx]);
+	root_executor = std::make_unique<PipelineExecutor>(context, *root_pipelines[root_pipeline_idx]);
 	root_pipeline_idx++;
 	return true;
 }
@@ -267,7 +267,7 @@ void Executor::VerifyPipelines() {
 #endif
 }
 
-void Executor::Initialize(unique_ptr<PhysicalOperator> physical_plan_p) {
+void Executor::Initialize(std::unique_ptr<PhysicalOperator> physical_plan_p) {
 	Reset();
 	owned_plan = std::move(physical_plan_p);
 	InitializeInternal(*owned_plan);
@@ -279,7 +279,7 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 	// schedules may skip the worker wake (Event::SetTasks).
 	DriverScope driver_scope(*this);
 	{
-		lock_guard<mutex> elock(executor_lock);
+		absl::MutexLock elock(executor_lock);
 		physical_plan = &plan;
 
 		this->profiler = ClientData::Get(context).profiler;
@@ -288,17 +288,17 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 
 		auto verify_progress = Settings::Get<DebugVerifyProgressSetting>(context);
 		if (verify_progress != DebugProgressVerification::NONE) {
-			progress_verifier = make_uniq<ProgressVerifier>(context, verify_progress,
+			progress_verifier = std::make_unique<ProgressVerifier>(context, verify_progress,
 			                                                Settings::Get<DebugVerifyProgressIgnoreSetting>(context));
 		}
 
 		// build and ready the pipelines
 		PipelineBuildState state;
-		auto root_pipeline = make_shared_ptr<MetaPipeline>(*this, state, nullptr);
+		auto root_pipeline = std::make_shared<MetaPipeline>(*this, state, nullptr);
 		root_pipeline->Build(*physical_plan);
 
 		// Resolve graph-dependent input modes after every pipeline and dependency has been constructed.
-		vector<shared_ptr<MetaPipeline>> to_schedule;
+		std::vector<std::shared_ptr<MetaPipeline>> to_schedule;
 		root_pipeline->GetMetaPipelines(to_schedule, true, true);
 		state.ResolveExternalInputs(to_schedule);
 
@@ -328,28 +328,28 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 }
 
 bool Executor::IsCancelled() {
-	lock_guard<mutex> elock(executor_lock);
+	absl::MutexLock elock(executor_lock);
 	return cancelled;
 }
 
 void Executor::CancelTasks() {
 	task.reset();
 	{
-		lock_guard<mutex> guard(result_buffer_lock);
+		absl::MutexLock guard(result_buffer_lock);
 		result_buffer.reset();
 	}
-	reference_map_t<Task, shared_ptr<Task>> to_destroy;
+	reference_map_t<Task, std::shared_ptr<Task>> to_destroy;
 	{
-		lock_guard<mutex> elock(executor_lock);
+		absl::MutexLock elock(executor_lock);
 		// mark the query as cancelled so tasks will early-out
 		cancelled = true;
 		to_destroy = std::move(to_be_rescheduled_tasks);
 		to_be_rescheduled_tasks.clear();
 	}
 	to_destroy.clear();
-	shared_ptr<Task> inline_to_destroy;
+	std::shared_ptr<Task> inline_to_destroy;
 	{
-		lock_guard<mutex> slot_lock(inline_task_lock);
+		absl::MutexLock slot_lock(inline_task_lock);
 		inline_to_destroy = std::move(inline_task);
 	}
 	inline_to_destroy.reset();
@@ -358,10 +358,10 @@ void Executor::CancelTasks() {
 #ifndef DUCKDB_NO_THREADS
 	if (producer) {
 		auto &scheduler = TaskScheduler::GetScheduler(context);
-		shared_ptr<Task> task_from_producer;
+		std::shared_ptr<Task> task_from_producer;
 		while (true) {
 			{
-				annotated_unique_lock<annotated_mutex> lk(producer->producer_lock);
+				std::unique_lock<absl::Mutex> lk(producer->producer_lock);
 				if (executor_tasks == 0) {
 					break;
 				}
@@ -382,9 +382,9 @@ void Executor::CancelTasks() {
 	}
 #endif
 	// Now safe to destroy pipelines, events and states — no tasks reference them
-	vector<shared_ptr<Pipeline>> finished;
+	std::vector<std::shared_ptr<Pipeline>> finished;
 	{
-		lock_guard<mutex> elock(executor_lock);
+		absl::MutexLock elock(executor_lock);
 		for (auto &rec_cte_ref : recursive_ctes) {
 			auto &rec_cte = rec_cte_ref.get().Cast<PhysicalRecursiveCTE>();
 			rec_cte.recursive_meta_pipeline.reset();
@@ -406,9 +406,9 @@ bool Executor::WorkOnTasks() {
 
 	bool did_work = false;
 	for (;;) {
-		shared_ptr<Task> task_from_producer;
+		std::shared_ptr<Task> task_from_producer;
 		{
-			lock_guard<mutex> slot_lock(inline_task_lock);
+			absl::MutexLock slot_lock(inline_task_lock);
 			task_from_producer = std::move(inline_task);
 		}
 		if (!task_from_producer && !scheduler.GetTaskFromProducer(*producer, task_from_producer)) {
@@ -424,7 +424,7 @@ bool Executor::WorkOnTasks() {
 	return did_work;
 }
 
-void Executor::SignalTaskRescheduled(lock_guard<mutex> &) {
+void Executor::SignalTaskRescheduled(absl::MutexLock &) {
 	if (on_reschedule) {
 		std::exchange(on_reschedule, {})();
 	}
@@ -438,7 +438,7 @@ void Executor::UnregisterTask() {
 			return;
 		}
 	}
-	const annotated_lock_guard<annotated_mutex> producer_lock(producer->producer_lock);
+	const absl::MutexLock producer_lock(producer->producer_lock);
 	executor_tasks--;
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
@@ -449,7 +449,7 @@ void Executor::UnregisterTask() {
 
 void Executor::WakeWaiters() {
 #ifndef DUCKDB_NO_THREADS
-	const annotated_lock_guard<annotated_mutex> producer_lock(producer->producer_lock);
+	const absl::MutexLock producer_lock(producer->producer_lock);
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
 #endif
@@ -469,7 +469,7 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 		auto end = TimePoint::Tick();
 		blocked_thread_time += NumericCast<idx_t>(TimePoint::ElapsedMicros(begin, end));
 		{
-			const annotated_lock_guard<annotated_mutex> producer_guard(producer->producer_lock);
+			const absl::MutexLock producer_guard(producer->producer_lock);
 			epoch = producer->epoch;
 		}
 		if (ExecutionIsFinished() || is_done()) {
@@ -488,7 +488,7 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 	const auto wait_begin = TimePoint::Tick();
 	{
 		TaskScheduler::BlockingScope blocking;
-		annotated_unique_lock<annotated_mutex> producer_guard(producer->producer_lock);
+		std::unique_lock<absl::Mutex> producer_guard(producer->producer_lock);
 		if (producer->epoch == epoch) {
 			producer->producer_cv.WaitWithTimeout(producer_guard.mutex(), absl::FromChrono(WAIT_TIME_MS));
 		}
@@ -497,10 +497,10 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 #endif
 }
 
-void Executor::RescheduleTask(shared_ptr<Task> &task_p) {
+void Executor::RescheduleTask(std::shared_ptr<Task> &task_p) {
 	// This function will spin lock until the task provided is added to the to_be_rescheduled_tasks
 	while (true) {
-		lock_guard<mutex> l(executor_lock);
+		absl::MutexLock l(executor_lock);
 		if (cancelled) {
 			return;
 		}
@@ -515,8 +515,8 @@ void Executor::RescheduleTask(shared_ptr<Task> &task_p) {
 	}
 }
 
-void Executor::AddToBeRescheduled(shared_ptr<Task> &task_p) {
-	lock_guard<mutex> l(executor_lock);
+void Executor::AddToBeRescheduled(std::shared_ptr<Task> &task_p) {
+	absl::MutexLock l(executor_lock);
 	if (cancelled) {
 		return;
 	}
@@ -538,7 +538,7 @@ void Executor::AddToBeRescheduled(shared_ptr<Task> &task_p) {
 }
 
 void Executor::NotifyDriver() {
-	lock_guard<mutex> l(executor_lock);
+	absl::MutexLock l(executor_lock);
 	if (on_reschedule) {
 		std::exchange(on_reschedule, {})();
 	}
@@ -558,7 +558,7 @@ QueryResultState Executor::ExecuteTask(std::function<void()> on_reschedule_arg) 
 	if (completed_pipelines < total_pipelines) {
 		if (!task) {
 			{
-				lock_guard<mutex> slot_lock(inline_task_lock);
+				absl::MutexLock slot_lock(inline_task_lock);
 				task = std::move(inline_task);
 			}
 			if (!task) {
@@ -602,9 +602,9 @@ QueryResultState Executor::ExecuteTask(std::function<void()> on_reschedule_arg) 
 }
 
 QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
-	lock_guard<mutex> l(executor_lock);
+	absl::MutexLock l(executor_lock);
 	{
-		lock_guard<mutex> slot_lock(inline_task_lock);
+		absl::MutexLock slot_lock(inline_task_lock);
 		if (inline_task) {
 			// A concurrent driver (e.g. a cancelling thread inside
 			// WorkOnTasks) filled the bypass slot after our fetch; loop
@@ -646,7 +646,7 @@ void Executor::FailExecution() {
 
 QueryResultState Executor::FinishExecution() {
 	D_ASSERT(!task);
-	lock_guard<mutex> elock(executor_lock);
+	absl::MutexLock elock(executor_lock);
 	if (progress_verifier && !HasError()) {
 		auto progress_error = progress_verifier->Finalize(pipelines);
 		if (!progress_error.empty()) {
@@ -665,11 +665,11 @@ QueryResultState Executor::FinishExecution() {
 }
 
 void Executor::Reset() {
-	lock_guard<mutex> elock(executor_lock);
+	absl::MutexLock elock(executor_lock);
 	physical_plan = nullptr;
 	cancelled = false;
 	{
-		lock_guard<mutex> slot_lock(inline_task_lock);
+		absl::MutexLock slot_lock(inline_task_lock);
 		inline_task.reset();
 	}
 	root_executor.reset();
@@ -685,12 +685,12 @@ void Executor::Reset() {
 	execution_result = QueryResultState::NOT_READY;
 }
 
-shared_ptr<Pipeline> Executor::CreateChildPipeline(Pipeline &current, PhysicalOperator &op) {
+std::shared_ptr<Pipeline> Executor::CreateChildPipeline(Pipeline &current, PhysicalOperator &op) {
 	D_ASSERT(!current.operators.empty());
 	D_ASSERT(op.IsSource());
 	// found another operator that is a source, schedule a child pipeline
 	// 'op' is the source, and the sink is the same
-	auto child_pipeline = make_shared_ptr<Pipeline>(*this);
+	auto child_pipeline = std::make_shared<Pipeline>(*this);
 	child_pipeline->sink = current.sink;
 	child_pipeline->source = &op;
 
@@ -705,7 +705,7 @@ shared_ptr<Pipeline> Executor::CreateChildPipeline(Pipeline &current, PhysicalOp
 	return child_pipeline;
 }
 
-vector<LogicalType> Executor::GetTypes() {
+std::vector<LogicalType> Executor::GetTypes() {
 	D_ASSERT(physical_plan);
 	return physical_plan->GetTypes();
 }
@@ -751,7 +751,7 @@ void Executor::Flush(ThreadContext &thread_context) {
 }
 
 idx_t Executor::GetPipelinesProgress(ProgressData &progress) { // LCOV_EXCL_START
-	lock_guard<mutex> elock(executor_lock);
+	absl::MutexLock elock(executor_lock);
 
 	progress.done = 0;
 	progress.total = 0;
@@ -779,13 +779,13 @@ bool Executor::HasStreamingResultCollector() {
 	return result_collector.IsStreaming();
 }
 
-void Executor::SetResultBuffer(shared_ptr<BufferedData> result_buffer_p) {
-	lock_guard<mutex> guard(result_buffer_lock);
+void Executor::SetResultBuffer(std::shared_ptr<BufferedData> result_buffer_p) {
+	absl::MutexLock guard(result_buffer_lock);
 	result_buffer = std::move(result_buffer_p);
 }
 
-shared_ptr<BufferedData> Executor::GetResultBuffer() {
-	lock_guard<mutex> guard(result_buffer_lock);
+std::shared_ptr<BufferedData> Executor::GetResultBuffer() {
+	absl::MutexLock guard(result_buffer_lock);
 	return result_buffer;
 }
 
@@ -811,7 +811,7 @@ bool Executor::ResultCollectorIsBlocked() {
 	// The sink state is published by a pipeline initialize task on a worker, under the
 	// operator lock. Read it under the same lock, or readiness is reported before GetResult
 	// has a state to fetch from
-	lock_guard<mutex> guard(result_collector.lock);
+	absl::MutexLock guard(result_collector.lock);
 	if (!result_collector.sink_state) {
 		return false;
 	}
@@ -819,7 +819,7 @@ bool Executor::ResultCollectorIsBlocked() {
 	return result_collector.IsStreaming();
 }
 
-unique_ptr<QueryResult> Executor::GetResult() {
+std::unique_ptr<QueryResult> Executor::GetResult() {
 	D_ASSERT(HasResultCollector());
 	auto &result_collector = physical_plan->Cast<PhysicalResultCollector>();
 	D_ASSERT(result_collector.sink_state);

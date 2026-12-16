@@ -1,6 +1,6 @@
 #include "iresearch/httpfs/http/httpfs_client.hpp"
 #include "iresearch/httpfs/http/http_state.hpp"
-#include "iresearch/common/thread_annotation/thread_annotation.hpp"
+#include <absl/base/thread_annotations.h>
 #include "iresearch/logging/logger.hpp"
 
 #define CPPHTTPLIB_OPENSSL_SUPPORT
@@ -34,7 +34,7 @@ static constexpr const char *CERT_FILE_LOCATIONS[] = {
     "/etc/ssl/cert.pem"};
 
 //! Grab the first path that exists, from a list of well-known locations
-string SelectCURLCertPath() {
+std::string SelectCURLCertPath() {
 	for (const auto &ca_file : CERT_FILE_LOCATIONS) {
 		struct stat buf;
 		if (stat(ca_file, &buf) == 0) {
@@ -59,7 +59,7 @@ static int SeekBody(void *userp, curl_off_t offset, int origin) {
 static size_t RequestHeaderCallback(char *contents, size_t size, size_t nmemb, void *userp) {
 	auto total_size = size * nmemb;
 	std::string_view header(char_ptr_cast(contents), total_size);
-	auto &header_collection = *static_cast<vector<HTTPHeaders> *>(userp);
+	auto &header_collection = *static_cast<std::vector<HTTPHeaders> *>(userp);
 
 	// Trim trailing \r\n
 	if (header.ends_with('\n')) {
@@ -73,12 +73,12 @@ static size_t RequestHeaderCallback(char *contents, size_t size, size_t nmemb, v
 	// so we push back a new header_collection and store headers from the redirect there.
 	if (header.starts_with("HTTP/")) {
 		header_collection.emplace_back();
-		header_collection.back().Insert("__RESPONSE_STATUS__", string(header));
+		header_collection.back().Insert("__RESPONSE_STATUS__", std::string(header));
 	}
 
 	idx_t colon_pos = header.find(':');
 
-	if (colon_pos != string::npos) {
+	if (colon_pos != std::string::npos) {
 		if (header_collection.empty()) {
 			header_collection.emplace_back();
 		}
@@ -86,7 +86,7 @@ static size_t RequestHeaderCallback(char *contents, size_t size, size_t nmemb, v
 		if (value.starts_with(' ')) {
 			value.remove_prefix(1);
 		}
-		header_collection.back().Append(string(header.substr(0, colon_pos)), string(value));
+		header_collection.back().Append(std::string(header.substr(0, colon_pos)), std::string(value));
 	}
 	// TODO: log headers that don't follow the header format
 
@@ -185,15 +185,15 @@ CURLURLHandle::~CURLURLHandle() {
 }
 
 struct RequestInfo {
-	string url = "";
-	string body = "";
+	std::string url = "";
+	std::string body = "";
 	uint16_t response_code = 0;
-	vector<HTTPHeaders> header_collection;
+	std::vector<HTTPHeaders> header_collection;
 };
 
 struct CURLGlobalState {
-	annotated_mutex lock;
-	idx_t client_count DUCKDB_GUARDED_BY(lock) = 0;
+	absl::Mutex lock;
+	idx_t client_count ABSL_GUARDED_BY(lock) = 0;
 };
 
 static CURLGlobalState &GetCURLGlobalState() {
@@ -207,7 +207,7 @@ private:
 		static void Configure(HTTPFSCurlClient &client, HTTPFSParams &params) {
 			client.state = params.state;
 			InitializeHandle(client, params);
-			client.request_info = make_uniq<RequestInfo>();
+			client.request_info = std::make_unique<RequestInfo>();
 			ConfigureCredentials(client, params);
 			ConfigureConnection(client, params);
 			ConfigureTimeoutsAndCallbacks(client, params);
@@ -222,7 +222,7 @@ private:
 				return;
 			}
 			HTTPFSCurlClient::InitCurlGlobal();
-			client.curl = make_uniq<CURLHandle>(params.ca_cert_file.empty());
+			client.curl = std::make_unique<CURLHandle>(params.ca_cert_file.empty());
 			client.transport_reuse_domain = reuse_domain;
 			client.resolved_cert_file_path = params.ca_cert_file.empty() ? SelectCURLCertPath() : params.ca_cert_file;
 		}
@@ -306,10 +306,10 @@ private:
 		}
 
 	public:
-		unique_ptr<HTTPResponse> Finish(CURLcode result) {
+		std::unique_ptr<HTTPResponse> Finish(CURLcode result) {
 			client.request_info->response_code = client.curl->GetResponseCode();
 			const bool include_body = !stream_content || client.request_info->response_code >= 400;
-			unique_ptr<HTTPResponse> response;
+			std::unique_ptr<HTTPResponse> response;
 			try {
 				if (error) {
 					std::rethrow_exception(error);
@@ -432,7 +432,7 @@ private:
 	};
 
 public:
-	HTTPFSCurlClient(HTTPFSParams &http_params, const string &proto_host_port)
+	HTTPFSCurlClient(HTTPFSParams &http_params, const std::string &proto_host_port)
 	    : HTTPClient(proto_host_port), curl_base_url(NewBaseUrl()) {
 		auto result = curl_url_set(curl_base_url.Get(), CURLUPART_URL, proto_host_port.c_str(), 0);
 		if (result != CURLUE_OK) {
@@ -468,7 +468,7 @@ public:
 		}
 	}
 
-	unique_ptr<HTTPResponse> Get(GetRequestInfo &info) override {
+	std::unique_ptr<HTTPResponse> Get(GetRequestInfo &info) override {
 		AddUserAgentIfAvailable(info.params.Cast<HTTPFSParams>(), info.headers);
 		ResetRequestInfo();
 		if (state) {
@@ -498,15 +498,15 @@ public:
 		}
 	}
 
-	unique_ptr<HTTPResponse> Put(PutRequestInfo &info) override {
+	std::unique_ptr<HTTPResponse> Put(PutRequestInfo &info) override {
 		return SendBody(info, "PUT");
 	}
 
-	unique_ptr<HTTPResponse> Patch(PatchRequestInfo &info) override {
+	std::unique_ptr<HTTPResponse> Patch(PatchRequestInfo &info) override {
 		return SendBody(info, "PATCH");
 	}
 
-	unique_ptr<HTTPResponse> Head(HeadRequestInfo &info) override {
+	std::unique_ptr<HTTPResponse> Head(HeadRequestInfo &info) override {
 		AddUserAgentIfAvailable(info.params.Cast<HTTPFSParams>(), info.headers);
 		ResetRequestInfo();
 		if (state) {
@@ -542,7 +542,7 @@ public:
 		return TransformBufferedResponseCurl(res);
 	}
 
-	unique_ptr<HTTPResponse> Delete(DeleteRequestInfo &info) override {
+	std::unique_ptr<HTTPResponse> Delete(DeleteRequestInfo &info) override {
 		AddUserAgentIfAvailable(info.params.Cast<HTTPFSParams>(), info.headers);
 		ResetRequestInfo();
 		if (state) {
@@ -576,7 +576,7 @@ public:
 		return TransformBufferedResponseCurl(res);
 	}
 
-	unique_ptr<HTTPResponse> Options(OptionsRequestInfo &info) override {
+	std::unique_ptr<HTTPResponse> Options(OptionsRequestInfo &info) override {
 		ResetRequestInfo();
 		if (state) {
 			state->RecordRequest(RequestType::OPTIONS_REQUEST);
@@ -604,7 +604,7 @@ public:
 		return TransformBufferedResponseCurl(res);
 	}
 
-	unique_ptr<HTTPResponse> Post(PostRequestInfo &info) override {
+	std::unique_ptr<HTTPResponse> Post(PostRequestInfo &info) override {
 		AddUserAgentIfAvailable(info.params.Cast<HTTPFSParams>(), info.headers);
 		ResetRequestInfo();
 		if (state) {
@@ -684,7 +684,7 @@ public:
 	}
 
 private:
-	unique_ptr<HTTPResponse> SendBody(BodyRequestInfo &info, const char *method) {
+	std::unique_ptr<HTTPResponse> SendBody(BodyRequestInfo &info, const char *method) {
 		AddUserAgentIfAvailable(info.params.Cast<HTTPFSParams>(), info.headers);
 		ResetRequestInfo();
 		if (state) {
@@ -743,7 +743,7 @@ private:
 		return TransformBufferedResponseCurl(res);
 	}
 
-	static void SetRequestURL(CURLURLHandle &url, const string &request_url, const string &request_path) {
+	static void SetRequestURL(CURLURLHandle &url, const std::string &request_url, const std::string &request_path) {
 		// A leading '//' is a network-path reference to the URL API, so set the complete URL in that case.
 		const auto &url_part = absl::StartsWith(request_path, "//") ? request_url : request_path;
 		auto result = curl_url_set(url.Get(), CURLUPART_URL, url_part.c_str(), CURLU_PATH_AS_IS);
@@ -775,9 +775,9 @@ private:
 		request_info->response_code = 0;
 	}
 
-	unique_ptr<HTTPResponse> TransformResponseCurl(CURLcode res, bool include_body = true) {
+	std::unique_ptr<HTTPResponse> TransformResponseCurl(CURLcode res, bool include_body = true) {
 		auto status_code = HTTPUtil::ToStatusCode(request_info->response_code);
-		auto response = make_uniq<HTTPResponse>(status_code);
+		auto response = std::make_unique<HTTPResponse>(status_code);
 		if (res != CURLcode::CURLE_OK) {
 			response->request_error = curl_easy_strerror(res);
 			long request_size = 0; // NOLINT(google-runtime-int): required by curl_easy_getinfo
@@ -806,7 +806,7 @@ private:
 		return response;
 	}
 
-	unique_ptr<HTTPResponse> TransformBufferedResponseCurl(CURLcode res) {
+	std::unique_ptr<HTTPResponse> TransformBufferedResponseCurl(CURLcode res) {
 		const auto bytes_received = request_info->body.size();
 		auto response = TransformResponseCurl(res);
 		if (state) {
@@ -835,7 +835,7 @@ private:
 
 	static void InitCurlGlobal() {
 		auto &state = GetCURLGlobalState();
-		annotated_lock_guard<annotated_mutex> lock(state.lock);
+		absl::MutexLock lock(state.lock);
 		if (state.client_count == 0) {
 			auto result = curl_global_init(CURL_GLOBAL_DEFAULT);
 			if (result != CURLE_OK) {
@@ -860,16 +860,16 @@ private:
 	}
 
 private:
-	unique_ptr<CURLHandle> curl;
+	std::unique_ptr<CURLHandle> curl;
 	optional_ptr<HTTPState> state;
-	unique_ptr<RequestInfo> request_info;
+	std::unique_ptr<RequestInfo> request_info;
 	CURLURLHandle curl_base_url;
 	//! Reuse domain used to configure the current connection.
 	optional_idx transport_reuse_domain;
-	string resolved_cert_file_path;
+	std::string resolved_cert_file_path;
 };
 
-unique_ptr<HTTPClient> HTTPFSCurlUtil::InitializeClient(HTTPParams &http_params, const string &proto_host_port) {
+std::unique_ptr<HTTPClient> HTTPFSCurlUtil::InitializeClient(HTTPParams &http_params, const std::string &proto_host_port) {
 	auto &httpfs_params = http_params.Cast<HTTPFSParams>();
 	httpfs_params.PrepareTransportReuseDomain();
 	if (connection_caching_enabled && http_params.logger &&
@@ -877,7 +877,7 @@ unique_ptr<HTTPClient> HTTPFSCurlUtil::InitializeClient(HTTPParams &http_params,
 		http_params.logger->WriteLog(HTTPFSInfoLogType::NAME, HTTPFSInfoLogType::LEVEL,
 		                             HTTPFSInfoLogType::ConstructLogMessage("connection_cache_miss", proto_host_port));
 	}
-	auto client = make_uniq<HTTPFSCurlClient>(httpfs_params, proto_host_port);
+	auto client = std::make_unique<HTTPFSCurlClient>(httpfs_params, proto_host_port);
 	return std::move(client);
 }
 
@@ -893,7 +893,7 @@ HTTPTransportReusePolicy HTTPFSCurlUtil::GetTransportReusePolicy() const {
 	return connection_caching_enabled ? HTTPTransportReusePolicy::SHARED : HTTPTransportReusePolicy::EPHEMERAL;
 }
 
-string HTTPFSCurlUtil::GetName() const {
+std::string HTTPFSCurlUtil::GetName() const {
 	return "HTTPFS-Curl";
 }
 

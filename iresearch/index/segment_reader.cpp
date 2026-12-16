@@ -80,7 +80,7 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
-                             duckdb::shared_ptr<duckdb::InputFile>&& file,
+                             std::shared_ptr<duckdb::InputFile>&& file,
                              SegmentMeta&& meta)
   : _db{&db},
     _file{std::move(file)},

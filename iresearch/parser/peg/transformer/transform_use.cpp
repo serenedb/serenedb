@@ -7,9 +7,9 @@
 namespace duckdb {
 
 // UseStatement <- 'USE' UseTarget
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformUseStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUseStatement(PEGTransformer &transformer,
                                                                       const QualifiedName &use_target) {
-	string value_str;
+	std::string value_str;
 	if (IsInvalidSchema(use_target.Schema())) {
 		value_str = SQLIdentifier::ToString(use_target.Name());
 	} else {
@@ -18,7 +18,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformUseStatement(PEGTransfo
 	}
 
 	auto value_expr = ConstantExpression::String(std::move(value_str));
-	return make_uniq<SetVariableStatement>("schema", std::move(value_expr), SetScope::AUTOMATIC);
+	return std::make_unique<SetVariableStatement>("schema", std::move(value_expr), SetScope::AUTOMATIC);
 }
 
 // UseTarget <- UseTargetCatalogSchema / SchemaName / CatalogName
@@ -40,7 +40,7 @@ QualifiedName PEGTransformerFactory::TransformCatalogNameAsUseTarget(PEGTransfor
 QualifiedName
 PEGTransformerFactory::TransformUseTargetCatalogSchema(PEGTransformer &transformer, const Identifier &catalog_name,
                                                        const Identifier &reserved_schema_name,
-                                                       const optional<vector<Identifier>> &dot_identifier) {
+                                                       const std::optional<std::vector<Identifier>> &dot_identifier) {
 	if (dot_identifier && !dot_identifier->empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected \"USE database\" or \"USE database.schema\""));
 	}

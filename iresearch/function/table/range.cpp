@@ -32,7 +32,7 @@ static void GetParameters(int64_t values[], idx_t value_count, hugeint_t &start,
 }
 
 struct RangeFunctionBindData : public TableFunctionData {
-	explicit RangeFunctionBindData(const vector<Value> &inputs, bool generate_series) : cardinality(0) {
+	explicit RangeFunctionBindData(const std::vector<Value> &inputs, bool generate_series) : cardinality(0) {
 		int64_t values[3];
 		for (idx_t i = 0; i < inputs.size(); i++) {
 			if (inputs[i].IsNull()) {
@@ -59,8 +59,8 @@ struct RangeFunctionBindData : public TableFunctionData {
 };
 
 template <bool GENERATE_SERIES, bool INTEGER_RESULT = false>
-static unique_ptr<FunctionData> RangeFunctionBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> RangeFunctionBind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(INTEGER_RESULT ? LogicalType::INTEGER : LogicalType::BIGINT);
 	if (GENERATE_SERIES) {
 		names.emplace_back("generate_series");
@@ -70,18 +70,18 @@ static unique_ptr<FunctionData> RangeFunctionBind(ClientContext &context, TableF
 	if (input.inputs.empty() || input.inputs.size() > 3) {
 		return nullptr;
 	}
-	return make_uniq<RangeFunctionBindData>(input.inputs, GENERATE_SERIES);
+	return std::make_unique<RangeFunctionBindData>(input.inputs, GENERATE_SERIES);
 }
 
 //! Progress of a range used as a source (i.e. with a single input row)
 struct RangeFunctionGlobalState : public GlobalTableFunctionState {
 	//! The number of values of the input rows, and the number of values that were generated
-	atomic<idx_t> total_values {0};
-	atomic<idx_t> generated_values {0};
+	std::atomic<idx_t> total_values {0};
+	std::atomic<idx_t> generated_values {0};
 	bool source = false;
 	idx_t max_threads = 1;
 	idx_t morsel_size = STANDARD_VECTOR_SIZE;
-	atomic<idx_t> next_index {0};
+	std::atomic<idx_t> next_index {0};
 
 	idx_t MaxThreads() const override {
 		return max_threads;
@@ -102,7 +102,7 @@ static idx_t RangeMorselCount(idx_t count, idx_t morsel_size) {
 	return MaxValue<idx_t>(1, count / morsel_size);
 }
 
-static bool NextRangeMorsel(atomic<idx_t> &next_index, idx_t morsel_size, idx_t count, idx_t &begin, idx_t &end,
+static bool NextRangeMorsel(std::atomic<idx_t> &next_index, idx_t morsel_size, idx_t count, idx_t &begin, idx_t &end,
                             idx_t &batch_index) {
 	auto start = next_index.fetch_add(morsel_size, std::memory_order_relaxed);
 	auto morsel_idx = start / morsel_size;
@@ -116,9 +116,9 @@ static bool NextRangeMorsel(atomic<idx_t> &next_index, idx_t morsel_size, idx_t 
 	return true;
 }
 
-static unique_ptr<GlobalTableFunctionState> RangeFunctionGlobalInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> RangeFunctionGlobalInit(ClientContext &context,
                                                                     TableFunctionInitInput &input) {
-	auto result = make_uniq<RangeFunctionGlobalState>();
+	auto result = std::make_unique<RangeFunctionGlobalState>();
 	if (input.bind_data) {
 		auto cardinality = input.bind_data->Cast<RangeFunctionBindData>().cardinality;
 		result->source = true;
@@ -160,14 +160,14 @@ struct RangeFunctionLocalState : public LocalTableFunctionState {
 	idx_t morsel_end = 0;
 	idx_t batch_index = 0;
 
-	vector<Vector> casted_parameters;
-	vector<VectorIterator<int64_t>> parameters;
+	std::vector<Vector> casted_parameters;
+	std::vector<VectorIterator<int64_t>> parameters;
 };
 
-static unique_ptr<LocalTableFunctionState> RangeFunctionLocalInit(ExecutionContext &context,
+static std::unique_ptr<LocalTableFunctionState> RangeFunctionLocalInit(ExecutionContext &context,
                                                                   TableFunctionInitInput &input,
                                                                   GlobalTableFunctionState *global_state) {
-	return make_uniq<RangeFunctionLocalState>(global_state);
+	return std::make_unique<RangeFunctionLocalState>(global_state);
 }
 
 static void ReadRangeParameters(DataChunk &input, RangeFunctionLocalState &state) {
@@ -333,19 +333,19 @@ static OperatorPartitionData RangeGetPartitionData(ClientContext &context, Table
 	return OperatorPartitionData(input.local_state->Cast<RangeFunctionLocalState>().batch_index);
 }
 
-unique_ptr<NodeStatistics> RangeCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+std::unique_ptr<NodeStatistics> RangeCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 	if (!bind_data_p) {
 		return nullptr;
 	}
 	auto &bind_data = bind_data_p->Cast<RangeFunctionBindData>();
-	return make_uniq<NodeStatistics>(bind_data.cardinality, bind_data.cardinality);
+	return std::make_unique<NodeStatistics>(bind_data.cardinality, bind_data.cardinality);
 }
 
 //===--------------------------------------------------------------------===//
 // Range (timestamp)
 //===--------------------------------------------------------------------===//
 struct RangeDateTimeBindData : public TableFunctionData {
-	RangeDateTimeBindData(const vector<Value> &inputs, bool generate_series) : cardinality(0) {
+	RangeDateTimeBindData(const std::vector<Value> &inputs, bool generate_series) : cardinality(0) {
 		timestamp_t bounds[2];
 		interval_t step;
 		for (idx_t i = 0; i < inputs.size(); i++) {
@@ -414,8 +414,8 @@ struct RangeDateTimeBindData : public TableFunctionData {
 };
 
 template <bool GENERATE_SERIES>
-static unique_ptr<FunctionData> RangeDateTimeBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> RangeDateTimeBind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.push_back(LogicalType::TIMESTAMP);
 	if (GENERATE_SERIES) {
 		names.emplace_back("generate_series");
@@ -425,23 +425,23 @@ static unique_ptr<FunctionData> RangeDateTimeBind(ClientContext &context, TableF
 	if (input.inputs.size() != 3) {
 		return nullptr;
 	}
-	return make_uniq<RangeDateTimeBindData>(input.inputs, GENERATE_SERIES);
+	return std::make_unique<RangeDateTimeBindData>(input.inputs, GENERATE_SERIES);
 }
 
-unique_ptr<NodeStatistics> RangeDateTimeCardinality(ClientContext &context, const FunctionData *bind_data_p) {
+std::unique_ptr<NodeStatistics> RangeDateTimeCardinality(ClientContext &context, const FunctionData *bind_data_p) {
 	if (!bind_data_p) {
 		return nullptr;
 	}
 	auto &bind_data = bind_data_p->Cast<RangeDateTimeBindData>();
-	return make_uniq<NodeStatistics>(bind_data.cardinality, bind_data.cardinality);
+	return std::make_unique<NodeStatistics>(bind_data.cardinality, bind_data.cardinality);
 }
 
 //! Progress of a timestamp range used as a source (i.e. with a single input row)
 struct RangeDateTimeGlobalState : public GlobalTableFunctionState {
 	//! The bounds of the range, and the timestamp that is generated next
-	atomic<int64_t> start {0};
-	atomic<int64_t> end {0};
-	atomic<int64_t> current {0};
+	std::atomic<int64_t> start {0};
+	std::atomic<int64_t> end {0};
+	std::atomic<int64_t> current {0};
 
 	bool sequenced = false;
 	timestamp_t sequence_start;
@@ -449,8 +449,8 @@ struct RangeDateTimeGlobalState : public GlobalTableFunctionState {
 	idx_t count = 0;
 	idx_t morsel_size = STANDARD_VECTOR_SIZE;
 	idx_t max_threads = 1;
-	atomic<idx_t> next_index {0};
-	atomic<idx_t> generated {0};
+	std::atomic<idx_t> next_index {0};
+	std::atomic<idx_t> generated {0};
 
 	idx_t MaxThreads() const override {
 		return max_threads;
@@ -463,9 +463,9 @@ struct RangeDateTimeGlobalState : public GlobalTableFunctionState {
 	}
 };
 
-static unique_ptr<GlobalTableFunctionState> RangeDateTimeGlobalInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> RangeDateTimeGlobalInit(ClientContext &context,
                                                                     TableFunctionInitInput &input) {
-	auto result = make_uniq<RangeDateTimeGlobalState>();
+	auto result = std::make_unique<RangeDateTimeGlobalState>();
 	if (input.bind_data) {
 		auto &bind_data = input.bind_data->Cast<RangeDateTimeBindData>();
 		if (bind_data.sequenced) {
@@ -593,10 +593,10 @@ static void GenerateRangeDateTimeParameters(DataChunk &input, idx_t row_id, Rang
 	result.inclusive_bound = GENERATE_SERIES;
 }
 
-static unique_ptr<LocalTableFunctionState> RangeDateTimeLocalInit(ExecutionContext &context,
+static std::unique_ptr<LocalTableFunctionState> RangeDateTimeLocalInit(ExecutionContext &context,
                                                                   TableFunctionInitInput &input,
                                                                   GlobalTableFunctionState *global_state) {
-	return make_uniq<RangeDateTimeLocalState>(global_state);
+	return std::make_unique<RangeDateTimeLocalState>(global_state);
 }
 
 static OperatorResultType RangeDateTimeSequence(RangeDateTimeLocalState &state, DataChunk &output) {

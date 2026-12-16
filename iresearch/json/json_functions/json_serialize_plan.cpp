@@ -34,15 +34,15 @@ struct JsonSerializePlanBindData : public FunctionData {
 	}
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return true;
 	}
 };
 
-static unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("json_serialize_plan takes at least one argument"));
@@ -98,10 +98,10 @@ static unique_ptr<FunctionData> JsonSerializePlanBind(BindScalarFunctionInput &i
 			                ERR_MSG("json_serialize_plan: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
 		}
 	}
-	return make_uniq<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
+	return std::make_unique<JsonSerializePlanBindData>(skip_if_null, skip_if_empty, skip_if_default, format, optimize);
 }
 
-static bool OperatorSupportsSerialization(LogicalOperator &op, string &operator_name) {
+static bool OperatorSupportsSerialization(LogicalOperator &op, std::string &operator_name) {
 	for (auto &child : op.children) {
 		if (!OperatorSupportsSerialization(*child, operator_name)) {
 			return false;
@@ -157,7 +157,7 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 					LogicalPlanVerifier::Verify(context, *plan);
 					resolver.VisitOperator(*plan);
 
-					string operator_name;
+					std::string operator_name;
 					if (!OperatorSupportsSerialization(*plan, operator_name)) {
 						THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 						                ERR_MSG("Operator '", operator_name, "' does not support serialization"));

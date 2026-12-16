@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/utils/pg/sql_error.hpp"
 #include <exception>
 #include <memory>
@@ -19,7 +19,7 @@ class ParsedExpression;
 class QueryErrorContext;
 class TableRef;
 
-string SqlState(int code);
+std::string SqlState(int code);
 
 class ErrorData {
 public:
@@ -51,10 +51,10 @@ public:
 		return error ? *error : NoError();
 	}
 	//! Used in clients like C-API, creates the final message and returns a reference to it
-	DUCKDB_API const string &Message() const {
+	DUCKDB_API const std::string &Message() const {
 		return final_message;
 	}
-	DUCKDB_API const string &RawMessage() const {
+	DUCKDB_API const std::string &RawMessage() const {
 		return Error().errmsg;
 	}
 	DUCKDB_API void Merge(const ErrorData &other);
@@ -66,10 +66,10 @@ public:
 	inline bool HasError() const {
 		return static_cast<bool>(error);
 	}
-	const unordered_map<string, string> &ExtraInfo() const {
+	const irs::containers::NodeHashMap<std::string, std::string> &ExtraInfo() const {
 		return extra_info;
 	}
-	unordered_map<string, string> &ExtraInfo() {
+	irs::containers::NodeHashMap<std::string, std::string> &ExtraInfo() {
 		return extra_info;
 	}
 
@@ -88,16 +88,16 @@ private:
 	ExceptionType type;
 	std::unique_ptr<irs::pg::SqlErrorData> error;
 	//! The final message (stored in the preserved error for compatibility reasons with C-API)
-	string final_message;
+	std::string final_message;
 	//! Extra exception info
-	unordered_map<string, string> extra_info;
+	irs::containers::NodeHashMap<std::string, std::string> extra_info;
 	//! Original exception
 	std::exception_ptr exception_ptr;
 
 private:
 	DUCKDB_API static const irs::pg::SqlErrorData &NoError();
-	DUCKDB_API static string SanitizeErrorMessage(string error);
-	DUCKDB_API string ConstructFinalMessage(std::string_view query = {}) const;
+	DUCKDB_API static std::string SanitizeErrorMessage(std::string error);
+	DUCKDB_API std::string ConstructFinalMessage(std::string_view query = {}) const;
 };
 
 template <typename Build>

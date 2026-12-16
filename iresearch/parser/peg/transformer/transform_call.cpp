@@ -5,11 +5,11 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformCallStatement(PEGTransformer &transformer, const CallTarget &call_target,
-                                              vector<FunctionArgument> table_function_arguments) {
-	auto result = make_uniq<CallStatement>();
-	auto function_expression = make_uniq<FunctionExpression>(call_target.name, std::move(table_function_arguments));
+                                              std::vector<FunctionArgument> table_function_arguments) {
+	auto result = std::make_unique<CallStatement>();
+	auto function_expression = std::make_unique<FunctionExpression>(call_target.name, std::move(table_function_arguments));
 	function_expression->SetQueryLocation(call_target.location);
 	result->function = std::move(function_expression);
 	return std::move(result);

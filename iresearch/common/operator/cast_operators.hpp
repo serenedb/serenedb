@@ -37,7 +37,7 @@ class Vector;
 struct TryCast {
 	static irs::pg::SqlErrorData UnimplementedErrorMessage(PhysicalType source, PhysicalType target,
 	                                                       optional_ptr<CastParameters> parameters);
-	static string UnimplementedCastMessage(const LogicalType &source, const LogicalType &target);
+	static std::string UnimplementedCastMessage(const LogicalType &source, const LogicalType &target);
 
 	template <class SRC, class DST>
 	static inline bool Operation(SRC input, DST &result, bool strict = false) {
@@ -59,12 +59,12 @@ struct TryCastErrorMessageCommaSeparated {
 	}
 };
 
-inline string CastStringExceptionText(std::string_view input, std::string_view target) {
+inline std::string CastStringExceptionText(std::string_view input, std::string_view target) {
 	return absl::StrCat("Could not convert string '", input, "' to ", target);
 }
 
 template <class SRC, class DST>
-static string CastExceptionText(SRC input) {
+static std::string CastExceptionText(SRC input) {
 	if (std::is_same<SRC, string_t>()) {
 		return CastStringExceptionText(ConvertToString::Operation<SRC>(input), magic_enum::enum_name(GetTypeId<DST>()));
 	}
@@ -80,7 +80,7 @@ static string CastExceptionText(SRC input) {
 }
 
 template <class SRC>
-static string CastExceptionText(SRC input, const LogicalType &target_type) {
+static std::string CastExceptionText(SRC input, const LogicalType &target_type) {
 	if constexpr (std::is_same<SRC, string_t>::value) {
 		return CastStringExceptionText(ConvertToString::Operation<SRC>(input), target_type.ToString());
 	}
@@ -90,7 +90,7 @@ static string CastExceptionText(SRC input, const LogicalType &target_type) {
 }
 
 template <class SRC>
-static string CastExceptionText(SRC input, const LogicalType &source_type, const LogicalType &target_type) {
+static std::string CastExceptionText(SRC input, const LogicalType &source_type, const LogicalType &target_type) {
 	return absl::StrCat("Type ", source_type.ToString(), " with value ", ConvertToString::Operation<SRC>(input),
 	                    " can't be cast to the destination type ", target_type.ToString());
 }
@@ -116,7 +116,7 @@ struct Cast {
 struct HandleCastError {
 	static void AssignError(std::string_view error_message, CastParameters &parameters,
 	                        int sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION);
-	static void AssignError(std::string_view error_message, string *error_message_ptr,
+	static void AssignError(std::string_view error_message, std::string *error_message_ptr,
 	                        optional_ptr<const Expression> cast_source = nullptr,
 	                        QueryLocation error_location = QueryLocation(),
 	                        int sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION);

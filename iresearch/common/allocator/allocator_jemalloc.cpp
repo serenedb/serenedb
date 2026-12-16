@@ -20,7 +20,7 @@ extern "C" {}
 
 namespace duckdb {
 
-static string PurgeArenaString(idx_t arena_idx) {
+static std::string PurgeArenaString(idx_t arena_idx) {
 	return absl::StrCat("arena.", arena_idx, ".purge");
 }
 

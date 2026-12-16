@@ -41,10 +41,10 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::unique_ptr<duckdb::Catalog> AttachSereneDB(
+std::unique_ptr<duckdb::Catalog> AttachSereneDB(
   duckdb::optional_ptr<duckdb::StorageExtensionInfo>,
   duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
-  const duckdb::string&, duckdb::AttachInfo& info,
+  const std::string&, duckdb::AttachInfo& info,
   duckdb::AttachOptions& options) {
   if (options.access_mode != duckdb::AccessMode::READ_ONLY) {
     THROW_SQL_ERROR(
@@ -73,7 +73,7 @@ std::vector<std::shared_ptr<search::Store>> InvertedStorages(
 }
 
 void RegisterSereneDBStorage(duckdb::DBConfig& config) {
-  auto extension = duckdb::make_shared_ptr<duckdb::StorageExtension>();
+  auto extension = std::make_shared<duckdb::StorageExtension>();
   extension->attach = AttachSereneDB;
   extension->create_transaction_manager = catalog::CreateTransactionManager;
   duckdb::StorageExtension::Register(config, "serenedb", std::move(extension));

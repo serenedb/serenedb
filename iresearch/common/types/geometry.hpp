@@ -12,7 +12,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/query_location.hpp"
 #include <limits>
 #include <cmath>
@@ -294,7 +294,7 @@ public:
 		memcpy(buffer.data() + reserved.offset, ptr, sizeof(T));
 	}
 
-	const vector<char> &GetBuffer() const {
+	const std::vector<char> &GetBuffer() const {
 		return buffer;
 	}
 
@@ -303,7 +303,7 @@ public:
 	}
 
 private:
-	vector<char> buffer;
+	std::vector<char> buffer;
 };
 
 class WKBReader {
@@ -332,7 +332,7 @@ public:
 		return value;
 	}
 
-	pair<GeometryType, VertexType> ReadHeader() {
+	std::pair<GeometryType, VertexType> ReadHeader() {
 		const auto byte_order = Read<uint8_t>();
 		if (byte_order != 1) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported byte order ", byte_order, " in WKB"));
@@ -391,7 +391,7 @@ class Geometry {
 public:
 	//! Convert from WKT or the hexadecimal form of WKB, returns false and sets error_message if the text is neither
 	DUCKDB_API static bool TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap,
-	                                     string &error_message);
+	                                     std::string &error_message);
 	//! Convert from WKT or the hexadecimal form of WKB
 	DUCKDB_API static bool FromString(const string_t &wkt_text, string_t &result, StringHeap &heap, bool strict,
 	                                  QueryLocation query_location);
@@ -410,7 +410,7 @@ public:
 	DUCKDB_API static void ToBinary(const Vector &source, Vector &result);
 
 	//! Get the geometry type and vertex type from the WKB
-	DUCKDB_API static pair<GeometryType, VertexType> GetType(const string_t &wkb);
+	DUCKDB_API static std::pair<GeometryType, VertexType> GetType(const string_t &wkb);
 
 	//! Update the bounding box, return number of vertices processed
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);

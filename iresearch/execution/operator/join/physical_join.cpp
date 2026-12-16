@@ -38,11 +38,11 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline &current, MetaPipeline &meta_pipe
 	state.AddPipelineOperator(current, op);
 
 	// save the last added pipeline to set up dependencies later (in case we need to add a child pipeline)
-	vector<shared_ptr<Pipeline>> pipelines_so_far;
+	std::vector<std::shared_ptr<Pipeline>> pipelines_so_far;
 	meta_pipeline.GetPipelines(pipelines_so_far, false);
 	auto &last_pipeline = *pipelines_so_far.back();
 
-	vector<shared_ptr<Pipeline>> dependencies;
+	std::vector<std::shared_ptr<Pipeline>> dependencies;
 	optional_ptr<MetaPipeline> last_child_ptr;
 	if (build_rhs) {
 		// on the RHS (build side), we construct a child MetaPipeline with this operator as its sink
@@ -86,7 +86,7 @@ void PhysicalJoin::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline
 	PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalJoin::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalJoin::GetSources() const {
 	auto result = children[0].get().GetSources();
 	if (IsSource()) {
 		result.push_back(*this);
@@ -94,11 +94,11 @@ vector<const_reference<PhysicalOperator>> PhysicalJoin::GetSources() const {
 	return result;
 }
 
-vector<idx_t> PhysicalJoin::FillProjectionMap(const PhysicalOperator &child,
-                                              const vector<ProjectionIndex> &projection_map) {
+std::vector<idx_t> PhysicalJoin::FillProjectionMap(const PhysicalOperator &child,
+                                              const std::vector<ProjectionIndex> &projection_map) {
 	const auto child_count = child.GetTypes().size();
 
-	vector<idx_t> result;
+	std::vector<idx_t> result;
 	if (projection_map.empty()) {
 		// no projections - fill with all children
 		result.reserve(child_count);

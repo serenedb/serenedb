@@ -66,7 +66,7 @@ static idx_t TemplatedMatchLoop(const TupleDataVectorFormat &lhs_format, Selecti
 template <bool NO_MATCH_SEL, class T, class OP>
 static idx_t TemplatedMatch(Vector &, const TupleDataVectorFormat &lhs_format, SelectionVector &sel, const idx_t count,
                             const TupleDataLayout &rhs_layout, Vector &rhs_row_locations, const idx_t col_idx,
-                            const vector<MatchFunction> &, SelectionVector *no_match_sel, idx_t &no_match_count) {
+                            const std::vector<MatchFunction> &, SelectionVector *no_match_sel, idx_t &no_match_count) {
 #if DUCKDB_SMALLER_BINARY(row_matcher_validity)
 	return TemplatedMatchLoop<NO_MATCH_SEL, T, OP>(lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
 	                                               no_match_sel, no_match_count);
@@ -94,7 +94,7 @@ static idx_t TemplatedMatch(Vector &, const TupleDataVectorFormat &lhs_format, S
 template <bool NO_MATCH_SEL, class OP>
 static idx_t StructMatchEquality(Vector &lhs_vector, const TupleDataVectorFormat &lhs_format, SelectionVector &sel,
                                  const idx_t count, const TupleDataLayout &rhs_layout, Vector &rhs_row_locations,
-                                 const idx_t col_idx, const vector<MatchFunction> &child_functions,
+                                 const idx_t col_idx, const std::vector<MatchFunction> &child_functions,
                                  SelectionVector *no_match_sel, idx_t &no_match_count) {
 	using COMPARISON_OP = ComparisonOperationWrapper<OP>;
 
@@ -214,7 +214,7 @@ idx_t SelectComparison<LessThanEquals>(const Vector &left, const Vector &right, 
 template <bool NO_MATCH_SEL, class OP>
 static idx_t GenericNestedMatch(Vector &lhs_vector, const TupleDataVectorFormat &, SelectionVector &sel,
                                 const idx_t count, const TupleDataLayout &rhs_layout, Vector &rhs_row_locations,
-                                const idx_t col_idx, const vector<MatchFunction> &, SelectionVector *no_match_sel,
+                                const idx_t col_idx, const std::vector<MatchFunction> &, SelectionVector *no_match_sel,
                                 idx_t &no_match_count) {
 	const auto &type = rhs_layout.GetTypes()[col_idx];
 
@@ -239,7 +239,7 @@ static idx_t GenericNestedMatch(Vector &lhs_vector, const TupleDataVectorFormat 
 }
 
 void RowMatcher::Initialize(const bool no_match_sel, const TupleDataLayout &layout, const Predicates &predicates,
-                            vector<column_t> columns_p) {
+                            std::vector<column_t> columns_p) {
 	if (columns_p.empty()) {
 		// Assume all columns
 		columns_p.reserve(predicates.size());
@@ -266,7 +266,7 @@ void RowMatcher::Initialize(const bool no_match_sel, const TupleDataLayout &layo
 	}
 }
 
-idx_t RowMatcher::Match(DataChunk &lhs, const vector<TupleDataVectorFormat> &lhs_formats, SelectionVector &sel,
+idx_t RowMatcher::Match(DataChunk &lhs, const std::vector<TupleDataVectorFormat> &lhs_formats, SelectionVector &sel,
                         idx_t count, Vector &rhs_row_locations, SelectionVector *no_match_sel, idx_t &no_match_count) {
 	D_ASSERT(!match_functions.empty());
 

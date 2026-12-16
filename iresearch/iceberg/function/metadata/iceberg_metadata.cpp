@@ -20,7 +20,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
@@ -32,7 +32,7 @@
 
 namespace duckdb {
 
-static vector<LogicalType> IcebergManifestEntryTypes() {
+static std::vector<LogicalType> IcebergManifestEntryTypes() {
 	return {
 	    //! status
 	    LogicalType::VARCHAR,
@@ -51,7 +51,7 @@ static vector<LogicalType> IcebergManifestEntryTypes() {
 	};
 }
 
-static vector<string> IcebergManifestEntryNames() {
+static std::vector<std::string> IcebergManifestEntryNames() {
 	return {"status",
 	        "content",
 	        "file_path",
@@ -61,7 +61,7 @@ static vector<string> IcebergManifestEntryNames() {
 	        "file_sequence_number"};
 }
 
-static vector<LogicalType> IcebergManifestTypes() {
+static std::vector<LogicalType> IcebergManifestTypes() {
 	return {
 	    //! manifest_path
 	    LogicalType::VARCHAR,
@@ -72,12 +72,12 @@ static vector<LogicalType> IcebergManifestTypes() {
 	};
 }
 
-static vector<string> IcebergManifestNames() {
+static std::vector<std::string> IcebergManifestNames() {
 	return {"manifest_path", "manifest_sequence_number", "manifest_content"};
 }
 
 struct IcebergMetaDataBindData : public TableFunctionData {
-	unique_ptr<IcebergManifestList> iceberg_table;
+	std::unique_ptr<IcebergManifestList> iceberg_table;
 };
 
 struct IcebergMetaDataGlobalTableFunctionState : public GlobalTableFunctionState {
@@ -86,18 +86,18 @@ public:
 
 	};
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<IcebergMetaDataGlobalTableFunctionState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<IcebergMetaDataGlobalTableFunctionState>();
 	}
 
 	idx_t current_manifest_idx = 0;
 	idx_t current_manifest_entry_idx = 0;
 };
 
-static unique_ptr<FunctionData> IcebergMetaDataBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> IcebergMetaDataBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	// return a TableRef that contains the scans for the
-	auto ret = make_uniq<IcebergMetaDataBindData>();
+	auto ret = std::make_unique<IcebergMetaDataBindData>();
 
 	IcebergOptions options(input.named_parameters);
 	auto input_string = input.inputs[0].ToString();

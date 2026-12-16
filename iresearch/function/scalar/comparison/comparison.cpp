@@ -72,7 +72,7 @@ ExpressionType ComparisonGetExpressionType(FunctionToStringInput &input) {
 }
 
 template <ExpressionType TYPE>
-static ScalarFunction GetComparisonFunctionInternal(const string &name) {
+static ScalarFunction GetComparisonFunctionInternal(const std::string &name) {
 	ScalarFunction comparison_fun(Identifier(name), {}, LogicalType::BOOLEAN, ComparisonFunction<TYPE>);
 	comparison_fun.GetSignature().AddParameter("left", LogicalType::ANY).AddParameter("right", LogicalType::ANY);
 	comparison_fun.SetGetExpressionTypeCallback(ComparisonGetExpressionType<TYPE>);
@@ -144,13 +144,13 @@ ScalarFunction IsNotDistinctFromFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 // BoundComparisonExpression
 //===--------------------------------------------------------------------===//
-unique_ptr<Expression> BoundComparisonExpression::Create(ExpressionType type, unique_ptr<Expression> left,
-                                                         unique_ptr<Expression> right) {
-	vector<unique_ptr<Expression>> children;
+std::unique_ptr<Expression> BoundComparisonExpression::Create(ExpressionType type, std::unique_ptr<Expression> left,
+                                                         std::unique_ptr<Expression> right) {
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(left));
 	children.push_back(std::move(right));
 
-	auto result = make_uniq<BoundFunctionExpression>(BoundScalarFunction(GetComparisonFunction(type)),
+	auto result = std::make_unique<BoundFunctionExpression>(BoundScalarFunction(GetComparisonFunction(type)),
 	                                                 std::move(children), nullptr, true);
 	return std::move(result);
 }
@@ -186,11 +186,11 @@ const Expression &BoundComparisonExpression::Right(const BoundFunctionExpression
 	return *comparison_expr.GetChildren()[1];
 }
 
-unique_ptr<Expression> &BoundComparisonExpression::LeftMutable(BoundFunctionExpression &comparison_expr) {
+std::unique_ptr<Expression> &BoundComparisonExpression::LeftMutable(BoundFunctionExpression &comparison_expr) {
 	return comparison_expr.GetChildrenMutable()[0];
 }
 
-unique_ptr<Expression> &BoundComparisonExpression::RightMutable(BoundFunctionExpression &comparison_expr) {
+std::unique_ptr<Expression> &BoundComparisonExpression::RightMutable(BoundFunctionExpression &comparison_expr) {
 	return comparison_expr.GetChildrenMutable()[1];
 }
 

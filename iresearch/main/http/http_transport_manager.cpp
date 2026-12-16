@@ -18,13 +18,13 @@ static constexpr idx_t HTTP_TRANSPORT_MAX_CAPACITY = 256;
 
 class HTTPTransportManagerState {
 public:
-	HTTPTransportManagerState(shared_ptr<HTTPUtil> http_util_p, HTTPTransportReusePolicy reuse_policy_p,
+	HTTPTransportManagerState(std::shared_ptr<HTTPUtil> http_util_p, HTTPTransportReusePolicy reuse_policy_p,
 	                          idx_t provider_epoch_p)
 	    : http_util(std::move(http_util_p)), reuse_policy(reuse_policy_p), provider_epoch(provider_epoch_p) {
 	}
 
 	//! Provider retained for this publication.
-	const shared_ptr<HTTPUtil> http_util;
+	const std::shared_ptr<HTTPUtil> http_util;
 	//! Client reuse contract reported by the provider.
 	const HTTPTransportReusePolicy reuse_policy;
 	//! Stable manager-issued provider identity.
@@ -96,7 +96,7 @@ static void ValidateReusePolicy(HTTPTransportReusePolicy policy) {
 }
 
 HTTPTransportManager::Session::Session(HTTPTransportManager &manager_p, HTTPTransportManagerState &state_p,
-                                       idx_t session_id_p, unique_ptr<HTTPParams> params_p)
+                                       idx_t session_id_p, std::unique_ptr<HTTPParams> params_p)
     : manager(manager_p), state(state_p), session_id(session_id_p), params(std::move(params_p)) {
 }
 
@@ -129,7 +129,7 @@ HTTPParams &HTTPTransportManager::Session::Parameters() {
 	return *params;
 }
 
-unique_ptr<HTTPResponse> HTTPTransportManager::Session::Request(BaseRequest &request) {
+std::unique_ptr<HTTPResponse> HTTPTransportManager::Session::Request(BaseRequest &request) {
 	if (!manager) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 		                ERR_MSG("Cannot perform a request with an invalid HTTP transport session"));
@@ -144,7 +144,7 @@ void HTTPTransportManager::Session::Invalidate() noexcept {
 }
 
 HTTPTransportManager::Lease::Lease(HTTPTransportManager &manager_p, HTTPTransportManagerState &state_p,
-                                   BucketHandle bucket_p, unique_ptr<HTTPClient> client_p)
+                                   BucketHandle bucket_p, std::unique_ptr<HTTPClient> client_p)
     : manager(manager_p), state(state_p), bucket(bucket_p), client(std::move(client_p)) {
 }
 
@@ -172,7 +172,7 @@ void HTTPTransportManager::Lease::Reset() noexcept {
 	reusable = false;
 }
 
-unique_ptr<HTTPClient> &HTTPTransportManager::Lease::Client() {
+std::unique_ptr<HTTPClient> &HTTPTransportManager::Lease::Client() {
 	if (!manager) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 		                ERR_MSG("Cannot use an invalid HTTP transport lease"));
@@ -184,22 +184,22 @@ void HTTPTransportManager::Lease::InvalidateClient() noexcept {
 	reusable = false;
 }
 
-unique_ptr<HTTPTransportManager> HTTPTransportManager::Create(const shared_ptr<HTTPUtil> &initial_http_util) {
-	return unique_ptr<HTTPTransportManager>(new HTTPTransportManager(initial_http_util));
+std::unique_ptr<HTTPTransportManager> HTTPTransportManager::Create(const std::shared_ptr<HTTPUtil> &initial_http_util) {
+	return std::unique_ptr<HTTPTransportManager>(new HTTPTransportManager(initial_http_util));
 }
 
-HTTPTransportManager::HTTPTransportManager(const shared_ptr<HTTPUtil> &initial_http_util) {
+HTTPTransportManager::HTTPTransportManager(const std::shared_ptr<HTTPUtil> &initial_http_util) {
 	if (!initial_http_util) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider cannot be null"));
 	}
 	auto reuse_policy = initial_http_util->GetTransportReusePolicy();
 	ValidateReusePolicy(reuse_policy);
-	providers.push_back(make_uniq<HTTPTransportManagerState>(initial_http_util, reuse_policy, 0));
+	providers.push_back(std::make_unique<HTTPTransportManagerState>(initial_http_util, reuse_policy, 0));
 }
 
 HTTPTransportManager::~HTTPTransportManager() {
 	Close();
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	D_ASSERT(clients.IsEmpty());
 }
 
@@ -257,7 +257,7 @@ void HTTPTransportManager::Initialize(const DBConfig &config) {
 	}
 	HTTPClientPool new_clients(new_capacity);
 
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (initialized) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP transport manager was initialized more than once"));
 	}
@@ -280,7 +280,7 @@ idx_t HTTPTransportManager::AutomaticCapacity(const DBConfig &config, int64_t as
 }
 
 idx_t HTTPTransportManager::GetCapacity() const {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return clients.GetCapacity();
 }
 
@@ -289,7 +289,7 @@ void HTTPTransportManager::SetCapacity(idx_t capacity) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("The HTTP client pool capacity must be at least 1"));
 	}
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (!initialized) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("HTTP transport manager capacity was set before initialization"));
@@ -303,7 +303,7 @@ void HTTPTransportManager::SetCapacity(idx_t capacity) {
 }
 
 HTTPTransportManager::SessionReservation HTTPTransportManager::ReserveSession() {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (!initialized) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP transport manager is not initialized"));
 	}
@@ -320,7 +320,7 @@ HTTPTransportManager::SessionReservation HTTPTransportManager::ReserveSession() 
 }
 
 HTTPTransportManager::Session HTTPTransportManager::FinishSession(SessionReservation reservation,
-                                                                  unique_ptr<HTTPParams> params) {
+                                                                  std::unique_ptr<HTTPParams> params) {
 	if (!params) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider returned null parameters"));
 	}
@@ -339,7 +339,7 @@ void HTTPTransportManager::ValidateDatabase(DatabaseInstance &db) const {
 	}
 }
 
-HTTPTransportManager::Session HTTPTransportManager::CreateSession(ClientContext &context, const string &path) {
+HTTPTransportManager::Session HTTPTransportManager::CreateSession(ClientContext &context, const std::string &path) {
 	ValidateDatabase(DatabaseInstance::GetDatabase(context));
 	auto reservation = ReserveSession();
 	return FinishSession(reservation, reservation.state->http_util->InitializeParameters(context, path));
@@ -355,7 +355,7 @@ HTTPTransportManager::Session HTTPTransportManager::CreateSession(optional_ptr<F
 	return FinishSession(reservation, reservation.state->http_util->InitializeParameters(opener, info));
 }
 
-void HTTPTransportManager::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {
+void HTTPTransportManager::SetHTTPUtil(const std::shared_ptr<HTTPUtil> &new_http_util) {
 	if (!new_http_util) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP provider cannot be null"));
 	}
@@ -364,7 +364,7 @@ void HTTPTransportManager::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util
 
 	idx_t old_provider_epoch;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (clients.IsClosed()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("HTTP transport manager is closed"));
 		}
@@ -373,14 +373,14 @@ void HTTPTransportManager::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util
 		}
 		old_provider_epoch = current_provider_epoch;
 		auto provider_epoch = providers.size();
-		providers.push_back(make_uniq<HTTPTransportManagerState>(new_http_util, reuse_policy, provider_epoch));
+		providers.push_back(std::make_unique<HTTPTransportManagerState>(new_http_util, reuse_policy, provider_epoch));
 		current_provider_epoch = provider_epoch;
 	}
 	DisposeIdle(IdleFilter::PROVIDER, old_provider_epoch);
 }
 
 HTTPUtil &HTTPTransportManager::GetHTTPUtil() const {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return *providers[current_provider_epoch]->http_util;
 }
 
@@ -399,9 +399,9 @@ void HTTPTransportManager::ValidateStateLocked(const HTTPTransportManagerState &
 }
 
 HTTPTransportManager::Reservation
-HTTPTransportManager::ReserveClientLocked(HTTPTransportManagerState &state, ClientKey key, const string &origin,
+HTTPTransportManager::ReserveClientLocked(HTTPTransportManagerState &state, ClientKey key, const std::string &origin,
                                           const HTTPTransportConfig &transport_config,
-                                          annotated_unique_lock<annotated_mutex> &guard) {
+                                          std::unique_lock<absl::Mutex> &guard) {
 	D_ASSERT(state.reuse_policy != HTTPTransportReusePolicy::CLIENT_FREE);
 	ValidateStateLocked(state);
 	clients.WaitForAdmission(guard, HTTPTransportCapacityGuard::CurrentThreadOwnsCapacity(*this));
@@ -417,7 +417,7 @@ HTTPTransportManager::ReserveClientLocked(HTTPTransportManagerState &state, Clie
 }
 
 void HTTPTransportManager::PrepareClient(Reservation &reservation, HTTPTransportManagerState &state, HTTPParams &params,
-                                         const string &origin) {
+                                         const std::string &origin) {
 	if (reservation.kind == HTTPClientPool::ReservationKind::REUSE && reservation.client) {
 		if (reservation.client->CanReuse(params)) {
 			reservation.client->Initialize(params);
@@ -434,7 +434,7 @@ void HTTPTransportManager::PrepareClient(Reservation &reservation, HTTPTransport
 	}
 }
 
-HTTPTransportManager::Lease HTTPTransportManager::Acquire(Session &session, HTTPParams &params, const string &origin) {
+HTTPTransportManager::Lease HTTPTransportManager::Acquire(Session &session, HTTPParams &params, const std::string &origin) {
 	auto &state = *session.state;
 	D_ASSERT(state.reuse_policy != HTTPTransportReusePolicy::CLIENT_FREE);
 	const HTTPTransportConfig transport_config(params);
@@ -443,17 +443,17 @@ HTTPTransportManager::Lease HTTPTransportManager::Acquire(Session &session, HTTP
 	key.session_id =
 	    state.reuse_policy == HTTPTransportReusePolicy::SESSION_LOCAL ? session.session_id : DConstants::INVALID_INDEX;
 	key.reuse_domain = params.GetTransportReuseDomain();
-	key.origin_hash = std::hash<string> {}(origin);
+	key.origin_hash = std::hash<std::string> {}(origin);
 	key.transport_config_hash = transport_config.Hash();
 
 	Reservation reservation;
 	{
-		annotated_unique_lock<annotated_mutex> guard(lock);
+		std::unique_lock<absl::Mutex> guard(lock);
 		reservation = ReserveClientLocked(state, key, origin, transport_config, guard);
 	}
 	try {
 		if (reservation.PrepareBucket(origin, transport_config)) {
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			clients.AdoptPreparedBucket(reservation);
 		}
 		PrepareClient(reservation, state, params, origin);
@@ -467,7 +467,7 @@ HTTPTransportManager::Lease HTTPTransportManager::Acquire(Session &session, HTTP
 	return Lease(*this, state, reservation.bucket, std::move(reservation.client));
 }
 
-unique_ptr<HTTPResponse> HTTPTransportManager::PerformRequest(Session &session, BaseRequest &request) {
+std::unique_ptr<HTTPResponse> HTTPTransportManager::PerformRequest(Session &session, BaseRequest &request) {
 	if (request.params.transport_manager.get() != this || request.params.transport_state != session.state ||
 	    request.params.transport_session_id != session.session_id) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("HTTP parameters do not belong to this transport session"));
@@ -477,16 +477,16 @@ unique_ptr<HTTPResponse> HTTPTransportManager::PerformRequest(Session &session, 
 	auto &state = *session.state;
 	if (state.reuse_policy == HTTPTransportReusePolicy::CLIENT_FREE) {
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			ValidateStateLocked(state);
 		}
-		unique_ptr<HTTPClient> client;
+		std::unique_ptr<HTTPClient> client;
 		return state.http_util->Request(request, client);
 	}
 
 	HTTPTransportCapacityGuard capacity_guard(*this);
 	auto lease = Acquire(session, request.params, request.proto_host_port);
-	unique_ptr<HTTPResponse> response;
+	std::unique_ptr<HTTPResponse> response;
 	try {
 		response = state.http_util->Request(request, lease.Client());
 	} catch (...) {
@@ -527,7 +527,7 @@ void HTTPTransportManager::Release(Lease &lease) noexcept {
 
 	bool returned = false;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (CanReturnClientLocked(lease, cleanup_succeeded)) {
 			clients.Return(lease.bucket, std::move(lease.client));
 			returned = true;
@@ -540,11 +540,11 @@ void HTTPTransportManager::Release(Lease &lease) noexcept {
 	DropReservation(std::move(lease.client), lease.bucket);
 }
 
-void HTTPTransportManager::DropReservation(unique_ptr<HTTPClient> client, BucketHandle bucket) noexcept {
+void HTTPTransportManager::DropReservation(std::unique_ptr<HTTPClient> client, BucketHandle bucket) noexcept {
 	HTTPClientPool::DetachedBucket bucket_node;
 	client.reset();
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		bucket_node = clients.FinishDestruction(bucket);
 	}
 }
@@ -554,7 +554,7 @@ void HTTPTransportManager::DisposeIdle(IdleFilter filter, idx_t first, uint64_t 
 	while (true) {
 		Reservation reservation;
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			reservation = clients.TakeIdleForDisposal(filter, first, second);
 			if (!reservation.client) {
 				return;
@@ -578,7 +578,7 @@ void HTTPTransportManager::Invalidate(optional_ptr<HTTPTransportManagerState> st
 	uint64_t connection_epoch = 0;
 	bool poisoned = false;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (!IsStateValidLocked(*state) || state->reuse_poisoned) {
 			return;
 		}
@@ -596,7 +596,7 @@ void HTTPTransportManager::Invalidate(optional_ptr<HTTPTransportManagerState> st
 
 void HTTPTransportManager::Close() noexcept {
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		clients.Close();
 	}
 	DisposeIdle(IdleFilter::ALL);

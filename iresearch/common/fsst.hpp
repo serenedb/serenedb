@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/fsst.hpp"
 #include "fsst.h"
@@ -121,7 +121,7 @@ public:
 		result.str.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(decompressed_string_size), string_t::INLINE_LENGTH);
 		return result.str;
 	}
-	static string DecompressValue(void *duckdb_fsst_decoder, const char *compressed_string,
-	                              const idx_t compressed_string_len, vector<unsigned char> &decompress_buffer);
+	static std::string DecompressValue(void *duckdb_fsst_decoder, const char *compressed_string,
+	                              const idx_t compressed_string_len, std::vector<unsigned char> &decompress_buffer);
 };
 } // namespace duckdb

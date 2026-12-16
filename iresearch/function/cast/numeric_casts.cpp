@@ -21,7 +21,7 @@ struct UncheckedNumericCast {
 };
 
 template <class SRC, class DST>
-static unique_ptr<BaseStatistics> PropagateNumericCastStatistics(CastStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> PropagateNumericCastStatistics(CastStatisticsInput &input) {
 	input.SetFunction(&VectorCastHelpers::TryCastLoop<SRC, DST, duckdb::NumericTryCast>);
 	auto result = CastStatistics::TryPropagate(input.child_stats, input.source_type, input.target_type);
 	if (result) {

@@ -37,7 +37,7 @@ const ColumnList &PostgresTableEntry::GetColumns() const {
 	return columns;
 }
 
-unique_ptr<BaseStatistics> PostgresTableEntry::GetStatistics(ClientContext &context, column_t column_id) {
+std::unique_ptr<BaseStatistics> PostgresTableEntry::GetStatistics(ClientContext &context, column_t column_id) {
 	return nullptr;
 }
 
@@ -45,11 +45,11 @@ void PostgresTableEntry::BindUpdateConstraints(Binder &binder, LogicalGet &, Log
                                                ClientContext &) {
 }
 
-TableFunction PostgresTableEntry::GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data) {
+TableFunction PostgresTableEntry::GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data) {
 	auto &pg_catalog = catalog.Cast<PostgresCatalog>();
 	auto &transaction = Transaction::Get(context, catalog).Cast<PostgresTransaction>();
 
-	auto result = make_uniq<PostgresBindData>(context);
+	auto result = std::make_unique<PostgresBindData>(context);
 
 	result->schema_name = ParentSchemaName().GetIdentifierName();
 	result->table_name = name.GetIdentifierName();

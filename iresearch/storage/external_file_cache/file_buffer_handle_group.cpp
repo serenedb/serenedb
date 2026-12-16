@@ -5,10 +5,10 @@
 
 namespace duckdb {
 
-FileBufferHandleGroup::FileBufferHandleGroup(vector<FilePin> handles_p) : handles(std::move(handles_p)) {
+FileBufferHandleGroup::FileBufferHandleGroup(std::vector<FilePin> handles_p) : handles(std::move(handles_p)) {
 }
 
-const vector<FilePin> &FileBufferHandleGroup::GetHandles() const {
+const std::vector<FilePin> &FileBufferHandleGroup::GetHandles() const {
 	return handles;
 }
 

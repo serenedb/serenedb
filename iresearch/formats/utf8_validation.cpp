@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-Utf8Validation ParseUtf8Validation(const string &value) {
+Utf8Validation ParseUtf8Validation(const std::string &value) {
 	if (absl::EqualsIgnoreCase(value, "strict")) {
 		return Utf8Validation::STRICT_UTF8;
 	}
@@ -53,7 +53,7 @@ std::string_view Utf8Replacement(Utf8Validation mode) {
 	return mode == Utf8Validation::REPLACE_UTF8 ? "?" : "";
 }
 
-void RepairUtf8(const char *data, idx_t size, std::string_view replacement, string &out) {
+void RepairUtf8(const char *data, idx_t size, std::string_view replacement, std::string &out) {
 	out.reserve(out.size() + size);
 	Utf8Proc::ForEachValidRun(
 	    data, size, [&](const char *run, idx_t length) { out.append(run, length); },

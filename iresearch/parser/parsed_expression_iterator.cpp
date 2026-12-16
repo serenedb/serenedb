@@ -29,14 +29,14 @@ void ParsedExpressionIterator::EnumerateChildren(const ParsedExpression &express
 
 void ParsedExpressionIterator::EnumerateChildren(ParsedExpression &expr,
                                                  const std::function<void(ParsedExpression &child)> &callback) {
-	EnumerateChildren(expr, [&](unique_ptr<ParsedExpression> &child) {
+	EnumerateChildren(expr, [&](std::unique_ptr<ParsedExpression> &child) {
 		D_ASSERT(child);
 		callback(*child);
 	});
 }
 
 void ParsedExpressionIterator::EnumerateChildren(
-    ParsedExpression &expr, const std::function<void(unique_ptr<ParsedExpression> &child)> &callback) {
+    ParsedExpression &expr, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &callback) {
 	StackDepth::Check();
 	for (auto &child : expr.ChildrenMutable()) {
 		callback(child);
@@ -44,7 +44,7 @@ void ParsedExpressionIterator::EnumerateChildren(
 }
 
 void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
-    QueryNode &node, const std::function<void(unique_ptr<ParsedExpression> &child)> &callback) {
+    QueryNode &node, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &callback) {
 	for (auto &modifier : node.modifiers) {
 		switch (modifier->type) {
 		case ResultModifierType::LIMIT_MODIFIER: {
@@ -78,7 +78,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
 }
 
 void ParsedExpressionIterator::EnumerateTableRefChildren(
-    TableRef &ref, const std::function<void(unique_ptr<ParsedExpression> &child)> &expr_callback,
+    TableRef &ref, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &expr_callback,
     const std::function<void(TableRef &ref)> &ref_callback) {
 	StackDepth::Check();
 	switch (ref.type) {
@@ -155,7 +155,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 }
 
 void ParsedExpressionIterator::EnumerateQueryNodeChildren(
-    QueryNode &node, const std::function<void(unique_ptr<ParsedExpression> &child)> &expr_callback,
+    QueryNode &node, const std::function<void(std::unique_ptr<ParsedExpression> &child)> &expr_callback,
     const std::function<void(TableRef &ref)> &ref_callback) {
 	StackDepth::Check();
 	switch (node.type) {

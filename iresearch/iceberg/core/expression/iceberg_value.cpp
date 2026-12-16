@@ -173,7 +173,7 @@ static DeserializeResult DeserializeUUID(const string_t &blob, const LogicalType
 //! FIXME: because of schema evolution, there are rules for inferring the correct type that we need to apply:
 //! See https://iceberg.apache.org/spec/#schema-evolution
 DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const LogicalType &type,
-                                                 optional<SerializeBound> bound) {
+                                                 std::optional<SerializeBound> bound) {
 	switch (type.id()) {
 	case LogicalTypeId::INTEGER: {
 		if (blob.GetSize() != sizeof(int32_t)) {
@@ -266,7 +266,7 @@ DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const Log
 			return Value(std::string_view {data, len});
 		}
 		// The stored bytes continue past the prefix, so the prefix itself is too small.
-		string rounded;
+		std::string rounded;
 		if (!TruncateAndIncrementString(std::string_view {data, size}, rounded, len)) {
 			return DeserializeError(blob, type);
 		}
@@ -349,7 +349,7 @@ std::string_view IcebergValue::TruncateString(std::string_view input, idx_t max_
 	return input.substr(0, TruncateToCodePointBoundary(input, max_length));
 }
 
-bool IcebergValue::TruncateAndIncrementString(std::string_view input, string &result, idx_t max_length) {
+bool IcebergValue::TruncateAndIncrementString(std::string_view input, std::string &result, idx_t max_length) {
 	// If the whole value fits within the bound length it is itself a valid
 	// (exact) upper bound; nothing to truncate or increment.
 	if (input.size() <= max_length) {
@@ -415,8 +415,8 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 		return ret;
 	}
 	case LogicalTypeId::VARCHAR: {
-		auto input = input_value.GetValue<string>();
-		string incremented;
+		auto input = input_value.GetValue<std::string>();
+		std::string incremented;
 		std::string_view val;
 		if (bound_type == SerializeBound::UPPER_BOUND) {
 			// an upper bound must be truncated and rounded up to stay >= every value
@@ -511,15 +511,15 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 		return SerializeResult(column_type, serialized_val);
 	}
 	case LogicalTypeId::DECIMAL: {
-		auto decimal_as_string = input_value.GetValue<string>();
+		auto decimal_as_string = input_value.GetValue<std::string>();
 		auto dec_pos = decimal_as_string.find(".");
 		// remove the decimal point if found (when scale is 0 there is no decimal point)
-		if (dec_pos != string::npos) {
+		if (dec_pos != std::string::npos) {
 			decimal_as_string.erase(dec_pos, 1);
 		}
 		auto unscaled = Value(decimal_as_string).DefaultCastAs(LogicalType::HUGEINT);
 		auto unscaled_hugeint = unscaled.GetValue<hugeint_t>();
-		vector<uint8_t> big_endian_bytes;
+		std::vector<uint8_t> big_endian_bytes;
 		bool needs_positive_padding = false;
 		bool needs_negative_padding = false;
 		auto huge_int_bytes = sizeof(hugeint_t);
@@ -575,7 +575,7 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 			return SerializeResult(column_type, input_value);
 		}
 		const auto &hex = StringValue::Get(input_value);
-		string bytes;
+		std::string bytes;
 		if (!absl::HexStringToBytes(hex, &bytes)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
 			                ERR_MSG("Cannot write a blob bound from '", hex, "': it is not a hex string"));

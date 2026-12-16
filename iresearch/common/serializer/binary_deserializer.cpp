@@ -116,14 +116,14 @@ double BinaryDeserializer::ReadDouble() {
 	return value;
 }
 
-string BinaryDeserializer::ReadString() {
+std::string BinaryDeserializer::ReadString() {
 	auto len = VarIntDecode<uint32_t>();
 	if (len == 0) {
-		return string();
+		return std::string();
 	}
-	auto buffer = make_unsafe_uniq_array_uninitialized<data_t>(len);
+	auto buffer = std::make_unique_for_overwrite<data_t[]>(len);
 	ReadData(buffer.get(), len);
-	return string(const_char_ptr_cast(buffer.get()), len);
+	return std::string(const_char_ptr_cast(buffer.get()), len);
 }
 
 hugeint_t BinaryDeserializer::ReadHugeInt() {

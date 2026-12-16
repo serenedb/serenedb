@@ -551,8 +551,8 @@ void Transactions::Collect(duckdb::transaction_t oldest) {
       _garbage.pop_front();
     }
   }
-  std::vector<duckdb::shared_ptr<duckdb::AttachedDatabase>> databases;
-  std::vector<duckdb::unique_ptr<duckdb::CatalogEntry>> freed;
+  std::vector<std::shared_ptr<duckdb::AttachedDatabase>> databases;
+  std::vector<std::unique_ptr<duckdb::CatalogEntry>> freed;
   for (auto& garbage : ready) {
     auto database = duckdb::AttachedDatabase::TryGetReference(garbage.database);
     if (!database) {
@@ -1025,7 +1025,7 @@ void SessionTransaction::Commit(duckdb::ClientContext& context) {
   std::move(rollback).Cancel();
   _state = SessionState::Committed;
   absl::Cleanup release = [this] { Release(); };
-  std::vector<duckdb::reference<duckdb::AttachedDatabase>> attached;
+  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
   {
     absl::MutexLock lock{&_mutex};
     attached.swap(_attached);
@@ -1048,7 +1048,7 @@ void SessionTransaction::Rollback(
   _change_count.store(0, std::memory_order_release);
   _lsn_updates.clear();
   Release();
-  std::vector<duckdb::reference<duckdb::AttachedDatabase>> attached;
+  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
   {
     absl::MutexLock lock{&_mutex};
     attached.swap(_attached);

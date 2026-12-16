@@ -262,7 +262,7 @@ public:
 			}
 			// we have a NULL byte replacement - construct a new string that has all null bytes replaced and write it
 			// out
-			string new_str;
+			std::string new_str;
 			for (idx_t i = 0; i < str_size; i++) {
 				if (str_data[i] == '\0') {
 					new_str += state.null_byte_replacement;
@@ -276,7 +276,7 @@ public:
 		WriteRawBlob(value);
 	}
 
-	void WriteArray(Vector &col, idx_t r, const vector<uint32_t> &dimensions, idx_t depth, uint32_t count) {
+	void WriteArray(Vector &col, idx_t r, const std::vector<uint32_t> &dimensions, idx_t depth, uint32_t count) {
 		auto list_data = FlatVector::GetData<list_entry_t>(col);
 		auto &child_vector = ListVector::GetChildMutable(col);
 		for (idx_t i = 0; i < count; i++) {
@@ -433,8 +433,8 @@ public:
 				return;
 			}
 			// compute how many dimensions we will write
-			vector<uint32_t> dimensions;
-			const_reference<Vector> current_vector = col;
+			std::vector<uint32_t> dimensions;
+			std::reference_wrapper<const Vector> current_vector = col;
 			idx_t current_position = r;
 			while (current_vector.get().GetType().id() == LogicalTypeId::LIST) {
 				auto current_entry = FlatVector::GetData<list_entry_t>(current_vector.get())[current_position];
@@ -508,7 +508,7 @@ private:
 			const auto &id = GeoType::GetCRS(type).GetIdentifier();
 			const auto colon = id.find(':');
 			int32_t parsed;
-			if (colon != string::npos &&
+			if (colon != std::string::npos &&
 			    fast_float::from_chars(id.data() + colon + 1, id.data() + id.size(), parsed).ec == std::errc()) {
 				srid = parsed;
 			}
@@ -517,7 +517,7 @@ private:
 		return srid;
 	}
 
-	vector<TypeSrid> type_srids;
+	std::vector<TypeSrid> type_srids;
 };
 
 } // namespace duckdb

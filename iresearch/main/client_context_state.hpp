@@ -14,6 +14,7 @@
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 #include <mutex>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -92,40 +93,40 @@ public:
 class RegisteredStateManager {
 public:
 	template <class T, typename... ARGS>
-	shared_ptr<T> GetOrCreate(const string &key, ARGS &&... args) {
-		lock_guard<mutex> l(lock);
+	std::shared_ptr<T> GetOrCreate(const std::string &key, ARGS &&... args) {
+		absl::MutexLock l(lock);
 		auto lookup = registered_state.find(key);
 		if (lookup != registered_state.end()) {
-			return shared_ptr_cast<ClientContextState, T>(lookup->second);
+			return irs::utils::downCast<T>(lookup->second);
 		}
-		auto cache = make_shared_ptr<T>(std::forward<ARGS>(args)...);
+		auto cache = std::make_shared<T>(std::forward<ARGS>(args)...);
 		registered_state[key] = cache;
 		return cache;
 	}
 
 	template <class T>
-	shared_ptr<T> Get(const string &key) {
+	std::shared_ptr<T> Get(const std::string &key) {
 		absl::ReaderMutexLock l(lock);
 		auto lookup = registered_state.find(key);
 		if (lookup == registered_state.end()) {
 			return nullptr;
 		}
-		return shared_ptr_cast<ClientContextState, T>(lookup->second);
+		return irs::utils::downCast<T>(lookup->second);
 	}
 
-	void Insert(const string &key, shared_ptr<ClientContextState> state_p) {
-		lock_guard<mutex> l(lock);
-		registered_state.insert(make_pair(key, std::move(state_p)));
+	void Insert(const std::string &key, std::shared_ptr<ClientContextState> state_p) {
+		absl::MutexLock l(lock);
+		registered_state.insert(std::make_pair(key, std::move(state_p)));
 	}
 
-	void Remove(const string &key) {
-		lock_guard<mutex> l(lock);
+	void Remove(const std::string &key) {
+		absl::MutexLock l(lock);
 		registered_state.erase(key);
 	}
 
-	vector<shared_ptr<ClientContextState>> States() {
+	std::vector<std::shared_ptr<ClientContextState>> States() {
 		absl::ReaderMutexLock l(lock);
-		vector<shared_ptr<ClientContextState>> states;
+		std::vector<std::shared_ptr<ClientContextState>> states;
 		states.reserve(registered_state.size());
 		for (auto &entry : registered_state) {
 			states.push_back(entry.second);
@@ -134,8 +135,8 @@ public:
 	}
 
 private:
-	mutex lock;
-	unordered_map<string, shared_ptr<ClientContextState>> registered_state;
+	absl::Mutex lock;
+	irs::containers::NodeHashMap<std::string, std::shared_ptr<ClientContextState>> registered_state;
 };
 
 } // namespace duckdb

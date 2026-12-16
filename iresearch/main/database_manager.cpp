@@ -25,7 +25,7 @@ DatabaseManager::DatabaseManager(DatabaseInstance &db)
       databases(0, IdentifierHashFunction(case_sensitive_names), IdentifierEquality(case_sensitive_names)),
       next_oid(FIRST_OID), next_system_oid(FIRST_SYSTEM_OID), current_query_number(1), current_transaction_id(0),
       remote_catalog_count(0) {
-	system = make_shared_ptr<AttachedDatabase>(db);
+	system = std::make_shared<AttachedDatabase>(db);
 }
 
 DatabaseManager::~DatabaseManager() {
@@ -50,8 +50,8 @@ optional_ptr<AttachedDatabase> DatabaseManager::GetDatabase(ClientContext &conte
 		// we do! return it
 		return database;
 	}
-	lock_guard<mutex> guard(databases_lock);
-	shared_ptr<AttachedDatabase> db;
+	absl::MutexLock guard(databases_lock);
+	std::shared_ptr<AttachedDatabase> db;
 	if (name == TEMP_CATALOG) {
 		db = context.client_data->temporary_objects;
 	} else {
@@ -63,12 +63,12 @@ optional_ptr<AttachedDatabase> DatabaseManager::GetDatabase(ClientContext &conte
 	return meta_transaction.UseDatabase(db);
 }
 
-shared_ptr<AttachedDatabase> DatabaseManager::GetDatabase(const Identifier &name) {
-	lock_guard<mutex> guard(databases_lock);
+std::shared_ptr<AttachedDatabase> DatabaseManager::GetDatabase(const Identifier &name) {
+	absl::MutexLock guard(databases_lock);
 	return GetDatabaseInternal(guard, name);
 }
 
-shared_ptr<AttachedDatabase> DatabaseManager::GetDatabaseInternal(const lock_guard<mutex> &, const Identifier &name) {
+std::shared_ptr<AttachedDatabase> DatabaseManager::GetDatabaseInternal(const absl::MutexLock &, const Identifier &name) {
 	auto entry = databases.find(name);
 	if (entry == databases.end()) {
 		// not found
@@ -81,7 +81,7 @@ bool DatabaseManager::IsReservedName(const Identifier &name) const {
 	return name == TEMP_CATALOG;
 }
 
-shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &context, AttachInfo &info,
+std::shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &context, AttachInfo &info,
                                                              AttachOptions &options) {
 	// a storage extension named by an explicit TYPE interprets the path itself (e.g. as a connection URI)
 	// so a remote-looking path only implies a remote file (read-only) otherwise
@@ -154,12 +154,12 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
 	return FinalizeAttach(context, info, std::move(attached_db), name);
 }
 
-shared_ptr<AttachedDatabase> DatabaseManager::FinalizeAttach(ClientContext &context, AttachInfo &info,
-                                                             shared_ptr<AttachedDatabase> attached_db,
+std::shared_ptr<AttachedDatabase> DatabaseManager::FinalizeAttach(ClientContext &context, AttachInfo &info,
+                                                             std::shared_ptr<AttachedDatabase> attached_db,
                                                              const Identifier &name) {
-	shared_ptr<AttachedDatabase> detached_db;
+	std::shared_ptr<AttachedDatabase> detached_db;
 	{
-		lock_guard<mutex> guard(databases_lock);
+		absl::MutexLock guard(databases_lock);
 		auto entry = databases.emplace(name, attached_db);
 		if (!entry.second) {
 			if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
@@ -225,15 +225,15 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 	}
 }
 
-void DatabaseManager::AddPendingTeardown(unique_ptr<ResourceDeleter> deleter) {
-	lock_guard<mutex> guard(pending_teardowns_lock);
+void DatabaseManager::AddPendingTeardown(std::unique_ptr<ResourceDeleter> deleter) {
+	absl::MutexLock guard(pending_teardowns_lock);
 	pending_teardowns.push_back(std::move(deleter));
 }
 
-void DatabaseManager::DetachResourceBorrowers(ClientContext &context, const string &resource_name) {
-	vector<Identifier> to_detach;
+void DatabaseManager::DetachResourceBorrowers(ClientContext &context, const std::string &resource_name) {
+	std::vector<Identifier> to_detach;
 	{
-		lock_guard<mutex> guard(databases_lock);
+		absl::MutexLock guard(databases_lock);
 		for (auto &entry : databases) {
 			// Both sides come from ColId -> Identifier::GetIdentifierName(), matching how the manager keys names.
 			if (entry.second->GetBorrowedResourceName() == resource_name) {
@@ -281,9 +281,9 @@ void DatabaseManager::RenameDatabase(ClientContext &context, const Identifier &o
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("current database cannot be renamed"));
 	}
 
-	shared_ptr<AttachedDatabase> attached_db;
+	std::shared_ptr<AttachedDatabase> attached_db;
 	{
-		lock_guard<mutex> guard(databases_lock);
+		absl::MutexLock guard(databases_lock);
 		auto old_entry = databases.find(old_name);
 		if (old_entry == databases.end()) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
@@ -312,10 +312,10 @@ void DatabaseManager::RenameDatabase(ClientContext &context, const Identifier &o
 	}
 }
 
-shared_ptr<AttachedDatabase> DatabaseManager::DetachInternal(const Identifier &name) {
-	shared_ptr<AttachedDatabase> attached_db;
+std::shared_ptr<AttachedDatabase> DatabaseManager::DetachInternal(const Identifier &name) {
+	std::shared_ptr<AttachedDatabase> attached_db;
 	{
-		lock_guard<mutex> guard(databases_lock);
+		absl::MutexLock guard(databases_lock);
 		auto entry = databases.find(name);
 		if (entry == databases.end()) {
 			return nullptr;
@@ -363,12 +363,12 @@ void DatabaseManager::CommitAttach(optional_ptr<ClientContext> context, Attached
 
 void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, AttachedDatabase &db) {
 	auto replaced = db.TakeReplaced();
-	shared_ptr<AttachedDatabase> reverted;
+	std::shared_ptr<AttachedDatabase> reverted;
 	if (!replaced) {
 		reverted = DetachInternal(db.GetName());
 	} else {
 		{
-			lock_guard<mutex> guard(databases_lock);
+			absl::MutexLock guard(databases_lock);
 			reverted = std::exchange(databases[replaced->GetName()], replaced);
 		}
 		if (reverted && reverted->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
@@ -384,13 +384,13 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, Attach
 }
 
 idx_t DatabaseManager::ApproxDatabaseCount() {
-	lock_guard<mutex> guard(databases_lock);
+	absl::MutexLock guard(databases_lock);
 	return databases.size();
 }
 
-vector<string> DatabaseManager::GetAttachedDatabasePaths() {
-	vector<string> result;
-	lock_guard<mutex> guard(databases_lock);
+std::vector<std::string> DatabaseManager::GetAttachedDatabasePaths() {
+	std::vector<std::string> result;
+	absl::MutexLock guard(databases_lock);
 	for (auto &entry : databases) {
 		auto &db_ref = *entry.second;
 		auto &catalog = db_ref.GetCatalog();
@@ -475,12 +475,12 @@ Identifier DatabaseManager::TryGetDefaultDatabase(ClientContext &context) {
 }
 
 Identifier DatabaseManager::GetDefaultDatabase() {
-	lock_guard<mutex> guard(databases_lock);
+	absl::MutexLock guard(databases_lock);
 	return default_database;
 }
 
 void DatabaseManager::SetDefaultDatabase(const Identifier &name) {
-	lock_guard<mutex> guard(databases_lock);
+	absl::MutexLock guard(databases_lock);
 	if (!IsInvalidCatalog(name) && databases.find(name) == databases.end()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
 		                ERR_MSG("Cannot make database ", SQLQuotedIdentifier::ToString(name),
@@ -489,11 +489,11 @@ void DatabaseManager::SetDefaultDatabase(const Identifier &name) {
 	default_database = name;
 }
 
-vector<shared_ptr<AttachedDatabase>> DatabaseManager::GetDatabases(ClientContext &context,
+std::vector<std::shared_ptr<AttachedDatabase>> DatabaseManager::GetDatabases(ClientContext &context,
                                                                    const optional_idx max_db_count) {
-	vector<shared_ptr<AttachedDatabase>> result;
+	std::vector<std::shared_ptr<AttachedDatabase>> result;
 
-	lock_guard<mutex> guard(databases_lock);
+	absl::MutexLock guard(databases_lock);
 	idx_t count = 2;
 	for (auto &entry : databases) {
 		if (max_db_count.IsValid() && count >= max_db_count.GetIndex()) {
@@ -516,10 +516,10 @@ vector<shared_ptr<AttachedDatabase>> DatabaseManager::GetDatabases(ClientContext
 	return result;
 }
 
-vector<shared_ptr<AttachedDatabase>> DatabaseManager::GetDatabases() {
-	vector<shared_ptr<AttachedDatabase>> result;
+std::vector<std::shared_ptr<AttachedDatabase>> DatabaseManager::GetDatabases() {
+	std::vector<std::shared_ptr<AttachedDatabase>> result;
 
-	lock_guard<mutex> guard(databases_lock);
+	absl::MutexLock guard(databases_lock);
 	for (auto &entry : databases) {
 		result.push_back(entry.second);
 	}

@@ -108,9 +108,9 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
+std::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
   duckdb::ClientContext& context, const duckdb::LogicalType& type) {
-  return duckdb::make_uniq<PostgresDecoder>(context, type);
+  return std::make_unique<PostgresDecoder>(context, type);
 }
 
 }  // namespace sdb::formats

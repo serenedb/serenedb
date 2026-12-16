@@ -13,8 +13,8 @@ CreateAggregateFunctionInfo::CreateAggregateFunctionInfo(AggregateFunctionSet se
 	internal = true;
 }
 
-unique_ptr<CreateInfo> CreateAggregateFunctionInfo::Copy() const {
-	auto result = make_uniq<CreateAggregateFunctionInfo>(functions);
+std::unique_ptr<CreateInfo> CreateAggregateFunctionInfo::Copy() const {
+	auto result = std::make_unique<CreateAggregateFunctionInfo>(functions);
 	CopyFunctionProperties(*result);
 	return std::move(result);
 }

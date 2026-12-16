@@ -1741,9 +1741,16 @@ static SampleMethod SampleMethodFromName(const Identifier &name) {
 	const auto &method_name = name.GetIdentifierName();
 	const auto method = magic_enum::enum_cast<SampleMethod>(method_name, magic_enum::case_insensitive);
 	if (!method || *method == SampleMethod::INVALID) {
+		std::vector<std::string> methods;
+		for (const auto value : magic_enum::enum_values<SampleMethod>()) {
+			if (value != SampleMethod::INVALID) {
+				methods.emplace_back(magic_enum::enum_name(value));
+			}
+		}
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-		                ERR_MSG("tablesample method ", method_name, " does not exist"),
-		                ERR_HINT("Available methods: system, bernoulli, reservoir."));
+		                ERR_MSG("tablesample method ", method_name, " does not exist",
+		                        StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(methods, method_name),
+		                                                      "Candidates")));
 	}
 	return *method;
 }

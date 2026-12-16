@@ -48,16 +48,14 @@ skipif postgres
 statement error (42704)
 SELECT * FROM tablesample_t TABLESAMPLE nosuch (10)
 ----
-db error: ERROR: tablesample method nosuch does not exist
-HINT: Available methods: system, bernoulli, reservoir.
+<REGEX>:db error: ERROR: tablesample method nosuch does not exist.*
 
 
 skipif postgres
 statement error (42704)
 SELECT * FROM tablesample_t TABLESAMPLE invalid (10)
 ----
-db error: ERROR: tablesample method invalid does not exist
-HINT: Available methods: system, bernoulli, reservoir.
+<REGEX>:db error: ERROR: tablesample method invalid does not exist.*
 
 
 statement ok

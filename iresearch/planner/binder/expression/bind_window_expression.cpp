@@ -64,7 +64,6 @@ static LogicalType BindRangeExpression(ClientContext &context, const std::string
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Window RANGE expressions cannot be NULL"),
 		                CURSOR_POS(error_context.query_location));
 	}
-	const auto offset_type = bound->GetReturnType();
 	children.emplace_back(std::move(bound));
 	optional_ptr<const Expression> order_input = children[0].get();
 	optional_ptr<const Expression> offset_input = children[1].get();
@@ -74,12 +73,11 @@ static LogicalType BindRangeExpression(ClientContext &context, const std::string
 	auto function =
 	    function_binder.BindScalarFunction(Identifier::DefaultSchema(), Identifier(name), std::move(children), error, true);
 	if (!function) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-		                ERR_MSG("RANGE with offset PRECEDING/FOLLOWING is not supported for column type ",
-		                        bound_order->GetReturnType().ToString(), " and offset type ",
-		                        LogicalType::NormalizeType(offset_type).ToString()),
-		                ERR_HINT("Cast the offset value to an appropriate type."),
-		                CURSOR_POS(error_context.query_location));
+		THROW_SQL_ERROR_FROM_DATA([&] {
+			auto data = error.Error();
+			data.errcode = ERRCODE_FEATURE_NOT_SUPPORTED;
+			return data;
+		}());
 	}
 	// +/- can be applied to non-scalar types,
 	// so we can't rely on function binding to catch all problems.

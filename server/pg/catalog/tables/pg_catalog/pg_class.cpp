@@ -48,7 +48,7 @@ namespace {
 
 constexpr SystemKindTypes kRelkinds[] = {
   {'r', kTableTypes},    {'v', kTableViewTypes}, {'i', kIndexTypes},
-  {'S', kSequenceTypes}, {'c', kTypeTypes},
+  {'S', kSequenceTypes}, {'c', kTypeTypes},      {'g', kPropertyGraphTypes},
 };
 
 constexpr SystemIndex kIndexes[] = {
@@ -139,7 +139,7 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
   static constexpr duckdb::idx_t kRows = 10000;
 
   static constexpr std::tuple kSources{
-    CatalogSource{kRelationTypes, SystemSchemas::Visit, kIndexes}};
+    CatalogSource{kClassTypes, SystemSchemas::Visit, kIndexes}};
 
   static constexpr SystemVisibility kVisibility{kSql["oid"],
                                                 "pg_table_is_visible"};
@@ -294,6 +294,12 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
         return duckdb::StructType::GetChildCount(type.user_type);
       }));
 
+  static constexpr auto kGraph =
+    Shape<kSql, const duckdb::PropertyGraphCatalogEntry>(
+      kRelation<'g'>, Col<"reltuples">([](const auto&) { return -1.0F; }),
+      Col<"relacl">(
+        [](const auto& graph) { return AclOf(graph.permissions); }));
+
   static constexpr SystemTypeShape kTypeShapes[] = {
     {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kSystem>::kProvided},
     {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kOrdinary>::kProvided},
@@ -302,6 +308,8 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
     {duckdb::CatalogType::INDEX_ENTRY, SystemShapeOf<kIndex>::kProvided},
     {duckdb::CatalogType::SEQUENCE_ENTRY, SystemShapeOf<kSequence>::kProvided},
     {duckdb::CatalogType::TYPE_ENTRY, SystemShapeOf<kComposite>::kProvided},
+    {duckdb::CatalogType::PROPERTY_GRAPH_ENTRY,
+     SystemShapeOf<kGraph>::kProvided},
   };
 
   void Row(duckdb::TableCatalogEntry& table) {
@@ -341,6 +349,10 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
     if (duckdb::StructType::IsStruct(type.user_type)) {
       Emit<kComposite>(type, Shown(*this, type, type.name.GetIdentifierName()));
     }
+  }
+
+  void Row(const duckdb::PropertyGraphCatalogEntry& graph) {
+    Emit<kGraph>(graph, Shown(*this, graph, graph.name.GetIdentifierName()));
   }
 
  private:

@@ -1,0 +1,148 @@
+statement ok
+CREATE TABLE city (id bigint PRIMARY KEY, name varchar);
+
+
+statement ok
+CREATE TABLE person (id bigint PRIMARY KEY, name varchar);
+
+
+statement ok
+CREATE TABLE livesIn (personid bigint, cityid bigint);
+
+
+statement ok
+CREATE TABLE follows (p1id bigint, p2id bigint);
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (nope);
+----
+db error: ERROR: Table with name nope does not exist!
+Did you mean "pg_conversion"?
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (nope SOURCE KEY (p1id) REFERENCES person (id) DESTINATION KEY (p2id) REFERENCES person (id));
+----
+db error: ERROR: Table with name nope does not exist!
+Did you mean "pg_conversion"?
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id) REFERENCES nope (id) DESTINATION KEY (p2id) REFERENCES person (id));
+----
+db error: ERROR: source vertex "nope" of edge "follows" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id) REFERENCES person (id) DESTINATION KEY (p2id) REFERENCES nope (id));
+----
+db error: ERROR: destination vertex "nope" of edge "follows" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person PROPERTIES (id, nope));
+----
+db error: ERROR: Referenced column "nope" not found in FROM clause!
+Candidate bindings: "name"
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person PROPERTIES (nope AS x));
+----
+db error: ERROR: Referenced column "nope" not found in FROM clause!
+Candidate bindings: "name"
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person PROPERTIES ARE ALL COLUMNS EXCEPT (nope));
+----
+db error: ERROR: syntax error at or near "ARE"
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id) REFERENCES person (id) DESTINATION KEY (p2id) REFERENCES person (id)
+             PROPERTIES (nope));
+----
+db error: ERROR: Referenced column "nope" not found in FROM clause!
+Candidate bindings: "p1id"
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (nope) REFERENCES person (id) DESTINATION KEY (p2id) REFERENCES person (id));
+----
+db error: ERROR: column "nope" of relation "follows" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id) REFERENCES person (id) DESTINATION KEY (nope) REFERENCES person (id));
+----
+db error: ERROR: column "nope" of relation "follows" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id) REFERENCES person (nope) DESTINATION KEY (p2id) REFERENCES person (id));
+----
+db error: ERROR: column "nope" of relation "person" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id) REFERENCES person (id) DESTINATION KEY (p2id) REFERENCES person (nope));
+----
+db error: ERROR: column "nope" of relation "person" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person LABEL person IN nope (a, b));
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id, p2id) REFERENCES person (id) DESTINATION KEY (p2id) REFERENCES person (id));
+----
+db error: ERROR: mismatching number of columns in SOURCE vertex definition of edge "follows"
+
+
+statement error
+CREATE PROPERTY GRAPH g VERTEX TABLES (person)
+EDGE TABLES (follows KEY ("p1id") SOURCE KEY (p1id) REFERENCES person (id) DESTINATION KEY (p2id) REFERENCES person (id, name));
+----
+db error: ERROR: mismatching number of columns in DESTINATION vertex definition of edge "follows"
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (p:person) COLUMNS (p.id));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (PERSON PROPERTIES (ID, NAME), City)
+EDGE TABLES (
+    FOLLOWS KEY ("p1id") SOURCE KEY (P1ID) REFERENCES Person (ID) DESTINATION KEY (p2Id) REFERENCES PERSON (Id) PROPERTIES (P1ID),
+    LIVESIN KEY ("personid") SOURCE KEY (PersonId) REFERENCES person (id) DESTINATION KEY (CITYID) REFERENCES CITY (ID));
+
+
+statement ok
+INSERT INTO person VALUES (1, 'Alice'), (2, 'Bob');
+
+
+statement ok
+INSERT INTO follows VALUES (1, 2);
+
+
+query
+FROM GRAPH_TABLE (g MATCH (a:PERSON)-[f:Follows]->(b:person) COLUMNS (a.NAME AS src, b.name AS dst));
+----
+src	dst
+Alice	Bob

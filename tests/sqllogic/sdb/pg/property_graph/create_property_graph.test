@@ -1,0 +1,1269 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA create_property_graph_tests;
+
+
+statement ok
+GRANT USAGE ON SCHEMA create_property_graph_tests TO PUBLIC;
+
+
+statement ok
+SET search_path = create_property_graph_tests;
+
+
+statement ok
+CREATE SCHEMA create_property_graph_tests_2;
+
+
+statement ok
+GRANT USAGE ON SCHEMA create_property_graph_tests_2 TO PUBLIC;
+
+
+statement ok
+CREATE ROLE regress_graph_user1_${__DATABASE__};
+
+
+statement ok
+CREATE ROLE regress_graph_user2_${__DATABASE__};
+
+
+statement ok
+CREATE PROPERTY GRAPH g1;
+
+
+statement ok
+COMMENT ON PROPERTY GRAPH g1 IS 'a graph';
+
+
+statement error
+CREATE PROPERTY GRAPH g1;  -- error: duplicate
+----
+db error: ERROR: relation "g1" already exists
+
+
+statement ok
+CREATE TABLE t1 (a int, b text);
+
+
+statement ok
+CREATE TABLE t2 (i int PRIMARY KEY, j int, k int);
+
+
+statement ok
+CREATE TABLE t3 (x int, y text, z text);
+
+
+statement error
+CREATE TABLE e1 (a int, i int, t text, PRIMARY KEY (a, i) INCLUDE (t));
+----
+db error: ERROR: syntax error at or near "INCLUDE"
+
+
+statement ok
+CREATE TABLE e1 (a int, i int, t text, PRIMARY KEY (a, i));
+
+
+statement ok
+CREATE TABLE e2 (a int, x int, t text);
+
+
+statement ok
+CREATE PROPERTY GRAPH g2
+    VERTEX TABLES (t1 KEY (a), t2 DEFAULT LABEL, t3 KEY (x) LABEL t3l1 LABEL t3l2)
+    EDGE TABLES (
+        e1
+            SOURCE KEY (a) REFERENCES t1 (a)
+            DESTINATION KEY (i) REFERENCES t2 (i),
+        e2 KEY (a, x)
+            SOURCE KEY (a) REFERENCES t1 (a)
+            DESTINATION KEY (x, t) REFERENCES t3 (x, y)
+    );
+
+
+statement error
+DROP TABLE t1;  -- fail
+----
+db error: ERROR: cannot drop table t1 because other objects depend on it
+DETAIL: vertex t1 of property graph g2 depends on table t1
+edge e1 of property graph g2 depends on table t1
+edge e2 of property graph g2 depends on table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER TABLE t1 DROP COLUMN b;  -- non-key column; fail
+----
+db error: ERROR: cannot drop column b of table t1 because other objects depend on it
+DETAIL: property b of label t1 of vertex t1 of property graph g2 depends on column b of table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER TABLE t1 DROP COLUMN a;  -- key column; fail
+----
+db error: ERROR: cannot drop column a of table t1 because other objects depend on it
+DETAIL: vertex t1 of property graph g2 depends on column a of table t1
+edge e1 of property graph g2 depends on column a of table t1
+edge e2 of property graph g2 depends on column a of table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE PROPERTY GRAPH g3;
+
+
+statement ok
+ALTER PROPERTY GRAPH g3 ADD VERTEX TABLES (t1 KEY (a), t2 DEFAULT LABEL);
+
+
+statement ok
+ALTER PROPERTY GRAPH g3
+    ADD VERTEX TABLES (t3 KEY (x) LABEL t3l1)
+    ADD EDGE TABLES (
+        e1 SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (i) REFERENCES t2 (i),
+        e2 KEY (a, x) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (x, t) REFERENCES t3 (x, y)
+    );
+
+
+statement ok
+ALTER PROPERTY GRAPH g3
+    ALTER VERTEX TABLE t3
+        ADD LABEL t3l2 PROPERTIES ALL COLUMNS
+        ADD LABEL t3l3 PROPERTIES ALL COLUMNS;
+
+
+statement error
+ALTER PROPERTY GRAPH g3 ALTER VERTEX TABLE t3 DROP LABEL t3l3x;  -- error
+----
+db error: ERROR: property graph "g3" element "t3" has no label "t3l3x"
+
+
+statement ok
+ALTER PROPERTY GRAPH g3 ALTER VERTEX TABLE t3 DROP LABEL t3l3;
+
+
+statement ok
+ALTER PROPERTY GRAPH g3 ALTER VERTEX TABLE t3 DROP LABEL t3l2;
+
+
+statement error
+ALTER PROPERTY GRAPH g3 ALTER VERTEX TABLE t3 DROP LABEL t3l1;  -- error: last label
+----
+db error: ERROR: cannot drop the last label from element "t3"
+HINT: Every element must have at least one label.
+
+
+statement ok
+ALTER PROPERTY GRAPH g3 ALTER VERTEX TABLE t3 ADD LABEL t3l2 PROPERTIES ALL COLUMNS;
+
+
+statement error
+ALTER PROPERTY GRAPH g3 DROP VERTEX TABLES (t2);  -- fail
+----
+db error: ERROR: cannot drop vertex t2 of property graph g3 because other objects depend on it
+DETAIL: edge e1 of property graph g3 depends on vertex t2
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH g3 DROP VERTEX TABLES (t2) CASCADE;
+
+
+statement ok
+ALTER PROPERTY GRAPH g3 DROP EDGE TABLES (e2);
+
+
+statement ok
+CREATE PROPERTY GRAPH g4
+    VERTEX TABLES (
+        t1 KEY (a) NO PROPERTIES,
+        t2 DEFAULT LABEL PROPERTIES (i + j AS i_j, k),
+        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y AS yy) LABEL t3l2 PROPERTIES (x, z AS zz)
+    )
+    EDGE TABLES (
+        e1
+            SOURCE KEY (a) REFERENCES t1 (a)
+            DESTINATION KEY (i) REFERENCES t2 (i)
+            PROPERTIES ALL COLUMNS,
+        e2 KEY (a, x)
+            SOURCE KEY (a) REFERENCES t1 (a)
+            DESTINATION KEY (x, t) REFERENCES t3 (x, y)
+            PROPERTIES ALL COLUMNS
+    );
+
+
+statement ok
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t2 ALTER LABEL t2 ADD PROPERTIES (k * 2 AS kk);
+
+
+statement ok
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t2 ALTER LABEL t2 DROP PROPERTIES (k);
+
+
+statement error
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t2 ALTER LABEL t2 DROP PROPERTIES (yy);  -- error
+----
+db error: ERROR: property graph "g4" element "t2" label "t2" has no property "yy"
+
+
+statement ok
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t3 DROP LABEL t3l2;
+
+
+statement ok
+CREATE TABLE t11 (a int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE t12 (b int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE t13 (
+    c int PRIMARY KEY,
+    d int REFERENCES t11,
+    e int REFERENCES t12
+);
+
+
+statement ok
+CREATE PROPERTY GRAPH g5
+    VERTEX TABLES (t11, t12)
+    EDGE TABLES (t13 SOURCE t11 DESTINATION t12);
+
+
+query
+SELECT pg_get_propgraphdef('g5'::regclass);
+----
+pg_get_propgraphdef
+CREATE PROPERTY GRAPH create_property_graph_tests.g5\n    VERTEX TABLES (\n        t11 KEY (a) PROPERTIES (a),\n        t12 KEY (b) PROPERTIES (b)\n    )\n    EDGE TABLES (\n        t13 KEY (c) SOURCE KEY (d) REFERENCES t11 (a) DESTINATION KEY (e) REFERENCES t12 (b) PROPERTIES (c, d, e)\n    )
+
+
+statement error
+CREATE UNLOGGED PROPERTY GRAPH gx VERTEX TABLES (xx, yy);
+----
+db error: ERROR: syntax error at or near "UNLOGGED"
+
+
+statement error
+CREATE PROPERTY GRAPH gx VERTEX TABLES (xx, yy);
+----
+db error: ERROR: Table with name xx does not exist!
+Did you mean "pg_extension"?
+
+
+statement error
+CREATE PROPERTY GRAPH gx VERTEX TABLES (t1 KEY (a), t2 KEY (i), t1 KEY (a));
+----
+db error: ERROR: alias "t1" used more than once as element table
+
+
+statement error
+ALTER PROPERTY GRAPH g3 ADD VERTEX TABLES (t3 KEY (x));  -- duplicate alias
+----
+db error: ERROR: alias "t3" already exists in property graph "g3"
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (t1 AS tt KEY (a), t2 KEY (i))
+    EDGE TABLES (
+        e1 SOURCE t1 DESTINATION t2
+    );
+----
+db error: ERROR: source vertex "t1" of edge "e1" does not exist
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (t1 KEY (a), t2 KEY (i))
+    EDGE TABLES (
+        e1 SOURCE t1 DESTINATION tx
+    );
+----
+db error: ERROR: destination vertex "tx" of edge "e1" does not exist
+
+
+statement error
+COMMENT ON PROPERTY GRAPH gx IS 'not a graph';
+----
+db error: ERROR: Property Graph with name gx does not exist!
+Did you mean "g1"?
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (t1 KEY (a), t2)
+    EDGE TABLES (
+        e1 SOURCE t1 DESTINATION t2  -- no foreign keys
+    );
+----
+db error: ERROR: no SOURCE key specified and no suitable foreign key exists for definition of edge "e1"
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1 KEY (a)
+            LABEL foo PROPERTIES (a + 1 AS aa)
+            LABEL bar PROPERTIES (1 + a AS aa)  -- expression mismatch
+    );
+----
+db error: ERROR: element "t1" property "aa" expression mismatch: (1 + a) vs. (a + 1)
+DETAIL: In a property graph element, a property of the same name has to have the same expression in each label.
+
+
+statement error
+ALTER PROPERTY GRAPH g2
+    ADD VERTEX TABLES (
+        t1 AS t1x KEY (a)
+            LABEL foo PROPERTIES (a + 1 AS aa)
+            LABEL bar PROPERTIES (1 + a AS aa)  -- expression mismatch
+    );
+----
+db error: ERROR: element "t1x" property "aa" expression mismatch: (1 + a) vs. (a + 1)
+DETAIL: In a property graph element, a property of the same name has to have the same expression in each label.
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1 KEY (a) PROPERTIES (b AS p1),
+        t2 PROPERTIES (k AS p1)  -- type mismatch
+    );
+----
+db error: ERROR: property "p1" data type mismatch: VARCHAR vs. INTEGER
+DETAIL: In a property graph, a property of the same name has to have the same data type in each label.
+
+
+statement error
+ALTER PROPERTY GRAPH g2 ALTER VERTEX TABLE t1 ADD LABEL foo PROPERTIES (b AS k);  -- type mismatch
+----
+db error: ERROR: property "k" data type mismatch: INTEGER vs. VARCHAR
+DETAIL: In a property graph, a property of the same name has to have the same data type in each label.
+
+
+statement ok
+CREATE TABLE t1x (a int, b varchar(10));
+
+
+statement ok
+CREATE TABLE t2x (i int, j varchar(15));
+
+
+statement ok
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1x KEY (a) PROPERTIES (b AS p1),
+        t2x KEY (i) PROPERTIES (j AS p1)  -- typmod mismatch
+    );
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS gx;
+
+
+statement ok
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1x KEY (a) PROPERTIES (b::varchar(20) AS p1),
+        t2x KEY (i) PROPERTIES (j::varchar(25) AS p1)  -- typmod mismatch
+    );
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS gx;
+
+
+statement ok
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1x KEY (a) PROPERTIES (b::varchar(20) AS p1),
+        t2x KEY (i) PROPERTIES (j::varchar(20) AS p1)  -- matching typmods by casting works
+    );
+
+
+statement ok
+DROP PROPERTY GRAPH gx;
+
+
+statement ok
+DROP TABLE t1x, t2x;
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1 KEY (a) LABEL l1 PROPERTIES (a AS p, a AS p)  -- duplicate property on label
+    );
+----
+db error: ERROR: property "p" specified more than once
+
+
+statement error
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t2 ALTER LABEL t2 ADD PROPERTIES (k * 2 AS i_j);  -- duplicate property on label
+----
+db error: ERROR: property "i_j" already exists
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1 KEY (a) LABEL l1 LABEL l1  -- duplicate label on element
+    );
+----
+db error: ERROR: label "l1" already exists
+
+
+statement error
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t3 ADD LABEL t3l1 NO PROPERTIES;  -- duplicate label on element
+----
+db error: ERROR: label "t3l1" already exists
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1 KEY (a) LABEL l1 PROPERTIES (a, a AS aa),
+        t2 KEY (i) LABEL l1 PROPERTIES (i AS a, j AS b, k)  -- mismatching number of properties on label
+    );
+----
+db error: ERROR: mismatching number of properties in definition of label "l1"
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1 KEY (a) LABEL l1 PROPERTIES (a, b),
+        t2 KEY (i) LABEL l1 PROPERTIES (i AS a)  -- mismatching number of properties on label
+    );
+----
+db error: ERROR: mismatching number of properties in definition of label "l1"
+
+
+statement error
+CREATE PROPERTY GRAPH gx
+    VERTEX TABLES (
+        t1 KEY (a) LABEL l1 PROPERTIES (a, b),
+        t2 KEY (i) LABEL l1 PROPERTIES (i AS a, j AS j)  -- mismatching property names on label
+    );
+----
+db error: ERROR: mismatching property names in definition of label "l1"
+
+
+statement error
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t1 ADD LABEL t3l1 PROPERTIES (a AS x, b AS yy, b AS zz);  -- mismatching number of properties on label
+----
+db error: ERROR: mismatching number of properties in definition of label "t3l1"
+
+
+statement error
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t1 ADD LABEL t3l1 PROPERTIES (a AS x, b AS zz);  -- mismatching property names on label
+----
+db error: ERROR: mismatching property names in definition of label "t3l1"
+
+
+statement error
+ALTER PROPERTY GRAPH g4 ALTER VERTEX TABLE t1 ADD LABEL t3l1 PROPERTIES (a AS x);  -- mismatching number of properties on label
+----
+db error: ERROR: mismatching number of properties in definition of label "t3l1"
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 OWNER TO regress_graph_user1_${__DATABASE__};
+
+
+statement ok
+SET ROLE regress_graph_user1_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT ON PROPERTY GRAPH g1 TO regress_graph_user2_${__DATABASE__};
+
+
+statement error
+GRANT UPDATE ON PROPERTY GRAPH g1 TO regress_graph_user2_${__DATABASE__};  -- fail
+----
+db error: ERROR: invalid privilege type UPDATE for property graph
+
+
+statement error
+GRANT UPDATE ON TABLE g1 TO regress_graph_user2_${__DATABASE__};  -- fail
+----
+db error: ERROR: "g1" is a property graph
+HINT: Use GRANT ... ON PROPERTY GRAPH instead.
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE TABLE tc1 (a int, b text);
+
+
+statement ok
+CREATE TABLE tc2 (a int, b text);
+
+
+statement ok
+CREATE TABLE tc3 (a int, b text COLLATE "C");
+
+
+statement ok
+CREATE TABLE ec1 (ek1 int, ek2 int, eb text);
+
+
+statement ok
+CREATE TABLE ec2 (ek1 int, ek2 int, eb text COLLATE "POSIX");
+
+
+statement ok
+CREATE PROPERTY GRAPH gc1
+    VERTEX TABLES (tc1 KEY (a), tc2 KEY (a), tc3 KEY (a)); -- fail
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS gc1;
+
+
+statement ok
+CREATE PROPERTY GRAPH gc1
+    VERTEX TABLES (tc1 KEY (a), tc2 KEY (a))
+    EDGE TABLES (
+        ec1 KEY (ek1, ek2)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (ek2) REFERENCES tc2 (a),
+        ec2 KEY (ek1, ek2)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (ek2) REFERENCES tc2 (a)
+    ); -- fail
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS gc1;
+
+
+statement ok
+CREATE PROPERTY GRAPH gc1
+    VERTEX TABLES (tc1 KEY (a) DEFAULT LABEL PROPERTIES (a), tc3 KEY (b))
+    EDGE TABLES (
+        ec2 KEY (ek1, eb)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (eb) REFERENCES tc3 (b)
+    ); -- fail
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS gc1;
+
+
+statement ok
+CREATE PROPERTY GRAPH gc1
+    VERTEX TABLES (tc1 KEY (a), tc2 KEY (a))
+    EDGE TABLES (
+        ec1 KEY (ek1, ek2)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (ek2) REFERENCES tc2 (a)
+    );
+
+
+statement ok
+ALTER PROPERTY GRAPH gc1 ADD VERTEX TABLES (tc3 KEY (a)); -- fail
+
+
+statement ok
+ALTER PROPERTY GRAPH gc1 DROP VERTEX TABLES (tc3);
+
+
+statement ok
+ALTER PROPERTY GRAPH gc1
+    ADD EDGE TABLES (
+        ec2 KEY (ek1, ek2)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (ek2) REFERENCES tc2 (a)
+    ); -- fail
+
+
+statement ok
+ALTER PROPERTY GRAPH gc1 DROP EDGE TABLES (ec2);
+
+
+statement ok
+ALTER PROPERTY GRAPH gc1
+    ADD VERTEX TABLES (
+        tc3 KEY (a) DEFAULT LABEL PROPERTIES (a, b COLLATE pg_catalog.DEFAULT AS b)
+    );
+
+
+statement ok
+ALTER PROPERTY GRAPH gc1
+    ADD EDGE TABLES (
+        ec2 KEY (ek1, ek2)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (ek2) REFERENCES tc2 (a)
+            DEFAULT LABEL PROPERTIES (ek1, ek2, eb COLLATE pg_catalog.DEFAULT AS eb)
+    );
+
+
+statement ok
+DROP PROPERTY GRAPH gc1;
+
+
+statement ok
+CREATE PROPERTY GRAPH gc1
+    VERTEX TABLES (
+        tc1 KEY (a) DEFAULT LABEL PROPERTIES (a, b::varchar COLLATE "C" AS b),
+        tc2 KEY (a) DEFAULT LABEL PROPERTIES (a, (b COLLATE "C")::varchar AS b),
+        tc3 KEY (a) DEFAULT LABEL PROPERTIES (a, b::varchar AS b)
+    )
+    EDGE TABLES (
+        ec1 KEY (ek1, ek2)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (ek2) REFERENCES tc2 (a)
+            DEFAULT LABEL PROPERTIES (ek1, ek2, eb),
+        ec2 KEY (ek1, ek2)
+            SOURCE KEY (ek1) REFERENCES tc1 (a)
+            DESTINATION KEY (ek2) REFERENCES tc2 (a)
+            DEFAULT LABEL PROPERTIES (ek1, ek2, eb COLLATE pg_catalog.DEFAULT AS eb)
+    );
+
+
+statement ok
+CREATE TABLE v1 (a int primary key, b text);
+
+
+statement ok
+CREATE TABLE e(k1 text, k2 text, c text);
+
+
+statement ok
+CREATE TABLE v2 (m text, n text);
+
+
+statement error
+CREATE PROPERTY GRAPH gt
+    VERTEX TABLES (v1 KEY (a), v2 KEY (m))
+    EDGE TABLES (
+        e KEY (k1, k2)
+            SOURCE KEY (k1) REFERENCES v1(a)
+            DESTINATION KEY (k2) REFERENCES v2(m)
+    ); -- fail
+----
+db error: ERROR: no equality operator exists for SOURCE key comparison of edge "e"
+
+
+statement error
+ALTER TABLE e DROP COLUMN k1, ADD COLUMN k1 bigint primary key;
+----
+db error: ERROR: Only one ALTER command per statement is supported
+
+
+statement ok
+ALTER TABLE e DROP COLUMN k1;
+
+
+statement ok
+ALTER TABLE e ADD COLUMN k1 bigint;
+
+
+statement ok
+CREATE PROPERTY GRAPH gt
+    VERTEX TABLES (v1 KEY (a), v2 KEY (m))
+    EDGE TABLES (
+        e KEY (k1, k2)
+            SOURCE KEY (k1) REFERENCES v1(a)
+            DESTINATION KEY (k2) REFERENCES v2(m)
+    );
+
+
+statement ok
+CREATE PROPERTY GRAPH glc VERTEX TABLES (
+    v1 KEY (a) LABEL l1 PROPERTIES ('foo' AS p1, 123 AS p2, 3.14 AS p3, true AS p4)
+);
+
+
+query
+SELECT * FROM information_schema.property_graphs ORDER BY property_graph_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name
+<slt:ignore>	create_property_graph_tests	g1
+<slt:ignore>	create_property_graph_tests	g2
+<slt:ignore>	create_property_graph_tests	g3
+<slt:ignore>	create_property_graph_tests	g4
+<slt:ignore>	create_property_graph_tests	g5
+<slt:ignore>	create_property_graph_tests	gc1
+<slt:ignore>	create_property_graph_tests	glc
+<slt:ignore>	create_property_graph_tests	gt
+
+
+query
+SELECT * FROM information_schema.pg_element_tables ORDER BY property_graph_name, element_table_alias;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	element_table_kind	table_catalog	table_schema	table_name	element_table_definition
+<slt:ignore>	create_property_graph_tests	g2	e1	EDGE	<slt:ignore>	create_property_graph_tests	e1	NULL
+<slt:ignore>	create_property_graph_tests	g2	e2	EDGE	<slt:ignore>	create_property_graph_tests	e2	NULL
+<slt:ignore>	create_property_graph_tests	g2	t1	VERTEX	<slt:ignore>	create_property_graph_tests	t1	NULL
+<slt:ignore>	create_property_graph_tests	g2	t2	VERTEX	<slt:ignore>	create_property_graph_tests	t2	NULL
+<slt:ignore>	create_property_graph_tests	g2	t3	VERTEX	<slt:ignore>	create_property_graph_tests	t3	NULL
+<slt:ignore>	create_property_graph_tests	g3	t1	VERTEX	<slt:ignore>	create_property_graph_tests	t1	NULL
+<slt:ignore>	create_property_graph_tests	g3	t3	VERTEX	<slt:ignore>	create_property_graph_tests	t3	NULL
+<slt:ignore>	create_property_graph_tests	g4	e1	EDGE	<slt:ignore>	create_property_graph_tests	e1	NULL
+<slt:ignore>	create_property_graph_tests	g4	e2	EDGE	<slt:ignore>	create_property_graph_tests	e2	NULL
+<slt:ignore>	create_property_graph_tests	g4	t1	VERTEX	<slt:ignore>	create_property_graph_tests	t1	NULL
+<slt:ignore>	create_property_graph_tests	g4	t2	VERTEX	<slt:ignore>	create_property_graph_tests	t2	NULL
+<slt:ignore>	create_property_graph_tests	g4	t3	VERTEX	<slt:ignore>	create_property_graph_tests	t3	NULL
+<slt:ignore>	create_property_graph_tests	g5	t11	VERTEX	<slt:ignore>	create_property_graph_tests	t11	NULL
+<slt:ignore>	create_property_graph_tests	g5	t12	VERTEX	<slt:ignore>	create_property_graph_tests	t12	NULL
+<slt:ignore>	create_property_graph_tests	g5	t13	EDGE	<slt:ignore>	create_property_graph_tests	t13	NULL
+<slt:ignore>	create_property_graph_tests	gc1	ec1	EDGE	<slt:ignore>	create_property_graph_tests	ec1	NULL
+<slt:ignore>	create_property_graph_tests	gc1	ec2	EDGE	<slt:ignore>	create_property_graph_tests	ec2	NULL
+<slt:ignore>	create_property_graph_tests	gc1	tc1	VERTEX	<slt:ignore>	create_property_graph_tests	tc1	NULL
+<slt:ignore>	create_property_graph_tests	gc1	tc2	VERTEX	<slt:ignore>	create_property_graph_tests	tc2	NULL
+<slt:ignore>	create_property_graph_tests	gc1	tc3	VERTEX	<slt:ignore>	create_property_graph_tests	tc3	NULL
+<slt:ignore>	create_property_graph_tests	glc	v1	VERTEX	<slt:ignore>	create_property_graph_tests	v1	NULL
+<slt:ignore>	create_property_graph_tests	gt	e	EDGE	<slt:ignore>	create_property_graph_tests	e	NULL
+<slt:ignore>	create_property_graph_tests	gt	v1	VERTEX	<slt:ignore>	create_property_graph_tests	v1	NULL
+<slt:ignore>	create_property_graph_tests	gt	v2	VERTEX	<slt:ignore>	create_property_graph_tests	v2	NULL
+
+
+query
+SELECT * FROM information_schema.pg_element_table_key_columns ORDER BY property_graph_name, element_table_alias, ordinal_position;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	column_name	ordinal_position
+<slt:ignore>	create_property_graph_tests	g2	e1	a	1
+<slt:ignore>	create_property_graph_tests	g2	e1	i	2
+<slt:ignore>	create_property_graph_tests	g2	e2	a	1
+<slt:ignore>	create_property_graph_tests	g2	e2	x	2
+<slt:ignore>	create_property_graph_tests	g2	t1	a	1
+<slt:ignore>	create_property_graph_tests	g2	t2	i	1
+<slt:ignore>	create_property_graph_tests	g2	t3	x	1
+<slt:ignore>	create_property_graph_tests	g3	t1	a	1
+<slt:ignore>	create_property_graph_tests	g3	t3	x	1
+<slt:ignore>	create_property_graph_tests	g4	e1	a	1
+<slt:ignore>	create_property_graph_tests	g4	e1	i	2
+<slt:ignore>	create_property_graph_tests	g4	e2	a	1
+<slt:ignore>	create_property_graph_tests	g4	e2	x	2
+<slt:ignore>	create_property_graph_tests	g4	t1	a	1
+<slt:ignore>	create_property_graph_tests	g4	t2	i	1
+<slt:ignore>	create_property_graph_tests	g4	t3	x	1
+<slt:ignore>	create_property_graph_tests	g5	t11	a	1
+<slt:ignore>	create_property_graph_tests	g5	t12	b	1
+<slt:ignore>	create_property_graph_tests	g5	t13	c	1
+<slt:ignore>	create_property_graph_tests	gc1	ec1	ek1	1
+<slt:ignore>	create_property_graph_tests	gc1	ec1	ek2	2
+<slt:ignore>	create_property_graph_tests	gc1	ec2	ek1	1
+<slt:ignore>	create_property_graph_tests	gc1	ec2	ek2	2
+<slt:ignore>	create_property_graph_tests	gc1	tc1	a	1
+<slt:ignore>	create_property_graph_tests	gc1	tc2	a	1
+<slt:ignore>	create_property_graph_tests	gc1	tc3	a	1
+<slt:ignore>	create_property_graph_tests	glc	v1	a	1
+<slt:ignore>	create_property_graph_tests	gt	e	k1	1
+<slt:ignore>	create_property_graph_tests	gt	e	k2	2
+<slt:ignore>	create_property_graph_tests	gt	v1	a	1
+<slt:ignore>	create_property_graph_tests	gt	v2	m	1
+
+
+query
+SELECT * FROM information_schema.pg_edge_table_components ORDER BY property_graph_name, edge_table_alias, edge_end DESC, ordinal_position;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	edge_table_alias	vertex_table_alias	edge_end	edge_table_column_name	vertex_table_column_name	ordinal_position
+<slt:ignore>	create_property_graph_tests	g2	e1	t1	SOURCE	a	a	1
+<slt:ignore>	create_property_graph_tests	g2	e1	t2	DESTINATION	i	i	1
+<slt:ignore>	create_property_graph_tests	g2	e2	t1	SOURCE	a	a	1
+<slt:ignore>	create_property_graph_tests	g2	e2	t3	DESTINATION	x	x	1
+<slt:ignore>	create_property_graph_tests	g2	e2	t3	DESTINATION	t	y	2
+<slt:ignore>	create_property_graph_tests	g4	e1	t1	SOURCE	a	a	1
+<slt:ignore>	create_property_graph_tests	g4	e1	t2	DESTINATION	i	i	1
+<slt:ignore>	create_property_graph_tests	g4	e2	t1	SOURCE	a	a	1
+<slt:ignore>	create_property_graph_tests	g4	e2	t3	DESTINATION	x	x	1
+<slt:ignore>	create_property_graph_tests	g4	e2	t3	DESTINATION	t	y	2
+<slt:ignore>	create_property_graph_tests	g5	t13	t11	SOURCE	d	a	1
+<slt:ignore>	create_property_graph_tests	g5	t13	t12	DESTINATION	e	b	1
+<slt:ignore>	create_property_graph_tests	gc1	ec1	tc1	SOURCE	ek1	a	1
+<slt:ignore>	create_property_graph_tests	gc1	ec1	tc2	DESTINATION	ek2	a	1
+<slt:ignore>	create_property_graph_tests	gc1	ec2	tc1	SOURCE	ek1	a	1
+<slt:ignore>	create_property_graph_tests	gc1	ec2	tc2	DESTINATION	ek2	a	1
+<slt:ignore>	create_property_graph_tests	gt	e	v1	SOURCE	k1	a	1
+<slt:ignore>	create_property_graph_tests	gt	e	v2	DESTINATION	k2	m	1
+
+
+query
+SELECT * FROM information_schema.pg_element_table_labels ORDER BY property_graph_name, element_table_alias, label_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	label_name
+<slt:ignore>	create_property_graph_tests	g2	e1	e1
+<slt:ignore>	create_property_graph_tests	g2	e2	e2
+<slt:ignore>	create_property_graph_tests	g2	t1	t1
+<slt:ignore>	create_property_graph_tests	g2	t2	t2
+<slt:ignore>	create_property_graph_tests	g2	t3	t3l1
+<slt:ignore>	create_property_graph_tests	g2	t3	t3l2
+<slt:ignore>	create_property_graph_tests	g3	t1	t1
+<slt:ignore>	create_property_graph_tests	g3	t3	t3l1
+<slt:ignore>	create_property_graph_tests	g3	t3	t3l2
+<slt:ignore>	create_property_graph_tests	g4	e1	e1
+<slt:ignore>	create_property_graph_tests	g4	e2	e2
+<slt:ignore>	create_property_graph_tests	g4	t1	t1
+<slt:ignore>	create_property_graph_tests	g4	t2	t2
+<slt:ignore>	create_property_graph_tests	g4	t3	t3l1
+<slt:ignore>	create_property_graph_tests	g5	t11	t11
+<slt:ignore>	create_property_graph_tests	g5	t12	t12
+<slt:ignore>	create_property_graph_tests	g5	t13	t13
+<slt:ignore>	create_property_graph_tests	gc1	ec1	ec1
+<slt:ignore>	create_property_graph_tests	gc1	ec2	ec2
+<slt:ignore>	create_property_graph_tests	gc1	tc1	tc1
+<slt:ignore>	create_property_graph_tests	gc1	tc2	tc2
+<slt:ignore>	create_property_graph_tests	gc1	tc3	tc3
+<slt:ignore>	create_property_graph_tests	glc	v1	l1
+<slt:ignore>	create_property_graph_tests	gt	e	e
+<slt:ignore>	create_property_graph_tests	gt	v1	v1
+<slt:ignore>	create_property_graph_tests	gt	v2	v2
+
+
+query
+SELECT * FROM information_schema.pg_element_table_properties ORDER BY property_graph_name, element_table_alias, property_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	element_table_alias	property_name	property_expression
+<slt:ignore>	create_property_graph_tests	g2	e1	a	a
+<slt:ignore>	create_property_graph_tests	g2	e1	i	i
+<slt:ignore>	create_property_graph_tests	g2	e1	t	t
+<slt:ignore>	create_property_graph_tests	g2	e2	a	a
+<slt:ignore>	create_property_graph_tests	g2	e2	t	t
+<slt:ignore>	create_property_graph_tests	g2	e2	x	x
+<slt:ignore>	create_property_graph_tests	g2	t1	a	a
+<slt:ignore>	create_property_graph_tests	g2	t1	b	b
+<slt:ignore>	create_property_graph_tests	g2	t2	i	i
+<slt:ignore>	create_property_graph_tests	g2	t2	j	j
+<slt:ignore>	create_property_graph_tests	g2	t2	k	k
+<slt:ignore>	create_property_graph_tests	g2	t3	x	x
+<slt:ignore>	create_property_graph_tests	g2	t3	y	y
+<slt:ignore>	create_property_graph_tests	g2	t3	z	z
+<slt:ignore>	create_property_graph_tests	g3	t1	a	a
+<slt:ignore>	create_property_graph_tests	g3	t1	b	b
+<slt:ignore>	create_property_graph_tests	g3	t3	x	x
+<slt:ignore>	create_property_graph_tests	g3	t3	y	y
+<slt:ignore>	create_property_graph_tests	g3	t3	z	z
+<slt:ignore>	create_property_graph_tests	g4	e1	a	a
+<slt:ignore>	create_property_graph_tests	g4	e1	i	i
+<slt:ignore>	create_property_graph_tests	g4	e1	t	t
+<slt:ignore>	create_property_graph_tests	g4	e2	a	a
+<slt:ignore>	create_property_graph_tests	g4	e2	t	t
+<slt:ignore>	create_property_graph_tests	g4	e2	x	x
+<slt:ignore>	create_property_graph_tests	g4	t2	i_j	(i + j)
+<slt:ignore>	create_property_graph_tests	g4	t2	kk	(k * 2)
+<slt:ignore>	create_property_graph_tests	g4	t3	x	x
+<slt:ignore>	create_property_graph_tests	g4	t3	yy	y
+<slt:ignore>	create_property_graph_tests	g5	t11	a	a
+<slt:ignore>	create_property_graph_tests	g5	t12	b	b
+<slt:ignore>	create_property_graph_tests	g5	t13	c	c
+<slt:ignore>	create_property_graph_tests	g5	t13	d	d
+<slt:ignore>	create_property_graph_tests	g5	t13	e	e
+<slt:ignore>	create_property_graph_tests	gc1	ec1	eb	eb
+<slt:ignore>	create_property_graph_tests	gc1	ec1	ek1	ek1
+<slt:ignore>	create_property_graph_tests	gc1	ec1	ek2	ek2
+<slt:ignore>	create_property_graph_tests	gc1	ec2	eb	eb COLLATE "pg_catalog.default"
+<slt:ignore>	create_property_graph_tests	gc1	ec2	ek1	ek1
+<slt:ignore>	create_property_graph_tests	gc1	ec2	ek2	ek2
+<slt:ignore>	create_property_graph_tests	gc1	tc1	a	a
+<slt:ignore>	create_property_graph_tests	gc1	tc1	b	CAST(b AS VARCHAR) COLLATE C
+<slt:ignore>	create_property_graph_tests	gc1	tc2	a	a
+<slt:ignore>	create_property_graph_tests	gc1	tc2	b	CAST(b COLLATE C AS VARCHAR)
+<slt:ignore>	create_property_graph_tests	gc1	tc3	a	a
+<slt:ignore>	create_property_graph_tests	gc1	tc3	b	CAST(b AS VARCHAR)
+<slt:ignore>	create_property_graph_tests	glc	v1	p1	'foo'
+<slt:ignore>	create_property_graph_tests	glc	v1	p2	123
+<slt:ignore>	create_property_graph_tests	glc	v1	p3	3.14
+<slt:ignore>	create_property_graph_tests	glc	v1	p4	true
+<slt:ignore>	create_property_graph_tests	gt	e	c	c
+<slt:ignore>	create_property_graph_tests	gt	e	k1	k1
+<slt:ignore>	create_property_graph_tests	gt	e	k2	k2
+<slt:ignore>	create_property_graph_tests	gt	v1	a	a
+<slt:ignore>	create_property_graph_tests	gt	v1	b	b
+<slt:ignore>	create_property_graph_tests	gt	v2	m	m
+<slt:ignore>	create_property_graph_tests	gt	v2	n	n
+
+
+query
+SELECT * FROM information_schema.pg_label_properties ORDER BY property_graph_name, label_name, property_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	label_name	property_name
+<slt:ignore>	create_property_graph_tests	g2	e1	a
+<slt:ignore>	create_property_graph_tests	g2	e1	i
+<slt:ignore>	create_property_graph_tests	g2	e1	t
+<slt:ignore>	create_property_graph_tests	g2	e2	a
+<slt:ignore>	create_property_graph_tests	g2	e2	t
+<slt:ignore>	create_property_graph_tests	g2	e2	x
+<slt:ignore>	create_property_graph_tests	g2	t1	a
+<slt:ignore>	create_property_graph_tests	g2	t1	b
+<slt:ignore>	create_property_graph_tests	g2	t2	i
+<slt:ignore>	create_property_graph_tests	g2	t2	j
+<slt:ignore>	create_property_graph_tests	g2	t2	k
+<slt:ignore>	create_property_graph_tests	g2	t3l1	x
+<slt:ignore>	create_property_graph_tests	g2	t3l1	y
+<slt:ignore>	create_property_graph_tests	g2	t3l1	z
+<slt:ignore>	create_property_graph_tests	g2	t3l2	x
+<slt:ignore>	create_property_graph_tests	g2	t3l2	y
+<slt:ignore>	create_property_graph_tests	g2	t3l2	z
+<slt:ignore>	create_property_graph_tests	g3	t1	a
+<slt:ignore>	create_property_graph_tests	g3	t1	b
+<slt:ignore>	create_property_graph_tests	g3	t3l1	x
+<slt:ignore>	create_property_graph_tests	g3	t3l1	y
+<slt:ignore>	create_property_graph_tests	g3	t3l1	z
+<slt:ignore>	create_property_graph_tests	g3	t3l2	x
+<slt:ignore>	create_property_graph_tests	g3	t3l2	y
+<slt:ignore>	create_property_graph_tests	g3	t3l2	z
+<slt:ignore>	create_property_graph_tests	g4	e1	a
+<slt:ignore>	create_property_graph_tests	g4	e1	i
+<slt:ignore>	create_property_graph_tests	g4	e1	t
+<slt:ignore>	create_property_graph_tests	g4	e2	a
+<slt:ignore>	create_property_graph_tests	g4	e2	t
+<slt:ignore>	create_property_graph_tests	g4	e2	x
+<slt:ignore>	create_property_graph_tests	g4	t2	i_j
+<slt:ignore>	create_property_graph_tests	g4	t2	kk
+<slt:ignore>	create_property_graph_tests	g4	t3l1	x
+<slt:ignore>	create_property_graph_tests	g4	t3l1	yy
+<slt:ignore>	create_property_graph_tests	g5	t11	a
+<slt:ignore>	create_property_graph_tests	g5	t12	b
+<slt:ignore>	create_property_graph_tests	g5	t13	c
+<slt:ignore>	create_property_graph_tests	g5	t13	d
+<slt:ignore>	create_property_graph_tests	g5	t13	e
+<slt:ignore>	create_property_graph_tests	gc1	ec1	eb
+<slt:ignore>	create_property_graph_tests	gc1	ec1	ek1
+<slt:ignore>	create_property_graph_tests	gc1	ec1	ek2
+<slt:ignore>	create_property_graph_tests	gc1	ec2	eb
+<slt:ignore>	create_property_graph_tests	gc1	ec2	ek1
+<slt:ignore>	create_property_graph_tests	gc1	ec2	ek2
+<slt:ignore>	create_property_graph_tests	gc1	tc1	a
+<slt:ignore>	create_property_graph_tests	gc1	tc1	b
+<slt:ignore>	create_property_graph_tests	gc1	tc2	a
+<slt:ignore>	create_property_graph_tests	gc1	tc2	b
+<slt:ignore>	create_property_graph_tests	gc1	tc3	a
+<slt:ignore>	create_property_graph_tests	gc1	tc3	b
+<slt:ignore>	create_property_graph_tests	glc	l1	p1
+<slt:ignore>	create_property_graph_tests	glc	l1	p2
+<slt:ignore>	create_property_graph_tests	glc	l1	p3
+<slt:ignore>	create_property_graph_tests	glc	l1	p4
+<slt:ignore>	create_property_graph_tests	gt	e	c
+<slt:ignore>	create_property_graph_tests	gt	e	k1
+<slt:ignore>	create_property_graph_tests	gt	e	k2
+<slt:ignore>	create_property_graph_tests	gt	v1	a
+<slt:ignore>	create_property_graph_tests	gt	v1	b
+<slt:ignore>	create_property_graph_tests	gt	v2	m
+<slt:ignore>	create_property_graph_tests	gt	v2	n
+
+
+query
+SELECT * FROM information_schema.pg_labels ORDER BY property_graph_name, label_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	label_name
+<slt:ignore>	create_property_graph_tests	g2	e1
+<slt:ignore>	create_property_graph_tests	g2	e2
+<slt:ignore>	create_property_graph_tests	g2	t1
+<slt:ignore>	create_property_graph_tests	g2	t2
+<slt:ignore>	create_property_graph_tests	g2	t3l1
+<slt:ignore>	create_property_graph_tests	g2	t3l2
+<slt:ignore>	create_property_graph_tests	g3	t1
+<slt:ignore>	create_property_graph_tests	g3	t3l1
+<slt:ignore>	create_property_graph_tests	g3	t3l2
+<slt:ignore>	create_property_graph_tests	g4	e1
+<slt:ignore>	create_property_graph_tests	g4	e2
+<slt:ignore>	create_property_graph_tests	g4	t1
+<slt:ignore>	create_property_graph_tests	g4	t2
+<slt:ignore>	create_property_graph_tests	g4	t3l1
+<slt:ignore>	create_property_graph_tests	g5	t11
+<slt:ignore>	create_property_graph_tests	g5	t12
+<slt:ignore>	create_property_graph_tests	g5	t13
+<slt:ignore>	create_property_graph_tests	gc1	ec1
+<slt:ignore>	create_property_graph_tests	gc1	ec2
+<slt:ignore>	create_property_graph_tests	gc1	tc1
+<slt:ignore>	create_property_graph_tests	gc1	tc2
+<slt:ignore>	create_property_graph_tests	gc1	tc3
+<slt:ignore>	create_property_graph_tests	glc	l1
+<slt:ignore>	create_property_graph_tests	gt	e
+<slt:ignore>	create_property_graph_tests	gt	v1
+<slt:ignore>	create_property_graph_tests	gt	v2
+
+
+query
+SELECT * FROM information_schema.pg_property_data_types ORDER BY property_graph_name, property_name;
+----
+property_graph_catalog	property_graph_schema	property_graph_name	property_name	data_type	character_maximum_length	character_octet_length	character_set_catalog	character_set_schema	character_set_name	collation_catalog	collation_schema	collation_name	numeric_precision	numeric_precision_radix	numeric_scale	datetime_precision	interval_type	interval_precision	user_defined_type_catalog	user_defined_type_schema	user_defined_type_name	scope_catalog	scope_schema	scope_name	maximum_cardinality	dtd_identifier
+<slt:ignore>	create_property_graph_tests	g2	a	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	a
+<slt:ignore>	create_property_graph_tests	g2	b	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	b
+<slt:ignore>	create_property_graph_tests	g2	i	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	i
+<slt:ignore>	create_property_graph_tests	g2	j	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	j
+<slt:ignore>	create_property_graph_tests	g2	k	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	k
+<slt:ignore>	create_property_graph_tests	g2	t	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	t
+<slt:ignore>	create_property_graph_tests	g2	x	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	x
+<slt:ignore>	create_property_graph_tests	g2	y	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	y
+<slt:ignore>	create_property_graph_tests	g2	z	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	z
+<slt:ignore>	create_property_graph_tests	g3	a	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	a
+<slt:ignore>	create_property_graph_tests	g3	b	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	b
+<slt:ignore>	create_property_graph_tests	g3	x	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	x
+<slt:ignore>	create_property_graph_tests	g3	y	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	y
+<slt:ignore>	create_property_graph_tests	g3	z	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	z
+<slt:ignore>	create_property_graph_tests	g4	a	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	a
+<slt:ignore>	create_property_graph_tests	g4	i	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	i
+<slt:ignore>	create_property_graph_tests	g4	i_j	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	i_j
+<slt:ignore>	create_property_graph_tests	g4	kk	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	kk
+<slt:ignore>	create_property_graph_tests	g4	t	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	t
+<slt:ignore>	create_property_graph_tests	g4	x	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	x
+<slt:ignore>	create_property_graph_tests	g4	yy	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	yy
+<slt:ignore>	create_property_graph_tests	g5	a	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	a
+<slt:ignore>	create_property_graph_tests	g5	b	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	b
+<slt:ignore>	create_property_graph_tests	g5	c	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	c
+<slt:ignore>	create_property_graph_tests	g5	d	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	d
+<slt:ignore>	create_property_graph_tests	g5	e	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	e
+<slt:ignore>	create_property_graph_tests	gc1	a	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	a
+<slt:ignore>	create_property_graph_tests	gc1	b	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	C	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	b
+<slt:ignore>	create_property_graph_tests	gc1	eb	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	eb
+<slt:ignore>	create_property_graph_tests	gc1	ek1	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	ek1
+<slt:ignore>	create_property_graph_tests	gc1	ek2	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	ek2
+<slt:ignore>	create_property_graph_tests	glc	p1	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	p1
+<slt:ignore>	create_property_graph_tests	glc	p2	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	p2
+<slt:ignore>	create_property_graph_tests	glc	p3	numeric	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	numeric	NULL	NULL	NULL	NULL	p3
+<slt:ignore>	create_property_graph_tests	glc	p4	boolean	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	bool	NULL	NULL	NULL	NULL	p4
+<slt:ignore>	create_property_graph_tests	gt	a	integer	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int4	NULL	NULL	NULL	NULL	a
+<slt:ignore>	create_property_graph_tests	gt	b	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	b
+<slt:ignore>	create_property_graph_tests	gt	c	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	c
+<slt:ignore>	create_property_graph_tests	gt	k1	bigint	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	int8	NULL	NULL	NULL	NULL	k1
+<slt:ignore>	create_property_graph_tests	gt	k2	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	k2
+<slt:ignore>	create_property_graph_tests	gt	m	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	m
+<slt:ignore>	create_property_graph_tests	gt	n	text	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	<slt:ignore>	pg_catalog	text	NULL	NULL	NULL	NULL	n
+
+
+query
+SELECT * FROM information_schema.pg_property_graph_privileges WHERE grantee LIKE 'regress%' ORDER BY property_graph_name, grantor, grantee, privilege_type;
+----
+grantor	grantee	property_graph_catalog	property_graph_schema	property_graph_name	privilege_type	is_grantable
+regress_graph_user1_<slt:ignore>	regress_graph_user1_<slt:ignore>	<slt:ignore>	create_property_graph_tests	g1	SELECT	YES
+regress_graph_user1_<slt:ignore>	regress_graph_user2_<slt:ignore>	<slt:ignore>	create_property_graph_tests	g1	SELECT	NO
+
+
+statement ok
+CREATE TEMPORARY VIEW deps_tree AS
+    WITH RECURSIVE deps (classid, objid, objsubid, refclassid, refobjid, refobjsubid) AS (
+        SELECT classid, objid, objsubid,
+               refclassid, refobjid, refobjsubid
+        FROM pg_depend
+        WHERE refclassid = 'pg_class'::regclass AND
+              refobjid = 'create_property_graph_tests.gt'::regclass AND
+        -- eliminate this view, which is not a real dependency, from the result
+              classid <> 'pg_rewrite'::regclass
+        UNION ALL
+        SELECT d.classid, d.objid, d.objsubid,
+               d.refclassid, d.refobjid, d.refobjsubid
+        FROM pg_depend d
+        JOIN deps dp ON d.refclassid = dp.classid AND d.refobjid = dp.objid AND d.refobjsubid = dp.objsubid
+    ) SELECT DISTINCT * FROM deps;
+
+
+query
+SELECT pg_describe_object(classid, objid, objsubid) as obj,
+       pg_describe_object(refclassid, refobjid, refobjsubid) as refobj
+    FROM deps_tree ORDER BY 1, 2;
+----
+obj	refobj
+edge e of property graph gt	property graph gt
+edge e of property graph gt	vertex v1 of property graph gt
+edge e of property graph gt	vertex v2 of property graph gt
+label e of edge e of property graph gt	edge e of property graph gt
+label e of edge e of property graph gt	label e of property graph gt
+label e of property graph gt	property graph gt
+label v1 of property graph gt	property graph gt
+label v1 of vertex v1 of property graph gt	label v1 of property graph gt
+label v1 of vertex v1 of property graph gt	vertex v1 of property graph gt
+label v2 of property graph gt	property graph gt
+label v2 of vertex v2 of property graph gt	label v2 of property graph gt
+label v2 of vertex v2 of property graph gt	vertex v2 of property graph gt
+property a of label v1 of vertex v1 of property graph gt	label v1 of vertex v1 of property graph gt
+property a of label v1 of vertex v1 of property graph gt	property a of property graph gt
+property a of property graph gt	property graph gt
+property b of label v1 of vertex v1 of property graph gt	label v1 of vertex v1 of property graph gt
+property b of label v1 of vertex v1 of property graph gt	property b of property graph gt
+property b of property graph gt	property graph gt
+property c of label e of edge e of property graph gt	label e of edge e of property graph gt
+property c of label e of edge e of property graph gt	property c of property graph gt
+property c of property graph gt	property graph gt
+property k1 of label e of edge e of property graph gt	label e of edge e of property graph gt
+property k1 of label e of edge e of property graph gt	property k1 of property graph gt
+property k1 of property graph gt	property graph gt
+property k2 of label e of edge e of property graph gt	label e of edge e of property graph gt
+property k2 of label e of edge e of property graph gt	property k2 of property graph gt
+property k2 of property graph gt	property graph gt
+property m of label v2 of vertex v2 of property graph gt	label v2 of vertex v2 of property graph gt
+property m of label v2 of vertex v2 of property graph gt	property m of property graph gt
+property m of property graph gt	property graph gt
+property n of label v2 of vertex v2 of property graph gt	label v2 of vertex v2 of property graph gt
+property n of label v2 of vertex v2 of property graph gt	property n of property graph gt
+property n of property graph gt	property graph gt
+vertex v1 of property graph gt	property graph gt
+vertex v2 of property graph gt	property graph gt
+
+
+statement error
+SELECT (pg_identify_object_as_address(classid, objid, objsubid)).*
+    FROM (SELECT DISTINCT classid, objid, objsubid FROM deps_tree)
+    ORDER BY 1, 2, 3;
+----
+db error: ERROR: Scalar Function with name pg_identify_object_as_address does not exist!
+Did you mean "pg_identify_object"?
+
+
+query
+SELECT (pg_identify_object(classid, objid, objsubid)).*
+    FROM (SELECT DISTINCT classid, objid, objsubid FROM deps_tree)
+    ORDER BY 1, 2, 3, 4;
+----
+type	schema	name	identity
+property graph element	NULL	NULL	e of property graph create_property_graph_tests.gt
+property graph element	NULL	NULL	v1 of property graph create_property_graph_tests.gt
+property graph element	NULL	NULL	v2 of property graph create_property_graph_tests.gt
+property graph element label	NULL	NULL	e of element e of property graph create_property_graph_tests.gt
+property graph element label	NULL	NULL	v1 of element v1 of property graph create_property_graph_tests.gt
+property graph element label	NULL	NULL	v2 of element v2 of property graph create_property_graph_tests.gt
+property graph label	NULL	NULL	e of property graph create_property_graph_tests.gt
+property graph label	NULL	NULL	v1 of property graph create_property_graph_tests.gt
+property graph label	NULL	NULL	v2 of property graph create_property_graph_tests.gt
+property graph label property	NULL	NULL	a of label v1 of element v1 of property graph create_property_graph_tests.gt
+property graph label property	NULL	NULL	b of label v1 of element v1 of property graph create_property_graph_tests.gt
+property graph label property	NULL	NULL	c of label e of element e of property graph create_property_graph_tests.gt
+property graph label property	NULL	NULL	k1 of label e of element e of property graph create_property_graph_tests.gt
+property graph label property	NULL	NULL	k2 of label e of element e of property graph create_property_graph_tests.gt
+property graph label property	NULL	NULL	m of label v2 of element v2 of property graph create_property_graph_tests.gt
+property graph label property	NULL	NULL	n of label v2 of element v2 of property graph create_property_graph_tests.gt
+property graph property	NULL	NULL	a of property graph create_property_graph_tests.gt
+property graph property	NULL	NULL	b of property graph create_property_graph_tests.gt
+property graph property	NULL	NULL	c of property graph create_property_graph_tests.gt
+property graph property	NULL	NULL	k1 of property graph create_property_graph_tests.gt
+property graph property	NULL	NULL	k2 of property graph create_property_graph_tests.gt
+property graph property	NULL	NULL	m of property graph create_property_graph_tests.gt
+property graph property	NULL	NULL	n of property graph create_property_graph_tests.gt
+
+
+query
+SELECT pg_get_propgraphdef('g2'::regclass);
+----
+pg_get_propgraphdef
+CREATE PROPERTY GRAPH create_property_graph_tests.g2\n    VERTEX TABLES (\n        t1 KEY (a) PROPERTIES (a, b),\n        t2 KEY (i) PROPERTIES (i, j, k),\n        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y, z) LABEL t3l2 PROPERTIES (x, y, z)\n    )\n    EDGE TABLES (\n        e1 KEY (a, i) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (i) REFERENCES t2 (i) PROPERTIES (a, i, t),\n        e2 KEY (a, x) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (x, t) REFERENCES t3 (x, y) PROPERTIES (a, t, x)\n    )
+
+
+query
+SELECT pg_get_propgraphdef('g3'::regclass);
+----
+pg_get_propgraphdef
+CREATE PROPERTY GRAPH create_property_graph_tests.g3\n    VERTEX TABLES (\n        t1 KEY (a) PROPERTIES (a, b),\n        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y, z) LABEL t3l2 PROPERTIES (x, y, z)\n    )
+
+
+query
+SELECT pg_get_propgraphdef('g4'::regclass);
+----
+pg_get_propgraphdef
+CREATE PROPERTY GRAPH create_property_graph_tests.g4\n    VERTEX TABLES (\n        t1 KEY (a) NO PROPERTIES,\n        t2 KEY (i) PROPERTIES ((i + j) AS i_j, (k * 2) AS kk),\n        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y AS yy)\n    )\n    EDGE TABLES (\n        e1 KEY (a, i) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (i) REFERENCES t2 (i) PROPERTIES (a, i, t),\n        e2 KEY (a, x) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (x, t) REFERENCES t3 (x, y) PROPERTIES (a, t, x)\n    )
+
+
+statement error
+SELECT pg_get_propgraphdef('pg_type'::regclass);  -- error
+----
+db error: ERROR: "pg_type" is not a property graph
+
+
+statement ok
+CREATE TEMPORARY PROPERTY GRAPH g1; -- same name as persistent graph
+
+
+statement ok
+DROP PROPERTY GRAPH g1;  -- drops temporary graph retaining persistent graph
+
+
+statement ok
+CREATE TEMPORARY TABLE v2tmp (m text, n text);
+
+
+statement ok
+CREATE TEMPORARY PROPERTY GRAPH gtmp
+    VERTEX TABLES (v1 KEY (a), v2tmp KEY (m))
+    EDGE TABLES (
+        e KEY (k1, k2)
+            SOURCE KEY (k1) REFERENCES v1(a)
+            DESTINATION KEY (k2) REFERENCES v2tmp(m)
+    );
+
+
+statement ok
+DROP PROPERTY GRAPH gtmp;
+
+
+statement ok
+CREATE PROPERTY GRAPH gtmp
+    VERTEX TABLES (v1 KEY (a), v2tmp KEY (m))
+    EDGE TABLES (
+        e KEY (k1, k2)
+            SOURCE KEY (k1) REFERENCES v1(a)
+            DESTINATION KEY (k2) REFERENCES v2tmp(m)
+    );
+
+
+statement error
+ALTER PROPERTY GRAPH g1
+    ADD VERTEX TABLES (v2tmp KEY (m));  -- error
+----
+db error: ERROR: cannot add temporary element table to non-temporary property graph
+
+
+statement error
+DROP TABLE g2;  -- error: wrong object type
+----
+db error: ERROR: "g2" is not a table
+HINT: Use DROP PROPERTY GRAPH to remove a property graph.
+
+
+statement ok
+CREATE VIEW vg1 AS SELECT * FROM GRAPH_TABLE(g1 MATCH () COLUMNS (1 AS one));
+
+
+statement error
+DROP PROPERTY GRAPH g1; -- error
+----
+db error: ERROR: cannot drop property graph g1 because other objects depend on it
+DETAIL: view vg1 depends on property graph g1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH g1 SET SCHEMA create_property_graph_tests_2;
+
+
+statement ok
+ALTER PROPERTY GRAPH create_property_graph_tests_2.g1 RENAME TO g2;
+
+
+statement ok
+DROP PROPERTY GRAPH create_property_graph_tests_2.g2 CASCADE;
+
+
+statement error
+DROP PROPERTY GRAPH g1;  -- error
+----
+db error: ERROR: Property Graph with name g1 does not exist!
+Did you mean "g2"?
+
+
+statement error
+ALTER PROPERTY GRAPH g1 ADD VERTEX TABLES (t1 KEY (a));  -- error
+----
+db error: ERROR: Property Graph with name g1 does not exist!
+Did you mean "g2"?
+
+
+statement ok
+ALTER PROPERTY GRAPH IF EXISTS g1 SET SCHEMA create_property_graph_tests_2;
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g1;
+
+
+statement ok
+DROP ROLE regress_graph_user1_${__DATABASE__}, regress_graph_user2_${__DATABASE__};

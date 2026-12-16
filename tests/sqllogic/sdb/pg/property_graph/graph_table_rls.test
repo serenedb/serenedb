@@ -1,0 +1,953 @@
+control substitution on
+
+statement ok
+SET client_min_messages TO 'warning';
+
+
+statement ok
+DROP USER IF EXISTS regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+DROP USER IF EXISTS regress_graph_rls_bob_${__DATABASE__};
+
+
+statement ok
+DROP USER IF EXISTS regress_graph_rls_carol_${__DATABASE__};
+
+
+statement ok
+DROP USER IF EXISTS regress_graph_rls_dave_${__DATABASE__};
+
+
+statement ok
+DROP USER IF EXISTS regress_graph_rls_exempt_user_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS regress_graph_rls_group1_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS regress_graph_rls_group2_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA IF EXISTS graph_rls_schema CASCADE;
+
+
+statement ok
+RESET client_min_messages;
+
+
+statement ok
+CREATE USER regress_graph_rls_alice_${__DATABASE__} NOLOGIN;
+
+
+statement ok
+CREATE USER regress_graph_rls_bob_${__DATABASE__} NOLOGIN;
+
+
+statement ok
+CREATE USER regress_graph_rls_carol_${__DATABASE__} NOLOGIN;
+
+
+statement ok
+CREATE USER regress_graph_rls_dave_${__DATABASE__} NOLOGIN;
+
+
+statement ok
+CREATE USER regress_graph_rls_exempt_user_${__DATABASE__} BYPASSRLS NOLOGIN;
+
+
+statement ok
+CREATE ROLE regress_graph_rls_group1_${__DATABASE__} NOLOGIN;
+
+
+statement ok
+CREATE ROLE regress_graph_rls_group2_${__DATABASE__} NOLOGIN;
+
+
+statement ok
+GRANT regress_graph_rls_group1_${__DATABASE__} TO regress_graph_rls_dave_${__DATABASE__};
+
+
+statement ok
+GRANT regress_graph_rls_group2_${__DATABASE__} TO regress_graph_rls_bob_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA graph_rls_schema;
+
+
+statement ok
+GRANT ALL ON SCHEMA graph_rls_schema to public;
+
+
+statement ok
+SET search_path = graph_rls_schema;
+
+
+statement error
+CREATE FUNCTION f_leak(text) RETURNS bool
+    COST 0.0000001 LANGUAGE plpgsql
+    AS 'BEGIN RAISE NOTICE ''f_leak => %'', $1; RETURN true; END';
+----
+db error: ERROR: language "plpgsql" is not supported
+
+
+statement ok
+CREATE FUNCTION f_leak(text) RETURNS bool LANGUAGE SQL AS 'SELECT true';
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE users (uid int PRIMARY KEY, pguser name, seclv int);
+
+
+statement ok
+INSERT INTO users VALUES
+    (1, 'regress_graph_rls_alice_${__DATABASE__}', 99),
+    (2, 'regress_graph_rls_bob_${__DATABASE__}', 1),
+    (3, 'regress_graph_rls_carol_${__DATABASE__}', 2),
+    (4, 'regress_graph_rls_dave_${__DATABASE__}', 3);
+
+
+statement ok
+GRANT SELECT ON users TO public;
+
+
+statement ok
+CREATE TABLE document_people (
+    did int,
+    dlevel int,
+    dtitle text);
+
+
+statement ok
+INSERT INTO document_people VALUES
+    ( 1, 2, 'Politicians'),
+    ( 2, 3, 'Artists'),
+    ( 3, 1, 'Scientists'),
+    ( 4, 100, 'Unspeakables');
+
+
+statement ok
+GRANT SELECT ON document_people TO public;
+
+
+statement ok
+CREATE TABLE accessed (
+    aid int,
+    uid int,
+    did int);
+
+
+statement ok
+INSERT INTO accessed VALUES
+    (1, 2, 3),
+    (2, 3, 1),
+    (3, 3, 3),
+    (4, 4, 3),
+    (5, 1, 1),
+    (6, 1, 4),
+    (7, 4, 2);
+
+
+statement ok
+GRANT SELECT ON accessed TO public;
+
+
+statement ok
+CREATE PROPERTY GRAPH cabinet
+    VERTEX TABLES (users KEY (uid),
+                   document_people AS document KEY (did))
+    EDGE TABLES (accessed KEY (aid)
+                 SOURCE KEY (uid) REFERENCES users (uid)
+                 DESTINATION KEY (did) REFERENCES document (did));
+
+
+statement ok
+GRANT SELECT ON PROPERTY GRAPH cabinet TO public;
+
+
+statement error
+ALTER TABLE document_people ENABLE ROW LEVEL SECURITY;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p1 ON document_people AS PERMISSIVE
+    USING (dlevel <= (SELECT seclv FROM users WHERE pguser = current_user));
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p2 ON document_people AS RESTRICTIVE TO regress_graph_rls_dave_${__DATABASE__}
+    USING (dtitle <> 'Scientists');
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p3 ON document_people AS RESTRICTIVE TO regress_graph_rls_group1_${__DATABASE__}
+    USING (dlevel < 3);
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p4 ON document_people AS PERMISSIVE TO regress_graph_rls_group2_${__DATABASE__}
+    USING (dlevel < 3);
+----
+db error: ERROR: row-level security is not supported
+
+
+statement ok
+SET row_security TO ON;
+
+
+statement ok
+PREPARE graph_rls_query AS
+SELECT * FROM GRAPH_TABLE (cabinet
+                           MATCH (u IS users)-[a IS accessed]->(d IS document)
+                           WHERE f_leak(d.dtitle)
+                           COLUMNS (u.pguser, a.aid, d.dtitle, d.dlevel))
+         ORDER BY 1, 2, 3, 4;
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_bob_${__DATABASE__};
+
+
+query rowsort
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_carol_${__DATABASE__};
+
+
+query rowsort
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+query rowsort
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+SET row_security TO ON;
+
+
+query rowsort
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET row_security TO OFF;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+query rowsort
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_exempt_user_${__DATABASE__};
+
+
+query rowsort
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+query rowsort
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+query rowsort
+EXECUTE graph_rls_query; -- error
+----
+pguser	aid	dtitle	dlevel
+regress_graph_rls_alice_<slt:ignore>	5	Politicians	2
+regress_graph_rls_alice_<slt:ignore>	6	Unspeakables	100
+regress_graph_rls_bob_<slt:ignore>	1	Scientists	1
+regress_graph_rls_carol_<slt:ignore>	2	Politicians	2
+regress_graph_rls_carol_<slt:ignore>	3	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	4	Scientists	1
+regress_graph_rls_dave_<slt:ignore>	7	Artists	3
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+DROP PROPERTY GRAPH cabinet;
+
+
+statement ok
+ALTER TABLE document_people ADD COLUMN category text DEFAULT 'People';
+
+
+statement ok
+CREATE TABLE document_places (
+    did int,
+    dlevel int,
+    dtitle text,
+    category text DEFAULT 'Places');
+
+
+statement error
+INSERT INTO document_places VALUES
+    ( 5, 1, 'Paris'),
+    ( 6, 2, 'Tokyo'),
+    ( 7, 3, 'New York');
+----
+db error: ERROR: table "document_places" has 4 columns but 3 values were supplied
+
+
+statement ok
+GRANT SELECT ON document_places TO public;
+
+
+statement ok
+CREATE TABLE document (
+    did int,
+    dlevel int,
+    dtitle text);
+
+
+statement ok
+GRANT SELECT ON document TO public;
+
+
+statement error
+ALTER TABLE document_people INHERIT document;
+----
+db error: ERROR: syntax error at or near "INHERIT"
+
+
+statement error
+ALTER TABLE document_places INHERIT document;
+----
+db error: ERROR: syntax error at or near "INHERIT"
+
+
+statement ok
+INSERT INTO accessed VALUES
+    (11, 2, 5),
+    (12, 3, 6),
+    (13, 1, 7),
+    (14, 4, 5),
+    (15, 1, 6);
+
+
+statement error
+ALTER TABLE document ENABLE ROW LEVEL SECURITY;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+DROP POLICY p1 ON document_people;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+DROP POLICY p2 ON document_people;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p1 ON document AS PERMISSIVE
+    USING (dlevel <= (SELECT seclv FROM users WHERE pguser = current_user));
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p2 ON document AS RESTRICTIVE TO regress_graph_rls_dave_${__DATABASE__}
+    USING (dtitle <> 'Scientists');
+----
+db error: ERROR: row-level security is not supported
+
+
+statement ok
+CREATE PROPERTY GRAPH cabinet
+    VERTEX TABLES (users KEY (uid), document KEY (did))
+    EDGE TABLES (accessed KEY (aid)
+                 SOURCE KEY (uid) REFERENCES users (uid)
+                 DESTINATION KEY (did) REFERENCES document (did));
+
+
+statement ok
+GRANT SELECT ON PROPERTY GRAPH cabinet TO public;
+
+
+statement ok
+SET row_security TO ON;
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_bob_${__DATABASE__};
+
+
+query
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_carol_${__DATABASE__};
+
+
+query
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+query
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+SET row_security TO ON;
+
+
+query
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET row_security TO OFF;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+query
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_exempt_user_${__DATABASE__};
+
+
+query
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+query
+EXECUTE graph_rls_query;
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+query
+EXECUTE graph_rls_query; -- error
+----
+pguser	aid	dtitle	dlevel
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+DROP PROPERTY GRAPH cabinet;
+
+
+statement error
+ALTER TABLE document_people NO INHERIT document;
+----
+db error: ERROR: syntax error at or near "INHERIT"
+
+
+statement error
+ALTER TABLE document_places NO INHERIT document;
+----
+db error: ERROR: syntax error at or near "INHERIT"
+
+
+statement ok
+DROP TABLE document;
+
+
+statement error
+CREATE TABLE document (
+    did int,
+    dlevel int,
+    dtitle text,
+    category text) PARTITION BY LIST (category);
+----
+db error: ERROR: syntax error at or near "PARTITION"
+
+
+statement error
+GRANT SELECT ON document TO public;
+----
+db error: ERROR: Table with name document does not exist!
+
+
+statement error
+ALTER TABLE document ATTACH PARTITION document_people FOR VALUES IN ('People');
+----
+db error: ERROR: syntax error at or near "ATTACH"
+
+
+statement error
+ALTER TABLE document ATTACH PARTITION document_places FOR VALUES IN ('Places');
+----
+db error: ERROR: syntax error at or near "ATTACH"
+
+
+statement error
+ALTER TABLE document ENABLE ROW LEVEL SECURITY;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p1 ON document AS PERMISSIVE
+    USING (dlevel <= (SELECT seclv FROM users WHERE pguser = current_user));
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p2 ON document AS RESTRICTIVE TO regress_graph_rls_dave_${__DATABASE__}
+    USING (dtitle <> 'Scientists');
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE PROPERTY GRAPH cabinet
+    VERTEX TABLES (users KEY (uid), document KEY (did))
+    EDGE TABLES (accessed KEY (aid)
+                 SOURCE KEY (uid) REFERENCES users (uid)
+                 DESTINATION KEY (did) REFERENCES document (did));
+----
+db error: ERROR: Table with name document does not exist!
+Did you mean "document_people"?
+
+
+statement error
+GRANT SELECT ON PROPERTY GRAPH cabinet TO public;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET row_security TO ON;
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_bob_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_carol_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+SET row_security TO ON;
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET row_security TO OFF;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_exempt_user_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query; -- error
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+SET row_security TO ON;
+
+
+statement error
+CREATE POLICY pr ON document TO regress_graph_rls_dave_${__DATABASE__}
+    USING (EXISTS (SELECT 1 FROM GRAPH_TABLE (cabinet
+                           MATCH (u IS users)-[a IS accessed]->(d IS document)
+                           WHERE u.pguser = current_user
+                           COLUMNS (a.aid))));
+----
+db error: ERROR: row-level security is not supported
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query; -- error
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement error
+DROP POLICY pr ON document;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+DROP POLICY p1 ON document;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+DROP POLICY p2 ON document;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p1 ON document AS PERMISSIVE
+    FOR SELECT
+    USING (dlevel <= (SELECT seclv FROM users WHERE pguser = current_user));
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY p2 ON document AS RESTRICTIVE
+    FOR SELECT TO regress_graph_rls_dave_${__DATABASE__}
+    USING (dtitle <> 'Scientists');
+----
+db error: ERROR: row-level security is not supported
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_dave_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement error
+DROP POLICY p1 ON document;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+DROP POLICY p2 ON document;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_bob_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_exempt_user_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET SESSION AUTHORIZATION regress_graph_rls_alice_${__DATABASE__};
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement error
+ALTER TABLE document FORCE ROW LEVEL SECURITY;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+EXECUTE graph_rls_query;
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+SET row_security TO OFF;
+
+
+statement error
+EXECUTE graph_rls_query; -- error
+----
+db error: ERROR: Property Graph with name cabinet does not exist!
+
+
+statement ok
+DEALLOCATE graph_rls_query;
+
+
+statement ok
+RESET SESSION AUTHORIZATION;
+
+
+statement ok
+REASSIGN OWNED BY regress_graph_rls_alice_${__DATABASE__} TO current_user;
+
+
+statement ok
+DROP USER regress_graph_rls_alice_${__DATABASE__};
+
+
+statement ok
+DROP USER regress_graph_rls_bob_${__DATABASE__};
+
+
+statement ok
+DROP USER regress_graph_rls_carol_${__DATABASE__};
+
+
+statement ok
+DROP USER regress_graph_rls_dave_${__DATABASE__};
+
+
+statement ok
+DROP USER regress_graph_rls_exempt_user_${__DATABASE__};
+
+
+statement error
+DROP POLICY p3 ON document_people;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+DROP POLICY p4 ON document_people;
+----
+db error: ERROR: row-level security is not supported
+
+
+statement ok
+DROP ROLE regress_graph_rls_group1_${__DATABASE__};
+
+
+statement ok
+DROP ROLE regress_graph_rls_group2_${__DATABASE__};

@@ -1,0 +1,936 @@
+control substitution on
+
+statement ok
+CREATE TABLE person(id BIGINT PRIMARY KEY, name VARCHAR, age INTEGER);
+
+
+statement ok
+INSERT INTO person VALUES (1, 'Ann', 30), (2, 'Bob', 40), (3, 'Cid', 50);
+
+
+statement ok
+CREATE TABLE city(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO city VALUES (10, 'Amsterdam'), (20, 'Delft');
+
+
+statement ok
+CREATE TABLE knows(src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 3);
+
+
+statement ok
+CREATE TABLE lives_in(person_id BIGINT, city_id BIGINT);
+
+
+statement ok
+INSERT INTO lives_in VALUES (1, 10), (2, 20), (3, 20);
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (person LABEL Person PROPERTIES (id, name));
+
+
+statement error
+ALTER PROPERTY GRAPH missing ADD VERTEX TABLES (city);
+----
+db error: ERROR: Property Graph with name missing does not exist!
+
+
+statement ok
+ALTER PROPERTY GRAPH g ADD EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Knows);
+
+
+query
+SELECT a, b FROM GRAPH_TABLE (g MATCH (p:Person)-[k:Knows]->(q:Person) COLUMNS (p.name AS a, q.name AS b)) ORDER BY a;
+----
+a	b
+Ann	Bob
+Bob	Cid
+
+
+statement ok
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (city AS c LABEL City) ADD EDGE TABLES (lives_in KEY ("person_id") SOURCE KEY (person_id) REFERENCES person (id) DESTINATION KEY (city_id) REFERENCES c (id) LABEL LivesIn);
+
+
+query
+SELECT a, b FROM GRAPH_TABLE (g MATCH (p:Person)-[l:LivesIn]->(c:City) COLUMNS (p.name AS a, c.name AS b)) ORDER BY a;
+----
+a	b
+Ann	Amsterdam
+Bob	Delft
+Cid	Delft
+
+
+statement error
+SELECT table_name, label, is_vertex_table, source_table FROM (DESCRIBE PROPERTY GRAPH g) ORDER BY table_name;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement ok
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (city LABEL Person);
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (city LABEL Town);
+----
+db error: ERROR: alias "city" already exists in property graph "g"
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (main.person LABEL P2);
+----
+db error: ERROR: Table with name "main.person" does not exist because schema "main" does not exist.
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (memory.main.person LABEL P3);
+----
+db error: ERROR: Catalog "memory" does not exist!
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD EDGE TABLES (main.knows SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Knows2);
+----
+db error: ERROR: Table with name "main.knows" does not exist because schema "main" does not exist.
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE c ALTER LABEL City ADD PROPERTIES (name);
+----
+db error: ERROR: property "name" already exists
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD EDGE TABLES (lives_in KEY ("person_id") SOURCE KEY (person_id) REFERENCES person (id) DESTINATION KEY (city_id) REFERENCES c (id) LABEL Lives2);
+----
+db error: ERROR: alias "lives_in" already exists in property graph "g"
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (nonexistent);
+----
+db error: ERROR: Table with name nonexistent does not exist!
+Did you mean "pg_extension"?
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD EDGE TABLES (lives_in KEY ("person_id") SOURCE KEY (person_id) REFERENCES nowhere (id) DESTINATION KEY (city_id) REFERENCES city (id) LABEL Lives2);
+----
+db error: ERROR: alias "lives_in" already exists in property graph "g"
+
+
+statement error
+SELECT count(*) FROM (DESCRIBE PROPERTY GRAPH g);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g MATCH (p:Person) COLUMNS (p.age));
+----
+db error: ERROR: property "age" does not exist
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person ADD PROPERTIES (age);
+----
+db error: ERROR: mismatching number of properties in definition of label "person"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g MATCH (p:Person) COLUMNS (p.name, p.age)) ORDER BY age;
+----
+db error: ERROR: property "age" does not exist
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person ADD PROPERTIES (age);
+----
+db error: ERROR: mismatching number of properties in definition of label "person"
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person ADD PROPERTIES (height);
+----
+db error: ERROR: Referenced column "height" not found in FROM clause!
+Candidate bindings: "id", "age"
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL City ADD PROPERTIES (age);
+----
+db error: ERROR: property graph "g" element "person" has no label "city"
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER EDGE TABLE person ALTER LABEL Person ADD PROPERTIES (age);
+----
+db error: ERROR: element "person" of property graph "g" is not an edge
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person DROP PROPERTIES (name) RESTRICT;
+----
+db error: ERROR: mismatching number of properties in definition of label "person"
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (g MATCH (p:Person) COLUMNS (p.name));
+----
+name
+Amsterdam
+Ann
+Bob
+Cid
+Delft
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person DROP PROPERTIES (name);
+----
+db error: ERROR: mismatching number of properties in definition of label "person"
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person ADD PROPERTIES (name);
+----
+db error: ERROR: property "name" already exists
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person ADD PROPERTIES (name AS nickname);
+----
+db error: ERROR: mismatching number of properties in definition of label "person"
+
+
+statement error
+SELECT properties, column_aliases FROM __duckpgq_internal WHERE property_graph = 'g' AND table_name = 'person';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+SELECT n FROM GRAPH_TABLE (g MATCH (p:Person) WHERE p.nickname = 'Ann' COLUMNS (p.nickname AS n));
+----
+db error: ERROR: property "nickname" does not exist
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person ADD PROPERTIES (age AS nickname);
+----
+db error: ERROR: mismatching number of properties in definition of label "person"
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person DROP PROPERTIES (nickname, nickname);
+----
+db error: ERROR: property graph "g" element "person" label "person" has no property "nickname"
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE person ALTER LABEL Person DROP PROPERTIES (nickname);
+----
+db error: ERROR: property graph "g" element "person" label "person" has no property "nickname"
+
+
+statement ok
+ALTER PROPERTY GRAPH g DROP EDGE TABLES (lives_in, lives_in);
+
+
+statement ok
+ALTER PROPERTY GRAPH g DROP VERTEX TABLES (city);
+
+
+statement error
+ALTER PROPERTY GRAPH g DROP VERTEX TABLES (city) RESTRICT;
+----
+db error: ERROR: property graph "g" has no element with alias "city"
+
+
+statement error
+ALTER PROPERTY GRAPH g DROP EDGE TABLES (missing);
+----
+db error: ERROR: property graph "g" has no element with alias "missing"
+
+
+statement error
+ALTER PROPERTY GRAPH g DROP EDGE TABLES (lives_in);
+----
+db error: ERROR: property graph "g" has no element with alias "lives_in"
+
+
+statement error
+ALTER PROPERTY GRAPH g DROP VERTEX TABLES (city);
+----
+db error: ERROR: property graph "g" has no element with alias "city"
+
+
+statement error
+SELECT table_name, label, is_vertex_table FROM (DESCRIBE PROPERTY GRAPH g) ORDER BY table_name;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g MATCH (c:City));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement ok
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (city LABEL City);
+
+
+statement ok
+ALTER PROPERTY GRAPH g DROP VERTEX TABLES (person) CASCADE;
+
+
+statement error
+SELECT table_name, label, is_vertex_table FROM (DESCRIBE PROPERTY GRAPH g) ORDER BY table_name;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement ok
+ALTER PROPERTY GRAPH g DROP VERTEX TABLES (city);
+
+
+statement ok
+ALTER PROPERTY GRAPH g ADD VERTEX TABLES (person LABEL Person PROPERTIES (id, name)) ADD EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Knows);
+
+
+statement error
+ALTER PROPERTY GRAPH g ALTER VERTEX TABLE city ALTER LABEL City DROP PROPERTIES (id);
+----
+db error: ERROR: property graph "g" has no element with alias "city"
+
+
+statement error
+SELECT properties FROM __duckpgq_internal WHERE property_graph = 'g' AND table_name = 'city';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+connection fresh
+query
+SELECT a, b FROM GRAPH_TABLE (g MATCH (p:Person)-[k:Knows]->(q:Person) COLUMNS (p.name AS a, q.name AS b)) ORDER BY a;
+----
+a	b
+Ann	Bob
+Bob	Cid
+
+
+connection fresh
+statement error
+SELECT * FROM GRAPH_TABLE (g MATCH (c:City)) ORDER BY name;
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement ok
+INSERT INTO lives_in VALUES (3, 99);
+
+
+statement error
+ALTER PROPERTY GRAPH g ADD EDGE TABLES (lives_in KEY ("person_id") SOURCE KEY (person_id) REFERENCES person (id) DESTINATION KEY (city_id) REFERENCES city (id) LABEL LivesIn);
+----
+db error: ERROR: property graph "g" has no element with alias "city"
+
+
+statement ok
+DROP PROPERTY GRAPH g;
+
+
+statement error
+ATTACH ':memory:' AS db2_${__DATABASE__};
+----
+db error: ERROR: Cannot attach ":memory:": DuckDB in-memory databases are not supported
+
+
+statement error
+CREATE TABLE db2_${__DATABASE__}.person(id BIGINT PRIMARY KEY, name VARCHAR);
+----
+db error: ERROR: Schema with name db2_<slt:ignore> does not exist!
+
+
+statement error
+INSERT INTO db2_${__DATABASE__}.person VALUES (1, 'Dee'), (2, 'Eve');
+----
+db error: ERROR: Table with name "db2_<slt:ignore>.person" does not exist because schema "db2_<slt:ignore>" does not exist.
+
+
+statement error
+CREATE TABLE db2_${__DATABASE__}.knows(src BIGINT, dst BIGINT);
+----
+db error: ERROR: Schema with name db2_<slt:ignore> does not exist!
+
+
+statement error
+INSERT INTO db2_${__DATABASE__}.knows VALUES (1, 2);
+----
+db error: ERROR: Table with name "db2_<slt:ignore>.knows" does not exist because schema "db2_<slt:ignore>" does not exist.
+
+
+statement error
+CREATE PROPERTY GRAPH gb VERTEX TABLES (db2_${__DATABASE__}.person LABEL BP);
+----
+db error: ERROR: Table with name "db2_<slt:ignore>.person" does not exist because schema "db2_<slt:ignore>" does not exist.
+
+
+statement error
+ALTER PROPERTY GRAPH gb ADD EDGE TABLES (db2_${__DATABASE__}.knows SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL BK);
+----
+db error: ERROR: Property Graph with name gb does not exist!
+
+
+statement error
+SELECT a, b FROM GRAPH_TABLE (gb MATCH (p:BP)-[k:BK]->(q:BP) COLUMNS (p.name AS a, q.name AS b));
+----
+db error: ERROR: Property Graph with name gb does not exist!
+
+
+statement error
+ALTER PROPERTY GRAPH gb ADD VERTEX TABLES (db2_${__DATABASE__}.main.person LABEL BP2);
+----
+db error: ERROR: Property Graph with name gb does not exist!
+
+
+statement error
+CREATE TABLE db2_${__DATABASE__}.likes(src BIGINT, dst BIGINT);
+----
+db error: ERROR: Schema with name db2_<slt:ignore> does not exist!
+
+
+statement error
+INSERT INTO db2_${__DATABASE__}.likes VALUES (2, 1);
+----
+db error: ERROR: Table with name "db2_<slt:ignore>.likes" does not exist because schema "db2_<slt:ignore>" does not exist.
+
+
+statement error
+ALTER PROPERTY GRAPH gb ADD EDGE TABLES (db2_${__DATABASE__}.likes SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL BL);
+----
+db error: ERROR: Property Graph with name gb does not exist!
+
+
+statement error
+SELECT a, b FROM GRAPH_TABLE (gb MATCH (p:BP)-[l:BL]->(q:BP) COLUMNS (p.name AS a, q.name AS b));
+----
+db error: ERROR: Property Graph with name gb does not exist!
+
+
+statement error
+ALTER PROPERTY GRAPH gb ADD EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL K2);
+----
+db error: ERROR: Property Graph with name gb does not exist!
+
+
+statement error
+ALTER PROPERTY GRAPH gb DROP EDGE TABLES (main.likes);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+ALTER PROPERTY GRAPH gb ALTER EDGE TABLE db2_${__DATABASE__}.main.likes ALTER LABEL BL DROP PROPERTIES (src);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+ALTER PROPERTY GRAPH gb DROP EDGE TABLES (db2_${__DATABASE__}.knows, db2_${__DATABASE__}.main.likes);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+SELECT table_name, catalog FROM __duckpgq_internal WHERE property_graph = 'gb';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+DROP PROPERTY GRAPH gb;
+----
+db error: ERROR: Property Graph with name gb does not exist!
+
+
+statement error
+DETACH db2_${__DATABASE__};
+----
+db error: ERROR: Failed to detach database with name "db2_<slt:ignore>": database not found
+
+
+statement ok
+CREATE SCHEMA s;
+
+
+statement ok
+CREATE TABLE s.person(id BIGINT PRIMARY KEY, name VARCHAR, age INTEGER);
+
+
+statement ok
+INSERT INTO s.person VALUES (7, 'Sam', 60);
+
+
+statement ok
+CREATE PROPERTY GRAPH gs VERTEX TABLES (person LABEL Person);
+
+
+statement error
+ALTER PROPERTY GRAPH gs ADD VERTEX TABLES (s.person LABEL SPerson);
+----
+db error: ERROR: alias "person" already exists in property graph "gs"
+
+
+statement ok
+ALTER PROPERTY GRAPH gs ALTER VERTEX TABLE person ALTER LABEL Person DROP PROPERTIES (age);
+
+
+statement ok
+ALTER PROPERTY GRAPH gs DROP VERTEX TABLES (person);
+
+
+statement error
+ALTER PROPERTY GRAPH gs ADD EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Knows);
+----
+db error: ERROR: property graph "gs" has no element with alias "person"
+
+
+statement error
+ALTER PROPERTY GRAPH gs ADD EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Knows);
+----
+db error: ERROR: property graph "gs" has no element with alias "person"
+
+
+statement error
+SELECT a, b FROM GRAPH_TABLE (gs MATCH (p:Person)-[k:Knows]->(q:Person) COLUMNS (p.name AS a, q.name AS b)) ORDER BY a;
+----
+db error: ERROR: label "person" does not exist in property graph "gs"
+
+
+statement error
+ALTER PROPERTY GRAPH gs ALTER VERTEX TABLE s.person ALTER LABEL SPerson DROP PROPERTIES (age);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+ALTER PROPERTY GRAPH gs ALTER VERTEX TABLE main.person ALTER LABEL Person DROP PROPERTIES (name);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+SELECT table_name, schema, list_sort(properties) FROM __duckpgq_internal WHERE property_graph = 'gs' AND is_vertex_table ORDER BY schema;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+ALTER PROPERTY GRAPH gs DROP VERTEX TABLES (main.person);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+ALTER PROPERTY GRAPH gs DROP VERTEX TABLES (s.person);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+ALTER PROPERTY GRAPH gs ALTER VERTEX TABLE person ALTER LABEL Person ADD PROPERTIES (name);
+----
+db error: ERROR: property graph "gs" has no element with alias "person"
+
+
+statement ok
+DROP PROPERTY GRAPH gs;
+
+
+statement ok
+CREATE TABLE t1(id BIGINT);
+
+
+statement ok
+CREATE PROPERTY GRAPH gv VERTEX TABLES (t1 KEY ("id") LABEL T1);
+
+
+statement error
+DROP TABLE t1;
+----
+db error: ERROR: cannot drop table t1 because other objects depend on it
+DETAIL: vertex t1 of property graph gv depends on table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+CREATE VIEW t1 AS SELECT 1::BIGINT AS id;
+----
+db error: ERROR: relation "t1" already exists
+
+
+statement ok
+ALTER PROPERTY GRAPH gv ADD VERTEX TABLES (city LABEL City);
+
+
+statement error
+ALTER PROPERTY GRAPH gv ALTER VERTEX TABLE t1 ALTER LABEL T1 ADD PROPERTIES (id);
+----
+db error: ERROR: property "id" already exists
+
+
+statement ok
+ALTER PROPERTY GRAPH gv DROP VERTEX TABLES (t1);
+
+
+statement error
+SELECT table_name FROM __duckpgq_internal WHERE property_graph = 'gv';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+DROP PROPERTY GRAPH gv;
+
+
+statement error
+DROP VIEW t1;
+----
+db error: ERROR: "t1" is not a view
+HINT: Use DROP TABLE to remove a table.
+
+
+statement ok
+DELETE FROM lives_in WHERE city_id = 99;
+
+
+statement ok
+CREATE TABLE likes(src BIGINT, dst BIGINT, since INTEGER, weight DOUBLE);
+
+
+statement ok
+INSERT INTO likes VALUES (1, 3, 2020, 0.5);
+
+
+statement ok
+CREATE PROPERTY GRAPH gm VERTEX TABLES (person LABEL Person PROPERTIES (id));
+
+
+statement error
+ALTER PROPERTY GRAPH gm ADD VERTEX TABLES (city LABEL City, s.person LABEL SPerson) ADD EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Knows PROPERTIES (src), likes KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Likes NO PROPERTIES, lives_in KEY ("person_id") SOURCE KEY (person_id) REFERENCES person (id) DESTINATION KEY (city_id) REFERENCES city (id) LABEL LivesIn);
+----
+db error: ERROR: alias "person" already exists in property graph "gm"
+
+
+statement error
+ALTER PROPERTY GRAPH gm ALTER VERTEX TABLE main.person ALTER LABEL Person ADD PROPERTIES (name, age AS years);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+ALTER PROPERTY GRAPH gm ALTER EDGE TABLE likes ALTER LABEL Likes ADD PROPERTIES (since, weight);
+----
+db error: ERROR: property graph "gm" has no element with alias "likes"
+
+
+statement error
+SELECT a, b, since, weight FROM GRAPH_TABLE (gm MATCH (p:Person)-[l:Likes]->(q:Person) COLUMNS (p.name AS a, q.name AS b, l.since, l.weight));
+----
+db error: ERROR: label "likes" does not exist in property graph "gm"
+
+
+statement error
+ALTER PROPERTY GRAPH gm ALTER EDGE TABLE likes ALTER LABEL Likes DROP PROPERTIES (since, weight) CASCADE;
+----
+db error: ERROR: property graph "gm" has no element with alias "likes"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gm MATCH (p:Person)-[l:Likes]->(q:Person) COLUMNS (l.since));
+----
+db error: ERROR: label "likes" does not exist in property graph "gm"
+
+
+statement error
+ALTER PROPERTY GRAPH gm ALTER VERTEX TABLE memory.main.person ALTER LABEL Person DROP PROPERTIES (name, years);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+SELECT properties, column_aliases FROM __duckpgq_internal WHERE property_graph = 'gm' AND table_name IN ('person', 'likes') AND schema = '' ORDER BY table_name;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+ALTER PROPERTY GRAPH gm DROP EDGE TABLES (knows, likes) CASCADE;
+----
+db error: ERROR: property graph "gm" has no element with alias "knows"
+
+
+statement error
+ALTER PROPERTY GRAPH gm DROP VERTEX TABLES (city, s.person) CASCADE;
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement error
+SELECT table_name, label, is_vertex_table FROM (DESCRIBE PROPERTY GRAPH gm) ORDER BY table_name;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement ok
+DROP PROPERTY GRAPH gm;
+
+
+statement ok
+CREATE TABLE org(id BIGINT PRIMARY KEY, name VARCHAR, typemask INTEGER, country VARCHAR);
+
+
+statement ok
+INSERT INTO org VALUES (1, 'TU Delft', 2, 'NL'), (2, 'Acme', 1, 'US');
+
+
+statement ok
+CREATE PROPERTY GRAPH gl VERTEX TABLES (person LABEL Person);
+
+
+statement error
+ALTER PROPERTY GRAPH gl ADD VERTEX TABLES (org LABEL Organisation PROPERTIES (id, name, typemask) IN typemask(company, university));
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement ok
+ALTER PROPERTY GRAPH gl ADD VERTEX TABLES (city LABEL university);
+
+
+statement error
+ALTER PROPERTY GRAPH gl ALTER VERTEX TABLE org ALTER LABEL university ADD PROPERTIES (country);
+----
+db error: ERROR: property graph "gl" has no element with alias "org"
+
+
+statement error
+SELECT name, country FROM GRAPH_TABLE (gl MATCH (o:Organisation) COLUMNS (o.name, o.country)) ORDER BY name;
+----
+db error: ERROR: label "organisation" does not exist in property graph "gl"
+
+
+statement error
+ALTER PROPERTY GRAPH gl ALTER VERTEX TABLE org ALTER LABEL company DROP PROPERTIES (country);
+----
+db error: ERROR: property graph "gl" has no element with alias "org"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (gl MATCH (o:Organisation) COLUMNS (o.country));
+----
+db error: ERROR: label "organisation" does not exist in property graph "gl"
+
+
+statement error
+ALTER PROPERTY GRAPH gl DROP VERTEX TABLES (org);
+----
+db error: ERROR: property graph "gl" has no element with alias "org"
+
+
+statement error
+ALTER PROPERTY GRAPH gl ADD VERTEX TABLES (city LABEL university);
+----
+db error: ERROR: alias "city" already exists in property graph "gl"
+
+
+statement ok
+DROP PROPERTY GRAPH gl;
+
+
+statement ok
+CREATE PROPERTY GRAPH gq VERTEX TABLES (person LABEL Person);
+
+
+statement error
+ALTER PROPERTY GRAPH memory.main.gq ADD VERTEX TABLES (city LABEL City);
+----
+db error: ERROR: Property Graph with name "memory.main.gq" does not exist because schema "memory.main" does not exist.
+
+
+statement error
+ALTER PROPERTY GRAPH main.gq ALTER VERTEX TABLE city ALTER LABEL City DROP PROPERTIES (id);
+----
+db error: ERROR: Property Graph with name gq does not exist!
+Did you mean "public.gq"?
+
+
+statement error
+SELECT table_name, list_sort(properties) FROM __duckpgq_internal WHERE property_graph = 'gq' ORDER BY table_name;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+connection con2
+statement ok
+ALTER PROPERTY GRAPH gq ADD EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Knows);
+
+
+query
+SELECT a, b FROM GRAPH_TABLE (gq MATCH (p:Person)-[k:Knows]->(q:Person) COLUMNS (p.name AS a, q.name AS b)) ORDER BY a;
+----
+a	b
+Ann	Bob
+Bob	Cid
+
+
+statement ok
+ALTER PROPERTY GRAPH gq DROP EDGE TABLES (knows);
+
+
+connection con2
+statement error
+SELECT * FROM GRAPH_TABLE (gq MATCH (p:Person)-[k:Knows]->(q:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement ok
+BEGIN;
+
+
+statement error
+ALTER PROPERTY GRAPH gq DROP VERTEX TABLES (city);
+----
+db error: ERROR: property graph "gq" has no element with alias "city"
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+SELECT table_name FROM __duckpgq_internal WHERE property_graph = 'gq' ORDER BY ALL;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+ALTER PROPERTY GRAPH gq DROP VERTEX TABLES (city);
+----
+db error: ERROR: property graph "gq" has no element with alias "city"
+
+
+statement error
+SELECT table_name FROM __duckpgq_internal WHERE property_graph = 'gq';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement error
+SELECT DISTINCT verified FROM __duckpgq_internal WHERE property_graph = 'gq';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE follows(src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO follows VALUES (1, 2);
+
+
+statement ok
+ALTER PROPERTY GRAPH gq ADD EDGE TABLES (follows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Follows);
+
+
+statement ok
+COMMIT;
+
+
+statement error
+SELECT DISTINCT verified FROM __duckpgq_internal WHERE property_graph = 'gq';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+ALTER PROPERTY GRAPH gq ADD VERTEX TABLES (city LABEL City);
+
+
+statement error
+SELECT DISTINCT verified FROM __duckpgq_internal WHERE property_graph = 'gq';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE blocks(src BIGINT, dst BIGINT);
+
+
+statement ok
+ALTER PROPERTY GRAPH gq ADD EDGE TABLES (blocks KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL Blocks);
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+INSERT INTO follows VALUES (1, 99);
+
+
+statement ok
+ALTER PROPERTY GRAPH gq DROP EDGE TABLES (blocks);
+
+
+statement error
+SELECT DISTINCT verified FROM __duckpgq_internal WHERE property_graph = 'gq';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+ALTER PROPERTY GRAPH gq DROP EDGE TABLES (follows);
+
+
+statement error
+SELECT DISTINCT verified FROM __duckpgq_internal WHERE property_graph = 'gq';
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+DROP PROPERTY GRAPH gq;

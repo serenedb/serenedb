@@ -1,0 +1,710 @@
+statement ok
+CREATE TABLE Person(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE Tag(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE Category(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE Firm(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE Organisation(id BIGINT PRIMARY KEY, name VARCHAR, mask BIGINT);
+
+
+statement ok
+CREATE TABLE Flight(carrier VARCHAR, number INTEGER, PRIMARY KEY (carrier, number));
+
+
+statement ok
+CREATE TABLE Forum(id BIGINT, title VARCHAR);
+
+
+statement ok
+CREATE TABLE knows(src BIGINT NOT NULL, dst BIGINT NOT NULL);
+
+
+statement ok
+CREATE TABLE hasInterest(personId BIGINT NOT NULL, tagId BIGINT);
+
+
+statement ok
+CREATE TABLE hasCategory(tagId BIGINT NOT NULL, categoryId BIGINT NOT NULL);
+
+
+statement ok
+CREATE TABLE hasModerator(forumId BIGINT, personId BIGINT);
+
+
+statement ok
+CREATE TABLE worksAt(personId BIGINT, organisationId BIGINT);
+
+
+statement ok
+CREATE TABLE books(personId BIGINT, carrier VARCHAR, number INTEGER);
+
+
+statement ok
+INSERT INTO Person VALUES (1, 'Alice'), (2, 'Bob'), (3, 'Carol');
+
+
+statement ok
+INSERT INTO Tag VALUES (10, 't1'), (11, 't2');
+
+
+statement ok
+INSERT INTO Category VALUES (100, 'Athlete'), (101, 'Artist');
+
+
+statement ok
+INSERT INTO Firm VALUES (2, 'CWI');
+
+
+statement ok
+INSERT INTO Organisation VALUES (200, 'VU', 1), (201, 'CWI', 2);
+
+
+statement ok
+INSERT INTO Flight VALUES ('KL', 1), ('KL', 2), ('LH', 1);
+
+
+statement ok
+INSERT INTO Forum VALUES (1000, 'f1');
+
+
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 3), (3, 1), (1, 3);
+
+
+statement ok
+INSERT INTO hasInterest VALUES (1, 10), (2, 10), (3, 11), (1, NULL);
+
+
+statement ok
+INSERT INTO hasCategory VALUES (10, 100), (11, 101);
+
+
+statement ok
+INSERT INTO hasModerator VALUES (1000, 1);
+
+
+statement ok
+INSERT INTO worksAt VALUES (1, 200), (2, 201), (3, 201);
+
+
+statement ok
+INSERT INTO books VALUES (1, 'KL', 1), (2, 'KL', 1), (3, 'LH', 1);
+
+
+statement error
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (
+    Person LABEL Person,
+    Tag LABEL Tag,
+    Category LABEL Category,
+    Firm LABEL Firm,
+    Organisation LABEL Organisation IN mask(university, company),
+    Flight LABEL Flight,
+    Forum KEY ("id") LABEL Forum
+    )
+EDGE TABLES (
+    knows KEY ("src")           SOURCE KEY (src) REFERENCES Person (id)
+                    DESTINATION KEY (dst) REFERENCES Person (id)
+                    LABEL knows,
+    hasInterest KEY ("personid")     SOURCE KEY (personId) REFERENCES Person (id)
+                    DESTINATION KEY (tagId) REFERENCES Tag (id)
+                    LABEL hasInterest,
+    hasCategory KEY ("tagid")     SOURCE KEY (tagId) REFERENCES Tag (id)
+                    DESTINATION KEY (categoryId) REFERENCES Category (id)
+                    LABEL hasCategory,
+    hasModerator KEY ("forumid")    SOURCE KEY (forumId) REFERENCES Forum (id)
+                    DESTINATION KEY (personId) REFERENCES Person (id)
+                    LABEL hasModerator,
+    worksAt KEY ("personid")         SOURCE KEY (personId) REFERENCES Person (id)
+                    DESTINATION KEY (organisationId) REFERENCES Organisation (id)
+                    LABEL worksAt,
+    books KEY ("personid")           SOURCE KEY (personId) REFERENCES Person (id)
+                    DESTINATION KEY (carrier, number) REFERENCES Flight (carrier, number)
+                    LABEL books
+    );
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)-[hc:hasCategory]->(c:Category)
+    WHERE c.name = 'Athlete'
+    COLUMNS (p.id, t.id AS tagId))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT id, tagId FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)-[hc:hasCategory]->(c:Category)
+    WHERE c.name = 'Athlete'
+    COLUMNS (p.id, t.id AS tagId))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)-[hc:hasCategory]->(c:Category)
+    COLUMNS (p.id, t.id AS tagId, hi.personId)));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (p.ID, t.id AS TheTag)));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+CREATE TABLE case_alias AS SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (t.Id AS ID, p.id AS PERSONID));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT column_name, column_type FROM (DESCRIBE case_alias);
+----
+db error: ERROR: Table with name case_alias does not exist!
+Did you mean "pg_class"?
+
+
+statement error
+DROP TABLE case_alias;
+----
+db error: ERROR: Table with name case_alias does not exist!
+Did you mean "pg_class"?
+
+
+statement error
+SET duckpgq_vertex_join_elimination = false;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (p.ID, t.id AS TheTag)));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+CREATE TABLE case_alias AS SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (t.Id AS ID, p.id AS PERSONID));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT column_name, column_type FROM (DESCRIBE case_alias);
+----
+db error: ERROR: Table with name case_alias does not exist!
+Did you mean "pg_class"?
+
+
+statement error
+DROP TABLE case_alias;
+----
+db error: ERROR: Table with name case_alias does not exist!
+Did you mean "pg_class"?
+
+
+statement error
+SET duckpgq_vertex_join_elimination = true;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)-[hc:hasCategory]->(c:Category)
+    WHERE p.id + t.id > 11
+    COLUMNS (p.id * 2 AS doubled, c.name))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SET duckpgq_vertex_join_elimination = false;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT id, tagId FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)-[hc:hasCategory]->(c:Category)
+    WHERE c.name = 'Athlete'
+    COLUMNS (p.id, t.id AS tagId))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)-[hc:hasCategory]->(c:Category)
+    WHERE p.id + t.id > 11
+    COLUMNS (p.id * 2 AS doubled, c.name))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SET duckpgq_vertex_join_elimination = true;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    WHERE t.name = 't1'
+    COLUMNS (p.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT DISTINCT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (t.id, list_transform([{'id': 42}], lambda p: p.id) AS shadowed))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[w:worksAt]->(o:company)
+    COLUMNS (p.id, o.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]->{1,2}(b:Person)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)
+    COLUMNS (p.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (f:Forum)-[m:hasModerator]->(p:Person)
+    COLUMNS (f.id, p.id));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]->(b:Person), (a:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (a.id, b.name, t.name))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k1:knows]->(b:Person)-[k2:knows]->(a:Person)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]->(a:Person)
+    COLUMNS (a.id));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]-(b:Person)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]-(b:Firm)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)<-[k:knows]->(b:Person)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: syntax error at or near "->"
+
+
+statement error
+SET duckpgq_vertex_join_elimination = false;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]->(b:Person), (a:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (a.id, b.name, t.name))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k1:knows]->(b:Person)-[k2:knows]->(a:Person)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]-(b:Person)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)<-[k:knows]->(b:Person)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: syntax error at or near "->"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (a:Person)-[k:knows]-(b:Firm)
+    COLUMNS (a.id, b.id))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SET duckpgq_vertex_join_elimination = true;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[b:books]->(f:Flight)
+    WHERE f.carrier = 'KL'
+    COLUMNS (p.id, f.carrier, f.number))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT id, other FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[b:books]->(f:Flight)<-[b2:books]-(p2:Person)
+    WHERE p.id <> p2.id
+    COLUMNS (p.id, p2.id AS other))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (t.id));
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (t.id)) WHERE id IS NULL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement ok
+INSERT INTO hasInterest VALUES (2, 99);
+
+
+statement ok
+INSERT INTO books VALUES (1, 'XX', 9);
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (p.id, t.id AS tagId))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[b:books]->(f:Flight)
+    COLUMNS (p.id, f.carrier, f.number))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    WHERE t.name IS NOT NULL
+    COLUMNS (p.id, t.id AS tagId))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SET duckpgq_vertex_join_elimination = false;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)
+    COLUMNS (p.id, t.id AS tagId))
+ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+SET duckpgq_vertex_join_elimination = true;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+PREPARE q AS SELECT * FROM GRAPH_TABLE (g
+    MATCH (p:Person)-[hi:hasInterest]->(t:Tag)-[hc:hasCategory]->(c:Category)
+    WHERE c.name = ?
+    COLUMNS (p.id, t.id AS tagId)) ORDER BY ALL;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement error
+EXECUTE q('Athlete');
+----
+db error: ERROR: prepared statement "q" does not exist
+
+
+statement error
+EXECUTE q('Artist');
+----
+db error: ERROR: prepared statement "q" does not exist
+
+
+statement ok
+CREATE TABLE ctas_person AS SELECT range AS id FROM range(3);
+
+
+statement ok
+CREATE TABLE ctas_knows AS SELECT * FROM (VALUES (0, 1), (1, 2), (2, 0)) t(src, dst);
+
+
+statement ok
+CREATE PROPERTY GRAPH ctas_g VERTEX TABLES (ctas_person KEY ("id"))
+    EDGE TABLES (ctas_knows KEY ("src") SOURCE KEY (src) REFERENCES ctas_person (id)
+                            DESTINATION KEY (dst) REFERENCES ctas_person (id));
+
+
+statement ok
+ALTER TABLE ctas_person ADD PRIMARY KEY (id);
+
+
+query
+SELECT * FROM GRAPH_TABLE (ctas_g
+    MATCH (a:ctas_person)-[k:ctas_knows]->(b:ctas_person)
+    COLUMNS (a.id AS a_id, b.id AS b_id))
+ORDER BY ALL;
+----
+a_id	b_id
+0	1
+1	2
+2	0
+
+
+statement ok
+CREATE TABLE Node(id BIGINT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE link(src BIGINT NOT NULL, dst BIGINT NOT NULL);
+
+
+statement ok
+INSERT INTO Node VALUES (1), (2), (3);
+
+
+statement ok
+INSERT INTO link VALUES (1, 2), (2, 3), (3, 1), (1, 3);
+
+
+statement ok
+CREATE TABLE owns(personId BIGINT NOT NULL, nodeId BIGINT NOT NULL);
+
+
+statement ok
+INSERT INTO owns VALUES (1, 2), (2, 2), (3, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH key_only
+VERTEX TABLES (
+    Node LABEL Node,
+    Person LABEL Person
+    )
+EDGE TABLES (
+    link KEY ("src")            SOURCE KEY (src) REFERENCES Node (id)
+                    DESTINATION KEY (dst) REFERENCES Node (id)
+                    LABEL link,
+    owns KEY ("personid")            SOURCE KEY (personId) REFERENCES Person (id)
+                    DESTINATION KEY (nodeId) REFERENCES Node (id)
+                    LABEL owns
+    );
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (key_only
+    MATCH (a:Node)-[l:link]->(b:Node))
+ORDER BY ALL;
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (key_only
+    MATCH (a:Node)-[l:link]->(b:Node)));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT name, nodeId, id + id_1 - personId AS n_id FROM GRAPH_TABLE (key_only
+    MATCH (p:Person)-[o:owns]->(n:Node)
+    COLUMNS (*))
+ORDER BY ALL;
+----
+db error: ERROR: "*" is not supported here
+
+
+statement ok
+CREATE PROPERTY GRAPH key_only_renamed
+VERTEX TABLES (
+    Node LABEL Node PROPERTIES (id AS nodeId)
+    )
+EDGE TABLES (
+    link KEY ("src")            SOURCE KEY (src) REFERENCES Node (id)
+                    DESTINATION KEY (dst) REFERENCES Node (id)
+                    LABEL link
+    );
+
+
+statement error
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (key_only_renamed
+    MATCH (a:Node)-[l:link]->(b:Node)));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SET duckpgq_vertex_join_elimination = false;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (key_only
+    MATCH (a:Node)-[l:link]->(b:Node))
+ORDER BY ALL;
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SET duckpgq_vertex_join_elimination = true;
+----
+db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimination"
+
+Did you mean: "pg_connection_limit"

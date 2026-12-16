@@ -1,0 +1,305 @@
+statement ok
+CREATE TABLE p (id INT);
+
+
+statement ok
+INSERT INTO p VALUES (1);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE PROPERTY GRAPH g1 VERTEX TABLES (p KEY ("id"));
+
+
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (x:p) COLUMNS (x.id));
+----
+id
+1
+
+
+connection con2
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (x:p) COLUMNS (x.id));
+----
+db error: ERROR: Property Graph with name g1 does not exist!
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g1 MATCH (x:p) COLUMNS (x.id));
+----
+db error: ERROR: Property Graph with name g1 does not exist!
+
+
+statement ok
+CREATE PROPERTY GRAPH g1 VERTEX TABLES (p KEY ("id"));
+
+
+statement ok
+DROP PROPERTY GRAPH g1;
+
+
+statement ok
+CREATE PROPERTY GRAPH g2 VERTEX TABLES (p KEY ("id"));
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DROP PROPERTY GRAPH g2;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g2 MATCH (x:p) COLUMNS (x.id));
+----
+db error: ERROR: Property Graph with name g2 does not exist!
+
+
+connection con2
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (x:p) COLUMNS (x.id));
+----
+id
+1
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (x:p) COLUMNS (x.id));
+----
+id
+1
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE q (id INT);
+
+
+statement ok
+CREATE PROPERTY GRAPH g3 VERTEX TABLES (q KEY ("id"));
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g3 MATCH (x:q) COLUMNS (x.id));
+----
+db error: ERROR: Property Graph with name g3 does not exist!
+Did you mean "g2"?
+
+
+statement error
+SELECT property_graph, table_name FROM __duckpgq_internal ORDER BY ALL;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+CREATE TABLE r (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO r VALUES (7);
+
+
+statement ok
+CREATE TABLE r_r (a INT, b INT);
+
+
+statement ok
+BEGIN;
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g2; CREATE PROPERTY GRAPH g2 VERTEX TABLES (r);
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g2;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH g2 VERTEX TABLES (r);
+
+
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (x:r) COLUMNS (x.id));
+----
+id
+7
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT * FROM GRAPH_TABLE (g2 MATCH (x:p) COLUMNS (x.id));
+----
+id
+1
+
+
+statement ok
+CREATE PROPERTY GRAPH g4 VERTEX TABLES (r);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER PROPERTY GRAPH g4 ADD EDGE TABLES (r_r KEY ("a") SOURCE KEY (a) REFERENCES r (id) DESTINATION KEY (b) REFERENCES r (id) LABEL knows);
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g4 MATCH (x:r)-[k:knows]->(y:r) COLUMNS (x.id));
+----
+db error: ERROR: label "knows" does not exist in property graph "g4"
+
+
+statement error
+SELECT property_graph, table_name FROM __duckpgq_internal ORDER BY ALL;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE PROPERTY GRAPH g5 VERTEX TABLES (p KEY ("id"));
+
+
+statement ok
+DROP PROPERTY GRAPH g5;
+
+
+statement ok
+CREATE PROPERTY GRAPH g5 VERTEX TABLES (r);
+
+
+statement ok
+DROP PROPERTY GRAPH g2;
+
+
+statement ok
+COMMIT;
+
+
+connection con2
+query
+SELECT * FROM GRAPH_TABLE (g5 MATCH (x:r) COLUMNS (x.id));
+----
+id
+7
+
+
+connection con2
+statement error
+SELECT * FROM GRAPH_TABLE (g2 MATCH (x:p) COLUMNS (x.id));
+----
+db error: ERROR: Property Graph with name g2 does not exist!
+Did you mean "g4"?
+
+
+statement error
+SELECT property_graph, table_name FROM __duckpgq_internal ORDER BY ALL;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE s (id INT);
+
+
+statement ok
+INSERT INTO s VALUES (3);
+
+
+statement ok
+CREATE PROPERTY GRAPH g6 VERTEX TABLES (s KEY ("id"));
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE PROPERTY GRAPH g7 VERTEX TABLES (p KEY ("id"));
+
+
+statement error
+SELECT * FROM does_not_exist;
+----
+db error: ERROR: Table with name does_not_exist does not exist!
+Did you mean "s"?
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT * FROM GRAPH_TABLE (g6 MATCH (x:s) COLUMNS (x.id));
+----
+id
+3
+
+
+query
+SELECT * FROM GRAPH_TABLE (g5 MATCH (x:r) COLUMNS (x.id));
+----
+id
+7
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g7 MATCH (x:p) COLUMNS (x.id));
+----
+db error: ERROR: Property Graph with name g7 does not exist!
+Did you mean "g4"?
+
+
+statement error
+SELECT property_graph, table_name FROM __duckpgq_internal ORDER BY ALL;
+----
+db error: ERROR: Table with name __duckpgq_internal does not exist!
+Did you mean "pg_publication_rel"?

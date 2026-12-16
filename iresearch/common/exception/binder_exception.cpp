@@ -16,11 +16,13 @@ BinderException::BinderException(const irs::containers::NodeHashMap<std::string,
 }
 
 BinderException BinderException::ColumnNotFound(const Identifier &name, const std::vector<Identifier> &similar_bindings,
-                                                QueryErrorContext context) {
+                                                bool from_clause, QueryErrorContext context) {
 	auto extra_info = Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", context.query_location);
 	extra_info["name"] = name.GetIdentifierName();
 	if (!similar_bindings.empty()) {
 		extra_info["candidates"] = absl::StrJoin(similar_bindings, ",", IdentifierNameFormatter());
+	}
+	if (from_clause) {
 		return BinderException(
 		    extra_info,
 		    absl::StrCat("Referenced column \"", name.GetIdentifierName(), "\" not found in FROM clause!",

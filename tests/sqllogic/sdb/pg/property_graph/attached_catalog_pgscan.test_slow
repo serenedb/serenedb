@@ -1,0 +1,79 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgg_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('pgg_${__DATABASE__}', 'DROP TABLE IF EXISTS pgg_t');
+
+
+statement ok
+CALL postgres_execute('pgg_${__DATABASE__}', 'CREATE TABLE pgg_t (id int PRIMARY KEY)');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement error
+CREATE PROPERTY GRAPH pgg_g VERTEX TABLES (pgg_${__DATABASE__}.public.pgg_t);
+----
+db error: ERROR: cross-database references are not implemented: "pgg_<slt:ignore>.public.pgg_t"
+
+
+statement error
+CREATE PROPERTY GRAPH pgg_${__DATABASE__}.public.pgg_g VERTEX TABLES (pgg_${__DATABASE__}.public.pgg_t);
+----
+db error: ERROR: Property graphs are not supported in schema "public"
+
+
+statement ok
+CALL postgres_execute('pgg_${__DATABASE__}', 'DROP TYPE IF EXISTS pgg_mood');
+
+
+statement ok
+CALL postgres_execute('pgg_${__DATABASE__}', 'CREATE TYPE pgg_mood AS ENUM (''sad'', ''happy'')');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement ok
+CREATE TABLE pgg_local (id int PRIMARY KEY, mood text);
+
+
+statement ok
+INSERT INTO pgg_local VALUES (1, 'happy');
+
+
+statement ok
+CREATE PROPERTY GRAPH pgg_g VERTEX TABLES (pgg_local PROPERTIES (CAST(mood AS pgg_${__DATABASE__}.public.pgg_mood) AS mood));
+
+
+query
+SELECT mood FROM GRAPH_TABLE (pgg_g MATCH (a) COLUMNS (a.mood));
+----
+mood
+happy
+
+
+statement ok
+DROP PROPERTY GRAPH pgg_g;
+
+
+statement ok
+DROP TABLE pgg_local;
+
+
+statement ok
+CALL postgres_execute('pgg_${__DATABASE__}', 'DROP TYPE pgg_mood');
+
+
+statement ok
+CALL postgres_execute('pgg_${__DATABASE__}', 'DROP TABLE pgg_t');
+
+
+statement ok
+DETACH pgg_${__DATABASE__};

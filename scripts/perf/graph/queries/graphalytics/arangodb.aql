@@ -1,0 +1,24 @@
+// bfs
+LET levels = (
+    FOR v, e, p IN 0..1000000 OUTBOUND 'Vertex/{{bfs_source}}' Edge
+        OPTIONS {order: 'bfs', uniqueVertices: 'global'}
+        COLLECT depth = LENGTH(p.edges) WITH COUNT INTO vertices
+        RETURN [depth, vertices]
+)
+FOR level IN APPEND(levels, [[9223372036854775807, LENGTH(Vertex) - SUM(levels[*][1])]])
+    FILTER level[1] > 0
+    RETURN level;
+
+// sssp
+FOR v, e, p IN 0..1000000 OUTBOUND 'Vertex/{{sssp_source}}' Edge
+    OPTIONS {order: 'weighted', weightAttribute: 'weight', uniqueVertices: 'global'}
+    COLLECT AGGREGATE reached = COUNT(1), farthest = MAX(p.weights[-1]), total = SUM(p.weights[-1])
+    RETURN [reached, farthest, total];
+
+// pr skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12
+
+// wcc skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12
+
+// cdlp skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12
+
+// lcc skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12

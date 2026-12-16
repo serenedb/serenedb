@@ -126,6 +126,8 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 		return "CREATE_FOREIGN_SERVER";
 	case LogicalOperatorType::LOGICAL_CREATE_TOKENIZER:
 		return "CREATE_TOKENIZER";
+	case LogicalOperatorType::LOGICAL_CREATE_PROPERTY_GRAPH:
+		return "CREATE_PROPERTY_GRAPH";
 	case LogicalOperatorType::LOGICAL_CREATE_TABLESPACE:
 		return "CREATE_TABLESPACE";
 	case LogicalOperatorType::LOGICAL_CREATE_DATABASE:

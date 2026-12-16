@@ -1,0 +1,367 @@
+statement ok
+CREATE TABLE vertices (id VARCHAR PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO vertices VALUES ('a', 'A'), ('b', 'B'), ('c', 'C');
+
+
+statement ok
+CREATE TABLE edges (src VARCHAR, dst VARCHAR);
+
+
+statement ok
+INSERT INTO edges VALUES ('b', 'a'), ('c', 'b');
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES ( vertices LABEL V )
+EDGE TABLES (
+    edges KEY ("src") SOURCE KEY (src) REFERENCES vertices (id)
+          DESTINATION KEY (dst) REFERENCES vertices (id)
+          LABEL E
+);
+
+
+query rowsort
+WITH ancestors AS (
+    SELECT * FROM (
+        FROM GRAPH_TABLE(g
+            MATCH (a:V)-[k:E]->{1,2}(b:V)
+            COLUMNS(a.id AS child, b.id AS ancestor)
+        )
+    ) sub
+)
+SELECT child, ancestor FROM ancestors
+UNION ALL
+SELECT 'x' AS child, 'y' AS ancestor
+----
+child	ancestor
+b	a
+c	a
+c	b
+x	y
+
+
+query rowsort
+SELECT child, ancestor FROM GRAPH_TABLE(g
+    MATCH (a:V)-[k:E]->{1,2}(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+UNION ALL
+SELECT 'x' AS child, 'y' AS ancestor
+----
+child	ancestor
+b	a
+c	a
+c	b
+x	y
+
+
+query rowsort
+SELECT 'x' AS child, 'y' AS ancestor
+UNION ALL
+FROM GRAPH_TABLE(g
+    MATCH (a:V)-[k:E]->{1,2}(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+----
+child	ancestor
+b	a
+c	a
+c	b
+x	y
+
+
+query rowsort
+WITH ancestors AS MATERIALIZED (
+    FROM GRAPH_TABLE(g
+        MATCH (a:V)-[k:E]->{1,2}(b:V)
+        COLUMNS(a.id AS child, b.id AS ancestor)
+    )
+)
+SELECT child, ancestor FROM ancestors
+UNION ALL
+SELECT 'x' AS child, 'y' AS ancestor
+----
+child	ancestor
+b	a
+c	a
+c	b
+x	y
+
+
+query rowsort
+FROM GRAPH_TABLE(g
+    MATCH (a:V)-[k:E]->{1,2}(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+UNION
+FROM GRAPH_TABLE(g
+    MATCH (a:V)-[k:E]->{1,2}(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+----
+child	ancestor
+b	a
+c	a
+c	b
+
+
+query rowsort
+FROM GRAPH_TABLE(g
+    MATCH (a:V)-[k:E]->{1,1}(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+UNION ALL
+FROM GRAPH_TABLE(g
+    MATCH (a:V)-[k:E]->{2,2}(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+----
+child	ancestor
+b	a
+c	a
+c	b
+
+
+query rowsort
+FROM GRAPH_TABLE(g
+    MATCH ANY SHORTEST (a:V)-[k:E]->+(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+UNION ALL
+FROM GRAPH_TABLE(g
+    MATCH ANY SHORTEST (a:V WHERE a.id = 'c')-[k:E]->*(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor)
+)
+----
+child	ancestor
+b	a
+c	a
+c	a
+c	b
+c	b
+c	c
+
+
+statement error
+FROM GRAPH_TABLE(g
+    MATCH p = ANY SHORTEST (a:V)-[k:E]->{1,2}(b:V)
+    COLUMNS(a.id AS child, b.id AS ancestor, path_length(p) AS len)
+)
+UNION ALL
+SELECT 'x', 'y', 0
+----
+db error: ERROR: syntax error at or near "p"
+
+
+query rowsort
+WITH ancestors AS (
+    FROM GRAPH_TABLE(g
+        MATCH (a:V)-[k:E]->{1,2}(b:V)
+        COLUMNS(a.id AS child, b.id AS ancestor)
+    )
+)
+SELECT child, ancestor FROM ancestors
+UNION ALL
+SELECT ancestor, child FROM ancestors
+----
+child	ancestor
+a	b
+a	c
+b	a
+b	c
+c	a
+c	b
+
+
+query rowsort
+SELECT x.child, y.ancestor
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
+  ON x.ancestor = y.child
+----
+child	ancestor
+c	a
+
+
+query rowsort
+WITH everything AS (
+    FROM GRAPH_TABLE(g
+        MATCH (a:V)-[k:E]->{1,2}(b:V)
+        COLUMNS(a.id AS child, b.id AS ancestor)
+    )
+    UNION ALL
+    SELECT 'x' AS child, 'y' AS ancestor
+)
+SELECT count(*) FROM everything
+----
+count
+4
+
+
+query rowsort
+SELECT x.child, y.child, z.ancestor
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
+  ON x.ancestor = y.child
+JOIN GRAPH_TABLE(g MATCH ANY SHORTEST (a:V)-[k:E]->*(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) z
+  ON y.ancestor = z.child
+----
+child	child	ancestor
+c	b	a
+
+
+query rowsort
+SELECT v.name, x.ancestor, y.ancestor
+FROM vertices v
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
+  ON v.id = x.child
+LEFT JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
+  ON x.ancestor = y.child
+----
+name	ancestor	ancestor
+B	a	NULL
+C	a	NULL
+C	b	a
+
+
+query rowsort
+SELECT x.s, x.m, y.ancestor
+FROM GRAPH_TABLE(g
+    MATCH (s:V)-[k1:E]->{1,1}(m:V)-[k2:E]->{1,1}(t:V)
+    COLUMNS(s.id AS s, m.id AS m, t.id AS t)) x
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
+  ON x.m = y.child
+----
+s	m	ancestor
+c	b	a
+
+
+query rowsort
+SELECT x.child, y.ancestor
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
+  ON x.ancestor = y.child
+UNION ALL
+SELECT x.child, y.child
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
+  ON x.ancestor = y.ancestor AND x.child <> y.child
+----
+child	ancestor
+b	c
+c	a
+c	b
+
+
+statement ok
+CREATE TABLE stored AS
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+UNION ALL
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+
+
+query rowsort
+SELECT child, ancestor FROM stored
+----
+child	ancestor
+b	a
+b	a
+c	a
+c	b
+c	b
+
+
+statement ok
+INSERT INTO stored
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{2,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+UNION ALL
+SELECT 'x', 'y'
+
+
+query rowsort
+SELECT s.child, x.ancestor
+FROM stored s
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
+  ON s.ancestor = x.child
+----
+child	ancestor
+c	a
+c	a
+
+
+statement ok
+CREATE VIEW ancestors_view AS
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+
+
+query rowsort
+SELECT v.child, x.ancestor
+FROM ancestors_view v
+JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
+  ON v.ancestor = x.child
+UNION ALL
+SELECT child, ancestor FROM ancestors_view
+----
+child	ancestor
+b	a
+c	a
+c	a
+c	b
+
+
+statement ok
+PREPARE two_paths AS
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+UNION ALL
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+
+
+query rowsort
+EXECUTE two_paths
+----
+child	ancestor
+b	a
+b	a
+c	a
+c	b
+c	b
+
+
+query rowsort
+SELECT count(*) FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child))
+----
+count
+3
+
+
+query rowsort
+EXECUTE two_paths
+----
+child	ancestor
+b	a
+b	a
+c	a
+c	b
+c	b
+
+
+statement ok
+INSERT INTO edges VALUES ('a', 'c')
+
+
+query rowsort
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+UNION ALL
+FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{2,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
+----
+child	ancestor
+a	b
+a	c
+b	a
+b	c
+c	a
+c	b

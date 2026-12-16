@@ -1,0 +1,67 @@
+statement ok
+CREATE TABLE p(id BIGINT);
+
+
+statement ok
+INSERT INTO p VALUES (0), (1), (2);
+
+
+statement ok
+CREATE TABLE k(s BIGINT, d BIGINT);
+
+
+statement ok
+INSERT INTO k VALUES (0, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (p KEY ("id"))
+  EDGE TABLES (k KEY ("s") SOURCE KEY (s) REFERENCES p (id) DESTINATION KEY (d) REFERENCES p (id));
+
+
+query rowsort
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{1,3}(b:p) COLUMNS (a.id AS a, b.id AS b)) LIMIT 0)
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+a	b
+0	0
+0	1
+1	1
+2	2
+
+
+query rowsort
+SELECT * FROM (FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{1,3}(b:p) COLUMNS (a.id AS a, b.id AS b))) WHERE false
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+a	b
+0	0
+0	1
+1	1
+2	2
+
+
+query rowsort
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{1,3}(b:p) COLUMNS (a.id AS a, b.id AS b)) LIMIT 0)
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH ANY SHORTEST (a:p)-[e:k]->*(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+a	b
+0	0
+0	1
+1	1
+2	2
+
+
+query rowsort
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)) LIMIT 0)
+UNION ALL
+(FROM GRAPH_TABLE (g MATCH (a:p)-[e:k]->{0,3}(b:p) COLUMNS (a.id AS a, b.id AS b)));
+----
+a	b
+0	0
+0	1
+1	1
+2	2

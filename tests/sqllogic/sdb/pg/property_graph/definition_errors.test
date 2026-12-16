@@ -1,0 +1,229 @@
+statement ok
+CREATE TABLE de_v (id int PRIMARY KEY, name text, de_v int);
+
+
+statement ok
+CREATE TABLE de_e (id int PRIMARY KEY, src int REFERENCES de_v (id), dst int REFERENCES de_v (id));
+
+
+statement ok
+CREATE VIEW de_view AS SELECT id, name FROM de_v;
+
+
+statement ok
+CREATE TABLE de_emp (id int PRIMARY KEY, boss int REFERENCES de_emp (id));
+
+
+statement ok
+CREATE SCHEMA de_s;
+
+
+statement ok
+CREATE TABLE de_s.de_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE de_e3 (id int PRIMARY KEY, src int REFERENCES public.de_v (id));
+
+
+statement ok
+CREATE TABLE de_note (id int PRIMARY KEY, edge int REFERENCES de_e3 (id));
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES ((SELECT 1) AS x));
+----
+db error: ERROR: cannot use subquery in property definition expression
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (row_number() OVER () AS rn));
+----
+db error: ERROR: window functions are not allowed in property definition expressions
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (sum(id) AS s));
+----
+db error: ERROR: aggregate functions are not allowed in property definition expressions
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (generate_series(1, id) AS s));
+----
+db error: ERROR: set-returning functions are not allowed in property definition expressions
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v KEY (id, id));
+----
+db error: ERROR: graph key columns list must not contain duplicates
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_view);
+----
+db error: ERROR: no key specified and no suitable primary key exists for definition of element "de_view"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_view KEY (id)) EDGE TABLES (de_view AS ev KEY (id) SOURCE de_view DESTINATION de_view);
+----
+db error: ERROR: no SOURCE key specified and no suitable foreign key exists for definition of edge "ev"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (public.de_v AS whole));
+----
+db error: ERROR: whole-row reference to table "de_v" is not supported in property definition expressions
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (other.de_v.name AS n));
+----
+db error: ERROR: Referenced table "other.de_v" not found!
+Candidate tables: "<slt:ignore>.de_v"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (public.other.name AS n));
+----
+db error: ERROR: Referenced table "public.other" not found!
+Candidate tables: "<slt:ignore>.de_v"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (public.de_v.missing AS n));
+----
+db error: ERROR: Table "de_v" does not have a column named "missing"
+Candidate bindings: "id"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_emp PROPERTIES (de_emp.missing AS n));
+----
+db error: ERROR: Table "de_emp" does not have a column named "missing"
+Candidate bindings: "boss"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_emp PROPERTIES (de_emp AS whole));
+----
+db error: ERROR: whole-row reference to table "de_emp" is not supported in property definition expressions
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (public.nested.de_v AS n));
+----
+db error: ERROR: Referenced table "public.nested" not found!
+Candidate tables: "<slt:ignore>.de_v"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v PROPERTIES (other.de_v AS n));
+----
+db error: ERROR: Referenced table "other" not found!
+Candidate tables: "de_v"
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v LABEL a PROPERTIES (id + 2 AS p) LABEL b PROPERTIES (id + 1 AS p));
+----
+db error: ERROR: element "de_v" property "p" expression mismatch: (id + 1) vs. (id + 2)
+DETAIL: In a property graph element, a property of the same name has to have the same expression in each label.
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_v LABEL a PROPERTIES (id + 1 AS p) LABEL b PROPERTIES (id + 2 AS p));
+----
+db error: ERROR: element "de_v" property "p" expression mismatch: (id + 1) vs. (id + 2)
+DETAIL: In a property graph element, a property of the same name has to have the same expression in each label.
+
+
+statement error
+CREATE PROPERTY GRAPH de_g VERTEX TABLES (de_s.de_v AS sv) EDGE TABLES (de_e3 SOURCE sv DESTINATION sv);
+----
+db error: ERROR: no SOURCE key specified and no suitable foreign key exists for definition of edge "de_e3"
+
+
+statement ok
+CREATE PROPERTY GRAPH de_g
+    VERTEX TABLES (
+        de_v PROPERTIES (public.de_v.name AS full_name, de_v.id AS short_id, de_v AS same_name, upper(name) AS loud),
+        de_view KEY (id) PROPERTIES (id + id AS twice, name),
+        de_emp
+    )
+    EDGE TABLES (
+        de_e3 SOURCE de_v DESTINATION de_v,
+        de_emp AS reports KEY (id) SOURCE de_emp DESTINATION de_emp
+    );
+
+
+query
+SELECT pg_get_propgraphdef('de_g'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.de_g\n    VERTEX TABLES (\n        de_emp KEY (id) PROPERTIES (boss, id),\n        de_v KEY (id) PROPERTIES ("name" AS full_name, upper("name") AS loud, de_v AS same_name, id AS short_id),\n        de_view KEY (id) PROPERTIES ("name", (id + id) AS twice)\n    )\n    EDGE TABLES (\n        de_e3 KEY (id) SOURCE KEY (src) REFERENCES de_v (id) DESTINATION KEY (src) REFERENCES de_v (id) PROPERTIES (id, src),\n        de_emp AS reports KEY (id) SOURCE KEY (boss) REFERENCES de_emp (id) DESTINATION KEY (boss) REFERENCES de_emp (id) PROPERTIES (boss, id)\n    )
+
+
+query
+SELECT pg_describe_object(classid, objid, objsubid) AS dependent, pg_describe_object(refclassid, refobjid, refobjsubid) AS referenced, deptype
+FROM pg_depend
+WHERE refobjid = 'de_view'::regclass AND classid <> 'pg_rewrite'::regclass
+ORDER BY ALL;
+----
+dependent	referenced	deptype
+property name of label de_view of vertex de_view of property graph de_g	column name of view de_view	n
+property twice of label de_view of vertex de_view of property graph de_g	column id of view de_view	n
+type de_view	view de_view	i
+vertex de_view of property graph de_g	column id of view de_view	n
+vertex de_view of property graph de_g	view de_view	n
+
+
+query
+SELECT pgealias, pgekey FROM pg_propgraph_element WHERE pgepgid = 'de_g'::regclass ORDER BY pgealias;
+----
+pgealias	pgekey
+de_e3	{1}
+de_emp	{1}
+de_v	{1}
+de_view	{1}
+reports	{1}
+
+
+statement error
+ALTER PROPERTY GRAPH de_g ALTER VERTEX TABLE reports ADD LABEL boss NO PROPERTIES;
+----
+db error: ERROR: element "reports" of property graph "de_g" is not a vertex
+
+
+statement error
+ALTER PROPERTY GRAPH de_g ALTER VERTEX TABLE de_v ALTER LABEL de_v ADD PROPERTIES (id * 2);
+----
+db error: ERROR: property name required
+
+
+statement error
+DROP VIEW de_view;
+----
+db error: ERROR: cannot drop view de_view because other objects depend on it
+DETAIL: vertex de_view of property graph de_g depends on view de_view
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH de_g DROP VERTEX TABLES (de_view);
+
+
+query
+SELECT pgealias FROM pg_propgraph_element WHERE pgepgid = 'de_g'::regclass ORDER BY pgealias;
+----
+pgealias
+de_e3
+de_emp
+de_v
+reports
+
+
+statement ok
+DROP PROPERTY GRAPH de_g;

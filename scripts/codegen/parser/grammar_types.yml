@@ -228,6 +228,7 @@ CreateStatement:
     - CreateTriggerStmt
     - CreateJobStmt
     - CreateDomainStmt
+    - CreatePropertyGraphStmt
 
 DropStatement:
   type: "std::unique_ptr<DropStatement>"
@@ -246,6 +247,7 @@ DropStatement:
     - DropTrigger
     - DropJob
     - DropDomain
+    - DropPropertyGraph
 
 AlterInfo:
   type: "std::unique_ptr<AlterInfo>"
@@ -262,6 +264,7 @@ AlterInfo:
     - AlterIndexStmt
     - AlterFunctionStmt
     - AlterFunctionAttributesStmt
+    - AlterPropertyGraphStmt
     - AlterSchemaStmt
     - AlterSequenceStmt
     - AlterSequenceOptions
@@ -717,6 +720,7 @@ TableRef:
     - CTESelectBody
     - CTEDMLBody
     - TableMatchRecognizeClause
+    - GraphTableRef
     - MatchRecognizeBody
 
 BaseTableRef:
@@ -742,6 +746,7 @@ ExpressionList:
   by_value: true
   rules:
     - TypeModifiers
+    - GraphTableColumns
     - IndirectionList
     - BoundedListExpression
     - SliceBound
@@ -1492,6 +1497,7 @@ CatalogType:
     - SetSchemaEntryType
     - SetSchemaDictionary
     - MaterializedViewEntry
+    - CommentPropertyGraph
 
 
 Value:
@@ -1969,6 +1975,12 @@ IdentifierType:
   by_value: false
   rules:
     - AnalyzeKeyword
+    - PropertyGraphTableAlias
+    - LabeledExpressionAlias
+    - ElementTableLabelClause
+    - NamedLabel
+    - DefaultLabel
+    - LabelDisjunct
     - ColId
     - ColIdOrString
     - TriggerTarget
@@ -2361,3 +2373,159 @@ MatchRecognizeQuantifier:
     - QuantifierMin
     - QuantifierMax
     - QuantifierExact
+
+PropertyGraphIdentifierList:
+  type: "std::vector<Identifier>"
+  by_value: true
+  rules:
+    - GraphTableKeyClause
+    - IsLabelExpression
+
+PropertyGraphElementList:
+  type: "std::vector<PropertyGraphElement>"
+  by_value: true
+  rules:
+    - VertexTablesClause
+    - EdgeTablesClause
+
+PropertyGraphElementDefinition:
+  type: "PropertyGraphElement"
+  by_value: true
+  rules:
+    - VertexTableDefinition
+    - EdgeTableDefinition
+
+PropertyGraphEndpointDefinition:
+  type: "PropertyGraphEndpoint"
+  by_value: true
+  rules:
+    - SourceVertexTable
+    - DestinationVertexTable
+    - VertexTableReference
+    - VertexKeyReference
+    - ReferencedVertexKey
+    - VertexAliasReference
+
+PropertyGraphLabelList:
+  type: "std::vector<PropertyGraphLabel>"
+  by_value: true
+  rules:
+    - ElementTableLabelAndProperties
+    - DefaultLabelProperties
+    - LabelAndPropertiesList
+
+PropertyGraphLabelDefinition:
+  type: "PropertyGraphLabel"
+  by_value: true
+  rules:
+    - LabelAndProperties
+    - ElementTableProperties
+    - NoProperties
+    - AllColumnsProperties
+    - PropertyList
+    - AddLabel
+
+PropertyGraphPropertyDefinition:
+  type: "PropertyGraphProperty"
+  by_value: true
+  rules:
+    - LabeledExpression
+
+PropertyGraphKind:
+  type: "PropertyGraphElementKind"
+  by_value: false
+  rules:
+    - VertexOrEdge
+    - VertexElementKind
+    - EdgeElementKind
+
+AlterPropertyGraph:
+  type: "std::unique_ptr<AlterPropertyGraphInfo>"
+  by_value: true
+  rules:
+    - AlterPropertyGraphAction
+    - AddElementTables
+    - AddVertexTables
+    - AddEdgeTables
+    - DropVertexTables
+    - DropEdgeTables
+    - AlterElementTable
+    - AlterElementTableAction
+    - AddLabels
+    - DropLabel
+    - AlterLabelAddProperties
+    - AlterLabelDropProperties
+    - RenamePropertyGraph
+
+GraphTablePattern:
+  type: "std::unique_ptr<GraphTableRef>"
+  by_value: true
+  rules:
+    - GraphPattern
+
+GraphPath:
+  type: "GraphPathPattern"
+  by_value: true
+  rules:
+    - PathPattern
+    - PathTerm
+
+GraphPathSelector:
+  type: "GraphPathPrefix"
+  by_value: false
+  rules:
+    - PathSearchPrefix
+    - AllShortestPathSearch
+    - AnyShortestPathSearch
+    - ShortestGroupPathSearch
+    - ShortestPathSearch
+    - AnyCountPathSearch
+    - AnyPathSearch
+    - AllPathSearch
+
+GraphPathModeKind:
+  type: "GraphPathMode"
+  by_value: false
+  rules:
+    - PathModePrefix
+    - WalkPathMode
+    - TrailPathMode
+    - AcyclicPathMode
+    - SimplePathMode
+
+GraphElement:
+  type: "GraphElementPattern"
+  by_value: true
+  rules:
+    - PathFactor
+    - PathPrimary
+    - VertexPattern
+    - LeftEdgePattern
+    - RightEdgePattern
+    - AnyEdgePattern
+    - LeftEdgeStarPattern
+    - RightEdgeStarPattern
+    - AnyEdgeStarPattern
+    - LeftEdgeAbbreviation
+    - RightEdgeAbbreviation
+    - AnyEdgeAbbreviation
+    - LeftEdgeStarAbbreviation
+    - RightEdgeStarAbbreviation
+    - AnyEdgeStarAbbreviation
+    - ParenthesizedPathPattern
+    - ElementPatternFiller
+
+GraphQuantifier:
+  type: "GraphPatternQuantifier"
+  by_value: true
+  rules:
+    - GraphPatternQuantifier
+    - GraphBoundedQuantifier
+    - GraphStarQuantifier
+    - GraphPlusQuantifier
+    - GraphQuestionQuantifier
+    - GraphQuantifierBounds
+    - GraphQuantifierRange
+    - GraphQuantifierLowerBound
+    - GraphQuantifierUpperBound
+    - GraphQuantifierExactBound

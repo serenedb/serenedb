@@ -1,0 +1,416 @@
+statement ok
+CREATE TABLE rp_v (id int PRIMARY KEY, name text, age int);
+
+
+statement ok
+CREATE TABLE rp_w (code text PRIMARY KEY, label text);
+
+
+statement ok
+CREATE TABLE rp_e (id int PRIMARY KEY, src int, dst int, weight int);
+
+
+statement ok
+CREATE TABLE rp_f (src int REFERENCES rp_v (id), dst text REFERENCES rp_w (code), since date, PRIMARY KEY (src, dst));
+
+
+statement ok
+CREATE TABLE rp_x (id int PRIMARY KEY, tag text);
+
+
+statement ok
+CREATE TABLE rp_y (a int, b int, PRIMARY KEY (a, b));
+
+
+statement ok
+INSERT INTO rp_v VALUES (1, 'a', 30), (2, 'b', 40);
+
+
+statement ok
+INSERT INTO rp_e VALUES (10, 1, 2, 5), (11, 2, 1, 7);
+
+
+statement ok
+SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+
+
+statement ok
+CREATE PROPERTY GRAPH rp_g
+    VERTEX TABLES (
+        rp_v AS person KEY (id) LABEL person PROPERTIES (name, age + 1 AS next_age) LABEL adult PROPERTIES ALL COLUMNS,
+        rp_w NO PROPERTIES
+    )
+    EDGE TABLES (
+        rp_e KEY (id) SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) DEFAULT LABEL,
+        rp_f SOURCE person DESTINATION rp_w LABEL follows NO PROPERTIES
+    );
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g
+    ADD VERTEX TABLES (rp_x AS rp_x KEY (id) LABEL thing PROPERTIES (tag, rp_x.id AS ident))
+    ADD EDGE TABLES (rp_y AS link KEY (a, b) SOURCE KEY (a) REFERENCES rp_x (id) DESTINATION KEY (b) REFERENCES person (id) NO PROPERTIES);
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g ADD VERTEX TABLES (rp_w AS rp_w2 KEY (code) NO PROPERTIES);
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g DROP VERTEX TABLES (rp_w2);
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g ALTER VERTEX TABLE person ADD LABEL extra PROPERTIES (name AS title) ADD LABEL other NO PROPERTIES;
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g ALTER VERTEX TABLE person ALTER LABEL extra ADD PROPERTIES (age, age * 2 AS double_age);
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g ALTER VERTEX TABLE person ALTER LABEL extra DROP PROPERTIES (double_age);
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g ALTER VERTEX TABLE person DROP LABEL other RESTRICT;
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g ALTER VERTEX TABLE rp_x ADD LABEL spare NO PROPERTIES;
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g ALTER VERTEX TABLE rp_x DROP LABEL spare CASCADE;
+
+
+statement error
+ALTER PROPERTY GRAPH rp_g ALTER EDGE TABLE link DROP LABEL link;
+----
+db error: ERROR: cannot drop the last label from element "link"
+HINT: Every element must have at least one label.
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g DROP EDGE TABLES (link) RESTRICT;
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g DROP VERTEX TABLES (rp_x) CASCADE;
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_g RENAME TO rp_g2;
+
+
+statement ok
+RESET debug_verify_statement;
+
+
+query
+SELECT pg_get_propgraphdef('rp_g2'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.rp_g2\n    VERTEX TABLES (\n        rp_v AS person KEY (id) LABEL adult PROPERTIES (age, id, "name") LABEL extra PROPERTIES (age, "name" AS title) DEFAULT LABEL PROPERTIES ("name", (age + 1) AS next_age),\n        rp_w KEY (code) NO PROPERTIES\n    )\n    EDGE TABLES (\n        rp_e KEY (id) SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) PROPERTIES (dst, id, src, weight),\n        rp_f KEY (src, dst) SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES rp_w (code) LABEL follows NO PROPERTIES\n    )
+
+
+statement ok
+SET SESSION debug_verify_statement = 'COPY_STATEMENT';
+
+
+statement ok
+CREATE PROPERTY GRAPH rp_copy VERTEX TABLES (rp_v KEY (id) LABEL person PROPERTIES (name)) EDGE TABLES (rp_e SOURCE KEY (src) REFERENCES rp_v (id) DESTINATION KEY (dst) REFERENCES rp_v (id));
+
+
+statement ok
+ALTER PROPERTY GRAPH rp_copy ALTER VERTEX TABLE rp_v ALTER LABEL person ADD PROPERTIES (age);
+
+
+statement ok
+RESET debug_verify_statement;
+
+
+query
+SELECT pg_get_propgraphdef('rp_copy'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.rp_copy\n    VERTEX TABLES (\n        rp_v KEY (id) LABEL person PROPERTIES (age, "name")\n    )\n    EDGE TABLES (\n        rp_e KEY (id) SOURCE KEY (src) REFERENCES rp_v (id) DESTINATION KEY (dst) REFERENCES rp_v (id) PROPERTIES (dst, id, src, weight)\n    )
+
+
+statement ok
+DROP PROPERTY GRAPH rp_copy RESTRICT;
+
+
+query
+SELECT * FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS person|adult WHERE a.age > 0)<-[e IS rp_e]-(b IS adult)-[f IS rp_e]-(c IS adult)
+    WHERE a.age < 100
+    COLUMNS (a.name AS an, e.weight, b.id AS bid, c.id AS cid)
+)
+ORDER BY 1, 2, 3, 4;
+----
+an	weight	bid	cid
+a	7	2	1
+a	7	2	1
+b	5	1	2
+b	5	1	2
+
+
+statement ok
+SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+
+
+query
+SELECT * FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS person|adult WHERE a.age > 0)<-[e IS rp_e]-(b IS adult)-[f IS rp_e]-(c IS adult)
+    WHERE a.age < 100
+    COLUMNS (a.name AS an, e.weight, b.id AS bid, c.id AS cid)
+)
+ORDER BY 1, 2, 3, 4;
+----
+an	weight	bid	cid
+a	7	2	1
+a	7	2	1
+b	5	1	2
+b	5	1	2
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]->{1,3}(b) COLUMNS (a.id));
+----
+id
+1
+1
+1
+2
+2
+2
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH ((a)-[e]->(b) WHERE a.id > 0) COLUMNS (a.id));
+----
+id
+1
+2
+
+
+query
+SELECT a, b, count(*) AS paths
+FROM GRAPH_TABLE (rp_g2 MATCH ANY 2 (x)-[e IS rp_e]->*(y) COLUMNS (x.id AS a, y.id AS b))
+GROUP BY a, b
+ORDER BY a, b;
+----
+a	b	paths
+1	1	2
+1	2	2
+2	1	2
+2	2	2
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (rp_g2 MATCH ANY SHORTEST (x)-[e IS rp_e]->*(y) COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	0
+1	2	1
+2	1	1
+2	2	0
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (rp_g2 MATCH ALL SHORTEST (x)-[e IS rp_e]->+(y) COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	2
+1	2	1
+2	1	1
+2	2	2
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (rp_g2 MATCH SHORTEST 2 (x)-[e IS rp_e]->*(y) COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b, hops;
+----
+a	b	hops
+1	1	0
+1	1	2
+1	2	1
+1	2	3
+2	1	1
+2	1	3
+2	2	0
+2	2	2
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (rp_g2 MATCH SHORTEST 2 GROUP (x)-[e IS rp_e]->*(y) COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b, hops;
+----
+a	b	hops
+1	1	0
+1	1	2
+1	2	1
+1	2	3
+2	1	1
+2	1	3
+2	2	0
+2	2	2
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (rp_g2 MATCH TRAIL (x)-[e IS rp_e]->*(y) COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b, hops;
+----
+a	b	hops
+1	1	0
+1	1	2
+1	2	1
+2	1	1
+2	2	0
+2	2	2
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (rp_g2 MATCH ACYCLIC (x)-[e IS rp_e]->*(y) COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	0
+1	2	1
+2	1	1
+2	2	0
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (rp_g2 MATCH SIMPLE (x)-[e IS rp_e]->+(y) COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	2
+1	2	1
+2	1	1
+2	2	2
+
+
+query
+SELECT a, b
+FROM GRAPH_TABLE (rp_g2 MATCH (x)-[e IS rp_e]->?(y) COLUMNS (x.id AS a, y.id AS b))
+ORDER BY a, b;
+----
+a	b
+1	1
+1	2
+2	1
+2	2
+
+
+query
+SELECT a, b
+FROM GRAPH_TABLE (rp_g2 MATCH ACYCLIC (x)-[e IS rp_e]->(y)-[f IS rp_e]->(x) COLUMNS (x.id AS a, y.id AS b));
+----
+a	b
+
+
+query
+SELECT a, b
+FROM GRAPH_TABLE (rp_g2 MATCH SIMPLE (x)-[e IS rp_e]->(y)-[f IS rp_e]->(x) COLUMNS (x.id AS a, y.id AS b))
+ORDER BY a;
+----
+a	b
+1	2
+2	1
+
+
+statement ok
+SET SESSION debug_verify_statement = 'COPY_STATEMENT';
+
+
+query
+SELECT * FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS person|adult WHERE a.age > 0)<-[e IS rp_e]-(b IS adult)-[f IS rp_e]-(c IS adult)
+    WHERE a.age < 100
+    COLUMNS (a.name AS an, e.weight, b.id AS bid, c.id AS cid)
+)
+ORDER BY 1, 2, 3, 4;
+----
+an	weight	bid	cid
+a	7	2	1
+a	7	2	1
+b	5	1	2
+b	5	1	2
+
+
+statement ok
+SET SESSION debug_verify_statement = 'SERIALIZE_STATEMENT';
+
+
+query
+SELECT * FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS person|adult WHERE a.age > 0)<-[e IS rp_e]-(b IS adult)-[f IS rp_e]-(c IS adult)
+    WHERE a.age < 100
+    COLUMNS (a.name AS an, e.weight, b.id AS bid, c.id AS cid)
+)
+ORDER BY 1, 2, 3, 4;
+----
+an	weight	bid	cid
+a	7	2	1
+a	7	2	1
+b	5	1	2
+b	5	1	2
+
+
+statement ok
+RESET debug_verify_statement;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]->{1.5,3}(b) COLUMNS (a.id));
+----
+db error: ERROR: syntax error at or near "1.5"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]->{1,-3}(b) COLUMNS (a.id));
+----
+db error: ERROR: syntax error at or near "-"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]->{1,99999999999999999999999}(b) COLUMNS (a.id));
+----
+db error: ERROR: syntax error at or near "99999999999999999999999"
+
+
+statement error
+CREATE OR REPLACE PROPERTY GRAPH rp_g2 VERTEX TABLES (rp_v);
+----
+db error: ERROR: syntax error at or near "PROPERTY"
+
+
+statement ok
+SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS rp_g2 CASCADE;
+
+
+statement ok
+RESET debug_verify_statement;
+
+
+query
+SELECT count(*) AS graphs FROM pg_class WHERE relkind = 'g' AND relname LIKE 'rp\_%';
+----
+graphs
+0

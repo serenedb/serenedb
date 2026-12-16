@@ -1,0 +1,247 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+
+statement ok
+CREATE TABLE ep_person (id int PRIMARY KEY, name text, age int);
+
+
+statement ok
+CREATE TABLE ep_city (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE ep_knows (src int, dst int);
+
+
+statement ok
+CREATE TABLE ep_lives (person int, city int);
+
+
+statement ok
+INSERT INTO ep_person VALUES (1, 'a', 20), (2, 'b', 30), (3, 'c', 40);
+
+
+statement ok
+INSERT INTO ep_city VALUES (10, 'x');
+
+
+statement ok
+INSERT INTO ep_knows VALUES (1, 2), (2, 3), (3, 1), (1, 3), (2, 99), (NULL, 1), (2, NULL);
+
+
+statement ok
+INSERT INTO ep_lives VALUES (1, 10), (2, 10), (3, 77);
+
+
+statement ok
+CREATE PROPERTY GRAPH ep_g
+    VERTEX TABLES (ep_person, ep_city)
+    EDGE TABLES (
+        ep_knows KEY (src, dst) SOURCE KEY (src) REFERENCES ep_person (id)
+            DESTINATION KEY (dst) REFERENCES ep_person (id),
+        ep_lives KEY (person) SOURCE KEY (person) REFERENCES ep_person (id)
+            DESTINATION KEY (city) REFERENCES ep_city (id)
+    );
+
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person) COLUMNS (a.id));
+----
+5
+
+
+query
+EXPLAIN SELECT count(*) FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person) COLUMNS (a.id));
+----
+physical_plan	<!REGEX>:.*ep_person.*
+
+
+query
+SELECT a, b FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person) COLUMNS (a.id AS a, b.id AS b))
+ORDER BY a, b;
+----
+1	2
+1	3
+2	3
+2	99
+3	1
+
+
+query
+SELECT a, name FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person) COLUMNS (a.id AS a, b.name))
+ORDER BY a, name;
+----
+1	b
+1	c
+2	c
+3	a
+
+
+query
+EXPLAIN SELECT a, name FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person) COLUMNS (a.id AS a, b.name));
+----
+physical_plan	<REGEX>:.*ep_person.*
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person WHERE b.age > 25) COLUMNS (a.id));
+----
+3
+
+
+query
+SELECT count(*)
+FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k1 IS ep_knows]->(b IS ep_person)-[k2 IS ep_knows]->(c IS ep_person) COLUMNS (a.id));
+----
+6
+
+
+query
+EXPLAIN SELECT count(*)
+FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k1 IS ep_knows]->(b IS ep_person)-[k2 IS ep_knows]->(c IS ep_person) COLUMNS (a.id));
+----
+physical_plan	<!REGEX>:.*ep_person.*
+
+
+query
+SELECT count(*) FROM ep_knows AS k1 JOIN ep_knows AS k2 ON k1.dst = k2.src WHERE k1.src IS NOT NULL AND k2.dst IS NOT NULL;
+----
+6
+
+
+query
+SELECT a, b FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]-(b IS ep_person) COLUMNS (a.id AS a, b.id AS b))
+ORDER BY a, b;
+----
+1	2
+1	3
+1	3
+2	1
+2	3
+3	1
+3	1
+3	2
+
+
+query
+SELECT a, b FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)<-[k IS ep_knows]-(b IS ep_person) COLUMNS (a.id AS a, b.id AS b))
+ORDER BY a, b;
+----
+1	3
+2	1
+3	1
+3	2
+99	2
+
+
+query
+SELECT person, city FROM GRAPH_TABLE (ep_g MATCH (p IS ep_person)-[l IS ep_lives]->(c IS ep_city) COLUMNS (p.id AS person, c.id AS city))
+ORDER BY person;
+----
+1	10
+2	10
+3	77
+
+
+query
+SELECT a FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(a) COLUMNS (a.id AS a));
+----
+
+
+statement ok
+INSERT INTO ep_knows VALUES (3, 3);
+
+
+query
+SELECT a FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(a) COLUMNS (a.id AS a));
+----
+3
+
+
+statement ok
+CREATE ROLE ep_reader_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT ON PROPERTY GRAPH ep_g TO ep_reader_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT ON ep_knows TO ep_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE ep_reader_${__DATABASE__};
+
+
+statement error
+SELECT count(*) FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person) COLUMNS (a.id));
+----
+db error: ERROR: permission denied for table ep_person
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP OWNED BY ep_reader_${__DATABASE__};
+
+
+statement ok
+DROP ROLE ep_reader_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE ep_small (id tinyint PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE ep_wide (src int, dst int);
+
+
+statement ok
+INSERT INTO ep_small VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+INSERT INTO ep_wide VALUES (1, 2), (1, 1000), (2, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH ep_mixed
+    VERTEX TABLES (ep_small)
+    EDGE TABLES (
+        ep_wide KEY (src, dst) SOURCE KEY (src) REFERENCES ep_small (id)
+            DESTINATION KEY (dst) REFERENCES ep_small (id)
+    );
+
+
+query
+SELECT s, d, typeof(s), typeof(d)
+FROM GRAPH_TABLE (ep_mixed MATCH (a IS ep_small)-[k IS ep_wide]->(b IS ep_small) COLUMNS (a.id AS s, b.id AS d))
+ORDER BY s, d;
+----
+1	2	TINYINT	TINYINT
+2	1	TINYINT	TINYINT
+
+
+query
+EXPLAIN SELECT s, d
+FROM GRAPH_TABLE (ep_mixed MATCH (a IS ep_small)-[k IS ep_wide]->(b IS ep_small) COLUMNS (a.id AS s, b.id AS d));
+----
+physical_plan	<REGEX>:.*ep_small.*ep_small.*
+
+
+query
+SELECT DISTINCT typeof(a), typeof(b)
+FROM GRAPH_TABLE (ep_g MATCH (a IS ep_person)-[k IS ep_knows]->(b IS ep_person) COLUMNS (a.id AS a, b.id AS b));
+----
+INTEGER	INTEGER

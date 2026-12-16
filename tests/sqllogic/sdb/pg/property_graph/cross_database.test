@@ -1,0 +1,186 @@
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS xdb_other;
+
+
+statement ok
+CREATE DATABASE xdb_other;
+
+
+statement ok
+CREATE TABLE xdb_other.public.xdb_t (id int PRIMARY KEY, name text);
+
+
+statement ok
+INSERT INTO xdb_other.public.xdb_t VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+CREATE TABLE xdb_local (id int PRIMARY KEY, other int, name text);
+
+
+statement ok
+INSERT INTO xdb_local VALUES (10, 1, 'x');
+
+
+statement ok
+SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
+
+
+statement ok
+CREATE PROPERTY GRAPH xdb_g
+    VERTEX TABLES (xdb_other.public.xdb_t AS remote, xdb_local)
+    EDGE TABLES (xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id));
+
+
+statement ok
+RESET debug_verify_statement;
+
+
+query
+SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, "name"),\n        xdb_local KEY (id) PROPERTIES (id, "name", other)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, "name", other)\n    )
+
+
+query
+SELECT * FROM GRAPH_TABLE (xdb_g MATCH (l IS xdb_local)-[e IS link]->(r IS remote) COLUMNS (l.name AS local_name, r.name AS remote_name));
+----
+local_name	remote_name
+x	a
+
+
+query
+SELECT pgealias, pgekind, pgekey, pgesrckey, pgedestref FROM pg_propgraph_element WHERE pgepgid = 'xdb_g'::regclass ORDER BY pgealias;
+----
+pgealias	pgekind	pgekey	pgesrckey	pgedestref
+link	e	{1}	{1}	{1}
+remote	v	{1}	NULL	NULL
+xdb_local	v	{1}	NULL	NULL
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/xdb_export';
+
+
+query
+SELECT replace(regexp_extract(content, 'CREATE PROPERTY GRAPH[^;]*;'), chr(10), ' ') AS definition
+FROM read_text('${__TEST_DIR__}/xdb_export/schema.sql');
+----
+definition
+CREATE PROPERTY GRAPH public.xdb_g     VERTEX TABLES (         xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, "name"),         public.xdb_local KEY (id) PROPERTIES (id, "name", other)     )     EDGE TABLES (         public.xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, "name", other)     );
+
+
+statement ok
+ALTER TABLE xdb_local RENAME COLUMN name TO title;
+
+
+query
+SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, "name"),\n        xdb_local KEY (id) PROPERTIES (id, title AS "name", other)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, title AS "name", other)\n    )
+
+
+statement ok
+CREATE PROPERTY GRAPH xdb_other.public.xdb_rg VERTEX TABLES (xdb_other.public.xdb_t);
+
+
+statement ok
+CREATE VIEW xdb_both AS
+SELECT name FROM GRAPH_TABLE (xdb_g MATCH (l IS xdb_local) COLUMNS (l.name))
+UNION ALL
+SELECT name FROM GRAPH_TABLE (xdb_other.public.xdb_rg MATCH (r) COLUMNS (r.name));
+
+
+statement ok
+ALTER PROPERTY GRAPH xdb_g ALTER VERTEX TABLE xdb_local ADD LABEL spare NO PROPERTIES;
+
+
+query
+SELECT name FROM xdb_both ORDER BY name;
+----
+name
+a
+b
+x
+
+
+statement error
+DROP TABLE xdb_other.public.xdb_t;
+----
+db error: ERROR: cannot drop table xdb_t because other objects depend on it
+DETAIL: view xdb_both depends on table xdb_t
+vertex remote of property graph xdb_g depends on table xdb_t
+edge link of property graph xdb_g depends on table xdb_t
+vertex xdb_t of property graph xdb_rg depends on table xdb_t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER TABLE xdb_other.public.xdb_t DROP COLUMN name;
+----
+db error: ERROR: cannot drop column name of table xdb_t because other objects depend on it
+DETAIL: property name of label remote of vertex remote of property graph xdb_g depends on column name of table xdb_t
+property name of label xdb_t of vertex xdb_t of property graph xdb_rg depends on column name of table xdb_t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP DATABASE xdb_other;
+----
+db error: ERROR: cannot drop database xdb_other because other objects depend on it
+DETAIL: view xdb_both depends on database xdb_other
+vertex remote of property graph xdb_g depends on database xdb_other
+edge link of property graph xdb_g depends on database xdb_other
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE xdb_other.public.xdb_t DROP COLUMN name CASCADE;
+
+
+query
+SELECT count(*) AS views FROM pg_class WHERE relname = 'xdb_both';
+----
+views
+0
+
+
+statement ok
+ALTER TABLE xdb_other.public.xdb_t RENAME COLUMN id TO ident;
+
+
+query
+SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (ident) PROPERTIES (ident AS id),\n        xdb_local KEY (id) LABEL spare NO PROPERTIES DEFAULT LABEL PROPERTIES (id, title AS "name", other)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (ident) PROPERTIES (id, title AS "name", other)\n    )
+
+
+statement ok
+DROP DATABASE xdb_other CASCADE;
+
+
+query
+SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_local KEY (id) LABEL spare NO PROPERTIES DEFAULT LABEL PROPERTIES (id, title AS "name", other)\n    )
+
+
+query
+SELECT * FROM GRAPH_TABLE (xdb_g MATCH (l IS xdb_local) COLUMNS (l.name));
+----
+name
+x
+
+
+statement ok
+DROP PROPERTY GRAPH xdb_g;
+
+
+statement ok
+DROP TABLE xdb_local;

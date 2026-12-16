@@ -364,6 +364,12 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundA
 		throw InternalException("Unsupported type for propagate sum stats");
 	}
 
+	const auto may_be_null = numeric_stats.CanHaveNull() || expr.GetFilter();
+	const auto accumulation = max_negative < hugeint_t(0) ? AggregateAccumulation::ANY
+	                          : may_be_null               ? AggregateAccumulation::NON_NEGATIVE_OR_NULL
+	                                                      : AggregateAccumulation::NON_NEGATIVE;
+	expr.FunctionMutable().GetProperties().accumulation = accumulation;
+
 	const auto max_card = Hugeint::Convert(input.node_stats->max_cardinality);
 	hugeint_t wide_negative = 0;
 	hugeint_t wide_positive = 0;
@@ -379,6 +385,7 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundA
 	    wide_negative > NumericLimits<int64_t>::Minimum() && wide_positive < NumericLimits<int64_t>::Maximum();
 	if (has_no_overflow_variant && sum_fits_in_int64) {
 		expr.FunctionMutable().ReplaceImplementation(GetSumAggregateNoOverflow(internal_type));
+		expr.FunctionMutable().GetProperties().accumulation = accumulation;
 	}
 
 	// Propagate stats.

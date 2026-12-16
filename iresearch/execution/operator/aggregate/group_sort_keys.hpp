@@ -264,6 +264,14 @@ public:
 		next_compaction = NextCompaction(limit, keys.size());
 	}
 
+	void Reset() {
+		keys.clear();
+		limit_key = Key();
+		codec.Compact(keys, limit_key);
+		full = false;
+		next_compaction = limit;
+	}
+
 	void SetPayloads(const data_ptr_t *payloads) {
 		for (idx_t i = 0; i < keys.size(); i++) {
 			keys[i].SetPayload(payloads[i]);

@@ -73,10 +73,11 @@ public:
 	class RowFilter {
 	public:
 		virtual ~RowFilter() = default;
-		virtual void Reset(idx_t row_count) = 0;
-		virtual void Add(const data_ptr_t rows[], idx_t count) = 0;
-		virtual void Split(optional_idx position, const data_ptr_t rows[], idx_t count, sel_t merge[],
-		                   idx_t &merge_count, sel_t drop[], idx_t &drop_count) = 0;
+		virtual bool KnowsPositions() const = 0;
+		virtual void Reset() = 0;
+		virtual void Add(optional_idx position, const data_ptr_t rows[], idx_t count) = 0;
+		virtual idx_t Keep(optional_idx position, const data_ptr_t rows[], idx_t count, validity_t kept[],
+		                   validity_t dropped[]) const = 0;
 	};
 
 	class InPlaceCombine {
@@ -91,11 +92,24 @@ public:
 		idx_t UnfinishedRows() const {
 			return row_count - slice_offset;
 		}
-		static void AddRows(RowFilter &filter, TupleDataCollection &collection);
-		void UseFilter(RowFilter &filter);
+		bool Sliced() const {
+			return slices != nullptr;
+		}
+		idx_t FinishedRows() const {
+			return slice_offset;
+		}
+		idx_t FinishedGroups() const {
+			return group_count;
+		}
+		static void AddRows(RowFilter &filter, TupleDataCollection &collection, bool at_positions);
+		void UseFilter(const RowFilter &filter);
 		void Filter(RowFilter &filter);
+		void DropFilter() {
+			filter = nullptr;
+		}
 		void Slice(idx_t slice_bits);
 		bool Next();
+		void NextRound();
 		const data_ptr_t *ChunkGroups() const {
 			return FlatVector::GetData<data_ptr_t>(addresses);
 		}
@@ -110,10 +124,10 @@ public:
 	private:
 		void EndSlice();
 		bool StartSlice();
-		void CombineChunk();
+		void CombineChunk(idx_t count);
 		void GatherRows(const SelectionVector &sel, idx_t count);
 		void CombineRows(const data_ptr_t rows[], idx_t count, const sel_t *positions);
-		void DropRows(const data_ptr_t rows[], const sel_t positions[], idx_t count);
+		void DropRows(const data_ptr_t rows[], idx_t count);
 
 		GroupedAggregateHashTable &ht;
 		std::unique_ptr<TupleDataCollection> &data;
@@ -127,7 +141,6 @@ public:
 		optional_ptr<TupleDataCollection> current;
 		std::vector<column_t> group_column_ids;
 		TupleDataScanState scan_state;
-		DataChunk locations;
 		TupleDataChunkState gather_state;
 		DataChunk groups;
 		Vector hashes;
@@ -135,7 +148,9 @@ public:
 		Vector sources;
 		Vector targets;
 		SelectionVector new_groups_sel;
-		optional_ptr<RowFilter> filter;
+		optional_ptr<const RowFilter> filter;
+		validity_t kept[ValidityMask::STANDARD_ENTRY_COUNT];
+		validity_t dropped[ValidityMask::STANDARD_ENTRY_COUNT];
 		SelectionVector merge_sel;
 		SelectionVector drop_sel;
 		std::unique_ptr<data_ptr_t[]> merge_rows;
@@ -145,6 +160,7 @@ public:
 		idx_t slice_offset = 0;
 		idx_t slice_chunks = 0;
 		idx_t group_count = 0;
+		bool rescans = false;
 	};
 
 	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
@@ -248,6 +264,9 @@ public:
 	idx_t GetRadixBits() const;
 	//! Get the total number of tuples sunk into this HT
 	idx_t GetSinkCount() const;
+	idx_t GetLookupCount() const {
+		return lookup_count;
+	}
 	//! Get the total number of tuples materialized currently in this HT
 	idx_t GetMaterializedCount() const;
 	//! Skips lookups from here on out
@@ -330,6 +349,7 @@ private:
 
 	//! How many tuples went into this HT (before de-duplication)
 	idx_t sink_count;
+	idx_t lookup_count = 0;
 	//! If true, we just append, skipping HT lookups
 	bool skip_lookups;
 	bool adopted_rows;

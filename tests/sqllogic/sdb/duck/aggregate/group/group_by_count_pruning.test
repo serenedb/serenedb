@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: a GROUP BY under ORDER BY count(*) DESC with a LIMIT, or under HAVING count(*) > C, skips the rows of groups whose counts cannot reach the limit or C and returns the same groups as without skipping: from the start of a partition, with the floor every thread takes from its own table at the end of its input, or once the counts seen so far make it worthwhile, with states that need a destructor, at one, two and four threads, in partitions sliced from the start when no count stands out or after merging their first rows unsliced, with or without skipping by then, with string keys whose table starts small and grows once it fills, with a group whose count ties the n-th place under a count-only order, with the top groups among the first rows of a partition that is sliced after them, and from nothing again in every iteration of a recursive CTE
+# description: a GROUP BY under ORDER BY count(*) DESC with a LIMIT, or under HAVING count(*) > C, skips the rows of groups whose counts cannot reach the limit or C and returns the same groups as without skipping: from the start of a partition, with the floor every thread takes from its own table at the end of its input, or once the counts seen so far make it worthwhile, with states that need a destructor, at one, two and four threads, in partitions sliced from the start when no count stands out or after merging their first rows unsliced, with or without skipping by then, with string keys whose table starts small and grows once it fills, with a group whose count ties the n-th place under a count-only order, with the top groups among the first rows of a partition that is sliced after them, with groups whose rows lie so far apart that a partition's sample misses them and its bins would keep most rows, and from nothing again in every iteration of a recursive CTE
 
 statement ok
 SET threads = 1
@@ -389,5 +389,35 @@ query
 SELECT count(*), sum(c), max(c) FROM (SELECT k, count(*) AS c FROM top_in_first_rows GROUP BY k ORDER BY c DESC LIMIT 5)
 ----
 5	29	9
+
+endloop
+
+statement ok
+SET threads = 2
+
+statement ok
+CREATE TABLE far_pairs AS
+SELECT range % 1400000 AS k, range AS v FROM range(2800000)
+UNION ALL
+SELECT 1399997 + range AS k, range AS v FROM range(3)
+
+loop i 0 3
+
+query
+SELECT k, count(*) AS c, median(v)::BIGINT AS m FROM far_pairs GROUP BY k ORDER BY c DESC, k LIMIT 3
+----
+1399997	3	1399997
+1399998	3	1399998
+1399999	3	1399999
+
+query
+SELECT count(*), sum(c), sum(m)::BIGINT FROM (SELECT k, count(*) AS c, median(v) AS m FROM far_pairs GROUP BY k HAVING count(*) > 1)
+----
+1400000	2800003	1959997200000
+
+query
+SELECT count(*), sum(c) FROM (SELECT k, count(*) AS c, median(v) AS m FROM far_pairs GROUP BY k ORDER BY c DESC LIMIT 5)
+----
+5	13
 
 endloop

@@ -704,6 +704,23 @@ bool TupleDataCollection::Scan(TupleDataScanState &state, DataChunk &result) {
 	return true;
 }
 
+idx_t TupleDataCollection::NextChunk(TupleDataScanState &state) {
+	const auto segment_index_before = state.segment_index;
+	idx_t segment_index;
+	idx_t chunk_index;
+	const auto found = NextScanIndex(state, segment_index, chunk_index);
+	if (segment_index_before < segments.size() && (!found || segment_index != segment_index_before)) {
+		FinalizePinState(state.pin_state, *segments[segment_index_before]);
+	}
+	return found ? segments[segment_index]->chunks[chunk_index]->count : 0;
+}
+
+void TupleDataCollection::LocateRows(TupleDataScanState &state) {
+	D_ASSERT(state.chunk_index != 0);
+	auto &segment = *segments[state.segment_index];
+	segment.allocator->InitializeChunkState(segment, state.pin_state, state.chunk_state, state.chunk_index - 1, false);
+}
+
 bool TupleDataCollection::Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result) {
 	lstate.pin_state.properties = gstate.scan_state.pin_state.properties;
 

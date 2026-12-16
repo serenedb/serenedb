@@ -8,9 +8,6 @@ hash-threshold 54
 
 # description: Test joins that would generate a perfect hashtable
 
-statement ok
-SET default_null_order='nulls_first';
-
 foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double DECIMAL(4,0) DECIMAL(8,0) DECIMAL(16,0) DECIMAL(32,0)
 
 statement ok

@@ -6,10 +6,6 @@ control substitution on
 
 # description: Test parallel read CSV function on TPCH
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 pragma threads=4
 
@@ -38,9 +34,6 @@ select count (*) from (SELECT * FROM ${tpcds_tbl}_og EXCEPT SELECT * FROM ${tpcd
 0
 
 endloop
-
-statement ok
-PRAGMA default_null_order='NULLS LAST'
 
 # check table counts
 query

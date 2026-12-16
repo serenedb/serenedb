@@ -5,7 +5,7 @@ control comparemode duckdb
 # description: Test physical vector verification modes
 
 statement ok
-SET debug_verify_vector = 'dictionary_operator'
+SET sdb_faults = 'verify_vector_dictionary_operator'
 
 query rowsort
 SELECT i, CASE WHEN i % 2 = 0 THEN NULL ELSE i::VARCHAR END
@@ -17,7 +17,10 @@ FROM range(4) t(i)
 3	3
 
 statement ok
-SET debug_verify_vector = 'constant_operator'
+RESET sdb_faults
+
+statement ok
+SET sdb_faults = 'verify_vector_constant_operator'
 
 query rowsort
 SELECT i, i % 2
@@ -29,7 +32,10 @@ FROM range(4) t(i)
 3	1
 
 statement ok
-SET debug_verify_vector = 'sequence_operator'
+RESET sdb_faults
+
+statement ok
+SET sdb_faults = 'verify_vector_sequence_operator'
 
 query rowsort
 SELECT i::TINYINT, (i * 200)::SMALLINT, CASE WHEN i = 2 THEN NULL ELSE i END
@@ -106,7 +112,10 @@ VARCHAR	VARCHAR	VARCHAR	VARCHAR
 VARIANT_NULL	VARIANT_NULL	VARIANT_NULL	VARIANT_NULL
 
 statement ok
-SET debug_verify_vector = 'nested_shuffle'
+RESET sdb_faults
+
+statement ok
+SET sdb_faults = 'verify_vector_nested_shuffle'
 
 query rowsort
 SELECT [i, i + 1], {'id': i, 'label': i::VARCHAR}
@@ -118,7 +127,10 @@ FROM range(4) t(i)
 {3,4}	(3,3)
 
 statement ok
-SET debug_verify_vector = 'variant_vector'
+RESET sdb_faults
+
+statement ok
+SET sdb_faults = 'verify_vector_variant_vector'
 
 query rowsort
 SELECT i + 1 FROM range(4) t(i)
@@ -129,7 +141,10 @@ SELECT i + 1 FROM range(4) t(i)
 4
 
 statement ok
-SET debug_verify_vector = 'shredded_vector'
+RESET sdb_faults
+
+statement ok
+SET sdb_faults = 'verify_vector_shredded_vector'
 
 query rowsort
 SELECT i::VARIANT FROM range(4) t(i)
@@ -140,4 +155,4 @@ SELECT i::VARIANT FROM range(4) t(i)
 3
 
 statement ok
-RESET debug_verify_vector
+RESET sdb_faults

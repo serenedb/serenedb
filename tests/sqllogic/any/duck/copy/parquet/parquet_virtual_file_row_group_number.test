@@ -4,13 +4,9 @@ control substitution on
 
 # description: Test file_row_group_number virtual column
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # write a parquet file with 5 row groups (2048 rows each, except the last)
 statement ok
-copy (select i, i * 2 as j from range(10000) t(i)) to '${__TEST_DIR__}/rg.parquet' (format parquet, ROW_GROUP_SIZE 2048);
+copy (select i, i * 2 as j from range(10000) t(i) order by i) to '${__TEST_DIR__}/rg.parquet' (format parquet, ROW_GROUP_SIZE 2048);
 
 # sanity check: 5 row groups
 query
@@ -176,10 +172,10 @@ SELECT scanned, total - scanned AS skipped FROM parquet_scan_row_groups;
 #-------------------------------------------------------------------------------
 
 statement ok
-copy (select i from range(5000) t(i)) to '${__TEST_DIR__}/rg_a.parquet' (format parquet, ROW_GROUP_SIZE 2048);
+copy (select i from range(5000) t(i) order by i) to '${__TEST_DIR__}/rg_a.parquet' (format parquet, ROW_GROUP_SIZE 2048);
 
 statement ok
-copy (select i from range(3000) t(i)) to '${__TEST_DIR__}/rg_b.parquet' (format parquet, ROW_GROUP_SIZE 2048);
+copy (select i from range(3000) t(i) order by i) to '${__TEST_DIR__}/rg_b.parquet' (format parquet, ROW_GROUP_SIZE 2048);
 
 query
 select file_row_group_number, count(*) from read_parquet(['${__TEST_DIR__}/rg_a.parquet', '${__TEST_DIR__}/rg_b.parquet']) group by file_row_group_number order by file_row_group_number;

@@ -5,7 +5,7 @@ control substitution on
 
 # description: Test THREADS setting
 
-foreach thread_type threads worker_threads
+foreach thread_type threads
 
 statement ok
 SET ${thread_type} TO '3'

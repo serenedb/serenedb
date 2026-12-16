@@ -6,9 +6,6 @@ hash-threshold 100
 # typed columnstore column (BIGINT / STRUCT(hi, lo)); store_pk = 'none'
 # stores no PK at all.
 
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement count 3
 COPY (SELECT 1 AS id, 'pudge goes mid' AS body
       UNION ALL SELECT 2, 'anchin reads manga'
@@ -96,12 +93,12 @@ db error: ERROR: materialising real columns from this view-backed inverted index
 # Glob fast-path: two-part (file_index, row) PK stored as STRUCT(hi, lo).
 statement count 2
 COPY (SELECT 10 AS id, 'pudge goes mid' AS body
-      UNION ALL SELECT 11, 'anchin reads manga')
+      UNION ALL SELECT 11, 'anchin reads manga' ORDER BY id)
 TO '${__TEST_DIR__}/store_pk_g1.parquet' (FORMAT PARQUET);
 
 statement count 2
 COPY (SELECT 20 AS id, 'pudge plays again' AS body
-      UNION ALL SELECT 21, 'techies plants mines')
+      UNION ALL SELECT 21, 'techies plants mines' ORDER BY id)
 TO '${__TEST_DIR__}/store_pk_g2.parquet' (FORMAT PARQUET);
 
 statement ok

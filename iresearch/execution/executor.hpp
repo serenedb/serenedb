@@ -150,7 +150,6 @@ public:
 		return completed_pipelines.load();
 	}
 
-	//! The progress verifier of this query (if debug_verify_progress is enabled)
 	optional_ptr<ProgressVerifier> GetProgressVerifier() {
 		return progress_verifier.get();
 	}

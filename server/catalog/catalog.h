@@ -248,9 +248,9 @@ class SereneDBCatalog final : public BaseCatalog {
 
   std::shared_ptr<DatabaseDirectory> _directory;
   CatalogSnapshots _snapshots{*this};
-  EntrySet _servers{_oids, 0, true};
-  EntrySet _subscriptions{_oids, 0, true};
-  EntrySet _wrappers{_oids};
+  EntrySet _servers{true, _oids, 0, true};
+  EntrySet _subscriptions{true, _oids, 0, true};
+  EntrySet _wrappers{true, _oids};
   bool _durable;
   std::unique_ptr<ForeignLog> _foreign;
   std::atomic_bool _detached{false};

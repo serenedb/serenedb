@@ -169,14 +169,14 @@ static optional_ptr<CatalogEntry> ResolveFunction(CatalogEntryRetriever &scope, 
 }
 
 template <class CALLBACK>
-static void ForEachNameSite(ParsedExpression &expression, IdentifierCaseMode mode, bool types, CALLBACK &&callback) {
+static void ForEachNameSite(ParsedExpression &expression, bool types, CALLBACK &&callback) {
 	if (expression.GetExpressionClass() == ExpressionClass::FUNCTION) {
 		auto &function = expression.Cast<FunctionExpression>();
 		if (!function.IsOperator()) {
 			callback(NameSite {&function, nullptr, nullptr, function.GetQualifiedName()});
 			if (auto sequence_name = TakesSequenceName(function) ? SequenceName(function) : nullptr) {
 				callback(NameSite {&function, sequence_name, nullptr,
-				                   QualifiedName::Parse(SequenceNameText(*sequence_name), mode)});
+				                   QualifiedName::Parse(SequenceNameText(*sequence_name), IdentifierCaseMode::LOWERCASE)});
 			}
 		}
 	}
@@ -185,10 +185,10 @@ static void ForEachNameSite(ParsedExpression &expression, IdentifierCaseMode mod
 		callback(NameSite {nullptr, nullptr, &type, type.GetQualifiedName()});
 	}
 	if (types && expression.GetExpressionClass() == ExpressionClass::CAST) {
-		ForEachNameSite(expression.Cast<CastExpression>().TargetTypeMutable(), mode, types, callback);
+		ForEachNameSite(expression.Cast<CastExpression>().TargetTypeMutable(), types, callback);
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    expression, [&](ParsedExpression &child) { ForEachNameSite(child, mode, types, callback); });
+	    expression, [&](ParsedExpression &child) { ForEachNameSite(child, types, callback); });
 }
 
 //! Calls the callback for every function and sequence the expression names that the scope resolves; a copy also gets
@@ -196,8 +196,7 @@ static void ForEachNameSite(ParsedExpression &expression, IdentifierCaseMode mod
 template <class CALLBACK>
 static void ForEachName(CatalogEntryRetriever &scope, ParsedExpression &expression, CALLBACK &&callback,
                         bool copy = false) {
-	const auto mode = Settings::Get<PreserveIdentifierCaseSetting>(scope.GetContext());
-	ForEachNameSite(expression, mode, copy, [&](NameSite site) {
+	ForEachNameSite(expression, copy, [&](NameSite site) {
 		optional_ptr<CatalogEntry> entry;
 		if (site.sequence_name) {
 			entry = LookupName(scope, CatalogType::SEQUENCE_ENTRY, site.name);
@@ -285,30 +284,27 @@ std::unique_ptr<ParsedExpression> Binder::QualifyTableExpression(ClientContext &
 	return QualifySchemaExpression(context, table.ParentSchema(context), std::move(expression));
 }
 
-static void RerootNames(ParsedExpression &expression, const Identifier &source, const Identifier &target,
-                        IdentifierCaseMode mode) {
-	ForEachNameSite(expression, mode, true, [&](NameSite site) {
+static void RerootNames(ParsedExpression &expression, const Identifier &source, const Identifier &target) {
+	ForEachNameSite(expression, true, [&](NameSite site) {
 		if (site.name.Catalog() == source) {
 			site.Rename(site.name.WithCatalog(target));
 		}
 	});
 }
 
-void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const Identifier &source,
-                                    const Identifier &target) {
-	const auto mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
+void Binder::RerootTableExpressions(CreateTableInfo &info, const Identifier &source, const Identifier &target) {
 	for (idx_t i = 0; i < info.columns.LogicalColumnCount(); i++) {
 		auto &column = info.columns.GetColumnMutable(LogicalIndex(i));
 		if (column.HasDefaultValue()) {
-			RerootNames(column.DefaultValueMutable(), source, target, mode);
+			RerootNames(column.DefaultValueMutable(), source, target);
 		}
 		if (column.Generated()) {
-			RerootNames(column.GeneratedExpressionMutable(), source, target, mode);
+			RerootNames(column.GeneratedExpressionMutable(), source, target);
 		}
 	}
 	for (auto &constraint : info.constraints) {
 		if (constraint->type == ConstraintType::CHECK) {
-			RerootNames(*constraint->Cast<CheckConstraint>().expression, source, target, mode);
+			RerootNames(*constraint->Cast<CheckConstraint>().expression, source, target);
 		}
 	}
 }

@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Issue 599
 
-statement ok
-SET default_null_order='nulls_first';
-
 # UPDATE results in crash or ASan error
 statement ok
 CREATE TABLE t0(c0 INT, c1 VARCHAR);
@@ -19,5 +16,5 @@ UPDATE t0 SET c1 = c0;
 query
 SELECT * FROM t0 ORDER BY 1
 ----
-NULL	NULL
 0	0
+NULL	NULL

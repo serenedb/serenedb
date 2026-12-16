@@ -6,10 +6,6 @@ control substitution on
 
 #              whole variant column's statistics INCONSISTENT
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # A heterogeneous list of objects: auto-shredding produces a deeply-nested overlay column whose parquet
 # statistics cannot be converted (a value column with data but no min/max, across row groups). Before the
 # fix this discarded the statistics of the *entire* variant column (shredding_state = INCONSISTENT). Now

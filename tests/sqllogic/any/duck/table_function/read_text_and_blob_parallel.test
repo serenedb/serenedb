@@ -4,10 +4,6 @@ control substitution on
 
 # description: read_blob/read_text over many files: one row per file, each with its own content, in the order of the list
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET threads = 8;
 

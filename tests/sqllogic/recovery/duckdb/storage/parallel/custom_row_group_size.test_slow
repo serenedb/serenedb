@@ -6,10 +6,6 @@ control substitution on
 
 # description: Test batch insert with small batches
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE DATABASE custom_row_group_size WITH (ROW_GROUP_SIZE = 204800);
 
@@ -94,9 +90,6 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers3
 
 # non-batch insert
 statement ok
-SET preserve_insertion_order = false
-
-statement ok
 CREATE TABLE integers4 AS FROM integers
 
 query
@@ -119,10 +112,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 statement ok
 USE custom_row_group_size

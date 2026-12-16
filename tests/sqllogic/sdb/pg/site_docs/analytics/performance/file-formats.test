@@ -1,8 +1,5 @@
 control substitution on
 
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # DOCS_TEST: example_001
 
 statement ok
@@ -43,12 +40,14 @@ COPY (SELECT * FROM (VALUES
 ) AS t("hello", "world")) TO '${__TEST_DIR__}/cookbook_performance_file_formats_example_002_1_part_csv_2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
 
 # DOCS_TEST_RAW
-#| FROM read_csv('part-*.csv', auto_detect=false, delim=',', quote='"', escape='"', new_line='\n', skip=0, header=true, columns={'hello': 'BIGINT', 'world': 'VARCHAR'});
+#| FROM read_csv('part-*.csv', auto_detect=false, delim=',', quote='"', escape='"', new_line='\n', skip=0, header=true, columns={'hello': 'BIGINT', 'world': 'VARCHAR'})
+#| ORDER BY hello;
 
 # DOCS_TEST_BODY
 
 query
-FROM read_csv('${__TEST_DIR__}/cookbook_performance_file_formats_example_002_1_part_csv_*.csv', auto_detect=false, delim=',', quote='"', escape='"', new_line='\n', skip=0, header=true, columns={'hello': 'BIGINT', 'world': 'VARCHAR'});
+FROM read_csv('${__TEST_DIR__}/cookbook_performance_file_formats_example_002_1_part_csv_*.csv', auto_detect=false, delim=',', quote='"', escape='"', new_line='\n', skip=0, header=true, columns={'hello': 'BIGINT', 'world': 'VARCHAR'})
+ORDER BY hello;
 ----
 hello	world
 1	alpha

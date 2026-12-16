@@ -98,7 +98,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
   PROJECTION (est=0) Projections: sdb_inverted_index_term$sev, (sdb_inverted_index_term$sev IS NOT NULL), sdb_inverted_index_term$tier, (sdb_inverted_index_term$tier IS NOT NULL)
     HASH_GROUP_BY (est=0) Groups: #0, #1
-      IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; Column Filter: (attrs.region = 'us'), (constant_or_null(true, sev, 'ERR') AND (sev < 'ERS') AND constant_or_null(true, sev, 'ERR') AND (sev < 'ERS') AND (sev ~~~ 'ERR*R')); TsDict: sev, tier; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term$tier
+      IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; Column Filter: (attrs.region = 'us'), ((sev < 'ERS') AND (sev < 'ERS') AND (sev ~~~ 'ERR*R')); TsDict: sev, tier; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term$tier
         Index Filter:
           Term {Field: body(string); Value: failed}
 

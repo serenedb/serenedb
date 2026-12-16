@@ -16,10 +16,6 @@
 
 using namespace duckdb;
 
-void ChConnectionCacheSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	ClickHouseConnection::SetConnectionCache(BooleanValue::Get(parameter));
-}
-
 Value ChPoolAcquireModeSetting::GetDefault() {
 	return Value(dbconnector::pool::AcquireModeHelpers::ToString(dbconnector::pool::ConnectionPoolConfig().acquire_mode));
 }

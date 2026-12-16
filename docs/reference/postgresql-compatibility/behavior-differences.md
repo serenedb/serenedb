@@ -66,7 +66,7 @@ Most queries don't need a repeatable result. Where one does, these steps help:
 
 ## Row order without ORDER BY
 
-With the `preserve_insertion_order` [setting](../settings.md) on, many operations return rows in the order they read them, as data frame libraries do. The setting is off by default: operations that run in parallel then return rows in any order, unless the query has an `ORDER BY`.
+As in PostgreSQL, the rows of a query without `ORDER BY` come back in any order: operations that run in parallel pass rows on as they finish them.
 
 ### Example
 
@@ -78,21 +78,9 @@ This query returns the rows with an odd `x`:
 
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/odd_rows" />
 
-The row `(1, 'a')` comes before `(3, 'c')`, which is the order the table stores them in. A table doesn't promise that order, whatever the setting says: see [Insertion order](#insertion-order).
+The row `(1, 'a')` comes before `(3, 'c')`, which is the order the table stores them in. A table doesn't promise that order: see [Insertion order](#insertion-order).
 
-### Clauses
-
-With `preserve_insertion_order` on, these clauses keep the order of the rows they read:
-
-- `COPY` (see [Insertion order](#insertion-order))
-- `FROM` with one table
-- `LIMIT`
-- `OFFSET`
-- `SELECT`
-- `UNION ALL`
-- `WHERE`
-- Window functions with an empty `OVER` clause
-- Common table expressions and subqueries in `FROM` that contain only the clauses of this list
+<a id="clauses"></a>
 
 <DocCallout type="tip">
 
@@ -100,32 +88,11 @@ With `preserve_insertion_order` on, these clauses keep the order of the rows the
 
 </DocCallout>
 
-These operations may change the order of rows:
-
-- `FROM` with several tables or subqueries
-- `JOIN`
-- `UNION`
-- `USING SAMPLE`
-- Aggregation over the whole table: [order-sensitive aggregate functions](../sql/functions/aggregates.md#order-by-clause-in-aggregate-functions) receive their rows in any order, unless the function call has its own `ORDER BY`
-- `GROUP BY`, for its input and its output
-- `ORDER BY`, because rows with equal sort keys can come back in any order (the sort is not [stable](https://en.wikipedia.org/wiki/Stable_algorithm))
-- Scalar subqueries
+[Order-sensitive aggregate functions](../sql/functions/aggregates.md#order-by-clause-in-aggregate-functions) receive their rows in any order, unless the function call has its own `ORDER BY`. `ORDER BY` itself can return rows with equal sort keys in any order: the sort is not [stable](https://en.wikipedia.org/wiki/Stable_algorithm).
 
 ### Insertion order
 
-With `preserve_insertion_order` on, these file readers return rows in the order of the file:
-
-- The [CSV reader](../../data/formats/csv.md#order-preservation) (`read_csv`)
-- The [JSON reader](../../data/formats/json.md) (`read_json`)
-- The [Parquet reader](../../data/formats/parquet.md) (`read_parquet`)
-- The [Arrow reader](../../data/formats/arrow.md) (`read_arrow`)
-- [`read_text` and `read_blob`](../../data/index.md#read-many-files), which return one row per file in the order of the file list
-
-Tables don't follow `preserve_insertion_order`, also when it is on. A table returns its rows in the order it stores them. Once a write such as `INSERT ... SELECT` or `COPY` runs on several threads, that is not the order of the inserts. Use `ORDER BY` when the order of a table's rows matters.
-
-`preserve_insertion_order` is listed with the [query execution settings](../settings.md#query-execution-and-the-optimizer) and is off by default. Turn it on or off with `SET`:
-
-<SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/preserve_insertion_order" />
+A table returns its rows in the order it stores them. Once a write such as `INSERT ... SELECT` or `COPY` runs on several threads, that is not the order of the inserts. The [CSV reader](../../data/formats/csv.md#order-preservation) (`read_csv`), the [JSON reader](../../data/formats/json.md) (`read_json`), the [Parquet reader](../../data/formats/parquet.md) (`read_parquet`), the [Arrow reader](../../data/formats/arrow.md) (`read_arrow`) and [`read_text` and `read_blob`](../../data/index.md#read-many-files) read several files, and parts of one file, at the same time, so their rows come back in any order. Use `ORDER BY` when the order of the rows matters.
 
 ## Aggregating empty groups
 
@@ -202,9 +169,9 @@ When two columns have the same name, the first one hides the others:
 
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/column_shadowing" />
 
-### Case insensitivity for `SELECT`ing columns
+### Columns whose names differ only in case {#case-insensitivity-for-selecting-columns}
 
-Column names are matched without regard to case. When `file.parquet` has a column `A` before a column `a`, `SELECT a FROM 'file.parquet'` returns `A`, also when written as `"a"`. The second column gets the name `a_1`, and `SELECT a_1` returns it.
+Column names match exactly, as in PostgreSQL, but the columns of a file can't have names that differ only in case: the later ones are renamed. When `file.parquet` has a column `A` before a column `a`, it reads as the columns `A` and `a:1`, and `SELECT "a:1" FROM 'file.parquet'` returns the second one.
 
 ### `USING SAMPLE`
 

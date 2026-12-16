@@ -7,15 +7,9 @@ hash-threshold 1
 
 # description: Test ORDER BY keyword with multiple threads (internal and external sorting)
 
-statement ok
-SET default_null_order='nulls_first';
-
 # we run this with an uneven amount of threads to force the merge sort to have an odd amount of blocks to merge
 statement ok
 PRAGMA threads=3
-
-statement ok
-SET default_null_order='nulls_first';
 
 # internal/external, different memory limits
 foreach pragma true false
@@ -40,32 +34,32 @@ select * from test order by cast(i as varchar) nulls first
 query
 select * from test order by i % 10, cast(i as varchar)
 ----
-100001 values hashing to 1d264864d6c6bd38863c743d4ad52940
+100001 values hashing to ccd8478f0cf80043e3bd109061cb2709
 
 query
 select * from test order by cast(i % 10 as varchar), i
 ----
-100001 values hashing to 6860685f6aa75f5a1ca3c47174b3da65
+100001 values hashing to 35e1a1225c6b3afd1852d7a308f88913
 
 query
 select * from test order by cast(i % 100 as varchar), i % 10, cast(i as varchar) nulls first
 ----
-100001 values hashing to 483502102d833d8ea7ba404f341598c2
+100001 values hashing to 569b48900927c270d7cf667326b8b585
 
 query
 select * from test order by cast(i % 1000 as varchar), i % 100, cast(i % 10 as varchar), i
 ----
-100001 values hashing to 88c6de776107d78460a9f8c9e3644cd8
+100001 values hashing to ee8234121b9b8c39e75516013a27f55f
 
 query
 select * from test order by i % 100, cast(i % 10 as varchar), cast(i as varchar)
 ----
-100001 values hashing to 4074a204486baadfa789fd6a2d8ceb2e
+100001 values hashing to 6daa3d8a3eba5db3981f8b3e79176572
 
 query
 select * from test order by cast(i % 1000 as varchar), i % 100, i % 10, cast(i as varchar)
 ----
-100001 values hashing to f7d8768d3c532caf7db4414cb3b2eea9
+100001 values hashing to 5c4b43f64b6259e29fee757e75533855
 
 statement ok
 drop table test

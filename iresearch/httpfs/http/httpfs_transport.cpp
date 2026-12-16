@@ -74,16 +74,4 @@ void HTTPFSUtil::SetTransportReuseDomain(HTTPFSParams &params) {
 	params.SetTransportReuseConfig(transport_reuse_domains.back(), true);
 }
 
-bool HTTPFSUtil::GetDefaultVerifySSL(const HTTPFSParams &params) const {
-	return params.enable_server_cert_verification;
-}
-
-HTTPTransportReusePolicy HTTPFSUtil::GetTransportReusePolicy() const {
-#ifdef EMSCRIPTEN
-	return HTTPTransportReusePolicy::CLIENT_FREE;
-#else
-	return HTTPTransportReusePolicy::SESSION_LOCAL;
-#endif
-}
-
 } // namespace duckdb

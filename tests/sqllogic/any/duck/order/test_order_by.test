@@ -181,9 +181,11 @@ SELECT a-10 AS k FROM test UNION SELECT a-11 AS l FROM test ORDER BY a-11;
 statement error ORDER BY non-integer literal has no effect
 SELECT a FROM test ORDER BY 'hello world', a
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=true
 
+onlyif duckdb
 query
 SELECT a FROM test ORDER BY 'hello world', a
 ----

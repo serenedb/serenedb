@@ -5,10 +5,6 @@ control substitution on
 
 # description: SQL export preserves visible row numbers and offsets after deletes and checkpoints
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 foreach threads 1 4
 
 statement ok

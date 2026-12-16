@@ -60,21 +60,6 @@ bool Exception::UncaughtException() {
 #endif
 }
 
-bool Exception::InvalidatesTransaction(ExceptionType exception_type) {
-	switch (exception_type) {
-	case ExceptionType::BINDER:
-	case ExceptionType::CATALOG:
-	case ExceptionType::CONNECTION:
-	case ExceptionType::PARAMETER_NOT_ALLOWED:
-	case ExceptionType::PARSER:
-	case ExceptionType::PERMISSION:
-	case ExceptionType::RESOURCE_IN_USE:
-		return false;
-	default:
-		return true;
-	}
-}
-
 bool Exception::InvalidatesDatabase(ExceptionType exception_type) {
 	switch (exception_type) {
 	case ExceptionType::DATA_CORRUPTION:
@@ -378,7 +363,6 @@ std::string OutOfMemoryException::ExtendOutOfMemoryError(std::string_view msg) {
 	}
 	return absl::StrCat(msg, "\n\nPossible solutions:\n"
 	                         "* Reducing the number of threads (SET threads=X)\n"
-	                         "* Disabling insertion-order preservation (SET preserve_insertion_order=false)\n"
 	                         "* Increasing the memory limit (SET memory_limit='...GB')");
 }
 

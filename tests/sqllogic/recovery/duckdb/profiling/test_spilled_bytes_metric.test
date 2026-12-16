@@ -16,9 +16,6 @@ statement ok
 SET threads = 1;
 
 statement ok
-SET preserve_insertion_order = false;
-
-statement ok
 PRAGMA memory_limit = '100MB';
 
 statement ok

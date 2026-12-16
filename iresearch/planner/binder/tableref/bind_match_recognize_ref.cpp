@@ -1049,8 +1049,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	for (auto &order : ref.config->order_by_expressions) {
 		auto expr = order.expression->Copy();
 		// an ordering the query left unsaid is resolved here rather than reaching the sorter unresolved
-		const auto type = order_config.ResolveOrder(context, order.type);
-		const auto null_order = order_config.ResolveNullOrder(context, type, order.null_order);
+		const auto type = order_config.ResolveOrder(order.type);
+		const auto null_order = order_config.ResolveNullOrder(type, order.null_order);
 		condition_binder.BeginFrame(MatchRecognizeScope::ORDER_BY);
 		bound_orders.emplace_back(type, null_order, condition_binder.Bind(expr));
 		RejectMatcherFields(*bound_orders.back().expression, match_number_index, "ORDER BY");

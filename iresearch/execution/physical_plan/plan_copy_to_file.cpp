@@ -21,7 +21,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile &op, Physi
 		auto base = StringUtil::GetFileName(op.file_path);
 		op.file_path = fs.JoinPath(path, absl::StrCat("tmp_", base));
 	}
-	bool preserve_insertion_order = PhysicalPlanGenerator::PreserveInsertionOrder(context, plan);
+	bool preserve_insertion_order = PhysicalPlanGenerator::PreserveInsertionOrder(plan);
 	bool supports_batch_index = PhysicalPlanGenerator::UseBatchIndex(context, plan);
 
 	if (op.preserve_order == PreserveOrderType::PRESERVE_ORDER) {

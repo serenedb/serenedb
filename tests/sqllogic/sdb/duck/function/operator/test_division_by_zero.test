@@ -62,21 +62,3 @@ SELECT TRY(7::${type} // 0::${type}), TRY(7::${type} % 0::${type})
 NULL	NULL
 
 endloop
-
-# / is integer division with integer_division=true
-statement ok
-SET integer_division=true;
-
-statement ok
-SET integer_division=false;
-
-# without IEEE semantics, floating point division by zero is an error too
-statement ok
-SET ieee_floating_point_ops=false;
-
-foreach type FLOAT DOUBLE
-
-endloop
-
-statement ok
-SET ieee_floating_point_ops=true;

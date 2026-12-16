@@ -5,10 +5,6 @@ control substitution on
 
 # description: Parquet write complex structures
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # struct of lists
 statement ok
 CREATE TABLE struct_of_lists AS SELECT * FROM (VALUES

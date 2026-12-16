@@ -23,7 +23,7 @@ std::unique_ptr<PhysicalOperator> PhysicalResultCollector::GetResultCollector(Cl
 	auto &physical_plan = *data.physical_plan;
 	auto &root = physical_plan.Root();
 
-	if (!PhysicalPlanGenerator::PreserveInsertionOrder(context, root)) {
+	if (!PhysicalPlanGenerator::PreserveInsertionOrder(root)) {
 		return std::make_unique<PhysicalResultSink>(physical_plan, data, ResultOrdering::UNORDERED);
 	}
 	if (!PhysicalPlanGenerator::UseBatchIndex(context, root)) {

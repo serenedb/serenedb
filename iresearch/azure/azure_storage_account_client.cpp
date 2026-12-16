@@ -9,7 +9,6 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/secret/secret.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/azure/http_state_policy.hpp"
 
 #include <azure/core/credentials/token_credential_options.hpp>
 #include <azure/core/resource_identifier.hpp>
@@ -92,21 +91,6 @@ private:
 	std::string user_agent;
 };
 
-static std::shared_ptr<AzureHTTPState> GetHttpState(optional_ptr<FileOpener> opener) {
-	Value value;
-	bool enable_http_stats = false;
-	if (FileOpener::TryGetCurrentSetting(opener, "azure_http_stats", value)) {
-		enable_http_stats = value.GetValue<bool>();
-	}
-
-	std::shared_ptr<AzureHTTPState> http_state;
-	if (enable_http_stats) {
-		http_state = AzureHTTPState::TryGetState(opener);
-	}
-
-	return http_state;
-}
-
 template <typename T>
 static T ToClientOptions(const Azure::Core::Http::Policies::TransportOptions &transport_options,
                          optional_ptr<FileOpener> opener) {
@@ -116,14 +100,6 @@ static T ToClientOptions(const Azure::Core::Http::Policies::TransportOptions &tr
 	options.Transport = transport_options;
 	options.Retry.MaxRetries = 0;
 
-	auto http_state = GetHttpState(opener);
-	if (http_state != nullptr) {
-		// Because we mainly want to have stats on what has been needed and not on
-		// what has been used on the network, we register the policy on `PerOperationPolicies`
-		// part and not the `PerRetryPolicies`. Network issues will result in retry that can
-		// increase the input/output but will not be displayed in the EXPLAIN summary.
-		options.PerOperationPolicies.emplace_back(new HttpStatePolicy(std::move(http_state)));
-	}
 	// Set DuckDB user-agent (per-retry, overrides user-agent after the SDK's built-in telemetry policy)
 	auto db = FileOpener::TryGetDatabase(opener);
 	if (db) {

@@ -383,8 +383,7 @@ public:
 		can_use_perfect_hash = use_perfect_hash;
 		// Multiple build producers can change dictionaries after the layout has been published.
 		build_side_multi_source = BuildSideHasMultipleSources(op.children[1].get());
-		// For external hash join
-		external = Settings::Get<DebugForceExternalSetting>(context);
+		external = false;
 		// Set probe types
 		probe_types = op.children[0].get().GetTypes();
 		probe_types.emplace_back(LogicalType::HASH);
@@ -423,7 +422,7 @@ public:
 		can_use_perfect_hash = use_perfect_hash;
 		finalized = false;
 		active_local_states = 0;
-		external = Settings::Get<DebugForceExternalSetting>(context);
+		external = false;
 		total_size = 0;
 		max_partition_size = 0;
 		max_partition_count = 0;

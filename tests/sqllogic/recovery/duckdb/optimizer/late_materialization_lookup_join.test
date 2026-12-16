@@ -4,10 +4,6 @@ control comparemode duckdb
 
 # description: Late materialization of table scans through a LOOKUP_JOIN
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
@@ -171,16 +167,10 @@ SELECT s.b, l FROM lj WHERE grp = 3 ORDER BY id DESC LIMIT 2;
 v19995	{19995,19996,19997}
 v19988	{19988,19989,19990}
 
-statement ok
-SET preserve_insertion_order = false;
-
 query
 SELECT count(*), bool_and(payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR)) FROM (SELECT * FROM lj LIMIT 3000 OFFSET 5);
 ----
 3000	t
-
-statement ok
-RESET preserve_insertion_order;
 
 statement ok
 RESET late_materialization_lookup_max_rows;

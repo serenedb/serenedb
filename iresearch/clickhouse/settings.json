@@ -11,17 +11,6 @@
     "superuser_read": true
   },
   {
-    "name": "ch_connection_cache",
-    "description": "Whether to reuse (pool) ClickHouse connections across statements; setting this to false bypasses the connection pool entirely (dynamic kill switch)",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "true",
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
     "name": "ch_experimental_filter_pushdown",
     "description": "Whether or not to use filter pushdown",
     "type": "BOOLEAN",

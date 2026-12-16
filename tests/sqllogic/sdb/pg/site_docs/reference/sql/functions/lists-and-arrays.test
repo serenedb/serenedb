@@ -1044,7 +1044,7 @@ query
 SELECT list_sort([8, NULL, -2, 4], 'DESC');
 ----
 list_sort
-{8,4,-2,NULL}
+{NULL,8,4,-2}
 
 # DOCS_TEST: example_033
 # DOCS_TEST_BODY
@@ -1060,15 +1060,15 @@ query
 SELECT list_reverse_sort([8, NULL, -2, 4]);
 ----
 list_reverse_sort
-{8,4,-2,NULL}
+{NULL,8,4,-2}
 
 # DOCS_TEST: example_037
 # DOCS_TEST_BODY
 query
-SELECT list_reverse_sort([8, NULL, -2, 4], 'NULLS FIRST');
+SELECT list_reverse_sort([8, NULL, -2, 4], 'NULLS LAST');
 ----
 list_reverse_sort
-{NULL,8,4,-2}
+{8,4,-2,NULL}
 
 # DOCS_TEST: example_039
 # DOCS_TEST_BODY

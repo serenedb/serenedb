@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test rollback of string update with NULL
 
-statement ok
-SET default_null_order='nulls_first';
-
 # create a table
 connection con1
 statement ok
@@ -28,8 +25,8 @@ connection con1
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
 test
+NULL
 
 connection con2
 query
@@ -65,8 +62,8 @@ connection con1
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
 test
+NULL
 
 connection con1
 statement ok
@@ -87,8 +84,8 @@ connection con2
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
 test
+NULL
 
 connection con1
 statement ok
@@ -98,12 +95,12 @@ connection con1
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
 test
+NULL
 
 connection con2
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
 test
+NULL

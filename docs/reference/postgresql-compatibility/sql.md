@@ -875,7 +875,7 @@ Even where a feature is supported, SereneDB intentionally diverges from PostgreS
 
 ### Floating-Point Arithmetic
 
-A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range, such as `exp(1000)`, or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../settings.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
+A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range, such as `exp(1000)`, or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. In SereneDB:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_001" />
 
@@ -886,8 +886,6 @@ On an attached PostgreSQL:
 Mathematical functions raise PostgreSQL's errors for an argument outside their domain, such as `ln(0)` or `sqrt(-1)`:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_017" />
-
-With `ieee_floating_point_ops` on, an argument outside the domain gives `NaN` or `±Infinity` instead, and `exp(1000)` gives `Infinity`.
 
 ### Integer Division Operator (`//`)
 
@@ -930,13 +928,9 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
 
-Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule; aliases inside one query, such as the output columns of a subquery, match regardless of case.
+Case insensitivity therefore only works if you never quote identifiers with different cases. Column names and aliases follow the same rule, the output columns of a subquery or a file included.
 
-`serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../settings.md) set to `'preserve_case'`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
-
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/preserved_case_tables/example_007" />
-
-A server runs with `preserve_identifier_case = 'lowercase'`, which stores unquoted names in lowercase:
+`serenedb shell` follows the same rules. Unquoted names are stored in lowercase:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_008" />
 

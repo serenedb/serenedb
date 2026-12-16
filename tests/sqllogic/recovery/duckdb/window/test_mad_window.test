@@ -6,18 +6,12 @@ control substitution on
 # description: Test MAD aggregate as a window function
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 create table mads as select range r from range(20) union all values (NULL), (NULL), (NULL);
 
 query
 SELECT r % 2 as p, r, r/3.0, mad(r/3.0) over (partition by r % 2 order by r)
 FROM mads ORDER BY 1, 2
 ----
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
 0	0	0	0
 0	2	0.6666666666666666	0.3333333333333333
 0	4	1.3333333333333333	0.6666666666666666
@@ -38,14 +32,14 @@ NULL	NULL	NULL	NULL
 1	15	5	1.333333333333333
 1	17	5.666666666666667	1.3333333333333333
 1	19	6.333333333333333	1.6666666666666665
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
 
 query
 SELECT r, r/3.0, mad(r/3.0) over (order by r rows between 1 preceding and 1 following)
 FROM mads ORDER BY 1, 2, 3
 ----
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	0
 0	0	0.16666666666666666
 1	0.3333333333333333	0.3333333333333333
 2	0.6666666666666666	0.3333333333333333
@@ -66,13 +60,13 @@ NULL	NULL	0
 17	5.666666666666667	0.33333333333333304
 18	6	0.33333333333333304
 19	6.333333333333333	0.16666666666666652
+NULL	NULL	0
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 query
 SELECT r, r/3.0, mad(r/3.0) over (order by r rows between 1 preceding and 3 following) FROM mads ORDER BY 1, 2, 3
 ----
-NULL	NULL	0
-NULL	NULL	0.16666666666666666
-NULL	NULL	0.3333333333333333
 0	0	0.33333333333333337
 1	0.3333333333333333	0.33333333333333337
 2	0.6666666666666666	0.33333333333333337
@@ -93,6 +87,9 @@ NULL	NULL	0.3333333333333333
 17	5.666666666666667	0.33333333333333304
 18	6	0.33333333333333304
 19	6.333333333333333	0.16666666666666652
+NULL	NULL	0
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 # Scattered NULLs
 query
@@ -100,9 +97,6 @@ SELECT r % 3 as p, r, n, mad(n) over (partition by r % 3 order by r)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM mads) nulls
 ORDER BY 1, 2
 ----
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
 0	0	0	0
 0	3	NULL	0
 0	6	6	3
@@ -123,15 +117,15 @@ NULL	NULL	NULL	NULL
 2	11	NULL	3
 2	14	14	6
 2	17	NULL	6
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
 
 query
 SELECT r, n, mad(n) over (order by r rows between 1 preceding and 1 following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM mads) nulls
 ORDER BY 1
 ----
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	0
 0	0	0
 1	NULL	1
 2	2	0
@@ -152,15 +146,15 @@ NULL	NULL	0
 17	NULL	1
 18	18	0
 19	NULL	0
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 query
 SELECT r, n, mad(n) over (order by r rows between 1 preceding and 3 following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM mads) nulls
 ORDER BY 1
 ----
-NULL	NULL	0
-NULL	NULL	0
-NULL	NULL	1
 0	0	1
 1	NULL	2
 2	2	1
@@ -181,15 +175,15 @@ NULL	NULL	1
 17	NULL	1
 18	18	0
 19	NULL	0
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 query
 SELECT r, n, mad(n) over (order by r rows between unbounded preceding and unbounded following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM mads) nulls
 ORDER BY 1
 ----
-NULL	NULL	5
-NULL	NULL	5
-NULL	NULL	5
 0	0	5
 1	NULL	5
 2	2	5
@@ -210,6 +204,9 @@ NULL	NULL	5
 17	NULL	5
 18	18	5
 19	NULL	5
+NULL	NULL	5
+NULL	NULL	5
+NULL	NULL	5
 
 #
 # ReplaceIndex coverage
@@ -232,18 +229,23 @@ ORDER BY 1
 #
 # Compare implementations
 #
-foreach windowmode "window" "combine" "separate"
+foreach windowmode window combine separate
 
 statement ok
-PRAGMA debug_window_mode=${windowmode}
+RESET sdb_faults
+
+onlyif windowmode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine'
+
+onlyif windowmode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate'
 
 query
 SELECT r % 2 as p, r, r/3.0, mad(r/3.0) over (partition by r % 2 order by r)
 FROM mads ORDER BY 1, 2
 ----
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
 0	0	0	0
 0	2	0.6666666666666666	0.3333333333333333
 0	4	1.3333333333333333	0.6666666666666666
@@ -264,5 +266,8 @@ NULL	NULL	NULL	NULL
 1	15	5	1.333333333333333
 1	17	5.666666666666667	1.3333333333333333
 1	19	6.333333333333333	1.6666666666666665
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
 
 endloop

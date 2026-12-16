@@ -397,9 +397,8 @@ done
 # parsing caps the client near 400 MB/s). wire_serialize_drain.py drains raw
 # bytes over the extended protocol with the result format set in Bind.
 # Tables live in an attached duckdb-NATIVE file (rocksdb scan is slow,
-# single-threaded and batch-index-less -- it would mask serialization);
-# preserve_insertion_order=false puts the new server on the parallel
-# (unordered) collector path. PERF_SERIALIZE=0 to skip.
+# single-threaded and batch-index-less -- it would mask serialization).
+# PERF_SERIALIZE=0 to skip.
 SERIALIZE="${PERF_SERIALIZE:-1}"
 SER_ROWS_PLAIN="${PERF_SER_ROWS_PLAIN:-5000000}"
 SER_ROWS_NESTED="${PERF_SER_ROWS_NESTED:-2000000}"
@@ -415,11 +414,6 @@ SER_ENGINES="${PERF_SER_ENGINES:-${EXT_ORDER[*]}}"
 # escape) instead of the all-clean bulk path -- measured text + copy_text only
 # (binary is length-prefixed, escape-independent).
 SER_ESC_TYPES=(varchar list struct nested)
-# Extra new-server serialize/copy-out columns: new(op) = order-preserving
-# collector (preserve_insertion_order=true), new(t1) = single-threaded (runtime
-# SET threads=1, restored after). PERF_SER_VARIANTS=0 to measure only the
-# default parallel-unordered column.
-SER_VARIANTS="${PERF_SER_VARIANTS:-1}"
 
 # COPY FROM STDIN ingest matrix (capture-replay, per type x {binary,text,csv}).
 # Ingest is insert/append-bound -- far slower than the copy-out drain -- so it
@@ -588,35 +582,17 @@ run_serialize() {
 	# measurement pass); each CREATE is independent and a missing table's drain
 	# records 0, so never hard-stop on setup.
 	[[ -z "${PROFILE_DRAIN_PID:-}" ]] && serialize_setup "${port}" >>"${log}" 2>&1
-	# preserve_insertion_order=false puts serenedb on the parallel (unordered)
-	# collector path; it is a duckdb-only setting, so apply it ONLY to
-	# serenedb-lineage engines -- an unknown SET fails another engine's drain
-	# entirely (the whole connection errors before the result streams).
-	if [[ "${srv}" == new ]]; then
-		run_serialize_matrix new "${port}" "set preserve_insertion_order=false"
-		if [[ "${SER_VARIANTS}" != 0 ]]; then
-			run_serialize_matrix new_op "${port}" "set preserve_insertion_order=true"
-			# new(t1) = forced single thread. OFF by default: it tracks new(op)
-			# within noise (order-preserving already drives the collector's Direct
-			# single-sink path, i.e. single-threaded encode), so it just adds a
-			# redundant table. PERF_SER_T1=1 to re-enable. threads is a GLOBAL
-			# scheduler knob, so set it once over the wire, run, then restore.
-			if [[ "${PERF_SER_T1:-0}" != 0 ]]; then
-				local orig_threads
-				orig_threads=$(ser_psql_q "${port}" "SELECT current_setting('threads')")
-				ser_psql "${port}" -c "SET threads=1"
-				run_serialize_matrix new_t1 "${port}" "set preserve_insertion_order=false"
-				if [[ -n "${orig_threads}" ]]; then
-					ser_psql "${port}" -c "SET threads=${orig_threads}"
-				else
-					ser_psql "${port}" -c "RESET threads"
-				fi
-			fi
+	run_serialize_matrix "${srv}" "${port}" ""
+	if [[ "${srv}" == new && "${PERF_SER_T1:-0}" != 0 ]]; then
+		local orig_threads
+		orig_threads=$(ser_psql_q "${port}" "SELECT current_setting('threads')")
+		ser_psql "${port}" -c "SET threads=1"
+		run_serialize_matrix new_t1 "${port}" ""
+		if [[ -n "${orig_threads}" ]]; then
+			ser_psql "${port}" -c "SET threads=${orig_threads}"
+		else
+			ser_psql "${port}" -c "RESET threads"
 		fi
-	elif [[ "${srv}" == old ]]; then
-		run_serialize_matrix old "${port}" "set preserve_insertion_order=false"
-	else
-		run_serialize_matrix "${srv}" "${port}" ""
 	fi
 }
 
@@ -1003,9 +979,9 @@ bench_server new "${PORT_NEW}" "${DATA_NEW}" --listen "postgres://0.0.0.0:${PORT
 # whose cell carries BOTH the raw number and the ratio-vs-baseline: "raw (Nx)".
 # Engines absent from a category are dropped; old is just another engine.
 #   1. queries   -- pgbench tps; engine cell = rawtps (new/engine); + new cyc/q
-#   2. serialize + copy-out -- MB/s, split into THREE tables with identical
-#      engine columns but different baselines: A=new (parallel), B=new(op)
-#      (order-preserve), C=new(t1) (single thread); ----- between data types
+#   2. serialize + copy-out -- MB/s, split into tables with identical engine
+#      columns but different baselines: A=new (parallel), B=new(t1) (single
+#      thread); ----- between data types
 #   3. copy-in / COPY FROM STDIN -- MB/s (single-threaded ingest); ----- between
 #      data types
 echo
@@ -1015,17 +991,16 @@ echo "copy-in rows=${COPYIN_ROWS}"
 echo
 awk -F'\t' -v engorder="${EXT_ORDER[*]}" '
 {
-  # Side = the engine/variant prefix; key = the workload. new(op)/new(t1) carry a
+  # Side = the engine/variant prefix; key = the workload. new(t1) carries a
   # two-token prefix and must be split before the generic first-underscore rule,
-  # else they would be misread as new_ rows and corrupt the columns.
+  # else it would be misread as new_ rows and corrupt the columns.
   row=$1;
   # Peak-RSS parallel rows (rss_<side>_<workload>, col2 = peak MB or "-") are
   # stored in a side array keyed exactly like the measured row, and do NOT
   # register a workload in order/seen (no phantom rows when only RSS is present).
   is_rss=0;
   if (row ~ /^rss_/) { is_rss=1; row=substr(row,5) }
-  if (row ~ /^new_op_/)      { side="new_op"; key=substr(row,8) }
-  else if (row ~ /^new_t1_/) { side="new_t1"; key=substr(row,8) }
+  if (row ~ /^new_t1_/) { side="new_t1"; key=substr(row,8) }
   else { p=index(row,"_"); side=substr(row,1,p-1); key=substr(row,p+1) }
   # Category by workload key: copy-in, serialize/copy-out, or plain query.
   if (key ~ /^copyin_/)                     cat="copyin";
@@ -1089,26 +1064,21 @@ END {
     printf "\n";
   }
 
-  # ---- 2. serialize + copy-out: three tables, identical engine columns, but a
+  # ---- 2. serialize + copy-out: tables with identical engine columns, but a
   # different baseline. The parallel new runs ~all threads, so new/pg includes
-  # the parallelism win; new(op)=ordered stream and new(t1)=single thread give
-  # the honest per-core comparison vs (single-threaded) pg that it hides.
-  show_op=have["serout","new_op"]; show_t1=have["serout","new_t1"];
+  # the parallelism win; new(t1)=single thread gives the honest per-core
+  # comparison vs (single-threaded) pg that it hides.
+  show_t1=have["serout","new_t1"];
   ne=0; for (c=1;c<=nc;c++) if (have["serout",cand[c]]) ext[++ne]=cand[c];
   print "";
   print "## serialize + copy-out  (MB/s; engine cell = rawMB/s (baseline/engine))";
   print "#   parallel new/pg ~= 17x is mostly parallelism (new uses all threads);";
-  print "#   new(op) = ordered single stream = the per-core picture. (new(t1) =";
-  print "#   forced-1-thread tracks it within noise; off by default, PERF_SER_T1=1.)";
+  print "#   new(t1) = forced single thread = the per-core picture (off by default, PERF_SER_T1=1).";
   print "";
   print "### A. baseline new (parallel, all threads)";
   serout_table("new", "new (MB/s)", ne);
-  if (show_op) {
-    print ""; print "### B. baseline new(op) (order-preserving, single ordered stream)";
-    serout_table("new_op", "new(op) MB/s", ne);
-  }
   if (show_t1) {
-    print ""; print "### C. baseline new(t1) (single thread)";
+    print ""; print "### B. baseline new(t1) (single thread)";
     serout_table("new_t1", "new(t1) MB/s", ne);
   }
 
@@ -1159,5 +1129,5 @@ echo "results: ${OUT_DIR}"
 if [[ "${PROFILE}" != "0" ]]; then
 	echo "profiles: top_symbols_<srv>_<workload>.txt (self time), top_stacks_* (callee graph),"
 	echo "          perf_*.data per query AND per new serialize/copy-out/copy-in cell"
-	echo "          (incl. new_op_*/new_t1_*); open with: perf report -i <file>"
+	echo "          (incl. new_t1_*); open with: perf report -i <file>"
 fi

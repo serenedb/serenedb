@@ -6,9 +6,6 @@ control substitution on
 # description: Test space reclamation of optimistic writing with a PK constraint violation.
 
 statement ok
-SET preserve_insertion_order=false;
-
-statement ok
 CREATE TABLE integers AS SELECT * FROM range(10000000) t(i);
 
 statement ok

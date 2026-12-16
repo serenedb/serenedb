@@ -5,10 +5,6 @@ control substitution on
 
 # description: COPY TO a compressed CSV or JSON file from many threads, in and out of order
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET threads=8;
 
@@ -16,9 +12,6 @@ statement ok
 CREATE TABLE pieces AS SELECT i, 'row ' || i || repeat('x', i % 50) AS s FROM range(400000) t(i);
 
 foreach compression gzip zstd
-
-statement ok
-SET preserve_insertion_order=false;
 
 statement ok
 COPY pieces TO '${__TEST_DIR__}/pieces_${compression}.csv' (FORMAT csv, HEADER, COMPRESSION ${compression});
@@ -40,9 +33,6 @@ query
 SELECT count(*), sum(i) FROM read_ndjson('${__TEST_DIR__}/pieces_${compression}.ndjson', compression='${compression}', columns={'i': 'BIGINT', 's': 'VARCHAR'})
 ----
 400000	79999800000
-
-statement ok
-SET preserve_insertion_order=true;
 
 statement ok
 COPY (FROM pieces ORDER BY i DESC) TO '${__TEST_DIR__}/pieces_ordered_${compression}.csv' (FORMAT csv, HEADER false, COMPRESSION ${compression});

@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test queries involving Common SubExpressions
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 create table test(a integer);
 
 statement ok
@@ -65,16 +62,16 @@ insert into test2 values ('hello'), ('world'), (NULL);
 query
 SELECT substring(a, 1, 3)=substring(a, 1, 3) FROM test2 ORDER BY 1
 ----
+t
+t
 NULL
-t
-t
 
 # now with GROUP BY clause
 query
 SELECT substring(a, 1, 3)=substring(a, 1, 3) AS b FROM test2 GROUP BY b ORDER BY b
 ----
-NULL
 t
+NULL
 
 query
 SELECT COALESCE(a, CASE WHEN (a // 0) > 0 THEN 1 WHEN (a // 0) < 0 THEN 2 END) FROM (VALUES (42)) t(a)

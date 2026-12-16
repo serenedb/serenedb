@@ -1,9 +1,5 @@
 show-column-names false
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # TODO: "Force storage" will use default storage version, but variant requires v1.5.0, so skip for now
 query
 select variant_typeof({'a': 42}::VARIANT);

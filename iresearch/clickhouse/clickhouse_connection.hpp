@@ -71,12 +71,6 @@ public:
 	//! carrying the SQL that failed.
 	[[noreturn]] static void ThrowError(const char *op, const std::string &sql, const std::exception &error);
 
-	//! Whether idle connections are cached for reuse across transactions/scans
-	//! (ch_connection_cache; on by default). When off, every lease opens a fresh
-	//! connection and returns drop immediately.
-	static void SetConnectionCache(bool enabled);
-	static bool ConnectionCacheEnabled();
-
 	bool IsOpen() const {
 		return client != nullptr;
 	}

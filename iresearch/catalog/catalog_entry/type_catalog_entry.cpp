@@ -42,21 +42,21 @@ TypeCatalogEntry::TypeCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema,
 	this->comment = info.comment;
 	this->tags = info.tags;
 	this->permissions = info.permissions;
-	const bool assigns_oids = catalog.IsSereneDBCatalog();
+	const bool serenedb_catalog = catalog.IsSereneDBCatalog();
 	if (domain_info) {
 		auto &oids = catalog.GetDatabase().GetDatabaseManager();
 		for (auto &constraint : domain_info->constraints) {
 			if (constraint->oid) {
 				oids.ClaimOid(constraint->oid);
-			} else if (assigns_oids && !internal) {
+			} else if (serenedb_catalog && !internal) {
 				constraint->oid = oids.NextOid();
 			}
 		}
 	}
-	if (postgres && !internal && user_type.id() == LogicalTypeId::ENUM && !user_type.HasAlias()) {
+	if (serenedb_catalog && !internal && user_type.id() == LogicalTypeId::ENUM && !user_type.HasAlias()) {
 		user_type = user_type.WithAlias(name.GetIdentifierName());
 	}
-	if (postgres && !internal) {
+	if (serenedb_catalog && !internal) {
 		auto extension_info = user_type.HasExtensionInfo() ? std::make_unique<ExtensionTypeInfo>(*user_type.GetExtensionInfo())
 		                                                   : std::make_unique<ExtensionTypeInfo>();
 		if (domain_info && ExtensionTypeInfo::GetCatalogOid(user_type) != oid) {

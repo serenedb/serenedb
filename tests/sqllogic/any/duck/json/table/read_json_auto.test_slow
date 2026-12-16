@@ -4,10 +4,6 @@ control substitution on
 
 # description: Read json files - schema detection
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # some arrow tests (python/pyarrow/tests/test_json.py) on their github
 # these are very similar to the pandas tests, so let's not copy those
 # instead of adding all of these files to data/test we just create them on the fly here

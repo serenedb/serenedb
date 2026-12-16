@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test BITSTRING_AGG operator
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # test tinyints
 statement ok
 CREATE TABLE tinyints(i TINYINT)

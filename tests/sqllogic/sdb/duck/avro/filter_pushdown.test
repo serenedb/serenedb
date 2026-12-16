@@ -5,15 +5,11 @@ control substitution on
 
 # description: filters pushed into read_avro decode the filtered columns first and the others only for surviving rows
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET threads=4
 
 statement ok
-COPY (SELECT i AS id, 'value_' || i AS s, CASE WHEN i % 10 = 0 THEN NULL ELSE [i, i + 1] END AS l, {'a': i % 3, 'b': 'x' || (i % 5)} AS r, (i % 7)::DOUBLE AS d FROM range(300000) t(i)) TO '${__TEST_DIR__}/filter.avro' (FORMAT avro, CODEC 'deflate');
+COPY (SELECT i AS id, 'value_' || i AS s, CASE WHEN i % 10 = 0 THEN NULL ELSE [i, i + 1] END AS l, {'a': i % 3, 'b': 'x' || (i % 5)} AS r, (i % 7)::DOUBLE AS d FROM range(300000) t(i) ORDER BY i) TO '${__TEST_DIR__}/filter.avro' (FORMAT avro, CODEC 'deflate');
 
 statement ok
 SET explain_output_format = 'CLI'

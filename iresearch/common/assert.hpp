@@ -46,19 +46,18 @@ namespace duckdb {
 	} while (false)
 #define D_ASSERT_IS_ENABLED
 
-// Runtime toggle for all debug Verify() calls (DataChunk, Vector,
-// ColumnBindingResolver, ColumnLifetimeAnalyzer, ...). When false,
-// Verify() methods guarded by DUCKDB_DEBUG_VERIFY_GUARD() become
-// no-ops. Settable via `SET debug_verification TO false;` so that
-// EXPLAIN plans stay readable and tests run faster in debug builds.
-
-#include <atomic>
+#include "iresearch/common/fault_points.hpp"
 
 namespace duckdb {
-inline std::atomic<bool> g_debug_verify_enabled = false; // NOLINT: intentionally mutable global
+inline bool DebugVerifyEnabled() {
+	SDB_IF_FAILURE("debug_verification") {
+		return true;
+	}
+	return false;
 }
+} // namespace duckdb
 
-#define DUCKDB_DEBUG_VERIFY_ENABLED() ::duckdb::g_debug_verify_enabled.load(std::memory_order_relaxed)
+#define DUCKDB_DEBUG_VERIFY_ENABLED() ::duckdb::DebugVerifyEnabled()
 
 // Place at the top of any Verify() method body
 // (inside #ifdef D_ASSERT_IS_ENABLED) to respect the global toggle.

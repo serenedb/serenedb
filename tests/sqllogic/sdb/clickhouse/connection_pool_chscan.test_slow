@@ -3,8 +3,7 @@ control substitution on
 # Connection pooling via the shared dbconnector pool (the PostgresConnectionPool
 # analog): each attached catalog owns a pool with Ping health checks on lease,
 # idle/lifetime reaping, and FORCE/WAIT/TRY acquire modes (ch_pool_* settings;
-# live reconfiguration via clickhouse_configure_pool). ch_connection_cache stays
-# as the dynamic kill switch: off = every lease is a fresh detached connection.
+# live reconfiguration via clickhouse_configure_pool).
 # Reuse itself is not directly observable, so this asserts the property that would
 # break if a reused connection were left in a bad state: many statements against one
 # attached catalog -- repeated full scans (each returns its drained connection to the
@@ -47,8 +46,11 @@ n
 6
 
 # Disable the cache: every lease opens fresh, returns drop -- still correct.
-statement ok
-SET ch_connection_cache = false;
+query
+SELECT max_connections FROM clickhouse_configure_pool(catalog_name := 'chpool', max_connections := 0);
+----
+max_connections
+0
 
 query
 SELECT count(*) AS n FROM chpool.chtest.widgets;
@@ -57,8 +59,11 @@ n
 5
 
 # Re-enable: pooling resumes, still correct.
-statement ok
-SET ch_connection_cache = true;
+query
+SELECT max_connections FROM clickhouse_configure_pool(catalog_name := 'chpool', max_connections := 4);
+----
+max_connections
+4
 
 query
 SELECT count(*) AS n FROM chpool.chtest.vedernikoff;

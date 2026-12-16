@@ -259,7 +259,7 @@ A query with `LIMIT` reads only as many files as it returns. A query that keeps 
 
 ### Read many files
 
-SereneDB reads several files at the same time, so their rows come back in any order. To get them in the order of the file list, turn on `preserve_insertion_order` (see [Insertion order](../reference/postgresql-compatibility/behavior-differences.md#insertion-order)), or sort them with `ORDER BY`.
+SereneDB reads several files at the same time, so their rows come back in any order (see [Insertion order](../reference/postgresql-compatibility/behavior-differences.md#insertion-order)). To get them in the order of the file list, sort them with `ORDER BY`.
 
 A file's content stays in memory while its row is processed. When the files being read at the same time would take more than a quarter of the [memory limit](../reference/settings.md#memory-limit), SereneDB reads fewer of them at a time, down to one.
 

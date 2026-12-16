@@ -2,10 +2,6 @@ show-column-names false
 
 # description: Test union limit
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 query rowsort
 SELECT 1 UNION ALL SELECT * FROM range(2, 100) UNION ALL SELECT 999 LIMIT 5;
 ----
@@ -25,7 +21,7 @@ when a=2 then 1
 when a=3 then 1
 
 query
-SELECT STRING_AGG(a, ' ') FROM (SELECT 'select count(case'a union all select 'when a='||range||' then 1' from range(2) union all select 'end) from t') tbl;
+SELECT STRING_AGG(a, ' ' ORDER BY o) FROM (SELECT 0 AS o, 'select count(case'a union all select 1 + range, 'when a='||range||' then 1' from range(2) union all select 9, 'end) from t') tbl;
 ----
 select count(case when a=0 then 1 when a=1 then 1 end) from t
 

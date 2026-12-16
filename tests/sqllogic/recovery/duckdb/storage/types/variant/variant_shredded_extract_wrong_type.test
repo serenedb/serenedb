@@ -6,10 +6,6 @@ control substitution on
 
 # description: Shredded VARIANT extraction checks payload types and preserves out-of-bounds NULLs
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # A key lookup on a shredded primitive used to treat the physical STRUCT wrapper as an OBJECT.
 statement ok
 CREATE TABLE shredded_booleans AS
@@ -26,10 +22,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 query
 SELECT DISTINCT vector_type(v) FROM shredded_booleans;
@@ -63,10 +55,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 query
 SELECT count(v[2]), count(v[2]::VARCHAR), count(v[2]::BIGINT),

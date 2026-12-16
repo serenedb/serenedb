@@ -5,10 +5,6 @@ control substitution on
 
 # description: Fix #5779: write subsection of list vector to Parquet
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE TABLE empty_lists(i INTEGER[]);
 

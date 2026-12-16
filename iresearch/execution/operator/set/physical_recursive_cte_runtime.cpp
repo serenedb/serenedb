@@ -697,8 +697,7 @@ static std::vector<std::shared_ptr<MetaPipeline>> GetActiveRecursiveMetaPipeline
                                                                         RecursiveCTEState &state) {
 	std::vector<std::shared_ptr<MetaPipeline>> meta_pipelines;
 	op.recursive_meta_pipeline->GetMetaPipelines(meta_pipelines, true, false);
-	if (!state.AllowsExecutorReuse() || !state.HasMaterializedInvariantPipelines() ||
-	    op.invariant_meta_pipelines.empty()) {
+	if (!state.HasMaterializedInvariantPipelines() || op.invariant_meta_pipelines.empty()) {
 		return meta_pipelines;
 	}
 
@@ -904,9 +903,8 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 
 	auto &gstate = sink_state->Cast<RecursiveCTEState>();
 	auto &executor = recursive_meta_pipeline->GetExecutor();
-	const auto allow_reuse = gstate.AllowsExecutorReuse();
 	const auto collect_metrics = gstate.GetMetrics().Enabled();
-	auto can_cache_invariant_meta_pipelines = allow_reuse && !invariant_meta_pipelines.empty();
+	auto can_cache_invariant_meta_pipelines = !invariant_meta_pipelines.empty();
 	if (collect_metrics && gstate.HasMaterializedInvariantPipelines()) {
 		for (auto &meta_pipeline : invariant_meta_pipelines) {
 			auto sink = meta_pipeline.get().GetSink();
@@ -948,11 +946,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 
 	ConfigureInvariantRecursiveBuildReuse(*this, can_cache_invariant_meta_pipelines);
 
-	if (!allow_reuse) {
-		gstate.GetScheduler().ClearExecutors();
-	}
-
-	const auto prepare_cached_executor_entries = !allow_reuse || !gstate.GetScheduler().HasExecutorEntries();
+	const auto prepare_cached_executor_entries = !gstate.GetScheduler().HasExecutorEntries();
 
 	// Materialize every state-local cache entry before events can run concurrently. Individual
 	// pipelines grow their stable executor vector after their source state has been reset. Reusable
@@ -1002,7 +996,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 		gstate.PromoteDistinctState(context.client, partition_count);
 	}
 	const auto epoch_start = collect_metrics ? TimePoint::Tick() : TimePoint();
-	auto inline_execution = allow_reuse && parallelism.IsInline();
+	auto inline_execution = parallelism.IsInline();
 
 	if (inline_execution) {
 		if (collect_metrics) {

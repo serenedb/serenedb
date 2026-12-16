@@ -867,15 +867,6 @@ idx_t QueryGraphManager::FindGraphComponent(RelationIndex relation) {
 	return component;
 }
 
-idx_t QueryGraphManager::GetGraphComponent(RelationIndex relation) const {
-	auto component = relation.index;
-	D_ASSERT(component < graph_component_roots.size());
-	while (graph_component_roots[component] != component) {
-		component = graph_component_roots[component];
-	}
-	return component;
-}
-
 void QueryGraphManager::ConnectGraphComponents(const JoinRelationSet &left, const JoinRelationSet &right) {
 	D_ASSERT(!left.Empty() && !right.Empty());
 	auto root = FindGraphComponent(left.relations[0]);
@@ -894,7 +885,7 @@ void QueryGraphManager::ConnectGraphComponents(const JoinRelationSet &left, cons
 }
 
 bool QueryGraphManager::ActivateRequiredCrossProducts() {
-	if (required_cross_products_activated || Settings::Get<DebugForceNoCrossProductSetting>(context)) {
+	if (required_cross_products_activated) {
 		return false;
 	}
 	required_cross_products_activated = true;
@@ -935,24 +926,8 @@ bool QueryGraphManager::ActivateRequiredCrossProducts() {
 	return added_edge;
 }
 
-bool QueryGraphManager::RequiresCrossProduct() const {
-	D_ASSERT(!graph_component_roots.empty());
-	auto root = GetGraphComponent(RelationIndex(0));
-	for (idx_t relation_idx = 1; relation_idx < graph_component_roots.size(); relation_idx++) {
-		if (GetGraphComponent(RelationIndex(relation_idx)) != root) {
-			return true;
-		}
-	}
-	return false;
-}
-
 bool QueryGraphManager::IsConnectionApplicable(const NeighborInfo &connection, const JoinRelationSet &left,
                                                const JoinRelationSet &right) const {
-	if ((connection.generated_cross_product ||
-	     (connection.join_operator && connection.join_operator->type == JoinOrderOperatorType::CROSS_PRODUCT)) &&
-	    Settings::Get<DebugForceNoCrossProductSetting>(context)) {
-		return false;
-	}
 	if (!connection.join_operator) {
 		return true;
 	}
@@ -990,8 +965,7 @@ bool QueryGraphManager::IsJoinOrderCandidate(optional_ptr<JoinOrderOperator> sel
 }
 
 bool QueryGraphManager::CanCreateCrossProduct(const JoinRelationSet &left, const JoinRelationSet &right) const {
-	if (Settings::Get<DebugForceNoCrossProductSetting>(context) || left.Empty() || right.Empty() ||
-	    inner_companion_roots.empty()) {
+	if (left.Empty() || right.Empty() || inner_companion_roots.empty()) {
 		return false;
 	}
 	auto root = inner_companion_roots[left.relations[0].index];

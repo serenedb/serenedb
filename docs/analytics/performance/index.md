@@ -40,19 +40,7 @@ If a workload runs slower than you expect, go through these checks. Each links t
 
 If you know of another common problem, click the _Report content issue_ link below and describe it along with its workaround.
 
-## The `preserve_insertion_order` option
-
-An import or export of Parquet or CSV data much larger than the available memory can fail with an out-of-memory error:
-
-```console
-Out of Memory Error: failed to allocate data of size ... (.../... used)
-```
-
-If it does, check that the [`preserve_insertion_order` setting](../../reference/settings.md) is `false`, its default:
-
-<SqlLogicTest id="analytics/performance/index/example_001" />
-
-With `false`, SereneDB may return the rows of a query without `ORDER BY` in any order, which can lower the memory it needs.
+<a id="the-preserve_insertion_order-option"></a>
 
 ## Filter conditions that can fail
 

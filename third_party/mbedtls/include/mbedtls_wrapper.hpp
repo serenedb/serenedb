@@ -90,10 +90,6 @@ class AESStateMBEDTLS : public duckdb::EncryptionState {
 			force_mbedtls = true;
 		}
 
-		void UndoForceMbedTLSUnsafe() {
-			force_mbedtls = false;
-		}
-
 
 	private:
 		DUCKDB_API void InitializeInternal(duckdb::EncryptionNonce &nonce, duckdb::const_data_ptr_t aad, duckdb::idx_t aad_len);
@@ -133,10 +129,6 @@ class AESStateMBEDTLS : public duckdb::EncryptionState {
 	public:
 		void ForceMbedTLSUnsafe() {
 			force_mbedtls_factory = true;
-		}
-
-		void UndoForceMbedTLSUnsafe() {
-			force_mbedtls_factory = false;
 		}
 
 	private:

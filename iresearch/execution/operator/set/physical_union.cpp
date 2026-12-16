@@ -1,6 +1,5 @@
 #include "iresearch/execution/operator/set/physical_union.hpp"
 
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/thread_context.hpp"
@@ -47,9 +46,6 @@ void PhysicalUnion::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipelin
 		order_matters = true;
 	}
 	if (sink) {
-		if (Settings::Get<PreserveInsertionOrderSetting>(current.GetClientContext()) && sink->SinkOrderDependent()) {
-			order_matters = true;
-		}
 		auto partition_info = sink->RequiredPartitionInfo();
 		if (partition_info.batch_index) {
 			order_matters = true;

@@ -4,7 +4,6 @@
 #include <set>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection_manager.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -136,9 +135,6 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 	if (temporary_memory_state.GetRemainingSize() == 0) {
 		// Sometimes set to 0 to denote end of state (before actually deleting the state)
 		SetReservation(temporary_memory_state, 0);
-	} else if (Settings::Get<DebugForceExternalSetting>(context)) {
-		// We're forcing external processing. Give it the minimum
-		SetReservation(temporary_memory_state, lower_bound);
 	} else if (!has_temporary_directory) {
 		// We cannot offload, so we cannot limit memory usage. Set reservation equal to the remaining size
 		SetReservation(temporary_memory_state, temporary_memory_state.GetRemainingSize());

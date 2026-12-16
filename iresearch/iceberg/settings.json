@@ -1,25 +1,5 @@
 [
   {
-    "name": "__iceberg_unsafe_struct_null_default_interp",
-    "description": "DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.",
-    "type": "VARCHAR",
-    "scope": "global",
-    "default_value": null,
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
-    "name": "debug_iceberg_enable_equality_deletes",
-    "description": "DANGEROUS TESTING-ONLY SETTING: when enabled, a DELETE on a v2 or v3 Iceberg table whose WHERE clause is a pure conjunction of equality predicates writes an Iceberg equality-delete file. Used to exercise the equality-delete read path.",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "superuser_read": true,
-    "is_debug": true
-  },
-  {
     "name": "iceberg_default_format_version",
     "description": "The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.",
     "type": "UBIGINT",
@@ -55,14 +35,6 @@
     "on_callbacks": [
       "set"
     ],
-    "superuser_read": true
-  },
-  {
-    "name": "iceberg_test_force_token_expiry",
-    "description": "DEBUG SETTING: force OAuth2 token expiry for testing automatic refresh",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
     "superuser_read": true
   },
   {

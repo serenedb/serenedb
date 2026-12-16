@@ -54,7 +54,7 @@ protected:
 private:
 	static ParsedHFUrl HFUrlParse(const std::string &url);
 	static std::string GetHFUrl(const ParsedHFUrl &url);
-	static std::string GetTreeUrl(const ParsedHFUrl &url, idx_t limit);
+	static std::string GetTreeUrl(const ParsedHFUrl &url);
 	static std::string GetFileUrl(const ParsedHFUrl &url);
 	static void SetParams(HTTPFSParams &params, const std::string &path, optional_ptr<FileOpener> opener);
 };

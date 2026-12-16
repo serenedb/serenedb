@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test force_quote
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # create a table
 statement ok
 CREATE TABLE test (col_a INTEGER, col_b VARCHAR(10), col_c VARCHAR(10));

@@ -4,7 +4,6 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/progress_verifier.hpp"
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
@@ -89,8 +88,6 @@ void PipelineExecutor::InitializeOperators() {
 }
 
 void PipelineExecutor::Reset() {
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(context.client);
-
 	// Reset execution flags
 	exhausted_pipeline = false;
 	finalized = false;
@@ -111,7 +108,7 @@ void PipelineExecutor::Reset() {
 
 	// Recreate local sink state (destroyed by PushFinalize)
 	if (pipeline.sink) {
-		if (!allow_reuse || !local_sink_state || !local_sink_state->SupportsReuse()) {
+		if (!local_sink_state || !local_sink_state->SupportsReuse()) {
 			local_sink_state = pipeline.sink->GetLocalSinkState(context);
 		} else {
 			local_sink_state->Reset(context, *pipeline.sink->sink_state);
@@ -135,7 +132,7 @@ void PipelineExecutor::Reset() {
 		global_source_state = pipeline.GetSourceState();
 		D_ASSERT(global_source_state);
 		// Recreate local source state (source data changed)
-		if (!allow_reuse || !local_source_state || !local_source_state->SupportsReuse()) {
+		if (!local_source_state || !local_source_state->SupportsReuse()) {
 			local_source_state = pipeline.source->GetLocalSourceState(context, *global_source_state);
 		} else {
 			local_source_state->Reset(context, *global_source_state);
@@ -147,7 +144,7 @@ void PipelineExecutor::Reset() {
 	for (idx_t i = 0; i < pipeline.operators.size(); i++) {
 		auto &current_operator = pipeline.operators[i].get();
 		if (i < intermediate_states.size()) {
-			if (!allow_reuse || !intermediate_states[i] || !intermediate_states[i]->SupportsReuse()) {
+			if (!intermediate_states[i] || !intermediate_states[i]->SupportsReuse()) {
 				intermediate_states[i] = current_operator.GetOperatorState(context);
 			} else {
 				intermediate_states[i]->Reset();

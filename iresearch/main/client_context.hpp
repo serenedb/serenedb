@@ -403,8 +403,7 @@ private:
 
 	//! Parse statements from a query
 	std::vector<std::unique_ptr<SQLStatement>> ParseStatementsInternal(ClientContextLock &lock, std::string_view query);
-	void StatementVerification(ClientContextLock &lock, std::unique_ptr<SQLStatement> &statement,
-	                           QueryParameters query_parameters);
+	void StatementVerification(std::unique_ptr<SQLStatement> &statement);
 
 	void InitialCleanup(ClientContextLock &lock);
 	//! Internal clean up, does not lock. Caller must hold the context_lock.
@@ -456,8 +455,6 @@ private:
 	std::shared_ptr<PreparedStatementData> CreatePreparedStatementInternal(ClientContextLock &lock,
 	                                                                  std::unique_ptr<SQLStatement> statement,
 	                                                                  const QueryParameters &parameters);
-
-	bool ErrorInvalidatesTransaction(ExceptionType type);
 
 private:
 	//! Lock on using the ClientContext in parallel

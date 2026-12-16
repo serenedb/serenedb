@@ -80,7 +80,7 @@ bool LogManager::CanScan(LoggingTargetTable table) {
 }
 
 LogManager::LogManager(DatabaseInstance &db, LogConfig config_p)
-    : config(std::move(config_p)), nop_logger(*this), db_instance(db) {
+    : config(std::move(config_p)), nop_logger(*this) {
 	PublishConfigInternal();
 	any_logging_enabled.store(config.enabled, std::memory_order_relaxed);
 	log_storage = std::make_unique<InMemoryLogStorage>(db);
@@ -110,13 +110,9 @@ RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingConte
 
 void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type, LogLevel log_level,
                                std::string_view log_message, const RegisteredLoggingContext &context) {
-	if (log_level == LogLevel::LOG_WARNING && Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
-		throw InvalidInputException(log_message);
-	} else {
-		absl::MutexLock lck(lock);
-		log_storage->WriteLogEntry(timestamp, log_level, log_type, log_message, context);
-		has_buffered_entries.store(true, std::memory_order_relaxed);
-	}
+	absl::MutexLock lck(lock);
+	log_storage->WriteLogEntry(timestamp, log_level, log_type, log_message, context);
+	has_buffered_entries.store(true, std::memory_order_relaxed);
 }
 
 void LogManager::SetConfig(DatabaseInstance &db, const LogConfig &config_p) {
@@ -193,13 +189,6 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 
 	if (config.storage == storage_name_to_lower) {
 		return;
-	}
-
-	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		auto &fs = FileSystem::GetFileSystem(db);
-		if (fs.SubSystemIsDisabled(LocalFileSystem().GetName())) {
-			throw InvalidConfigurationException("Can not enable file logging with the LocalFileSystem disabled");
-		}
 	}
 
 	// Flush the old storage, we are going to replace it.

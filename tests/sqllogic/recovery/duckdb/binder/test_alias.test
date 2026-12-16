@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test that aliases work properly in renaming columns
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE integers(i INTEGER);
 
 statement ok
@@ -15,9 +12,9 @@ INSERT INTO integers VALUES (1), (2), (3), (NULL)
 query
 SELECT i % 2 AS p, SUM(i) AS sum_i FROM integers GROUP BY p ORDER BY 1
 ----
-NULL	NULL
 0	2
 1	4
+NULL	NULL
 
 query
 SELECT alias(i % 2) AS p, alias(SUM(i)) AS sum_i FROM integers GROUP BY p ORDER BY 1

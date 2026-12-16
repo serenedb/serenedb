@@ -348,20 +348,20 @@ void OwnSequence(duckdb::SequenceCatalogEntry& sequence,
 
 }  // namespace
 
-SchemaSets::SchemaSets(OidIndex& oids)
-  : tables{oids, 0, true},
-    indexes{oids, 0, true},
-    table_functions{oids, 0, true},
-    copy_functions{oids, 0, true},
-    pragma_functions{oids, 0, true},
-    functions{oids, 0, true},
-    sequences{oids, 0, true},
-    collations{oids, 0, true},
-    coordinate_systems{oids, 0, true},
-    types{oids, 0, true},
-    tokenizers{oids, 0, true},
-    jobs{oids, 0, true},
-    schemas{oids, 0, true} {}
+SchemaSets::SchemaSets(bool case_sensitive, OidIndex& oids)
+  : tables{case_sensitive, oids, 0, true},
+    indexes{case_sensitive, oids, 0, true},
+    table_functions{case_sensitive, oids, 0, true},
+    copy_functions{case_sensitive, oids, 0, true},
+    pragma_functions{case_sensitive, oids, 0, true},
+    functions{case_sensitive, oids, 0, true},
+    sequences{case_sensitive, oids, 0, true},
+    collations{case_sensitive, oids, 0, true},
+    coordinate_systems{case_sensitive, oids, 0, true},
+    types{case_sensitive, oids, 0, true},
+    tokenizers{case_sensitive, oids, 0, true},
+    jobs{case_sensitive, oids, 0, true},
+    schemas{case_sensitive, oids, 0, true} {}
 
 Schema::Schema(duckdb::Catalog& catalog, duckdb::CreateSchemaInfo& info,
                duckdb::optional_ptr<duckdb::SchemaCatalogEntry> parent,
@@ -370,7 +370,8 @@ Schema::Schema(duckdb::Catalog& catalog, duckdb::CreateSchemaInfo& info,
   : duckdb::SchemaCatalogEntry{catalog, info, parent, std::move(schema_info)},
     _sets{std::move(sets)} {
   if (!_sets) {
-    _sets = std::make_shared<SchemaSets>(catalog.Cast<BaseCatalog>().Oids());
+    auto& base = catalog.Cast<BaseCatalog>();
+    _sets = std::make_shared<SchemaSets>(base.IsCaseSensitive(), base.Oids());
   }
 }
 
@@ -457,7 +458,7 @@ std::vector<EntrySet*> Schema::SiblingSets(duckdb::CatalogType type) {
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::SiblingEntry(
   duckdb::CatalogTransaction transaction, duckdb::CatalogType type,
   const duckdb::Identifier& name, bool types) {
-  if (!IsRelation(type)) {
+  if (!catalog.Cast<BaseCatalog>().IsCaseSensitive() || !IsRelation(type)) {
     return nullptr;
   }
   for (auto* set : SiblingSets(type)) {
@@ -487,7 +488,7 @@ void Schema::CheckRelationName(duckdb::CatalogTransaction transaction,
     ThrowEntryExists(
       type == duckdb::CatalogType::TYPE_ENTRY ? type : taken->type, entry_name);
   }
-  if (!IsRelation(type)) {
+  if (!catalog.Cast<BaseCatalog>().IsCaseSensitive() || !IsRelation(type)) {
     return;
   }
   for (auto* set : SiblingSets(type)) {
@@ -500,7 +501,8 @@ void Schema::CheckRoutineName(
   const duckdb::Identifier& name,
   const std::vector<std::unique_ptr<duckdb::MacroFunction>>& overloads) {
   using enum duckdb::CatalogType;
-  if (Transactions::Get().Replaying()) {
+  if (!catalog.Cast<BaseCatalog>().IsCaseSensitive() ||
+      Transactions::Get().Replaying()) {
     return;
   }
   SDB_IF_FAILURE("routine_signature_clash_unchecked") { return; }

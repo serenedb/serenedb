@@ -16,9 +16,6 @@ statement ok
 CALL enable_logging(level='warning');
 
 statement ok
-SET warnings_as_errors = True;
-
-statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by;
 
 statement ok
@@ -125,3 +122,8 @@ statement error
 Alter table my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform SET PARTITIONED BY (invalid(date));
 ----
 <REGEX>:.*Unrecognized transform.*
+
+
+query
+SELECT log_level, message FROM sdb_logs
+----

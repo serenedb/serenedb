@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/debug_progress_verification.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -44,7 +43,7 @@ enum class ProgressInvariant : uint8_t {
 //! and verifies that the reported progress is well-formed, monotonic, moving and complete
 class ProgressVerifier {
 public:
-	ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const std::string &ignore_list);
+	explicit ProgressVerifier(ClientContext &context);
 
 public:
 	//! Samples the progress of a pipeline after a non-empty source chunk was pushed through the pipeline
@@ -98,13 +97,10 @@ private:
 	void VerifyRun(PipelineTrace &trace);
 	void AddViolation(const PipelineTrace &trace, ProgressInvariant invariant, const std::string &operator_name,
 	                  std::string detail);
-	bool IsIgnored(const Violation &violation) const;
 	static bool FailsQuery(ProgressInvariant invariant);
 
 private:
 	ClientContext &context;
-	DebugProgressVerification mode;
-	irs::containers::NodeHashSet<std::string> ignore_list;
 
 	//! Protects the traces map and the violations
 	absl::Mutex lock;

@@ -48,8 +48,8 @@ namespace sdb::network::pg {
 // Two modes, decided by MakeWireCollector from the plan and the thread count:
 // - kDirect: a single sink thread encodes straight into the session's _send
 //   buffer -- no chains, no queue. Used whenever the result order is
-//   client-observable (PreserveInsertionOrder: preserve_insertion_order on, or
-//   any ORDER BY / TOP N), for single-threaded plans, and for paged Execute.
+//   client-observable (any ORDER BY / TOP N), for single-threaded plans, and
+//   for paged Execute.
 //   The single sink is the only _send producer for the drive (RowDescription
 //   goes out before, CommandComplete after), so its bytes are already in order;
 //   the completion wake hands the producer role back.

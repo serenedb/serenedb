@@ -3,7 +3,6 @@
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -32,26 +31,8 @@ OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(Physical
 	return OrderPreservationType::INSERTION_ORDER;
 }
 
-bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext &context, PhysicalOperator &plan) {
-	auto preservation_type = OrderPreservationRecursive(plan);
-	if (preservation_type == OrderPreservationType::FIXED_ORDER) {
-		// always need to maintain preservation order
-		return true;
-	}
-	if (preservation_type == OrderPreservationType::NO_ORDER) {
-		// never need to preserve order
-		return false;
-	}
-	// preserve insertion order - check flags
-	if (!Settings::Get<PreserveInsertionOrderSetting>(context)) {
-		// preserving insertion order is disabled by config
-		return false;
-	}
-	return true;
-}
-
 bool PhysicalPlanGenerator::PreserveInsertionOrder(PhysicalOperator &plan) {
-	return PreserveInsertionOrder(context, plan);
+	return OrderPreservationRecursive(plan) == OrderPreservationType::FIXED_ORDER;
 }
 
 bool PhysicalPlanGenerator::UseBatchIndex(ClientContext &context, PhysicalOperator &plan) {

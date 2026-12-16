@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/encryption_state.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
@@ -34,10 +35,16 @@ template <CryptoHashFunction FUNCTION>
 std::unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &, FunctionData *) {
 	auto &context = state.GetContext();
 	auto &config = DBConfig::GetConfig(context);
-	if (!config.options.force_mbedtls && config.encryption_util && config.encryption_util->SupportsHash(FUNCTION)) {
+	const bool force_mbedtls = [] {
+		SDB_IF_FAILURE("force_mbedtls") {
+			return true;
+		}
+		return false;
+	}();
+	if (!force_mbedtls && config.encryption_util && config.encryption_util->SupportsHash(FUNCTION)) {
 		return std::make_unique<LocalState>(config.encryption_util, FUNCTION);
 	}
-	return std::make_unique<LocalState>(context.db->GetMbedTLSUtil(config.options.force_mbedtls), FUNCTION);
+	return std::make_unique<LocalState>(context.db->GetMbedTLSUtil(force_mbedtls), FUNCTION);
 }
 
 struct StringData {

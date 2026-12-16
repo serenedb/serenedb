@@ -5,10 +5,6 @@ control substitution on
 
 # description: A local file of 2 MiB or more is read in place: projected ranges, counted bodies and batches larger than the memory limit
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 onlyif duckdb
 statement ok
 LOAD arrow
@@ -18,17 +14,17 @@ SET logging_storage = 'memory';
 
 statement ok
 COPY (SELECT i AS c0, i AS c1, i AS c2, i AS c3, i AS c4, i AS c5, i AS c6, i AS c7
-      FROM range(40000) t(i))
+      FROM range(40000) t(i) ORDER BY i)
 TO '${__TEST_DIR__}/mapped_one.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 40000);
 
 statement ok
 COPY (SELECT i AS c0, i AS c1, i AS c2, i AS c3, i AS c4, i AS c5, i AS c6, i AS c7
-      FROM range(40000) t(i))
+      FROM range(40000) t(i) ORDER BY i)
 TO '${__TEST_DIR__}/mapped_all.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 40000);
 
 statement ok
 COPY (SELECT i AS c0, i AS c1, i AS c2, i AS c3, i AS c4, i AS c5, i AS c6, i AS c7
-      FROM range(40000) t(i))
+      FROM range(40000) t(i) ORDER BY i)
 TO '${__TEST_DIR__}/mapped_cached.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 40000);
 
 statement ok
@@ -97,7 +93,7 @@ SELECT count(*) FROM (
 endloop
 
 statement ok
-COPY (SELECT range AS i, repeat('a', 100) AS p FROM range(100000))
+COPY (SELECT range AS i, repeat('a', 100) AS p FROM range(100000) ORDER BY range)
 TO '${__TEST_DIR__}/mapped_batch.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 100000);
 
 statement ok

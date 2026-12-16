@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test expressions with obsolete filters
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE integers(a INTEGER, b INTEGER)
 
 statement ok
@@ -15,12 +12,12 @@ INSERT INTO integers VALUES (1, 10), (2, 12), (3, 14), (4, 16), (5, NULL), (NULL
 query
 SELECT * FROM integers WHERE TRUE ORDER BY 1
 ----
-NULL	NULL
 1	10
 2	12
 3	14
 4	16
 5	NULL
+NULL	NULL
 
 # Obsolete filters that can be pruned
 query

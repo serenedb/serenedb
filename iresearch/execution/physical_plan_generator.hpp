@@ -116,7 +116,7 @@ public:
 	//! Whether or not we can (or should) use a batch-index based operator for executing the given sink
 	static bool UseBatchIndex(ClientContext &context, PhysicalOperator &plan);
 	//! Whether or not we should preserve insertion order for executing the given sink
-	static bool PreserveInsertionOrder(ClientContext &context, PhysicalOperator &plan);
+	static bool PreserveInsertionOrder(PhysicalOperator &plan);
 	//! The order preservation type of the given operator decided by recursively looking at its children
 	static OrderPreservationType OrderPreservationRecursive(PhysicalOperator &op);
 	//! Determine whether a child has a single value partitioning for the given expressions.
@@ -208,15 +208,11 @@ private:
 	PhysicalOperator &CreatePlanInternal(LogicalOperator &op);
 	PhysicalOperator &ResolveAndPlan(std::unique_ptr<LogicalOperator> logical);
 	std::unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator &logical);
-	bool PreserveInsertionOrder(PhysicalOperator &plan);
 	bool UseBatchIndex(PhysicalOperator &plan);
 	optional_ptr<PhysicalOperator> TryConsumeTopN(LogicalOperator &child, idx_t order_count,
 	                                              const std::vector<ProjectionIndex> &projection_map,
 	                                              const BoundLimitNode &limit, const BoundLimitNode &offset);
 	optional_ptr<PhysicalOperator> PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOperator &probe,
 	                                                PhysicalOperator &build);
-	optional_ptr<PhysicalOperator> PlanAsOfInequalityJoin(LogicalComparisonJoin &op, PhysicalOperator &probe,
-	                                                      PhysicalOperator &build, const idx_t lhs_cardinality,
-	                                                      const idx_t rhs_cardinality);
 };
 } // namespace duckdb

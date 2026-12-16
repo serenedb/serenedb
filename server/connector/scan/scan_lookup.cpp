@@ -32,7 +32,6 @@
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
 #include "connector/view_fast_path.h"
-#include "query/config.h"
 
 namespace sdb::connector {
 namespace {
@@ -219,8 +218,6 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
     info.source_row_id_columns = {kColumnIdentifierGeneratedPk};
     info.source_row_id_names = {
       bind.view ? FormatSourceRowId(*bind.view->fast_path) : "rowid"};
-    info.prefer_source_lookup =
-      GetBoolSetting(context, "sdb_lookup_join_source_hop");
   }
   return true;
 }

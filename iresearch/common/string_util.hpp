@@ -113,8 +113,6 @@ public:
 	//! Convert a string to Title Case
 	DUCKDB_API static std::string Title(std::string_view str);
 
-	DUCKDB_API static bool IsLower(std::string_view str);
-	DUCKDB_API static bool IsUpper(std::string_view str);
 
 	//! Case insensitive hash
 	static uint64_t CIHash(std::string_view str) {

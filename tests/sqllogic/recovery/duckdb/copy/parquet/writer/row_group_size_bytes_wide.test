@@ -5,18 +5,11 @@ control substitution on
 
 # description: ROW_GROUP_SIZE_BYTES must be honoured when a chunk is wider than the limit
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # 64 kB rows, so one vector is far wider than the 1 MB limit used below
 statement ok
 CREATE TABLE wide AS SELECT i, repeat(md5(i::VARCHAR), 2048)::BLOB AS payload FROM range(600) t(i)
 
 # the unordered sink
-statement ok
-SET preserve_insertion_order=false
-
 statement ok
 COPY wide TO '${__TEST_DIR__}/unordered.parquet' (FORMAT parquet, COMPRESSION uncompressed, ROW_GROUP_SIZE_BYTES 1000000)
 
@@ -26,9 +19,6 @@ SELECT max(row_group_bytes) < 1300000 FROM parquet_metadata('${__TEST_DIR__}/uno
 t
 
 # the order-preserving sink writes through repartitioning instead
-statement ok
-SET preserve_insertion_order=true
-
 statement ok
 COPY wide TO '${__TEST_DIR__}/ordered.parquet' (FORMAT parquet, COMPRESSION uncompressed, ROW_GROUP_SIZE_BYTES 1000000)
 

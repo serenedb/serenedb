@@ -20,7 +20,7 @@ statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.nested_nested_tbl;
 
 statement ok
-SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+SET sdb_faults = 'iceberg_struct_null_default_as_empty';
 
 statement ok
 create table my_datalake.default_${__DATABASE__}.nested_nested_tbl(
@@ -136,4 +136,4 @@ select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 3
 3	(test,"(1000,""(foo,bar,baz)"",-500)",)	36
 
 statement ok
-RESET __iceberg_unsafe_struct_null_default_interp;
+SET sdb_faults = '-iceberg_struct_null_default_as_empty';

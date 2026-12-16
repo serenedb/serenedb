@@ -8,9 +8,6 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CALL dbgen(sf=0.0001);
 
 statement ok

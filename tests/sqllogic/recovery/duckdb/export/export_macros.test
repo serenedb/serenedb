@@ -6,9 +6,6 @@ control substitution on
 # description: Test export of macro's
 
 statement ok
-set enable_macro_dependencies=true;
-
-statement ok
 BEGIN TRANSACTION
 
 statement ok

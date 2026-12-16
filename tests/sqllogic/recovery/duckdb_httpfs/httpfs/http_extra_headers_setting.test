@@ -6,10 +6,6 @@ control substitution on
 
 # description: Test extra HTTP headers from the extra_http_headers setting
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # FIXME: extra_http_headers is not yet in duckdb's autoload registry
 onlyif duckdb
 statement ok
@@ -78,10 +74,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 query
 SELECT (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-One'], (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-Three'];

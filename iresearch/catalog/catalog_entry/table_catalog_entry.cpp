@@ -12,7 +12,6 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/constraints/list.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -453,8 +452,7 @@ void TableCatalogEntry::BindUpdateConstraints(Binder &binder, LogicalGet &get, L
 	}
 	// for index updates we always turn any update into an insert and a delete
 	// we thus need all the columns to be available, hence we check if the update touches any index columns
-	const bool force_del_and_insert = Settings::Get<ForceUpdateToDelAndInsertSetting>(context);
-	update.update_is_del_and_insert = force_del_and_insert;
+	update.update_is_del_and_insert = false;
 	TableStorageInfo table_storage_info = GetStorageInfo(context);
 	for (auto index : table_storage_info.index_info) {
 		for (auto &column : update.columns) {

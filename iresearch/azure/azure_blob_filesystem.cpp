@@ -1,7 +1,6 @@
 #include "iresearch/azure/azure_blob_filesystem.hpp"
 
 #include "iresearch/azure/azure_duckdb_transport.hpp"
-#include "iresearch/azure/azure_http_state.hpp"
 #include "iresearch/azure/azure_storage_account_client.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"

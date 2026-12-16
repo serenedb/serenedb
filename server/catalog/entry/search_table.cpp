@@ -387,9 +387,10 @@ SearchTableEntry::SearchTableEntry(
   : duckdb::TableCatalogEntry{catalog, schema, info.Base()},
     _columns{std::move(info.Base().columns)},
     _storage{std::move(inherited_storage)},
-    _triggers{triggers ? std::move(triggers)
-                       : std::make_shared<EntrySet>(
-                           catalog.Cast<BaseCatalog>().Oids(), oid, true)},
+    _triggers{triggers
+                ? std::move(triggers)
+                : std::make_shared<EntrySet>(
+                    true, catalog.Cast<BaseCatalog>().Oids(), oid, true)},
     _tablespace{info.Base().tablespace_oid} {
   auto& oids = catalog.GetDatabase().GetDatabaseManager();
   for (duckdb::idx_t i = 0; i < _columns.LogicalColumnCount(); ++i) {
@@ -666,9 +667,7 @@ void SearchTableEntry::BindUpdateConstraints(duckdb::Binder&,
                                              duckdb::ClientContext& context) {
   update.update_column_count = update.columns.size();
   update.update_is_del_and_insert =
-    update.capture_old_rows ||
-    duckdb::Settings::Get<duckdb::ForceUpdateToDelAndInsertSetting>(context) ||
-    !PatchesColumns(update.columns);
+    update.capture_old_rows || !PatchesColumns(update.columns);
   if (update.update_is_del_and_insert || update.return_chunk) {
     duckdb::LogicalUpdate::BindAllColumns(*this, get, proj, update);
   }

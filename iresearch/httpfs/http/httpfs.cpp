@@ -103,10 +103,7 @@ private:
 		FileOpener::TryGetCurrentSetting(opener, "http_keep_alive", result->keep_alive, info);
 		FileOpener::TryGetCurrentSetting(opener, "enable_curl_server_cert_verification",
 		                                 result->enable_curl_server_cert_verification, info);
-		FileOpener::TryGetCurrentSetting(opener, "enable_server_cert_verification",
-		                                 result->enable_server_cert_verification, info);
 		FileOpener::TryGetCurrentSetting(opener, "ca_cert_file", result->ca_cert_file, info);
-		FileOpener::TryGetCurrentSetting(opener, "hf_max_per_page", result->hf_max_per_page, info);
 		FileOpener::TryGetCurrentSetting(opener, "unsafe_disable_etag_checks", result->unsafe_disable_etag_checks,
 		                                 info);
 		FileOpener::TryGetCurrentSetting(opener, "s3_version_id_pinning", result->s3_version_id_pinning, info);
@@ -1258,10 +1255,6 @@ HTTPFileHandle::~HTTPFileHandle() {
 }
 
 void HTTPFileHandle::Close() {
-}
-
-std::string HTTPFSUtil::GetName() const {
-	return "HTTPFS";
 }
 
 } // namespace duckdb

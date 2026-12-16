@@ -4,10 +4,6 @@ control comparemode duckdb
 
 # description: create_external_resource — blocking create + status poll, baseline enforcement, deleter binding
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Mock recipe callbacks (non-TEMP macros, visible instance-wide to the internal connection).
 statement ok
 CREATE MACRO mock_create(p) AS TABLE SELECT MAP {'id': 'r1'} AS handle;
@@ -139,8 +135,6 @@ SELECT * FROM create_external_resource('nonmap_handle@local');
 <REGEX>:.*must return a MAP in its 'handle' column.*
 
 
-# The blocking poll loop stays interruptible: a never-ready resource must surface max_execution_time
-# (and, interactively, Ctrl-C) rather than hang until the internal readiness timeout.
 statement ok
 CREATE MACRO stuck_status(h) AS TABLE SELECT 'pending' AS state, MAP {'uri':'u','attached_db_type':'quack'} AS result;
 
@@ -148,16 +142,16 @@ statement ok
 CALL register_external_resource_type('stuck@local', kind := 'catalog', create_function := 'mock_create', status_function := 'stuck_status');
 
 statement ok
-SET max_execution_time = 500;
+SET statement_timeout = 500;
 
 statement error
 SELECT * FROM create_external_resource('stuck@local');
 ----
-<REGEX>:.*maximum execution time.*
+db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-SET max_execution_time = 0;
+SET statement_timeout = 0;
 
 # Both are range-checked at bind time. A negative timeout would silently mean 'wait forever' and a huge one
 # would overflow the poll loop's deadline arithmetic; a poll interval below 1s would busy-spin on status.

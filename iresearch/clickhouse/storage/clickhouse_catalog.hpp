@@ -75,7 +75,7 @@ public:
 	}
 
 	//! The shared dbconnector connection pool (the PostgresConnectionPool analog).
-	//! Lease with GetConnectionPool().GetConnection(); the RAII PooledConnection
+	//! Lease with GetConnectionPool().Acquire(); the RAII PooledConnection
 	//! returns to the pool on destruction. A connection that errored or was
 	//! abandoned mid-stream must be Invalidate()d by its holder before release,
 	//! or it would poison the next lease (Ping() at lease time is the backstop).

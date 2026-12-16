@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Issue #2701: Nested selecting max from column values gives dependent join internal error
 
-statement ok
-SET default_null_order='nulls_first';
-
 # basic correlated VALUES clause in subquery
 statement ok
 CREATE TABLE test AS SELECT CAST((i % 10) AS INTEGER) AS i, CAST(((i * 2) % 10) AS INTEGER) AS j FROM generate_series(0, 9, 1) tbl(i);
@@ -50,28 +47,28 @@ INSERT INTO integers VALUES (1), (2), (3), (NULL);
 query
 SELECT (SELECT max(x) FROM (VALUES ((SELECT i))) tbl(x)) FROM integers ORDER BY i;
 ----
-NULL
 1
 2
 3
+NULL
 
 # correlated values list within correlated values list
 query
 SELECT (SELECT max(x) FROM (VALUES ((SELECT * FROM (VALUES (i)) tbl3(x)))) tbl(x)) FROM integers ORDER BY i;
 ----
-NULL
 1
 2
 3
+NULL
 
 # join between correlated values lists
 query
 SELECT (SELECT max(x) FROM (VALUES (i)) tbl(x) JOIN (VALUES (i)) tbl2(x) USING (x)) FROM integers ORDER BY i;
 ----
-NULL
 1
 2
 3
+NULL
 
 # many rows
 statement ok

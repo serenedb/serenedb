@@ -2,10 +2,6 @@ show-column-names false
 
 # description: Test hugeint bitpacking at multiple bitwidths
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # This test defaults to another compression function for smaller block sizes,
 # because the bitpacking groups no longer fit the blocks.
 #             bit-width < 32

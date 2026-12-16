@@ -50,12 +50,12 @@ class ClusterCatalog final : public BaseCatalog {
   ClusterCatalog(duckdb::AttachedDatabase& db, ServerDirectory layout)
     : BaseCatalog{db, false},
       _layout{std::move(layout)},
-      _roles{_oids, 0, true},
-      _databases{_oids, 0, true},
-      _origins{_oids},
-      _tablespaces{_oids},
-      _temporary_secrets{_oids},
-      _persistent_secrets{_oids} {}
+      _roles{true, _oids, 0, true},
+      _databases{true, _oids, 0, true},
+      _origins{true, _oids},
+      _tablespaces{true, _oids},
+      _temporary_secrets{true, _oids},
+      _persistent_secrets{true, _oids} {}
 
   void Initialize(bool load_builtin) final;
 

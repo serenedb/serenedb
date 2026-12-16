@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test string updates with many strings
 
-statement ok
-SET default_null_order='nulls_first';
-
 # create a table
 connection con1
 statement ok
@@ -61,19 +58,19 @@ connection con1
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 a
 b
 c
+NULL
 
 connection con2
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 a
 b
 c
+NULL
 
 # test update of string column in another transaction
 connection con1
@@ -89,19 +86,19 @@ connection con1
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 aa
 b
 c
+NULL
 
 connection con2
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 a
 b
 c
+NULL
 
 # now roll it back
 connection con1
@@ -113,19 +110,19 @@ connection con1
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 a
 b
 c
+NULL
 
 connection con2
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 a
 b
 c
+NULL
 
 # this time do the same but commit it
 connection con1
@@ -137,16 +134,16 @@ connection con1
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 aa
 b
 c
+NULL
 
 connection con2
 query
 SELECT DISTINCT a FROM test ORDER BY a
 ----
-NULL
 aa
 b
 c
+NULL

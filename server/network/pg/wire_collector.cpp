@@ -343,21 +343,11 @@ std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   }
   auto& physical_plan = *data.physical_plan;
   auto& root = physical_plan.Root();
-  // Parallel (workers encode into a completion-order queue the session splices)
-  // only when it pays: the plan actually runs multi-threaded AND its output
-  // order is not client-observable. Everything else is Direct (a single sink
-  // encoding straight into _send) -- a paged portal, a plan that won't
-  // parallelize (single-thread pool or a non-parallel source), or any plan
-  // whose order DuckDB preserves: preserve_insertion_order on, or an ORDER BY /
-  // TOP N (PreserveInsertionOrder returns true on FIXED_ORDER regardless of the
-  // setting). Flipping preserve_insertion_order off then routes plain scans to
-  // Parallel with no wire-code change; ORDER BY stays Direct.
   auto& plan = ExecutedPlan(root);
-  ctx->mode =
-    !ctx->paged && PlanRunsParallel(context, plan) &&
-        !duckdb::PhysicalPlanGenerator::PreserveInsertionOrder(context, plan)
-      ? WireSinkContext::Mode::Parallel
-      : WireSinkContext::Mode::Direct;
+  ctx->mode = !ctx->paged && PlanRunsParallel(context, plan) &&
+                  !duckdb::PhysicalPlanGenerator::PreserveInsertionOrder(plan)
+                ? WireSinkContext::Mode::Parallel
+                : WireSinkContext::Mode::Direct;
   return std::make_unique<PhysicalPgWireCollector>(physical_plan, data, ctx);
 }
 

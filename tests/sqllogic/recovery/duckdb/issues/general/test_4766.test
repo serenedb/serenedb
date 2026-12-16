@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Issue 4766: Incorrect results in Query..
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 create table test as
 with cte1 as (
     select '01234567890' s
@@ -31,16 +28,6 @@ order by random();
 query
 select * from test order by s
 ----
-NULL
-NULL
-NULL
-NULL
-NULL
-NULL
-NULL
-NULL
-NULL
-NULL
 01234567890
 01234567890
 01234567890
@@ -61,3 +48,13 @@ NULL
 012345678901
 012345678901
 012345678901
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL

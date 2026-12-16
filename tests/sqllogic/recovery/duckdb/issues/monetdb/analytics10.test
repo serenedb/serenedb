@@ -6,9 +6,6 @@ hash-threshold 98
 # description: MonetDB Test for grouping sets
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE tbl_ProductSales (ColID int, Product_Category  varchar(64), Product_Name  varchar(64), TotalSales int)
 
 statement ok
@@ -204,9 +201,9 @@ FROM tbl_ProductSales
 GROUP BY ROLLUP(Product_Category), 1+1
 ORDER BY 1, 2
 ----
-NULL	1200
 Fashion	600
 Game	600
+NULL	1200
 
 query rowsort
 SELECT

@@ -4,13 +4,6 @@ control comparemode duckdb
 
 # Test arrays that span row groups
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
-statement ok
-pragma preserve_insertion_order=true
-
 statement ok
 CREATE TABLE tbl1 AS SELECT array_value(a, a) FROM range(0,122881) AS r1(a)
 

@@ -4,10 +4,6 @@ control substitution on
 
 # description: Write maps
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # int -> int map
 statement ok
 CREATE TABLE int_maps(m MAP(INTEGER,INTEGER));

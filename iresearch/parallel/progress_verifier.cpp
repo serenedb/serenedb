@@ -3,7 +3,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
-#include <absl/strings/str_split.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
@@ -26,11 +25,7 @@ static constexpr idx_t MIN_ROWS_GRANULARITY = 16384;
 //! Maximum deviation between the source progress and the fraction of rows produced
 static constexpr double MAX_INACCURACY = 0.5;
 
-ProgressVerifier::ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const std::string &ignore_str)
-    : context(context), mode(mode) {
-	for (std::string_view entry : absl::StrSplit(ignore_str, ',', absl::SkipWhitespace())) {
-		ignore_list.insert(absl::AsciiStrToUpper(absl::StripAsciiWhitespace(entry)));
-	}
+ProgressVerifier::ProgressVerifier(ClientContext &context) : context(context) {
 }
 
 std::string ProgressVerifier::OperatorName(const PhysicalOperator &op) {
@@ -313,13 +308,6 @@ void ProgressVerifier::AddViolation(const PipelineTrace &trace, ProgressInvarian
 	violations.push_back(std::move(violation));
 }
 
-bool ProgressVerifier::IsIgnored(const Violation &violation) const {
-	auto invariant = magic_enum::enum_name(violation.invariant);
-	return ignore_list.count(invariant) > 0 ||
-	       ignore_list.count(absl::StrCat(invariant, ":", violation.operator_name)) > 0 ||
-	       ignore_list.count(absl::StrCat("*:", violation.operator_name)) > 0;
-}
-
 std::string ProgressVerifier::Finalize(const std::vector<std::shared_ptr<Pipeline>> &pipelines) {
 	for (auto &pipeline : pipelines) {
 		optional_ptr<PipelineTrace> trace;
@@ -350,24 +338,21 @@ std::string ProgressVerifier::Finalize(const std::vector<std::shared_ptr<Pipelin
 
 	absl::MutexLock guard(lock);
 	std::string error;
-	std::string failing_keys;
 	for (auto &violation : violations) {
 		auto invariant = magic_enum::enum_name(violation.invariant);
-		if (mode != DebugProgressVerification::ERROR || !FailsQuery(violation.invariant) || IsIgnored(violation)) {
+		if (!FailsQuery(violation.invariant)) {
 			DUCKDB_LOG(context, ProgressVerificationLogType, invariant, violation.operator_name, violation.pipeline,
 			           violation.detail);
 			continue;
 		}
 		absl::StrAppend(&error, "\n- ", invariant, " [", violation.operator_name, "] in pipeline ", violation.pipeline,
 		                ": ", violation.detail);
-		absl::StrAppend(&failing_keys, failing_keys.empty() ? "" : ",", invariant, ":", violation.operator_name);
 	}
 	violations.clear();
 	if (error.empty()) {
 		return error;
 	}
-	return absl::StrCat("Progress verification failed:", error, "\nIgnore with SET debug_verify_progress_ignore='",
-	                    failing_keys, "'");
+	return absl::StrCat("Progress verification failed:", error);
 }
 
 } // namespace duckdb

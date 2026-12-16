@@ -2,10 +2,18 @@ show-column-names false
 
 # description: Test DISTINCT ON non-integer literal
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=true;
 
+onlyif duckdb
 query
 SELECT DISTINCT ON ('string') 'x' AS c02;
 ----
 x
+
+skipif duckdb
+statement error
+SELECT DISTINCT ON ('string') 'x' AS c02;
+----
+db error: ERROR: DISTINCT ON non-integer literal has no effect.

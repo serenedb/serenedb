@@ -4,9 +4,6 @@ control comparemode duckdb
 
 # description: Test parallel non order-preserving insert
 
-statement ok
-PRAGMA preserve_insertion_order=false
-
 query
 CREATE TABLE integers AS SELECT * FROM range(1000000) tbl(i);
 ----

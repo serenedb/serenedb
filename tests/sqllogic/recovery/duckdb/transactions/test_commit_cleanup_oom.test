@@ -6,9 +6,6 @@ control substitution on
 # description: Test that OOM during post-commit cleanup does not corrupt transaction state or cause crashes
 
 statement ok
-SET preserve_insertion_order = false;
-
-statement ok
 SET threads = 1;
 
 statement ok

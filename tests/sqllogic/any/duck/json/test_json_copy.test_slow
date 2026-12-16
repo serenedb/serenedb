@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test JSON COPY
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # test automatic detection even with .gz
 statement ok
 create table integers as select 42 i

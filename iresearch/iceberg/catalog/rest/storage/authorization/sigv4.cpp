@@ -1,6 +1,7 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4.hpp"
 
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
@@ -108,11 +109,9 @@ namespace {
 
 //! Test hook mirroring OAuth2Authorization::IsTokenExpiredUnlocked, so a test can observe a
 //! refresh without waiting out the interval.
-bool ForceExpiry(ClientContext &context) {
-	Value force_expiry_val;
-	if (context.TryGetCurrentSetting("iceberg_test_force_token_expiry", force_expiry_val)) {
-		return !force_expiry_val.IsNull() && force_expiry_val.type().id() == LogicalTypeId::BOOLEAN &&
-		       force_expiry_val.GetValue<bool>();
+bool ForceExpiry() {
+	SDB_IF_FAILURE("iceberg_force_token_expiry") {
+		return true;
 	}
 	return false;
 }
@@ -126,7 +125,7 @@ void SIGV4Authorization::MaybeRefreshSecret(ClientContext &context) {
 	}
 	std::lock_guard<absl::Mutex> guard(refresh_mutex, std::adopt_lock);
 
-	if (!ForceExpiry(context)) {
+	if (!ForceExpiry()) {
 		auto elapsed =
 		    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - last_refresh_time)
 		        .count();

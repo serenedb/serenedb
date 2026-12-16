@@ -2,10 +2,6 @@ show-column-names false
 
 control substitution on
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 copy (select 42 as x) to '${__TEST_DIR__}/foo';
 

@@ -8,9 +8,6 @@ control substitution on
 statement ok
 SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
 
-statement ok
-SET azure_http_stats = true;
-
 # -----------------------------------------------------------------------------
 # Baseline: explicit (non-wildcard) path
 #
@@ -24,7 +21,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet';
 ----
-analyzed_plan	<REGEX>:.*Azure HTTP Stats.*\#HEAD\: [1-9].*
+analyzed_plan	<REGEX>:.*HTTPFS HTTP Stats.*\#HEAD\: [1-9].*
 
 # -----------------------------------------------------------------------------
 # ETag prefill: glob (wildcard) path skips the HEAD
@@ -37,4 +34,4 @@ analyzed_plan	<REGEX>:.*Azure HTTP Stats.*\#HEAD\: [1-9].*
 query
 EXPLAIN ANALYZE SELECT sum(l_orderkey) FROM 'az://testing-private/l*.parquet';
 ----
-analyzed_plan	<REGEX>:.*Azure HTTP Stats.*\#HEAD\: 0.*GET.*
+analyzed_plan	<REGEX>:.*HTTPFS HTTP Stats.*\#HEAD\: 0.*GET.*

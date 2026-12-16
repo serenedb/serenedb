@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test the json_geometry_format setting
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # GEOMETRY is written as WKT by default, so existing output is unchanged
 query
 SELECT current_setting('json_geometry_format');

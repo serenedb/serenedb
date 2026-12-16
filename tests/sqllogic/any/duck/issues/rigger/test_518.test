@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Issue 518
 
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops=true;
 
@@ -18,12 +19,21 @@ INSERT INTO t0(c0) VALUES (0);
 statement ok
 INSERT INTO t1(c0) VALUES (0), (0), (1), (-1);
 
+onlyif duckdb
 query rowsort
 SELECT LN(t1.c0) FROM t0, t1 WHERE LN(t1.c0) < t0.c0;
 ----
 -Infinity
 -Infinity
 
+skipif duckdb
+statement error
+SELECT LN(t1.c0) FROM t0, t1 WHERE LN(t1.c0) < t0.c0;
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+onlyif duckdb
 query
 SELECT t1.c0, LN(t1.c0) FROM t1 ORDER BY t1.c0;
 ----
@@ -31,3 +41,9 @@ SELECT t1.c0, LN(t1.c0) FROM t1 ORDER BY t1.c0;
 0	-Infinity
 0	-Infinity
 1	0
+
+skipif duckdb
+statement error
+SELECT t1.c0, LN(t1.c0) FROM t1 ORDER BY t1.c0;
+----
+<REGEX>:.*cannot take logarithm.*

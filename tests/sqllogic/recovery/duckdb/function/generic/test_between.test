@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test between statement
 
-statement ok
-SET default_null_order='nulls_first';
-
 # test constant BETWEEN statement
 # simple between
 query
@@ -69,24 +66,24 @@ INSERT INTO integers VALUES (1), (2), (3), (NULL)
 query
 SELECT i BETWEEN 1 AND 2 FROM integers ORDER BY i
 ----
-NULL
 t
 t
 f
+NULL
 
 query
 SELECT i BETWEEN NULL AND 2 FROM integers ORDER BY i
 ----
 NULL
 NULL
-NULL
 f
+NULL
 
 query
 SELECT i BETWEEN 2 AND NULL FROM integers ORDER BY i
 ----
-NULL
 f
+NULL
 NULL
 NULL
 

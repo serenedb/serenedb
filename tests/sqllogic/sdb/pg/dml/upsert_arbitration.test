@@ -105,24 +105,8 @@ MERGE_INTO
       MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
-statement ok
-SET debug_force_update_to_del_and_insert = true;
-
-
-query
-EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_rep VALUES (1, 1, 'e');
-----
-QUERY PLAN
-INSERT On Conflict: REPLACE
-  COLUMN_DATA_SCAN (est=1)
-
-
 statement count 2
 INSERT OR REPLACE INTO ua_rep VALUES (1, 13, 'xz'), (6, 60, 'u');
-
-
-statement ok
-RESET debug_force_update_to_del_and_insert;
 
 
 query
@@ -364,34 +348,8 @@ k	a	b
 6	60	d
 
 
-statement ok
-SET debug_force_update_to_del_and_insert = true;
-
-
-query
-EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
-----
-QUERY PLAN
-MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
-    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
-      IRESEARCH_SCAN (est=6) Table: ua_part; Projections: k, k, b, rowid
-      PROJECTION (est=1) Projections: k, a, 'd'
-        COLUMN_DATA_SCAN (est=1)
-  UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE
-    PROJECTION (est=1) Projections: #3, #4, #5, #6
-      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
-  INSERT
-    PROJECTION (est=1) Projections: #0, #1, #2
-      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
-
-
 statement count 1
 INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
-
-
-statement ok
-RESET debug_force_update_to_del_and_insert;
 
 
 query
@@ -511,33 +469,8 @@ C	4
 a	3
 
 
-statement ok
-SET debug_force_update_to_del_and_insert = true;
-
-
-query
-EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
-----
-QUERY PLAN
-MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, a, #0, rowid
-    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
-      IRESEARCH_SCAN (est=3) Table: ua_nocase; Projections: k, k, rowid
-      COLUMN_DATA_SCAN (est=1)
-  UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE
-    PROJECTION (est=1) Projections: #2, #3, #4
-      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
-  INSERT
-    PROJECTION (est=1) Projections: #0, #1
-      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
-
-
 statement count 1
 INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
-
-
-statement ok
-RESET debug_force_update_to_del_and_insert;
 
 
 query

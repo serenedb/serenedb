@@ -6,9 +6,6 @@ control substitution on
 # description: Test trigonometric function
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE numbers(n DOUBLE)
 
 statement ok
@@ -17,242 +14,242 @@ INSERT INTO numbers VALUES (-42),(-1),(0), (1), (42), (NULL)
 query
 SELECT cast(SIN(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 917
 -841
 0
 841
 -917
+NULL
 
 query
 SELECT cast(SIN(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 917
 -841
 0
 841
 -917
+NULL
 
 query
 SELECT cast(SIN(n::integer)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 917
 -841
 0
 841
 -917
+NULL
 
 query
 SELECT cast(SIN(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 917
 -841
 0
 841
 -917
+NULL
 
 query
 SELECT cast(SIN(n::float)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 917
 -841
 0
 841
 -917
+NULL
 
 query
 SELECT cast(SIN(n::double)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 917
 -841
 0
 841
 -917
+NULL
 
 query
 SELECT cast(COS(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -400
 540
 1000
 540
 -400
+NULL
 
 query
 SELECT cast(COS(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -400
 540
 1000
 540
 -400
+NULL
 
 query
 SELECT cast(COS(n::integer)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -400
 540
 1000
 540
 -400
+NULL
 
 query
 SELECT cast(COS(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -400
 540
 1000
 540
 -400
+NULL
 
 query
 SELECT cast(COS(n::float)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -400
 540
 1000
 540
 -400
+NULL
 
 query
 SELECT cast(COS(n::double)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -400
 540
 1000
 540
 -400
+NULL
 
 query
 SELECT cast(TAN(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -2291
 -1557
 0
 1557
 2291
+NULL
 
 query
 SELECT cast(TAN(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -2291
 -1557
 0
 1557
 2291
+NULL
 
 query
 SELECT cast(TAN(n::integer)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -2291
 -1557
 0
 1557
 2291
+NULL
 
 query
 SELECT cast(TAN(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -2291
 -1557
 0
 1557
 2291
+NULL
 
 query
 SELECT cast(TAN(n::float)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -2291
 -1557
 0
 1557
 2291
+NULL
 
 query
 SELECT cast(TAN(n::double)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -2291
 -1557
 0
 1557
 2291
+NULL
 
 query
 SELECT cast(ATAN(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -1547
 -785
 0
 785
 1547
+NULL
 
 query
 SELECT cast(ATAN(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -1547
 -785
 0
 785
 1547
+NULL
 
 query
 SELECT cast(ATAN(n::integer)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -1547
 -785
 0
 785
 1547
+NULL
 
 query
 SELECT cast(ATAN(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -1547
 -785
 0
 785
 1547
+NULL
 
 query
 SELECT cast(ATAN(n::float)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -1547
 -785
 0
 785
 1547
+NULL
 
 query
 SELECT cast(ATAN(n::double)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -1547
 -785
 0
 785
 1547
+NULL
 
 query
 SELECT cast(ASIN(n::tinyint)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
@@ -392,65 +389,62 @@ SELECT cast(COT(n::double)*1000 as bigint) FROM numbers  WHERE n > 0.1 OR N < -0
 query
 SELECT cast(ATAN2(n::tinyint, 42)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -785
 -24
 0
 24
 785
+NULL
 
 query
 SELECT cast(ATAN2(n::smallint, 42)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -785
 -24
 0
 24
 785
+NULL
 
 query
 SELECT cast(ATAN2(n::integer, 42)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -785
 -24
 0
 24
 785
+NULL
 
 query
 SELECT cast(ATAN2(n::bigint, 42)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -785
 -24
 0
 24
 785
+NULL
 
 query
 SELECT cast(ATAN2(n::float, 42)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -785
 -24
 0
 24
 785
+NULL
 
 query
 SELECT cast(ATAN2(n::double, 42)*1000 as bigint) FROM numbers ORDER BY n
 ----
-NULL
 -785
 -24
 0
 24
 785
-
-statement ok
-SET ieee_floating_point_ops = false;
+NULL
 
 statement error
 select asin(-2);
@@ -498,23 +492,23 @@ select atanh(1), atanh(-1);
 ----
 Infinity	-Infinity
 
-statement ok
-SET ieee_floating_point_ops = true;
-
-query
+statement error
 select asin(2), acos(2), atanh(2), atanh(1), atanh(-1);
 ----
-NaN	NaN	NaN	Infinity	-Infinity
+db error: ERROR: ASIN is undefined outside [-1,1]
 
-query
+
+statement error
 select sin('inf'::DOUBLE), cos('inf'::DOUBLE), tan('inf'::DOUBLE), cot('inf'::DOUBLE);
 ----
-NaN	NaN	NaN	NaN
+db error: ERROR: input value inf is out of range for numeric function
 
-query
+
+statement error
 select cot(0::DOUBLE), cot(-0::DOUBLE);
 ----
-Infinity	-Infinity
+db error: ERROR: input value 0.000000 is out of range for numeric function cotangent
+
 
 query
 select atanh(-0.5), atanh(0), atanh(0.5);

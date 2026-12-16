@@ -4,7 +4,6 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/opener_file_system.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -99,9 +98,6 @@ public:
 	}
 	BufferHandle Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) override {
 		return buffer_manager.Pin(context, handle);
-	}
-	void Prefetch(QueryContext context, std::vector<std::shared_ptr<BlockHandle>> &handles) override {
-		return buffer_manager.Prefetch(context, handles);
 	}
 	void Unpin(BlockMemory &memory) override {
 		return buffer_manager.Unpin(memory);
@@ -251,10 +247,6 @@ ClientData::ClientData(ClientContext &context, std::shared_ptr<AttachedDatabase>
 	auto &db = DatabaseInstance::GetDatabase(context);
 
 	default_database = DatabaseManager::Get(db).GetDefaultDatabase();
-	if (Settings::Get<PreserveIdentifierCaseSetting>(context) != IdentifierCaseMode::PRESERVE_CASE) {
-		prepared_statements = identifier_map_t<std::shared_ptr<PreparedStatementEntry>>(0, IdentifierHashFunction(true),
-		                                                                           IdentifierEquality(true));
-	}
 	profiler = std::make_shared<QueryProfiler>(context);
 	random_engine = std::make_unique<RandomEngine>();
 	sequence_session = std::make_unique<SequenceSession>();

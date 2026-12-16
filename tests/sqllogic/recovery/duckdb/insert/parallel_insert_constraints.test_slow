@@ -58,7 +58,4 @@ DROP TABLE integers_fk;
 statement ok
 DROP TABLE integers_pk;
 
-statement ok
-PRAGMA preserve_insertion_order=false
-
 endloop

@@ -6,10 +6,6 @@ control substitution on
 
 # description: test create table as
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE SECRET (
     TYPE S3,
@@ -35,7 +31,7 @@ CALL enable_logging('HTTP');
 # also disable local file system. 
 # See https://github.com/duckdb/duckdb-iceberg/issues/1294
 statement ok
-SET disabled_filesystems = 'LocalFileSystem';
+SET sdb_faults = 'local_file_system_disabled';
 
 statement ok
 set logging_level='debug'

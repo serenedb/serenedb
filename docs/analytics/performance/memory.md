@@ -64,9 +64,8 @@ If queries run out of memory, try these settings:
 
 * Use fewer threads with `SET threads = ...`.
 * Set the memory limit below its default of 80% of the machine's memory. Some operations use memory beyond the limit, so a lower limit leaves room for them. If the operating system or an out-of-memory killer stops the server, set the limit to 50% or 60% of the machine's memory with `SET memory_limit = '...'`. The limit takes a size, such as `SET memory_limit = '4GB'`, or a share of the machine's memory, such as `SET memory_limit = '60%'`.
-* For a query that reads or writes a lot of data from or to files, keep `preserve_insertion_order` at its default, `false`: `SET preserve_insertion_order = false`.
 
-All three together:
+Both together:
 
 <SqlLogicTest id="analytics/performance/memory/example_001" />
 

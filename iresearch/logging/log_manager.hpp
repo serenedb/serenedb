@@ -98,7 +98,6 @@ protected:
 	std::shared_ptr<Logger> global_logger;
 	NopLogger nop_logger;
 	std::shared_ptr<LogStorage> log_storage;
-	DatabaseInstance &db_instance;
 
 	std::atomic<idx_t> next_registered_logging_context_index = 0;
 

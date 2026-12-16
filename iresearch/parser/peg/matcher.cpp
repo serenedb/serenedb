@@ -438,20 +438,11 @@ ParseResultAllocator::ParseResultAllocator() : arena(Allocator::DefaultAllocator
 }
 
 std::string_view ParseResultAllocator::Lower(std::string_view text) {
-	if (StringUtil::IsLower(text)) {
+	if (absl::c_none_of(text, absl::ascii_isupper)) {
 		return text;
 	}
 	auto data = AllocateText(text.size());
 	absl::c_transform(text, data, absl::ascii_tolower);
-	return std::string_view(data, text.size());
-}
-
-std::string_view ParseResultAllocator::Upper(std::string_view text) {
-	if (StringUtil::IsUpper(text)) {
-		return text;
-	}
-	auto data = AllocateText(text.size());
-	absl::c_transform(text, data, absl::ascii_toupper);
 	return std::string_view(data, text.size());
 }
 

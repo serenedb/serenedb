@@ -1,4 +1,5 @@
 #include "iresearch/main/database.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/arrow/arrow_type_extension.hpp"
 #include "iresearch/main/profiler/metrics_manager.hpp"
@@ -62,7 +63,7 @@ DBConfig::DBConfig() {
 DBConfig::~DBConfig() {
 }
 
-DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::DATABASE) {
+DatabaseInstance::DatabaseInstance() {
 	config.is_user_config = false;
 }
 
@@ -241,7 +242,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	connection_manager = std::make_unique<ConnectionManager>();
 
 	// initialize the secret manager
-	config.secret_manager->Initialize(*this);
+	config.secret_manager->Initialize();
 
 	// initialize the system catalog
 	db_manager->InitializeSystemCatalog();
@@ -571,9 +572,6 @@ LocalDatabaseFileSystem::LocalDatabaseFileSystem(DatabaseInstance &db_p)
 }
 
 FileSystem &LocalDatabaseFileSystem::GetFileSystem() const {
-	if (db.config.file_system->SubSystemIsDisabled(local_fs.GetName())) {
-		throw PermissionException("File system %s has been disabled by configuration", local_fs.GetName());
-	}
 	return local_fs;
 }
 
@@ -635,9 +633,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		HTTPProxySetting::ResetGlobal(this, config);
 	}
 
-	if (config.options.access_mode == AccessMode::UNDEFINED) {
-		config.options.access_mode = AccessMode::READ_WRITE;
-	}
 	if (new_config.file_system) {
 		config.file_system = std::move(new_config.file_system);
 	} else {
@@ -723,11 +718,8 @@ std::shared_ptr<EncryptionUtil> DatabaseInstance::GetMbedTLSUtil(bool force_mbed
 }
 
 std::shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
-	auto force_mbedtls = config.options.force_mbedtls;
-
-	if (force_mbedtls) {
-		// return mbedtls if setting is enabled
-		return GetMbedTLSUtil(force_mbedtls);
+	SDB_IF_FAILURE("force_mbedtls") {
+		return GetMbedTLSUtil(true);
 	}
 
 	if (config.encryption_util) {
@@ -736,16 +728,10 @@ std::shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_on
 
 	if (read_only) {
 		// return mbedtls if only reading and OpenSSL is not set
-		return GetMbedTLSUtil(force_mbedtls);
+		return GetMbedTLSUtil(false);
 	}
 
-	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded. To write an "
-	                                    "encrypted parquet file that is NOT securely encrypted, one can "
-	                                    "use SET debug_force_mbedtls_unsafe = 'true'.");
-}
-
-ValidChecker &DatabaseInstance::GetValidChecker() {
-	return db_validity;
+	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded.");
 }
 
 LogManager &DatabaseInstance::GetLogManager() const {
@@ -754,10 +740,6 @@ LogManager &DatabaseInstance::GetLogManager() const {
 
 MetricsManager &DatabaseInstance::GetMetricsManager() {
 	return *metrics_manager;
-}
-
-ValidChecker &ValidChecker::Get(DatabaseInstance &db) {
-	return db.GetValidChecker();
 }
 
 } // namespace duckdb

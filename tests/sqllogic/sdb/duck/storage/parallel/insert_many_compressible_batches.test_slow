@@ -6,10 +6,6 @@ control substitution on
 
 # description: Test writing many compressible batches
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # 50M values, extremely compressible
 query
 CREATE TABLE integers AS SELECT CASE WHEN i % 50000 = 0 THEN 1 ELSE 0 END AS i FROM range(50000000) tbl(i);

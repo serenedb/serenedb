@@ -5,10 +5,6 @@ control substitution on
 
 # description: Batched Parquet write memory usage with mixed batches
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 COPY (FROM range(100000) tbl(i)) TO '${__TEST_DIR__}/mem_usage_mix_batches_small.parquet' (ROW_GROUP_SIZE 5000)
 
@@ -32,14 +28,20 @@ statement ok
 SET memory_limit='500MB'
 
 statement ok
-COPY v1 TO '${__TEST_DIR__}/mem_usage_mix_result.parquet'
+COPY (FROM v1 ORDER BY i) TO '${__TEST_DIR__}/mem_usage_mix_result.parquet'
 
 # ensure the parquet files hold the same content in the same order
 statement ok
 SET memory_limit='2GB';
 
 query
-SELECT *, row_number() OVER () as rownum FROM v1
+SELECT * FROM v1
 EXCEPT
-SELECT *, row_number() OVER () as rownum FROM '${__TEST_DIR__}/mem_usage_mix_result.parquet';
+SELECT * FROM '${__TEST_DIR__}/mem_usage_mix_result.parquet';
 ----
+
+query
+SELECT count(*), count(*) FILTER (WHERE i <> file_row_number)
+FROM read_parquet('${__TEST_DIR__}/mem_usage_mix_result.parquet', file_row_number = true);
+----
+1000000	0

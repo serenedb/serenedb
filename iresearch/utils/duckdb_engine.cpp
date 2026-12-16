@@ -76,28 +76,7 @@ DuckDBEngine& DuckDBEngine::Instance() {
 }
 
 void DuckDBEngine::Configure(duckdb::DBConfig& config) {
-  config.SetOptionByName("preserve_identifier_case",
-                         duckdb::Value{"lowercase"});
-  config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
   config.SetOptionByName("explain_output_format", duckdb::Value{"SERVER"});
-  // Dependency edges are built from what the binder resolved
-  // (CreateInfo::dependencies), so the collection must be on for every bind.
-  config.SetOptionByName("enable_view_dependencies",
-                         duckdb::Value::BOOLEAN(true));
-  config.SetOptionByName("enable_macro_dependencies",
-                         duckdb::Value::BOOLEAN(true));
-  // PostgreSQL's COPY ... TO writes no CSV header unless HEADER is given;
-  // DuckDB's writer defaults it on.
-  config.SetOptionByName("copy_csv_header_default",
-                         duckdb::Value::BOOLEAN(false));
-  // `/` between two integers truncates in PostgreSQL, where DuckDB produces a
-  // DOUBLE. A client that wants DuckDB's reading can still SET this back per
-  // session.
-  config.SetOptionByName("integer_division", duckdb::Value::BOOLEAN(true));
-  config.SetOptionByName("ieee_floating_point_ops",
-                         duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("preserve_insertion_order",
-                         duckdb::Value::BOOLEAN(false));
 }
 
 void DuckDBEngine::Initialize(DBConfigMutator mutator) {

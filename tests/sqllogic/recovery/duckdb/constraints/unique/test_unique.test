@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Single UNIQUE constraint
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE integers(i INTEGER UNIQUE, j INTEGER)
 
 # insert unique values
@@ -33,10 +30,10 @@ UPDATE integers SET i=77 WHERE i IS NULL
 query
 SELECT * FROM integers ORDER BY i, j
 ----
-NULL	6
-NULL	7
 2	5
 3	4
+NULL	6
+NULL	7
 
 # we can replace them like this though
 statement ok
@@ -45,10 +42,10 @@ UPDATE integers SET i=77 WHERE i IS NULL AND j=6
 query
 SELECT * FROM integers ORDER BY i, j
 ----
-NULL	7
 2	5
 3	4
 77	6
+NULL	7
 
 statement ok
 INSERT INTO integers VALUES (NULL, 6), (NULL, 7)

@@ -9,9 +9,6 @@ control substitution on
 statement ok
 CALL dbgen(sf=1, suffix='_original');
 
-statement ok
-SET preserve_insertion_order=false;
-
 foreach tbl lineitem orders partsupp part customer supplier nation region
 
 statement ok

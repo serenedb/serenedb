@@ -17,7 +17,7 @@ VACUUM (FLUSH_TABLE) crd_docs;
 
 
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'force_commit_failure';
 
 
 connection victim
@@ -42,7 +42,7 @@ COMMIT;
 
 connection default
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-force_commit_failure';
 
 
 connection victim

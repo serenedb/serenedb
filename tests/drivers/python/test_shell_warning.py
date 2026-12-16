@@ -57,16 +57,6 @@ def test_warning(shell):
     result.check_stderr(None)
 
 
-@pytest.mark.skip(reason="Needs a new warning")
-def test_warning_as_error(shell):
-    test = ShellTest(shell)
-    test.statement("SET warnings_as_errors = true")
-    test.statement("SELECT list_transform([1], x -> x + 1)")
-    result = test.run()
-    result.check_stderr("Deprecated lambda arrow (->) detected.")
-    assert result.status_code == 1
-
-
 # Make sure that the same warning is not printed multiple times
 @pytest.mark.skip(reason="Needs a new warning")
 def test_multiple_warnings(shell):

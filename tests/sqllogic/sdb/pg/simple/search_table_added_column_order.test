@@ -27,7 +27,7 @@ VACUUM (FLUSH_TABLE) sac;
 
 
 query
-SELECT id, k FROM sac ORDER BY k DESC, id LIMIT 3;
+SELECT id, k FROM sac ORDER BY k DESC NULLS LAST, id LIMIT 3;
 ----
 id	k
 5099	99
@@ -61,7 +61,7 @@ n	exact
 
 
 query
-SELECT k, count(*) AS c FROM sac GROUP BY k ORDER BY k DESC LIMIT 2;
+SELECT k, count(*) AS c FROM sac GROUP BY k ORDER BY k DESC NULLS LAST LIMIT 2;
 ----
 k	c
 99	50

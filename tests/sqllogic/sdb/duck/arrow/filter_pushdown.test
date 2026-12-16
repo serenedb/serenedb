@@ -5,10 +5,6 @@ control substitution on
 
 # description: Filters pushed into read_arrow return what the same filters return above the scan
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 onlyif duckdb
 statement ok
 LOAD arrow

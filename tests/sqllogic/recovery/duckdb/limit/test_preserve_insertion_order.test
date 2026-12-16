@@ -3,13 +3,6 @@ control comparemode duckdb
 
 # description: Test limit with preserve insertion order disabled
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
-statement ok
-SET preserve_insertion_order=false
-
 statement ok
 CREATE TABLE integers AS SELECT 1 AS i FROM range(1000000) t(i)
 

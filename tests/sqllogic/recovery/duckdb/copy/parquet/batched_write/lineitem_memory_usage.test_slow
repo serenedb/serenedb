@@ -5,15 +5,11 @@ control substitution on
 
 # description: Batched lineitem write memory usage
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CALL dbgen(sf=1)
 
 statement ok
-COPY lineitem TO '${__TEST_DIR__}/lineitem_memory_usage.parquet'
+COPY (FROM lineitem ORDER BY l_orderkey, l_linenumber) TO '${__TEST_DIR__}/lineitem_memory_usage.parquet'
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -24,23 +20,27 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # copy from one parquet file to another in a memory constrained environment
 statement ok
 SET memory_limit='500MB'
 
 statement ok
-COPY '${__TEST_DIR__}/lineitem_memory_usage.parquet' TO '${__TEST_DIR__}/lineitem_memory_usage_copy.parquet';
+COPY (FROM '${__TEST_DIR__}/lineitem_memory_usage.parquet' ORDER BY l_orderkey, l_linenumber) TO '${__TEST_DIR__}/lineitem_memory_usage_copy.parquet';
 
 # ensure the parquet files hold the same content in the same order
 statement ok
 SET memory_limit='2GB';
 
 query
-SELECT *, row_number() OVER () as rownum FROM '${__TEST_DIR__}/lineitem_memory_usage.parquet'
+SELECT * EXCLUDE (file_row_number) FROM read_parquet('${__TEST_DIR__}/lineitem_memory_usage.parquet', file_row_number = true)
 EXCEPT
-SELECT *, row_number() OVER () as rownum FROM '${__TEST_DIR__}/lineitem_memory_usage_copy.parquet';
+SELECT * EXCLUDE (file_row_number) FROM read_parquet('${__TEST_DIR__}/lineitem_memory_usage_copy.parquet', file_row_number = true);
 ----
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/lineitem_memory_usage.parquet', file_row_number = true) a
+JOIN read_parquet('${__TEST_DIR__}/lineitem_memory_usage_copy.parquet', file_row_number = true) b
+USING (file_row_number)
+WHERE a.l_orderkey <> b.l_orderkey OR a.l_linenumber <> b.l_linenumber;
+----
+0

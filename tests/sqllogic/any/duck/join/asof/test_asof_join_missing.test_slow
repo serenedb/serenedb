@@ -18,6 +18,7 @@ PRAGMA asof_loop_join_threshold=0;
 # Check results against IEJoin
 foreach debug False True
 
+onlyif duckdb
 statement ok
 PRAGMA debug_asof_iejoin=${debug}
 

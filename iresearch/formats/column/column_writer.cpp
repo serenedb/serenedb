@@ -472,15 +472,11 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   duckdb::LogicalType shredded_type;
   if (_variant_min_shred_size != -1 &&
       rows.count >= static_cast<uint64_t>(_variant_min_shred_size)) {
-    if (_force_variant_shredding.id() != duckdb::LogicalTypeId::INVALID) {
-      shredded_type = _force_variant_shredding;
-    } else {
-      duckdb::VariantShreddingStats stats;
-      for (auto& c : rows.chunks) {
-        stats.Update(c.data, c.count);
-      }
-      shredded_type = stats.GetShreddedType();
+    duckdb::VariantShreddingStats stats;
+    for (auto& c : rows.chunks) {
+      stats.Update(c.data, c.count);
     }
+    shredded_type = stats.GetShreddedType();
   }
   ColumnMeta* prev_unshredded = nullptr;
   ColumnMeta* prev_shredded = nullptr;
@@ -591,7 +587,6 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
       duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
-    _force_variant_shredding = config.options.force_variant_shredding;
   }
   _meta.id = _id;
   _meta.type = _type;

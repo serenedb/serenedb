@@ -44,7 +44,7 @@ public:
 
 	//! Whether this format produces a single standalone artifact (e.g. one HTML page opened in a browser). For such
 	//! formats EXPLAIN renders only the final plan instead of every stage, so a single artifact is produced.
-	bool RendersSinglePlan() {
+	virtual bool RendersSinglePlan() {
 		return false;
 	}
 	virtual bool RendersLines() {

@@ -6,10 +6,6 @@ control substitution on
 
 # description: Learned AdaptiveFilter order carries across parquet files with matching filter shape
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # AdaptiveFilter swap timing depends on vector size, and parquet row group layout
 # depends on block size
 # Deterministic file order

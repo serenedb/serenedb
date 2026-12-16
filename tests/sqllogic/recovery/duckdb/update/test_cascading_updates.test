@@ -4,9 +4,6 @@ control comparemode duckdb
 
 # description: Test many different updates
 
-statement ok
-SET default_null_order='nulls_first';
-
 connection con1
 statement ok
 BEGIN

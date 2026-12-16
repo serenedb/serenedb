@@ -12,8 +12,7 @@ ExplainStatement::ExplainStatement(std::unique_ptr<SQLStatement> stmt, ExplainTy
 }
 
 ExplainStatement::ExplainStatement(const ExplainStatement &other)
-    : SQLStatement(other), stmt(other.stmt->Copy()), explain_type(other.explain_type),
-      allow_unsupported_sql(other.allow_unsupported_sql), format(other.format) {
+    : SQLStatement(other), stmt(other.stmt->Copy()), explain_type(other.explain_type), format(other.format) {
 }
 
 std::unique_ptr<SQLStatement> ExplainStatement::Copy() const {

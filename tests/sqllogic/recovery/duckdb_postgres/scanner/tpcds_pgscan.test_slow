@@ -18,9 +18,6 @@ mode skip
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', source_schema='tpcds');
 
-statement ok
-PRAGMA default_null_order='NULLS LAST'
-
 # too slow queries:
 # 64, 85
 

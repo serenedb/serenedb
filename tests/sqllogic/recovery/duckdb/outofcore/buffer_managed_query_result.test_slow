@@ -20,9 +20,6 @@ statement error
 from range;
 
 # test non-batched
-statement ok
-set preserve_insertion_order=false;
-
 statement error
 from range;
 
@@ -34,8 +31,5 @@ statement ok
 from range;
 
 # test batched
-statement ok
-set preserve_insertion_order=false;
-
 statement ok
 from range;

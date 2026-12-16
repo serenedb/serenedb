@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test PARTITION_BY with COPY ... TO ... (FORMAT JSON) (issue #14927)
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Basic partitioned write: the partition column drives the directory layout and (by default) is NOT written into
 # the JSON files themselves. One row per partition keeps the file contents deterministic.
 statement ok

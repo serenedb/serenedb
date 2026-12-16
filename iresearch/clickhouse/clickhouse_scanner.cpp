@@ -500,7 +500,7 @@ ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput
 		// that closes on release.
 		if (bind_data.table_entry) {
 			auto &catalog = bind_data.table_entry->catalog.Cast<ClickHouseCatalog>();
-			result->connection = catalog.GetConnectionPool().GetConnection();
+			result->connection = catalog.GetConnectionPool().Acquire();
 		} else if (!bind_data.catalog_alias.empty()) {
 			auto db = DatabaseManager::Get(context).GetDatabase(context, Identifier(bind_data.catalog_alias));
 			if (db && db->GetCatalog().GetCatalogType() == "clickhouse") {
@@ -508,7 +508,7 @@ ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput
 					// The lookup gstate outlives the binding transaction (the caller
 					// caches it for the scan's lifetime), so it pins its own pooled
 					// connection instead of borrowing the transaction's.
-					result->connection = db->GetCatalog().Cast<ClickHouseCatalog>().GetConnectionPool().GetConnection();
+					result->connection = db->GetCatalog().Cast<ClickHouseCatalog>().GetConnectionPool().Acquire();
 				} else {
 					result->borrowed_tx = ClickHouseTransaction::Get(context, db->GetCatalog());
 				}

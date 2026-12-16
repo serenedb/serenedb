@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test the ICU DATETRUNC functions
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Normalise the testing locale
 statement ok
 SET Calendar = 'gregorian';

@@ -5,10 +5,6 @@ control comparemode duckdb
 # enable query verification
 # Basic functionality tests
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Simple cast - VARCHAR keys to VARCHAR values
 query
 SELECT {"name": 'Alice', "city": 'NYC'}::MAP(VARCHAR, VARCHAR);
@@ -167,7 +163,7 @@ LIMIT 5;
 
 # Make sure nothing breaks if we change the vector type
 statement ok
-pragma debug_verify_vector='dictionary_expression'
+SET sdb_faults = 'verify_vector_dictionary_expression'
 
 query rowsort
 SELECT TRY_CAST(col AS MAP(VARCHAR, integer))
@@ -184,7 +180,7 @@ NULL
 {"(a,4)"}
 
 statement ok
-pragma debug_verify_vector='none'
+SET sdb_faults = '-verify_vector_dictionary_expression'
 
 # Single field struct
 query

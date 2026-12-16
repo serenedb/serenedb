@@ -9,9 +9,6 @@ control substitution on
 statement ok
 CALL dsdgen(sf=1)
 
-statement ok
-PRAGMA default_null_order='postgres'
-
 # check table counts
 query
 SELECT COUNT(*) FROM call_center

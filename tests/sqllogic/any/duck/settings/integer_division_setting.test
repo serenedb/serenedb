@@ -1,18 +1,25 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 
 # description: Test integer division setting
 
+onlyif duckdb
 query
 SELECT 1/2
 ----
 0.5
+
+skipif duckdb
+query
+SELECT 1/2
+----
+0
 
 query
 SELECT 1//2
 ----
 0
 
+onlyif duckdb
 statement ok
 SET integer_division=true
 
@@ -26,19 +33,28 @@ SELECT 1//2
 ----
 0
 
+onlyif duckdb
 statement ok
 SET integer_division=false
 
+onlyif duckdb
 query
 SELECT 1/2
 ----
 0.5
+
+skipif duckdb
+query
+SELECT 1/2
+----
+0
 
 query
 SELECT 1//2
 ----
 0
 
+onlyif duckdb
 statement ok
 SET integer_division=true
 

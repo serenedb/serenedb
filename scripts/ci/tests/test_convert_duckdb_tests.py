@@ -877,6 +877,17 @@ def test_a_test_of_the_fork_s_own_speed_runs_on_serened_only(conv, tmp_path):
     assert out.rule == "sdb" and not out.drop
 
 
+@pytest.mark.parametrize("rel, duck", [
+    ("optimizer/t.test", ["SET max_execution_time=10000;", "SELECT 1", "RESET max_execution_time"]),
+    ("window/test_window_filtered_count.test_slow", None),
+])
+def test_duckdbs_max_execution_time_is_serened_statement_timeout(conv, tmp_path, rel, duck):
+    out = convert_text(conv, tmp_path, "statement ok\nSET max_execution_time=10000;\n\nquery I\nSELECT 1\n----\n1\n\n"
+                                       "statement ok\nRESET max_execution_time\n", rel)
+    assert sql_of(conv, out) == ["SET statement_timeout=10000;", "SELECT 1", "RESET statement_timeout"]
+    assert duck is None or sql_of(conv, out, duck=True) == duck
+
+
 @pytest.mark.parametrize("sql, what", [
     ("LOAD httpfs", "`LOAD`"),
     ("INSTALL httpfs", "`INSTALL`"),
@@ -930,44 +941,20 @@ def test_a_query_of_the_extension_framework_runs_on_duckdb_only(conv, tmp_path):
     assert [o.conditions for o in out.records if o.kind == "query"] == [["onlyif duckdb"]]
 
 
-@pytest.mark.parametrize("text, keeps", [
-    ("query I\nSELECT i FROM read_csv('{DATA_DIR}/csv/a.csv') LIMIT 1\n----\n1\n", True),
-    ("query I\nSELECT * FROM 'data/parquet/a.parquet' OFFSET 3\n----\n1\n", True),
-    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nstatement ok\nCOPY (SELECT * FROM t LIMIT 10) TO '__TEST_DIR__/t.parquet'\n", True),
-    ("statement ok\nCOPY (SELECT 1 a UNION ALL SELECT 2) TO '__TEST_DIR__/u.csv'\n\n"
-     "query I\nSELECT columns FROM sniff_csv('__TEST_DIR__/u.csv')\n----\nx\n", True),
-    ("statement ok\nCOPY (SELECT 1 a UNION ALL SELECT 2) TO '__TEST_DIR__/u.csv'\n\n"
-     "query I\nSELECT * FROM read_csv('__TEST_DIR__/u.csv')\n----\n1\n2\n", True),
-    ("statement ok\nCREATE TABLE s AS WITH w AS (COPY (SELECT i FROM range(5000) t(i)) TO '__TEST_DIR__/s.arrow' "
-     "(FORMAT ARROW, RETURN_STATS)) SELECT * FROM w\n", True),
-    ("query I\nSELECT i FROM read_csv('{DATA_DIR}/csv/a.csv') ORDER BY i LIMIT 1\n----\n1\n", False),
-    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t LIMIT 1\n----\n1\n", True),
-    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t ORDER BY i LIMIT 1\n----\n1\n", False),
-    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t\n----\n1\n", False),
-    ("query I\nWITH RECURSIVE r(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM r WHERE i < 3) "
-     "SELECT * FROM (SELECT i FROM r LIMIT 1)\n----\n0\n", True),
-    ("query I\nWITH r(i) AS (SELECT 0) SELECT * FROM r ORDER BY i LIMIT 1\n----\n0\n", False),
-])
-def test_a_file_whose_results_follow_a_file_s_row_order_keeps_insertion_order(conv, tmp_path, text, keeps):
-    out = convert_text(conv, tmp_path, text)
-    sets = [o for o in out.records if o.sql == "SET SESSION preserve_insertion_order = true;"]
-    assert bool(sets) == keeps
-    assert all(o.conditions == ["skipif postgres"] and o.kind == "statement" for o in sets)
-    if keeps:
-        assert out.records[0] is sets[0]
-
-
 @pytest.mark.parametrize("head, top", [
-    ("# description: Limits\n\n# the first rows\n", ["# description: Limits", ""]),
+    ("# description: Remote files\n\n# the first rows\n", ["# description: Remote files", ""]),
     ("# the first rows\n", []),
 ])
-def test_the_inserted_setting_leaves_the_first_record_its_own_comment(conv, tmp_path, head, top):
-    out = convert_text(conv, tmp_path, f"{head}query I\nSELECT i FROM range(10) t(i) LIMIT 1\n----\n0\n")
-    keep, first = out.records[0], out.records[1]
-    assert keep.sql == "SET SESSION preserve_insertion_order = true;"
-    assert keep.comments == top
+def test_the_inserted_settings_leave_the_first_record_its_own_comment(source, tmp_path, head, top):
+    conv = source("duckdb_httpfs")
+    out = convert_text(conv, tmp_path, f"require-env S3_TEST_SERVER_AVAILABLE 1\n\n{head}query I\n"
+                                       "SELECT count(*) FROM 's3://test-bucket/a/b.csv'\n----\n1\n")
+    inserted = [o for o in out.records if "inserted" in o.tags]
+    first = out.records[len(inserted)]
+    assert inserted and inserted == out.records[:len(inserted)]
+    assert inserted[0].comments == top
     assert first.comments == ["# the first rows"]
-    assert conv.sections(out.records)[0][:2] == [0, 1]
+    assert conv.sections(out.records)[0][:len(inserted) + 1] == list(range(len(inserted) + 1))
 
 
 @pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",

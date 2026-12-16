@@ -340,7 +340,6 @@ bool LogicalPlanSQLExportHelpers::ComposeOrder(LogicalOperator &op, LogicalPlanS
 		}
 		auto &column = expression.Cast<BoundColumnRefExpression>();
 		auto replacement = state.substitutions.find(column.Binding());
-		// Literal order keys are positional or require order_by_non_integer_literal.
 		if (replacement == state.substitutions.end() ||
 		    replacement->second.get().GetExpressionClass() != ExpressionClass::COLUMN_REF ||
 		    !OutputProperties(*op.children[0], column.Binding()).safe) {

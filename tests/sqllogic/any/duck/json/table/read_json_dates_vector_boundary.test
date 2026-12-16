@@ -4,10 +4,6 @@ control substitution on
 
 # description: Read json files - timezone offset detection across a vector boundary
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Sticky elimination across a vector boundary (STANDARD_VECTOR_SIZE = 2048):
 # first 2048 rows are offset timestamps; row 2049 is plain (no offset) -> permanently drop TIMESTAMPTZ.
 # Mixed sample => VARCHAR.

@@ -544,20 +544,6 @@ bool PlanEnumerator::ActivateRequiredCrossProducts() {
 	return true;
 }
 
-bool PlanEnumerator::PlanUsesCrossProduct(const DPJoinNode &node) const {
-	if (node.is_leaf) {
-		return false;
-	}
-	if (node.generated_cross_product ||
-	    (node.join_operator && node.join_operator->type == JoinOrderOperatorType::CROSS_PRODUCT)) {
-		return true;
-	}
-	auto left = plans.find(node.left_set);
-	auto right = plans.find(node.right_set);
-	D_ASSERT(left != plans.end() && right != plans.end());
-	return PlanUsesCrossProduct(*left->second) || PlanUsesCrossProduct(*right->second);
-}
-
 void PlanEnumerator::InitLeafPlans() {
 	// First we initialize each of the single-node plans with themselves and with their cardinalities these are the leaf
 	// nodes of the join tree NOTE: we can just use pointers to JoinRelationSet* here because the GetJoinRelation
@@ -585,7 +571,6 @@ void PlanEnumerator::InitLeafPlans() {
 // Moerkotte and Thomas Neumannn, see that paper for additional info/documentation bonus slides:
 // https://db.in.tum.de/teaching/ws1415/queryopt/chapter3.pdf?lang=de
 bool PlanEnumerator::SolveJoinOrder() {
-	bool force_no_cross_product = Settings::Get<DebugForceNoCrossProductSetting>(query_graph_manager.context);
 	auto swap_to_approximate_threshold =
 	    Settings::Get<ApproximateJoinOrderThresholdSetting>(query_graph_manager.context);
 
@@ -613,25 +598,7 @@ bool PlanEnumerator::SolveJoinOrder() {
 		bindings.emplace(i);
 	}
 	auto &total_relation = query_graph_manager.set_manager.GetJoinRelation(bindings);
-	auto final_plan = plans.find(total_relation);
-	if (!solved) {
-		if (force_no_cross_product && query_graph_manager.RequiresCrossProduct()) {
-			throw InvalidInputException(
-			    "Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
-		}
-		return false;
-	}
-	if (final_plan == plans.end()) {
-		if (force_no_cross_product) {
-			throw InvalidInputException(
-			    "Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
-		}
-		return false;
-	}
-	if (force_no_cross_product && PlanUsesCrossProduct(*final_plan->second)) {
-		throw InvalidInputException("Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
-	}
-	return true;
+	return solved && plans.contains(total_relation);
 }
 
 } // namespace duckdb

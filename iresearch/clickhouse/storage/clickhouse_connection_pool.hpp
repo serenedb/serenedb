@@ -33,12 +33,6 @@ class ClickHouseConnectionPool : public dbconnector::pool::ConnectionPool<ClickH
 public:
 	ClickHouseConnectionPool(ClickHouseCatalog &clickhouse_catalog, ClientContext &context);
 
-public:
-	//! Lease a connection. When ch_connection_cache is off (the dynamic kill
-	//! switch, kept from the pre-pool cache) the pool is bypassed entirely: a
-	//! fresh detached connection that is simply dropped on release.
-	ClickHousePoolConnection GetConnection();
-
 protected:
 	std::unique_ptr<ClickHouseConnection> CreateNewConnection() override;
 	bool CheckConnectionHealthy(ClickHouseConnection &conn) override;

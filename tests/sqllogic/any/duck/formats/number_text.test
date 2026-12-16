@@ -5,10 +5,6 @@ control substitution on
 
 # description: casts, JSON and Markdown print extreme integers, hugeints and decimals the same way
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 onlyif duckdb
 statement ok
 LOAD markdown

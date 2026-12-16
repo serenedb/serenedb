@@ -17,9 +17,6 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 statement ok
 CALL enable_logging(level='warning');
 
-statement ok
-SET warnings_as_errors = True;
-
 # Do not ignore HTTP error messages.
 statement ok
 set iceberg_use_metadata_log = true;
@@ -105,3 +102,7 @@ select * from my_datalake.default_${__DATABASE__}.multi_transaction_merge order 
 ----
 0	0
 2	2
+
+query
+SELECT log_level, message FROM sdb_logs
+----

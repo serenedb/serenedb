@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/common/iceberg_default.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
@@ -11,9 +12,11 @@
 namespace duckdb {
 
 // This compatibility switch only exists to exercise empty STRUCT defaults in tests.
-bool &IcebergDefault::InterpretStructNullAsEmpty() {
-	static bool value = false;
-	return value;
+bool IcebergDefault::InterpretStructNullAsEmpty() {
+	SDB_IF_FAILURE("iceberg_struct_null_default_as_empty") {
+		return true;
+	}
+	return false;
 }
 
 IcebergDefaultBinder::IcebergDefaultBinder(ClientContext &context)

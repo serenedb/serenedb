@@ -80,9 +80,6 @@ RESET memory_limit;
 statement ok
 RESET temp_directory;
 
-statement ok
-SET debug_enable_caching_operators=false;
-
 query
 WITH RECURSIVE t(i) AS (
 	SELECT i FROM range(8192) r(i)
@@ -92,6 +89,3 @@ WITH RECURSIVE t(i) AS (
 SELECT count(*) FROM t;
 ----
 8192
-
-statement ok
-RESET debug_enable_caching_operators;

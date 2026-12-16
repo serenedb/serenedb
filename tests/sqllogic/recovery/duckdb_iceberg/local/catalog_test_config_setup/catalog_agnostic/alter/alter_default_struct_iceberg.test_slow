@@ -14,10 +14,6 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: ALTER SET DEFAULT recursively lowers STRUCT defaults
 
-# Default value of the setting
-statement ok
-SET GLOBAL __iceberg_unsafe_struct_null_default_interp = NULL;
-
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.alter_default_struct;
 
@@ -112,7 +108,7 @@ drop table my_datalake.default_${__DATABASE__}.alter_default_struct;
 # Now test with reinterpreting struct default 'null' as {}
 
 statement ok
-SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+SET sdb_faults = 'iceberg_struct_null_default_as_empty';
 
 statement ok
 create table my_datalake.default_${__DATABASE__}.alter_default_struct (
@@ -204,4 +200,4 @@ drop table my_datalake.default_${__DATABASE__}.alter_default_struct;
 
 # Reset the value, since it's a global static
 statement ok
-SET GLOBAL __iceberg_unsafe_struct_null_default_interp = NULL;
+SET sdb_faults = '-iceberg_struct_null_default_as_empty';

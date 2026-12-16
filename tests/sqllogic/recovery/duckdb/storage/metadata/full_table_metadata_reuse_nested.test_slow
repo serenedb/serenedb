@@ -6,10 +6,6 @@ control substitution on
 
 # description: Test full table metadata reuse of complex nested data
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 BEGIN
 
@@ -41,10 +37,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 endloop
 

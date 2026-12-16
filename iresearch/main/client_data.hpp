@@ -36,7 +36,8 @@ public:
 	//! The set of temporary objects belonging to this client.
 	std::shared_ptr<AttachedDatabase> temporary_objects;
 	//! The set of bound prepared statements belonging to this client.
-	identifier_map_t<std::shared_ptr<PreparedStatementEntry>> prepared_statements;
+	identifier_map_t<std::shared_ptr<PreparedStatementEntry>> prepared_statements {0, IdentifierHashFunction(true),
+	                                                                               IdentifierEquality(true)};
 	std::unique_ptr<SequenceSession> sequence_session;
 
 	//! The random generator used by random().

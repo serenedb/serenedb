@@ -6,10 +6,6 @@ control substitution on
 
 # description: COPY ... TO (FORMAT AVRO) from many threads: in parallel, in ordered batches, from one thread, and into rotated or partitioned files
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET threads=8;
 
@@ -22,9 +18,6 @@ CREATE TABLE src AS SELECT
 FROM range(300000) t(i);
 
 # Without insertion order every thread appends its own blocks to the file.
-statement ok
-SET preserve_insertion_order=false;
-
 statement ok
 COPY src TO '${__TEST_DIR__}/parallel_unordered.avro' (FORMAT AVRO, CODEC 'zstandard');
 
@@ -39,9 +32,6 @@ SELECT count(*) FROM (SELECT * FROM src EXCEPT SELECT * FROM read_avro('${__TEST
 0
 
 # With insertion order the batches are encoded in parallel and appended in order.
-statement ok
-SET preserve_insertion_order=true;
-
 statement ok
 COPY src TO '${__TEST_DIR__}/parallel_ordered.avro' (FORMAT AVRO, CODEC 'deflate');
 

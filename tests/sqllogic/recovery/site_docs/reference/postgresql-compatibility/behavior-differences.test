@@ -71,10 +71,3 @@ i
 # server (and a 1-thread query pipeline can livelock). Not rendered in the docs.
 statement ok
 RESET threads;
-
-# DOCS_TEST: preserve_insertion_order
-
-# DOCS_TEST_BODY
-
-statement ok
-SET preserve_insertion_order = false;

@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test storing structs in in-memory tables
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE a(b ROW(i INTEGER, j INTEGER));
 
 # insert standard struct
@@ -24,8 +21,8 @@ INSERT INTO a VALUES (NULL);
 query
 SELECT * FROM a ORDER BY (b).i;
 ----
-NULL
 (1,2)
+NULL
 
 # unnamed struct
 statement ok
@@ -34,9 +31,9 @@ INSERT INTO a VALUES (ROW(2, 3));
 query
 SELECT * FROM a ORDER BY (b).i;
 ----
-NULL
 (1,2)
 (2,3)
+NULL
 
 # null values in children
 statement ok
@@ -45,11 +42,11 @@ INSERT INTO a VALUES (ROW(3, NULL)), (ROW(NULL, 4));
 query
 SELECT * FROM a ORDER BY (b).i, (b).j;
 ----
-NULL
-(,4)
 (1,2)
 (2,3)
 (3,)
+(,4)
+NULL
 
 # incorrect number of struct entries
 statement error

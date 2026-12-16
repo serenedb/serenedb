@@ -1,9 +1,6 @@
 show-column-names false
 control comparemode duckdb
 
-statement ok
-SET default_null_order='nulls_first';
-
 # test string aggregation on a set of values
 statement ok
 CREATE TABLE strings(
@@ -54,11 +51,8 @@ FROM strings
 GROUP BY g
 ORDER BY 1
 
-statement ok
-SET order_by_non_integer_literal=true
-
 query
-SELECT g, STRING_AGG(DISTINCT y ORDER BY y, '_' ) FILTER (WHERE g < 4)
+SELECT g, STRING_AGG(DISTINCT y ORDER BY y) FILTER (WHERE g < 4)
 FROM strings
 GROUP BY g
 ORDER BY 1

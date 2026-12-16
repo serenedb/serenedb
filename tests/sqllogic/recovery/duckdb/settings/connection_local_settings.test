@@ -4,55 +4,33 @@ control comparemode duckdb
 # description: Exhaustive setting tests
 
 statement ok
-CREATE TABLE tbl AS FROM (VALUES (1), (2), (3), (NULL)) t(i)
-
-# global settings: ASC NULLS FIRST
-statement ok
-SET default_order = 'ASCENDING';
+CREATE TABLE tbl AS FROM (VALUES (2147483647)) t(i)
 
 statement ok
-SET default_null_order = 'NULLS FIRST';
-
-# con1: DESC NULLS FIRST
-connection con1
-statement ok
-SET SESSION default_order = 'DESCENDING';
+SET GLOBAL integer_overflow = 'WRAP';
 
 connection con1
 statement ok
-SET SESSION default_null_order = 'NULLS FIRST';
-
-# con2: ASC NULLS LAST
-connection con2
-statement ok
-SET SESSION default_order = 'ASCENDING'
+SET SESSION integer_overflow = 'ERROR';
 
 connection con2
 statement ok
-SET SESSION default_null_order = 'NULLS LAST'
+SET SESSION integer_overflow = 'WRAP'
 
 query
-SELECT * FROM tbl ORDER BY i
+SELECT i + 1 FROM tbl
 ----
-NULL
-1
-2
-3
+-2147483648
 
 connection con1
-query
-SELECT * FROM tbl ORDER BY i
+statement error
+SELECT i + 1 FROM tbl
 ----
-NULL
-3
-2
-1
+db error: ERROR: Overflow in addition of INT32 (2147483647 + 1)!
+
 
 connection con2
 query
-SELECT * FROM tbl ORDER BY i
+SELECT i + 1 FROM tbl
 ----
-1
-2
-3
-NULL
+-2147483648

@@ -112,7 +112,7 @@ Some [window functions](../functions/window.md#nulls), such as `lag` and `last_v
 
 ## NULL in ORDER BY, GROUP BY and DISTINCT {#sort-and-group}
 
-`ORDER BY` puts `NULL` values last, with `ASC` and with `DESC`. PostgreSQL puts them first with `DESC`. `NULLS FIRST` and `NULLS LAST` set the position in a query, and the setting [`default_null_order`](../select/index.md#null-order-modifier) changes the default:
+`ORDER BY` puts `NULL` values last with `ASC` and first with `DESC`, as PostgreSQL does. `NULLS FIRST` and `NULLS LAST` set the position in a query, as described under the [`NULL` order modifier](../select/index.md#null-order-modifier):
 
 <SqlLogicTest id="reference/sql/types/nulls/sort_order" />
 

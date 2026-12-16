@@ -5,10 +5,6 @@ control substitution on
 
 # description: A local file rewritten in place with the same size within the same second is not read from a cache
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # the modification time of a file on Windows does not change on every write
 # the Parquet metadata cache, with the column statistics of the file
 statement ok

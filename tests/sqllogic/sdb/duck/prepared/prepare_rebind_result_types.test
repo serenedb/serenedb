@@ -22,13 +22,7 @@ statement ok
 PREPARE part_id AS SELECT date_part($1, ts) AS p, id FROM export_dates ORDER BY id
 
 statement ok
-SET integer_division = true
-
-statement ok
 PREPARE half_hour AS SELECT date_part($1, ts) / 2 AS h, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
-
-statement ok
-RESET integer_division
 
 statement ok
 CREATE TABLE unrelated(i INTEGER)

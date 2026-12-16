@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test reading parquet files with parallel LIMIT execution with multiple input files
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 948247 UNION ALL SELECT 1779793 UNION ALL SELECT 4779793;
 
@@ -20,41 +16,25 @@ COPY (SELECT * FROM range(5000000, 10000000) tbl(i)) TO '${__TEST_DIR__}/integer
 statement ok
 CREATE VIEW integers AS SELECT * FROM parquet_scan(['${__TEST_DIR__}/integers1.parquet', '${__TEST_DIR__}/integers2.parquet'])
 
-query rowsort
-SELECT * FROM integers LIMIT 5
+query
+SELECT count(*), count(DISTINCT i) FROM (SELECT * FROM integers LIMIT 5)
 ----
-0
-1
-2
-3
-4
+5	5
 
-query rowsort
-SELECT * FROM integers WHERE i>1978321 OR i=334 LIMIT 5
+query
+SELECT count(*), count(DISTINCT i) FROM (SELECT * FROM integers WHERE i>1978321 OR i=334 LIMIT 5)
 ----
-1978322
-1978323
-1978324
-1978325
-334
+5	5
 
-query rowsort
-SELECT * FROM integers WHERE i>1978321 LIMIT 5
+query
+SELECT count(*), count(DISTINCT i) FROM (SELECT * FROM integers WHERE i>1978321 LIMIT 5)
 ----
-1978322
-1978323
-1978324
-1978325
-1978326
+5	5
 
-query rowsort
-SELECT * FROM integers WHERE i>4978321 LIMIT 5
+query
+SELECT count(*), count(DISTINCT i) FROM (SELECT * FROM integers WHERE i>4978321 LIMIT 5)
 ----
-4978322
-4978323
-4978324
-4978325
-4978326
+5	5
 
 # IN-clause (semi join)
 query rowsort
@@ -66,32 +46,19 @@ SELECT * FROM integers WHERE i IN (SELECT * FROM other_table)
 948247
 
 # UNION
-query rowsort
-(SELECT * FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT * FROM integers WHERE i>4978321 LIMIT 5)
+query
+SELECT count(*) FROM ((SELECT * FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT * FROM integers WHERE i>4978321 LIMIT 5))
 ----
-1978322
-1978323
-1978324
-1978325
-1978326
-4978322
-4978323
-4978324
-4978325
-4978326
+10
 
 statement ok
 SET threads=32
 
 loop iter 0 50
 
-query rowsort
-SELECT * FROM integers WHERE i>1978321 OR i=334 LIMIT 5
+query
+SELECT count(*), count(DISTINCT i) FROM (SELECT * FROM integers WHERE i>1978321 OR i=334 LIMIT 5)
 ----
-1978322
-1978323
-1978324
-1978325
-334
+5	5
 
 endloop

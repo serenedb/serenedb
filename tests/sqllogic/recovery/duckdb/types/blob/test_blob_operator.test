@@ -5,9 +5,6 @@ control comparemode duckdb
 # description: Test BLOBs with various SQL operators
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE blobs (b BYTEA, g INTEGER);
 
 # strings: hello -> \x68656C6C6F, r -> \x72

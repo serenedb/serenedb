@@ -62,14 +62,6 @@ ClickHouseConnectionPool::ClickHouseConnectionPool(ClickHouseCatalog &clickhouse
       clickhouse_catalog(clickhouse_catalog) {
 }
 
-ClickHousePoolConnection ClickHouseConnectionPool::GetConnection() {
-	if (!ClickHouseConnection::ConnectionCacheEnabled()) {
-		// Detached (null pool): released connections just close.
-		return ClickHousePoolConnection(nullptr, CreateNewConnection(), std::chrono::steady_clock::now());
-	}
-	return Acquire();
-}
-
 std::unique_ptr<ClickHouseConnection> ClickHouseConnectionPool::CreateNewConnection() {
 	auto conn = ClickHouseConnection::Open(clickhouse_catalog.GetConnectionParams());
 	return std::make_unique<ClickHouseConnection>(std::move(conn));

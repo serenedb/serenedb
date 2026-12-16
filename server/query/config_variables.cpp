@@ -32,7 +32,6 @@
 #include <deque>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/assert.hpp>
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -76,52 +75,6 @@
 #include "utils/run_history.h"
 
 namespace sdb {
-namespace {
-
-constexpr std::pair<std::string_view, double> kTimeUnits[] = {
-  {"us", 0.001},  {"ms", 1},      {"s", 1000},
-  {"min", 60000}, {"h", 3600000}, {"d", 86400000},
-};
-
-}  // namespace
-
-int64_t ParseDurationMillis(std::string_view name, std::string_view text,
-                            double unitless_ms) {
-  const auto trimmed = absl::StripAsciiWhitespace(text);
-  double number = 0;
-  const auto [ptr, ec] = fast_float::from_chars(
-    trimmed.data(), trimmed.data() + trimmed.size(), number);
-  if (ec != std::errc{} || !std::isfinite(number)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""));
-  }
-  const auto unit = absl::StripLeadingAsciiWhitespace(
-    trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
-  double scale = unitless_ms;
-  if (!unit.empty()) {
-    const auto it = absl::c_find_if(
-      kTimeUnits, [&](const std::pair<std::string_view, double>& time_unit) {
-        return time_unit.first == unit;
-      });
-    if (it == std::end(kTimeUnits)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-        ERR_HINT("Valid units for this parameter are \"us\", "
-                 "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
-    }
-    scale = it->second;
-  }
-  const auto ms = std::round(number * scale);
-  if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(absl::StrFormat("%g", ms),
-                            " ms is outside the valid range for parameter \"",
-                            name, "\" (0 ms .. 2147483647 ms)"));
-  }
-  return static_cast<int64_t>(ms);
-}
 
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name) {
@@ -325,10 +278,6 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
       "\" is accepted for compatibility but is not enforced by serened")));
 }
 
-int64_t ParseStatementTimeout(std::string_view text) {
-  return ParseDurationMillis("statement_timeout", text, 1);
-}
-
 uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
@@ -341,36 +290,6 @@ uint64_t ParseMaxWalSize(const std::string& text) {
                             kMaxWalSizeSetting, "\": \"", text, "\""));
   }
   return bytes;
-}
-
-std::string FormatDuration(int64_t ms) {
-  if (ms == 0) {
-    return "0";
-  }
-  for (const auto& [unit, scale] : std::views::reverse(kTimeUnits)) {
-    const auto factor = static_cast<int64_t>(scale);
-    if (factor != 0 && ms % factor == 0) {
-      return absl::StrCat(ms / factor, unit);
-    }
-  }
-  return absl::StrCat(ms, "ms");
-}
-
-void SetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope,
-                         duckdb::Value& value) {
-  const auto ms = ParseStatementTimeout(value.ToString());
-  value = duckdb::Value{FormatDuration(ms)};
-  duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
-    ctx,
-    scope == duckdb::SetScope::AUTOMATIC ? duckdb::SetScope::SESSION : scope,
-    duckdb::Value::BIGINT(ms));
-}
-
-void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
-  duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
-    ctx,
-    scope == duckdb::SetScope::AUTOMATIC ? duckdb::SetScope::SESSION : scope,
-    duckdb::Value::BIGINT(0));
 }
 
 void SetObjectCacheSize(duckdb::ClientContext& context,
@@ -388,8 +307,9 @@ template<irs::utils::detail::FixedString Name, int64_t UnitlessMs>
 void SetServerDuration(duckdb::ClientContext&, duckdb::SetScope,
                        duckdb::Value& value) {
   constexpr std::string_view kName{Name};
-  value = duckdb::Value{FormatDuration(ParseDurationMillis(
-    kName, value.ToString(), static_cast<double>(UnitlessMs)))};
+  value = duckdb::Value{duckdb::DBConfig::FormatDurationMillis(
+    duckdb::DBConfig::ParseDurationMillis(kName, value.ToString(),
+                                          static_cast<double>(UnitlessMs)))};
 }
 
 void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
@@ -916,28 +836,6 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
 #endif
-#ifdef D_ASSERT_IS_ENABLED
-    {
-      "debug_verification",
-      {
-        kHiddenSetting,
-        LogicalTypeId::BOOLEAN,
-        "Toggle the engine's debug Verify() calls. SET debug_verification = "
-        "false to disable verification projections in EXPLAIN and speed "
-        "up tests in debug builds. Default: false.",
-        [] { return duckdb::Value::BOOLEAN(false); },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          duckdb::g_debug_verify_enabled.store(value.GetValue<bool>(),
-                                               std::memory_order_relaxed);
-        },
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          duckdb::g_debug_verify_enabled.store(false,
-                                               std::memory_order_relaxed);
-        },
-        duckdb::SetScope::GLOBAL,
-      },
-    },
-#endif
     // Logging knobs (level, type filters, storage, on/off) live in duckdb's
     // built-in settings: logging_level / enable_logging / enabled_log_types
     // / disabled_log_types / logging_storage / logging_mode. The previous
@@ -1289,18 +1187,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "When true, a profiled inverted-index scan also times the nested "
         "parts of its execution plans, at a cost per document. Default: "
         "false.",
-        [] { return duckdb::Value::BOOLEAN(false); },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
-      },
-    },
-    {
-      "sdb_lookup_join_source_hop",
-      {
-        kUserSetting,
-        LogicalTypeId::BOOLEAN,
-        "When true, a LOOKUP_JOIN over an inverted index that returns only "
-        "source columns reads the row keys from the index in one LOOKUP_JOIN "
-        "and the source columns in a second one. Default: false.",
         [] { return duckdb::Value::BOOLEAN(false); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
@@ -1744,8 +1630,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Aborts any statement that takes more than the specified amount of "
         "time (milliseconds without a unit). 0 disables the timeout.",
         [] { return duckdb::Value{"0"}; },
-        SetStatementTimeout,
-        ResetStatementTimeout,
+        SetServerDuration<"statement_timeout", 1>,
       },
     },
     {

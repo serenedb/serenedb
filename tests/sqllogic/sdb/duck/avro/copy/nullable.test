@@ -3,10 +3,6 @@ control comparemode duckdb
 
 control substitution on
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # copy null into a field (type unioned with null)
 statement ok
 COPY (

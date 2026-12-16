@@ -6,17 +6,11 @@ control substitution on
 # description: Test MODE aggregate as a window function
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 create table modes as select range r from range(10) union all values (NULL), (NULL), (NULL);
 
 query
 SELECT r % 2, r, r//3, mode(r//3) over (partition by r % 2 order by r) FROM modes ORDER BY 1, 2
 ----
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
 0	0	0	0
 0	2	0	0
 0	4	1	0
@@ -27,15 +21,15 @@ NULL	NULL	NULL	NULL
 1	5	1	1
 1	7	2	1
 1	9	3	1
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
 
 query
 SELECT r, r//3, mode(r//3) over (order by r rows between 1 preceding and 1 following) 
 FROM modes 
 ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	0
 0	0	0
 1	0	0
 2	0	0
@@ -46,13 +40,13 @@ NULL	NULL	0
 7	2	2
 8	2	2
 9	3	2
+NULL	NULL	3
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 query
 SELECT r, r//3, mode(r//3) over (order by r rows between 1 preceding and 3 following) FROM modes ORDER BY 1, 2
 ----
-NULL	NULL	0
-NULL	NULL	0
-NULL	NULL	0
 0	0	0
 1	0	0
 2	0	1
@@ -63,6 +57,9 @@ NULL	NULL	0
 7	2	2
 8	2	2
 9	3	2
+NULL	NULL	3
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 # Scattered NULLs
 query
@@ -70,9 +67,6 @@ SELECT r, r // 3, n, mode(n) over (partition by r % 3 order by r)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM modes) nulls
 ORDER BY 1
 ----
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
 0	0	0	0
 1	0	NULL	NULL
 2	0	2	2
@@ -83,15 +77,15 @@ NULL	NULL	NULL	NULL
 7	2	NULL	4
 8	2	8	2
 9	3	NULL	0
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
 
 query
 SELECT r, n, mode(n) over (order by r rows between 1 preceding and 1 following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM modes) nulls
 ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	0
 0	0	0
 1	NULL	0
 2	2	2
@@ -102,15 +96,15 @@ NULL	NULL	0
 7	NULL	6
 8	8	8
 9	NULL	8
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 query
 SELECT r, n, mode(n) over (order by r rows between 1 preceding and 3 following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM modes) nulls
 ORDER BY 1
 ----
-NULL	NULL	0
-NULL	NULL	0
-NULL	NULL	0
 0	0	0
 1	NULL	0
 2	2	2
@@ -121,15 +115,15 @@ NULL	NULL	0
 7	NULL	6
 8	8	8
 9	NULL	8
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 query
 SELECT r, n, mode(n) over (order by r rows between unbounded preceding and unbounded following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM modes) nulls
 ORDER BY 1
 ----
-NULL	NULL	0
-NULL	NULL	0
-NULL	NULL	0
 0	0	0
 1	NULL	0
 2	2	0
@@ -140,15 +134,26 @@ NULL	NULL	0
 7	NULL	0
 8	8	0
 9	NULL	0
+NULL	NULL	0
+NULL	NULL	0
+NULL	NULL	0
 
 #
 # Compare implementations
 #
 
-foreach windowmode "window" "combine" "separate"
+foreach windowmode window combine separate
 
 statement ok
-PRAGMA debug_window_mode=${windowmode}
+RESET sdb_faults
+
+onlyif windowmode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine'
+
+onlyif windowmode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate'
 
 query
 WITH t(r) AS (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9), (NULL), (NULL), (NULL))
@@ -156,9 +161,6 @@ SELECT r, r//3, mode(r//3) over (order by r rows between 1 preceding and 1 follo
 FROM t 
 ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	0
 0	0	0
 1	0	0
 2	0	0
@@ -169,6 +171,9 @@ NULL	NULL	0
 7	2	2
 8	2	2
 9	3	2
+NULL	NULL	3
+NULL	NULL	NULL
+NULL	NULL	NULL
 
 endloop
 
@@ -191,10 +196,18 @@ FROM src;
 # (duckdb/duckdb#24826)
 #
 
-foreach windowmode "window" "combine" "separate"
+foreach windowmode window combine separate
 
 statement ok
-PRAGMA debug_window_mode=${windowmode}
+RESET sdb_faults
+
+onlyif windowmode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine'
+
+onlyif windowmode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate'
 
 # Sliding frame: tie-break must not use values that have left the frame
 query

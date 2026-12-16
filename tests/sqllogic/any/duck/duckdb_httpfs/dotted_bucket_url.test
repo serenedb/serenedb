@@ -3,10 +3,6 @@ show-column-names false
 
 # description: Test getting metadata stats
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET s3_access_key_id='';
 
@@ -21,6 +17,7 @@ SELECT generation_energy_source FROM 's3://pudl.catalyst.coop/nightly/core_eia93
 ----
 battery_storage
 
+onlyif duckdb
 statement ok
 SET enable_server_cert_verification = true;
 

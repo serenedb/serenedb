@@ -73,9 +73,6 @@ SELECT sum(i) FROM t;
 statement ok
 SET threads=8;
 
-statement ok
-SET debug_enable_caching_operators=false;
-
 query
 WITH RECURSIVE t(i, level) AS (
 	SELECT i, 0 FROM range(4096) r(i)
@@ -85,6 +82,3 @@ WITH RECURSIVE t(i, level) AS (
 SELECT count(*), max(level) FROM t;
 ----
 20480	4
-
-statement ok
-RESET debug_enable_caching_operators;

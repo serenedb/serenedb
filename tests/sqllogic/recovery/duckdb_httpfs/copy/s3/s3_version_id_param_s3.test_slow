@@ -24,10 +24,6 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 # Different versions must remain separate in both caches.
 # Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).

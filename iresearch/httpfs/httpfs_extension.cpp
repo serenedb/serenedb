@@ -7,12 +7,8 @@
 #include "iresearch/httpfs/s3/s3fs.hpp"
 #include "iresearch/httpfs/hffs.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#ifdef OVERRIDE_ENCRYPTION_UTILS
 #include "iresearch/httpfs/crypto.hpp"
 #include "iresearch/main/builtins.hpp"
-#elif defined(EMSCRIPTEN)
-#include "mbedtls_wrapper.hpp"
-#endif // OVERRIDE_ENCRYPTION_UTILS
 
 namespace duckdb {
 
@@ -35,13 +31,7 @@ struct HTTPFSExtensionLoader {
 	}
 
 	static void ConfigureEncryption(DBConfig &config) {
-#ifdef OVERRIDE_ENCRYPTION_UTILS
 		config.encryption_util = std::make_shared<AESStateSSLFactory>();
-#elif defined(EMSCRIPTEN)
-		if (!config.encryption_util) {
-			config.encryption_util = std::make_shared<duckdb_mbedtls::MbedTlsWrapper::AESStateMBEDTLSFactory>();
-		}
-#endif
 	}
 
 	static void Load(BuiltinFunctions &loader) {

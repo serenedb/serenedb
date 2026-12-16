@@ -10,16 +10,22 @@ SELECT levenshtein(repeat('ab', 300), repeat('ba', 300)), damerau_levenshtein(re
 2	2	601	3	2	2
 
 statement ok
-SET max_execution_time=200
+SET statement_timeout=200
 
-statement error Query exceeded maximum execution time
+statement error
 SELECT levenshtein(repeat('a', 300000), repeat('b', 300000))
+----
+db error: ERROR: canceling statement due to statement timeout
 
-statement error Query exceeded maximum execution time
+
+statement error
 SELECT damerau_levenshtein(repeat('a', 16000), repeat('b', 16000))
+----
+db error: ERROR: canceling statement due to statement timeout
+
 
 statement ok
-RESET max_execution_time
+RESET statement_timeout
 
 statement ok
 SET memory_limit='256MB'

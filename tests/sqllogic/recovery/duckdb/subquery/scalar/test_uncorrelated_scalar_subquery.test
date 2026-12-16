@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test uncorrelated subqueries
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE integers(i INTEGER)
 
 statement ok
@@ -36,10 +33,10 @@ SELECT * FROM integers WHERE i=(SELECT MAX(i) FROM integers)
 query
 SELECT *, (SELECT MAX(i) FROM integers) FROM integers ORDER BY i
 ----
-NULL	3
 1	3
 2	3
 3	3
+NULL	3
 
 # group by on subquery
 query
@@ -51,10 +48,10 @@ SELECT (SELECT 42) AS k, MAX(i) FROM integers GROUP BY k
 query
 SELECT i, MAX((SELECT 42)) FROM integers GROUP BY i ORDER BY i
 ----
-NULL	42
 1	42
 2	42
 3	42
+NULL	42
 
 # scalar subquery returning zero results should result in NULL
 query rowsort

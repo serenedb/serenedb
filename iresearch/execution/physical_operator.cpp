@@ -5,7 +5,6 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/render_tree.hpp"
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -241,9 +240,7 @@ idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext &context) {
 }
 
 OperatorCachingMode PhysicalOperator::SelectOperatorCachingMode(ExecutionContext &context) {
-	if (!Settings::Get<EnableCachingOperatorsSetting>(context.client)) {
-		return OperatorCachingMode::NONE;
-	} else if (!context.pipeline) {
+	if (!context.pipeline) {
 		return OperatorCachingMode::NONE;
 	} else if (context.pipeline->CanStopSourceEarly()) {
 		return OperatorCachingMode::NONE;

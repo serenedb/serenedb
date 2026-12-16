@@ -3,6 +3,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/ascii.h>
 
@@ -39,7 +40,7 @@ static const WindowFunctionDefinition internal_window_functions[] = {
     {nullptr, ExpressionType::INVALID}};
 
 ExpressionType WindowExpression::WindowToExpressionType(const std::string &fun_name) {
-	D_ASSERT(StringUtil::IsLower(fun_name));
+	D_ASSERT(absl::c_none_of(fun_name, absl::ascii_isupper));
 	// fun_name is already lowercase (asserted) and the keys are lowercase literals,
 	// so a plain (case-sensitive) lookup over internal_window_functions suffices.
 	static const absl::flat_hash_map<std::string_view, ExpressionType> functions = [] {

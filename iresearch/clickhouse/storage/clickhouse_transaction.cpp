@@ -31,7 +31,7 @@ void ClickHouseTransaction::Rollback() {
 
 ClickHouseConnection &ClickHouseTransaction::GetConnection() {
 	if (!connection) {
-		connection = clickhouse_catalog.GetConnectionPool().GetConnection();
+		connection = clickhouse_catalog.GetConnectionPool().Acquire();
 	}
 	return connection.GetConnection();
 }

@@ -26,7 +26,6 @@ cleanup() {
 }
 trap cleanup EXIT
 start_server "$SIDE" "$DATA" "$OUT/serened.$NAME.log"
-q "SET GLOBAL preserve_insertion_order = false"
 q "CREATE TEXT SEARCH DICTIONARY hb_dict AS split_text(case := 'lower') WITH (frequency, position)"
 
 ROW="(:id, :c, :r, :c, :id, 'https://example.com/' || :r, 'title смотреть ' || :r, 'phrase онлайн ' || :c)"

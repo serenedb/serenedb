@@ -48,8 +48,6 @@ public:
 	void CreateQueryGraphCrossProduct(JoinRelationSet &left, JoinRelationSet &right);
 	//! Add the explicit cross-product edges required to connect the predicate graph.
 	bool ActivateRequiredCrossProducts();
-	//! Whether the predicate graph still has disconnected components.
-	bool RequiresCrossProduct() const;
 	bool IsConnectionApplicable(const NeighborInfo &connection, const JoinRelationSet &left,
 	                            const JoinRelationSet &right) const;
 	bool IsJoinOrderCandidate(optional_ptr<JoinOrderOperator> selected_operator, bool generated_cross_product,
@@ -72,7 +70,6 @@ private:
 	void BuildInnerCompanionSets();
 	void ClearExtractedExpressions();
 	idx_t FindGraphComponent(RelationIndex relation);
-	idx_t GetGraphComponent(RelationIndex relation) const;
 	void ConnectGraphComponents(const JoinRelationSet &left, const JoinRelationSet &right);
 
 	GenerateJoinRelation GenerateJoins(std::vector<std::unique_ptr<LogicalOperator>> &extracted_relations, JoinRelationSet &set);

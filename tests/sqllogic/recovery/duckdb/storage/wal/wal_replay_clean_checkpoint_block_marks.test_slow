@@ -7,9 +7,6 @@ control substitution on
 # description: WAL replay must not double reference block usage marks when the WAL is discarded because its checkpoint completed cleanly
 
 statement ok
-SET preserve_insertion_order = false;
-
-statement ok
 CREATE TABLE t (r BIGINT, s VARCHAR);
 
 # large insert - row groups are written to disk optimistically, the WAL only references their blocks

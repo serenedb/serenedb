@@ -1,8 +1,5 @@
 control substitution on
 
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # DOCS_TEST: example_read
 
 statement ok
@@ -481,17 +478,17 @@ COPY (SELECT * FROM (VALUES
 ) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_formats_csv_tips_example_005_1_flights_csv_2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
 
 # DOCS_TEST_RAW
-#| SELECT * FROM read_csv('flights*.csv', union_by_name = true);
+#| SELECT * FROM read_csv('flights*.csv', union_by_name = true) ORDER BY "FlightDate";
 
 # DOCS_TEST_BODY
 
 query
-SELECT * FROM read_csv('${__TEST_DIR__}/data_formats_csv_tips_example_005_1_flights_csv_*.csv', union_by_name = true);
+SELECT * FROM read_csv('${__TEST_DIR__}/data_formats_csv_tips_example_005_1_flights_csv_*.csv', union_by_name = true) ORDER BY "FlightDate";
 ----
 FlightDate	UniqueCarrier	OriginCityName	DestCityName
 2024-01-01	AA	New York, NY	Los Angeles, CA
-2024-01-02	UA	San Francisco, CA	Seattle, WA
 2024-01-01	AA	New York, NY	Los Angeles, CA
+2024-01-02	UA	San Francisco, CA	Seattle, WA
 2024-01-02	UA	San Francisco, CA	Seattle, WA
 
 # DOCS_TEST: tip_sample_size

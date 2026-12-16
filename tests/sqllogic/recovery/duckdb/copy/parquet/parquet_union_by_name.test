@@ -5,13 +5,6 @@ control substitution on
 
 # description: Test parquet files UNION_BY_NAME reading
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
-statement ok
-SET default_null_order='nulls_first';
-
 # we run this twice, once with multi threading and once without
 loop i 0 2
 
@@ -89,13 +82,13 @@ SELECT b
 FROM parquet_scan('${__TEST_DIR__}/ubn*.parquet', UNION_BY_NAME=TRUE)
 ORDER BY b;
 ----
-NULL
-NULL
-NULL
-NULL
-NULL
 4
 6
+NULL
+NULL
+NULL
+NULL
+NULL
 
 query
 SELECT typeof(a), typeof(b), typeof(c)
@@ -115,8 +108,8 @@ SELECT a,b,c
 FROM parquet_scan('${__TEST_DIR__}/listubn[12].parquet', union_by_name=true)
 ORDER BY a;
 ----
-NULL	{44}	{45}
 {42}	{43}	NULL
+NULL	{44}	{45}
 
 query
 SELECT typeof(a),typeof(b),typeof(c)

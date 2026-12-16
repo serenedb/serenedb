@@ -10,10 +10,6 @@ control substitution on
 #               All types to List cast
 # ---------------------------------------------------
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 query
 SELECT CAST('[[True,False], [true], [FALSE], [false, true]]' AS BOOL[][]);
 ----

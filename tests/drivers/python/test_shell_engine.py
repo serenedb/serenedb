@@ -119,7 +119,7 @@ def test_one_thread_reads_parquet(tmp_path: Path) -> None:
 
 
 def test_show_prints_a_setting() -> None:
-    assert _rows("SHOW integer_division;")[1:] == [["on"]]
+    assert _rows("SHOW integer_overflow;")[1:] == [["ERROR"]]
 
 
 def test_explain_prints_the_plan() -> None:

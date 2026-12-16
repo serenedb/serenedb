@@ -137,7 +137,7 @@ INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_field_struct VALUES
 	(2, {'a': 'beta', 'nested': {'x': 'two'}});
 
 statement ok
-SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+SET sdb_faults = 'iceberg_struct_null_default_as_empty';
 
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_struct ADD COLUMN payload.extra STRUCT(
@@ -180,7 +180,7 @@ select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_stru
 2	(beta,"(two)","(t,""(alpha-default)"",)")
 
 statement ok
-RESET __iceberg_unsafe_struct_null_default_interp;
+SET sdb_faults = '-iceberg_struct_null_default_as_empty';
 
 # Add a field of type STRUCT with DEFAULT NULL. Existing rows read it back as NULL.
 

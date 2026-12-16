@@ -2,10 +2,6 @@ show-column-names false
 
 # description: Scalar LIMIT inputs preserve evaluation, errors and scope
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # These checks depend on session state across statements.
 statement ok
 CREATE SEQUENCE limit_calls;

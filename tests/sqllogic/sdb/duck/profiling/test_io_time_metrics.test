@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test io.total_read_time / io.total_write_time profiling metrics
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # writing a parquet file issues storage writes, which are timed
 statement ok
 PRAGMA enable_profiling = 'json';

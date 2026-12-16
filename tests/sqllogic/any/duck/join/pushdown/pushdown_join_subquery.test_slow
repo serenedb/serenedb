@@ -2,10 +2,6 @@ show-column-names false
 
 # description: Test join filter pushdown with subqueries
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE TABLE integers AS SELECT CASE WHEN i%2=0 THEN NULL ELSE i END i FROM range(1000) t(i)
 
@@ -47,7 +43,7 @@ SELECT * FROM (FROM integers ORDER BY i) JOIN (SELECT MAX(i) AS max_i FROM integ
 
 # top-n
 query
-SELECT * FROM (FROM integers ORDER BY i DESC LIMIT 10) JOIN (SELECT MAX(i) AS max_i FROM integers) ON i=max_i
+SELECT * FROM (FROM integers ORDER BY i DESC NULLS LAST LIMIT 10) JOIN (SELECT MAX(i) AS max_i FROM integers) ON i=max_i
 ----
 999	999
 

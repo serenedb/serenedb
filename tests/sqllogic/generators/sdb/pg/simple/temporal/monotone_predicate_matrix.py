@@ -26,7 +26,8 @@ FAMILIES = (
      ("=", ">=", "<"),
      ("1736899200000", "1736899200000.5", "-1", "9223372036854775807")),
     (("floor(price / 100)", "ceil(price / 100)", "trunc(price / 100)", "round(price / 100)", "floor(price) // 100",
-      "price // 100", "floor(price / 100) * 100", "floor(log10(price + 1))", "round(price, -2)", "-price"),
+      "price // 100", "floor(price / 100) * 100", "floor(log10(greatest(price, 0) + 1))", "round(price, -2)",
+      "-price"),
      ("=", ">=", "<"),
      ("3", "3.5", "0", "-1", "1e300", "'inf'::DOUBLE", "'nan'::DOUBLE", "NULL")),
     (("v // 1000", "v / 1000", "floor(v / 1000.0)", "round(v, -3)", "(v + 5) // 10", "(v * 2) // 100",
@@ -124,7 +125,6 @@ def transition_shapes(zone, ts):
 
 t.part()
 t.statement("SET TimeZone = 'Europe/Berlin';")
-t.statement("SET ieee_floating_point_ops = true;")
 t.statement("CREATE TABLE g AS SELECT TIMESTAMP '2024-12-28 00:00:00' + INTERVAL (i * 7) MINUTE AS ts, "
             "(TIMESTAMP '2024-12-28 00:00:00' + INTERVAL (i * 7) MINUTE)::TIMESTAMPTZ AS tstz, "
             "(DATE '2024-12-28' + (i % 300)::INTEGER)::DATE AS d, (i % 1000)::DOUBLE AS price, "

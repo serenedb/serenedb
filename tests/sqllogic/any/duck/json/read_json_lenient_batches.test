@@ -4,12 +4,8 @@ control substitution on
 
 # description: Records with trailing commas, NaN and Infinity decode to the same values whether they come first, late in a file or in every record, and strict reads refuse them
 
-skipif postgres
 statement ok
-SET SESSION preserve_insertion_order = true;
-
-statement ok
-COPY (SELECT CASE WHEN i >= 3000 AND i % 2 = 0 THEN '{"id": ' || i || ', "x": ' || CASE i % 3 WHEN 0 THEN 'NaN' WHEN 1 THEN '-Infinity' ELSE (i / 4)::VARCHAR END || ', "s": "a,}b' || i || '", "l": [1, 2,],}' ELSE '{"id": ' || i || ', "x": ' || (i / 4)::VARCHAR || ', "s": "a,}b' || i || '", "l": [1, 2]}' END AS line FROM range(10000) r(i)) TO '${__TEST_DIR__}/lenient_late.json' (FORMAT csv, HEADER false, QUOTE '');
+COPY (SELECT CASE WHEN i >= 3000 AND i % 2 = 0 THEN '{"id": ' || i || ', "x": ' || CASE i % 3 WHEN 0 THEN 'NaN' WHEN 1 THEN '-Infinity' ELSE (i / 4)::VARCHAR END || ', "s": "a,}b' || i || '", "l": [1, 2,],}' ELSE '{"id": ' || i || ', "x": ' || (i / 4)::VARCHAR || ', "s": "a,}b' || i || '", "l": [1, 2]}' END AS line FROM range(10000) r(i) ORDER BY i) TO '${__TEST_DIR__}/lenient_late.json' (FORMAT csv, HEADER false, QUOTE '');
 
 query
 SELECT count(*), count(*) FILTER (WHERE isnan(x)), count(*) FILTER (WHERE x = '-Infinity'::DOUBLE), sum(id), count(*) FILTER (WHERE s = 'a,}b' || id), sum(len(l)) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'id': 'BIGINT', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'})
@@ -38,6 +34,6 @@ SELECT count(*) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'
 
 
 query
-SELECT count(*) FILTER (WHERE (line::JSON ->> 'id')::BIGINT = id), count(*) FROM (SELECT line, row_number() OVER () - 1 AS id FROM read_csv('${__TEST_DIR__}/lenient_late.json', header = false, delim = '\x01', quote = '', columns = {'line': 'VARCHAR'}))
+SELECT count(*) FILTER (WHERE (line::JSON ->> 'id')::BIGINT = pos - 1), count(*) FROM (SELECT unnest(lines) AS line, generate_subscripts(lines, 1) AS pos FROM (SELECT string_split(rtrim(content, chr(10)), chr(10)) AS lines FROM read_text('${__TEST_DIR__}/lenient_late.json')))
 ----
 10000	10000

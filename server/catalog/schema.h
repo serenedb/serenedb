@@ -38,7 +38,7 @@
 namespace sdb::catalog {
 
 struct SchemaSets {
-  explicit SchemaSets(OidIndex& oids);
+  SchemaSets(bool case_sensitive, OidIndex& oids);
 
   EntrySet tables;
   EntrySet indexes;

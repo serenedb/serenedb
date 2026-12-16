@@ -462,7 +462,6 @@ struct TableFunctionLookupInfo {
 	bool applies_limit = false;
 	bool row_storage = false;
 	bool remote = false;
-	bool prefer_source_lookup = false;
 };
 
 typedef bool (*table_function_supports_lookup_t)(ClientContext &context, const LogicalGet &get,

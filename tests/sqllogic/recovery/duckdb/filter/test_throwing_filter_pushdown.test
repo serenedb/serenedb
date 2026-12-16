@@ -6,10 +6,6 @@ control substitution on
 
 # description: Pushing a filter that can throw into a dictionary or into RLE runs must not raise new errors
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # the value that the cast cannot convert only occurs in rows that the other filter removes, but it is part of the
 # dictionary of the segment - a filter evaluated on the dictionary rather than on the selected rows would throw
 statement ok
@@ -33,10 +29,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 query
 SELECT count(*) FROM dict_strings WHERE id <> 0 AND s::INT = 10

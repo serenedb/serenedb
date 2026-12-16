@@ -5,9 +5,6 @@ control comparemode duckdb
 # description: Test recursive macros
 
 statement ok
-set enable_macro_dependencies=true
-
-statement ok
 CREATE MACRO "sum"(x) AS (CASE WHEN sum(x) IS NULL THEN 0 ELSE sum(x) END);
 
 statement error stack depth limit exceeded

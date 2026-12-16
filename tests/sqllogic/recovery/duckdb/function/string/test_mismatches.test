@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test mismatches function
 
-statement ok
-SET default_null_order='nulls_first';
-
 query
 SELECT mismatches('hallo', 'hallo')
 ----
@@ -56,20 +53,20 @@ INSERT INTO strings VALUES ('hello'), ('hallo'), ('aloha'), ('world'), (NULL)
 query
 SELECT mismatches(s, 'hallo') FROM strings ORDER BY s
 ----
-NULL
 5
 0
 1
 4
+NULL
 
 query
 SELECT mismatches('hallo', s) FROM strings ORDER BY s
 ----
-NULL
 5
 0
 1
 4
+NULL
 
 # special cases
 

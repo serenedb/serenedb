@@ -179,7 +179,7 @@ A path that matches no file, a file that does not end in `.md` or `.markdown` an
 
 <SqlLogicTest id="data/formats/markdown/example_009" />
 
-`markdown_mode = 'blocks'` writes rows in the columns `read_markdown_blocks` returns, so a file can be read as blocks, changed and written back. Blocks are written in the order of their rows, even when `preserve_insertion_order` is off:
+`markdown_mode = 'blocks'` writes rows in the columns `read_markdown_blocks` returns, so a file can be read as blocks, changed and written back. Blocks are written in the order of their rows:
 
 <SqlLogicTest id="data/formats/markdown/example_010" />
 

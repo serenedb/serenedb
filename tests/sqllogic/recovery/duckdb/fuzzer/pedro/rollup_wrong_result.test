@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Rollup filter wrong result
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE t1 (c1 INT);
 
 statement ok
@@ -22,9 +19,9 @@ SELECT 1 FROM t1 GROUP BY 1, ROLLUP (c1);
 query
 SELECT c1 FROM t1 GROUP BY 'hello', ROLLUP (c1) ORDER BY 1;
 ----
-NULL
 -100
 24
+NULL
 
 query
 SELECT 1 FROM t1 GROUP BY 1, ROLLUP (c1) HAVING (c1 > 1);

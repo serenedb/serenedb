@@ -8,7 +8,7 @@
 namespace duckdb {
 
 struct IcebergDefault {
-	static bool &InterpretStructNullAsEmpty();
+	static bool InterpretStructNullAsEmpty();
 };
 
 class IcebergDefaultBinder {

@@ -13,6 +13,7 @@
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/binder.hpp"
 
@@ -215,7 +216,13 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator &op) {
 void ColumnLifetimeAnalyzer::Verify(LogicalOperator &op) {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (!Settings::Get<DebugVerificationProjectionSetting>(optimizer.context)) {
+	const bool verify = [] {
+		SDB_IF_FAILURE("verification_projection") {
+			return true;
+		}
+		return false;
+	}();
+	if (!verify) {
 		return;
 	}
 	if (everything_referenced) {

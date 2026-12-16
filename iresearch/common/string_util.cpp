@@ -379,14 +379,6 @@ std::string StringUtil::Title(std::string_view str) {
 	return copy;
 }
 
-bool StringUtil::IsLower(std::string_view str) {
-	return absl::c_none_of(str, absl::ascii_isupper);
-}
-
-bool StringUtil::IsUpper(std::string_view str) {
-	return absl::c_none_of(str, absl::ascii_islower);
-}
-
 bool StringUtil::CILessThan(std::string_view s1, std::string_view s2) {
 	const auto size = std::min(s1.size(), s2.size());
 	const auto r = absl::strings_internal::memcasecmp(s1.data(), s2.data(), size);

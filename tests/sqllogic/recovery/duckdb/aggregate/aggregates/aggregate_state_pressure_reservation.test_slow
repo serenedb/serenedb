@@ -6,9 +6,6 @@ control comparemode duckdb
 statement ok
 SET threads=32;
 
-statement ok
-SET preserve_insertion_order=false;
-
 query
 SELECT count(*), count(*) FILTER (WHERE w != repeat(md5(k::VARCHAR), 8)) FROM (
     SELECT k, min(wide) AS w

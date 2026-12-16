@@ -1,9 +1,6 @@
 hash-threshold 100
 control substitution on
 
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 
 # Demonstrates the file_row_number byte offset emitted by read_json /
 # read_json_objects.  This is the value stored as the lookup key when an
@@ -28,7 +25,8 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT 1::int4 AS id, 'pudge alpha' AS body
       UNION ALL SELECT 2, 'manga beta'
-      UNION ALL SELECT 3, 'pudge gamma')
+      UNION ALL SELECT 3, 'pudge gamma'
+      ORDER BY id)
 TO '${__TEST_DIR__}/frn_array.json' (FORMAT JSON, ARRAY);
 
 # Record sizes: {"id":1,"body":"pudge alpha"} = 29, "manga beta" = 28,
@@ -71,7 +69,8 @@ file_row_number	json
 statement ok
 COPY (SELECT 1::int4 AS id, 'pudge alpha' AS body
       UNION ALL SELECT 2, 'manga beta'
-      UNION ALL SELECT 3, 'pudge gamma')
+      UNION ALL SELECT 3, 'pudge gamma'
+      ORDER BY id)
 TO '${__TEST_DIR__}/frn_nd.jsonl' (FORMAT JSON);
 
 # Records separated by single `\n`:

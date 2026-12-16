@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test ARRAY subquery
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE integers(i INTEGER);
 
 statement ok
@@ -20,10 +17,10 @@ SELECT i, ARRAY(
 FROM integers i1
 ORDER BY i
 ----
-NULL	{42}
 1	{42}
 2	{42}
 3	{42}
+NULL	{42}
 
 # single element
 query
@@ -33,10 +30,10 @@ SELECT i, ARRAY(
 FROM integers i1
 ORDER BY i
 ----
-NULL	{}
 1	{1}
 2	{2}
 3	{3}
+NULL	{}
 
 # multiple elements
 query
@@ -46,10 +43,10 @@ SELECT i, ARRAY(
 FROM integers i1
 ORDER BY i
 ----
-NULL	{}
 1	{2,3}
 2	{3}
 3	{}
+NULL	{}
 
 # array with limit
 query
@@ -59,10 +56,10 @@ SELECT i, ARRAY(
 FROM integers
 ORDER BY i
 ----
-NULL	{}
 1	{1,1,1}
 2	{2,2,2}
 3	{3,3,3}
+NULL	{}
 
 # array with limit and offset
 query
@@ -72,10 +69,10 @@ SELECT i, ARRAY(
 FROM integers
 ORDER BY i
 ----
-NULL	{}
 1	{1,1,1}
 2	{2,2,2}
 3	{3,3,3}
+NULL	{}
 
 # offset on the edge
 query
@@ -85,10 +82,10 @@ SELECT i, ARRAY(
 FROM integers
 ORDER BY i
 ----
-NULL	{}
 1	{1,1}
 2	{2,2}
 3	{3,3}
+NULL	{}
 
 # should only allow one column in array subquery
 # DUCKDB_ERROR: <REGEX>:.*inder Error.*Subquery returns 2 columns.*

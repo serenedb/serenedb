@@ -43,14 +43,6 @@
     "superuser_read": true
   },
   {
-    "name": "enable_server_cert_verification",
-    "description": "Enable server side certificate verification.",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "superuser_read": true
-  },
-  {
     "name": "extra_http_headers",
     "description": "Extra HTTP headers added to every request",
     "type": "MAP(VARCHAR, VARCHAR)",
@@ -83,14 +75,6 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
-  },
-  {
-    "name": "hf_max_per_page",
-    "description": "Debug option to limit number of items returned in list requests",
-    "type": "UBIGINT",
-    "default_scope": "local",
-    "default_value": "0",
     "superuser_read": true
   },
   {

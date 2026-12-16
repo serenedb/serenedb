@@ -15,19 +15,19 @@ concurrentloop threadid 0 3
 
 loop x 0 100
 
-foreach order_type asc desc
+foreach overflow_mode error wrap
 
 onlyif threadid=0
 statement ok
-SET GLOBAL default_order='${order_type}'
+SET GLOBAL integer_overflow='${overflow_mode}'
 
 endloop
 
-foreach null_order_type asc desc
+foreach collation nocase noaccent
 
 onlyif threadid=1
 statement ok
-SET GLOBAL default_order='${null_order_type}'
+SET GLOBAL default_collation='${collation}'
 
 endloop
 

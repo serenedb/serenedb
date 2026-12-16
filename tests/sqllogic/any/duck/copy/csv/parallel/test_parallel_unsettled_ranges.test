@@ -4,10 +4,6 @@ control substitution on
 
 # description: Without error mode no range settles by its length, so each range waits for the end state of the one before; counts, rows and early stops match one sequential scan
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET threads = 8;
 

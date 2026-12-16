@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test ipv6 inet operations
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE tbl(id INTEGER, i INET);
 
 statement ok
@@ -16,12 +13,12 @@ INSERT INTO tbl VALUES (1, '::1'), (2, NULL), (3, 'ffff:ffff:ffff:ffff:ffff:ffff
 query
 SELECT i FROM tbl ORDER BY i
 ----
-NULL
 ::/0
 ::1/127
 ::1
 ::1
 ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/127
+NULL
 
 query
 SELECT i FROM tbl ORDER BY i DESC
@@ -37,11 +34,11 @@ ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/127
 query
 SELECT i, COUNT(*) FROM tbl GROUP BY i ORDER BY i
 ----
-NULL	1
 ::/0	1
 ::1/127	1
 ::1	2
 ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/127	1
+NULL	1
 
 # min/max
 query

@@ -43,7 +43,7 @@ public:
 		type = new_type;
 	}
 
-	//! Returns the source location in the query (if any).
+	//! Returns the source location in the query (if any). Implicitly converts to optional_idx (start offset).
 	QueryLocation GetQueryLocation() const {
 		return query_location;
 	}

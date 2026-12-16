@@ -4,10 +4,6 @@ control comparemode duckdb
 
 # description: Test order preservation for materialized CTE scans
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 PRAGMA threads=4;
 
@@ -210,9 +206,6 @@ SELECT i FROM cte_order_sorted_copy LIMIT 5;
 9998
 9999
 
-statement ok
-SET preserve_insertion_order=false;
-
 query
 WITH t(i) AS MATERIALIZED (
 	SELECT i
@@ -236,9 +229,6 @@ WITH t(i) AS MATERIALIZED (
 SELECT (SELECT i FROM t LIMIT 1), (SELECT i FROM t LIMIT 1);
 ----
 9999	9999
-
-statement ok
-SET preserve_insertion_order=true;
 
 query
 WITH t(i, j) AS MATERIALIZED (

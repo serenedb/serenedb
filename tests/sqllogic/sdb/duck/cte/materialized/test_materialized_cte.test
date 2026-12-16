@@ -3,10 +3,6 @@ control comparemode duckdb
 
 # description: Test Materialized Common Table Expressions (CTE)
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 query
 WITH t(x) AS MATERIALIZED (SELECT 1) SELECT * FROM t;
 ----
@@ -84,18 +80,14 @@ SELECT sum(a.i + b.i) FROM t a, t b;
 ----
 18
 
-query rowsort
+query
 WITH t AS MATERIALIZED (
   SELECT CASE WHEN i > 5000000 THEN error('cte should not fully materialize') ELSE i END AS i
   FROM range(10000000) tbl(i)
 )
-SELECT * FROM t LIMIT 5;
+SELECT count(*), count(DISTINCT i) FROM (SELECT * FROM t LIMIT 5);
 ----
-0
-1
-2
-3
-4
+5	5
 
 statement ok
 PRAGMA threads=1

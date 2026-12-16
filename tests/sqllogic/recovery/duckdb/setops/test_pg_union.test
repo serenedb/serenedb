@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Postgres' 'union' tests, taken from src/test/regress/sql/union.sql
 
-statement ok
-SET default_null_order='nulls_first';
-
 #--
 #-- UNION (also INTERSECT, EXCEPT)
 #--

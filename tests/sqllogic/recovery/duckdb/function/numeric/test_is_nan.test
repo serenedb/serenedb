@@ -5,9 +5,6 @@ control substitution on
 
 # description: isnan test
 
-statement ok
-SET default_null_order='nulls_first';
-
 foreach type FLOAT DOUBLE
 
 query
@@ -24,11 +21,11 @@ INSERT INTO floats VALUES (3), ('nan'), ('inf'), ('-inf'), (NULL)
 query
 SELECT f, isnan(f), isinf(f), isfinite(f) FROM floats ORDER BY f
 ----
-NULL	NULL	NULL	NULL
 -Infinity	f	t	f
 3	f	f	t
 Infinity	f	t	f
 NaN	t	f	f
+NULL	NULL	NULL	NULL
 
 statement ok
 DROP TABLE floats
@@ -59,8 +56,8 @@ INSERT INTO no_nan_nullable VALUES (3), (NULL)
 query
 SELECT f, isnan(f) FROM no_nan_nullable ORDER BY f
 ----
-NULL	NULL
 3	f
+NULL	NULL
 
 statement ok
 DROP TABLE no_nan

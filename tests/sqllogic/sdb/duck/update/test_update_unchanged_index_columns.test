@@ -104,82 +104,77 @@ statement ok
 UPDATE t SET u = s.u, v = s.v FROM s WHERE t.id = s.id;
 
 # the previous values of the indexed columns an UPDATE sets reach the delete indexes, so later statements of the
-# same transaction can take them, also when every row is deleted and inserted
-foreach force false true
+# same transaction can take them
+statement ok
+CREATE TABLE w (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
 
 statement ok
-SET debug_force_update_to_del_and_insert = ${force};
-
-statement ok
-CREATE TABLE w_${force} (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
-
-statement ok
-INSERT INTO w_${force} VALUES (1, 10, 1), (2, 20, 2);
+INSERT INTO w VALUES (1, 10, 1), (2, 20, 2);
 
 statement ok
 BEGIN;
 
 statement ok
-UPDATE w_${force} SET u = 30, v = 3 WHERE id = 1;
+UPDATE w SET u = 30, v = 3 WHERE id = 1;
 
 statement ok
-UPDATE w_${force} SET u = 10, v = 4 WHERE id = 2;
+UPDATE w SET u = 10, v = 4 WHERE id = 2;
 
 statement ok
-INSERT INTO w_${force} VALUES (3, 20, 5);
+INSERT INTO w VALUES (3, 20, 5);
 
 statement ok
 COMMIT;
 
 statement ok
-CREATE TABLE l_${force} (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, xs INTEGER[]);
+CREATE TABLE l (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, xs INTEGER[]);
 
 statement ok
-INSERT INTO l_${force} VALUES (1, 10, [1]), (2, 20, [2]);
+INSERT INTO l VALUES (1, 10, [1]), (2, 20, [2]);
 
 statement ok
 BEGIN;
 
 statement ok
-UPDATE l_${force} SET xs = xs || [3];
+UPDATE l SET xs = xs || [3];
 
 statement ok
-UPDATE l_${force} SET u = u + 1, xs = [0] WHERE id = 1;
+UPDATE l SET u = u + 1, xs = [0] WHERE id = 1;
 
 statement ok
-INSERT INTO l_${force} VALUES (3, 10, []);
+INSERT INTO l VALUES (3, 10, []);
 
 statement ok
 COMMIT;
 
 statement ok
-CREATE TABLE g_${force} (id INTEGER PRIMARY KEY, a INTEGER, v INTEGER);
+CREATE TABLE g (id INTEGER PRIMARY KEY, a INTEGER, v INTEGER);
 
 statement ok
-CREATE INDEX g_a_${force} ON g_${force} (a);
+CREATE INDEX g_a ON g (a);
 
 statement ok
-INSERT INTO g_${force} SELECT i, i % 7, i FROM range(1, 3001) r(i);
+INSERT INTO g SELECT i, i % 7, i FROM range(1, 3001) r(i);
 
 statement ok
-UPDATE g_${force} SET a = CASE WHEN id % 3 = 0 THEN a + 100 ELSE a END, v = -v;
+UPDATE g SET a = CASE WHEN id % 3 = 0 THEN a + 100 ELSE a END, v = -v;
 
 # an UPDATE ... FROM that matches each row twice updates it once, with the previous values of that row
 statement ok
-CREATE TABLE f_${force} (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
+CREATE TABLE f (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
 
 statement ok
-INSERT INTO f_${force} SELECT i, i * 10, 0 FROM range(1, 1001) r(i);
+INSERT INTO f SELECT i, i * 10, 0 FROM range(1, 1001) r(i);
 
 statement ok
 BEGIN;
 
 statement ok
-UPDATE f_${force} SET u = CASE WHEN f_${force}.id % 2 = 0 THEN -f_${force}.u ELSE f_${force}.u END, v = src.i
-FROM (SELECT (i + 1) // 2 AS i FROM range(2000, 0, -1) r(i)) src WHERE f_${force}.id = src.i;
+UPDATE f SET u = CASE WHEN f.id % 2 = 0 THEN -f.u ELSE f.u END, v = src.i
+FROM (SELECT (i + 1) // 2 AS i FROM range(2000, 0, -1) r(i)) src WHERE f.id = src.i;
 
 statement ok
-INSERT INTO f_${force} SELECT i + 2000, i * 10, 0 FROM range(2, 1001, 2) r(i);
+INSERT INTO f SELECT i + 2000, i * 10, 0 FROM range(2, 1001, 2) r(i);
 
 statement ok
 COMMIT;
@@ -189,19 +184,14 @@ statement ok
 BEGIN;
 
 statement ok
-UPDATE f_${force} SET u = -src.i * 10, v = -src.i
-FROM (SELECT (i + 1) // 2 AS i FROM range(2000, 0, -1) r(i)) src WHERE f_${force}.id = src.i;
+UPDATE f SET u = -src.i * 10, v = -src.i
+FROM (SELECT (i + 1) // 2 AS i FROM range(2000, 0, -1) r(i)) src WHERE f.id = src.i;
 
 statement ok
-INSERT INTO f_${force} SELECT i + 4000, i * 10, 0 FROM range(1, 1001, 2) r(i);
+INSERT INTO f SELECT i + 4000, i * 10, 0 FROM range(1, 1001, 2) r(i);
 
 statement ok
 COMMIT;
-
-endloop
-
-statement ok
-RESET debug_force_update_to_del_and_insert;
 
 # MERGE updates in place the rows that keep their indexed values
 statement ok

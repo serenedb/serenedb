@@ -2,9 +2,6 @@ control substitution on
 
 hash-threshold 100
 
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 query
 SELECT count(*) AS c, sum(range) AS s FROM range(50000000)
 ----
@@ -66,7 +63,7 @@ c	s
 50000000	1249999975000000
 
 query
-WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i)) SELECT (SELECT sum(i) FROM d) AS s, (SELECT i FROM d LIMIT 1) AS f
+WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i)) SELECT (SELECT sum(i) FROM d) AS s, (SELECT count(*) FROM (SELECT i FROM d LIMIT 1)) AS f
 ----
 s	f
-499999500000	0
+499999500000	1

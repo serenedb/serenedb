@@ -420,9 +420,8 @@ void RecursiveCTEMetrics::LogEpochSummary(const RecursiveCTEEpochMetrics &epoch_
 	      absl::StrCat(epoch_metrics.invariant_cte_materialization_execute_work_ns.load())}});
 }
 
-RecursiveCTESchedulerState::RecursiveCTESchedulerState(std::shared_ptr<RecursiveExecutorPool> executor_pool_p,
-                                                       bool allow_executor_reuse_p)
-    : executor_pool(std::move(executor_pool_p)), allow_executor_reuse(allow_executor_reuse_p) {
+RecursiveCTESchedulerState::RecursiveCTESchedulerState(std::shared_ptr<RecursiveExecutorPool> executor_pool_p)
+    : executor_pool(std::move(executor_pool_p)) {
 }
 
 RecursiveCTESchedulerState::~RecursiveCTESchedulerState() {
@@ -488,12 +487,6 @@ void RecursiveCTESchedulerState::PrepareExecutors(Pipeline &pipeline, idx_t max_
 	if (executors.size() >= max_threads) {
 		return;
 	}
-	if (!allow_executor_reuse) {
-		while (executors.size() < max_threads) {
-			executors.push_back(std::make_unique<PipelineExecutor>(pipeline.GetClientContext(), pipeline));
-		}
-		return;
-	}
 	D_ASSERT(executor_pool);
 	absl::MutexLock pool_guard(executor_pool->lock);
 	auto pool_entry = executor_pool->executors.find(pipeline);
@@ -527,10 +520,6 @@ bool RecursiveCTESchedulerState::HasExecutorEntries() const {
 
 void RecursiveCTESchedulerState::ClearExecutors() {
 	if (cached_executors.empty()) {
-		return;
-	}
-	if (!allow_executor_reuse) {
-		cached_executors.clear();
 		return;
 	}
 	D_ASSERT(executor_pool);

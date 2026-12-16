@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test NULL option of copy statement
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # generate CSV file with default delimiter
 # create a table
 statement ok

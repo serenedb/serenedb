@@ -1,14 +1,5 @@
 [
     {
-        "name": "access_mode",
-        "description": "Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).",
-        "type": "ENUM<AccessMode>",
-        "scope": "global",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "allocator_background_threads",
         "description": "Whether to enable the allocator background threads.",
         "type": "BOOLEAN",
@@ -161,14 +152,6 @@
         "context": "user"
     },
     {
-        "name": "copy_csv_header_default",
-        "description": "Whether COPY ... TO a CSV file writes a header line when HEADER is not specified",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "csv_sniff_rows_per_file",
         "description": "How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.",
         "type": "UBIGINT",
@@ -176,227 +159,11 @@
         "default_value": "2048"
     },
     {
-        "name": "current_transaction_invalidation_policy",
-        "description": "Which types of exceptions invalidate the database for the current transaction.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "default_value": "STANDARD_POLICY",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "custom_user_agent",
-        "description": "HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": [
-            "set",
-            "reset"
-        ]
-    },
-    {
-        "name": "debug_asof_iejoin",
-        "description": "Force the use of an IEJoin to implement ASOF joins.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_checkpoint_abort",
-        "description": "Trigger an abort while checkpointing.",
-        "type": "ENUM<CheckpointAbort>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_delta_only_variant_encoding_enabled",
-        "description": "Enables the Parquet reader to identify a Variant structurally.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "custom_implementation": true,
-        "is_debug": true
-    },
-    {
-        "name": "debug_disable_optimizer",
-        "description": "Disable running the optimizer.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_enable_caching_operators",
-        "description": "Enables caching operators that cache intermediate results.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "is_debug": true,
-        "struct": "EnableCachingOperatorsSetting"
-    },
-    {
-        "name": "debug_force_commit_failure",
-        "description": "Force transaction commit to fail after the undo buffer has been committed. Can be used for testing commit error recovery.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_force_external",
-        "description": "Force out-of-core computation for operators that support it.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_force_mbedtls_unsafe",
-        "description": "Enable mbedtls for encryption. Unsafe to use.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "custom_implementation": true,
-        "is_debug": true,
-        "struct": "ForceMbedtlsUnsafeSetting"
-    },
-    {
-        "name": "debug_force_no_cross_product",
-        "description": "Force disable cross product generation when the hyper graph isn't connected.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_force_update_to_del_and_insert",
-        "description": "Forces all updates to use the DELETE + INSERT code path instead of in-place updates.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true,
-        "struct": "ForceUpdateToDelAndInsertSetting"
-    },
-    {
-        "name": "debug_force_variant_shredding",
-        "description": "Forces the VARIANT shredding that happens during checkpointing to use the provided schema for the shredding.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "is_debug": true,
-        "struct": "ForceVariantShredding"
-    },
-    {
-        "name": "debug_local_file_system_delay_ms",
-        "description": "Time to sleep before local file system open/read/write operations.",
-        "type": "UBIGINT",
-        "scope": "global",
-        "default_value": "0",
-        "is_debug": true
-    },
-    {
-        "name": "debug_order_verification",
-        "description": "Verify ORDER BY results by rewriting the ordering (NONE, CREATE_SORT_KEY or VARIANT).",
-        "type": "ENUM<DebugOrderVerification>",
-        "scope": "global",
-        "is_debug": true
-    },
-    {
-        "name": "debug_physical_table_scan_execution_strategy",
-        "description": "Force the use of a given strategy for executing physical table scans.",
-        "type": "ENUM<PhysicalTableScanExecutionStrategy>",
-        "default_scope": "global",
-        "default_value": "DEFAULT",
-        "is_debug": true
-    },
-    {
         "name": "debug_verification_mode",
         "description": "Toggle the verification mode.",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true,
-        "is_debug": true
-    },
-    {
-        "name": "debug_verification_projection",
-        "description": "Add internal verification projections to stress-test optimizers.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_aggregate_state_export",
-        "description": "Enable verification of aggregate state export.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_column_bindings",
-        "description": "Run extra internal verification of column bindings.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_progress",
-        "description": "Verify that operators report well-formed, monotonic and complete progress during execution (NONE, LOG or ERROR).",
-        "type": "ENUM<DebugProgressVerification>",
-        "default_scope": "local",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_progress_ignore",
-        "description": "Comma-separated list of progress violations to ignore, as INVARIANT or INVARIANT:OPERATOR (e.g. UNSUPPORTED_SOURCE:WINDOW).",
-        "type": "VARCHAR",
-        "default_scope": "local",
-        "default_value": "",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_serializer",
-        "description": "Verify the logical plan serializer.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_statement",
-        "description": "Specify the type of statement verification to perform.",
-        "type": "ENUM<DebugStatementVerification>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_stats",
-        "description": "Verify that statistics are correct during execution.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_vector",
-        "description": "Enable a specific type of vector verification.",
-        "type": "ENUM<DebugVectorVerification>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_window_mode",
-        "description": "Switch the window mode being used.",
-        "type": "ENUM<WindowAggregationMode>",
-        "default_scope": "global",
-        "default_value": "WINDOW",
         "is_debug": true
     },
     {
@@ -422,46 +189,11 @@
         "context": "user"
     },
     {
-        "name": "default_null_order",
-        "description": "The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).",
-        "type": "ENUM<DefaultOrderByNullType>",
-        "default_value": "NULLS_LAST",
-        "default_scope": "global",
-        "custom_implementation": [
-            "set"
-        ],
-        "aliases": [
-            "null_order"
-        ],
-        "rebind": true,
-        "context": "user"
-    },
-    {
-        "name": "default_order",
-        "description": "The order type used when none is specified (ASC or DESC).",
-        "type": "ENUM<OrderType>",
-        "default_value": "ASCENDING",
-        "default_scope": "global",
-        "custom_implementation": [
-            "set"
-        ],
-        "rebind": true,
-        "context": "user"
-    },
-    {
         "name": "default_secret_storage",
         "description": "Allows switching the default storage for secrets.",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true
-    },
-    {
-        "name": "default_transaction_invalidation_policy",
-        "description": "When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.",
-        "type": "ENUM<TransactionInvalidationPolicy>",
-        "default_scope": "global",
-        "default_value": "ALL_ERRORS_INVALIDATE_TRANSACTION",
-        "context": "user"
     },
     {
         "name": "default_transaction_isolation",
@@ -483,33 +215,8 @@
         "context": "user"
     },
     {
-        "name": "disable_database_invalidation",
-        "description": "Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "disable_timestamptz_casts",
-        "description": "Disable casting from timestamp to timestamptz.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
         "name": "disabled_compression_methods",
         "description": "Disable a specific, comma-separated set of compression methods.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
-    },
-    {
-        "name": "disabled_filesystems",
-        "description": "Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true
@@ -575,13 +282,6 @@
         "custom_implementation": true
     },
     {
-        "name": "enable_macro_dependencies",
-        "description": "Enables created MACROs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
-    },
-    {
         "name": "enable_optimizer",
         "description": "Whether the query optimizer is enabled.",
         "type": "BOOLEAN",
@@ -614,13 +314,6 @@
         "type": "BOOLEAN",
         "scope": "local",
         "custom_implementation": true
-    },
-    {
-        "name": "enable_view_dependencies",
-        "description": "Enable created VIEWs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
     },
     {
         "name": "enabled_log_types",
@@ -808,32 +501,8 @@
         "superuser_read": true
     },
     {
-        "name": "ieee_floating_point_ops",
-        "description": "Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "ignore_unknown_crs",
         "description": "Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
-        "name": "immediate_transaction_mode",
-        "description": "Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
-        "name": "integer_division",
-        "description": "Whether or not the / operator defaults to integer division, or to floating point division.",
         "type": "BOOLEAN",
         "default_scope": "local",
         "default_value": "false",
@@ -904,14 +573,6 @@
         "context": "user"
     },
     {
-        "name": "max_execution_time",
-        "description": "The maximum execution time per query in milliseconds (0 = no limit).",
-        "type": "BIGINT",
-        "default_scope": "local",
-        "default_value": "0",
-        "context": "user"
-    },
-    {
         "name": "max_memory",
         "description": "The maximum memory of the system (e.g. 1GB).",
         "type": "VARCHAR",
@@ -927,9 +588,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "streaming_buffer_size"
-        ],
         "context": "user"
     },
     {
@@ -961,14 +619,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "context": "user"
-    },
-    {
-        "name": "order_by_non_integer_literal",
-        "description": "Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
         "context": "user"
     },
     {
@@ -1041,25 +691,6 @@
         "context": "user"
     },
     {
-        "name": "preserve_identifier_case",
-        "description": "How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.",
-        "type": "ENUM<IdentifierCaseMode>",
-        "default_scope": "local",
-        "default_value": "preserve_case",
-        "custom_implementation": [
-            "set"
-        ],
-        "context": "user"
-    },
-    {
-        "name": "preserve_insertion_order",
-        "description": "Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "profiling_coverage",
         "description": "The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).",
         "type": "VARCHAR",
@@ -1073,9 +704,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "profile_output"
-        ],
         "superuser_read": true
     },
     {
@@ -1121,14 +749,6 @@
         "context": "user"
     },
     {
-        "name": "secret_directory",
-        "description": "Set the directory in which persistent secrets are stored.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "superuser_read": true
-    },
-    {
         "name": "standard_vector_size",
         "description": "The compiled-in STANDARD_VECTOR_SIZE (read-only).",
         "type": "UBIGINT",
@@ -1138,13 +758,6 @@
             "set",
             "reset"
         ]
-    },
-    {
-        "name": "storage_block_prefetch",
-        "description": "Configures the scenario in which to use storage block prefetching.",
-        "type": "ENUM<StorageBlockPrefetch>",
-        "scope": "global",
-        "default_value": "REMOTE_ONLY"
     },
     {
         "name": "storage_compatibility_version",
@@ -1167,9 +780,6 @@
         "type": "BIGINT",
         "scope": "global_local",
         "custom_implementation": true,
-        "aliases": [
-            "worker_threads"
-        ],
         "context": "user"
     },
     {
@@ -1202,15 +812,5 @@
         "type": "BIGINT",
         "scope": "global",
         "default_value": "30000"
-    },
-    {
-        "name": "warnings_as_errors",
-        "description": "Escalate all warnings to errors.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
     }
 ]

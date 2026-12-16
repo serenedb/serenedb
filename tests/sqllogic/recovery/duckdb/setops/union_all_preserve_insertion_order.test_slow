@@ -4,12 +4,6 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Ensure order is preserved when doing a multi-file UNION ALL BY NAME with preserve_insertion_order = false
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 COPY (SELECT range AS i FROM range(0, 500000)) TO '${__TEST_DIR__}/uaf0.parquet' (FORMAT parquet)
 
@@ -30,15 +24,12 @@ CREATE OR REPLACE TABLE t AS
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet')
 
 query rowsort
-SELECT i FROM t LIMIT 4 OFFSET 499998
+SELECT i FROM t ORDER BY i LIMIT 4 OFFSET 499998
 ----
 499998
 499999
 500000
 500001
-
-statement ok
-SET preserve_insertion_order=false
 
 statement ok
 CREATE OR REPLACE TABLE t AS
@@ -52,7 +43,6 @@ SELECT count(*) FROM t
 ----
 2000000
 
-# Ensure that the fixed order needed for ORDER BY is honored even when preserve_insertion_order is off
 statement ok
 CREATE OR REPLACE TABLE agg AS
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf0.parquet') GROUP BY k ORDER BY k) UNION ALL BY NAME
@@ -61,9 +51,6 @@ CREATE OR REPLACE TABLE agg AS
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf3.parquet') GROUP BY k ORDER BY k)
 
 # read the result back in order and check every row
-statement ok
-SET preserve_insertion_order=true
-
 query rowsort
 SELECT k, c FROM agg
 ----

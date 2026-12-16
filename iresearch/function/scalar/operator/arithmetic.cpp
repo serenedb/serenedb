@@ -1321,14 +1321,8 @@ std::unique_ptr<FunctionData> BindIntervalDivide(BindScalarFunctionInput &input)
 
 template <class OP>
 std::unique_ptr<FunctionData> BindBinaryFloatingPoint(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
-
-	if (Settings::Get<IeeeFloatingPointOpsSetting>(context)) {
-		bound_function.SetFunctionCallback(GetScalarBinaryFunction<OP>(bound_function.GetReturnType().InternalType()));
-	} else {
-		bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType()));
-	}
+	bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(bound_function.GetReturnType().InternalType()));
 	return nullptr;
 }
 
@@ -1465,8 +1459,6 @@ ScalarFunctionSet OperatorIntegerDivideFun::GetFunctions() {
 			full_divide.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<DivideOperator>));
 		}
 	}
-	// integer_division rewrites every `/` to `//`, including the ones whose operands are not numeric at
-	// all, so `//` has to resolve everything `/` resolves.
 	full_divide.AddFunction(ScalarFunction({LogicalType::INTERVAL, LogicalType::DOUBLE}, LogicalType::INTERVAL, nullptr,
 	                                       BindIntervalDivide));
 	full_divide.SetFallible();

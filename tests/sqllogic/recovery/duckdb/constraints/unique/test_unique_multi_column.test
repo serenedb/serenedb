@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: NULL values and a multi-column UNIQUE constraint
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TEMPORARY TABLE integers(i INTEGER, j INTEGER)
 
 statement ok
@@ -34,11 +31,11 @@ UPDATE integers SET i=77 WHERE i IS NULL
 query
 SELECT * FROM integers ORDER BY i, j
 ----
+2	5
+3	4
 NULL	6
 NULL	6
 NULL	7
-2	5
-3	4
 
 statement ok
 UPDATE integers SET i=77 WHERE i IS NULL AND j=7
@@ -46,11 +43,11 @@ UPDATE integers SET i=77 WHERE i IS NULL AND j=7
 query
 SELECT * FROM integers ORDER BY i, j
 ----
-NULL	6
-NULL	6
 2	5
 3	4
 77	7
+NULL	6
+NULL	6
 
 statement ok
 INSERT INTO integers VALUES (NULL, 6), (NULL, 7)

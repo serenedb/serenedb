@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test uncorrelated exists subqueries
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE integers(i INTEGER)
 
 statement ok
@@ -16,18 +13,18 @@ INSERT INTO integers VALUES (1), (2), (3), (NULL)
 query
 SELECT * FROM integers WHERE EXISTS(SELECT 1) ORDER BY i
 ----
-NULL
 1
 2
 3
+NULL
 
 query
 SELECT * FROM integers WHERE EXISTS(SELECT * FROM integers) ORDER BY i
 ----
-NULL
 1
 2
 3
+NULL
 
 query
 SELECT * FROM integers WHERE NOT EXISTS(SELECT * FROM integers) ORDER BY i
@@ -36,10 +33,10 @@ SELECT * FROM integers WHERE NOT EXISTS(SELECT * FROM integers) ORDER BY i
 query
 SELECT * FROM integers WHERE EXISTS(SELECT NULL) ORDER BY i
 ----
-NULL
 1
 2
 3
+NULL
 
 # exists in SELECT clause
 query
@@ -74,18 +71,18 @@ t
 query
 SELECT * FROM integers WHERE 1 IN (SELECT 1) ORDER BY i
 ----
-NULL
 1
 2
 3
+NULL
 
 query
 SELECT * FROM integers WHERE 1 IN (SELECT * FROM integers) ORDER BY i
 ----
-NULL
 1
 2
 3
+NULL
 
 query
 SELECT * FROM integers WHERE 1 IN (SELECT NULL::INTEGER) ORDER BY i

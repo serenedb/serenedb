@@ -6,16 +6,12 @@ control substitution on
 
 # description: Restrict a generated correlation domain through its outer-row consumer
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Plan assertions use the original planner metadata; disabled and serialized paths are checked below.
 statement ok
 SET enable_optimizer=true;
 
 statement ok
-SET max_execution_time=10000;
+SET statement_timeout=10000;
 
 statement ok
 CREATE TABLE vertices AS SELECT i::INTEGER AS id FROM range(100) t(i);
@@ -114,10 +110,8 @@ SELECT r.class, d.total FROM r JOIN d ON r.class IS NOT DISTINCT FROM d.class WH
 NULL	1
 
 # Lowering remains correct when optional optimizations are disabled.
-foreach setting enable_optimizer debug_disable_optimizer
-
 statement ok
-SET ${setting} = false;
+SET enable_optimizer = false;
 
 query
 SELECT count(*) FROM joined_walk WHERE id = 3;
@@ -125,7 +119,7 @@ SELECT count(*) FROM joined_walk WHERE id = 3;
 8
 
 statement ok
-SET ${setting} = true;
+SET enable_optimizer = true;
 
 query
 SELECT count(*) FROM joined_walk WHERE id = 3;
@@ -133,9 +127,7 @@ SELECT count(*) FROM joined_walk WHERE id = 3;
 8
 
 statement ok
-RESET ${setting};
-
-endloop
+RESET enable_optimizer;
 
 foreach disabled filter_pushdown cte_filter_pusher cte_inlining unused_columns deliminator
 
@@ -295,4 +287,4 @@ SELECT count(*) FROM owners input, LATERAL (
 18
 
 statement ok
-RESET max_execution_time;
+RESET statement_timeout;

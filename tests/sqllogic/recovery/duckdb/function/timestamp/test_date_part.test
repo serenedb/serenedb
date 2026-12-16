@@ -7,9 +7,6 @@ control substitution on
 # description: Test the DATE_PART function for TIMESTAMPs
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE timestamps(ts TIMESTAMP)
 
 statement ok

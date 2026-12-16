@@ -183,8 +183,6 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 	explicit MultiFileGlobalState(std::unique_ptr<MultiFileList> owned_file_list_p);
 	~MultiFileGlobalState() override;
 
-	static bool ClaimsInOrder(ClientContext &context);
-
 	//! The file list to scan
 	MultiFileList &file_list;
 	//! The scan over the file_list

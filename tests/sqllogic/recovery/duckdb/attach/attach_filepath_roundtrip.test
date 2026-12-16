@@ -6,9 +6,6 @@ control substitution on
 
 # description: Test file path roundtripping and concurrency
 
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
 # use a concurrent loop to attach many databases
 
 concurrentloop i 1 100

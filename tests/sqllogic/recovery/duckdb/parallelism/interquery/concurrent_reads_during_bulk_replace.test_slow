@@ -26,12 +26,6 @@ CREATE VIEW s_half AS SELECT id // 2 AS id FROM s2 WHERE id % 2 = 0;
 statement ok
 CHECKPOINT
 
-# batch inserts and parallel inserts
-foreach preserve_insertion_order true false
-
-statement ok
-SET preserve_insertion_order = ${preserve_insertion_order};
-
 foreach source s s_half
 
 concurrentloop threadid 0 2
@@ -61,8 +55,6 @@ query
 SELECT count(*), count(DISTINCT id) FROM t
 ----
 250000	250000
-
-endloop
 
 endloop
 

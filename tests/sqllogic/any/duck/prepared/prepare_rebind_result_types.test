@@ -48,6 +48,7 @@ EXECUTE part_rebound('hour')
 23	t
 NULL	t
 
+onlyif duckdb
 statement ok
 SET integer_division = true
 
@@ -61,5 +62,6 @@ EXECUTE half_hour('hour')
 6	t
 NULL	t
 
+onlyif duckdb
 statement ok
 RESET integer_division

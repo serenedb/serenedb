@@ -5,25 +5,24 @@ from shell_harness import ShellTest, shell  # noqa: F401
 def test_get_env(shell):
     test = (
         ShellTest(shell)
-            .statement('.null NULL')
-            .statement("SET default_null_order=getenv('DEFAULT_NULL_ORDER');")
-            .statement("SELECT * FROM (VALUES (42), (NULL)) ORDER BY 1 LIMIT 1;")
+            .statement("SET default_collation=getenv('DEFAULT_COLLATION');")
+            .statement("SELECT CASE WHEN 'a' = 'A' THEN 'same' ELSE 'different' END AS r;")
     )
-    test.environment['DEFAULT_NULL_ORDER'] = 'NULLS_FIRST'
+    test.environment['DEFAULT_COLLATION'] = 'nocase'
     result = test.run()
-    result.check_stdout('NULL')
+    result.check_stdout('same')
 
-    test.environment['DEFAULT_NULL_ORDER'] = 'NULLS_LAST'
+    test.environment['DEFAULT_COLLATION'] = 'noaccent'
     result = test.run()
-    result.check_stdout('42')
+    result.check_stdout('different')
 
 def test_get_env_permissions(shell):
     test = (
         ShellTest(shell)
             .statement('SET enable_external_access=false')
-            .statement("SELECT getenv('DEFAULT_NULL_ORDER');")
+            .statement("SELECT getenv('DEFAULT_COLLATION');")
     )
-    test.environment['DEFAULT_NULL_ORDER'] = 'NULLS_FIRST'
+    test.environment['DEFAULT_COLLATION'] = 'nocase'
     result = test.run()
     result.check_stderr('disabled through configuration')
 

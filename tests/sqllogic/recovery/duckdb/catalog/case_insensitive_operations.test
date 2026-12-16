@@ -4,9 +4,6 @@ control comparemode duckdb
 
 # description: Test case insensitive operations
 
-statement ok
-SET default_null_order='nulls_first';
-
 loop i 0 2
 
 statement ok
@@ -134,8 +131,5 @@ SELECT structs.S.i.K FROM structs GROUP BY structs.S.i.K
 
 statement ok
 DROP TABLE structs;
-
-statement ok
-PRAGMA preserve_identifier_case='lowercase';
 
 endloop

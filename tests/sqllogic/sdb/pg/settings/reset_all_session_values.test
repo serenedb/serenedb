@@ -1,9 +1,5 @@
 statement ok
-SET SESSION default_order = 'desc';
-
-
-statement ok
-SET SESSION default_null_order = 'nulls_first';
+SET SESSION default_collation = 'nocase';
 
 
 statement ok
@@ -11,12 +7,10 @@ RESET ALL;
 
 
 query
-SELECT x FROM (VALUES (1), (NULL), (2)) t(x) ORDER BY x;
+SELECT 'a' = 'A' AS same;
 ----
-x
-1
-2
-NULL
+same
+f
 
 
 statement ok
@@ -24,18 +18,14 @@ SET SESSION default_collation = 'nocase';
 
 
 statement ok
-SET SESSION preserve_insertion_order = true;
-
-
-statement ok
 DISCARD ALL;
 
 
 query
-SELECT 'a' = 'A' AS same, current_setting('preserve_insertion_order') AS preserve;
+SELECT 'a' = 'A' AS same;
 ----
-same	preserve
-f	off
+same
+f
 
 
 statement ok
@@ -43,7 +33,7 @@ BEGIN;
 
 
 statement ok
-SET SESSION default_order = 'desc';
+SET SESSION default_collation = 'nocase';
 
 
 statement ok
@@ -51,11 +41,10 @@ RESET ALL;
 
 
 query
-SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
+SELECT 'a' = 'A' AS same;
 ----
-x
-1
-2
+same
+f
 
 
 statement ok
@@ -63,11 +52,10 @@ ROLLBACK;
 
 
 query
-SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
+SELECT 'a' = 'A' AS same;
 ----
-x
-1
-2
+same
+f
 
 
 statement ok
@@ -75,16 +63,16 @@ CREATE ROLE rasv_alias LOGIN PASSWORD 'rasv';
 
 
 statement ok
-ALTER ROLE rasv_alias SET null_order = 'nulls_first';
+ALTER ROLE rasv_alias SET default_collation = 'nocase';
 
 
 statement ok
-ALTER ROLE rasv_alias SET streaming_buffer_size = '1MB';
+ALTER ROLE rasv_alias SET max_streaming_buffer_size = '1MB';
 
 
 connection rasv user=rasv_alias password=rasv
 statement ok
-SET SESSION null_order = 'nulls_last';
+SET SESSION default_collation = 'noaccent';
 
 
 connection rasv user=rasv_alias password=rasv
@@ -94,30 +82,10 @@ RESET ALL;
 
 connection rasv user=rasv_alias password=rasv
 query
-SELECT x FROM (VALUES (1), (NULL), (2)) t(x) ORDER BY x;
+SELECT 'a' = 'A' AS same;
 ----
-x
-NULL
-1
-2
-
-
-connection rasv user=rasv_alias password=rasv
-statement ok
-SET streaming_buffer_size = '2MB';
-
-
-connection rasv user=rasv_alias password=rasv
-statement ok
-RESET streaming_buffer_size;
-
-
-connection rasv user=rasv_alias password=rasv
-query
-SELECT current_setting('max_streaming_buffer_size') AS size;
-----
-size
-976.5 KiB
+same
+t
 
 
 connection rasv user=rasv_alias password=rasv

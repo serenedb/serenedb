@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test aggregate list
 
-statement ok
-SET default_null_order='nulls_first';
-
 # this is underspecified for parallelism because the order in the list() aggr is arbitrary then
 statement ok
 PRAGMA threads=1
@@ -54,7 +51,7 @@ SELECT g, LIST(i ORDER BY i ASC) FROM list_extract_test GROUP BY g ORDER BY ALL;
 ----
 1	{1,2}
 2	{3}
-3	{NULL,42}
+3	{42,NULL}
 
 query
 SELECT g, LIST(i ORDER BY i ASC NULLS FIRST) FROM list_extract_test GROUP BY g ORDER BY ALL;

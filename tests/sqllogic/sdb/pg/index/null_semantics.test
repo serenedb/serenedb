@@ -293,7 +293,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE pad IS NULL
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id; Column Filter: (pad IS NULL)
+EMPTY_RESULT
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE pad != 'q'

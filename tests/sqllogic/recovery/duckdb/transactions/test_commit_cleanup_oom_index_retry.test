@@ -6,9 +6,6 @@ control substitution on
 # description: Test that retrying a partially failed post-commit cleanup does not remove deleted rows from an index twice
 
 statement ok
-SET preserve_insertion_order = false;
-
-statement ok
 SET threads = 1;
 
 statement ok

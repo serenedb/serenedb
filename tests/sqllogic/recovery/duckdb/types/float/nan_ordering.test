@@ -5,9 +5,6 @@ control substitution on
 
 # description: Test ordering of NaN and infinity values
 
-statement ok
-SET default_null_order='nulls_first';
-
 foreach type FLOAT DOUBLE
 
 # storing nan in a table
@@ -21,12 +18,12 @@ INSERT INTO floats VALUES ('NAN'), (1), ('infinity'), ('-infinity'), (-1), (NULL
 query
 SELECT f FROM floats ORDER BY f
 ----
-NULL
 -Infinity
 -1
 1
 Infinity
 NaN
+NULL
 
 query
 SELECT f FROM floats ORDER BY f DESC

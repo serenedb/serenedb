@@ -1,6 +1,4 @@
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
-#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
@@ -25,7 +23,6 @@
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_expanded_expression.hpp"
@@ -181,52 +178,20 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 				if (star.ExcludeList().empty() && star.ReplaceList().empty() && !star.Expression()) {
 					// ORDER BY ALL
 					// replace the order list with the all elements in the SELECT list
-					auto order_type = config.ResolveOrder(context, order.orders[0].type);
-					auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
+					auto order_type = config.ResolveOrder(order.orders[0].type);
+					auto null_order = config.ResolveNullOrder(order_type, order.orders[0].null_order);
 					auto constant_expr = std::make_unique<BoundConstantExpression>(Value("ALL"));
 					bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
 					bound_modifier = std::move(bound_order);
 					break;
 				}
 			}
-			if (config.options.debug_order_verification == DebugOrderVerification::CREATE_SORT_KEY) {
-				// When this verification is enabled, replace ORDER BY x, y with ORDER BY create_sort_key(x, y)
-				// note that we don't enable this during actual verification since it doesn't always work
-				// e.g. it breaks EXPLAIN output on queries
-				bool can_replace = true;
-				for (auto &order_node : order.orders) {
-					if (order_node.expression->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-						// we cannot replace the sort key when we order by literals (e.g. ORDER BY 1, 2`
-						can_replace = false;
-						break;
-					}
-				}
-				if (!order_binder.HasExtraList()) {
-					// we can only do the replacement when we can order by elements that are not in the selection list
-					can_replace = false;
-				}
-				if (can_replace) {
-					std::vector<std::unique_ptr<ParsedExpression>> sort_key_parameters;
-					for (auto &order_node : order.orders) {
-						sort_key_parameters.push_back(std::move(order_node.expression));
-						auto type = config.ResolveOrder(context, order_node.type);
-						auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
-						sort_key_parameters.push_back(ConstantExpression::String(
-						    absl::StrCat(magic_enum::enum_name(type), " ", magic_enum::enum_name(null_order))));
-					}
-					order.orders.clear();
-					auto create_sort_key =
-					    std::make_unique<FunctionExpression>("create_sort_key", std::move(sort_key_parameters));
-					order.orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
-					                          std::move(create_sort_key));
-				}
-			}
 			for (auto &order_node : order.orders) {
 				std::vector<std::unique_ptr<ParsedExpression>> order_list;
 				order_binders[0].get().ExpandStarExpression(std::move(order_node.expression), order_list);
 
-				auto type = config.ResolveOrder(context, order_node.type);
-				auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
+				auto type = config.ResolveOrder(order_node.type);
+				auto null_order = config.ResolveNullOrder(type, order_node.null_order);
 				for (auto &order_expr : order_list) {
 					auto bound_expr = BindOrderExpression(order_binder, std::move(order_expr));
 					if (!bound_expr) {
@@ -373,18 +338,7 @@ void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const
 					order.orders.emplace_back(order_type, null_order, std::move(expr));
 				}
 			}
-			auto &config = DBConfig::GetConfig(context);
 			for (auto &order_node : order.orders) {
-				auto &expr = order_node.expression;
-				if (config.options.debug_order_verification == DebugOrderVerification::VARIANT &&
-				    expr->GetReturnType().id() != LogicalTypeId::VARIANT) {
-					// when this verification is enabled, cast every ORDER BY expression to VARIANT (the
-					// PushCollation below then routes ordering through the VARIANT comparator) to verify it
-					// produces the same ordering as the regular comparison. We do this on the *bound*
-					// expression so alias / positional / GROUP BY ALL resolution is unaffected.
-					order_node.expression = BoundCastExpression::AddCastToType(*this, std::move(order_node.expression),
-					                                                           LogicalType::VARIANT());
-				}
 				ExpressionBinder::PushCollation(context, order_node.expression, order_node.expression->GetReturnType());
 			}
 			break;

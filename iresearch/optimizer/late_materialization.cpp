@@ -299,7 +299,7 @@ bool LateMaterialization::TryLookupJoin(std::unique_ptr<LogicalOperator> &op, Lo
 	}
 	std::vector<ProjectionIndex> source_columns;
 	std::unique_ptr<LogicalGet> lookup_source;
-	if (source_lookup && (key_resolved || index_lookup || info.prefer_source_lookup)) {
+	if (source_lookup && (key_resolved || index_lookup)) {
 		for (idx_t i = 0; i < column_count; i++) {
 			if (fetched[i] && from_source[i]) {
 				source_columns.emplace_back(i);
@@ -631,9 +631,7 @@ bool LateMaterialization::TryLateMaterialization(std::unique_ptr<LogicalOperator
 }
 
 bool LateMaterialization::OptimizeLargeLimit(LogicalLimit &limit, idx_t limit_val, bool has_offset) {
-	if (!has_offset && !Settings::Get<PreserveInsertionOrderSetting>(optimizer.context)) {
-		// we avoid optimizing large limits if preserve insertion order is false
-		// since the limit is executed in parallel anyway
+	if (!has_offset) {
 		return false;
 	}
 	// we only perform this optimization until a certain amount of maximum values to reduce memory constraints

@@ -2,10 +2,6 @@ show-column-names false
 
 control substitution on
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 create view vw as
 	select [

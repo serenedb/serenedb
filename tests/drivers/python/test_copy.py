@@ -695,15 +695,12 @@ def test_copy_to_stdout_rows(conn: psycopg.Connection, table_name: str,
         cur.execute(f'CREATE TABLE public."{table_name}" AS '
                     f"SELECT i::BIGINT AS i FROM range(500000) t(i)")
         try:
-            for preserve in ("true", "false"):
-                cur.execute(
-                    f"SET SESSION preserve_insertion_order = {preserve}")
-                with cur.copy(
-                    f'COPY public."{table_name}" TO STDOUT (FORMAT {fmt})'
-                ) as cp:
-                    cp.set_types(["int8"])
-                    assert sorted(row[0] for row in cp.rows()) == list(
-                        range(500000))
+            with cur.copy(
+                f'COPY public."{table_name}" TO STDOUT (FORMAT {fmt})'
+            ) as cp:
+                cp.set_types(["int8"])
+                assert sorted(row[0] for row in cp.rows()) == list(
+                    range(500000))
         finally:
             _drop(conn, table_name)
 

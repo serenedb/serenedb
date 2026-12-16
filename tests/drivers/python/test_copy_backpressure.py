@@ -303,8 +303,6 @@ def test_a_copy_that_ends_while_its_client_lags_leaves_the_connection_usable(
     wire = Wire(server.port)
     try:
         pid = int(wire.scalar("SELECT pg_backend_pid()"))
-        wire.query("SET SESSION preserve_insertion_order = false")
-        wire.until(b"Z")
         failing = (" UNION ALL SELECT 1 / (1 - (pg_sleep(2) IS NULL)::INT), 'y'"
                    if ending == "error" else "")
         wire.query("COPY (SELECT i, repeat('x', 200) FROM range(0, 5000000) t(i)"

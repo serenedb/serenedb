@@ -5,7 +5,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -18,8 +17,6 @@ struct DefaultError {
 static const DefaultError internal_errors[] = {
     {ErrorType::INVALIDATED_TRANSACTION,
      "current transaction is aborted, commands ignored until end of transaction block"},
-    {ErrorType::INVALIDATED_DATABASE, "Failed: database has been invalidated because of a previous fatal error. The "
-                                      "database must be restarted prior to being used again.\n"},
     {ErrorType::INVALID, nullptr}};
 
 std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::vector<ExceptionFormatValue> &values) {
@@ -27,18 +24,6 @@ std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::ve
 		throw InternalException("Invalid error type passed to ErrorManager::FormatError");
 	}
 	std::string error = internal_errors[int(error_type)].error;
-
-	if (error_type != ErrorType::INVALIDATED_DATABASE) {
-		return ExceptionFormatValue::Format(error, values);
-	}
-
-	for (const auto &val : values) {
-		if (absl::StrContains(val.str_val, error)) {
-			error = "%s";
-			return ExceptionFormatValue::Format(error, values);
-		}
-	}
-	error += "Original error: \"%s\"";
 	return ExceptionFormatValue::Format(error, values);
 }
 
@@ -61,10 +46,6 @@ InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, 
 		}
 	}();
 	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
-}
-
-FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
-	return FatalException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_DATABASE, invalidated_msg));
 }
 
 TransactionException ErrorManager::InvalidatedTransaction(ClientContext &context) {

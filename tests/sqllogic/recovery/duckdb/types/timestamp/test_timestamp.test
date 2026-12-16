@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test TIMESTAMP type
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE IF NOT EXISTS timestamp (t TIMESTAMP);
 
 statement ok
@@ -47,7 +44,6 @@ SELECT timestamp '2017-07-23A13:10:11';
 query
 SELECT t FROM timestamp ORDER BY t;
 ----
-NULL
 2007-01-01 00:00:01
 2008-01-01 00:00:01
 2008-01-01 00:00:10
@@ -55,6 +51,7 @@ NULL
 2008-01-01 10:00:00
 2008-01-02 00:00:01
 2008-02-01 00:00:01
+NULL
 
 query
 SELECT MIN(t) FROM timestamp;

@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test join with nested types for the keys
 
-statement ok
-SET default_null_order='nulls_first';
-
 # Key is LIST<INTEGER>
 statement ok
 CREATE VIEW intlistdim AS SELECT * FROM (VALUES
@@ -38,31 +35,31 @@ SELECT i, pk, fk FROM intlistdim, intlists WHERE pk = fk ORDER BY i
 query
 SELECT i, pk, fk FROM intlistdim LEFT OUTER JOIN intlists ON intlistdim.pk=intlists.fk ORDER BY i
 ----
-NULL	NULL	NULL
 1	{1}	{1}
 2	{NULL}	{NULL}
 3	{}	{}
 5	{9,10,11}	{9,10,11}
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk FROM intlists RIGHT OUTER JOIN intlistdim ON intlistdim.pk=intlists.fk ORDER BY i
 ----
-NULL	NULL	NULL
 1	{1}	{1}
 2	{NULL}	{NULL}
 3	{}	{}
 5	{9,10,11}	{9,10,11}
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk FROM intlistdim FULL OUTER JOIN intlists ON intlistdim.pk=intlists.fk ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	{13}
 1	{1}	{1}
 2	{NULL}	{NULL}
 3	{}	{}
 4	NULL	{2,3}
 5	{9,10,11}	{9,10,11}
+NULL	NULL	{13}
+NULL	NULL	NULL
 
 # Key is LIST<VARCHAR>
 statement ok
@@ -95,31 +92,31 @@ SELECT i, pk, fk FROM strlistdim, strlists WHERE pk = fk ORDER BY i
 query
 SELECT i, pk, fk FROM strlistdim LEFT OUTER JOIN strlists ON strlistdim.pk=strlists.fk ORDER BY i
 ----
-NULL	NULL	NULL
 1	{a}	{a}
 2	{NULL}	{NULL}
 3	{}	{}
 5	{i,j,k}	{i,j,k}
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk FROM strlists RIGHT OUTER JOIN strlistdim ON strlistdim.pk=strlists.fk ORDER BY i
 ----
-NULL	NULL	NULL
 1	{a}	{a}
 2	{NULL}	{NULL}
 3	{}	{}
 5	{i,j,k}	{i,j,k}
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk FROM strlistdim FULL OUTER JOIN strlists ON strlistdim.pk=strlists.fk ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	{"Somateria mollissima"}
 1	{a}	{a}
 2	{NULL}	{NULL}
 3	{}	{}
 4	NULL	{"Branta Canadensis",c}
 5	{i,j,k}	{i,j,k}
+NULL	NULL	{"Somateria mollissima"}
+NULL	NULL	NULL
 
 # Key is STRUCT<x: INTEGER, y: VARCHAR>
 statement ok
@@ -152,31 +149,31 @@ SELECT i, pk, fk FROM structdim, structs WHERE pk = fk ORDER BY i
 query
 SELECT i, pk, fk FROM structdim LEFT OUTER JOIN structs ON structdim.pk=structs.fk ORDER BY i
 ----
-NULL	NULL	NULL
 1	(1,a)	(1,a)
 2	(,)	(,)
 3	(0,"")	(0,"")
 5	(9,i)	(9,i)
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk FROM structs RIGHT OUTER JOIN structdim ON structdim.pk=structs.fk ORDER BY i
 ----
-NULL	NULL	NULL
 1	(1,a)	(1,a)
 2	(,)	(,)
 3	(0,"")	(0,"")
 5	(9,i)	(9,i)
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk FROM structdim FULL OUTER JOIN structs ON structdim.pk=structs.fk ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	(13,"Somateria mollissima")
 1	(1,a)	(1,a)
 2	(,)	(,)
 3	(0,"")	(0,"")
 4	NULL	(2,c)
 5	(9,i)	(9,i)
+NULL	NULL	(13,"Somateria mollissima")
+NULL	NULL	NULL
 
 # Key is STRUCT<x: LIST<INTEGER>, y: LIST<VARCHAR> >
 statement ok
@@ -216,11 +213,11 @@ LEFT OUTER JOIN struct_lint_lstr
 ON struct_lint_lstr_dim.pk = struct_lint_lstr.fk
 ORDER BY i
 ----
-NULL	NULL	NULL
 1	({1},{a})	({1},{a})
 2	({NULL},{NULL})	({NULL},{NULL})
 3	({},{})	({},{})
 4	("{2,3}","{""Branta Canadensis"",c}")	("{2,3}","{""Branta Canadensis"",c}")
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk
@@ -229,11 +226,11 @@ RIGHT OUTER JOIN struct_lint_lstr_dim
 ON struct_lint_lstr_dim.pk = struct_lint_lstr.fk
 ORDER BY i
 ----
-NULL	NULL	NULL
 1	({1},{a})	({1},{a})
 2	({NULL},{NULL})	({NULL},{NULL})
 3	({},{})	({},{})
 4	("{2,3}","{""Branta Canadensis"",c}")	("{2,3}","{""Branta Canadensis"",c}")
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk
@@ -242,13 +239,13 @@ FULL OUTER JOIN struct_lint_lstr
 ON struct_lint_lstr_dim.pk=struct_lint_lstr.fk
 ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	({13},"{""Somateria mollissima""}")
 1	({1},{a})	({1},{a})
 2	({NULL},{NULL})	({NULL},{NULL})
 3	({},{})	({},{})
 4	("{2,3}","{""Branta Canadensis"",c}")	("{2,3}","{""Branta Canadensis"",c}")
 5	NULL	("{9,10,11}","{i,j,k}")
+NULL	NULL	({13},"{""Somateria mollissima""}")
+NULL	NULL	NULL
 
 # Payload is STRUCT<x: LIST<STRUCT<l4: LIST<INT>, i4 INT> >, y: LIST<VARCHAR> >.
 statement ok
@@ -288,11 +285,11 @@ LEFT OUTER JOIN r2l3r4l5i4i2l3v
 ON r2l3r4l5i4i2l3v_dim.pk = r2l3r4l5i4i2l3v.fk
 ORDER BY i
 ----
-NULL	NULL	NULL
 1	("{""({51},41)""}",{a})	("{""({51},41)""}",{a})
 2	({NULL},{NULL})	({NULL},{NULL})
 3	({},{})	({},{})
 4	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")
+NULL	NULL	NULL
 
 query
 SELECT i, pk, fk
@@ -301,12 +298,12 @@ RIGHT OUTER JOIN r2l3r4l5i4i2l3v
 ON r2l3r4l5i4i2l3v_dim.pk = r2l3r4l5i4i2l3v.fk
 ORDER BY i
 ----
-NULL	NULL	("{""({62},47)""}","{""Somateria mollissima""}")
 1	("{""({51},41)""}",{a})	("{""({51},41)""}",{a})
 2	({NULL},{NULL})	({NULL},{NULL})
 3	({},{})	({},{})
 4	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")
 5	NULL	("{""({56},44)"",""(\\\\""{57,58}\\\\"",45)"",""(\\\\""{59,60,61}\\\\"",46)""}","{i,j,k}")
+NULL	NULL	("{""({62},47)""}","{""Somateria mollissima""}")
 
 query
 SELECT i, pk, fk
@@ -315,13 +312,13 @@ FULL OUTER JOIN r2l3r4l5i4i2l3v
 ON r2l3r4l5i4i2l3v_dim.pk = r2l3r4l5i4i2l3v.fk
 ORDER BY ALL
 ----
-NULL	NULL	NULL
-NULL	NULL	("{""({62},47)""}","{""Somateria mollissima""}")
 1	("{""({51},41)""}",{a})	("{""({51},41)""}",{a})
 2	({NULL},{NULL})	({NULL},{NULL})
 3	({},{})	({},{})
 4	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")
 5	NULL	("{""({56},44)"",""(\\\\""{57,58}\\\\"",45)"",""(\\\\""{59,60,61}\\\\"",46)""}","{i,j,k}")
+NULL	NULL	("{""({62},47)""}","{""Somateria mollissima""}")
+NULL	NULL	NULL
 
 # Key is LIST<INTEGER[2000]>
 statement ok
@@ -375,7 +372,7 @@ LEFT OUTER JOIN longlists
 ON longlists.fk = longlists_dim.pk
 ORDER BY 1, 2, 3
 ----
-21 values hashing to 4220e1d4299da1bd2d8baa63e2714a05
+21 values hashing to c1bb2876ab62b2fc04af4e83264812fd
 
 hash-threshold 0
 
@@ -388,7 +385,7 @@ RIGHT OUTER JOIN longlists
 ON longlists.fk = longlists_dim.pk
 ORDER BY 1, 2, 3
 ----
-18 values hashing to 2cb5cda12f183cadc7ff1ac7fb599eed
+18 values hashing to 5c59642205737b3fb17715d854788312
 
 hash-threshold 0
 
@@ -401,7 +398,7 @@ FULL OUTER JOIN longlists
 ON longlists.fk = longlists_dim.pk
 ORDER BY 1, 2, 3
 ----
-24 values hashing to 6df3ff46363f2676f8a97128fc0e7e34
+24 values hashing to e176ae62f25f3c4768a75024480ffdc3
 
 hash-threshold 0
 

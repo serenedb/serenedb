@@ -11,9 +11,6 @@ control substitution on
 statement ok
 call dsdgen(sf=1, suffix='_original');
 
-statement ok
-PRAGMA default_null_order='NULLS LAST'
-
 # Test both DOUBLE and FLOAT
 
 foreach type DOUBLE FLOAT

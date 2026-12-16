@@ -5,6 +5,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
@@ -62,8 +63,8 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 	scores.reserve(available_suggestions.size());
 
 	case_insensitive_map_t<idx_t> matches;
-	bool prefix_is_lower = StringUtil::IsLower(prefix);
-	bool prefix_is_upper = StringUtil::IsUpper(prefix);
+	bool prefix_is_lower = absl::c_none_of(prefix, absl::ascii_isupper);
+	bool prefix_is_upper = absl::c_none_of(prefix, absl::ascii_islower);
 	auto lower_prefix = absl::AsciiStrToLower(prefix);
 	for (idx_t i = 0; i < available_suggestions.size(); i++) {
 		auto &suggestion = available_suggestions[i];

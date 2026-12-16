@@ -51,7 +51,7 @@ ClickHouseCatalog &ClickHouseSchemaEntry::GetClickHouseCatalog() {
 }
 
 static void RunClickHouseDDL(optional_ptr<ClientContext> context, ClickHouseCatalog &ch_catalog, const std::string &sql) {
-	auto conn = ch_catalog.GetConnectionPool().GetConnection();
+	auto conn = ch_catalog.GetConnectionPool().Acquire();
 	try {
 		conn->Execute(context, sql);
 	} catch (const clickhouse::Error &e) {
@@ -370,7 +370,7 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 		    "database = ",
 		    ClickHouseStringLiteral(database), " AND table = ", ClickHouseStringLiteral(table_name),
 		    " ORDER BY position");
-		auto conn = clickhouse_catalog.GetConnectionPool().GetConnection();
+		auto conn = clickhouse_catalog.GetConnectionPool().Acquire();
 		try {
 			conn->Select(context, sql, [&](const clickhouse::Block &block) {
 				if (block.GetColumnCount() == 0) {
@@ -502,7 +502,7 @@ void ClickHouseSchemaEntry::Scan(ClientContext &context, CatalogType type,
 	std::vector<std::string> table_names;
 	{
 		std::string sql = absl::StrCat("SELECT name FROM system.tables WHERE database = ", ClickHouseStringLiteral(database));
-		auto conn = clickhouse_catalog.GetConnectionPool().GetConnection();
+		auto conn = clickhouse_catalog.GetConnectionPool().Acquire();
 		try {
 			conn->Select(context, sql, [&](const clickhouse::Block &block) {
 				if (block.GetColumnCount() == 0) {

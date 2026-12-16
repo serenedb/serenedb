@@ -11,7 +11,6 @@
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/main/valid_checker.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
@@ -74,14 +73,10 @@ AttachOptions::AttachOptions(const irs::containers::NodeHashMap<std::string, Val
 //===--------------------------------------------------------------------===//
 // Attached Database
 //===--------------------------------------------------------------------===//
-ValidChecker &ValidChecker::Get(AttachedDatabase &db) {
-	return db.GetValidChecker();
-}
-
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type)
     : CatalogEntry(CatalogType::DATABASE_ENTRY,
                    Identifier(type == AttachedDatabaseType::SYSTEM_DATABASE ? SYSTEM_CATALOG : TEMP_CATALOG), 0),
-      db(db), validity(db, ValidChecker::Scope::DATABASE), type(type), opened_read_only(false),
+      db(db), type(type), opened_read_only(false),
       close_lock(std::make_shared<absl::Mutex>()) {
 	D_ASSERT(type == AttachedDatabaseType::TEMP_DATABASE || type == AttachedDatabaseType::SYSTEM_DATABASE);
 	internal = true;
@@ -99,8 +94,8 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType ty
 
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Identifier name_p, AttachOptions &options)
     : CatalogEntry(CatalogType::DATABASE_ENTRY, std::move(name_p), DatabaseManager::Get(db).NextOid()), db(db),
-      validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
-      parent_catalog(&catalog_p), close_lock(std::make_shared<absl::Mutex>()) {
+      opened_read_only(options.access_mode == AccessMode::READ_ONLY), parent_catalog(&catalog_p),
+      close_lock(std::make_shared<absl::Mutex>()) {
 	SetAccessMode(options.access_mode);
 	visibility = options.visibility;
 	owner = options.owner;
@@ -115,8 +110,8 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Ide
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, StorageExtension &storage_extension_p,
                                    ClientContext &context, Identifier name_p, AttachInfo &info, AttachOptions &options)
     : CatalogEntry(CatalogType::DATABASE_ENTRY, std::move(name_p), DatabaseManager::Get(db).NextOid()), db(db),
-      validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
-      parent_catalog(&catalog_p), storage_extension(&storage_extension_p), close_lock(std::make_shared<absl::Mutex>()) {
+      opened_read_only(options.access_mode == AccessMode::READ_ONLY), parent_catalog(&catalog_p),
+      storage_extension(&storage_extension_p), close_lock(std::make_shared<absl::Mutex>()) {
 	SetAccessMode(options.access_mode);
 	visibility = options.visibility;
 	owner = options.owner;

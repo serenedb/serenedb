@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test filter and projection of nested struct
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE struct_data (g INTEGER, e INTEGER)
 
 statement ok
@@ -20,8 +17,8 @@ SELECT STRUCT_PACK(a := 42, b := 43)
 query
 SELECT e, STRUCT_PACK(e) FROM struct_data ORDER BY e LIMIT 2
 ----
-NULL	()
 1	(1)
+2	(2)
 
 query
 SELECT STRUCT_PACK(a := 42, b := 43) as struct

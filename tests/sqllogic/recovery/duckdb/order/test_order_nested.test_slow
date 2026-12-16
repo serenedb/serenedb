@@ -5,9 +5,6 @@ control substitution on
 
 # description: Test ORDER BY keyword (nested types)
 
-statement ok
-SET default_null_order='nulls_first';
-
 # test all integral types and varchar, internal and external
 loop i 0 2
 
@@ -48,7 +45,6 @@ INSERT INTO test0 VALUES (NULL)
 query
 SELECT * FROM test0 ORDER BY i
 ----
-NULL
 {}
 {1}
 {1,2}
@@ -56,6 +52,7 @@ NULL
 {2,2}
 {2,3}
 {NULL}
+NULL
 
 query
 SELECT * FROM test0 ORDER BY i NULLS LAST
@@ -102,7 +99,6 @@ INSERT INTO test2 VALUES ([[2]]), ([[1]]), ([NULL, []]), ([[1], [2]]), ([]), ([[
 query
 SELECT * FROM test2 ORDER BY i
 ----
-NULL
 {}
 {{}}
 {{1}}
@@ -112,6 +108,7 @@ NULL
 {{2},{3}}
 {NULL}
 {NULL,{}}
+NULL
 
 query
 SELECT * FROM test2 ORDER BY i DESC
@@ -197,7 +194,6 @@ INSERT INTO test10 values
 query
 SELECT * FROM test10 ORDER BY s
 ----
-NULL
 (1,2)
 (1,)
 (2,2)
@@ -205,6 +201,7 @@ NULL
 (2,3)
 (2,)
 (,)
+NULL
 
 query
 SELECT * FROM test10 ORDER BY s DESC
@@ -227,12 +224,12 @@ INSERT INTO test11 VALUES ({'s1': NULL}), (NULL), ({'s1': {'i': NULL, 'j': 1}}),
 query
 SELECT * FROM test11 ORDER BY s
 ----
-NULL
 ("(0,1)")
 ("(0,)")
 ("(,1)")
 ("(,)")
 ()
+NULL
 
 query
 SELECT * FROM test11 ORDER BY s DESC
@@ -454,7 +451,6 @@ INSERT INTO test2 VALUES ([[1.2]]), ([[1.1]]), ([NULL, []]), ([[1.1], [1.2]]), (
 query
 SELECT * FROM test2 ORDER BY i
 ----
-NULL
 {}
 {{}}
 {{1.1}}
@@ -464,6 +460,7 @@ NULL
 {{1.2},{1.3}}
 {NULL}
 {NULL,{}}
+NULL
 
 query
 SELECT * FROM test2 ORDER BY i DESC
@@ -496,7 +493,6 @@ INSERT INTO test10 values
 query
 SELECT * FROM test10 ORDER BY s
 ----
-NULL
 (1.1,1.2)
 (1.1,)
 (1.2,1.2)
@@ -504,6 +500,7 @@ NULL
 (1.2,1.3)
 (1.2,)
 (,)
+NULL
 
 query
 SELECT * FROM test10 ORDER BY s DESC
@@ -593,7 +590,6 @@ INSERT INTO test0 VALUES ([true]), ([false]), ([false, true]), ([]), ([true, tru
 query
 SELECT * FROM test0 ORDER BY i
 ----
-NULL
 {}
 {f}
 {f,f}
@@ -601,6 +597,7 @@ NULL
 {t}
 {t,t}
 {NULL}
+NULL
 
 query
 SELECT * FROM test0 ORDER BY i DESC
@@ -632,7 +629,6 @@ INSERT INTO test10 values
 query
 SELECT * FROM test10 ORDER BY s
 ----
-NULL
 (f,f)
 (f,t)
 (f,)
@@ -641,6 +637,7 @@ NULL
 (,f)
 (,t)
 (,)
+NULL
 
 query
 SELECT * FROM test10 ORDER BY s DESC
@@ -671,7 +668,6 @@ INSERT INTO test0 VALUES (['2 years']), (['1 year']), (['1 year', '2 years']), (
 query
 SELECT * FROM test0 ORDER BY i
 ----
-NULL
 {}
 {"1 year"}
 {"1 year","1 year"}
@@ -679,6 +675,7 @@ NULL
 {"2 years"}
 {"2 years","2 years"}
 {NULL}
+NULL
 
 query
 SELECT * FROM test0 ORDER BY i DESC
@@ -711,7 +708,6 @@ INSERT INTO test10 values
 query
 SELECT * FROM test10 ORDER BY s
 ----
-NULL
 ("1 year","1 year")
 ("1 year","2 years")
 ("1 year",)
@@ -721,6 +717,7 @@ NULL
 (,"1 year")
 (,"2 years")
 (,)
+NULL
 
 query
 SELECT * FROM test10 ORDER BY s DESC

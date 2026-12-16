@@ -44,7 +44,7 @@ optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(CatalogTransaction tr
 		// atomic OR REPLACE DATABASE -- require an explicit DROP instead.
 		throw NotImplementedException("CREATE OR REPLACE SCHEMA is not supported for ClickHouse; DROP it explicitly");
 	}
-	auto connection = connection_pool->GetConnection();
+	auto connection = connection_pool->Acquire();
 	// Conflict handling delegated to ClickHouse: IF NOT EXISTS only when the statement
 	// asked for it; a plain CREATE on an existing database is CH's own loud error.
 	const auto sql =
@@ -73,7 +73,7 @@ optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(CatalogTransaction tr
 }
 
 void ClickHouseCatalog::DropSchema(ClientContext &context, DropInfo &info) {
-	auto connection = connection_pool->GetConnection();
+	auto connection = connection_pool->Acquire();
 	auto sql = absl::StrCat("DROP DATABASE IF EXISTS ",
 	                        ClickHouseQuoteIdentifier(info.GetQualifiedName().Name().GetIdentifierName()));
 	try {
@@ -116,7 +116,7 @@ std::unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(Binder &bind
 }
 
 void ClickHouseCatalog::ScanSchemas(ClientContext &context, std::function<void(SchemaCatalogEntry &)> callback) {
-	auto connection = connection_pool->GetConnection();
+	auto connection = connection_pool->Acquire();
 	std::vector<std::string> schema_names;
 	const std::string sql = "SELECT name FROM system.databases";
 	try {
@@ -160,7 +160,7 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(CatalogTransact
                                                                  const EntryLookupInfo &schema_lookup,
                                                                  OnEntryNotFound if_not_found) {
 	auto schema_name = schema_lookup.GetEntryName();
-	auto connection = connection_pool->GetConnection();
+	auto connection = connection_pool->Acquire();
 	bool found = false;
 	auto sql = absl::StrCat("SELECT name FROM system.databases WHERE name = ", ClickHouseStringLiteral(schema_name));
 	try {
@@ -198,7 +198,7 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(CatalogTransact
 }
 
 DatabaseSize ClickHouseCatalog::GetDatabaseSize(ClientContext &context) {
-	auto connection = connection_pool->GetConnection();
+	auto connection = connection_pool->Acquire();
 	auto sql = absl::StrCat("SELECT sum(bytes_on_disk) FROM system.parts WHERE database = ",
 	                        ClickHouseStringLiteral(default_schema), " AND active");
 	DatabaseSize size;

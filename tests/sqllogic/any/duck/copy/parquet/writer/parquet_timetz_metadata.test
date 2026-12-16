@@ -4,10 +4,6 @@ control substitution on
 
 # description: TIME WITH TIME ZONE Parquet metadata
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 COPY (
 	SELECT

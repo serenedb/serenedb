@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test copy statement with file overwrite
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # create a table and insert some values
 statement ok
 CREATE TABLE test (a INTEGER, b VARCHAR(10));
@@ -28,7 +24,7 @@ COPY test TO '${__TEST_DIR__}/overwrite.csv';
 
 # now copy to the file again
 statement count 2
-COPY (SELECT * FROM test LIMIT 2) TO '${__TEST_DIR__}/overwrite.csv';
+COPY (SELECT * FROM test ORDER BY a LIMIT 2) TO '${__TEST_DIR__}/overwrite.csv';
 
 # reload the data from the file: it should only have two rows
 statement ok

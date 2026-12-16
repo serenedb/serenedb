@@ -10,9 +10,6 @@ hash-threshold 100
 # wired in a follow-up; today such queries surface a "not yet supported"
 # error.
 
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement count 3
 COPY (SELECT 1 AS id, 'pudge goes mid' AS body
       UNION ALL SELECT 2, 'anchin reads manga'
@@ -319,7 +316,7 @@ COPY (SELECT 100 AS id, 'one alpha' AS body
       UNION ALL SELECT 102, 'three gamma'
       UNION ALL SELECT 103, 'four delta'
       UNION ALL SELECT 104, 'pudge appears late'
-      UNION ALL SELECT 105, 'six epsilon')
+      UNION ALL SELECT 105, 'six epsilon' ORDER BY id)
 TO '${__TEST_DIR__}/multi_rg.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2);
 
 statement ok
@@ -344,7 +341,7 @@ id	body
 statement count 3
 COPY (SELECT 1 AS id, 'foo' AS body
       UNION ALL SELECT 2, 'bar baz'
-      UNION ALL SELECT 3, 'foo foo foo foo')
+      UNION ALL SELECT 3, 'foo foo foo foo' ORDER BY id)
 TO '${__TEST_DIR__}/topk.parquet' (FORMAT PARQUET);
 
 statement ok

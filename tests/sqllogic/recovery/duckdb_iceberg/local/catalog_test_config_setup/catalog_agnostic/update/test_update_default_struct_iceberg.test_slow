@@ -20,7 +20,7 @@ statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.tbl;
 
 statement ok
-SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+SET sdb_faults = 'iceberg_struct_null_default_as_empty';
 
 statement ok
 create table my_datalake.default_${__DATABASE__}.tbl(
@@ -93,7 +93,7 @@ select * from my_datalake.default_${__DATABASE__}.tbl where id = 3
 3	(test,,"\\\\xAA\\\\xFF\\\\xAA")	NULL
 
 statement ok
-RESET __iceberg_unsafe_struct_null_default_interp;
+SET sdb_faults = '-iceberg_struct_null_default_as_empty';
 
 # In the default safe mode, DEFAULT NULL on a STRUCT remains NULL.
 

@@ -18,9 +18,6 @@ statement ok
 CALL enable_logging(level='warning');
 
 statement ok
-SET warnings_as_errors = True;
-
-statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_identity_transform;
 
 statement ok
@@ -190,3 +187,7 @@ Alter table my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_tra
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;
+
+query
+SELECT log_level, message FROM sdb_logs
+----

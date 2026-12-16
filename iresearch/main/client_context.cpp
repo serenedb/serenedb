@@ -233,15 +233,7 @@ void ClientContext::ProcessError(ErrorData &error, std::string_view query) const
 
 template <class T>
 std::unique_ptr<T> ClientContext::ErrorResult(ErrorData error, std::string_view query) {
-	bool invalidates_transaction = true;
-	if (!ErrorInvalidatesTransaction(error.Type())) {
-		// standard exceptions don't invalidate the transaction
-		invalidates_transaction = false;
-	} else if (Exception::InvalidatesDatabase(error.Type())) {
-		auto &db_instance = DatabaseInstance::GetDatabase(*this);
-		ValidChecker::Invalidate(db_instance, error.RawMessage());
-	}
-	if (invalidates_transaction && HasActiveTransaction()) {
+	if (HasActiveTransaction()) {
 		ValidChecker::Invalidate(ActiveTransaction(), error.RawMessage());
 	}
 
@@ -376,16 +368,6 @@ void ClientContext::CheckIfPreparedStatementIsExecutable(PreparedStatementData &
 	}
 }
 
-bool ClientContext::ErrorInvalidatesTransaction(ExceptionType type) {
-	switch (transaction.GetInvalidationPolicy()) {
-	case TransactionInvalidationPolicy::STANDARD_POLICY:
-	case TransactionInvalidationPolicy::ALL_ERRORS_INVALIDATE_TRANSACTION:
-		return true;
-	default:
-		return Exception::InvalidatesTransaction(type);
-	}
-}
-
 StatementIterator ClientContext::IterateStatements(std::string_view query, bool wrap_multi) {
 	// The iterator yields ready-to-execute (engine-facing) statements: PRAGMA reparse,
 	// MULTI_STATEMENT unpack and transaction wrapping per peel — matches the eager API users expect.
@@ -452,7 +434,7 @@ std::unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view que
 		plan = optimizer.Optimize(std::move(plan));
 
 		ColumnBindingResolver resolver;
-		LogicalPlanVerifier::Verify(*this, *plan);
+		LogicalPlanVerifier::Verify(*plan);
 		resolver.VisitOperator(*plan);
 
 		plan->ResolveOperatorTypes();
@@ -689,35 +671,18 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 	try {
 		BeginQueryInternal(lock, *statement);
 	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		if (Exception::InvalidatesDatabase(error.Type())) {
-			// fatal exceptions invalidate the entire database
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
-		}
-		return ErrorResult<QueryResult>(std::move(error), query);
+		return ErrorResult<QueryResult>(ErrorData(ex), query);
 	}
 
-	bool invalidate_query = true;
 	try {
 		result = SubmitStatementInternal(lock, std::move(statement), parameters);
 	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		if (!ErrorInvalidatesTransaction(error.Type())) {
-			// standard exceptions do not invalidate the current transaction
-			invalidate_query = false;
-		} else if (Exception::InvalidatesDatabase(error.Type())) {
-			// fatal exceptions invalidate the entire database
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
-		}
-		// other types of exceptions do invalidate the current transaction
-		result = ErrorResult<QueryResult>(std::move(error), query);
+		result = ErrorResult<QueryResult>(ErrorData(ex), query);
 	}
 	if (result->HasError()) {
 		// query failed: abort now, unless a delegated collector's execution already ended it
 		if (active_query) {
-			EndQueryInternal(lock, false, invalidate_query, result->GetErrorObject());
+			EndQueryInternal(lock, false, true, result->GetErrorObject());
 		}
 		return result;
 	}
@@ -912,7 +877,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitInternal(ClientContextLock &lo
                                                       const QueryParameters &parameters, bool verify) {
 	if (verify) {
 		try {
-			StatementVerification(lock, statement, parameters);
+			StatementVerification(statement);
 		} catch (std::exception &ex) {
 			// preserve extra error data (like query location)
 			return ErrorResult<QueryResult>(ErrorData(ex), statement->query);
@@ -1098,17 +1063,7 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 		if (read_only) {
 			transaction.SetReadOnly();
 		}
-		transaction.SetInvalidationPolicy(info.invalidation_policy);
 		transaction.SetAutoRollback(info.auto_rollback);
-		if (Settings::Get<ImmediateTransactionModeSetting>(*this)) {
-			auto databases = DatabaseManager::Get(*this).GetDatabases(*this);
-			for (auto &attached : databases) {
-				if (ValidChecker::IsInvalidated(*attached)) {
-					continue;
-				}
-				transaction.ActiveTransaction().GetTransaction(*attached);
-			}
-		}
 		break;
 	}
 	case TransactionType::COMMIT:
@@ -1161,10 +1116,6 @@ void ClientContext::RunTransactionStatement(const TransactionInfo &info) {
 		}
 		return;
 	}
-	auto &db_instance = DatabaseInstance::GetDatabase(*this);
-	if (ValidChecker::IsInvalidated(db_instance)) {
-		throw ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_instance));
-	}
 	RunTransactionStatementInternal(info);
 }
 
@@ -1186,17 +1137,9 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
 		fun();
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		bool invalidates_transaction = true;
-		if (!ErrorInvalidatesTransaction(error.Type())) {
-			// standard exceptions don't invalidate the transaction
-			invalidates_transaction = false;
-		} else if (Exception::InvalidatesDatabase(error.Type())) {
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
-		}
 		if (require_new_transaction) {
 			transaction.Rollback(error);
-		} else if (invalidates_transaction) {
+		} else {
 			ValidChecker::Invalidate(ActiveTransaction(), error.RawMessage());
 		}
 		throw;
@@ -1280,8 +1223,8 @@ SettingLookupResult ClientContext::TryGetCurrentUserSetting(idx_t setting_index,
 
 ParserOptions ClientContext::GetParserOptions() {
 	ParserOptions options;
-	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
-	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
+	options.identifier_case_mode = IdentifierCaseMode::LOWERCASE;
+	options.integer_division = true;
 	options.grammar = CompiledGrammar::Get(*this);
 	return options;
 }

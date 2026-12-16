@@ -26,7 +26,7 @@ INSERT INTO st_rcrash.public.counts VALUES (1);
 
 
 statement ok
-SET debug_checkpoint_abort = 'before_wal_finish';
+SET sdb_faults = 'checkpoint_abort_before_truncate';
 
 
 statement error
@@ -86,7 +86,7 @@ INSERT INTO st_rcrash.public.counts VALUES (3);
 
 connection after_wal_finish
 statement ok
-SET debug_checkpoint_abort = 'before_header';
+SET sdb_faults = 'checkpoint_abort_before_header';
 
 
 connection after_wal_finish
@@ -152,7 +152,7 @@ SET sdb_faults = 'pause_checkpoint';
 
 connection after_header
 statement ok
-SET debug_checkpoint_abort = 'before_truncate';
+SET sdb_faults = 'checkpoint_abort_before_truncate';
 
 
 connection checkpointer

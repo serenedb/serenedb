@@ -2,10 +2,6 @@ control substitution on
 
 # description: Test Parquet encryption
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # encryption options must survive serialization for both COPY and scans
 # test all valid AES key lengths
 foreach key_len 128 192 256

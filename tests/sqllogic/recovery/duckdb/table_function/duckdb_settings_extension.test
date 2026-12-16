@@ -4,20 +4,20 @@ control comparemode duckdb
 # description: Test duckdb_settings function with extensions
 
 statement ok
-SET default_null_order='nulls_first';
+SET integer_overflow='wrap';
 
 statement ok
 SELECT * FROM sdb_settings();
 
 query
-SELECT name, value FROM sdb_settings() WHERE name='default_null_order';
+SELECT name, value FROM sdb_settings() WHERE name='integer_overflow';
 ----
-default_null_order	NULLS_FIRST
+integer_overflow	wrap
 
 statement ok
-SET default_null_order='nulls_last'
+SET integer_overflow='error'
 
 query
-SELECT name, value FROM sdb_settings() WHERE name='default_null_order';
+SELECT name, value FROM sdb_settings() WHERE name='integer_overflow';
 ----
-default_null_order	NULLS_LAST
+integer_overflow	error

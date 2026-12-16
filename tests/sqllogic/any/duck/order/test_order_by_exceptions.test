@@ -20,9 +20,11 @@ SELECT a FROM test ORDER BY 2
 statement error ORDER BY non-integer literal has no effect
 SELECT a FROM test ORDER BY 'hello', a
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=true
 
+onlyif duckdb
 query
 SELECT a FROM test ORDER BY 'hello', a
 ----

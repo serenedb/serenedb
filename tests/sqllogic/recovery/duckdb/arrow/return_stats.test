@@ -5,10 +5,6 @@ control substitution on
 
 # description: COPY TO Arrow IPC reports per file statistics with RETURN_STATS
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 onlyif duckdb
 statement ok
 LOAD arrow
@@ -90,9 +86,6 @@ SELECT count, file_size_bytes, footer_size_bytes, extra_info['record_batch_count
 5000	40818	216	3	40000	66363	144	40432
 
 statement ok
-SET preserve_insertion_order = false
-
-statement ok
 CREATE TABLE union_stats AS WITH s AS (COPY (SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000)) TO '${__TEST_DIR__}/union_stats.arrow' (FORMAT ARROW, RETURN_STATS)) SELECT * FROM s
 
 query
@@ -123,6 +116,3 @@ SELECT count(*), sum(range) FROM read_arrow('${__TEST_DIR__}/direct_stats.arrow'
 
 statement ok
 RESET threads
-
-statement ok
-RESET preserve_insertion_order

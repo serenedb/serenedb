@@ -6,10 +6,6 @@ control substitution on
 
 # description: test extra_info (row_group_count) returned by RETURN_STATS for COPY
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE TABLE integers AS SELECT range i FROM range(10000);
 
@@ -18,12 +14,6 @@ CREATE TABLE empty_test AS FROM integers LIMIT 0;
 
 statement ok
 CREATE TABLE partitioned_test AS SELECT range%2 AS partition_key, range val FROM range(10000);
-
-# test with preserve_insertion_order=true/false to test both the batch copy and the regular copy
-foreach PRESERVE_INSERTION_ORDER true false
-
-statement ok
-SET preserve_insertion_order=${PRESERVE_INSERTION_ORDER};
 
 # everything fits in a single row group
 query
@@ -48,8 +38,6 @@ query
 COPY empty_test TO '${__TEST_DIR__}/rg_count_empty.parquet' (RETURN_STATS);
 ----
 <REGEX>:.*rg_count_empty.parquet	0	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	NULL	{row_group_count=0}
-
-endloop
 
 # partitioned write returns the row group count of each file
 query rowsort

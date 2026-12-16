@@ -2,6 +2,7 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/google.hpp"
 
 #include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -424,7 +425,7 @@ std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_t
 	std::string bearer_token;
 	{
 		absl::MutexLock lock(token_mutex);
-		if (IsTokenExpiredUnlocked(context) && CanRefreshUnlocked()) {
+		if (IsTokenExpiredUnlocked() && CanRefreshUnlocked()) {
 			RefreshAccessTokenUnlocked(context);
 		}
 		bearer_token = token;
@@ -517,14 +518,9 @@ void OAuth2Authorization::UpdateTokenState(const std::string &new_token, int32_t
 	}
 }
 
-bool OAuth2Authorization::IsTokenExpiredUnlocked(ClientContext &context) const {
-	// Test hook to force token expiry (for test infrastructure)
-	Value force_expiry_val;
-	if (context.TryGetCurrentSetting("iceberg_test_force_token_expiry", force_expiry_val)) {
-		if (!force_expiry_val.IsNull() && force_expiry_val.type().id() == LogicalTypeId::BOOLEAN &&
-		    force_expiry_val.GetValue<bool>()) {
-			return true;
-		}
+bool OAuth2Authorization::IsTokenExpiredUnlocked() const {
+	SDB_IF_FAILURE("iceberg_force_token_expiry") {
+		return true;
 	}
 
 	// Check normal expiry

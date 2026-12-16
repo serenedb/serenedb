@@ -30,21 +30,6 @@ struct WrittenColumnInfo {
 	int32_t field_id;
 };
 
-//! A single `column = constant` predicate extracted from a DELETE's WHERE clause, used to
-//! materialize an Iceberg equality-delete file.
-struct IcebergEqualityDeletePredicate {
-	//! The Iceberg field-id of the column
-	int32_t field_id;
-	//! The column name (used both for the parquet column name and its field-id metadata)
-	std::string column_name;
-	//! The column type
-	LogicalType type;
-	//! The set of values to delete for this column (cast to `type`). A single value for `col = c`,
-	//! multiple for `col IN (c1, c2, ...)` or `col = c1 OR col = c2 OR ...`. The equality-delete rows
-	//! are the cross product of every predicate's value set.
-	std::vector<Value> values;
-};
-
 class IcebergDeleteLocalState : public LocalSinkState {
 public:
 	std::string current_file_name;
@@ -65,14 +50,6 @@ struct IcebergDeleteFileInfo {
 	//! The partition of the data file this delete targets. A delete file has to be written into a manifest
 	//! of that same spec, not the table's current one, or readers can't tell that the two partitions are equal.
 	IcebergPartition partition_info;
-	//! When non-empty, this is an equality-delete file; holds the field-ids it applies to
-	std::vector<int32_t> equality_ids;
-	//! Per-field serialized lower/upper bounds of the equality-delete values (field-id -> bound blob).
-	irs::containers::NodeHashMap<int32_t, Value> lower_bounds;
-	irs::containers::NodeHashMap<int32_t, Value> upper_bounds;
-	//! Per-field null/NaN counts used to decide whether bounds can safely prune an equality delete.
-	irs::containers::NodeHashMap<int32_t, int64_t> null_value_counts;
-	irs::containers::NodeHashMap<int32_t, int64_t> nan_value_counts;
 };
 
 class IcebergDeleteGlobalState : public GlobalSinkState {
@@ -90,8 +67,6 @@ public:
 	// data file name -> newly deleted rows.
 	irs::containers::NodeHashMap<std::string, std::vector<idx_t>> deleted_rows;
 	IcebergManifestDeletes altered_manifests;
-	//! Guards the one-time write of the equality-delete file (Sink runs in parallel)
-	bool equality_delete_written = false;
 
 	void Flush(IcebergDeleteLocalState &local_state) {
 		auto &local_entry = local_state.file_row_numbers;
@@ -112,24 +87,6 @@ public:
 
 class IcebergDelete : public PhysicalOperator {
 public:
-#ifdef ICEBERG_ENABLE_EQUALITY_DELETE_WRITES
-	IcebergDelete(PhysicalPlan &physical_plan, IcebergTableSchemaVersion &table,
-	              optional_ptr<IcebergMultiFileList> multi_file_list, PhysicalOperator &child,
-	              std::vector<idx_t> row_id_indexes, bool is_equality_delete,
-	              std::vector<IcebergEqualityDeletePredicate> equality_predicates)
-	    : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, {LogicalType::BIGINT}, 1),
-	      is_equality_delete(is_equality_delete), table(table), multi_file_list(multi_file_list),
-	      row_id_indexes(std::move(row_id_indexes)), equality_predicates(std::move(equality_predicates)) {
-		children.push_back(child);
-	}
-	//! Whether this delete is written as an Iceberg equality-delete file. Hard-wired to a
-	//! `static constexpr false` when the equality-delete write feature is compiled out, so the
-	//! dead branches that reference it can never trigger at runtime in shipped builds.
-	bool is_equality_delete;
-#else
-	static constexpr bool is_equality_delete = false;
-#endif
-
 	IcebergDelete(PhysicalPlan &physical_plan, IcebergTableSchemaVersion &table,
 	              optional_ptr<IcebergMultiFileList> multi_file_list, PhysicalOperator &child,
 	              std::vector<idx_t> row_id_indexes);
@@ -143,8 +100,6 @@ public:
 	//! The column indexes for the relevant row-id columns
 	std::vector<idx_t> row_id_indexes;
 
-	std::vector<IcebergEqualityDeletePredicate> equality_predicates;
-
 public:
 	// // Source interface
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -157,12 +112,6 @@ public:
 	static PhysicalOperator &PlanDelete(ClientContext &context, PhysicalPlanGenerator &planner,
 	                                    IcebergTableSchemaVersion &table, PhysicalOperator &child_plan,
 	                                    std::vector<idx_t> &&row_id_indexes);
-
-	//! Detects whether `child_plan`'s pushed-down filters describe a pure conjunction of equality
-	//! predicates, and if so extracts them into `equality_predicates`. Returns false otherwise.
-	static bool TryGetEqualityDeletePredicates(ClientContext &context, IcebergTableSchemaVersion &table,
-	                                           PhysicalOperator &child_plan,
-	                                           std::vector<IcebergEqualityDeletePredicate> &equality_predicates);
 
 public:
 	// Sink interface
@@ -195,9 +144,6 @@ private:
 	                               std::set<idx_t> sorted_deletes) const;
 	void WriteDeletionVectorFile(ClientContext &context, IcebergDeleteGlobalState &global_state, const std::string &filename,
 	                             IcebergDeleteFileInfo delete_file, const std::set<idx_t> &sorted_deletes) const;
-	//! Writes the Iceberg equality-delete parquet file (one column per equality field, one row of
-	//! constants) and records it in `global_state.written_files`.
-	void WriteEqualityDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state) const;
 };
 
 } // namespace duckdb

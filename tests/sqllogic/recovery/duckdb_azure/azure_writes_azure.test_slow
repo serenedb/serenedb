@@ -6,10 +6,6 @@ control substitution on
 
 # description: test azure extension writes
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE SECRET s1 (
     TYPE azure,

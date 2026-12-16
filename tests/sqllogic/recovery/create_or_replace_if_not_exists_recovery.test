@@ -2656,19 +2656,19 @@ DELETE FROM coinr_fr_audit;
 
 connection after_replay
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'force_commit_failure';
 
 
 connection after_replay
 statement error
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT n * 7 AS n FROM coinr_base;
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: Failed to commit: Forced commit failure
 
 
 connection after_replay
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-force_commit_failure';
 
 
 connection after_replay

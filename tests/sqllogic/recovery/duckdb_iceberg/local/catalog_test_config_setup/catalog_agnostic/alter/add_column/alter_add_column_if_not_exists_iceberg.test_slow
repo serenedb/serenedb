@@ -16,9 +16,6 @@ statement ok
 CALL enable_logging(level='warning');
 
 statement ok
-SET warnings_as_errors = True;
-
-statement ok
 CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
 
 statement ok
@@ -79,3 +76,7 @@ FROM my_datalake.default_${__DATABASE__}.alter_add_column_table;
 7	NULL	NULL
 8	NULL	NULL
 9	NULL	NULL
+
+query
+SELECT log_level, message FROM sdb_logs
+----

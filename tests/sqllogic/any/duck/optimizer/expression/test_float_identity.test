@@ -5,10 +5,6 @@ control substitution on
 
 # description: Floating division identities and lossless integer comparisons
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 PRAGMA explain_output = OPTIMIZED_ONLY;
 
@@ -22,6 +18,7 @@ INSERT INTO floats VALUES (NULL), ('NaN'), ('Infinity'), ('-Infinity'), ('-0.0')
 
 foreach ieee true false
 
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops=${ieee};
 
@@ -29,6 +26,7 @@ endloop
 
 endloop
 
+onlyif duckdb
 statement ok
 RESET ieee_floating_point_ops;
 

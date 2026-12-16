@@ -54,17 +54,12 @@ public:
 	bool VerifyServerCertificate() const;
 
 public:
-	static constexpr bool DEFAULT_ENABLE_SERVER_CERT_VERIFICATION = false;
-	static constexpr uint64_t DEFAULT_HF_MAX_PER_PAGE = 0;
 	static constexpr bool DEFAULT_FORCE_DOWNLOAD = false;
 	static constexpr bool AUTO_FALLBACK_TO_FULL_DOWNLOAD = true;
 
-	//! Runtime parameters; append new fields and propagate them to duckdb-wasm
 	bool force_download = DEFAULT_FORCE_DOWNLOAD;
 	bool auto_fallback_to_full_download = AUTO_FALLBACK_TO_FULL_DOWNLOAD;
-	bool enable_server_cert_verification = DEFAULT_ENABLE_SERVER_CERT_VERIFICATION;
 	bool enable_curl_server_cert_verification = true;
-	idx_t hf_max_per_page = DEFAULT_HF_MAX_PER_PAGE;
 	std::string ca_cert_file;
 	std::string bearer_token;
 	bool unsafe_disable_etag_checks {false};
@@ -95,7 +90,6 @@ public:
 	static std::unique_ptr<HTTPFSParams> InitializeRawParameters(HTTPFSUtil &http_util, optional_ptr<FileOpener> opener,
 	                                                        optional_ptr<FileOpenerInfo> info);
 	void LogRequest(BaseRequest &request, optional_ptr<HTTPResponse> response) override;
-	HTTPTransportReusePolicy GetTransportReusePolicy() const override;
 
 	static HTTPUtil &GetHTTPUtil(optional_ptr<FileOpener> opener);
 	static const char *GetRequestMethod(RequestType request_type);
@@ -103,13 +97,11 @@ public:
 	                                        std::string_view operation, std::string_view display_url,
 	                                        std::string_view details = {});
 
-	std::string GetName() const override;
-
 private:
 	friend struct HTTPFSParams;
 
 	void SetTransportReuseDomain(HTTPFSParams &params);
-	virtual bool GetDefaultVerifySSL(const HTTPFSParams &params) const;
+	virtual bool GetDefaultVerifySSL(const HTTPFSParams &params) const = 0;
 
 private:
 	//! Bound retained proxy credentials and lookup cost; overflow domains cannot reuse clients.
@@ -121,8 +113,6 @@ private:
 	//! Next non-recycled transport domain identity.
 	idx_t next_transport_reuse_domain ABSL_GUARDED_BY(transport_reuse_lock) = 1;
 };
-
-#ifndef EMSCRIPTEN
 
 class HTTPFSCurlUtil : public HTTPFSUtil {
 public:
@@ -140,7 +130,5 @@ private:
 private:
 	const bool connection_caching_enabled;
 };
-
-#endif
 
 } // namespace duckdb

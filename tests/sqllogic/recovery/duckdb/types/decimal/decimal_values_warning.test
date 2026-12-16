@@ -7,22 +7,13 @@ control comparemode duckdb
 statement ok
 SET enable_logging=true;
 
-statement ok
-SET warnings_as_errors=true;
-
 # Mixing DECIMAL types that need 39 digits reduces the scale to fit the maximum width
-statement error
+statement ok
 VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)), (NULL::NUMERIC);
-----
-<REGEX>:.*Potential loss of decimal precision while resolving a VALUES column: type DECIMAL\(38,24\) is being cast to DECIMAL\(38,23\), reducing the scale from 24 to 23\..*
-
 
 # The warning is independent of row order
-statement error
+statement ok
 VALUES (NULL::NUMERIC), (32942348563242.111222333444555666777888::DECIMAL(38,24));
-----
-<REGEX>:.*Potential loss of decimal precision while resolving a VALUES column: type DECIMAL\(38,24\) is being cast to DECIMAL\(38,23\), reducing the scale from 24 to 23\..*
-
 
 # Untyped NULL does not affect the common DECIMAL type
 statement ok
@@ -35,10 +26,14 @@ VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)), (NULL::DECIMAL
 statement ok
 VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)), (NULL::DECIMAL(10,2));
 
-# Only one warning is emitted per affected column and query execution
-statement ok
-SET warnings_as_errors=false;
+query
+SELECT count(*), count(*) FILTER (WHERE message = 'Potential loss of decimal precision while resolving a VALUES column: type DECIMAL(38,24) is being cast to DECIMAL(38,23), reducing the scale from 24 to 23.')
+FROM sdb_logs
+WHERE log_level = 'WARNING';
+----
+2	2
 
+# Only one warning is emitted per affected column and query execution
 statement ok
 CALL truncate_sdb_logs();
 

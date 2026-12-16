@@ -29,6 +29,7 @@ struct TopNWindowEliminationParameters {
 	bool include_row_number;
 	//! Whether the val or arg column contains null values
 	bool can_be_null = false;
+	bool key_can_be_null = false;
 	//! The number of semantic window partitions
 	idx_t partition_count = 0;
 	//! Whether operators below the window can produce the same base-table row ID more than once

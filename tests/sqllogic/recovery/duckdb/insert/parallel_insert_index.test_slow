@@ -118,7 +118,4 @@ statement ok
 DROP TABLE integers2;
 
 # repeat for non-insertion order preserving data
-statement ok
-SET preserve_insertion_order=false
-
 endloop

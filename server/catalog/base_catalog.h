@@ -55,6 +55,7 @@ class BaseCatalog : public duckdb::Catalog {
  public:
   BaseCatalog(duckdb::AttachedDatabase& db, bool case_sensitive)
     : duckdb::Catalog{db},
+      _case_sensitive{case_sensitive},
       _oids{db, SharedDependents(db)},
       _schemas{case_sensitive, _oids, 0, true} {}
 
@@ -177,6 +178,7 @@ class BaseCatalog : public duckdb::Catalog {
                                const duckdb::SchemaCatalogEntry& schema);
 
   OidIndex& Oids() noexcept { return _oids; }
+  bool IsCaseSensitive() const noexcept { return _case_sensitive; }
 
   duckdb::optional_ptr<duckdb::CatalogEntry> LookupOid(
     duckdb::CatalogTransaction transaction, duckdb::idx_t oid);
@@ -209,6 +211,7 @@ class BaseCatalog : public duckdb::Catalog {
   AlteredEntry AlterIn(EntrySet& set, duckdb::CatalogTransaction transaction,
                        duckdb::AlterInfo& info);
 
+  bool _case_sensitive;
   OidIndex _oids;
   EntrySet _schemas;
 };

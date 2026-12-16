@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test that Flush Cast gives reasonable messages
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Test will fail on windows because byte_position is slightly different due to \r\n instead of \n
 query rowsort
 SELECT * FROM read_csv(

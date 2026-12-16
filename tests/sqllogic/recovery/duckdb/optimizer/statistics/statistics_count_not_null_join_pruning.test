@@ -5,7 +5,7 @@ control comparemode duckdb
 
 # the second pruning pass runs on a plan that already carries projection maps
 statement ok
-SET debug_verify_column_bindings=true;
+SET sdb_faults = 'verify_column_bindings';
 
 # same two-fact-and-dimension fixture as test/optimizer/partial_aggregate_pushdown.test
 
@@ -96,4 +96,4 @@ SELECT d.g, count(b.metric) FROM de_b b JOIN de_dim d USING (k) GROUP BY d.g ORD
 6	700
 
 statement ok
-RESET debug_verify_column_bindings;
+SET sdb_faults = '-verify_column_bindings';

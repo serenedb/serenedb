@@ -160,16 +160,8 @@ same
 t
 
 
-statement ok
-SET SESSION preserve_insertion_order = false;
-
-
 statement count 300000
 COPY ctfp_src TO '${__TEST_DIR__}/ctfp_unordered.csv' (FORMAT csv);
-
-
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 
 statement ok

@@ -4,10 +4,6 @@ control comparemode duckdb
 
 control substitution on
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE TABLE t1(i INT, a INT[3]);
 
@@ -40,10 +36,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 query rowsort
 SELECT * FROM t1 ORDER BY i;
@@ -110,10 +102,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 query rowsort
 SELECT * FROM t2 WHERE i = 5;

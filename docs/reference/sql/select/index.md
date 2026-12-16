@@ -348,7 +348,7 @@ The [`QUALIFY` clause](./window-and-qualify.md) filters rows by the results of [
 
 `ORDER BY` applies just before `LIMIT` and `OFFSET`, if the query has them. It sorts the rows by its expressions, each in ascending or descending order, and each expression can also say whether `NULL` values go first or last.
 
-`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (`NULLS LAST` by default).
+`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (by default `NULLS LAST` with `ASC` and `NULLS FIRST` with `DESC`).
 
 The examples below use this table:
 
@@ -382,15 +382,9 @@ The same, descending:
 
 ### `NULL` Order Modifier
 
-By default, SereneDB sorts in ascending order (`ASC`) and puts `NULL` values last (`NULLS LAST`). `DESC` also puts them last. A query written for a PostgreSQL server expects `NULL` values first in `DESC` order: add `NULLS FIRST` or `NULLS LAST` to it, or set `default_null_order` to `NULLS_LAST_ON_ASC_FIRST_ON_DESC`. Two settings change the defaults.
-
-`default_null_order` sets where `NULL` values go when an `ORDER BY` item doesn't say: `NULLS_FIRST`, `NULLS_LAST`, `NULLS_FIRST_ON_ASC_LAST_ON_DESC` or `NULLS_LAST_ON_ASC_FIRST_ON_DESC`:
+By default, SereneDB sorts in ascending order (`ASC`) and puts `NULL` values last (`NULLS LAST`), as if `NULL` were larger than every other value. `DESC` therefore puts them first, as in PostgreSQL. `NULLS FIRST` or `NULLS LAST` after an item sets their place for that item:
 
 <SqlLogicTest id="reference/sql/select/index/orderby_001" />
-
-`default_order` sets the direction of an `ORDER BY` item that doesn't give one, `ASC` or `DESC`:
-
-<SqlLogicTest id="reference/sql/select/index/orderby_002" />
 
 ### Collations
 

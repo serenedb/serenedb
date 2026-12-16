@@ -7,9 +7,6 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE integers AS SELECT * FROM (VALUES (1), (2), (3)) tbl(i);
 
 statement ok
@@ -62,10 +59,10 @@ SELECT COUNT(i) FROM integers;
 query
 SELECT i, COUNT(i) FROM integers GROUP BY i ORDER BY i;
 ----
-NULL	0
 1	1
 2	1
 3	1
+NULL	0
 
 # sum
 # sum that fits in int64

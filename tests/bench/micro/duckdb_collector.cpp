@@ -106,10 +106,6 @@ enum class Order {
   Plain,
   OrderBy,
 };
-enum class Mode {
-  ParallelUnordered,
-  Ordered,
-};
 
 const char* SqlFor(Order order) {
   switch (order) {
@@ -127,18 +123,9 @@ const char* SqlFor(Order order) {
 // caller thread) leaves N-1 internal workers + 1 external => N reported, but
 // the external/io thread runs no query tasks under SereneDB, so it effectively
 // has N-1 workers. We sweep both to see which the collector prefers.
-void Configure(duckdb::Connection& con, Mode mode, int threads,
-               int external_threads) {
+void Configure(duckdb::Connection& con, int threads, int external_threads) {
   con.Query("SET external_threads = " + std::to_string(external_threads));
   con.Query("SET threads = " + std::to_string(threads));
-  switch (mode) {
-    case Mode::ParallelUnordered:
-      con.Query("SET preserve_insertion_order = false");
-      break;
-    case Mode::Ordered:
-      con.Query("SET preserve_insertion_order = true");
-      break;
-  }
 }
 
 double CpuSecondsSelf() {
@@ -151,11 +138,11 @@ double CpuSecondsSelf() {
   return to_s(ru.ru_utime) + to_s(ru.ru_stime);
 }
 
-void RunCase(benchmark::State& state, Mode mode, Order order) {
+void RunCase(benchmark::State& state, Order order) {
   const int threads = static_cast<int>(state.range(0));
   const int external_threads = static_cast<int>(state.range(1));
   duckdb::Connection con(Db());
-  Configure(con, mode, threads, external_threads);
+  Configure(con, threads, external_threads);
   const std::string sql = SqlFor(order);
 
   int64_t total_rows = 0;
@@ -207,15 +194,12 @@ void ApplySweep(benchmark::internal::Benchmark* b) {
   }
 }
 
-#define COLLECTOR_CASE(name, mode, order)                             \
-  void name(benchmark::State& state) { RunCase(state, mode, order); } \
+#define COLLECTOR_CASE(name, order)                             \
+  void name(benchmark::State& state) { RunCase(state, order); } \
   BENCHMARK(name)->Apply(ApplySweep)
 
-COLLECTOR_CASE(parallel_unordered_plain, Mode::ParallelUnordered, Order::Plain);
-COLLECTOR_CASE(parallel_unordered_orderby, Mode::ParallelUnordered,
-               Order::OrderBy);
-COLLECTOR_CASE(ordered_plain, Mode::Ordered, Order::Plain);
-COLLECTOR_CASE(ordered_orderby, Mode::Ordered, Order::OrderBy);
+COLLECTOR_CASE(parallel_unordered_plain, Order::Plain);
+COLLECTOR_CASE(parallel_unordered_orderby, Order::OrderBy);
 
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();

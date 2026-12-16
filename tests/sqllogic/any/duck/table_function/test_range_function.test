@@ -2,10 +2,6 @@ show-column-names false
 
 # description: Test range functions
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 query rowsort
 SELECT * FROM range(0, 10, 1)
 ----

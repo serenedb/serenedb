@@ -17,56 +17,96 @@ CREATE TABLE interrupt_list AS SELECT list(i) AS l FROM range(1000000) t(i)
 # Before the fix, ExecuteLambda had no InterruptCheck() calls so the interrupt flag
 # set at the deadline was never read until the entire loop finished.
 
+onlyif duckdb
 statement ok
 SET max_execution_time=50
 
-statement error Query exceeded maximum execution time
+skipif duckdb
+statement ok
+SET statement_timeout=50
+
+statement error (Query exceeded maximum execution time|canceling statement due to statement timeout)
 SELECT list_transform(l, lambda x: printf('%09d-%09d-%09d', x, x * 2 + 1, x * 3 + 2))
 FROM interrupt_list
 
+onlyif duckdb
 statement ok
 RESET max_execution_time
+
+skipif duckdb
+statement ok
+RESET statement_timeout
 
 # list_filter — same ExecuteLambda code path.
 
+onlyif duckdb
 statement ok
 SET max_execution_time=50
 
-statement error Query exceeded maximum execution time
+skipif duckdb
+statement ok
+SET statement_timeout=50
+
+statement error (Query exceeded maximum execution time|canceling statement due to statement timeout)
 SELECT list_filter(l, lambda x: printf('%09d-%09d-%09d', x, x * 2 + 1, x * 3 + 2) LIKE '%999%')
 FROM interrupt_list
 
+onlyif duckdb
 statement ok
 RESET max_execution_time
+
+skipif duckdb
+statement ok
+RESET statement_timeout
 
 # list_reduce — separate fold-left loop in list_reduce.cpp.
 # Sequential by nature (~1s for 1M elements), reliably interrupted by 50ms deadline.
 
+onlyif duckdb
 statement ok
 SET max_execution_time=50
 
-statement error Query exceeded maximum execution time
+skipif duckdb
+statement ok
+SET statement_timeout=50
+
+statement error (Query exceeded maximum execution time|canceling statement due to statement timeout)
 SELECT list_reduce(l, lambda a, b: a + b + (b % 3))
 FROM interrupt_list
 
+onlyif duckdb
 statement ok
 RESET max_execution_time
+
+skipif duckdb
+statement ok
+RESET statement_timeout
 
 # Sanity check: a short list completes without error after reset.
 
 statement ok
 SELECT list_transform(range(100), lambda x: x * 2)
 
+onlyif duckdb
 statement ok
 SET max_execution_time=200
 
-statement error Query exceeded maximum execution time
+skipif duckdb
+statement ok
+SET statement_timeout=200
+
+statement error (Query exceeded maximum execution time|canceling statement due to statement timeout)
 SELECT sum(r) FROM (
   SELECT list_reduce(range(i, i + 200), lambda acc, x: acc + damerau_levenshtein(repeat('ab', 300 + x % 7), repeat('ba', 300))) AS r
   FROM range(64) t(i))
 
+onlyif duckdb
 statement ok
 RESET max_execution_time
+
+skipif duckdb
+statement ok
+RESET statement_timeout
 
 statement ok
 DROP TABLE interrupt_list

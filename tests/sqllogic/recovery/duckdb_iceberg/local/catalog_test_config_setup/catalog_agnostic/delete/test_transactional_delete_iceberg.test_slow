@@ -16,9 +16,6 @@ statement ok
 CALL enable_logging(level='warning');
 
 statement ok
-SET warnings_as_errors = True;
-
-statement ok
 set iceberg_use_metadata_log = true;
 
 statement ok
@@ -164,3 +161,7 @@ select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order
 2	2
 3	3
 4	1
+
+query
+SELECT log_level, message FROM sdb_logs
+----

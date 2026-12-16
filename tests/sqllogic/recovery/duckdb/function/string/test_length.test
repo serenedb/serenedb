@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test length function
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE strings(s VARCHAR)
 
 statement ok
@@ -16,17 +13,17 @@ INSERT INTO strings VALUES ('hello'), ('world'), (NULL)
 query
 SELECT length(s) FROM strings ORDER BY s
 ----
+5
+5
 NULL
-5
-5
 
 # length after concat
 query
 SELECT length(s || ' ' || '🦆') FROM strings ORDER BY s
 ----
+7
+7
 NULL
-7
-7
 
 # aliases work
 query

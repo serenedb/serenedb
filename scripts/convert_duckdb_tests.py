@@ -108,11 +108,21 @@ AREAS = [
      "DuckDB's deprecated lambda arrow (`->`): serened's lambdas take the `lambda` keyword only"),
     ("settings/deprecated_settings.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
     ("settings/setting_profiling_mode.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
+    ("settings/access_mode.test", "drop", "DuckDB's access_mode setting, which serened doesn't have"),
+    ("copy/parquet/read_ahead/readahead_order_preservation.test", "drop",
+     "a scan's insertion order, which serened doesn't keep"),
+    ("settings/test_disabled_*", "drop", "DuckDB's disabled_filesystems setting, which serened doesn't have"),
+    ("logging/warnings_as_errors.test", "drop", "DuckDB's warnings_as_errors setting, which serened doesn't have"),
+    ("transactions/statement-preprocessor/invalidation_policy_is_respected_by_preprocessor.test", "drop",
+     "DuckDB's transaction invalidation policies: serened aborts a transaction on any error, as PostgreSQL does"),
+    ("secrets/secret_compatibility_httpfs.test", "drop", "DuckDB's secret_directory setting, which serened doesn't have"),
+    ("secrets/create_secret_non_writable_persistent_dir.test", "drop",
+     "DuckDB's secret_directory setting, which serened doesn't have"),
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("window/test_window_filtered_count.test_slow", "sdb",
-     "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
+     "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's statement timeout"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),
     ("attach/*", "pg duck", "our databases in place of attached DuckDB files"),
     ("copy_database/*", "pg duck", "COPY FROM DATABASE between our databases"),
@@ -166,12 +176,19 @@ TEST_CONFIGS = re.compile(
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
-    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode)\b[^;]*;?\s*$",
+    r"variant_minimum_shredding_size|(?:debug_)?force_variant_shredding|(?:debug_)?force_update_to_del_and_insert|"
+    r"(?:__|debug_)?delta_only_variant_encoding_enabled|(?:debug_)?enable_caching_operators|"
+    r"(?:debug_)?force_mbedtls_unsafe|debug_verify_vector|debug_window_mode|debug_asof_iejoin|"
+    r"debug_disable_optimizer|debug_verify_column_bindings|debug_verification_projection|debug_verify_stats|"
+    r"debug_physical_table_scan_execution_strategy|debug_verify_progress(?:_ignore)?|hf_max_per_page|"
+    r"preserve_insertion_order|"
+    r"debug_local_file_system_delay_ms|immediate_transaction_mode)\b[^;]*;?\s*$",
     re.I | re.S)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
 SETTING = re.compile(r"^\s*(?:SET|RESET|PRAGMA)\s+(?:(GLOBAL|SESSION|LOCAL)\s+)?\"?(\w+)", re.I)
+MAX_EXECUTION_TIME = re.compile(r"^(\s*(?:SET|RESET)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?)max_execution_time\b", re.I)
 EXTENSION_STATEMENT = re.compile(r"^\s*(?:EXPLAIN\s*(?:\([^)]*\))?\s*(?:ANALY[SZ]E\s+)?)?"
                                  r"(LOAD|INSTALL|FORCE\s+INSTALL|UPDATE\s+EXTENSIONS)\b", re.I)
 EXTENSION_SETTINGS = frozenset((
@@ -217,9 +234,6 @@ SYSTEM_FUNCTIONS = re.compile(
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
-OLD_DEBUG_SETTINGS = re.compile(
-    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|force_mbedtls_unsafe|"
-    r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -281,15 +295,6 @@ NAME_ARGUMENTS = re.compile(
 NAME_PART = r'(?:"[^"]*"|(?:\$\{\w+\}|[A-Za-z_])(?:\$\{\w+\}|[\w$])*)'
 NAME_ARGUMENT = re.compile(rf"(\s*(?:\w+\s*:?=\s*)?)({NAME_PART}(?:\s*\.\s*{NAME_PART})*)(\s*)")
 S3_BUCKETS = re.compile(r"(\bs3a?://test-bucket(?:-2|-public)?/)(?!presigned/)")
-READ_FILE = re.compile(r"\b(?:read_(?:csv|csv_auto|parquet|json|json_auto|json_objects|json_objects_auto|ndjson|"
-                       r"ndjson_auto|ndjson_objects|arrow|text|blob|avro|markdown)|parquet_scan|sniff_csv)\s*\(|"
-                       r"\bFROM\s+'[^']+'|^\s*COPY\s+[^\s(]+\s+FROM\s+'", re.I | re.M)
-COPY_TO_FILE = re.compile(r"^\s*COPY\b(?:\s*\(.*\)|\s+[^\s(]+)\s+TO\s+'([^']+)'", re.I | re.S)
-COPY_WRITES = re.compile(r"\bCOPY\b(?:\s*\(.*?\)|\s+[^\s(]+)\s+TO\s+'", re.I | re.S)
-LIMIT_OFFSET = re.compile(r"\b(?:LIMIT|OFFSET)\b", re.I)
-SNIFF_CSV = re.compile(r"\bsniff_csv\s*\(", re.I)
-CTE = re.compile(r"(?:^|\()\s*WITH\b", re.I | re.M)
-KEEP_ORDER = "SET SESSION preserve_insertion_order = true;"
 S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", "false"),
                ("s3_url_style", "'path'"), ("s3_region", "'eu-west-1'"),
                ("s3_access_key_id", "'${MINIO_ACCESS_KEY}'"), ("s3_secret_access_key", "'${MINIO_SECRET_KEY}'"))
@@ -1051,19 +1056,12 @@ class Converter:
         session = [f"SET {name} = {value};" for name, value in S3_SETTINGS] if "s3" in self.needs else []
         if session:
             self.change(0, "the S3 settings DuckDB's CI took from its environment are set in each session")
-        order = self.order_dependence()
-        if order:
-            self.change(*order)
-        if not first and not session and not order:
+        if not first and not session:
             return
 
         def statements(sqls, conn=None):
-            outs = [Out(kind="statement", header="statement ok", sql=sql, connection=conn,
+            return [Out(kind="statement", header="statement ok", sql=sql, connection=conn,
                         tags={"setup", "service", "inserted"}) for sql in sqls]
-            if order:
-                outs.append(Out(kind="statement", header="statement ok", sql=KEEP_ORDER, connection=conn,
-                                conditions=["skipif postgres"], tags={"setup", "inserted"}))
-            return outs
 
         records, seen = self.out.records, set()
         outs = statements(first + session)
@@ -1074,45 +1072,13 @@ class Converter:
                 cut += 1
             outs[0].comments, records[0].comments = own[:cut], own[cut:]
         for o in records:
-            if (session or order) and o.kind in RUNNABLE and o.connection and o.connection not in seen:
+            if session and o.kind in RUNNABLE and o.connection and o.connection not in seen:
                 seen.add(o.connection)
                 outs += statements(session, o.connection)
             outs.append(o)
-            if (session or order) and "restart" in o.tags and o.header.startswith("statement ok retry"):
+            if session and "restart" in o.tags and o.header.startswith("statement ok retry"):
                 outs += statements(session)
         self.out.records = outs
-
-    def order_dependence(self):
-        written = {}
-        for o in self.out.records:
-            if o.kind not in RUNNABLE:
-                continue
-            copied = COPY_TO_FILE.search(o.sql)
-            if (copied or READ_FILE.search(o.sql)) and LIMIT_OFFSET.search(o.sql) and not ORDER_BY.search(o.sql):
-                return o.src, "a LIMIT or OFFSET without ORDER BY reads a file or feeds a COPY: the file keeps " \
-                              "insertion order, DuckDB's default, in each session"
-            if CTE.search(o.sql) and LIMIT_OFFSET.search(o.sql) and not ORDER_BY.search(o.sql):
-                return o.src, "a LIMIT or OFFSET without ORDER BY reads a common table expression: the file keeps " \
-                              "insertion order, DuckDB's default, in each session"
-            read_back = [p for p, by in written.items() if p in o.sql and READ_FILE.search(o.sql)]
-            if read_back and (SNIFF_CSV.search(o.sql) or o.kind == "query" and o.tags & {"hash", "file"} and
-                              "rowsort" not in o.header and not ORDER_BY.search(o.sql)):
-                return o.src, "a file a COPY wrote is read back in its row order: the file keeps insertion order, " \
-                              "DuckDB's default, in each session"
-            if copied:
-                written[copied.group(1).rsplit("/", 1)[-1]] = o
-        for o in self.out.records:
-            if o.kind not in RUNNABLE:
-                continue
-            if o.header.startswith(ERROR_HEADERS):
-                continue
-            if LIMIT_OFFSET.search(o.sql) and not ORDER_BY.search(o.sql):
-                return o.src, "a LIMIT or OFFSET without ORDER BY takes the rows that come first: the file keeps " \
-                              "insertion order, DuckDB's default, in each session"
-            if COPY_WRITES.search(o.sql):
-                return o.src, "a COPY writes its rows in the order they come, and the file's checks of what it " \
-                              "wrote can follow it: the file keeps insertion order, DuckDB's default, in each session"
-        return None
 
     def service_sql(self, text):
         if "iceberg" in self.needs:
@@ -1395,10 +1361,6 @@ class Converter:
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
-        debug = OLD_DEBUG_SETTINGS.sub(r"debug_\1", renamed)
-        if debug != renamed:
-            self.change(line, "a testing setting goes by its debug_ name: serened has no old names")
-        renamed = debug
         named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
         if named != renamed:
             self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
@@ -1439,6 +1401,10 @@ class Converter:
                 return []
             o = self.sql_record(r, "statement", "statement ok", r.sql, conn=conn)
             o.tags.add("setup")
+            timeout = MAX_EXECUTION_TIME.sub(r"\1statement_timeout", o.sql)
+            if timeout != o.sql:
+                self.change(r.line, "DuckDB's `max_execution_time` is serened's `statement_timeout`")
+                retargeted(o, timeout)
             return [o]
         if mode in ("error", "maybe"):
             header, block = self.error_expectation(r, r.expected or [], "statement " + mode)

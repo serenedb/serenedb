@@ -1,0 +1,72 @@
+connection repro_reset
+skipif pg-wire-extended
+statement ok
+SET statement_timeout = '1min';
+
+connection repro_reset
+skipif pg-wire-extended
+statement ok
+RESET statement_timeout;
+
+connection repro_local
+skipif pg-wire-extended
+statement ok
+BEGIN;
+
+connection repro_local
+skipif pg-wire-extended
+statement ok
+SET LOCAL statement_timeout = '1min';
+
+connection repro_local
+skipif pg-wire-extended
+statement ok
+COMMIT;
+
+skipif pg-wire-extended
+statement ok
+SET GLOBAL statement_timeout = '500ms';
+
+connection repro_fresh
+skipif pg-wire-extended
+statement error
+SELECT pg_sleep(3);
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection repro_reset
+skipif pg-wire-extended
+query
+SHOW statement_timeout;
+----
+statement_timeout
+500ms
+
+connection repro_reset
+skipif pg-wire-extended
+statement error
+SELECT pg_sleep(3);
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection repro_local
+skipif pg-wire-extended
+query
+SHOW statement_timeout;
+----
+statement_timeout
+500ms
+
+connection repro_local
+skipif pg-wire-extended
+statement error
+SELECT pg_sleep(3);
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+skipif pg-wire-extended
+statement ok
+RESET GLOBAL statement_timeout;

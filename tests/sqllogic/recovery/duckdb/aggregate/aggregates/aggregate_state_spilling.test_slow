@@ -14,9 +14,6 @@ SET memory_limit='256MB';
 statement ok
 SET temp_directory='${__TEST_DIR__}/aggregate_state_spilling';
 
-statement ok
-SET preserve_insertion_order=false;
-
 # 1M groups x 800 byte payloads is roughly 800MB of state, far above the limit
 query
 SELECT count(*) FROM (

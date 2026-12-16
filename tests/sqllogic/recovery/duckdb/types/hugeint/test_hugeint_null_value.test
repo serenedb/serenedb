@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test hugeint null value handling
 
-statement ok
-SET default_null_order='nulls_first';
-
 query
 SELECT NULL::HUGEINT
 ----
@@ -25,9 +22,9 @@ SELECT id, FIRST(h), LAST(h) FROM hugeints WHERE h IS NULL GROUP BY id
 query
 SELECT h, SUM(id) FROM hugeints GROUP BY h ORDER BY 1
 ----
-NULL	1
 1	1
 2	1
+NULL	1
 
 query
 SELECT id, h1.h, h2.h FROM hugeints h1 JOIN hugeints h2 USING (id) WHERE h1.h IS NULL AND h2.h IS NULL
@@ -37,9 +34,9 @@ SELECT id, h1.h, h2.h FROM hugeints h1 JOIN hugeints h2 USING (id) WHERE h1.h IS
 query
 SELECT (SELECT h1.h) FROM hugeints h1 ORDER BY 1
 ----
-NULL
 1
 2
+NULL
 
 query
 SELECT h1.h NOT IN (SELECT h1.h+h2.h FROM hugeints h2) FROM hugeints h1 ORDER BY 1

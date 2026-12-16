@@ -82,7 +82,7 @@ private:
 	int64_t token_expires_at ABSL_GUARDED_BY(token_mutex) = 0;
 	int32_t last_expires_in ABSL_GUARDED_BY(token_mutex) = 0;
 
-	bool IsTokenExpiredUnlocked(ClientContext &context) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(token_mutex);
+	bool IsTokenExpiredUnlocked() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(token_mutex);
 
 protected:
 	//! Helper to update token state from OAuth2 response.

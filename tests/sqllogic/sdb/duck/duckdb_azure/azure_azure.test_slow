@@ -41,10 +41,6 @@ SELECT count(*) FROM '${prefix}testing-private/l.csv';
 
 endloop
 
-# Enable http info for the explain analyze statement
-statement ok
-SET azure_http_stats = true;
-
 statement ok
 SET explain_output_format = 'CLI'
 

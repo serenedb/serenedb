@@ -126,8 +126,8 @@ std::vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const std::vec
 	// Bind
 	auto &config = DBConfig::GetConfig(binder.context);
 	for (auto &parsed_order : parsed_orders) {
-		parsed_order.type = config.ResolveOrder(binder.context, parsed_order.type);
-		parsed_order.null_order = config.ResolveNullOrder(binder.context, parsed_order.type, parsed_order.null_order);
+		parsed_order.type = config.ResolveOrder(parsed_order.type);
+		parsed_order.null_order = config.ResolveNullOrder(parsed_order.type, parsed_order.null_order);
 	}
 	auto bound_orders = BindOrderByNodes(binder, binder.GenerateTableIndex(), "__copy_input", bound_statement.names,
 	                                     bound_statement.types, parsed_orders);

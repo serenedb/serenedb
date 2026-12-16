@@ -46,23 +46,19 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(ClientContext &
 				throw InternalException(absl::StrCat("EXPLAIN (SQL) cannot render this query: ", entry.message));
 			}
 		}
-		if (!allow_unsupported_sql) {
-			throw NotImplementedException({{"sql_export_unsupported", "true"}}, message);
-		}
+		throw NotImplementedException({{"sql_export_unsupported", "true"}}, message);
 	}
 	const bool keyed = output_shape != ExplainFormatShape::SERVER;
 	std::vector<LogicalType> result_types(keyed ? 2 : 1, LogicalType::VARCHAR);
 	auto collection =
 	    std::make_unique<ColumnDataCollection>(context, result_types, ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
-	if (exported.IsSuccess()) {
-		DataChunk chunk;
-		chunk.Initialize(Allocator::Get(context), result_types);
-		if (keyed) {
-			chunk.data[0].Append(Value("sql"));
-		}
-		chunk.data.back().Append(Value(exported.GetValue().query->ToString()));
-		collection->Append(chunk);
+	DataChunk chunk;
+	chunk.Initialize(Allocator::Get(context), result_types);
+	if (keyed) {
+		chunk.data[0].Append(Value("sql"));
 	}
+	chunk.data.back().Append(Value(exported.GetValue().query->ToString()));
+	collection->Append(chunk);
 	return std::make_unique<LogicalColumnDataGet>(table_index, std::move(result_types), std::move(collection));
 }
 

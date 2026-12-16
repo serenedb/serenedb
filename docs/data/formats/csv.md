@@ -290,7 +290,7 @@ id,name
 
 ## Order preservation
 
-The CSV reader follows the `preserve_insertion_order` [setting](../../reference/settings.md#query-execution-and-the-optimizer); see [Insertion order](../../reference/postgresql-compatibility/behavior-differences.md#insertion-order). With `true`, the rows come back in the order of their lines in the files. With `false`, the default, they may come back in any order.
+The CSV reader reads several files, and parts of one file, at the same time, so its rows may come back in any order; see [Insertion order](../../reference/postgresql-compatibility/behavior-differences.md#insertion-order). Sort them with `ORDER BY` to get the order of their lines.
 
 ## Reading faulty CSV files
 

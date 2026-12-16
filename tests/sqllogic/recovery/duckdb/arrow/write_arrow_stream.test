@@ -5,10 +5,6 @@ control substitution on
 
 # description: the arrow extension
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Require statement will ensure this test is run with this extension loaded
 onlyif duckdb
 statement ok

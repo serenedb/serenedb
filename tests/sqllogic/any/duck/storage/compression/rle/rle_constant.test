@@ -3,10 +3,6 @@ show-column-names false
 
 # description: Test RLE where we can emit ConstantVectors when scanning
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # we check vector types explicitly in this test
 # simple RLE with few values
 statement ok

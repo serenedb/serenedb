@@ -6,18 +6,11 @@ control substitution on
 
 # description: Test parallel TPC-H SF0.1
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CALL dbgen(sf=0.1, suffix='_original');
 
 statement ok
 CALL dbgen(sf=0);
-
-statement ok
-SET preserve_insertion_order=false
 
 foreach tpch_tbl orders customer lineitem nation part partsupp region supplier
 

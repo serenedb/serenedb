@@ -246,7 +246,7 @@ private:
 
 class RecursiveCTESchedulerState {
 public:
-	RecursiveCTESchedulerState(std::shared_ptr<RecursiveExecutorPool> executor_pool, bool allow_executor_reuse);
+	explicit RecursiveCTESchedulerState(std::shared_ptr<RecursiveExecutorPool> executor_pool);
 	~RecursiveCTESchedulerState();
 
 	void PrepareExecutorEntry(Pipeline &pipeline);
@@ -263,7 +263,6 @@ public:
 
 private:
 	std::shared_ptr<RecursiveExecutorPool> executor_pool;
-	bool allow_executor_reuse;
 	PhysicalRecursiveCTE::executor_cache_t cached_executors;
 	std::vector<idx_t> remaining_schedule_dependencies;
 	std::vector<idx_t> ready_schedule_stages;
@@ -383,9 +382,6 @@ public:
 	const RecursiveCTESchedulerState &GetScheduler() const {
 		return scheduler;
 	}
-	bool AllowsExecutorReuse() const {
-		return allow_executor_reuse;
-	}
 	bool UsesLocalUnionAllOutput() const {
 		return use_local_union_all_output;
 	}
@@ -428,7 +424,6 @@ private:
 	void ValidateDeferredUsingKeyCandidateReuse(DataChunk &candidates);
 	bool TryReuseChangedGroupCandidates(idx_t candidate_count);
 	idx_t FinalizeUsingKeyDelta(bool update_partial_indexes, bool collect_metrics);
-	const bool allow_executor_reuse;
 	RecursiveCTESourcePhase source_phase = RecursiveCTESourcePhase::INITIAL;
 	bool output_is_working = false;
 	bool use_local_union_all_output = true;

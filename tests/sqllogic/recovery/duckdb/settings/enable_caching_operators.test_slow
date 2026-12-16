@@ -3,18 +3,11 @@ control comparemode duckdb
 
 control substitution on
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 set threads=1
 
 statement ok
 set async_threads=0
-
-statement ok
-set preserve_insertion_order=false;
 
 # 8 strings ~8 MB each for a total of ~64 mb per file, 8 files so 512 mb total
 
@@ -53,14 +46,3 @@ copy (
     from '${__TEST_DIR__}/enable_caching_operators_input*.parquet'
     where id in (from build)
 ) to '${__TEST_DIR__}/enable_caching_operators_output.parquet' (row_group_size_bytes '64mb');
-
-# runs fine when disabled
-statement ok
-set debug_enable_caching_operators=false;
-
-statement ok
-copy (
-    select c
-    from '${__TEST_DIR__}/enable_caching_operators_input*.parquet'
-    where id in (from build)
-) to '${__TEST_DIR__}/enable_caching_operators_output.parquet' (row_group_size 8);

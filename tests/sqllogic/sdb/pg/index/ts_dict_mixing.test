@@ -268,9 +268,10 @@ query
 EXPLAIN (FORMAT compact) SELECT opt, count(DISTINCT cat) AS cnt FROM mixt_idx GROUP BY opt
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count(#1)
-  HASH_GROUP_BY (est=2) Groups: #0, #1
-    IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; Projections: opt, cat
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=2) Projections: #0
+    HASH_GROUP_BY (est=2) Groups: #0, #1
+      IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; Projections: opt, cat
 
 query I
 SELECT count(cat) AS c FROM mixt_idx

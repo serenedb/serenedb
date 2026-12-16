@@ -1,20 +1,16 @@
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_streaming_window.hpp"
-#include "iresearch/execution/operator/aggregate/physical_window.hpp"
 #include "iresearch/execution/operator/join/physical_asof_join.hpp"
-#include "iresearch/execution/operator/join/physical_iejoin.hpp"
 #include "iresearch/execution/operator/join/physical_nested_loop_join.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/window/rows_functions.hpp"
-#include "iresearch/function/window/value_functions.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -336,7 +332,6 @@ PhysicalOperator &PhysicalPlanGenerator::PlanAsOfJoin(LogicalComparisonJoin &op)
 	// now visit the children
 	D_ASSERT(op.children.size() == 2);
 	idx_t lhs_cardinality = op.children[0]->EstimateCardinality(context);
-	idx_t rhs_cardinality = op.children[1]->EstimateCardinality(context);
 	auto &left = CreatePlan(*op.children[0]);
 	auto &right = CreatePlan(*op.children[1]);
 
@@ -346,131 +341,33 @@ PhysicalOperator &PhysicalPlanGenerator::PlanAsOfJoin(LogicalComparisonJoin &op)
 
 	// If there is a non-comparison predicate, we have to use NLJ.
 	const bool has_predicate = op.HasArbitraryConditions();
-	const bool force_asof_join = Settings::Get<DebugAsofIejoinSetting>(context);
-	if (!force_asof_join || has_predicate) {
-		const idx_t asof_join_threshold = Settings::Get<AsofLoopJoinThresholdSetting>(context);
-		if (has_predicate || (op.children[0]->has_estimated_cardinality && lhs_cardinality < asof_join_threshold)) {
-			auto result = PlanAsOfLoopJoin(op, left, right);
-			if (result) {
-				return *result;
-			}
-		}
-
-		//	Check to see if we can leverage partitioning
-
-		//	TODO: HasSingleValuePartitions takes expressions instead of pointers.
-		//	Which is convenient for the other clients, but not for us...
-		std::vector<std::unique_ptr<Expression>> lhs_equalities;
-		std::vector<std::unique_ptr<Expression>> rhs_equalities;
-		for (auto equi_idx : equi_indexes) {
-			lhs_equalities.emplace_back(op.conditions[equi_idx].GetLHS().Copy());
-			rhs_equalities.emplace_back(op.conditions[equi_idx].GetRHS().Copy());
-		}
-		std::vector<column_t> lhs_partition_cols;
-		std::vector<column_t> rhs_partition_cols;
-		if (!HasSingleValuePartitions(context, lhs_equalities, left, lhs_partition_cols) ||
-		    !HasSingleValuePartitions(context, rhs_equalities, right, rhs_partition_cols)) {
-			lhs_partition_cols.clear();
-			rhs_partition_cols.clear();
-		}
-
-		return Make<PhysicalAsOfJoin>(op, left, right, lhs_partition_cols, rhs_partition_cols);
-	}
-
-	return *PlanAsOfInequalityJoin(op, left, right, lhs_cardinality, rhs_cardinality);
-}
-
-optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(LogicalComparisonJoin &op,
-                                                                             PhysicalOperator &left,
-                                                                             PhysicalOperator &right,
-                                                                             const idx_t lhs_cardinality,
-                                                                             const idx_t rhs_cardinality) {
-	//	Caller already did this but it is cheap...
-	std::vector<idx_t> equi_indexes;
-	const auto asof_idx = ValidateAsOfConditions(op, equi_indexes);
-
-	//	Strip extra column from rhs projections
-	auto &right_projection_map = op.right_projection_map;
-	if (right_projection_map.empty()) {
-		const auto right_count = right.GetTypes().size();
-		right_projection_map.reserve(right_count);
-		for (column_t i = 0; i < right_count; ++i) {
-			right_projection_map.emplace_back(i);
+	const idx_t asof_join_threshold = Settings::Get<AsofLoopJoinThresholdSetting>(context);
+	if (has_predicate || (op.children[0]->has_estimated_cardinality && lhs_cardinality < asof_join_threshold)) {
+		auto result = PlanAsOfLoopJoin(op, left, right);
+		if (result) {
+			return *result;
 		}
 	}
 
-	//	Debug implementation: IEJoin of Window
-	//	LEAD(asof_column, 1, infinity) OVER (PARTITION BY equi_column... ORDER BY asof_column) AS asof_end
-	auto &asof_comp = op.conditions[asof_idx];
-	auto &asof_column = asof_comp.RightReference();
-	auto asof_type = asof_column->GetReturnType();
+	//	Check to see if we can leverage partitioning
 
-	std::vector<std::unique_ptr<Expression>> children;
-	std::vector<std::unique_ptr<Expression>> partitions;
-	std::vector<BoundOrderByNode> orders;
-
-	children.emplace_back(asof_column->Copy());
-
-	// TODO: If infinities are not supported for a type, fake them by looking at LHS statistics?
-	children.emplace_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(1)));
+	//	TODO: HasSingleValuePartitions takes expressions instead of pointers.
+	//	Which is convenient for the other clients, but not for us...
+	std::vector<std::unique_ptr<Expression>> lhs_equalities;
+	std::vector<std::unique_ptr<Expression>> rhs_equalities;
 	for (auto equi_idx : equi_indexes) {
-		partitions.emplace_back(op.conditions[equi_idx].GetRHS().Copy());
+		lhs_equalities.emplace_back(op.conditions[equi_idx].GetLHS().Copy());
+		rhs_equalities.emplace_back(op.conditions[equi_idx].GetRHS().Copy());
 	}
-	switch (asof_comp.GetComparisonType()) {
-	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-	case ExpressionType::COMPARE_GREATERTHAN:
-		orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_FIRST, asof_column->Copy());
-		children.emplace_back(std::make_unique<BoundConstantExpression>(Value::Infinity(asof_type)));
-		break;
-	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-	case ExpressionType::COMPARE_LESSTHAN:
-		orders.emplace_back(OrderType::DESCENDING, OrderByNullType::NULLS_FIRST, asof_column->Copy());
-		children.emplace_back(std::make_unique<BoundConstantExpression>(Value::NegativeInfinity(asof_type)));
-		break;
-	default:
-		throw InternalException("Invalid ASOF JOIN ordering for WINDOW");
+	std::vector<column_t> lhs_partition_cols;
+	std::vector<column_t> rhs_partition_cols;
+	if (!HasSingleValuePartitions(context, lhs_equalities, left, lhs_partition_cols) ||
+	    !HasSingleValuePartitions(context, rhs_equalities, right, rhs_partition_cols)) {
+		lhs_partition_cols.clear();
+		rhs_partition_cols.clear();
 	}
 
-	auto asof_end = LeadFun::GetTypedFunction(asof_type, 3).Bind(context, std::move(children));
-
-	D_ASSERT(asof_end->GetReturnType() == asof_type);
-
-	asof_end->PartitionsMutable() = std::move(partitions);
-	asof_end->OrderByMutable() = std::move(orders);
-	asof_end->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
-	asof_end->WindowEndMutable() = WindowBoundary::CURRENT_ROW_ROWS;
-
-	std::vector<std::unique_ptr<Expression>> window_select;
-	window_select.emplace_back(std::move(asof_end));
-
-	// Copy the types of the planned child instead of mutating the logical operator's types.
-	auto window_types = right.GetTypes();
-	window_types.emplace_back(asof_type);
-
-	auto &window = Make<PhysicalWindow>(window_types, std::move(window_select), rhs_cardinality);
-	window.children.emplace_back(right);
-
-	// IEJoin(left, window, conditions || asof_comp ~op asof_end)
-	auto left_expr = asof_comp.GetLHS().Copy();
-	auto right_expr = std::make_unique<BoundReferenceExpression>(asof_type, window_types.size() - 1);
-	const auto comparison = [&]() -> ExpressionType {
-		switch (asof_comp.GetComparisonType()) {
-		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-			return ExpressionType::COMPARE_LESSTHAN;
-		case ExpressionType::COMPARE_GREATERTHAN:
-			return ExpressionType::COMPARE_LESSTHANOREQUALTO;
-		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-			return ExpressionType::COMPARE_GREATERTHAN;
-		case ExpressionType::COMPARE_LESSTHAN:
-			return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-		default:
-			throw InternalException("Invalid ASOF JOIN comparison for IEJoin");
-		}
-	}();
-	JoinCondition asof_upper(std::move(left_expr), std::move(right_expr), comparison);
-
-	op.conditions.emplace_back(std::move(asof_upper));
-	return Make<PhysicalIEJoin>(op, left, window, std::move(op.conditions), op.join_type, lhs_cardinality);
+	return Make<PhysicalAsOfJoin>(op, left, right, lhs_partition_cols, rhs_partition_cols);
 }
 
 } // namespace duckdb

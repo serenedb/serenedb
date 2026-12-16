@@ -5,9 +5,6 @@ control substitution on
 
 # description: Test QUANTILE_CONT operator with LIST parameters
 
-statement ok
-SET default_null_order='nulls_first';
-
 # scalar quantiles
 statement ok
 create table quantiles as select range r, random() FROM range(0,1000000,100) union all values (NULL, 0.25), (NULL, 0.5), (NULL, 0.75) order by 2;
@@ -59,7 +56,6 @@ endloop
 query
 SELECT mod(r,1000) as g, quantile_cont(r, [0.25, 0.5, 0.75]) FROM quantiles GROUP BY 1 ORDER BY 1
 ----
-NULL	NULL
 0	{249750,499500,749250}
 100	{249850,499600,749350}
 200	{249950,499700,749450}
@@ -70,6 +66,7 @@ NULL	NULL
 700	{250450,500200,749950}
 800	{250550,500300,750050}
 900	{250650,500400,750150}
+NULL	NULL
 
 # constant input
 query
@@ -102,7 +99,6 @@ SELECT quantile_cont(r, [0.25, 0.5, 0.75]) FROM quantiles
 query
 SELECT mod(r,1000) as g, quantile_cont(r, [0.25, 0.5, 0.75]) FROM quantiles GROUP BY 1 ORDER BY 1
 ----
-NULL	NULL
 0	{249750,499500,749250}
 100	{249850,499600,749350}
 200	{249950,499700,749450}
@@ -113,6 +109,7 @@ NULL	NULL
 700	{250450,500200,749950}
 800	{250550,500300,750050}
 900	{250650,500400,750150}
+NULL	NULL
 
 # constant input
 query

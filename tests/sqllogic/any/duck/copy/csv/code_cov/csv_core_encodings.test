@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test UTF-16 and Latin-1 decoding at buffer boundaries
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # UTF-16LE with a three-byte UTF-8 character spanning the output buffer boundary
 statement ok
 COPY (

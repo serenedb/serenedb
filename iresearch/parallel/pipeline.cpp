@@ -19,7 +19,6 @@
 #include "iresearch/parallel/pipeline_schedule.hpp"
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -223,12 +222,6 @@ bool Pipeline::IsOrderDependent() const {
 			return true;
 		}
 	}
-	if (!Settings::Get<PreserveInsertionOrderSetting>(executor.context)) {
-		return false;
-	}
-	if (sink && sink->SinkOrderDependent()) {
-		return true;
-	}
 	return false;
 }
 
@@ -376,8 +369,7 @@ void Pipeline::ResetSinkForReschedule(idx_t thread_count) {
 	NotifyProgressReset();
 	absl::MutexLock guard(sink->lock);
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
-	if (allow_reuse && sink->sink_state && sink->sink_state->SupportsReuse()) {
+	if (sink->sink_state && sink->sink_state->SupportsReuse()) {
 		sink->sink_state->ResetForThreads(client, thread_count);
 		return;
 	}
@@ -416,14 +408,13 @@ void Pipeline::Reset() {
 
 void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &reset_operators) {
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
 	for (auto &op_ref : operators) {
 		auto &op = op_ref.get();
 		if (!reset_operators.insert(op).second) {
 			continue;
 		}
 		absl::MutexLock guard(op.lock);
-		if (allow_reuse && op.op_state && op.ResetGlobalOperatorState(client, *op.op_state)) {
+		if (op.op_state && op.ResetGlobalOperatorState(client, *op.op_state)) {
 			continue;
 		}
 		op.op_state = op.GetGlobalOperatorState(client);
@@ -433,13 +424,12 @@ void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &re
 void Pipeline::ResetSourceForReschedule() {
 	NotifyProgressReset();
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
 	if (source && !source->IsSource()) {
 		throw InternalException("Source of pipeline does not have IsSource set");
 	}
 	auto source_state = GetSourceState();
 	auto partition_info = sink ? sink->RequiredPartitionInfo() : OperatorPartitionInfo::NoPartitionInfo();
-	if (allow_reuse && source_state && source_state->SupportsReuse()) {
+	if (source_state && source_state->SupportsReuse()) {
 		source_state->Reset(client);
 	} else {
 		SetSourceState(ToSharedSourceState(source->GetGlobalSourceState(client, partition_info)));

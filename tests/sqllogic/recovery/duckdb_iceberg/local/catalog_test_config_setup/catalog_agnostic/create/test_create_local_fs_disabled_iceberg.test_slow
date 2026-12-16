@@ -30,7 +30,10 @@ drop table if exists local_fs_disabled_insert;
 # CreateTable request. Planning it against a table-less placeholder used to fall back to the relative
 # path "data", which resolves against the local filesystem.
 statement ok
-SET disabled_filesystems = 'LocalFileSystem';
+SET GLOBAL external_file_cache_spill = false;
+
+statement ok
+SET sdb_faults = 'local_file_system_disabled';
 
 statement ok
 create table local_fs_disabled_ctas as select range a, range::VARCHAR b from range(10);

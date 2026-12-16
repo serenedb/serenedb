@@ -65,7 +65,6 @@ private:
 	bool SolveJoinOrderExactly();
 	//! Solve the join order approximately using a greedy algorithm
 	bool SolveJoinOrderApproximately();
-	bool PlanUsesCrossProduct(const DPJoinNode &node) const;
 	bool HasCompletePlan() const;
 	bool ActivateRequiredCrossProducts();
 

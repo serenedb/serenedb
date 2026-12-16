@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test scan across multiple compressed big csv files
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CALL dbgen(sf=1);
 

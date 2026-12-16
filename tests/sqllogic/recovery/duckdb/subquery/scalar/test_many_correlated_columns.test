@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test multiple correlated columns and strings
 
-statement ok
-SET default_null_order='nulls_first';
-
 # multiple correlated columns and strings
 statement ok
 CREATE TABLE test (a INTEGER, b INTEGER, str VARCHAR);
@@ -30,9 +27,9 @@ SELECT a, SUM(a), (SELECT SUM(a)+SUM(t1.b) FROM test) FROM test t1 GROUP BY a OR
 query
 SELECT (SELECT test.a+test.b+SUM(test2.a) FROM test2 WHERE str=str2) FROM test ORDER BY 1;
 ----
-NULL
 23
 39
+NULL
 
 # exists with multiple correlated columns
 query

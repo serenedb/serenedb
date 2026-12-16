@@ -5,10 +5,6 @@ control substitution on
 
 # description: Issue 16257 - value count mismatch when writing DELTA_BINARY_PACKED
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Some macros to generate lorem ipsum
 statement ok
 CREATE OR REPLACE MACRO deterministic_random(rand) AS hash(rand) / 18446744073709551615;
@@ -21,9 +17,6 @@ CREATE OR REPLACE MACRO lorem_sentence_util(s) AS upper(s[1]) || s[2:] || '.';
 
 statement ok
 CREATE OR REPLACE MACRO lorem_sentence(rand, words) AS lorem_sentence_util(list_aggr([lorem_word(deterministic_random(rand + i)) for i in range(words)], 'string_agg', ' '));
-
-statement ok
-SET preserve_insertion_order=false;
 
 # added NULLs for issue #16306
 statement ok

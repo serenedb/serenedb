@@ -268,9 +268,6 @@ id	title	n
 2997	title-2997-long-enough-to-not-inline	29970
 2994	title-2994-long-enough-to-not-inline	29940
 
-statement ok
-SET sdb_lookup_join_source_hop = true;
-
 query
 EXPLAIN (FORMAT compact) SELECT id, title, round(BM25(lj_idx.tableoid), 3) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
 ----
@@ -290,9 +287,6 @@ id	title	n
 3000	title-3000-long-enough-to-not-inline	30000
 2997	title-2997-long-enough-to-not-inline	29970
 2994	title-2994-long-enough-to-not-inline	29940
-
-statement ok
-RESET sdb_lookup_join_source_hop;
 
 statement ok
 CREATE INDEX lj_inc_idx ON lj_docs USING inverted (body lj_words, n) INCLUDE (n, title);

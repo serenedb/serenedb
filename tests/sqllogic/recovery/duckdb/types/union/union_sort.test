@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test sorting of union types
 
 statement ok
-SET default_null_order='nulls_first';
-
-statement ok
 CREATE TABLE tbl (a UNION(a INT, b INT));
 
 statement ok
@@ -16,12 +13,12 @@ INSERT INTO tbl VALUES (union_value(b := 1)), (union_value(a := 4)), (union_valu
 query
 SELECT union_tag(a), a FROM tbl ORDER BY a ASC;
 ----
-NULL	NULL
 a	1
 a	3
 a	4
 b	1
 b	2
+NULL	NULL
 
 query
 SELECT union_tag(a), a FROM tbl ORDER BY a DESC;
@@ -60,8 +57,8 @@ INSERT INTO tbl2 VALUES (union_value(u := '4'));
 query
 SELECT u, union_tag(u), union_tag(u.u) FROM tbl2 ORDER BY u;
 ----
-NULL	NULL	NULL
 1	lft	NULL
 3	u	lft
 4	u	lft
 2	u	rght
+NULL	NULL	NULL

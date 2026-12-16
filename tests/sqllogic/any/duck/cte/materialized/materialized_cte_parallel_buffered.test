@@ -3,10 +3,6 @@ show-column-names false
 
 # description: Test parallel buffered CTE scans with batch indexes
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 PRAGMA threads=4;
 

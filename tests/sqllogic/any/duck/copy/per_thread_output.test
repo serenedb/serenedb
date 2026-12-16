@@ -4,10 +4,6 @@ control substitution on
 
 # description: test PER_THREAD_OUTPUT parameter for COPY
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 pragma threads=4;
 

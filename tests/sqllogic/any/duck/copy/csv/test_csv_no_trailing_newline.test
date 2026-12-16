@@ -4,10 +4,6 @@ control substitution on
 
 # description: Test CSV file without trailing newline
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # no newline at end of file with simple delimiter
 # load CSV file into a table
 statement ok

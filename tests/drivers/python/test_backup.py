@@ -491,10 +491,10 @@ def _retained_backup(tmp_path: Path) -> Path:
             conn.execute("INSERT INTO docs SELECT i, 'second' FROM range(1000, 1100) r(i)")
             conn.execute("CHECKPOINT st")
             conn.execute("INSERT INTO docs SELECT i, 'third' FROM range(2000, 2100) r(i)")
-            conn.execute("SET debug_checkpoint_abort = 'before_truncate'")
+            conn.execute("SET sdb_faults = 'checkpoint_abort_before_truncate'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted before truncate"):
                 conn.execute("CHECKPOINT st")
-            conn.execute("RESET debug_checkpoint_abort")
+            conn.execute("SET sdb_faults = '-checkpoint_abort_before_truncate'")
             conn.execute("INSERT INTO docs SELECT i, 'fourth' FROM range(3000, 3010) r(i)")
             conn.execute("CREATE TABLE pad (id BIGINT, body BYTEA) WITH "
                          "(compaction_interval = 0, "
@@ -527,6 +527,7 @@ def _bodies(server: Serened) -> dict[str, int]:
             "SELECT body, count(*) FROM docs GROUP BY body ORDER BY body").fetchall())
 
 
+@pytest.mark.faults
 def test_backup_restores_rows_held_only_in_the_log(tmp_path: Path) -> None:
     copy = _retained_backup(tmp_path)
     restored = Serened(SERENED_BIN, datadir=str(copy),
@@ -543,6 +544,7 @@ def test_backup_restores_rows_held_only_in_the_log(tmp_path: Path) -> None:
         restored.stop()
 
 
+@pytest.mark.faults
 def test_backup_without_its_snapshot_refuses_to_boot(tmp_path: Path) -> None:
     copy = _retained_backup(tmp_path)
     for pin in (copy / "backups").iterdir():
@@ -576,6 +578,7 @@ def _expect_one_warning(log: Path, message: str) -> None:
     assert len(lines) == 1 and "\tWARNING\t" in lines[0], f"{log}: {lines}"
 
 
+@pytest.mark.faults
 @pytest.mark.parametrize("abort", ["before_header", "before_truncate"])
 def test_backup_of_a_database_with_a_failed_checkpoint(tmp_path: Path, abort: str) -> None:
     source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
@@ -594,10 +597,10 @@ def test_backup_of_a_database_with_a_failed_checkpoint(tmp_path: Path, abort: st
             conn.execute("CHECKPOINT fc")
             conn.execute("INSERT INTO t SELECT i, 'unchecked' FROM range(1000, 1500) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'unchecked' FROM range(100, 150) r(i)")
-            conn.execute(f"SET debug_checkpoint_abort = '{abort}'")
+            conn.execute(f"SET sdb_faults = 'checkpoint_abort_{abort}'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted"):
                 conn.execute("CHECKPOINT fc")
-            conn.execute("RESET debug_checkpoint_abort")
+            conn.execute(f"SET sdb_faults = '-checkpoint_abort_{abort}'")
             conn.execute("INSERT INTO t SELECT i, 'failed' FROM range(1500, 2000) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'failed' FROM range(150, 200) r(i)")
 

@@ -11,10 +11,7 @@
 #include <curl/curl.h>
 #include <sys/stat.h>
 #include "iresearch/common/exception/http_exception.hpp"
-
-#ifndef EMSCRIPTEN
 #include "iresearch/httpfs/http/httpfs_curl_client.hpp"
-#endif
 
 namespace duckdb {
 

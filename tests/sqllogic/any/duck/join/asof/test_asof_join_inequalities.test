@@ -33,6 +33,7 @@ INSERT INTO probe0 VALUES
 # Check results against IEJoin
 foreach debug False True
 
+onlyif duckdb
 statement ok
 PRAGMA debug_asof_iejoin=${debug}
 

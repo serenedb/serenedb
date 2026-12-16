@@ -417,8 +417,6 @@ public:
 	}
 
 public:
-	BufferHandle LoadFromBuffer(BlockLock &l, data_ptr_t data, std::unique_ptr<FileBuffer> reusable_buffer,
-	                            BufferPoolReservation reservation);
 	BufferHandle Load(QueryContext context, std::unique_ptr<FileBuffer> buffer = nullptr);
 
 private:

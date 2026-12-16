@@ -57,7 +57,4 @@ SELECT SUM(i) FROM integers2
 statement ok
 DROP TABLE integers2
 
-statement ok
-PRAGMA preserve_insertion_order=false
-
 endloop

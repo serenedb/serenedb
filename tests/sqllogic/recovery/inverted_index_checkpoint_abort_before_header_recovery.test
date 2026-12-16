@@ -21,7 +21,7 @@ INSERT INTO pudge_hooks SELECT i, 'hook' || (i % 5) FROM range(1000, 1500) r(i);
 
 
 statement ok
-SET debug_checkpoint_abort = 'before_header';
+SET sdb_faults = 'checkpoint_abort_before_header';
 
 
 statement error Checkpoint aborted before header write

@@ -4,10 +4,6 @@ control comparemode duckdb
 
 # description: Test string statistics for repeated values with DictFSST compression
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Use enough distinct string data to exercise the encoded dictionary path.
 statement ok
 CREATE TABLE repeated AS

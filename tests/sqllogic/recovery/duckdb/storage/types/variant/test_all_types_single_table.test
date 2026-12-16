@@ -3,10 +3,6 @@ control comparemode duckdb
 
 control substitution on
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Always shred
 statement ok
 create table tbl (col VARIANT)
@@ -32,10 +28,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 query rowsort expected_res
 select * from tbl

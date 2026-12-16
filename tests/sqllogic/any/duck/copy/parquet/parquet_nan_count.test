@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test writing and reading the nan_count statistic
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # 4096 rows: half NaN, a quarter 1, a quarter NULL - two row groups
 statement ok
 CREATE VIEW nan_data AS

@@ -5,10 +5,6 @@ control substitution on
 
 # description: Early LIMIT exit must release the read-ahead job, else the remaining threads spin forever
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET threads=4
 

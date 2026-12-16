@@ -26,7 +26,6 @@
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/iceberg_attach.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/iceberg/common/iceberg_default.hpp"
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/iceberg/planning/iceberg_planner.hpp"
@@ -60,19 +59,6 @@ void IcebergMetadataLogClockSkewMsSetting::OnSet(SettingCallbackInfo &info, Valu
 	if (parameter.IsNull() || parameter.GetValue<int64_t>() < 0) {
 		throw InvalidConfigurationException("'%s' must be a non-negative number of milliseconds", Name);
 	}
-}
-
-void IcebergUnsafeStructNullDefaultInterpSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	auto &value = IcebergDefault::InterpretStructNullAsEmpty();
-	if (parameter.IsNull()) {
-		value = false;
-		return;
-	}
-	auto interpretation = parameter.GetValue<std::string>();
-	if (interpretation != "{}") {
-		throw InvalidConfigurationException("'%s' must be NULL or '{}', got '%s'", Name, interpretation);
-	}
-	value = true;
 }
 
 static std::unique_ptr<TransactionManager> CreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,

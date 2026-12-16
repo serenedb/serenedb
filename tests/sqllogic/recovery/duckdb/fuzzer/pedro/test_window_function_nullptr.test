@@ -2,7 +2,7 @@ show-column-names false
 control comparemode duckdb
 
 statement ok
-PRAGMA DEBUG_WINDOW_MODE='separate';
+SET sdb_faults = 'window_mode_separate';
 
 statement ok
 CREATE TABLE t1 (c1 INT);

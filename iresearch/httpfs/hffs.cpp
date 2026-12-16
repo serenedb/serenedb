@@ -264,7 +264,7 @@ std::vector<OpenFileInfo> HuggingFaceFileSystem::Glob(const std::string &path, F
 			// Done with previous dir, load the next one
 			curr_hf_path.path = std::move(dirs.back());
 			dirs.pop_back();
-			next_page_url = HuggingFaceFileSystem::GetTreeUrl(curr_hf_path, http_params.hf_max_per_page);
+			next_page_url = HuggingFaceFileSystem::GetTreeUrl(curr_hf_path);
 		} else if (next_page_url.empty()) {
 			// No more pages to read, also no more dirs
 			break;
@@ -421,7 +421,7 @@ std::string HuggingFaceFileSystem::GetHFUrl(const ParsedHFUrl &url) {
 	}
 }
 
-std::string HuggingFaceFileSystem::GetTreeUrl(const ParsedHFUrl &url, idx_t limit) {
+std::string HuggingFaceFileSystem::GetTreeUrl(const ParsedHFUrl &url) {
 	//! Url format {endpoint}/api/{repo_type}/{repository}/tree/{revision}{encoded_path_in_repo}
 	std::string http_url = JoinHFPath(url.endpoint, "api");
 	http_url = JoinHFPath(http_url, url.repo_type);
@@ -431,9 +431,7 @@ std::string HuggingFaceFileSystem::GetTreeUrl(const ParsedHFUrl &url, idx_t limi
 		http_url = JoinHFPath(http_url, url.revision);
 	}
 	// Bucket /tree defaults to recursive listings; force directory listings for glob traversal.
-	const std::string_view limit_key = url.IsBucket() ? "&limit=" : "?limit=";
-	absl::StrAppend(&http_url, url.path, url.IsBucket() ? "?recursive=false" : "", limit > 0 ? limit_key : "",
-	                limit > 0 ? absl::StrCat(limit) : std::string_view());
+	absl::StrAppend(&http_url, url.path, url.IsBucket() ? "?recursive=false" : "");
 	return http_url;
 }
 

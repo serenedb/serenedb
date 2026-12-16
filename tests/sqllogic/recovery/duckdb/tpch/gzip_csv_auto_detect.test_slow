@@ -6,10 +6,6 @@ control substitution on
 
 # description: Issue #7377 - DuckDB significantly exceeds memory_limit when ingesting .csv.gz file with sample_size=-1
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # write lineitem to lineitem.csv.gz
 statement ok
 CALL dbgen(sf=1);

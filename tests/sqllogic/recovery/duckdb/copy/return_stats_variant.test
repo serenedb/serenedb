@@ -5,10 +5,6 @@ control substitution on
 
 # description: RETURN_STATS distinguishes null VARIANTs, shredded containers and unshredded values
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE TABLE list_variants AS
 SELECT * FROM (VALUES
@@ -216,11 +212,6 @@ SELECT column_statistics['"v"'], column_statistics['"v"."typed_value"'] FROM sta
 statement ok
 CREATE TABLE repeated_variants AS SELECT v FROM range(2048), list_variants;
 
-foreach PRESERVE_INSERTION_ORDER true false
-
-statement ok
-SET preserve_insertion_order=${PRESERVE_INSERTION_ORDER};
-
 query
 WITH stats AS (
     COPY repeated_variants TO '${__TEST_DIR__}/variant_repeated_stats.parquet'
@@ -230,5 +221,3 @@ SELECT column_statistics['"v"'], column_statistics['"v"."typed_value"'],
        extra_info['row_group_count']::INTEGER > 1 FROM stats;
 ----
 {"(null_count,2048)","(num_values,10240)"}	{"(null_count,2048)","(num_values,8192)"}	t
-
-endloop

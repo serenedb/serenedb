@@ -33,7 +33,6 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/common/enums/current_transaction_state.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -50,9 +49,7 @@ static Parser RenderedSQLParser(ClientContext &context) {
 enum class PreprocessingTransactionHandling : uint8_t {
 	// Not in a transaction and should wrap in an implicit BEGIN/COMMIT
 	WRAP_IN_TRANSACTION,
-	// Already in an active transaction — set invalidation policy for multi-statement bodies
-	SET_INVALIDATION_POLICY,
-	// No transaction handling needed (single statement, or no transaction context applies)
+	// No transaction handling needed (single statement, or already in an active transaction)
 	NONE
 };
 
@@ -60,20 +57,10 @@ void AddStatements(std::vector<std::unique_ptr<SQLStatement>> &body_statements,
                    const PreprocessingTransactionHandling transaction_handling,
                    std::vector<std::unique_ptr<SQLStatement>> &result_statements) {
 	if (transaction_handling == PreprocessingTransactionHandling::WRAP_IN_TRANSACTION) {
-		auto begin_info = std::make_unique<TransactionInfo>(
-		    TransactionType::BEGIN_TRANSACTION, TransactionInvalidationPolicy::ALL_ERRORS_INVALIDATE_TRANSACTION, true);
+		auto begin_info = std::make_unique<TransactionInfo>(TransactionType::BEGIN_TRANSACTION, true);
 		auto begin_stmt = std::make_unique<TransactionStatement>(std::move(begin_info));
 		begin_stmt->query = begin_stmt->ToString();
 		result_statements.push_back(std::move(begin_stmt));
-	} else if (transaction_handling == PreprocessingTransactionHandling::SET_INVALIDATION_POLICY) {
-		// Here we do a `SET current_transaction_invalidation_policy='ALL_ERRORS_INVALIDATE_TRANSACTION';`, for the
-		// current transaction, to make sure multistatements/pragmas are fully transactional, and invalidate even with
-		// minor errors such as binder, parser, etc.
-		auto set_stmt = std::make_unique<SetVariableStatement>("current_transaction_invalidation_policy",
-		                                                ConstantExpression::String("ALL_ERRORS_INVALIDATE_TRANSACTION"),
-		                                                SetScope::GLOBAL);
-		set_stmt->query = set_stmt->ToString();
-		result_statements.push_back(std::move(set_stmt));
 	}
 
 	// insert body_statements into result_statements
@@ -81,16 +68,10 @@ void AddStatements(std::vector<std::unique_ptr<SQLStatement>> &body_statements,
 	                         std::make_move_iterator(body_statements.end()));
 
 	if (transaction_handling == PreprocessingTransactionHandling::WRAP_IN_TRANSACTION) {
-		auto commit_info = std::make_unique<TransactionInfo>(
-		    TransactionType::COMMIT, TransactionInvalidationPolicy::ALL_ERRORS_INVALIDATE_TRANSACTION, true);
+		auto commit_info = std::make_unique<TransactionInfo>(TransactionType::COMMIT, true);
 		auto commit_stmt = std::make_unique<TransactionStatement>(std::move(commit_info));
 		commit_stmt->query = commit_stmt->ToString();
 		result_statements.push_back(std::move(commit_stmt));
-	} else if (transaction_handling == PreprocessingTransactionHandling::SET_INVALIDATION_POLICY) {
-		auto set_stmt = std::make_unique<SetVariableStatement>(
-		    "current_transaction_invalidation_policy", ConstantExpression::String("STANDARD_POLICY"), SetScope::GLOBAL);
-		set_stmt->query = set_stmt->ToString();
-		result_statements.push_back(std::move(set_stmt));
 	}
 }
 
@@ -105,9 +86,6 @@ PreprocessingTransactionHandling GetTransactionHandling(std::vector<std::unique_
 	}
 	if (full_transaction_state == NOT_IN_ACTIVE_TRANSACTION) {
 		return PreprocessingTransactionHandling::WRAP_IN_TRANSACTION;
-	}
-	if (full_transaction_state == IN_ACTIVE_TRANSACTION) {
-		return PreprocessingTransactionHandling::SET_INVALIDATION_POLICY;
 	}
 	return PreprocessingTransactionHandling::NONE;
 }

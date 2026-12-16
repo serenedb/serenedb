@@ -6,10 +6,6 @@ control substitution on
 
 # description: Test globbing of a large number of parquet files to test the paging mechanism
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Keep request counts independent of the machine's thread count.
 statement ok
 SET async_threads = 2;

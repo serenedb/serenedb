@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test the binding of the concat function
 
-statement ok
-SET default_null_order='nulls_first';
-
 query
 select [1] || [2];
 ----

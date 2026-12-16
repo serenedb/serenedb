@@ -109,24 +109,6 @@ std::unique_ptr<LocalSinkState> IcebergDelete::GetLocalSinkState(ExecutionContex
 //===--------------------------------------------------------------------===//
 SinkResultType IcebergDelete::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
 	auto &global_state = input.global_state.Cast<IcebergDeleteGlobalState>();
-
-	if (is_equality_delete) {
-		//! The equality-delete file's contents come entirely from the planning-time predicates,
-		//! not from the streamed rows - write it exactly once and stop consuming input.
-		bool should_write = false;
-		{
-			absl::MutexLock guard(global_state.lock);
-			if (!global_state.equality_delete_written) {
-				global_state.equality_delete_written = true;
-				should_write = true;
-			}
-		}
-		if (should_write) {
-			WriteEqualityDeleteFile(context.client, global_state);
-		}
-		return SinkResultType::FINISHED;
-	}
-
 	auto &local_state = input.local_state.Cast<IcebergDeleteLocalState>();
 
 	auto &file_name_vector = chunk.data[row_id_indexes[0]];
@@ -386,26 +368,6 @@ partitioned_manifest_entry_map_t IcebergDelete::GenerateDeleteManifestEntries(Ic
 		manifest_entry.status = IcebergManifestEntryStatusType::ADDED;
 		auto &data_file = manifest_entry.data_file;
 
-		// This will only ever be triggered when duckdb-iceberg
-		// is built with ICEBERG_ENABLE_EQUALITY_DELETE_WRITES=1
-		if (!delete_file.equality_ids.empty()) {
-			//! Equality delete: a global delete identified only by the equality field values.
-			//! It has no referenced data file, no filename bounds and no partition info.
-			data_file.content = IcebergManifestEntryContentType::EQUALITY_DELETES;
-			data_file.file_path = delete_file.file_name;
-			data_file.file_format = delete_file.file_format;
-			data_file.record_count = delete_file.delete_count;
-			data_file.file_size_in_bytes = delete_file.file_size_bytes;
-			data_file.equality_ids = delete_file.equality_ids;
-			//! Record the equality-delete metrics so the file can be pruned safely.
-			data_file.lower_bounds = delete_file.lower_bounds;
-			data_file.upper_bounds = delete_file.upper_bounds;
-			data_file.null_value_counts = delete_file.null_value_counts;
-			data_file.nan_value_counts = delete_file.nan_value_counts;
-			iceberg_delete_files[delete_file.partition_info.partition_spec_id].push_back(manifest_entry);
-			continue;
-		}
-
 		data_file.content = IcebergManifestEntryContentType::POSITION_DELETES;
 		data_file.file_path = delete_file.file_name;
 		data_file.file_format = delete_file.file_format;
@@ -437,29 +399,14 @@ SinkFinalizeType IcebergDelete::Finalize(Pipeline &pipeline, Event &event, Clien
                                          OperatorSinkFinalizeInput &input) const {
 	auto &global_state = input.global_state.Cast<IcebergDeleteGlobalState>();
 
-	if (is_equality_delete) {
-		//! Ensure the equality-delete file is written even if Sink never ran (e.g. zero matching rows).
-		bool should_write = false;
-		{
-			absl::MutexLock guard(global_state.lock);
-			if (!global_state.equality_delete_written) {
-				global_state.equality_delete_written = true;
-				should_write = true;
-			}
-		}
-		if (should_write) {
-			WriteEqualityDeleteFile(context, global_state);
-		}
-	} else if (global_state.deleted_rows.empty()) {
+	if (global_state.deleted_rows.empty()) {
 		// FIXME: replace with get deleted rows
 		return SinkFinalizeType::READY;
 	}
 
 	auto &iceberg_transaction = IcebergTransaction::Get(context, table.catalog);
-	if (!is_equality_delete) {
-		// write out the delete rows
-		FlushDeletes(iceberg_transaction, context, global_state);
-	}
+	// write out the delete rows
+	FlushDeletes(iceberg_transaction, context, global_state);
 
 	// write out the new manifest file
 	auto &irc_table = table.Cast<IcebergTableSchemaVersion>();
@@ -515,14 +462,7 @@ PhysicalOperator &IcebergDelete::PlanDelete(ClientContext &context, PhysicalPlan
 		DUCKDB_LOG_DEBUG(context, "Could not find IcebergDelete source. Iceberg Multi File list is empty");
 	}
 
-#ifdef ICEBERG_ENABLE_EQUALITY_DELETE_WRITES
-	std::vector<IcebergEqualityDeletePredicate> equality_predicates;
-	bool is_equality_delete = TryGetEqualityDeletePredicates(context, table, child_plan, equality_predicates);
-	return planner.Make<IcebergDelete>(table, multi_file_list, child_plan, std::move(row_id_indexes),
-	                                   is_equality_delete, std::move(equality_predicates));
-#else
 	return planner.Make<IcebergDelete>(table, multi_file_list, child_plan, std::move(row_id_indexes));
-#endif
 }
 
 PhysicalOperator &IcebergCatalog::PlanDelete(ClientContext &context, PhysicalPlanGenerator &planner, LogicalDelete &op,

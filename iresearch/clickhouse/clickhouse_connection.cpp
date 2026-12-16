@@ -360,14 +360,4 @@ void ClickHouseConnection::ThrowError(const char *op, const std::string &sql, co
 	throw IOException("ClickHouse error %s: %s\nSQL: %s", op, error.what(), sql);
 }
 
-static std::atomic<bool> clickhouse_connection_cache_enabled {true};
-
-void ClickHouseConnection::SetConnectionCache(bool enabled) {
-	clickhouse_connection_cache_enabled.store(enabled, std::memory_order_relaxed);
-}
-
-bool ClickHouseConnection::ConnectionCacheEnabled() {
-	return clickhouse_connection_cache_enabled.load(std::memory_order_relaxed);
-}
-
 } // namespace duckdb

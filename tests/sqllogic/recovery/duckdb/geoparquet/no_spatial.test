@@ -8,10 +8,6 @@ control substitution on
 # Test reading geoparquet when conversion is disabled
 #------------------------------------------------------------------------------
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # Check that this is a geoparquet file
 query
 SELECT key, (decode(value)) as col
@@ -60,10 +56,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 SET enable_geoparquet_conversion = true;
 
@@ -102,10 +94,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
 
 statement ok
 SET enable_geoparquet_conversion = true;

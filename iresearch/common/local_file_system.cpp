@@ -227,24 +227,6 @@ bool LocalFileSystem::IsPipe(const std::string &filename, optional_ptr<FileOpene
 #define O_DIRECT 0
 #endif
 
-static idx_t GetLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-	if (!db) {
-		return 0;
-	}
-	return Settings::Get<DebugLocalFileSystemDelayMsSetting>(*db);
-}
-
-static void ApplyLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-	auto delay_ms = GetLocalFileSystemDelay(db);
-	if (delay_ms > 0) {
-		ThreadUtil::SleepMs(delay_ms);
-	}
-}
-
-static void ApplyLocalFileSystemDelay(optional_ptr<FileOpener> opener) {
-	ApplyLocalFileSystemDelay(FileOpener::TryGetDatabase(opener));
-}
-
 static FileSyncMode SyncMode(optional_ptr<DatabaseInstance> db) {
 	return db ? Settings::Get<FsyncModeSetting>(*db) : FileSyncMode::STANDARD;
 }
@@ -493,7 +475,6 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 	}
 
 	// Open the file
-	ApplyLocalFileSystemDelay(opener);
 	int fd = open(path.c_str(), open_flags, filesec);
 
 	if (fd == -1) {
@@ -555,9 +536,6 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
 #if defined(__linux__) && defined(RWF_NOWAIT)
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	if (GetLocalFileSystemDelay(unix_handle.db) > 0) {
-		return false;
-	}
 	const auto bytes_to_read = nr_bytes;
 	const auto start = location;
 	auto read_buffer = char_ptr_cast(buffer);
@@ -581,7 +559,6 @@ bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, id
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	auto bytes_to_read = nr_bytes;
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 	auto read_buffer = char_ptr_cast(buffer);
 	while (nr_bytes > 0) {
@@ -606,7 +583,6 @@ void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, i
 
 void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	iovec vectors[IOV_MAX];
 	for (idx_t next = 0; next < targets.size();) {
 		if (!targets[next].data || targets[next].size == 0) {
@@ -647,7 +623,6 @@ void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileRead
 
 int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 	int64_t bytes_read = read(fd, buffer, UnsafeNumericCast<size_t>(nr_bytes));
 	if (bytes_read == -1) {
@@ -663,7 +638,6 @@ int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes
 
 void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 	auto write_buffer = char_ptr_cast(buffer);
 
@@ -692,7 +666,6 @@ void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, 
 
 int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 
 	auto bytes_to_write = nr_bytes;
@@ -794,8 +767,6 @@ void LocalFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 
 FileExistence LocalFileSystem::TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
                                                   optional_ptr<ErrorData> error) {
-	ApplyLocalFileSystemDelay(opener);
-
 	if (directory.empty()) {
 		return FileExistence::MISSING;
 	}
@@ -823,7 +794,6 @@ bool LocalFileSystem::CreateDirectoryExtended(const std::string &directory, cons
 	if (options.mode != CreateDirectoryMode::SINGLE) {
 		throw InternalException("Unknown CreateDirectoryMode");
 	}
-	ApplyLocalFileSystemDelay(opener);
 	auto normalized_dir = ExpandPath(directory, opener);
 	if (mkdir(normalized_dir.c_str(), options.owner_only ? 0700 : 0755) == 0) {
 		if (options.sync) {

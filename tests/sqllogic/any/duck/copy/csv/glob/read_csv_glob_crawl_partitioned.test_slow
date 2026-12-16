@@ -7,10 +7,6 @@ control substitution on
 
 # files from: '{DATA_DIR}/csv/glob/crawl/'
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # simple crawling
 # example from:	https://stackoverflow.com/a/66744400
 query

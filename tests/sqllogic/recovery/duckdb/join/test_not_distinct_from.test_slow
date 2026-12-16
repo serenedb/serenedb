@@ -9,9 +9,6 @@ control substitution on
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
-statement ok
-SET default_null_order='nulls_first';
-
 foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double decimal(4,1) decimal(8,1) decimal(12,1) decimal(18,1)
 
 statement ok

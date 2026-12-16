@@ -21,7 +21,6 @@ class TransactionException;
 enum class ErrorType : uint16_t {
 	// error message types
 	INVALIDATED_TRANSACTION = 0,
-	INVALIDATED_DATABASE = 1,
 
 	// this should always be the last value
 	ERROR_COUNT,
@@ -53,8 +52,6 @@ public:
 	}
 
 	DUCKDB_API static InvalidInputException InvalidUnicodeError(std::string_view input, std::string_view context);
-
-	DUCKDB_API static FatalException InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg);
 
 	DUCKDB_API static TransactionException InvalidatedTransaction(ClientContext &context);
 

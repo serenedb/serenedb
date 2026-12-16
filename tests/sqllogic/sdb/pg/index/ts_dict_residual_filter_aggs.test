@@ -90,7 +90,7 @@ query
 EXPLAIN (FORMAT compact) SELECT count(DISTINCT brand) FROM abase_idx WHERE svc = 'frontend'
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_GROUP_BY (est=0) Groups: #0
     IRESEARCH_SCAN (est=1) Index: abase_idx; Lookup: search; Projections: brand; Column Filter: (svc = 'frontend')
 

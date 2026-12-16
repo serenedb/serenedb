@@ -5,10 +5,6 @@ control substitution on
 
 # description: RETURN_STATS distinguishes null containers from null children
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE TABLE containers (
     kind INTEGER,
@@ -161,11 +157,6 @@ foreach THREADS 1 4
 statement ok
 SET threads=${THREADS};
 
-foreach PRESERVE_INSERTION_ORDER true false
-
-statement ok
-SET preserve_insertion_order=${PRESERVE_INSERTION_ORDER};
-
 query rowsort
 WITH stats AS (
     COPY repeated_containers TO '${__TEST_DIR__}/repeated_container_stats.parquet'
@@ -184,7 +175,5 @@ WHERE NOT map_contains(entry.value, 'column_size_bytes');
 8192	"s"."l"."element"	{"(null_count,2048)","(num_values,6144)"}	t
 8192	"s"."m"	{"(null_count,2048)","(num_values,6144)"}	t
 8192	"s"."m"."value"	{"(null_count,2048)","(num_values,6144)"}	t
-
-endloop
 
 endloop

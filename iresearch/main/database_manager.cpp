@@ -236,8 +236,6 @@ void DatabaseManager::DetachResourceBorrowers(ClientContext &context, const std:
 			DetachDatabase(context, name, OnEntryNotFound::RETURN_NULL);
 		} catch (std::exception &) {
 			// Best-effort: DETACH refuses a connection's default database, and DESTROY goes through anyway.
-			// Deliberately not marked invalid -- ValidChecker would then throw for every statement
-			// resolving through it, including the USE and DETACH needed to recover.
 		}
 	}
 }

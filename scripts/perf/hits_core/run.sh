@@ -116,7 +116,6 @@ index_queries() {
 }
 
 prepare_server() {
-	q "SET GLOBAL preserve_insertion_order = false"
 	q "CREATE TEXT SEARCH DICTIONARY hb_dict AS split_text(case := 'lower') WITH (frequency, position)"
 }
 
@@ -126,7 +125,7 @@ if has setup; then
 		qa "SELECT version()"
 	} >>"$CHECKS"
 	prepare_server
-	check "settings" "SELECT name, value FROM sdb_settings() WHERE name IN ('preserve_insertion_order', 'threads', 'memory_limit', 'max_wal_size', 'segment_memory_max', 'default_transaction_isolation', 'transaction_isolation') ORDER BY name"
+	check "settings" "SELECT name, value FROM sdb_settings() WHERE name IN ('threads', 'memory_limit', 'max_wal_size', 'segment_memory_max', 'default_transaction_isolation', 'transaction_isolation') ORDER BY name"
 fi
 
 if has bulk; then

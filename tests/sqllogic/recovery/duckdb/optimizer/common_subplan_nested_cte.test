@@ -28,7 +28,7 @@ INSERT INTO person_knows VALUES (1, 10), (2, 10);
 # The first COLUMN_LIFETIME pass narrows the extracted subplan to live columns, so this shape does not
 # form by default. Disabling it exposes the defect, and per-pass verification reports the pass at fault.
 statement ok
-SET debug_verify_column_bindings = true;
+SET sdb_faults = 'verify_column_bindings';
 
 foreach do '' 'column_lifetime'
 
@@ -91,4 +91,4 @@ statement ok
 RESET disabled_optimizers;
 
 statement ok
-RESET debug_verify_column_bindings;
+SET sdb_faults = '-verify_column_bindings';

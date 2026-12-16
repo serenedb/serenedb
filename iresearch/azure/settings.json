@@ -40,14 +40,6 @@
     "superuser_read": true
   },
   {
-    "name": "azure_http_stats",
-    "description": "Include http info from the Azure Storage in the explain analyze statement.",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "superuser_read": true
-  },
-  {
     "name": "azure_proxy_password",
     "description": "Http proxy password if needed.",
     "type": "VARCHAR",

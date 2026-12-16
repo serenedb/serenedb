@@ -5,10 +5,6 @@ control substitution on
 
 # description: COPY Arrow IPC files with magic, a footer, and independent rotated files
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 onlyif duckdb
 statement ok
 LOAD arrow
@@ -40,9 +36,6 @@ SELECT count(*) FROM read_arrow('${__TEST_DIR__}/empty.arrow');
 
 statement ok
 SET threads=4;
-
-statement ok
-SET preserve_insertion_order=false;
 
 statement ok
 COPY test TO '${__TEST_DIR__}/rotate' (FORMAT ARROW, ROW_GROUP_SIZE 4096, ROW_GROUPS_PER_FILE 5);

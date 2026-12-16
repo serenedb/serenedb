@@ -6,10 +6,7 @@
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-
-#ifndef EMSCRIPTEN
 #include "iresearch/httpfs/http/httpfs_curl_client.hpp"
-#endif
 
 namespace duckdb {
 
@@ -81,24 +78,14 @@ void ExtraHttpHeadersSetting::OnSet(SettingCallbackInfo &info, Value &parameter)
 }
 
 void HttpfsConnectionCachingSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-#ifndef EMSCRIPTEN
 	auto &http_util = info.config.GetHTTPUtil();
 	if (http_util.GetName() == "HTTPFS-Curl") {
 		info.config.SetHTTPUtil(std::make_shared<HTTPFSCurlUtil>(BooleanValue::Get(parameter)));
 	}
-#endif
 }
 
 void HTTPSettings::Initialize(DBConfig &config) {
-	auto &http_util = config.GetHTTPUtil();
-	if (http_util.GetName() == "WasmHTTPUtils") {
-		return;
-	}
-#ifndef EMSCRIPTEN
 	config.SetHTTPUtil(std::make_shared<HTTPFSCurlUtil>(ConnectionCachingEnabled(config)));
-#else
-	config.SetHTTPUtil(std::make_shared<HTTPFSUtil>());
-#endif
 }
 
 } // namespace duckdb

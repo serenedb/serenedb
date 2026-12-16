@@ -332,18 +332,9 @@ void QueryResult::EndQuery(ClientContextLock &lock, bool invalidate_transaction)
 }
 
 void QueryResult::HandleFetchFailure(ClientContextLock &lock, ErrorData error) {
-	bool invalidate_query = true;
-	if (!context->ErrorInvalidatesTransaction(error.Type())) {
-		// standard exceptions do not invalidate the current transaction
-		invalidate_query = false;
-	} else if (Exception::InvalidatesDatabase(error.Type())) {
-		// fatal exceptions invalidate the entire database
-		auto &db_instance = DatabaseInstance::GetDatabase(*context);
-		ValidChecker::Invalidate(db_instance, error.RawMessage());
-	}
 	context->ProcessError(error, context->GetCurrentQuery());
 	SetError(std::move(error));
-	context->CleanupInternal(lock, this, invalidate_query);
+	context->CleanupInternal(lock, this, true);
 }
 
 std::unique_ptr<DataChunk> QueryResult::FetchRaw() {

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -15,35 +14,13 @@ statement ok
 INSERT INTO tbl VALUES (1), (-1), (0), ('nan'), ('inf')
 
 # division by zero
-query rowsort
-SELECT val, val / 0::${type} FROM tbl
-----
--1.0	-Infinity
-0.0	NaN
-1.0	Infinity
-Infinity	Infinity
-NaN	NaN
-
-# modulo by zero
-query rowsort
-SELECT val, val % 0::${type} FROM tbl
-----
--1.0	NaN
-0.0	NaN
-1.0	NaN
-Infinity	NaN
-NaN	NaN
-
-statement ok
-SET ieee_floating_point_ops = false;
-
-# division by zero is an error without IEEE behavior
 statement error
 SELECT val, val / 0::${type} FROM tbl
 ----
 <REGEX>:.*Division by zero.*
 
 
+# modulo by zero
 statement error
 SELECT val, val % 0::${type} FROM tbl
 ----
@@ -58,10 +35,6 @@ nan	nan
 
 statement error Division by zero
 SELECT 1::${type} / 0::${type}
-
-# math domain cases still error when IEEE behavior is disabled
-statement ok
-SET ieee_floating_point_ops = false;
 
 statement error
 SELECT sqrt(-1::${type});
@@ -99,37 +72,40 @@ SELECT gamma(0::${type});
 statement error
 SELECT lgamma(0::${type});
 
-statement ok
-SET ieee_floating_point_ops = true;
-
-query
+statement error
 SELECT sqrt(-1::${type}), ln(-1::${type}), log10(-1::${type}), log2(-1::${type});
 ----
-NaN	NaN	NaN	NaN
+<REGEX>:.*cannot take square root of a negative number.*
 
-query
+
+statement error
 SELECT ln(0::${type}), log10(0::${type}), log2(0::${type}), log(1::${type}, 64::${type});
 ----
--Infinity	-Infinity	-Infinity	Infinity
+<REGEX>:.*cannot take logarithm of zero.*
 
-query
+
+statement error
 SELECT asin(2::${type}), acos(2::${type}), atanh(2::${type}), atanh(1::${type}), atanh(-1::${type});
 ----
-NaN	NaN	NaN	Infinity	-Infinity
+<REGEX>:.*ASIN is undefined outside \[-1,1\].*
 
-query
+
+statement error
 SELECT sin('inf'::${type}), cos('inf'::${type}), tan('inf'::${type}), cot('inf'::${type});
 ----
-NaN	NaN	NaN	NaN
+<REGEX>:.*input value inf is out of range for numeric function.*
 
-query
+
+statement error
 SELECT cot(0::${type}), cot(-0::${type});
 ----
-Infinity	-Infinity
+<REGEX>:.*out of range for numeric function cotangent.*
 
-query
+
+statement error
 SELECT gamma(0::${type}), gamma(-1::${type}), lgamma(0::${type}), lgamma(-1::${type});
 ----
-Infinity	NaN	Infinity	Infinity
+<REGEX>:.*cannot take gamma of zero.*
+
 
 endloop

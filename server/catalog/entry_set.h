@@ -184,9 +184,9 @@ class OidIndex {
 
 class EntrySet {
  public:
-  explicit EntrySet(OidIndex& oids, duckdb::idx_t owner = 0,
-                    bool members = false)
-    : _less{true},
+  EntrySet(bool case_sensitive, OidIndex& oids, duckdb::idx_t owner = 0,
+           bool members = false)
+    : _less{case_sensitive},
       _oids{oids},
       _owner{owner},
       _members{members},

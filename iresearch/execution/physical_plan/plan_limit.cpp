@@ -164,8 +164,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {
 	if (op.offset_val.Type() != LimitNodeType::UNSET && !PreserveInsertionOrder(plan)) {
 		context.WarnUser("OFFSET is applied to a query whose row order is not guaranteed - the result may "
 		                 "differ between runs. This happens when the query contains order-breaking operators (e.g. "
-		                 "hash joins or aggregations), reads from a source that does not preserve order, or when "
-		                 "preserve_insertion_order=false. Add an ORDER BY to make the result deterministic.");
+		                 "hash joins or aggregations) or reads from a source that does not preserve order. Add an "
+		                 "ORDER BY to make the result deterministic.");
 	}
 	// Unpartitioned hash tables become expensive to Combine at large sizes
 	static constexpr idx_t LIMITED_DISTINCT_THRESHOLD = 100000;

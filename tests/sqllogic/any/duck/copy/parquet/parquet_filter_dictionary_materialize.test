@@ -4,10 +4,6 @@ control substitution on
 
 # description: Materialize a dictionary vector produced by a filtered Parquet scan
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 # the last row is removed by the join filter pushed into the scan, so the decoded chunk backing the
 # dictionary has an entry that is never materialized - materializing the result must not read it
 statement ok

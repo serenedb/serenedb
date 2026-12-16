@@ -99,7 +99,7 @@ TableFunction ClickHouseTableEntry::GetScanFunction(ClientContext &context, std:
 		auto &ch_catalog = catalog.Cast<ClickHouseCatalog>();
 		ClickHousePoolConnection conn;
 		try {
-			conn = ch_catalog.GetConnectionPool().GetConnection();
+			conn = ch_catalog.GetConnectionPool().Acquire();
 			std::string sql = absl::StrCat("SELECT ifNull(total_rows, 0) AS n, total_rows IS NOT NULL AS known "
 			                          "FROM system.tables WHERE database = ",
 			                          ClickHouseStringLiteral(database), " AND name = ", ClickHouseStringLiteral(table));

@@ -6,9 +6,6 @@ control substitution on
 
 # description: Test moving ICU date part functions
 
-statement ok
-SET default_null_order='nulls_first';
-
 # Normalise the testing locale
 statement ok
 SET Calendar = 'gregorian';

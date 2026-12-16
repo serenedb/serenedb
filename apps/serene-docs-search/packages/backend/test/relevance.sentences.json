@@ -35,7 +35,7 @@
     {"cat":"sentence","q":"That said, SereneDB is a different engine built from scratch.","expect":["/docs/reference/postgresql-compatibility"]},
     {"cat":"sentence","q":"A quoted identifier can hold any text, such as spaces, punctuation or a keyword.","expect":["/docs/reference/sql/identifiers-and-keywords"]},
     {"cat":"sentence","q":"[A, B] and [B, A] are both valid results of this query.","expect":["/docs/reference/postgresql-compatibility/behavior-differences"]},
-    {"cat":"sentence","q":"Tables don't follow preserve_insertion_order, also when it is on.","expect":["/docs/reference/postgresql-compatibility/behavior-differences"]},
+    {"cat":"sentence","q":"A table returns its rows in the order it stores them.","expect":["/docs/reference/postgresql-compatibility/behavior-differences"]},
     {"cat":"sentence","q":"Computing the \"top-N rows in a group\" ordered by some criteria is a common task in SQL that unfortunately often requires a complex query involving window functions and/or subqueries.","expect":["/docs/reference/postgresql-compatibility/serenedb-extensions"]},
     {"cat":"sentence","q":"Behavioral differences from PostgreSQL lists the places where SereneDB differs from PostgreSQL on purpose.","expect":["/docs/reference/postgresql-compatibility/behavior-differences"]},
     {"cat":"sentence","q":"System views provide convenient access to system information.","expect":["/docs/reference/system-catalogs/pg-catalog"]},

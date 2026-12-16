@@ -1,6 +1,7 @@
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -10,7 +11,6 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/lookup_tasks.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -44,10 +44,6 @@ MultiFileGlobalState::~MultiFileGlobalState() {
 		// the file opens scheduled on the async pool reference this state - wait for them before it goes away
 		read_ahead->CancelAndDrain();
 	}
-}
-
-bool MultiFileGlobalState::ClaimsInOrder(ClientContext &context) {
-	return Settings::Get<PreserveInsertionOrderSetting>(context);
 }
 
 namespace {
@@ -380,6 +376,7 @@ public:
 			current_reader_data.file_state = MultiFileFileState::OPEN;
 			return true;
 		} catch (...) {
+			SDB_PARK_ONCE_ON_FAILURE("pause_failed_file_open");
 			parallel_lock.lock();
 			global_state.error_opening_file = true;
 			throw;
@@ -559,6 +556,7 @@ public:
 		};
 		while (still_opening()) {
 			parallel_lock.unlock();
+			SDB_PARK_ONCE_ON_FAILURE("pause_async_open_wait");
 			// the open may be queued behind other async work or the async pool may be gone, so run tasks inline
 			const bool ran_task = read_ahead.TryRunPendingTask();
 			parallel_lock.lock();
@@ -1449,7 +1447,7 @@ public:
 		result->file_index = 0;
 		result->global_state = bind_data.interface->InitializeGlobalState(context, bind_data, *result);
 		result->max_threads = TaskScheduler::QueryThreads(context);
-		result->claims_in_order = MultiFileGlobalState::ClaimsInOrder(context);
+		result->claims_in_order = false;
 		result->files_taken = result->readers.size();
 
 		// Ensure all readers are initialized and FileListScan is sync with readers list

@@ -208,14 +208,14 @@ AREAS = [
     ("sample/system_sample_rows_across_files.test", "sdb",
      "serened's `SYSTEM` sample of skewed files returns all the rows asked for, where DuckDB's returns one"),
     ("sample/*", "duck", "DuckDB's sampling"),
-    ("pivot/*", "duck", "PIVOT"),
-    ("outofcore/*", "duck", "DuckDB's external operators"),
-    ("aoc24/*", "duck", "DuckDB's benchmark queries"),
     ("join/pushdown/pushdown_generated_columns.test", "sdb",
      "serened lists a USING column first in `SELECT *`, as PostgreSQL does"),
     ("cte/test_issue_5673.test", "sdb", "serened's default schema is `public`, as PostgreSQL's is"),
     ("cte/using_key_aggregate_qualification.test", "sdb",
      "serened's functions are in `pg_catalog`, as PostgreSQL's are, and it has no catalog `system`"),
+    ("pivot/*", "duck", "PIVOT"),
+    ("outofcore/*", "duck", "DuckDB's external operators"),
+    ("aoc24/*", "duck", "DuckDB's benchmark queries"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")

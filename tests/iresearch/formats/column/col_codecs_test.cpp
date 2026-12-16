@@ -3333,7 +3333,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
     }
   };
   const auto expected_of = [](irs::ColumnOutput output, const std::string& v) {
-    return output == irs::ColumnOutput::OctetLength
+    return output == irs::ColumnOutput::ByteLength
              ? static_cast<int64_t>(v.size())
              : static_cast<int64_t>(
                  duckdb::Utf8CharacterCount(v.data(), v.size()));

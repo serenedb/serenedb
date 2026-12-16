@@ -509,7 +509,7 @@ void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
   const auto read = filtered.Output();
   const auto produced = output.Output();
   if (read == ColumnOutput::Invalid || read == produced ||
-      (read == ColumnOutput::Emptiness && ScanColumn::IsLength(produced))) {
+      (read == ColumnOutput::NonZeroLength && ScanColumn::IsLength(produced))) {
     s.st.column = output;
   } else if (produced == ColumnOutput::FilterOnly) {
     s.st.column = filtered;

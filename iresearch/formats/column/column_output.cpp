@@ -34,9 +34,9 @@ ScanColumn ScanColumn::Of(const duckdb::Expression& expr) {
   const auto& type = expr.GetReturnType();
   switch (function->kind) {
     case Kind::OCTET_LENGTH:
-      return {ColumnOutput::OctetLength, type};
+      return {ColumnOutput::ByteLength, type};
     case Kind::CHARACTER_LENGTH:
-      return {ColumnOutput::Utf8Length, type};
+      return {ColumnOutput::CharLength, type};
     case Kind::SLICE:
       break;
   }
@@ -65,9 +65,9 @@ ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
     return {};
   }
   return {
-    .input = {length->IsEmptiness() ? ColumnOutput::Emptiness
-              : length->characters  ? ColumnOutput::Utf8Length
-                                    : ColumnOutput::OctetLength,
+    .input = {length->IsEmptiness() ? ColumnOutput::NonZeroLength
+              : length->characters  ? ColumnOutput::CharLength
+                                    : ColumnOutput::ByteLength,
               duckdb::LogicalType::BIGINT},
     .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
       length->comparison, duckdb::Value::BIGINT(length->constant)),

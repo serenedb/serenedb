@@ -193,7 +193,7 @@ struct PlainScan final : SegmentScanState {
     if constexpr (O == ColumnOutput::Values) {
       Decode(result, result_offset, start, count);
     } else if constexpr (ScanColumn::IsLength(O) ||
-                         O == ColumnOutput::Emptiness) {
+                         O == ColumnOutput::NonZeroLength) {
       Measure<O>(
         start, count,
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset);
@@ -238,14 +238,14 @@ struct PlainScan final : SegmentScanState {
               duckdb::ScanVectorType) {
     if constexpr (O == ColumnOutput::Values) {
       SelectValues(result, result_offset, start, span, rows, count);
-    } else if constexpr (O == ColumnOutput::Utf8Length && Leaf::kWalksGroups) {
+    } else if constexpr (O == ColumnOutput::CharLength && Leaf::kWalksGroups) {
       entries.Allocate().SelectCharLengths(
         entries,
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
         count, SelectedEntries(start, rows), static_cast<uint32_t>(start),
         static_cast<uint32_t>(start + span));
     } else if constexpr (ScanColumn::IsLength(O) ||
-                         O == ColumnOutput::Emptiness) {
+                         O == ColumnOutput::NonZeroLength) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
       ForEachRun(rows, 0, count,

@@ -744,7 +744,7 @@ struct DictionaryScan final : SegmentScanState {
     for (uint32_t first = kFirstEntry; first < last && found == n;) {
       const auto end =
         first + static_cast<uint32_t>(std::min<idx_t>(last - first, kGroup));
-      entries.template Lengths<ColumnOutput::Emptiness>(
+      entries.template Lengths<ColumnOutput::NonZeroLength>(
         first, end, [&](uint32_t e, uint64_t filled) IRS_FORCE_INLINE {
           found = filled != 0 ? found : e;
         });
@@ -1131,14 +1131,14 @@ struct DictionaryScan final : SegmentScanState {
   struct AsLengths {
     static bool Ready(DictionaryScan& s) {
       return s.template DerivedOf<O>().entries ||
-             (O == ColumnOutput::OctetLength && s.full);
+             (O == ColumnOutput::ByteLength && s.full);
     }
     static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
       DictionaryScan& s) {
       return s.template EntryLengths<O>();
     }
     static bool Sized(const DictionaryScan& s) noexcept {
-      return !s.full && (O == ColumnOutput::OctetLength ||
+      return !s.full && (O == ColumnOutput::ByteLength ||
                          (!Leaf::kStoredSizes && !Leaf::kWalksGroups));
     }
     template<typename Entry>
@@ -1221,7 +1221,7 @@ struct DictionaryScan final : SegmentScanState {
     O == ColumnOutput::Values, AsStrings,
     std::conditional_t<
       O == ColumnOutput::Substring, AsSlices,
-      AsLengths<O == ColumnOutput::Emptiness ? ColumnOutput::OctetLength
+      AsLengths<O == ColumnOutput::NonZeroLength ? ColumnOutput::ByteLength
                                              : O>>>;
 
   struct Derived {
@@ -1234,8 +1234,8 @@ struct DictionaryScan final : SegmentScanState {
   template<ColumnOutput O>
   Derived& DerivedOf() noexcept {
     static_assert(ScanColumn::IsLength(O) || O == ColumnOutput::Substring);
-    return derived[O == ColumnOutput::OctetLength  ? 0
-                   : O == ColumnOutput::Utf8Length ? 1
+    return derived[O == ColumnOutput::ByteLength  ? 0
+                   : O == ColumnOutput::CharLength ? 1
                                                    : 2];
   }
 
@@ -1366,7 +1366,7 @@ struct DictionaryScan final : SegmentScanState {
                         duckdb::TableFilterState& filter_state) {
     if (filtered.Derived()) {
       ResolveInput(filtered, [&]<ColumnOutput I>() IRS_FORCE_INLINE {
-        if constexpr (I == ColumnOutput::Emptiness) {
+        if constexpr (I == ColumnOutput::NonZeroLength) {
           FilterEmptiness(filter_state);
         } else {
           AcceptEntries(EntryLengths<I>()->data, filter_state);

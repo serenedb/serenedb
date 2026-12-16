@@ -283,7 +283,7 @@ struct Scan : EntryScan {
   template<ColumnOutput O, typename Frames, typename Visit>
   void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
                     uint32_t to, Visit&& visit) {
-    if constexpr (O == ColumnOutput::OctetLength) {
+    if constexpr (O == ColumnOutput::ByteLength) {
       WalkEntries(s, f, m, from, to,
                   [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
                     IRS_FORCE_INLINE {

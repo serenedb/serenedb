@@ -3046,25 +3046,25 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       col.SetOutput(state, std::move(output), std::move(filtered));
       return state.st.column.Output();
     };
-    const ScanColumn octets{ColumnOutput::OctetLength,
+    const ScanColumn octets{ColumnOutput::ByteLength,
                             duckdb::LogicalType::BIGINT};
-    const ScanColumn chars{ColumnOutput::Utf8Length,
+    const ScanColumn chars{ColumnOutput::CharLength,
                            duckdb::LogicalType::BIGINT};
-    const ScanColumn empties{ColumnOutput::Emptiness,
+    const ScanColumn empties{ColumnOutput::NonZeroLength,
                              duckdb::LogicalType::BIGINT};
     const ScanColumn slices{
       ColumnOutput::Substring, col.Type(), {.skip = 0, .take = 3}};
     const auto values = ScanColumn::Values(col.Type());
     EXPECT_EQ(produced(values, {}), ColumnOutput::Values);
     EXPECT_EQ(produced(slices, {}), ColumnOutput::Substring);
-    EXPECT_EQ(produced(octets, {}), ColumnOutput::OctetLength);
+    EXPECT_EQ(produced(octets, {}), ColumnOutput::ByteLength);
     EXPECT_EQ(produced(ScanColumn::FilterOnly(), values), ColumnOutput::Values);
     EXPECT_EQ(produced(ScanColumn::FilterOnly(), empties),
-              ColumnOutput::Emptiness);
+              ColumnOutput::NonZeroLength);
     EXPECT_EQ(produced(ScanColumn::FilterOnly(), chars),
-              ColumnOutput::Utf8Length);
-    EXPECT_EQ(produced(chars, empties), ColumnOutput::Utf8Length);
-    EXPECT_EQ(produced(chars, chars), ColumnOutput::Utf8Length);
+              ColumnOutput::CharLength);
+    EXPECT_EQ(produced(chars, empties), ColumnOutput::CharLength);
+    EXPECT_EQ(produced(chars, chars), ColumnOutput::CharLength);
     EXPECT_EQ(produced(octets, chars), ColumnOutput::Values);
     EXPECT_EQ(produced(values, empties), ColumnOutput::Values);
     EXPECT_EQ(produced(slices, empties), ColumnOutput::Values);
@@ -3081,11 +3081,11 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       const auto* at = base + b.file_offset;
       const auto h = duckdb::Load<irs::codecs::Header>(at);
       EXPECT_FALSE(fn.reads_prefix(b.statistics, ColumnOutput::Values));
-      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::OctetLength),
+      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::ByteLength),
                 stored);
-      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::Utf8Length),
+      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::CharLength),
                 stored);
-      EXPECT_TRUE(fn.reads_prefix(b.statistics, ColumnOutput::Emptiness));
+      EXPECT_TRUE(fn.reads_prefix(b.statistics, ColumnOutput::NonZeroLength));
       EXPECT_EQ(fn.prefix_bytes(at, b.byte_size), h.off_symtab);
       const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
       const auto end = b.file_offset + b.byte_size;
@@ -3114,7 +3114,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         duckdb::Vector result{column.Type(), STANDARD_VECTOR_SIZE};
         col.Scan(state, result, STANDARD_VECTOR_SIZE);
         result.Flatten();
-        if (output != ColumnOutput::OctetLength) {
+        if (output != ColumnOutput::ByteLength) {
           continue;
         }
         const auto* lengths = duckdb::FlatVector::GetData<int64_t>(result);

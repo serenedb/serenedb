@@ -891,7 +891,7 @@ struct Scan {
                          uint32_t window_end) {
     SelectRows(s, count, entry_at, window_first, window_end, counted,
                [&](auto value) IRS_FORCE_INLINE {
-                 *out++ = Output<ColumnOutput::Utf8Length>::Of(value);
+                 *out++ = Output<ColumnOutput::CharLength>::Of(value);
                });
   }
 
@@ -1156,7 +1156,7 @@ struct Scan {
   template<ColumnOutput O, typename Frames, typename Visit>
   void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
                     uint32_t to, Visit&& visit) {
-    if constexpr (O == ColumnOutput::OctetLength) {
+    if constexpr (O == ColumnOutput::ByteLength) {
       runs.End(
         f, to,
         ChainSizes(

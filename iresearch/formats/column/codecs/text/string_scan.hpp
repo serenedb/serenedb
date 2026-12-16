@@ -60,8 +60,8 @@ inline constexpr uint32_t kLazyFilterEntries = 4096;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
 constexpr bool FromPrefix(ColumnOutput output, bool stored_sizes) noexcept {
-  return output == ColumnOutput::Emptiness ||
-         (stored_sizes && output == ColumnOutput::OctetLength);
+  return output == ColumnOutput::NonZeroLength ||
+         (stored_sizes && output == ColumnOutput::ByteLength);
 }
 
 struct PackedReader {

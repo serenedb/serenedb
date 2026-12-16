@@ -45,16 +45,17 @@ namespace irs {
 enum class ColumnOutput : uint8_t {
   Invalid,
   Values,
-  OctetLength,
-  Utf8Length,
+  ByteLength,
+  CharLength,
   Substring,
-  Emptiness,
+  NonZeroLength,
   FilterOnly,
 };
 
 inline constexpr std::array kScanOutputs{
-  ColumnOutput::Values,    ColumnOutput::OctetLength, ColumnOutput::Utf8Length,
-  ColumnOutput::Substring, ColumnOutput::Emptiness,   ColumnOutput::FilterOnly};
+  ColumnOutput::Values,        ColumnOutput::ByteLength,
+  ColumnOutput::CharLength,    ColumnOutput::Substring,
+  ColumnOutput::NonZeroLength, ColumnOutput::FilterOnly};
 
 template<>
 struct AxisFor<ColumnOutput> {
@@ -62,13 +63,14 @@ struct AxisFor<ColumnOutput> {
 };
 
 inline constexpr std::array kScannedColumns{
-  ColumnOutput::Values, ColumnOutput::OctetLength, ColumnOutput::Utf8Length,
-  ColumnOutput::Substring, ColumnOutput::Emptiness};
+  ColumnOutput::Values, ColumnOutput::ByteLength, ColumnOutput::CharLength,
+  ColumnOutput::Substring, ColumnOutput::NonZeroLength};
 
 using ScannedAxis = ArrayAxis<kScannedColumns>;
 
-inline constexpr std::array kMeasuredColumns{
-  ColumnOutput::OctetLength, ColumnOutput::Utf8Length, ColumnOutput::Emptiness};
+inline constexpr std::array kMeasuredColumns{ColumnOutput::ByteLength,
+                                             ColumnOutput::CharLength,
+                                             ColumnOutput::NonZeroLength};
 
 using MeasuredAxis = ArrayAxis<kMeasuredColumns>;
 
@@ -83,14 +85,14 @@ template<ColumnOutput O>
 struct Output;
 
 template<>
-struct Output<ColumnOutput::OctetLength> {
+struct Output<ColumnOutput::ByteLength> {
   IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
     return static_cast<int64_t>(value.GetSize());
   }
 };
 
 template<>
-struct Output<ColumnOutput::Utf8Length> {
+struct Output<ColumnOutput::CharLength> {
   IRS_FORCE_INLINE static int64_t Of(std::string_view value) noexcept {
     return static_cast<int64_t>(
       duckdb::Utf8CharacterCount(value.data(), value.size()));
@@ -102,7 +104,7 @@ struct Output<ColumnOutput::Utf8Length> {
 };
 
 template<>
-struct Output<ColumnOutput::Emptiness> {
+struct Output<ColumnOutput::NonZeroLength> {
   IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
     return value.GetSize() != 0;
   }
@@ -142,13 +144,13 @@ class ScanColumn {
   static ScanColumn Of(const duckdb::Expression& expr);
 
   static constexpr bool IsLength(ColumnOutput output) noexcept {
-    return output == ColumnOutput::OctetLength ||
-           output == ColumnOutput::Utf8Length;
+    return output == ColumnOutput::ByteLength ||
+           output == ColumnOutput::CharLength;
   }
 
   static constexpr bool IsDerived(ColumnOutput output) noexcept {
     return IsLength(output) || output == ColumnOutput::Substring ||
-           output == ColumnOutput::Emptiness;
+           output == ColumnOutput::NonZeroLength;
   }
 
   static constexpr bool Borrows(ColumnOutput output) noexcept {
@@ -157,8 +159,8 @@ class ScanColumn {
 
   static constexpr ColumnOutput ForSegment(ColumnOutput output,
                                            bool ascii) noexcept {
-    return output == ColumnOutput::Utf8Length && ascii
-             ? ColumnOutput::OctetLength
+    return output == ColumnOutput::CharLength && ascii
+             ? ColumnOutput::ByteLength
              : output;
   }
 

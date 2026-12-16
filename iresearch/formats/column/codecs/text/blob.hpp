@@ -1106,7 +1106,7 @@ struct Scan {
   template<ColumnOutput O, typename Frames, typename Visit>
   void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
                     uint32_t to, Visit&& visit) {
-    static_assert(O == ColumnOutput::Utf8Length);
+    static_assert(O == ColumnOutput::CharLength);
     if (walk_frame != f) {
       InflateFrame(s.header, s.base, m, f, Reserve(walk, m.raw_len));
       walk_frame = f;

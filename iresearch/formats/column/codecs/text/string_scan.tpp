@@ -193,7 +193,7 @@ struct EntryFrames {
     if constexpr (FromPrefix(O, Leaf::kStoredSizes)) {
       length_reader.ForEach(
         first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-          if constexpr (O == ColumnOutput::Emptiness) {
+          if constexpr (O == ColumnOutput::NonZeroLength) {
             bool filled = len != 0;
             if constexpr (Leaf::kPrefixedEntries) {
               filled = filled || prefix_reader.At(e) != 0;
@@ -436,13 +436,13 @@ struct FetchFrames {
   uint64_t Length(const ColumnSegment& segment, data_ptr_t base, uint32_t entry,
                   bool batched) {
     Locate(base, entry);
-    if constexpr (O == ColumnOutput::Utf8Length) {
+    if constexpr (O == ColumnOutput::CharLength) {
       return leaf.CharLength(segment, header, base, lengths, frame_index, frame,
                              entry, batched);
     } else {
       const uint64_t bytes = leaf.ByteLength(segment, header, base, lengths,
                                              frame_index, frame, entry);
-      return O == ColumnOutput::Emptiness ? bytes != 0 : bytes;
+      return O == ColumnOutput::NonZeroLength ? bytes != 0 : bytes;
     }
   }
 

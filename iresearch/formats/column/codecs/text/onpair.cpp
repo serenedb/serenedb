@@ -204,11 +204,11 @@ struct Scan : EntryScan {
   void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
                     uint32_t to, Visit&& visit) {
     [[maybe_unused]] const auto* leads =
-      O == ColumnOutput::Utf8Length ? table.LeadCounts() : nullptr;
+      O == ColumnOutput::CharLength ? table.LeadCounts() : nullptr;
     WalkTokens(s, f, m, from, to,
                [&](uint32_t e, const uint8_t* stream, uint64_t token,
                    uint64_t count) IRS_FORCE_INLINE {
-                 if constexpr (O == ColumnOutput::Utf8Length) {
+                 if constexpr (O == ColumnOutput::CharLength) {
                    visit(e, table.Chars(leads, stream, token, count));
                  } else {
                    visit(e, table.Size(stream, token, count));

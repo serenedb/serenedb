@@ -625,7 +625,10 @@ std::shared_ptr<const Provider> GetProvider(
          !entry->idle)) {
       return cached;
     }
-    gProviders.mutex.Await(absl::Condition(&entry->idle));
+    if (!entry->idle) {
+      duckdb::TaskScheduler::BlockingScope blocking;
+      gProviders.mutex.Await(absl::Condition(&entry->idle));
+    }
     cached = current();
     const auto now = std::chrono::steady_clock::now();
     if ((cached && !refresh && Lasts(*cached, now)) ||

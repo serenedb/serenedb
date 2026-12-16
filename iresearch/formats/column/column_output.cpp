@@ -24,25 +24,22 @@
 #include <limits>
 
 namespace irs {
+namespace {
 
-ScanColumn ScanColumn::Of(const duckdb::Expression& expr) {
+ScanColumn ProducedBy(const duckdb::ExpressionFilter::ColumnFunction& function,
+                      const duckdb::LogicalType& type) {
   using Kind = duckdb::ExpressionFilter::ColumnFunction::Kind;
-  const auto function = duckdb::ExpressionFilter::GetColumnFunction(expr);
-  if (!function) {
-    return {};
-  }
-  const auto& type = expr.GetReturnType();
-  switch (function->kind) {
-    case Kind::OCTET_LENGTH:
+  switch (function.kind) {
+    case Kind::BYTE_LENGTH:
       return {ColumnOutput::ByteLength, type};
-    case Kind::CHARACTER_LENGTH:
+    case Kind::CHAR_LENGTH:
       return {ColumnOutput::CharLength, type};
-    case Kind::SLICE:
+    case Kind::SUBSTRING:
       break;
   }
   constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
-  const auto first = function->first;
-  const auto count = function->count;
+  const auto first = function.first;
+  const auto count = function.count;
   if (type.id() != duckdb::LogicalTypeId::VARCHAR || first < 1 ||
       first > kMax || count < 0 || first - 1 > kMax - count) {
     return {};
@@ -53,6 +50,13 @@ ScanColumn ScanColumn::Of(const duckdb::Expression& expr) {
            .take = static_cast<uint32_t>(count)}};
 }
 
+}  // namespace
+
+ScanColumn ScanColumn::Of(const duckdb::Expression& expr) {
+  const auto function = duckdb::ExpressionFilter::GetColumnFunction(expr);
+  return function ? ProducedBy(*function, expr.GetReturnType()) : ScanColumn{};
+}
+
 ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
   const auto* filter = &expr;
   if (const auto child =
@@ -60,15 +64,15 @@ ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
     filter = child.get();
   }
   const auto length = duckdb::ExpressionFilter::GetLengthComparison(*filter);
-  if (!length ||
-      !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*length->input)) {
+  if (!length || !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
+                   *length->function.input)) {
     return {};
   }
   return {
-    .input = {length->IsEmptiness() ? ColumnOutput::NonZeroLength
-              : length->characters  ? ColumnOutput::CharLength
-                                    : ColumnOutput::ByteLength,
-              duckdb::LogicalType::BIGINT},
+    .input =
+      length->IsEmptiness()
+        ? ScanColumn{ColumnOutput::NonZeroLength, duckdb::LogicalType::BIGINT}
+        : ProducedBy(length->function, duckdb::LogicalType::BIGINT),
     .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
       length->comparison, duckdb::Value::BIGINT(length->constant)),
   };

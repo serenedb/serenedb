@@ -512,7 +512,7 @@ static std::vector<PartitionStatistics> ReadSingleParquetFilePartitionStats(Clie
 bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
                                                        const TableFunctionProjectionExpressionInput &input) {
 	const auto function = ExpressionFilter::GetColumnFunction(input.expr);
-	if (!function || function->kind != ExpressionFilter::ColumnFunction::Kind::OCTET_LENGTH) {
+	if (!function || function->kind != ExpressionFilter::ColumnFunction::Kind::BYTE_LENGTH) {
 		return false;
 	}
 	const auto &length_input = function->input;

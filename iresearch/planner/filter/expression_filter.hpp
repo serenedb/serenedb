@@ -56,7 +56,7 @@ public:
 	//! Build a single-column filter comparing against a constant.
 	static std::unique_ptr<ExpressionFilter> CreateComparisonFilter(ExpressionType comparison_type, Value constant);
 	struct ColumnFunction {
-		enum class Kind : uint8_t { OCTET_LENGTH, CHARACTER_LENGTH, SLICE };
+		enum class Kind : uint8_t { BYTE_LENGTH, CHAR_LENGTH, SUBSTRING };
 		Kind kind;
 		optional_ptr<const Expression> input;
 		int64_t first = 1;
@@ -64,10 +64,9 @@ public:
 	};
 	static std::optional<ColumnFunction> GetColumnFunction(const Expression &expr);
 	struct LengthComparison {
-		optional_ptr<const Expression> input;
+		ColumnFunction function;
 		ExpressionType comparison;
 		int64_t constant;
-		bool characters;
 		bool measured;
 
 		bool IsEmptiness() const {

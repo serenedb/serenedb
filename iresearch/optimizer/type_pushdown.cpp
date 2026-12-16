@@ -311,11 +311,12 @@ static void ColumnsToReferences(std::unique_ptr<Expression> &expr, const std::ve
 
 static void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression> &expr) {
 	const auto emptiness = ExpressionFilter::GetLengthComparison(*expr);
-	if (!emptiness || emptiness->measured || emptiness->input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+	if (!emptiness || emptiness->measured ||
+	    emptiness->function.input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
 		return;
 	}
 	std::vector<std::unique_ptr<Expression>> arguments;
-	arguments.push_back(emptiness->input->Copy());
+	arguments.push_back(emptiness->function.input->Copy());
 	expr = BoundComparisonExpression::Create(
 	    emptiness->comparison, BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
 	    std::make_unique<BoundConstantExpression>(Value::BIGINT(emptiness->constant)));

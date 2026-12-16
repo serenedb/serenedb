@@ -134,11 +134,11 @@ std::optional<ExpressionFilter::ColumnFunction> ExpressionFilter::GetColumnFunct
 	const auto &name = function.Function().GetName();
 	if (children.size() == 1) {
 		if (name == OctetLengthFun::Name && (input_type == LogicalTypeId::VARCHAR || input_type == LogicalTypeId::BLOB)) {
-			return ColumnFunction {ColumnFunction::Kind::OCTET_LENGTH, &input};
+			return ColumnFunction {ColumnFunction::Kind::BYTE_LENGTH, &input};
 		}
 		if (IsCharacterLength(name) && input_type == LogicalTypeId::VARCHAR &&
 		    function.GetReturnType().id() == LogicalTypeId::BIGINT) {
-			return ColumnFunction {ColumnFunction::Kind::CHARACTER_LENGTH, &input};
+			return ColumnFunction {ColumnFunction::Kind::CHAR_LENGTH, &input};
 		}
 		return std::nullopt;
 	}
@@ -155,7 +155,7 @@ std::optional<ExpressionFilter::ColumnFunction> ExpressionFilter::GetColumnFunct
 		}
 		arguments[i - 1] = value->GetValue<int64_t>();
 	}
-	return ColumnFunction {ColumnFunction::Kind::SLICE, &input, left ? 1 : arguments[0], arguments[left ? 0 : 1]};
+	return ColumnFunction {ColumnFunction::Kind::SUBSTRING, &input, left ? 1 : arguments[0], arguments[left ? 0 : 1]};
 }
 
 std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthComparison(const Expression &expr) {
@@ -186,10 +186,12 @@ std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthCom
 		switch (sides.comparison) {
 		case ExpressionType::COMPARE_EQUAL:
 		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-			return LengthComparison {sides.input, ExpressionType::COMPARE_EQUAL, 0, false, false};
+			return LengthComparison {
+			    {ColumnFunction::Kind::BYTE_LENGTH, sides.input}, ExpressionType::COMPARE_EQUAL, 0, false};
 		case ExpressionType::COMPARE_NOTEQUAL:
 		case ExpressionType::COMPARE_GREATERTHAN:
-			return LengthComparison {sides.input, ExpressionType::COMPARE_GREATERTHAN, 0, false, false};
+			return LengthComparison {
+			    {ColumnFunction::Kind::BYTE_LENGTH, sides.input}, ExpressionType::COMPARE_GREATERTHAN, 0, false};
 		default:
 			return std::nullopt;
 		}
@@ -199,7 +201,7 @@ std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthCom
 		return std::nullopt;
 	}
 	const auto function = GetColumnFunction(*sides.input);
-	if (!function || function->kind == ColumnFunction::Kind::SLICE) {
+	if (!function || function->kind == ColumnFunction::Kind::SUBSTRING) {
 		return std::nullopt;
 	}
 	auto comparison = sides.comparison;
@@ -213,8 +215,7 @@ std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthCom
 		comparison = ExpressionType::COMPARE_GREATERTHAN;
 		constant = 0;
 	}
-	return LengthComparison {function->input, comparison, constant,
-	                         function->kind == ColumnFunction::Kind::CHARACTER_LENGTH, true};
+	return LengthComparison {*function, comparison, constant, true};
 }
 
 bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression &expr) {

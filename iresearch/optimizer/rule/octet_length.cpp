@@ -24,12 +24,13 @@ std::unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op,
 		return nullptr;
 	}
 	changes_made = true;
+	const auto &input = *length->function.input;
 	auto empty_value =
-	    length->input->GetReturnType() == LogicalType::BLOB ? Value::BLOB_RAW(std::string()) : Value(std::string());
+	    input.GetReturnType() == LogicalType::BLOB ? Value::BLOB_RAW(std::string()) : Value(std::string());
 	return BoundComparisonExpression::Create(length->comparison == ExpressionType::COMPARE_EQUAL
 	                                             ? ExpressionType::COMPARE_EQUAL
 	                                             : ExpressionType::COMPARE_NOTEQUAL,
-	                                         length->input->Copy(),
+	                                         input.Copy(),
 	                                         std::make_unique<BoundConstantExpression>(std::move(empty_value)));
 }
 

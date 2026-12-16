@@ -555,11 +555,8 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		}
 		auto start = std::chrono::steady_clock::now();
 		state.result = std::make_unique<PostgresResult>();
-		bool executed;
-		{
-			TaskScheduler::BlockingScope blocking;
-			executed = conn.Execute(bind_data.sql, {.values = values, .formats = formats}, 1, state.result->result);
-		}
+		const bool executed =
+		    conn.Execute(bind_data.sql, {.values = values, .formats = formats}, 1, state.result->result);
 		PostgresConnection::LogQuery(context, bind_data.sql, start);
 		if (!executed || !state.result->result.HasRows()) {
 			state.result.reset();

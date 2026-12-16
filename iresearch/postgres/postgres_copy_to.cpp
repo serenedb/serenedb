@@ -216,7 +216,6 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		shape.after = state.context->copy_newline;
 	}
 	state.serializer->Write(conn.SendBuffer(), *state.context, *rows, 0, rows->size(), shape);
-	TaskScheduler::BlockingScope blocking;
 	if (!conn.FlushBacklog()) {
 		throw InternalException("Error during COPY data: %s", conn.ErrorText());
 	}

@@ -372,6 +372,8 @@ bool Always(std::span<const char>) noexcept { return true; }
 
 constexpr size_t kMaxLowWater = 128 * 1024;
 
+constexpr size_t kMaxSendBytes = 64 * 1024;
+
 }  // namespace
 
 template<typename Enough, typename Handler>
@@ -928,12 +930,19 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
   }
   while (!rest.empty()) {
     iovec pieces[64];
-    const auto count = std::min<size_t>(rest.size(), std::size(pieces));
-    for (size_t i = 0; i != count; ++i) {
-      pieces[i] = {const_cast<void*>(rest[i].data()), rest[i].size()};
+    size_t count = 0;
+    for (size_t bytes = 0, offset = skip;
+         count != std::size(pieces) && count != rest.size() &&
+         bytes != kMaxSendBytes;
+         ++count, offset = 0) {
+      const auto take =
+        std::min(rest[count].size() - offset, kMaxSendBytes - bytes);
+      pieces[count] = {
+        const_cast<char*>(static_cast<const char*>(rest[count].data())) +
+          offset,
+        take};
+      bytes += take;
     }
-    pieces[0].iov_base = static_cast<char*>(pieces[0].iov_base) + skip;
-    pieces[0].iov_len -= skip;
     msghdr message{};
     message.msg_iov = pieces;
     message.msg_iovlen = count;

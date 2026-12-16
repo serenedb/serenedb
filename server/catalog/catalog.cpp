@@ -831,7 +831,8 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   }
   auto& upsert = planner.Make<connector::SereneDBSearchUpsert>(
     table, std::move(op.bound_constraints), op.types, op.estimated_cardinality,
-    op.return_chunk, replace, in_place, std::move(target), std::move(patched));
+    op.return_chunk, replace, in_place, std::move(target), std::move(patched),
+    op.set_columns);
   upsert.children.emplace_back(*plan);
   return upsert;
 }

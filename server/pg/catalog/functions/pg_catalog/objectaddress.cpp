@@ -263,27 +263,29 @@ ObjectIdentity IdentifyRole(const Session& session, uint64_t oid) {
 }
 
 ObjectIdentity IdentifyConstraint(const Session& session, uint64_t oid) {
-  const auto table = OwnerTable(session, oid);
-  if (!table) {
+  const auto found = FindConstraint(session, oid);
+  if (!found) {
     return Missing("constraint");
   }
-  const auto& constraints = table->GetConstraints();
-  const auto constraint = absl::c_find_if(
-    constraints,
-    [&](const auto& constraint) { return constraint->oid == oid; });
-  if (constraint == constraints.end()) {
-    return Missing("constraint");
-  }
+  auto& owner = found->owner;
+  const auto [schema, owner_name] = NameOf(*session.transaction, owner);
+  const bool domain = owner.type == duckdb::CatalogType::TYPE_ENTRY;
   const auto name =
-    absl::StrJoin(ConstraintName(*table, **constraint).parts, "");
-  const auto [schema, table_name] = NameOf(*session.transaction, *table);
+    domain
+      ? found->constraint.constraint_name
+      : absl::StrJoin(ConstraintName(owner.Cast<duckdb::TableCatalogEntry>(),
+                                     found->constraint)
+                        .parts,
+                      "");
   return ObjectIdentity{
-    .type = "table constraint",
-    .description = absl::StrCat("constraint ", name, " on table ",
-                                RegOut(session, RegKind::Class, table->oid)),
+    .type = domain ? "domain constraint" : "table constraint",
+    .description = domain
+                     ? absl::StrCat("constraint ", name)
+                     : absl::StrCat("constraint ", name, " on table ",
+                                    RegOut(session, RegKind::Class, owner.oid)),
     .schema = std::string{schema},
     .identity = absl::StrCat(QuoteIdentifier(name), " on ",
-                             QualifiedOutName(schema, table_name))};
+                             QualifiedOutName(schema, owner_name))};
 }
 
 ObjectIdentity IdentifyDefault(const Session& session, uint64_t oid) {

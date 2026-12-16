@@ -42,7 +42,6 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include "iresearch/parquet/column_reader.hpp"

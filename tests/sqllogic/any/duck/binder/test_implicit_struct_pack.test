@@ -1,7 +1,15 @@
-mode skip https://github.com/serenedb/serenedb/issues/3011
 show-column-names false
 
 # description: Test implicit struct pack when selecting table alias
+
+# the file names DuckDB's default schema, main: serened creates and looks up its tables there too
+skipif duckdb
+statement ok
+CREATE SCHEMA main;
+
+skipif duckdb
+statement ok
+SET search_path TO main;
 
 statement ok
 create table test as select range i from range(3)

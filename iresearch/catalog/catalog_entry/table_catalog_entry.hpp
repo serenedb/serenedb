@@ -85,6 +85,7 @@ public:
 	DUCKDB_API TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info);
 
 	bool has_column_acls = false;
+	std::vector<PhysicalIndex> domain_columns;
 
 public:
 	DUCKDB_API std::unique_ptr<CreateInfo> GetInfo() const override;
@@ -117,7 +118,8 @@ public:
 	static void VerifyRowConstraint(ClientContext &context, const TableCatalogEntry &table,
 	                                const BoundConstraint &constraint, DataChunk &chunk);
 	static void VerifyRowConstraints(ClientContext &context, const TableCatalogEntry &table,
-	                                 const std::vector<std::unique_ptr<BoundConstraint>> &bound_constraints, DataChunk &chunk);
+	                                 const std::vector<std::unique_ptr<BoundConstraint>> &bound_constraints, DataChunk &chunk,
+	                                 optional_ptr<const std::vector<PhysicalIndex>> assigned = nullptr);
 
 	//! Returns a list of the constraints of the table
 	DUCKDB_API const std::vector<std::unique_ptr<Constraint>> &GetConstraints() const;

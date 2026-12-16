@@ -26,7 +26,6 @@
 #include <absl/strings/match.h>
 #include <limits>
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_schema_discovery.hpp"
 
 namespace duckdb {

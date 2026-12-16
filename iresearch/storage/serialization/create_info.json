@@ -339,6 +339,31 @@
     }
   },
   {
+    "class": "DomainInfo",
+    "includes": [
+      "iresearch/parser/parsed_data/domain_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "default_value",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "default": "nullptr"
+      },
+      {
+        "id": 101,
+        "name": "constraints",
+        "type": "std::vector<std::unique_ptr<Constraint>>"
+      },
+      {
+        "id": 102,
+        "name": "base_domain_oid",
+        "type": "idx_t",
+        "default": "0"
+      }
+    ]
+  },
+  {
     "class": "CreateTypeInfo",
     "base": "CreateInfo",
     "enum": "TYPE_ENTRY",
@@ -357,6 +382,13 @@
         "name": "logical_type",
         "property": "type",
         "type": "LogicalType"
+      },
+      {
+        "id": 16586,
+        "name": "domain_info",
+        "type": "std::unique_ptr<DomainInfo>",
+        "default": "nullptr",
+        "version": "sdb_v1"
       }
     ],
     "methods": {

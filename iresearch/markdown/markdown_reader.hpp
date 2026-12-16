@@ -113,11 +113,11 @@ public:
 	 * @brief Read a Markdown file and parse it
 	 *
 	 * @param context Client context for file operations
-	 * @param file_path Path to the Markdown file
+	 * @param file The Markdown file
 	 * @param options Markdown read options
 	 * @return MarkdownText The file content and the buffer that holds it
 	 */
-	static MarkdownText ReadMarkdownFile(ClientContext &context, const std::string &file_path,
+	static MarkdownText ReadMarkdownFile(ClientContext &context, const OpenFileInfo &file,
 	                                     const MarkdownReadOptions &options);
 
 	/**

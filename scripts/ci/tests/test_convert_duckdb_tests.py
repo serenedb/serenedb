@@ -484,6 +484,9 @@ def test_values_that_differ_are_not_the_same(conv, duck, ours):
 @pytest.mark.parametrize("duck, ours", [
     ("[1, 2, NULL]", "{1,2,NULL}"),
     ("[a b, '']", '{"a b",""}'),
+    ("[[1, 2], NULL, [], [a b]]", '{{1,2},NULL,{},{"a b"}}'),
+    ("[{a=1}]", '{{"(a,1)"}}'),
+    ("{'a': [1, 2]}", '("{1,2}")'),
     ("{'a': 1, 'b': x y}", '(1,"x y")'),
     ("true", "t"),
     ("-inf", "-Infinity"),

@@ -80,6 +80,7 @@ struct SetSchemaInfo : public AlterInfo, public RoutineReference {
 	SetSchemaInfo(CatalogType entry_catalog_type, const AlterEntryData &data, Identifier new_schema);
 
 	CatalogType entry_catalog_type;
+	bool is_domain = false;
 	Identifier new_schema;
 
 public:
@@ -107,6 +108,7 @@ struct AlterPermissionsInfo : public AlterInfo, public RoutineReference {
 	bool cascade = false;
 	CatalogType default_objtype = CatalogType::INVALID;
 	bool all_in_schema = false;
+	bool is_domain = false;
 	RoleSpec new_owner;
 	idx_t new_owner_id = 0;
 	AclMode privileges = AclMode::NoRights;

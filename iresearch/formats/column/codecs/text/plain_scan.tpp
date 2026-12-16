@@ -197,8 +197,7 @@ struct PlainScan final : SegmentScanState {
       Measure<O>(
         start, count,
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset);
-    } else if constexpr (O == ColumnOutput::Substring &&
-                         !Leaf::kStoredSizes) {
+    } else if constexpr (O == ColumnOutput::Substring) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
       const auto from = static_cast<uint32_t>(start);
@@ -206,9 +205,6 @@ struct PlainScan final : SegmentScanState {
       Slices(result, from, from + static_cast<uint32_t>(count), want,
              [out, from](uint32_t e, auto slice)
                IRS_FORCE_INLINE { out[e - from] = slice(); });
-    } else if constexpr (O == ColumnOutput::Substring) {
-      Decode(result, result_offset, start, count);
-      SliceInPlace(result, result_offset, count);
     } else {
       static_assert(false, "PlainScan::ScanFlat: unhandled ColumnOutput");
     }
@@ -253,32 +249,30 @@ struct PlainScan final : SegmentScanState {
                    Measure<O>(start + first, end - first, out + i);
                  });
     } else if constexpr (O == ColumnOutput::Substring) {
-      if constexpr (!Leaf::kStoredSizes) {
-        auto* out =
-          duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
-        uint64_t want = 0;
-        const auto slice_run = [&](idx_t i, idx_t first,
-                                   idx_t end) IRS_FORCE_INLINE {
-          Slices(result, static_cast<uint32_t>(start + first),
-                 static_cast<uint32_t>(start + end), want,
-                 [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
-                   if (e == start + rows.get_index(i)) {
-                     out[i++] = slice();
-                   }
-                 });
-        };
-        if constexpr (!Leaf::kWalksGroups) {
-          ForEachSpan(rows, 0, count,
-                     [&](idx_t i, idx_t, idx_t first, idx_t end) {
-                       slice_run(i, first, end);
-                     });
-          return;
-        } else if (TryPlanWalk(start, rows, count)) {
-          for (const auto& run : runs) {
-            slice_run(run.i, run.first, run.end);
-          }
-          return;
+      auto* out =
+        duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
+      uint64_t want = 0;
+      const auto slice_run = [&](idx_t i, idx_t first,
+                                 idx_t end) IRS_FORCE_INLINE {
+        Slices(result, static_cast<uint32_t>(start + first),
+               static_cast<uint32_t>(start + end), want,
+               [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
+                 if (e == start + rows.get_index(i)) {
+                   out[i++] = slice();
+                 }
+               });
+      };
+      if constexpr (!Leaf::kWalksGroups) {
+        ForEachSpan(rows, 0, count,
+                    [&](idx_t i, idx_t, idx_t first, idx_t end) {
+                      slice_run(i, first, end);
+                    });
+        return;
+      } else if (TryPlanWalk(start, rows, count)) {
+        for (const auto& run : runs) {
+          slice_run(run.i, run.first, run.end);
         }
+        return;
       }
       SelectValues(result, result_offset, start, span, rows, count);
       SliceInPlace(result, result_offset, count);

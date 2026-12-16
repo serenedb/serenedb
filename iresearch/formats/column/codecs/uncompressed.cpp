@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdlib>
 #include <cstring>
@@ -625,11 +626,18 @@ class StringLayout {
   uint64_t _count = 0;
 };
 
+constexpr std::array kStringOutputs{
+  ColumnOutput::Values, ColumnOutput::ByteLength, ColumnOutput::NonZeroLength};
+
+bool StringProduces(ColumnOutput output) noexcept {
+  return absl::c_linear_search(kStringOutputs, output);
+}
+
 template<typename State, typename Emit>
 void EmitAs(const duckdb::BaseStatistics& stats, State& state,
             duckdb::Vector& result, Emit&& emit) {
   const bool ascii = !duckdb::StringStats::CanContainUnicode(stats);
-  ResolveFor<ScannedAxis>(
+  ResolveFor<ArrayAxis<kStringOutputs>>(
     state.column.Output(), ascii, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
       using Out = decltype(ScanColumn::Derive<O>(duckdb::string_t{},
                                                  OutputArgs{}, ascii));
@@ -700,6 +708,8 @@ constexpr DecompressionFunction kStringDecompression{
   .scan = StringScan,
   .select = StringSelect,
   .fetch_rows = StringFetchRows,
+  .produces = StringProduces,
+  .fetches = StringProduces,
 };
 
 constexpr Codec kString{

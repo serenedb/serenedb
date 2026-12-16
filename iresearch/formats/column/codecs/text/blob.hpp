@@ -1096,13 +1096,6 @@ struct Scan {
   template<typename Frames>
   Scan(const ColumnSegment&, const Frames&) {}
 
-  IRS_FORCE_INLINE static void CheckLength(uint64_t off, uint64_t len,
-                                           uint64_t raw_len) {
-    if (off + len > raw_len) [[unlikely]] {
-      ThrowCorrupted("text", "entry lengths are inconsistent");
-    }
-  }
-
   template<ColumnOutput O, typename Frames, typename Visit>
   void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
                     uint32_t to, Visit&& visit) {
@@ -1119,7 +1112,9 @@ struct Scan {
     walk_off += s.length_reader.Sum(walk_entry, from);
     s.length_reader.ForEach(
       from, to, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-        CheckLength(walk_off, len, m.raw_len);
+        if (walk_off + len > m.raw_len) [[unlikely]] {
+          ThrowCorrupted("text", "entry lengths are inconsistent");
+        }
         visit(static_cast<uint32_t>(e),
               duckdb::Utf8CharacterCount(walk.data() + walk_off, len));
         walk_off += len;
@@ -1141,16 +1136,25 @@ struct Scan {
                                      Emit&& emit) {
     const auto& m = s.frames[f];
     const uint32_t first = m.first_entry;
+    const uint32_t end = s.FrameEnd(f);
     const uint64_t raw_len = m.raw_len;
+    auto& reader = s.length_reader;
     uint64_t off = 0;
-    s.length_reader.ForEach(first, s.FrameEnd(f),
-                            [&](duckdb::idx_t e, uint32_t len)
-                              IRS_FORCE_INLINE {
-                                CheckLength(off, len, raw_len);
-                                emit(static_cast<uint32_t>(e - first),
-                                     duckdb::string_t{out + off, len});
-                                off += len;
-                              });
+    for (uint32_t e = first; e < end;) {
+      const auto group = e / kGroup;
+      reader.Load(group);
+      const uint32_t* lengths = reader.values;
+      const auto stop =
+        static_cast<uint32_t>(std::min<uint64_t>(end, (group + 1) * kGroup));
+      for (; e < stop; ++e) {
+        const auto len = lengths[e % kGroup];
+        if (off + len > raw_len) [[unlikely]] {
+          ThrowCorrupted("text", "entry lengths are inconsistent");
+        }
+        emit(e - first, duckdb::string_t{out + off, len});
+        off += len;
+      }
+    }
     if (off != raw_len) [[unlikely]] {
       ThrowCorrupted("text", "entry lengths are inconsistent");
     }

@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
+#include <utility>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -36,6 +40,23 @@ inline bool BorrowsBlockStrings(const codecs::ColumnSegment& segment,
          ScanColumn::Borrows(produced);
 }
 
+inline bool CodecProduces(bool (*produces)(ColumnOutput) noexcept,
+                          const duckdb::BaseStatistics& stats,
+                          const ScanColumn& column) noexcept {
+  return !column.Derived() ||
+         (produces &&
+          produces(ScanColumn::ForSegment(
+            column.Output(), !duckdb::StringStats::CanContainUnicode(stats))));
+}
+
+inline bool CodecFilters(const codecs::DecompressionFunction& function,
+                         const duckdb::BaseStatistics& stats,
+                         const codecs::ColumnScanState& state) noexcept {
+  return function.filter &&
+         CodecProduces(function.produces, stats, state.output) &&
+         CodecProduces(function.produces, stats, state.filtered);
+}
+
 inline void FetchSegmentRows(const codecs::ColumnSegment& segment,
                              codecs::ColumnFetchState& state,
                              const duckdb::idx_t* rows, duckdb::idx_t count,
@@ -43,8 +64,21 @@ inline void FetchSegmentRows(const codecs::ColumnSegment& segment,
                              const duckdb::SelectionVector& result_sel,
                              duckdb::idx_t result_offset) {
   SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
-  segment.function.fetch_rows(segment, state, rows, count, result, result_sel,
-                              result_offset);
+  const auto& function = segment.function;
+  if (CodecProduces(function.fetches, segment.stats, state.column)) {
+    function.fetch_rows(segment, state, rows, count, result, result_sel,
+                        result_offset);
+    return;
+  }
+  auto column = std::exchange(state.column, ScanColumn::Values(segment.type));
+  absl::Cleanup restore = [&] { state.column = std::move(column); };
+  auto& values = codecs::Scratch(state.values, segment.type, count);
+  function.fetch_rows(segment, state, rows, count, values,
+                      *duckdb::FlatVector::IncrementalSelectionVector(), 0);
+  column.Apply(
+    values, count, [](duckdb::idx_t i) { return i; },
+    [&](duckdb::idx_t i) { return result_offset + result_sel.get_index(i); },
+    result, !duckdb::StringStats::CanContainUnicode(segment.stats));
 }
 
 }  // namespace irs::column_internal

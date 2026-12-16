@@ -173,7 +173,7 @@ class ScanColumn {
   void Apply(const duckdb::Vector& values, duckdb::idx_t count, From from,
              To to, duckdb::Vector& out, bool ascii) const {
     SDB_ASSERT(IsDerived(_output));
-    if (Borrows(_output)) {
+    if (Borrows(_output) && &out != &values) {
       duckdb::StringVector::AddHeapReference(out, values);
     }
     irs::Resolve<ScannedAxis>(

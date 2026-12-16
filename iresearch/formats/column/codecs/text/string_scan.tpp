@@ -486,11 +486,35 @@ inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
 }
 
 template<typename Scan>
+constexpr bool Produces(ColumnOutput output) noexcept {
+  return output != ColumnOutput::Substring ||
+         Scan::kShape == Shape::Dictionary || !Scan::kStoredSizes;
+}
+
+constexpr bool Fetches(ColumnOutput output) noexcept {
+  return output != ColumnOutput::Substring;
+}
+
+template<bool (*Keep)(ColumnOutput) noexcept>
+inline constexpr auto kKept = [] {
+  std::array<ColumnOutput,
+             static_cast<size_t>(absl::c_count_if(kScannedColumns, Keep))>
+    kept{};
+  absl::c_copy_if(kScannedColumns, kept.begin(), Keep);
+  return kept;
+}();
+
+template<typename Scan>
+using ProducedAxis = ArrayAxis<kKept<Produces<Scan>>>;
+
+using FetchedAxis = ArrayAxis<kKept<Fetches>>;
+
+template<typename Scan>
 void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
                 duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  ResolveFor<ScannedAxis>(
+  ResolveFor<ProducedAxis<Scan>>(
     state.column.Output(), scan.ascii, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
       if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
         scan.template ScanVector<O>(result, state.GetPositionInSegment(),
@@ -508,7 +532,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  ResolveFor<ScannedAxis>(
+  ResolveFor<ProducedAxis<Scan>>(
     state.column.Output(), scan.ascii, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
       scan.template Select<O>(result, result_offset,
                               state.GetPositionInSegment(), vector_count, sel,
@@ -634,21 +658,12 @@ template<typename Scan>
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
-  const bool ascii = !duckdb::StringStats::CanContainUnicode(segment.stats);
-  ResolveFor<ScannedAxis>(
-    state.column.Output(), ascii, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-      if constexpr (O == ColumnOutput::Substring) {
-        auto& values = Scratch(state.values, segment.type);
-        FetchEntries<Scan, ColumnOutput::Values>(
-          segment, state, rows, count, values, result_sel, result_offset);
-        const auto at = [&](idx_t i) {
-          return result_offset + result_sel.get_index(i);
-        };
-        state.column.Apply(values, count, at, at, result, ascii);
-      } else {
-        FetchEntries<Scan, O>(segment, state, rows, count, result, result_sel,
-                              result_offset);
-      }
+  ResolveFor<FetchedAxis>(
+    state.column.Output(),
+    !duckdb::StringStats::CanContainUnicode(segment.stats),
+    [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+      FetchEntries<Scan, O>(segment, state, rows, count, result, result_sel,
+                            result_offset);
     });
 }
 
@@ -662,6 +677,8 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     .get_segment_info = SegmentInfo,
     .reads_prefix = ReadsPrefix<Scan>,
     .prefix_bytes = PrefixBytes,
+    .produces = Produces<Scan>,
+    .fetches = Fetches,
     .validity = Scan::kValidity,
   };
   if constexpr (Scan::kShape == Shape::Dictionary) {

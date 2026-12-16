@@ -332,6 +332,8 @@ struct DecompressionFunction {
                        ColumnOutput reads) noexcept = nullptr;
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
                            uint64_t size) noexcept = nullptr;
+  bool (*produces)(ColumnOutput output) noexcept = nullptr;
+  bool (*fetches)(ColumnOutput output) noexcept = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
 };
 

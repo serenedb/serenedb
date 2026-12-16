@@ -282,6 +282,8 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
                    });
 }
 
+constexpr bool ProducesAll(ColumnOutput) noexcept { return true; }
+
 template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = InitScan,
@@ -289,6 +291,8 @@ constexpr DecompressionFunction kDecompression{
   .select = Select<T>,
   .filter = Filter<T>,
   .fetch_rows = FetchRows<T>,
+  .produces = ProducesAll,
+  .fetches = ProducesAll,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
 };

@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/await.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/network/stream.hpp>
@@ -752,7 +753,7 @@ size_t Stream::TakeInput(char* out, size_t size) noexcept {
 }
 
 int Stream::ReadCipher(char* out, int size, BIO* bio) {
-  if (_read_armed.load(std::memory_order_acquire)) {
+  if (_tls_lock == nullptr && _read_armed.load(std::memory_order_acquire)) {
     BIO_set_retry_read(bio);
     return -1;
   }
@@ -766,17 +767,25 @@ int Stream::ReadCipher(char* out, int size, BIO* bio) {
   if (_input_eof) {
     return 0;
   }
+  if (_cipher_budget == 0) {
+    BIO_set_retry_read(bio);
+    return -1;
+  }
   const bool staged = SSL_in_init(_ssl) != 0;
   if (!staged) {
     _input.reset();
   } else if (!_input) {
     _input = std::make_unique_for_overwrite<char[]>(kInputSize);
   }
-  const auto got =
-    ::recv(_socket.native_handle(), staged ? _input.get() : out,
-           staged ? kInputSize : static_cast<size_t>(size), MSG_DONTWAIT);
+  const auto got = ::recv(
+    _socket.native_handle(), staged ? _input.get() : out,
+    staged ? kInputSize : std::min(static_cast<size_t>(size), _cipher_budget),
+    MSG_DONTWAIT);
   if (got > 0) {
     _received += static_cast<size_t>(got);
+    if (_cipher_chunk != 0) {
+      _cipher_budget -= std::min(_cipher_budget, static_cast<size_t>(got));
+    }
     if (staged) {
       _input_begin = 0;
       _input_end = static_cast<size_t>(got);
@@ -881,6 +890,34 @@ Stream::Status Stream::TryRead(std::span<char> into, size_t& read) {
   }
   FailErrno("Recv failure", errno);
   return Status::Failed;
+}
+
+Stream::Status Stream::DecryptInto(std::span<char> into, size_t& read,
+                                   bool& contended) {
+  read = 0;
+  while (read != into.size()) {
+    SDB_IF_FAILURE("tls_decrypt_contended") {
+      contended = true;
+      return Status::Again;
+    }
+    if (!_tls_lock->TryLock()) {
+      contended = true;
+      return Status::Again;
+    }
+    size_t got = 0;
+    const auto status = TryRead(into.subspan(read), got);
+    _tls_lock->Unlock();
+    read += got;
+    if (status != Status::Done) {
+      return status;
+    }
+  }
+  return Status::Done;
+}
+
+bool Stream::TlsBuffered() {
+  absl::MutexLock lock{_tls_lock};
+  return _input_begin != _input_end || SSL_has_pending(_ssl) == 1;
 }
 
 Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,

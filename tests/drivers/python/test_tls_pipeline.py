@@ -7,6 +7,7 @@ import struct
 import time
 from pathlib import Path
 
+import psycopg
 import pytest
 from serened import Serened  # type: ignore[import-untyped]
 
@@ -30,9 +31,7 @@ class _Server(Serened):
                 f"--tls_cert={CERT}", f"--tls_key={CERT}"]
 
 
-@pytest.fixture(scope="module")
-def server(tmp_path_factory):
-    root = tmp_path_factory.mktemp("tls_pipeline")
+def _serve(root: Path):
     serened = _Server(SERENED_BIN, datadir_root=str(root),
                       log_path=str(root / "serened.log"), http="api=es")
     serened.start()
@@ -40,6 +39,16 @@ def server(tmp_path_factory):
         yield serened
     finally:
         serened.stop()
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    yield from _serve(tmp_path_factory.mktemp("tls_pipeline"))
+
+
+@pytest.fixture()
+def own_tls_server(tmp_path):
+    yield from _serve(tmp_path)
 
 
 class _Tls:
@@ -59,6 +68,10 @@ class _Tls:
                 self._flush()
                 self._fill()
         self._flush()
+
+    @property
+    def session(self) -> ssl.SSLSession:
+        return self._tls.session
 
     def write(self, *records: bytes) -> None:
         for record in records:
@@ -84,6 +97,19 @@ class _Tls:
         data = self._sock.recv(65536)
         assert data, "the server closed the connection"
         self._incoming.write(data)
+
+
+class _Plain:
+    def __init__(self, sock: socket.socket) -> None:
+        self._sock = sock
+
+    def write(self, *records: bytes) -> None:
+        self._sock.sendall(b"".join(records))
+
+    def read(self) -> bytes:
+        data = self._sock.recv(65536)
+        assert data, "the server closed the connection"
+        return data
 
 
 def _message(kind: bytes, payload: bytes) -> bytes:
@@ -114,6 +140,22 @@ def test_pipelined_queries_whose_records_arrive_together_are_all_answered(server
         rest = _ready_for_query(tls, b"", 1)
         tls.write(_message(b"Q", b"SELECT 1\0"), _message(b"Q", b"SELECT 2\0"))
         _ready_for_query(tls, rest, 2)
+
+
+def test_session_tickets_go_to_https_clients_only(server):
+    with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
+        sock.sendall(struct.pack("!II", 8, 80877103))
+        assert sock.recv(1) == b"S"
+        tls = _Tls(sock)
+        params = b"user\0postgres\0database\0postgres\0\0"
+        tls.write(struct.pack("!II", len(params) + 8, 196608) + params)
+        _ready_for_query(tls, b"", 1)
+        assert not tls.session.has_ticket
+    with socket.create_connection(("127.0.0.1", server.http_port), timeout=10) as sock:
+        tls = _Tls(sock)
+        tls.write(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        assert b"HTTP/1.1 " in tls.read()
+        assert tls.session.has_ticket
 
 
 def test_pipelined_requests_whose_records_arrive_together_are_all_answered(server):
@@ -167,7 +209,7 @@ def test_a_large_result_to_a_slow_reader_arrives_whole(server):
         assert _rows(tls, rest)[0] == 10000
 
 
-def test_drives_that_start_behind_unsent_results_send_them_all(server):
+def _pipelined_results_arrive_whole(server) -> None:
     sock, tls, rest = _slow_reader(server)
     with sock:
         small = _message(b"Q", b"SELECT repeat('x', 1000) FROM generate_series(1, 60)\0")
@@ -179,3 +221,161 @@ def test_drives_that_start_behind_unsent_results_send_them_all(server):
             rows, buffer = _rows(tls, buffer, pause=0.0005)
             counts.append(rows)
         assert counts == [60] * 40 + [10000]
+
+
+def test_drives_that_start_behind_unsent_results_send_them_all(server):
+    _pipelined_results_arrive_whole(server)
+
+
+def _last_row(stream, buffer: bytes) -> tuple[list[bytes], bytes]:
+    row: list[bytes] = []
+    data = bytearray(buffer)
+    while True:
+        at = 0
+        while len(data) - at >= 5:
+            (length,) = struct.unpack_from("!I", data, at + 1)
+            if len(data) - at < length + 1:
+                break
+            kind = data[at]
+            body = bytes(data[at + 5:at + 1 + length])
+            at += length + 1
+            assert kind != ord("E"), body
+            if kind == ord("D"):
+                (columns,) = struct.unpack_from("!H", body, 0)
+                row, pos = [], 2
+                for _ in range(columns):
+                    (size,) = struct.unpack_from("!i", body, pos)
+                    row.append(body[pos + 4:pos + 4 + size])
+                    pos += 4 + size
+            elif kind == ord("Z"):
+                return row, bytes(data[at:])
+        del data[:at]
+        data += stream.read()
+
+
+def _in_pieces(messages: list[bytes]):
+    for message in messages:
+        for at in range(0, len(message), 1 << 17):
+            yield message[at:at + (1 << 17)]
+    yield _message(b"c", b"")
+
+
+def _mostly_at_once(messages: list[bytes]):
+    for message in messages:
+        cut = len(message) * 9 // 10
+        yield message[:cut]
+        yield message[cut:]
+    yield _message(b"c", b"")
+
+
+def _header_then_burst(messages: list[bytes]):
+    for message in messages:
+        yield message[:1 << 16]
+        yield message[1 << 16:(1 << 16) + (600 << 10)]
+        yield message[(1 << 16) + (600 << 10):]
+    yield _message(b"c", b"")
+
+
+def _rest_at_once(messages: list[bytes]):
+    yield messages[0][:1 << 16]
+    yield messages[0][1 << 16:1 << 17]
+    yield messages[0][1 << 17:] + b"".join(messages[1:]) + _message(b"c", b"")
+
+
+@pytest.mark.parametrize(
+    "pieces", [_in_pieces, _mostly_at_once, _header_then_burst, _rest_at_once],
+    ids=["in_pieces", "mostly_at_once", "header_then_burst", "rest_at_once"])
+@pytest.mark.parametrize("tls", [False, True], ids=["plain", "tls"])
+def test_copy_messages_larger_than_a_read_end_the_copy(server, tls, pieces):
+    _copy_large_messages(server, tls, pieces)
+
+
+@pytest.mark.parametrize("tls", [False, True], ids=["plain", "tls"])
+def test_streamed_copies_take_the_next_query(server, tls):
+    sock = socket.create_connection(("127.0.0.1", server.port), timeout=30)
+    with sock:
+        if tls:
+            sock.sendall(struct.pack("!II", 8, 80877103))
+            assert sock.recv(1) == b"S"
+            stream = _Tls(sock)
+        else:
+            stream = _Plain(sock)
+        params = b"user\0postgres\0database\0postgres\0\0"
+        stream.write(struct.pack("!II", len(params) + 8, 196608) + params)
+        rest = _ready_for_query(stream, b"", 1)
+        table = f"streamed_copy_{'tls' if tls else 'plain'}"
+        stream.write(_message(b"Q", f"CREATE TABLE {table}(a BIGINT)\0".encode()))
+        rest = _ready_for_query(stream, rest, 1)
+        lines = b"".join(b"%d\n" % i for i in range(150000))
+        message = _message(b"d", lines[:lines.rindex(b"\n", 0, 1 << 20) + 1])
+        count = message.count(b"\n")
+        for _ in range(5):
+            stream.write(_message(b"Q", f"TRUNCATE {table}\0".encode()))
+            rest = _ready_for_query(stream, rest, 1)
+            stream.write(_message(b"Q", f"COPY {table} FROM STDIN\0".encode()),
+                         *([message] * 64), _message(b"c", b""))
+            rest = _ready_for_query(stream, rest, 1)
+            stream.write(_message(b"Q", f"SELECT count(*) FROM {table}\0".encode()))
+            row, rest = _last_row(stream, rest)
+            assert row == [str(count * 64).encode()]
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("tls", [False, True], ids=["plain", "tls"])
+def test_copies_the_session_reads_to_the_end_take_the_next_query(own_tls_server,
+                                                                 tls):
+    with psycopg.connect(host="127.0.0.1", port=own_tls_server.port,
+                         user="postgres", dbname="postgres",
+                         autocommit=True) as conn:
+        conn.execute("SET sdb_faults='recv_read_ahead_off'")
+    _copy_large_messages(own_tls_server, tls, _rest_at_once)
+
+
+def _copy_large_messages(server, tls, pieces) -> None:
+    sock = socket.create_connection(("127.0.0.1", server.port), timeout=30)
+    with sock:
+        if tls:
+            sock.sendall(struct.pack("!II", 8, 80877103))
+            assert sock.recv(1) == b"S"
+            stream = _Tls(sock)
+        else:
+            stream = _Plain(sock)
+        params = b"user\0postgres\0database\0postgres\0\0"
+        stream.write(struct.pack("!II", len(params) + 8, 196608) + params)
+        rest = _ready_for_query(stream, b"", 1)
+        table = f"large_copy_{'tls' if tls else 'plain'}_{pieces.__name__[1:]}"
+        stream.write(_message(b"Q", f"CREATE TABLE {table}(a BIGINT)\0".encode()))
+        rest = _ready_for_query(stream, rest, 1)
+        lines = b"".join(b"%d\n" % i for i in range(400000))
+        messages = []
+        at = 0
+        while at < len(lines):
+            end = min(len(lines), at + (1 << 20))
+            if end < len(lines):
+                end = lines.rindex(b"\n", at, end) + 1
+            messages.append(_message(b"d", lines[at:end]))
+            at = end
+        stream.write(_message(b"Q", f"COPY {table} FROM STDIN\0".encode()))
+        for piece in pieces(messages):
+            time.sleep(0.02)
+            stream.write(piece)
+        rest = _ready_for_query(stream, rest, 1)
+        stream.write(_message(b"Q", f"SELECT count(*), sum(a) FROM {table}\0".encode()))
+        row, _ = _last_row(stream, rest)
+        assert row == [b"400000", b"79999800000"]
+
+
+@pytest.mark.faults
+def test_reads_the_io_thread_leaves_to_the_session_arrive_whole(own_tls_server):
+    with psycopg.connect(host="127.0.0.1", port=own_tls_server.port,
+                         user="postgres", dbname="postgres", sslmode="require",
+                         autocommit=True) as conn:
+        conn.execute("SET sdb_faults='tls_decrypt_contended'")
+        conn.execute("CREATE TABLE t(a BIGINT, b BIGINT)")
+        rows = b"".join(b"%d,%d\n" % (i, i * 2) for i in range(200000))
+        with conn.cursor().copy("COPY t FROM STDIN (FORMAT csv)") as copy:
+            for at in range(0, len(rows), 65536):
+                copy.write(rows[at:at + 65536])
+        assert conn.execute("SELECT count(*), sum(a), sum(b) FROM t").fetchone() == (
+            200000, 19999900000, 39999800000)
+    _pipelined_results_arrive_whole(own_tls_server)

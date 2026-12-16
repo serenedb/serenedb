@@ -98,6 +98,11 @@ SslContext BuildServerTlsContext(const TlsOptions& options) {
   SSL_CTX_set_options(native, SSL_OP_CIPHER_SERVER_PREFERENCE |
                                 SSL_OP_NO_RENEGOTIATION |
                                 SSL_OP_NO_COMPRESSION);
+  if (options.alpn == AlpnProtocol::Postgresql) {
+    SSL_CTX_set_options(native, SSL_OP_NO_TICKET);
+    SSL_CTX_set_num_tickets(native, 0);
+    SSL_CTX_set_session_cache_mode(native, SSL_SESS_CACHE_OFF);
+  }
   // TLS 1.2 cipher list + key-exchange groups come from --tls_ciphers /
   // --tls_groups (their defaults carry the values). TLS 1.3 suites are fixed by
   // OpenSSL and always on.

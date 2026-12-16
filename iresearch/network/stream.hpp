@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -85,7 +86,10 @@ class Stream final {
   IoExecutor& Executor() noexcept { return _io; }
   bool IsOpen() const noexcept { return _socket.is_open(); }
   bool IsTls() const noexcept { return _ssl != nullptr; }
-  bool ReadsInto() const noexcept { return _ssl == nullptr && !_injected; }
+  bool ReadsInto() const noexcept {
+    return _tls_lock != nullptr || (_ssl == nullptr && !_injected);
+  }
+  void DecryptOnIo(absl::Mutex& lock) noexcept { _tls_lock = &lock; }
   SSL* Tls() const noexcept { return _ssl; }
   void Close() noexcept;
 
@@ -107,6 +111,23 @@ class Stream final {
   Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read,
                    absl::FunctionRef<bool(std::span<const char>)> enough);
   void HoldReads() noexcept;
+  void KeepUnread(size_t low_water, size_t chunk) noexcept {
+    if (_cipher_chunk == 0) {
+      _cipher_budget = chunk;
+    }
+    _cipher_chunk = chunk;
+    _keep_low_water = low_water;
+    LowWater(low_water);
+  }
+  void ReadAll() noexcept {
+    if (_cipher_chunk == 0 && _keep_low_water == 1) {
+      return;
+    }
+    _cipher_chunk = 0;
+    _cipher_budget = std::numeric_limits<size_t>::max();
+    _keep_low_water = 1;
+    LowWater(1);
+  }
   void Wake();
   void Interrupt();
   ptrdiff_t ReadSome(std::span<char> into);
@@ -133,8 +154,20 @@ class Stream final {
 
   template<typename Deliver, typename Handler>
   void ArmRead(std::span<char> into, Deliver&& deliver, Handler&& handler) {
-    LowWater(1);
+    LowWater(_keep_low_water);
     _read_armed.store(true, std::memory_order_relaxed);
+    if (_tls_lock != nullptr) {
+      TlsReadOp<std::decay_t<Deliver>, std::decay_t<Handler>> op{
+        this, into, std::forward<Deliver>(deliver),
+        std::forward<Handler>(handler)};
+      if (TlsBuffered()) {
+        asio_ns::post(_socket.get_executor(),
+                      [op = std::move(op)]() mutable { op({}, 0); });
+      } else {
+        WaitReadable(std::move(op));
+      }
+      return;
+    }
     ReadOp<std::decay_t<Deliver>, std::decay_t<Handler>> op{
       this, std::forward<Deliver>(deliver), std::forward<Handler>(handler)};
     if (!ReadsInto()) {
@@ -210,6 +243,53 @@ class Stream final {
     }
   };
 
+  template<typename Deliver, typename Handler>
+  struct TlsReadOp {
+    Stream* stream;
+    std::span<char> into;
+    Deliver deliver;
+    Handler handler;
+
+    void operator()(const asio_ns::error_code& ec, size_t) {
+      if (stream->_cipher_chunk != 0) {
+        stream->_cipher_budget = stream->_cipher_chunk;
+      }
+      auto code = ec;
+      for (;;) {
+        size_t read = 0;
+        auto status = Status::Done;
+        bool contended = false;
+        if (!code) {
+          status = stream->DecryptInto(into, read, contended);
+          if (read == 0 && !contended) {
+            if (status == Status::Again) {
+              stream->WaitReadable(std::move(*this));
+              return;
+            }
+            if (status == Status::End) {
+              code = asio_ns::error::eof;
+            } else {
+              code = asio_ns::error::connection_aborted;
+            }
+          }
+        }
+        const std::span<char> next =
+          read == 0 && contended ? std::span<char>{} : deliver(code, read);
+        if (next.empty() || contended) {
+          stream->_read_armed.store(false, std::memory_order_release);
+          handler(code, read);
+          return;
+        }
+        handler(code, read);
+        into = next;
+        if (status == Status::Again) {
+          stream->WaitReadable(std::move(*this));
+          return;
+        }
+      }
+    }
+  };
+
   template<typename Handler>
   void WaitReadable(Handler&& handler) {
     _socket.async_wait(
@@ -245,6 +325,8 @@ class Stream final {
   bool FailErrno(std::string_view what, int error);
   bool Settle();
   Status RunTls(int result);
+  Status DecryptInto(std::span<char> into, size_t& read, bool& contended);
+  bool TlsBuffered();
   size_t TakeInput(char* out, size_t size) noexcept;
   int ReadCipher(char* out, int size, BIO* bio);
   int WriteCipher(const char* in, int size);
@@ -253,6 +335,7 @@ class Stream final {
   IoExecutor& _io;
   Socket _socket;
   SSL* _ssl = nullptr;
+  absl::Mutex* _tls_lock = nullptr;
   std::unique_ptr<char[]> _input;
   size_t _input_begin = 0;
   size_t _input_end = 0;
@@ -272,6 +355,9 @@ class Stream final {
   Clock::time_point _deadline = Clock::time_point::max();
   std::atomic<Clock::rep> _progress = 0;
   int _low_water = 1;
+  size_t _keep_low_water = 1;
+  size_t _cipher_chunk = 0;
+  size_t _cipher_budget = std::numeric_limits<size_t>::max();
   int _io_errno = 0;
   const char* _io_what = "";
   asio_ns::error_code _code;

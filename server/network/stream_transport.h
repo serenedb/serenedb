@@ -62,6 +62,11 @@ inline constexpr size_t kReadBlock = 16 * 1024;
 
 inline constexpr size_t kReadAheadBytes = 256 << 10;
 
+inline constexpr size_t kExpectMin = 256 << 10;
+inline constexpr size_t kExpectMax = 1 << 20;
+inline constexpr size_t kExpectSlack = 80 << 10;
+inline constexpr size_t kExpectChunk = 256 << 10;
+
 // Send-side write-behind: committed bytes auto-start a socket write once this
 // many accumulate since the last write, so encoding the next rows overlaps the
 // write of the earlier ones. 64K measured best across narrow / wide / nested
@@ -312,6 +317,10 @@ class StreamTransport : public TransportBase {
     _reader.store(reader, std::memory_order_release);
   }
 
+  void ExpectMessageEnd(size_t end) noexcept {
+    _message_end.store(end, std::memory_order_release);
+  }
+
   bool Proxied() const noexcept { return _proxy_client.has_value(); }
 
   yaclib::Task<bool> Handshake(SSL_CTX* context) {
@@ -342,6 +351,7 @@ class StreamTransport : public TransportBase {
         while (_stream.WriteArmed() && !SendBroken()) {
           co_await Park();
         }
+        _stream.DecryptOnIo(_tls_lock);
         co_return !SendBroken();
       }
       if (status != Status::Again) {
@@ -597,6 +607,7 @@ class StreamTransport : public TransportBase {
   }
 
   void ArmRead() {
+    ExpectMessage();
     auto into = ReserveRead();
     _stream.ArmRead(
       {reinterpret_cast<char*>(into.data()), into.size()},
@@ -613,6 +624,10 @@ class StreamTransport : public TransportBase {
           Stop();
           return {};
         }
+        if (direct) {
+          ExpectMessage();
+        }
+        SDB_IF_FAILURE("recv_read_ahead_off") { return {}; }
         if (!direct || !_read_ahead.load(std::memory_order_acquire) ||
             SendBroken() || _recv.Backlog() >= kReadAheadBytes) {
           return {};
@@ -628,6 +643,18 @@ class StreamTransport : public TransportBase {
           _task->RequestRun();
         }
       });
+  }
+
+  void ExpectMessage() {
+    const auto end = _message_end.load(std::memory_order_acquire);
+    const auto committed = _recv.TotalCommitted();
+    const size_t slack = _stream.IsTls() ? kExpectSlack : 0;
+    if (end > committed + slack + kExpectMin) {
+      _stream.KeepUnread(std::min(end - committed - slack, kExpectMax),
+                         kExpectChunk);
+    } else {
+      _stream.ReadAll();
+    }
   }
 
   void OnSendViewReady(message::SequenceView view) {
@@ -681,14 +708,14 @@ class StreamTransport : public TransportBase {
       Stop();
       return false;
     }
-    switch (TryWriteLocked()) {
+    switch (TryWriteLocked([this] {
+      return [this, self = Self().shared_from_this()](
+               const asio_ns::error_code& ec, size_t) { OnViewWritten(ec); };
+    })) {
       case Status::Done:
         _send_written.fetch_add(_view_bytes, std::memory_order_release);
         return true;
       case Status::Again:
-        _stream.ArmWrite(
-          [this, self = Self().shared_from_this()](
-            const asio_ns::error_code& ec, size_t) { OnViewWritten(ec); });
         return false;
       default:
         Stop();
@@ -718,9 +745,14 @@ class StreamTransport : public TransportBase {
     _task->RequestRun();
   }
 
-  Status TryWriteLocked() {
+  template<typename MakeOnWritten>
+  Status TryWriteLocked(MakeOnWritten make_on_written) {
     absl::MutexLockMaybe lock{_stream.IsTls() ? &_tls_lock : nullptr};
-    return _stream.TryWrite();
+    const auto status = _stream.TryWrite();
+    if (status == Status::Again) {
+      _stream.ArmWrite(make_on_written());
+    }
+    return status;
   }
 
   yaclib::Future<> WriterLoop() {
@@ -743,17 +775,17 @@ class StreamTransport : public TransportBase {
     if (_stream.WriteArmed() || _stream.PendingOutput() == 0) {
       return true;
     }
-    switch (TryWriteLocked()) {
+    switch (TryWriteLocked([this] {
+      return [this, self = Self().shared_from_this()](
+               const asio_ns::error_code& ec, size_t) {
+        if (ec) {
+          Stop();
+        }
+        _task->RequestRun();
+      };
+    })) {
       case Status::Done:
-        return true;
       case Status::Again:
-        _stream.ArmWrite([this, self = Self().shared_from_this()](
-                           const asio_ns::error_code& ec, size_t) {
-          if (ec) {
-            Stop();
-          }
-          _task->RequestRun();
-        });
         return true;
       default:
         Stop();
@@ -796,6 +828,7 @@ class StreamTransport : public TransportBase {
   std::atomic<size_t> _read_block{kReadBlock};
   std::atomic<size_t> _read_chunk{0};
   std::atomic<bool> _read_ahead{false};
+  std::atomic<size_t> _message_end{0};
   std::atomic<bool> _resume{false};
   size_t _view_bytes = 0;
   std::atomic<Sender> _sender{Sender::Caller};

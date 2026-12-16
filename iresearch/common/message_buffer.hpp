@@ -311,6 +311,10 @@ public:
 		return _total_committed.load(std::memory_order_relaxed);
 	}
 
+	size_t TotalConsumed() const {
+		return _total_consumed.load(std::memory_order_relaxed);
+	}
+
 	void Flush();
 	Chain ReleaseChain();
 	void SpliceCommitted(Chain &&chain, bool need_flush);

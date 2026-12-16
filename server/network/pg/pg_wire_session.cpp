@@ -1579,6 +1579,9 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
     uint64_t body = head->length - irs::pg::kInt32;
 
     if (type == PQ_MSG_COPY_DATA) {
+      if (body > kExpectMin) {
+        this->ExpectMessageEnd(this->_recv.TotalConsumed() + body);
+      }
       SDB_IF_FAILURE("copy_feeder_throw") {
         THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
       }

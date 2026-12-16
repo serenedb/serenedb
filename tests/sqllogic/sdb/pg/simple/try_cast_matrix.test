@@ -328,13 +328,13 @@ id	t	t_ns	tz_fails	ns_t	ns_t_ns	ns_tz_fails	ms_t	s_t
 2	NULL	NULL	t	NULL	NULL	t	NULL	NULL
 3	12:34:56	12:34:56	f	12:34:56	12:34:56	f	12:34:56	12:34:56
 
-statement error (22P02)
+statement error (22008)
 SELECT ts::TIME FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME of infinite TIMESTAMP when casting from source column ts
 
 
-statement error (22P02)
+statement error (22008)
 SELECT ts::TIMESTAMP_NS::TIME_NS FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
@@ -350,25 +350,25 @@ id	ms_t_ns	ms_tz_fails	s_t_ns	s_tz_fails
 2	NULL	t	NULL	t
 3	12:34:56	f	12:34:56	f
 
-statement error (22P02)
+statement error (22008)
 SELECT ts::TIMESTAMP_MS::TIME_NS FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
 
 
-statement error (22P02)
+statement error (22008)
 SELECT ts::TIMESTAMP_MS::TIMETZ FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME of infinite TIMESTAMP
 
 
-statement error (22P02)
+statement error (22008)
 SELECT ts::TIMESTAMP_S::TIME_NS FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
 
 
-statement error (22P02)
+statement error (22008)
 SELECT ts::TIMESTAMP_S::TIMETZ FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME of infinite TIMESTAMP

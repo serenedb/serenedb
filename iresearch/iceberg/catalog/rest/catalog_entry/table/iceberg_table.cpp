@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -891,6 +891,7 @@ void IcebergTable::SetLoadTableResult(const rest_api_objects::LoadTableResult &l
 	storage_credentials.clear();
 
 	if (auto &credentials = load_table_result.storage_credentials) {
+		irs::containers::ReserveMore(storage_credentials, credentials->size());
 		for (auto &credential : *credentials) {
 			storage_credentials.push_back(credential.Copy());
 		}

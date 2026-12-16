@@ -129,10 +129,12 @@ struct QualifiedName {
 		if (path.size() < 2) {
 			return QualifiedName(std::move(catalog), Identifier(), Name());
 		}
+		const idx_t first = path.size() >= 3 ? 1 : 0;
 		std::vector<Identifier> qualification;
+		qualification.reserve(path.size() - first);
 		qualification.push_back(std::move(catalog));
 		// keep the (possibly nested) schema path, skipping the catalog component when the name is fully qualified
-		for (idx_t i = path.size() >= 3 ? 1 : 0; i + 1 < path.size(); i++) {
+		for (idx_t i = first; i + 1 < path.size(); i++) {
 			qualification.push_back(path[i]);
 		}
 		return QualifiedName(std::move(qualification), Name());

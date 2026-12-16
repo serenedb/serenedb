@@ -358,8 +358,10 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
     .content_type = "",
     .timed = true,
     .bulk = true};
+  const auto pieces = state.keys->Body();
+  request.body.reserve(pieces.size() + 2);
   request.body.emplace_back(head);
-  for (const auto piece : state.keys->Body()) {
+  for (const auto piece : pieces) {
     request.body.push_back(piece);
   }
   request.body.emplace_back(tail);

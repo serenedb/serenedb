@@ -479,7 +479,10 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   }
   irs::doc_id_t rank = 0;
   const auto first_map = w.own_maps.size();
-  for (const auto& segment : trx->Flush(/*sync=*/true)) {
+  const auto flushed = trx->Flush(/*sync=*/true);
+  irs::containers::ReserveMore(w.own_maps, flushed.size());
+  irs::containers::ReserveMore(w.own_segments, flushed.size());
+  for (const auto& segment : flushed) {
     const auto docs = segment.segment->Docs();
     w.own_maps.push_back({
       .source = rows_id,
@@ -1811,6 +1814,7 @@ std::shared_ptr<const StoreVersion> Writes::VerifyAllReferences(
   const auto read = table.Storage()->Read(
     own == _writes.end() ? OwnWrites{} : OwnOf(own->second));
   std::vector<KeyProbe::Segment> segments;
+  segments.reserve(read.Version().Segments().size());
   for (const auto& segment : read.Version().Segments()) {
     segments.push_back({.sub = segment});
   }
@@ -1858,6 +1862,7 @@ void Writes::VerifyUniqueKey(duckdb::ClientContext& context,
   const auto& store = table.Storage();
   auto read = LatestView(context, *store);
   std::vector<KeyProbe::Segment> segments;
+  segments.reserve(read.Version().Segments().size());
   for (const auto& segment : read.Version().Segments()) {
     segments.push_back({.sub = segment});
   }

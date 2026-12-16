@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
 

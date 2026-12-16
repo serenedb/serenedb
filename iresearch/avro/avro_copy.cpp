@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_copy.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_binary.hpp"
 #include "iresearch/formats/field_ids.hpp"
 #include "iresearch/avro/read_avro.hpp"

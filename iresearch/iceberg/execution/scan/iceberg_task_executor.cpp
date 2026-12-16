@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/execution/scan/iceberg_task_executor.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"

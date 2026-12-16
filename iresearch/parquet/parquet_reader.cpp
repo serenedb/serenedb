@@ -1,4 +1,3 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 
 #include <absl/algorithm/container.h>
@@ -8,6 +7,7 @@
 #include <string.h>
 #include <vector>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
@@ -1794,6 +1794,7 @@ void ParquetReader::InitializeScan(ClientContext &context, ParquetReaderScanStat
 		if (!state.filter_order) {
 			state.adaptive_filter_cache.InitializeAdaptiveFilter(context, *this);
 		}
+		irs::containers::ReserveMore(state.scan_filters, filters->FilterCount());
 		for (auto &entry : *filters) {
 			const idx_t column = entry.GetIndex();
 			if (column >= state.column_scan_filters.size()) {

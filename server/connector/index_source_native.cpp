@@ -84,6 +84,7 @@ NativeIndexSource::NativeIndexSource(
   }
   if (HasDerivedColumns()) {
     std::vector<duckdb::LogicalType> types;
+    types.reserve(_source->GetColumnIds().size());
     for (const auto& column : _source->GetColumnIds()) {
       types.push_back(_source->GetColumnType(column));
     }

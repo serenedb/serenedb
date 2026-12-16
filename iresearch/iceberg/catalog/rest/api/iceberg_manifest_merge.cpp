@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/string_util.hpp"
 #include <map>

@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"

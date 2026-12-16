@@ -50,6 +50,8 @@
   !defined(ABSL_HAVE_THREAD_SANITIZER) && !defined(ABSL_HAVE_MEMORY_SANITIZER)
 #define IRS_REMAP_EXECUTABLE 1
 #include <emmintrin.h>
+
+#include "iresearch/utils/containers/reserve.hpp"
 #endif
 
 #ifndef MADV_POPULATE_READ
@@ -142,6 +144,8 @@ void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
   constexpr uintptr_t kChunk = uintptr_t{2} << 20;
   std::vector<Mapping> chunks;
   for (const auto& mapping : mappings) {
+    irs::containers::ReserveMore(
+      chunks, (mapping.end - mapping.begin + kChunk - 1) / kChunk);
     for (auto at = mapping.begin; at < mapping.end; at += kChunk) {
       chunks.push_back(
         {.begin = at, .end = std::min(at + kChunk, mapping.end)});

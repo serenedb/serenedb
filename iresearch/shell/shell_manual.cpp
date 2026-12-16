@@ -1,4 +1,3 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_manual.hpp"
 
 #include <absl/strings/ascii.h>
@@ -8,6 +7,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "utf8proc_wrapper.hpp"
 

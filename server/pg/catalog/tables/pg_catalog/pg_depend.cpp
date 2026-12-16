@@ -111,6 +111,9 @@ void CollectRule(duckdb::QueryNode& node, std::vector<RuleScope>& scopes,
       if (ref.type == duckdb::TableReferenceType::BASE_TABLE) {
         scopes[scope].tables.emplace_back(&ref.Cast<duckdb::BaseTableRef>());
       } else if (ref.type == duckdb::TableReferenceType::JOIN) {
+        irs::containers::ReserveMore(
+          scopes[scope].joined,
+          ref.Cast<duckdb::JoinRef>().using_columns.size());
         for (const auto& column : ref.Cast<duckdb::JoinRef>().using_columns) {
           scopes[scope].joined.emplace_back(&column);
         }

@@ -8,6 +8,7 @@
 
 #include <limits>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
@@ -460,6 +461,7 @@ PostgresType PostgresUtils::CreateEmptyPostgresType(const LogicalType &type) {
 	PostgresType result;
 	switch (type.id()) {
 	case LogicalTypeId::STRUCT:
+		irs::containers::ReserveMore(result.children, StructType::GetChildTypes(type).size());
 		for (auto &child_type : StructType::GetChildTypes(type)) {
 			result.children.push_back(CreateEmptyPostgresType(child_type.second));
 		}

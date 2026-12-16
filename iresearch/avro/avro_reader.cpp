@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/types/decimal.hpp"

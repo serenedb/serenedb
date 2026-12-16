@@ -649,8 +649,10 @@ class Session {
   }
 
   std::string RenderIndex(const duckdb_shell::DocsRequest& request) {
+    const auto sections = TopSections(*request.instance);
     std::vector<Choice> choices;
-    for (const auto& [name, count] : TopSections(*request.instance)) {
+    choices.reserve(sections.size());
+    for (const auto& [name, count] : sections) {
       choices.push_back({.title = absl::StrCat(name, " (", count, ")"),
                          .path = name,
                          .directory = !LooksLikePath(name)});

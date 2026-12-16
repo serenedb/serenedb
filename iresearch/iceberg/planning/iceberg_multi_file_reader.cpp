@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/logging/logger.hpp"

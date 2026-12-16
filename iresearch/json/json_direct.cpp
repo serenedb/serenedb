@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_direct.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_geojson.hpp"
 #include "iresearch/json/json_scalar.hpp"

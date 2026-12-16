@@ -98,6 +98,7 @@ std::string CreateTableSql(std::string_view database, CreateTableInfo& info) {
         keys.push_back(
           columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName());
       } else {
+        irs::containers::ReserveMore(keys, unique.GetColumnNames().size());
         for (const auto& name : unique.GetColumnNames()) {
           keys.push_back(name.GetIdentifierName());
         }

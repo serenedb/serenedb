@@ -1,7 +1,7 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/value_parsers.hpp"

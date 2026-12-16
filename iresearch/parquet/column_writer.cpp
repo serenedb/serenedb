@@ -1,4 +1,3 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/column_writer.hpp"
 
 #include <cmath>
@@ -6,6 +5,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
 #include "iresearch/parquet/writer/array_column_writer.hpp"
 #include "iresearch/parquet/writer/boolean_column_writer.hpp"

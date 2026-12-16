@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"

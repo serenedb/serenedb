@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/metadata/sort/iceberg_sort_order.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 
 namespace duckdb {

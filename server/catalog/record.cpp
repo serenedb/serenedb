@@ -584,12 +584,16 @@ void TableKeys(const duckdb::AlterTableInfo& alter,
   };
   switch (alter.alter_table_type) {
     case duckdb::AlterTableType::SET_TABLE_OPTIONS:
+      irs::containers::ReserveMore(
+        keys, alter.Cast<duckdb::SetTableOptionsInfo>().table_options.size());
       for (const auto& [name, value] :
            alter.Cast<duckdb::SetTableOptionsInfo>().table_options) {
         keys.push_back(OptionKey(name));
       }
       break;
     case duckdb::AlterTableType::RESET_TABLE_OPTIONS:
+      irs::containers::ReserveMore(
+        keys, alter.Cast<duckdb::ResetTableOptionsInfo>().table_options.size());
       for (const auto& name :
            alter.Cast<duckdb::ResetTableOptionsInfo>().table_options) {
         keys.push_back(OptionKey(name.GetIdentifierName()));
@@ -664,12 +668,16 @@ std::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
     case duckdb::AlterType::ALTER_INDEX: {
       const auto& alter = info.Cast<duckdb::AlterIndexInfo>();
       if (alter.alter_index_type == duckdb::AlterIndexType::SET_INDEX_OPTIONS) {
+        irs::containers::ReserveMore(
+          keys, alter.Cast<duckdb::SetIndexOptionsInfo>().options.size());
         for (const auto& [name, value] :
              alter.Cast<duckdb::SetIndexOptionsInfo>().options) {
           keys.push_back(OptionKey(name));
         }
       } else if (alter.alter_index_type ==
                  duckdb::AlterIndexType::RESET_INDEX_OPTIONS) {
+        irs::containers::ReserveMore(
+          keys, alter.Cast<duckdb::ResetIndexOptionsInfo>().options.size());
         for (const auto& name :
              alter.Cast<duckdb::ResetIndexOptionsInfo>().options) {
           keys.push_back(OptionKey(name.GetIdentifierName()));
@@ -1310,6 +1318,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
     return search::Empty(section.delta);
   });
   CatalogRecord record;
+  record.changes.reserve(changes.size());
   for (const auto* change : changes) {
     auto& subject = change->Subject();
     auto& written = record.changes.emplace_back(ChangeRecord{
@@ -1328,6 +1337,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
         Supersedes(*DeserializeAlter(context, alter), subject);
     }
   }
+  record.lsns.reserve(transaction.LsnUpdates().size());
   for (const auto& update : transaction.LsnUpdates()) {
     record.lsns.push_back({
       .catalog = Owner(*update.entry).RecordId(),

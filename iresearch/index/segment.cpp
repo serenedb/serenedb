@@ -35,6 +35,7 @@
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/group_commit.hpp"
 #include "iresearch/utils/log.hpp"
 
@@ -68,8 +69,10 @@ GroupCommit<SyncFiles>& FlushSyncs() {
 
 void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
                   std::string_view name, uint8_t kinds) {
+  const auto files = SegmentFileNames(name, kinds);
   std::vector<std::string> paths;
-  for (const auto& file : SegmentFileNames(name, kinds)) {
+  paths.reserve(files.size());
+  for (const auto& file : files) {
     paths.push_back(fs.JoinPath(root, file));
   }
   if (paths.empty()) {
@@ -189,7 +192,9 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   const auto& directory = segments.front().segment->Directory();
   SyncFiles files{.fs = &directory.Fs()};
   for (const auto& [segment, deleted] : segments) {
-    for (const auto& name : SegmentFileNames(segment->Files())) {
+    const auto names = SegmentFileNames(segment->Files());
+    irs::containers::ReserveMore(files.paths, names.size());
+    for (const auto& name : names) {
       files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));
     }
   }

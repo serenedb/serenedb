@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_scan_planning.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
@@ -259,6 +259,8 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
                         PlanningAccumulator &result) {
 	std::vector<idx_t> local_delete_indexes;
 	if (tasks.delete_files) {
+		local_delete_indexes.reserve(tasks.delete_files->size());
+		irs::containers::ReserveMore(result.delete_files, tasks.delete_files->size());
 		for (auto &delete_file : *tasks.delete_files) {
 			local_delete_indexes.push_back(result.delete_files.size());
 			result.delete_files.push_back(ConvertDeleteFile(delete_file, metadata));
@@ -266,10 +268,12 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
 	}
 
 	if (tasks.file_scan_tasks) {
+		irs::containers::ReserveMore(result.file_tasks, tasks.file_scan_tasks->size());
 		for (auto &file_task : *tasks.file_scan_tasks) {
 			PlannedFileTask task;
 			task.data_file = ConvertDataFile(file_task.data_file, metadata);
 			if (file_task.delete_file_references) {
+				irs::containers::ReserveMore(task.delete_file_references, file_task.delete_file_references->size());
 				for (auto reference : *file_task.delete_file_references) {
 					if (reference < 0) {
 						throw InvalidInputException("Iceberg REST delete-file reference must be non-negative");

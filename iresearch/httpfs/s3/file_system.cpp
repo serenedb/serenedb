@@ -30,8 +30,6 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 
-#include "iresearch/utils/containers/reserve.hpp"
-
 namespace irs::httpfs::s3 {
 namespace {
 

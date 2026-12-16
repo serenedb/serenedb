@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"

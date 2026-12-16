@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/maintenance/rewrite_data_files_operator.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/execution/operator/persistent/physical_copy_to_file.hpp"

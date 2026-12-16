@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/icu/text/text_locale.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/icu/text/text_data.hpp"
 
 #include <absl/algorithm/container.h>

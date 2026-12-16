@@ -308,8 +308,10 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
 
 std::vector<BuiltinFunction> CollectBuiltinFunctions(
   duckdb::ClientContext& context) {
+  const auto procs = BuiltinProcs();
   std::vector<BuiltinFunction> functions;
-  for (const auto& proc : BuiltinProcs()) {
+  functions.reserve(procs.size());
+  for (const auto& proc : procs) {
     functions.emplace_back(
       static_cast<duckdb::idx_t>(proc.oid), std::string{proc.name},
       irs::pg::kPgCatalogSchema, proc.kind,

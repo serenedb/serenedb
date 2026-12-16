@@ -232,8 +232,11 @@ duckdb::LogicalType IndexExpressionType(
     names = columns->names;
     types = columns->types;
   } else {
-    for (const auto& column :
-         relation.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
+    const auto& columns =
+      relation.Cast<duckdb::TableCatalogEntry>().GetColumns();
+    names.reserve(columns.LogicalColumnCount());
+    types.reserve(columns.LogicalColumnCount());
+    for (const auto& column : columns.Logical()) {
       names.push_back(column.Name());
       types.push_back(column.Type());
     }

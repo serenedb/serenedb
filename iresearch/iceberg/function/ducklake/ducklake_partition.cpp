@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_partition.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
 #include <absl/strings/str_cat.h>

@@ -577,6 +577,7 @@ void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
     for (auto arity = std::min<size_t>(table.arguments.size(), 1);
          arity <= table.arguments.size(); ++arity) {
       std::vector<duckdb::LogicalType> arguments;
+      arguments.reserve(arity);
       for (const auto id : table.arguments.first(arity)) {
         arguments.emplace_back(id);
       }

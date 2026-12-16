@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/icu/text/text_break_iterator.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/icu/text/text_utf8.hpp"
 #include "utf8proc_wrapper.hpp"
 

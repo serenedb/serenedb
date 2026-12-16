@@ -124,6 +124,8 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 		}
 	}
 	auto reader = std::make_shared<ParquetReader>(context, result->file, result->options, std::move(known_metadata));
+	irs::containers::ReserveMore(names, reader->GetColumns().size());
+	irs::containers::ReserveMore(return_types, reader->GetColumns().size());
 	for (auto &column : reader->GetColumns()) {
 		names.push_back(column.name);
 		return_types.push_back(column.type);

@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/tpch/dbgen/dbgen.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/tpch/dbgen/dbgen_gunk.hpp"
 #include "iresearch/tpch/dbgen/tpch_constants.hpp"
 #include "iresearch/common/exception.hpp"

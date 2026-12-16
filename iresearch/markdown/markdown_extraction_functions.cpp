@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_extraction_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"

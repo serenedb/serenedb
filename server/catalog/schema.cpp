@@ -1175,6 +1175,7 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
   }
   moving.push_back({set, type, entry});
   std::vector<duckdb::idx_t> oids;
+  oids.reserve(moving.size());
   for (const auto& item : std::views::reverse(moving)) {
     target.CheckRelationName(transaction, item.type, item.entry.name);
     target.CheckRoutineName(transaction, item.entry, item.entry.name);

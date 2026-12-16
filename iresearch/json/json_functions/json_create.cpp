@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/string_copy.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -215,6 +216,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	// Struct and MAP are treated as JSON values
 	case LogicalTypeId::STRUCT: {
 		child_list_t<LogicalType> child_types;
+		child_types.reserve(StructType::GetChildTypes(type).size());
 		for (const auto &child_type : StructType::GetChildTypes(type)) {
 			child_types.emplace_back(child_type.first, GetJSONType(casts, child_type.second));
 		}
@@ -223,6 +225,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	// A TUPLE is an unnamed struct: it is serialized as a JSON array (matching how Python serializes tuples)
 	case LogicalTypeId::TUPLE: {
 		std::vector<LogicalType> child_types;
+		irs::containers::ReserveMore(child_types, StructType::GetChildTypes(type).size());
 		for (const auto &child_type : StructType::GetChildTypes(type)) {
 			child_types.push_back(GetJSONType(casts, child_type.second));
 		}

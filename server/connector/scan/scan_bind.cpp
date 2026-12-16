@@ -301,6 +301,8 @@ std::unique_ptr<ScanBindData> MakeTableScanBindData(
   data->relation.table_entry = &table;
   data->relation.kind = kind;
   data->lookup.label = std::move(lookup_label);
+  data->columns.ids.reserve(table.GetColumns().LogicalColumnCount());
+  data->columns.types.reserve(table.GetColumns().LogicalColumnCount());
   for (const auto& column : table.GetColumns().Logical()) {
     data->columns.ids.emplace_back(TableColumnId(column));
     data->columns.types.emplace_back(column.Type());

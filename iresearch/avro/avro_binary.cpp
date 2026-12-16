@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_binary.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/formats/byte_cursor.hpp"
 #include "iresearch/common/bswap.hpp"
 #include "iresearch/common/exception.hpp"

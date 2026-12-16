@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/secret/secret.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"

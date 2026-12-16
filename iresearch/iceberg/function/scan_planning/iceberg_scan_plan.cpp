@@ -9,6 +9,7 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planner.hpp"
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 #include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
@@ -172,7 +173,10 @@ static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context,
 	}
 	ret->partition_type = LogicalType::STRUCT(std::move(constants));
 
-	for (auto &column : IcebergScanTaskCodec::Columns(ret->partition_type, IcebergScanTaskCodec::SchemaType(schema))) {
+	const auto columns = IcebergScanTaskCodec::Columns(ret->partition_type, IcebergScanTaskCodec::SchemaType(schema));
+	irs::containers::ReserveMore(names, columns.size());
+	irs::containers::ReserveMore(return_types, columns.size());
+	for (auto &column : columns) {
 		names.emplace_back(column.first);
 		return_types.push_back(column.second);
 	}

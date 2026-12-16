@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/database.hpp"
 

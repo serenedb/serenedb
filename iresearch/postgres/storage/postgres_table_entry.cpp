@@ -63,6 +63,7 @@ TableFunction PostgresTableEntry::GetScanFunction(ClientContext &context, std::u
 	result->catalog_name = pg_catalog.GetName();
 	result->qualified_table_name = QualifiedName(ParentCatalog().GetName(), ParentSchemaName(), name);
 	result->context_ptr = transaction.context;
+	result->types.reserve(columns.LogicalColumnCount());
 	for (auto &col : columns.Logical()) {
 		result->types.push_back(col.GetType());
 	}

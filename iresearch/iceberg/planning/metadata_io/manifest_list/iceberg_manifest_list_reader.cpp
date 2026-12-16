@@ -170,6 +170,7 @@ void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
 		if (partition_entry.IsValid()) {
 			manifest.partitions.has_partitions = true;
 			auto &summaries = manifest.partitions.field_summary;
+			summaries.reserve(partition_entry.GetListLength());
 			for (const auto summary_entry : partition_entry.GetChildValues()) {
 				FieldSummary summary;
 				auto contains_null_entry = summary_entry.template GetChildValue<0>();

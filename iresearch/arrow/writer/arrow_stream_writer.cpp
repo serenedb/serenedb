@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/bswap.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -53,6 +53,7 @@ std::vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 		break;
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE:
+		irs::containers::ReserveMore(children, StructType::GetChildTypes(type).size());
 		for (const auto &child : StructType::GetChildTypes(type)) {
 			children.push_back(child.second);
 		}

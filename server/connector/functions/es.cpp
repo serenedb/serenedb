@@ -681,6 +681,9 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("no such index [", data->index, "]"));
   }
+  irs::containers::ReserveMore(return_types,
+                               table->GetColumns().LogicalColumnCount());
+  irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
   size_t i = 0;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();

@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/read_avro.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"

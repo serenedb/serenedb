@@ -64,7 +64,9 @@ static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext
 
 static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &context) {
 	irs::containers::FlatHashSet<std::string_view> names;
+	names.reserve(obj.size);
 	child_list_t<LogicalType> child_types;
+	child_types.reserve(obj.size);
 	for (auto &key : obj.Keys()) {
 		auto &val = *(&key + 1);
 		const auto key_str = key.GetString();

@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"

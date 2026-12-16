@@ -889,6 +889,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
   }
   if (auto* list = TokenizerListValue(*expr)) {
     std::vector<TokenizerValue> branches;
+    branches.reserve(list->GetChildrenMutable().size());
     for (auto& branch : list->GetChildrenMutable()) {
       branches.push_back(TakeValueFrom(context, binder, branch, operation));
     }

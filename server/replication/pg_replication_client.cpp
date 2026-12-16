@@ -1371,8 +1371,10 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
       names.emplace_back(table.get().ParentSchemaName().GetIdentifierName(),
                          table.get().name.GetIdentifierName());
       if (message.restart_identity) {
-        for (auto& sequence :
-             duckdb::Binder::TruncateIdentitySequences(context, table)) {
+        auto truncated =
+          duckdb::Binder::TruncateIdentitySequences(context, table);
+        irs::containers::ReserveMore(sequences, truncated.size());
+        for (auto& sequence : truncated) {
           sequences.push_back(std::move(sequence));
         }
       }

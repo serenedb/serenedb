@@ -360,8 +360,10 @@ void Store::Pack() {
     if (entry->Piece() || files.kinds == 0) {
       continue;
     }
+    const auto names = irs::SegmentFileNames(files);
     std::vector<std::string> paths;
-    for (const auto& name : irs::SegmentFileNames(files)) {
+    paths.reserve(names.size());
+    for (const auto& name : names) {
       paths.push_back(fs.JoinPath(_root, name));
     }
     if (fs.OpenBlockFile(paths.front())) {

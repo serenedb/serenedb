@@ -202,6 +202,8 @@ static std::unique_ptr<FunctionData> PostgresBind(ClientContext &context, TableF
 	auto info = PostgresTableSet::GetTableInfo(context, con, bind_data->schema_name, bind_data->table_name);
 
 	bind_data->postgres_types = info->postgres_types;
+	irs::containers::ReserveMore(names, info->create_info->columns.LogicalColumnCount());
+	irs::containers::ReserveMore(return_types, info->create_info->columns.LogicalColumnCount());
 	for (auto &col : info->create_info->columns.Logical()) {
 		names.push_back(col.GetName());
 		return_types.push_back(col.GetType());

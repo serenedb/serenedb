@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 
 #include "iresearch/common/string_util.hpp"

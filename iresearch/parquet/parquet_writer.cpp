@@ -1,5 +1,5 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 
 #include <absl/algorithm/container.h>
@@ -1052,8 +1052,10 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 		                                       {"mmin", bbox.m_min},
 		                                       {"mmax", bbox.m_max}});
 
+		const auto type_names = types.ToString(true);
 		std::vector<Value> type_strings;
-		for (const auto &type : types.ToString(true)) {
+		type_strings.reserve(type_names.size());
+		for (const auto &type : type_names) {
 			type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 		}
 
@@ -1320,8 +1322,10 @@ void ParquetWriter::GatherWrittenStatistics(CopyFunctionFileStatistics &written_
 			}
 
 			if (!types.IsEmpty()) {
+				const auto type_names = types.ToString(true);
 				std::vector<Value> type_strings;
-				for (const auto &type : types.ToString(true)) {
+				type_strings.reserve(type_names.size());
+				for (const auto &type : type_names) {
 					type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 				}
 				column_stats["geo_types"] = Value::LIST(type_strings);

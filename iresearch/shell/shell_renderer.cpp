@@ -1,6 +1,6 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/common/box_renderer.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -1939,6 +1939,7 @@ SuccessState ModeDescribeRenderer::RenderQueryResult(PrintStream &out, ShellStat
 	std::vector<ShellTableInfo> result;
 	ShellTableInfo table;
 	table.table_name = state.describe_table_name;
+	table.columns.reserve(res.result->RowCount());
 	for (auto &row : *res.result) {
 		ShellColumnInfo column;
 		column.column_name = row.GetValue<std::string>(0);

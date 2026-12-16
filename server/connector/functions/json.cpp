@@ -1123,6 +1123,8 @@ class RecordWriter {
     if (type.id() == duckdb::LogicalTypeId::LIST) {
       children.push_back(PlanNode(duckdb::ListType::GetChildType(type)));
     } else if (type.id() == duckdb::LogicalTypeId::STRUCT) {
+      irs::containers::ReserveMore(
+        children, duckdb::StructType::GetChildTypes(type).size());
       for (const auto& child : duckdb::StructType::GetChildTypes(type)) {
         children.push_back(PlanNode(child.second));
       }

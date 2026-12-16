@@ -1,10 +1,10 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_copy.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"

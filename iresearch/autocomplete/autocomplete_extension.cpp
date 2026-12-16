@@ -194,6 +194,7 @@ static std::vector<AutoCompleteCandidate> SuggestColumnName(ClientContext &conte
 		if (entry.type == CatalogType::TABLE_ENTRY) {
 			auto &table = entry.Cast<TableCatalogEntry>();
 			int32_t bonus = entry.internal ? 0 : 3;
+			irs::containers::ReserveMore(suggestions, table.GetColumns().LogicalColumnCount());
 			for (auto &col : table.GetColumns().Logical()) {
 				suggestions.emplace_back(col.GetName(), SuggestionState::SUGGEST_COLUMN_NAME, bonus);
 			}

@@ -85,6 +85,7 @@ public:
 		MultiFileColumnDefinition result(name, type);
 		if (type.id() == LogicalTypeId::STRUCT) {
 			// recursively create for children
+			irs::containers::ReserveMore(result.children, StructType::GetChildTypes(type).size());
 			for (auto &child_entry : StructType::GetChildTypes(type)) {
 				result.children.push_back(CreateFromNameAndType(child_entry.first, child_entry.second));
 			}

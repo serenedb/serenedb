@@ -387,8 +387,10 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
                                 option ? absl::StrCat(" ", *option) : "");
       break;
     case TextKind::Redact: {
+      const auto criteria = ParseLabels(*second, spec, true);
       std::vector<std::string> categories;
-      for (const auto& criterion : ParseLabels(*second, spec, true)) {
+      categories.reserve(criteria.size());
+      for (const auto& criterion : criteria) {
         categories.push_back(criterion.label);
       }
       if (categories.empty()) {

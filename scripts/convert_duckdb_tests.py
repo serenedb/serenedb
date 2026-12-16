@@ -209,6 +209,7 @@ AREAS = [
      "serened's `SYSTEM` sample of skewed files returns all the rows asked for, where DuckDB's returns one"),
     ("sample/*", "duck", "DuckDB's sampling"),
     ("pivot/*", "duck", "PIVOT"),
+    ("outofcore/*", "duck", "DuckDB's external operators"),
     ("cast/cast_error_location.test", "sdb",
      "serened sends an error's position apart from its message and reads `'\\x'` as an empty bytea, as PostgreSQL does"),
     ("cast/string_to_list_roundtrip.test", "sdb",
@@ -221,7 +222,6 @@ AREAS = [
     ("update/test_update_same_value.test", "sdb",
      "of two transactions that change the same rows, the first to commit wins in serened, where DuckDB reports a conflict"),
     ("update/update_from_multi_match.test", "sdb", "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
-    ("outofcore/*", "duck", "DuckDB's external operators"),
     ("aoc24/*", "duck", "DuckDB's benchmark queries"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]

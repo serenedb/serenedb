@@ -15,7 +15,7 @@ statuses
 
 # DOCS_TEST_BODY
 
-statement error (42804)
+statement error (42883)
 SELECT enum_range('paid');
 ----
 db error: ERROR: This function needs an ENUM as an argument
@@ -23,7 +23,7 @@ db error: ERROR: This function needs an ENUM as an argument
 
 # DOCS_TEST_END
 
-statement error (42804)
+statement error (42883)
 SELECT enum_range(NULL);
 ----
 db error: ERROR: This function needs an ENUM as an argument
@@ -152,13 +152,13 @@ SELECT enum_range_boundary('shipped'::order_status, 'paid'::order_status) AS rev
 reversed
 {}
 
-statement error (42804)
+statement error (42883)
 SELECT enum_range_boundary('paid'::order_status, 'shipped');
 ----
 db error: ERROR: This function needs an ENUM as an argument
 
 
-statement error (42804)
+statement error (42883)
 SELECT enum_range_boundary(NULL, NULL);
 ----
 db error: ERROR: This function needs an ENUM as an argument

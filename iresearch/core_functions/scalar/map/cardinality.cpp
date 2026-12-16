@@ -4,6 +4,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
 
@@ -42,7 +43,10 @@ static std::unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &in
 		break;
 	}
 	default:
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		THROW_SQL_ERROR(ERR_CODE(ExpressionBinder::GetExpressionReturnType(*arguments[0]).id() ==
+		                                 LogicalTypeId::STRING_LITERAL
+		                             ? ERRCODE_DATATYPE_MISMATCH
+		                             : ERRCODE_UNDEFINED_FUNCTION),
 		                ERR_MSG("Cardinality can only operate on MAPs, LISTs and ARRAYs"));
 	}
 

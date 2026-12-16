@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/json/json_common.hpp"
@@ -304,7 +305,11 @@ static std::unique_ptr<FunctionData> ArrayToJSONBind(BindScalarFunctionInput &in
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (arg_id != LogicalTypeId::LIST && arg_id != LogicalTypeId::ARRAY && arg_id != LogicalTypeId::SQLNULL) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("array_to_json() argument type must be LIST or ARRAY"));
+		THROW_SQL_ERROR(ERR_CODE(ExpressionBinder::GetExpressionReturnType(*arguments[0]).id() ==
+		                                 LogicalTypeId::STRING_LITERAL
+		                             ? ERRCODE_DATATYPE_MISMATCH
+		                             : ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("array_to_json() argument type must be LIST or ARRAY"));
 	}
 	return JSONCreateBindParams(input, false);
 }
@@ -328,7 +333,7 @@ static std::unique_ptr<FunctionData> RowToJSONBind(BindScalarFunctionInput &inpu
 		arguments[0] = BoundCastExpression::AddCastToType(input.GetClientContext(), std::move(arguments[0]),
 		                                                  LogicalType::STRUCT(std::move(fields)));
 	} else if (arg_id != LogicalTypeId::STRUCT && arg_id != LogicalTypeId::SQLNULL) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("row_to_json() argument type must be STRUCT"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("row_to_json() argument type must be STRUCT"));
 	}
 	return JSONCreateBindParams(input, false);
 }

@@ -200,13 +200,13 @@ SELECT
 to_jsonb	json_quote	array_to_json	array_value	row_to_json	unnamed_row	null_value
 {"id":7}	"Ana"	["new","vip"]	[1,2]	{"id":7}	{"f1":7,"f2":"Ana"}	t
 
-query error (42804)
+query error (42883)
 SELECT array_to_json({id: 7});
 ----
 db error: ERROR: array_to_json() argument type must be LIST or ARRAY
 
 
-query error (42804)
+query error (42883)
 SELECT row_to_json([7]);
 ----
 db error: ERROR: row_to_json() argument type must be STRUCT

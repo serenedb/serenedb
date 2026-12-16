@@ -361,9 +361,9 @@ std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &
 	options.emplace("validate_external_file_cache", Value::BOOLEAN(false));
 	ExternalFileCacheFileInfo known;
 	if (cache.TryGetFile(path, known) && !known.validation.version_tag.empty()) {
-		options.emplace("file_size", Value::UBIGINT(known.validation.file_size.GetIndex()));
-		options.emplace("etag", Value(known.validation.version_tag));
-		options.emplace("last_modified", Value::TIMESTAMP(known.validation.last_modified));
+		file.extended_info->file_size = known.validation.file_size;
+		file.extended_info->etag = known.validation.version_tag;
+		file.extended_info->last_modified = known.validation.last_modified;
 		return cache.OpenFile(path, known, false, OpenFile(file, flags));
 	}
 	std::shared_ptr<FileHandle> handle = OpenFile(file, flags);

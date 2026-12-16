@@ -67,11 +67,6 @@ class CopyInStream final : public duckdb::RowSource {
     std::shared_ptr<UnitBytes> bytes;
   };
 
-  struct Covering {
-    duckdb::idx_t offset;
-    std::shared_ptr<UnitBytes> bytes;
-  };
-
   template<typename Visit>
   duckdb::idx_t Cover(duckdb::idx_t offset, duckdb::idx_t count,
                       Visit visit) const;

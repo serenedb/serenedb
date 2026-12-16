@@ -112,8 +112,6 @@ size_t FindBinaryRow(std::string_view bytes, std::span<const int32_t> widths) {
   return std::string_view::npos;
 }
 
-constexpr duckdb::idx_t kMinRangeBytes = duckdb::idx_t{1} << 20;
-constexpr duckdb::idx_t kMaxRangeBytes = duckdb::idx_t{1} << 23;
 constexpr size_t kProbeBytes = size_t{1} << 16;
 constexpr size_t kNoPos = std::string_view::npos;
 
@@ -153,6 +151,10 @@ class BinaryRanges {
   }
 
   double Progress() const { return _file->Progress(); }
+
+  duckdb::idx_t MaxThreads(duckdb::ClientContext& context) const {
+    return _ranges->MaxThreads(context);
+  }
 
   std::unique_ptr<duckdb::RowLookup> Lookup() const {
     return std::make_unique<duckdb::RowLookup>(*_ranges);
@@ -339,8 +341,7 @@ class BinaryRanges {
       return;
     }
     const auto range_bytes = duckdb::RowRanges::RangeBytes(
-      size - _start, duckdb::TaskScheduler::QueryThreads(context),
-      kMinRangeBytes, kMaxRangeBytes);
+      size - _start, duckdb::TaskScheduler::QueryThreads(context));
     _ranges = std::make_unique<duckdb::RowRanges>(
       duckdb::BufferAllocator::Get(context), _file->Rows(), _start, size,
       range_bytes, true);
@@ -464,7 +465,7 @@ struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
                       std::unique_ptr<BinaryRanges> ranges_p,
                       irs::pg::CopyInTarget target)
     : target{std::move(target)},
-      max_threads{duckdb::TaskScheduler::QueryThreads(context)},
+      max_threads{ranges_p->MaxThreads(context)},
       ranges{std::move(ranges_p)} {}
 
   duckdb::idx_t MaxThreads() const final { return max_threads; }

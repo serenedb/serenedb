@@ -298,25 +298,23 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
   if (!file.extended_info) {
     return;
   }
-  const auto& info = file.extended_info->options;
-  auto modified = info.find("last_modified");
-  if (modified != info.end()) {
-    meta.last_modified = modified->second.GetValue<duckdb::timestamp_t>();
+  const auto& listed = *file.extended_info;
+  if (listed.last_modified) {
+    meta.last_modified = *listed.last_modified;
   }
-  auto etag = info.find("etag");
-  if (etag != info.end()) {
-    meta.etag = duckdb::StringValue::Get(etag->second);
+  if (listed.etag) {
+    meta.etag = *listed.etag;
   }
-  auto size = info.find("file_size");
-  if (size != info.end()) {
-    meta.size = size->second.GetValue<uint64_t>();
+  if (listed.file_size.IsValid()) {
+    meta.size = listed.file_size.GetIndex();
   }
+  const auto& info = listed.options;
   auto full = info.find("force_full_download");
   if (full != info.end()) {
     full_download = full->second.GetValue<bool>();
   }
-  initialized = modified != info.end() && etag != info.end() &&
-                size != info.end() &&
+  initialized = listed.last_modified && listed.etag &&
+                listed.file_size.IsValid() &&
                 (this->path.empty() || this->path.back() != '/');
 }
 

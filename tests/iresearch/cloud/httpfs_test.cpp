@@ -271,13 +271,12 @@ TEST(HttpfsTest, ReopensAGcsObjectAtTheGenerationOfItsVersionTag) {
     context.RunFunctionInTransaction([&] {
       duckdb::OpenFileInfo file{absl::StrCat("gcss://bucket/", object)};
       file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
-      auto& options = file.extended_info->options;
-      options["file_size"] = duckdb::Value::UBIGINT(4096);
-      options["last_modified"] =
-        duckdb::Value::TIMESTAMP(duckdb::timestamp_t{1704067200000000});
-      options["etag"] = duckdb::Value(std::string{tag});
+      auto& listed = *file.extended_info;
+      listed.file_size = 4096;
+      listed.last_modified = duckdb::timestamp_t{1704067200000000};
+      listed.etag = std::string{tag};
       if (!option.empty()) {
-        options[std::string{option}] = duckdb::Value(value);
+        listed.options[std::string{option}] = duckdb::Value(value);
       }
       auto handle = duckdb::FileSystem::GetFileSystem(context).OpenFile(
         file, duckdb::FileFlags::FILE_FLAGS_READ);
@@ -542,11 +541,10 @@ TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {
   context.RunFunctionInTransaction([&] {
     duckdb::OpenFileInfo file{"az://bucket/known.bin"};
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
-    auto& options = file.extended_info->options;
-    options["file_size"] = duckdb::Value::UBIGINT(content.size());
-    options["etag"] = duckdb::Value("\"e1\"");
-    options["last_modified"] =
-      duckdb::Value::TIMESTAMP(duckdb::timestamp_t{1704067200000000});
+    auto& listed = *file.extended_info;
+    listed.file_size = content.size();
+    listed.etag = "\"e1\"";
+    listed.last_modified = duckdb::timestamp_t{1704067200000000};
     auto handle = duckdb::FileSystem::GetFileSystem(context).OpenFile(
       file, duckdb::FileFlags::FILE_FLAGS_READ |
               duckdb::FileFlags::FILE_FLAGS_PARALLEL_ACCESS);

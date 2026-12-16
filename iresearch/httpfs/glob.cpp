@@ -102,12 +102,12 @@ bool MatchGlob(std::span<const std::string_view> key,
 duckdb::OpenFileInfo Describe(std::string path, const Listed& object) {
   duckdb::OpenFileInfo file{std::move(path)};
   auto info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
-  info->options["last_modified"] =
-    duckdb::Value::TIMESTAMP(object.last_modified);
+  info->directory = false;
+  info->last_modified = object.last_modified;
   if (!object.etag.empty()) {
-    info->options["etag"] = duckdb::Value{object.etag};
+    info->etag = object.etag;
   }
-  info->options["file_size"] = duckdb::Value::UBIGINT(object.size);
+  info->file_size = object.size;
   file.extended_info = std::move(info);
   return file;
 }
@@ -365,8 +365,7 @@ bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
       duckdb::OpenFileInfo directory{std::move(name)};
       directory.extended_info =
         std::make_shared<duckdb::ExtendedOpenFileInfo>();
-      directory.extended_info->options.emplace("type",
-                                               duckdb::Value{"directory"});
+      directory.extended_info->directory = true;
       listed = true;
       callback(directory);
     }

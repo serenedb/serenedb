@@ -480,6 +480,10 @@ void FileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t 
 	throw NotImplementedException("%s: Read (with location) is not implemented!", GetName());
 }
 
+bool FileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
+	return false;
+}
+
 void FileSystem::ReadInPlace(FileHandle &handle, idx_t nr_bytes, idx_t location) {
 	DUCKDB_LOG_FILE_SYSTEM_READ(handle, NumericCast<int64_t>(nr_bytes), location);
 }
@@ -655,14 +659,7 @@ bool FileSystem::RemoveDirectoryExtended(const std::string &directory, const Rem
 }
 
 bool FileSystem::IsDirectory(const OpenFileInfo &info) {
-	if (!info.extended_info) {
-		return false;
-	}
-	std::string type;
-	if (!info.extended_info->TryGetOption("type", type)) {
-		return false;
-	}
-	return type == "directory";
+	return info.extended_info && info.extended_info->directory.value_or(false);
 }
 
 bool FileSystem::ListFiles(const std::string &directory, const std::function<void(const std::string &, bool)> &callback,
@@ -692,7 +689,7 @@ bool FileSystem::ListFiles(const std::string &directory, const std::function<voi
 			    OpenFileInfo info(path);
 			    if (is_dir) {
 				    info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-				    info.extended_info->options["type"] = "directory";
+				    info.extended_info->directory = true;
 			    }
 			    callback(info);
 		    },
@@ -1030,6 +1027,19 @@ int64_t FileHandle::Write(QueryContext context, void *buffer, idx_t nr_bytes) {
 
 void FileHandle::Read(void *buffer, idx_t nr_bytes, idx_t location) {
 	file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes), location);
+}
+
+bool FileHandle::TryReadWithoutWaiting(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location) {
+	const bool track = track_io && context.GetClientContext();
+	const auto start = track ? TimePoint::Tick() : TimePoint();
+	if (!file_system.TryReadWithoutWaiting(*this, buffer, nr_bytes, location)) {
+		return false;
+	}
+	if (track) {
+		const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
+		QueryProfiler::Get(*context.GetClientContext()).TrackBytesRead(nr_bytes, elapsed_us);
+	}
+	return true;
 }
 
 void FileHandle::Read(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location) {

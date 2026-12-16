@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <cstring>
@@ -60,7 +59,6 @@ template<typename Visit>
 duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
                                   Visit visit) const {
   const auto end = offset + count;
-  absl::InlinedVector<Covering, 4> covering;
   const auto readable = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
     return _pulled >= end || _finished || _nudged ||
            (_pulled > offset && !_batches.Pending());
@@ -76,6 +74,7 @@ duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
         _nudged = false;
         SDB_ASSERT(offset >=
                    (_units.empty() ? _pulled : _units.front().offset));
+        duckdb::idx_t covered = 0;
         for (const auto& unit : _units) {
           if (unit.offset + unit.size <= offset) {
             continue;
@@ -83,9 +82,24 @@ duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
           if (unit.offset >= end) {
             break;
           }
-          covering.push_back({unit.offset, unit.bytes});
+          auto position = unit.offset;
+          const auto& bytes = unit.bytes;
+          const std::span<const std::string_view> segments =
+            bytes->lease
+              ? std::span<const std::string_view>{bytes->lease->segments}
+              : std::span<const std::string_view>{bytes->segments};
+          for (const auto segment : segments) {
+            const auto segment_end = position + segment.size();
+            const auto from = std::max(position, offset);
+            const auto to = std::min(segment_end, end);
+            if (from < to) {
+              visit(bytes, from, segment.data() + (from - position), to - from);
+              covered = to - offset;
+            }
+            position = segment_end;
+          }
         }
-        break;
+        return covered;
       }
       wait = _pulling;
       _pulling = true;
@@ -98,24 +112,6 @@ duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
     }
     Pull(offset, end);
   }
-  duckdb::idx_t covered = 0;
-  for (const auto& [unit_offset, bytes] : covering) {
-    auto position = unit_offset;
-    const std::span<const std::string_view> segments =
-      bytes->lease ? std::span<const std::string_view>{bytes->lease->segments}
-                   : std::span<const std::string_view>{bytes->segments};
-    for (const auto segment : segments) {
-      const auto segment_end = position + segment.size();
-      const auto from = std::max(position, offset);
-      const auto to = std::min(segment_end, end);
-      if (from < to) {
-        visit(bytes, from, segment.data() + (from - position), to - from);
-        covered = to - offset;
-      }
-      position = segment_end;
-    }
-  }
-  return covered;
 }
 
 void CopyInStream::Spill() const {

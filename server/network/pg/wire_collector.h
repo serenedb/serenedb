@@ -29,7 +29,6 @@
 #include <optional>
 #include <vector>
 
-#include "absl/container/inlined_vector.h"
 #include "network/cpu_resumer.h"
 #include "network/pg/wire_frames.h"
 #include "server/utils/message_buffer.h"
@@ -190,14 +189,13 @@ class WireSinkContext {
   // the cap (`under_cap` from the caller); `force_all` is the broken-connection
   // path.
   void UnblockSinks(bool under_cap, bool force_all = false) {
-    absl::InlinedVector<duckdb::InterruptState, 8> ready;
+    std::vector<duckdb::InterruptState> ready;
     {
       std::lock_guard lock{_lock};
       if (!force_all && !under_cap) {
         return;
       }
-      ready.assign(_blocked.begin(), _blocked.end());
-      _blocked.clear();
+      ready.swap(_blocked);
     }
     for (auto& state : ready) {
       state.Callback();

@@ -25,12 +25,12 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
 
 namespace duckdb::pdf {
 
-void LoadWriteFunctions(ExtensionLoader& loader);
+void LoadWriteFunctions(BuiltinFunctions& loader);
 void CheckOutputPath(ClientContext& context, const std::string& output,
                      const std::vector<std::string>& inputs);
 void SaveDocument(ClientContext& context, PoDoFo::PdfMemDocument& document,

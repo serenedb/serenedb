@@ -27,8 +27,8 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/pdf/podofo_layout.hpp"
 
 namespace duckdb::pdf {
@@ -50,6 +50,6 @@ std::string PageTextContent(const PageText& page, std::string_view layout);
 std::optional<std::string> PageLabel(ClientContext& context,
                                      const PoDoFo::PdfMemDocument& document,
                                      unsigned page);
-void LoadTextFunctions(ExtensionLoader& loader);
+void LoadTextFunctions(BuiltinFunctions& loader);
 
 }  // namespace duckdb::pdf

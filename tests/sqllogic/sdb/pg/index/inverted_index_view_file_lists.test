@@ -70,8 +70,13 @@ statement count 1
 COPY (SELECT 3 AS id, 'varusik sopley' AS body, 'replacement file payload' AS payload)
 TO '${__TEST_DIR__}/list_varusik_a.csv' (FORMAT csv, HEADER);
 
+statement ok
+REINDEX INDEX list_varusik_duplicates_idx;
+
 query
-SELECT action FROM sdb_reindex('list_varusik_duplicates_idx');
+SELECT action FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name = 'list_varusik_duplicates_idx'
+ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 rebuild
@@ -84,8 +89,13 @@ id	body	payload
 3	varusik sopley	replacement file payload
 3	varusik sopley	replacement file payload
 
+statement ok
+REINDEX INDEX list_varusik_csv_idx;
+
 query
-SELECT action FROM sdb_reindex('list_varusik_csv_idx');
+SELECT action FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name = 'list_varusik_csv_idx'
+ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 rebuild

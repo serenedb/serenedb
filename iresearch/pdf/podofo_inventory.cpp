@@ -449,14 +449,14 @@ void ScanInventory(ClientContext& context, TableFunctionInput& input,
 
 }  // namespace
 
-void LoadInventoryFunctions(ExtensionLoader& loader) {
+void LoadInventoryFunctions(BuiltinFunctions& loader) {
   for (const auto name : {"pdf_permissions", "pdf_fonts", "pdf_annotations"}) {
     FunctionSignature signature;
     signature.AddPositionalOnly("path", LogicalType::VARCHAR)
       .WithTypedKwargs("options", [](TypedKwargs& options) {
         options.Add("password", LogicalType::VARCHAR);
       });
-    loader.RegisterFunction(MultiFileReader::CreateFunctionSet(
+    loader.AddFunction(MultiFileReader::CreateFunctionSet(
       TableFunction{name, std::move(signature), ScanInventory, BindInventory,
                     InitInventory}));
   }

@@ -1336,20 +1336,18 @@ skipif postgres
 > +--------+------+-------------+
 > (0 rows)
 
-# serened's tokenizers surface via pg_ts_dict. Seed creates one in
-# {schema} so \dFd has a row to display. PG ships snowball dictionaries
+# serened's tokenizers surface via pg_ts_dict. PG ships snowball dictionaries
 # (a different concept); we assert serened's own \dFd output.
 skipif postgres
 \dFd
 ----
->        List of text search dictionaries
-> +--------------+----------------+-------------+
-> |    Schema    |      Name      | Description |
-> +--------------+----------------+-------------+
-> | SCHEMA | simple_dict    | [NULL]      |
-> | public       | otel_body_dict | [NULL]      |
-> +--------------+----------------+-------------+
-> (2 rows)
+>     List of text search dictionaries
+> +--------+----------------+-------------+
+> | Schema |      Name      | Description |
+> +--------+----------------+-------------+
+> | public | otel_body_dict | [NULL]      |
+> +--------+----------------+-------------+
+> (1 row)
 
 # serened's text-search model is just dictionaries (CREATE TEXT SEARCH
 # DICTIONARY -> pg_ts_dict). PG ships configurations/parsers/templates

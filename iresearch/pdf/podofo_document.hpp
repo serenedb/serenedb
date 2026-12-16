@@ -27,8 +27,8 @@
 #include <string_view>
 
 #include "iresearch/common/open_file_info.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
 
 namespace duckdb::pdf {
 
@@ -38,6 +38,6 @@ std::unique_ptr<PoDoFo::PdfMemDocument> OpenDocument(ClientContext& context,
                                                      std::string& bytes,
                                                      std::string_view function);
 
-void LoadInspectionFunctions(ExtensionLoader& loader);
+void LoadInspectionFunctions(BuiltinFunctions& loader);
 
 }  // namespace duckdb::pdf

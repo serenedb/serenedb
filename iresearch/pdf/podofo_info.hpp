@@ -22,11 +22,11 @@
 
 #include <string_view>
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb::pdf {
 
-void LoadInfoFunctions(ExtensionLoader& loader);
+void LoadInfoFunctions(BuiltinFunctions& loader);
 bool IsLinearized(std::string_view bytes);
 
 }  // namespace duckdb::pdf

@@ -486,7 +486,7 @@ void ConvertScalar(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 template<Conversion conversion>
-void RegisterConversion(ExtensionLoader& loader, const char* name) {
+void RegisterConversion(BuiltinFunctions& loader, const char* name) {
   ScalarFunctionSet functions(name);
   for (auto type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
     if constexpr (conversion == Conversion::Markdown) {
@@ -512,7 +512,7 @@ void RegisterConversion(ExtensionLoader& loader, const char* name) {
       functions.AddFunction(layout_function);
     }
   }
-  loader.RegisterFunction(functions);
+  loader.AddFunction(functions);
 }
 
 }  // namespace
@@ -534,7 +534,7 @@ std::string PageTextContent(const PageText& page, std::string_view layout) {
   return result;
 }
 
-void LoadConversionFunctions(ExtensionLoader& loader) {
+void LoadConversionFunctions(BuiltinFunctions& loader) {
   RegisterConversion<Conversion::Text>(loader, "pdf_to_text");
   RegisterConversion<Conversion::Markdown>(loader, "pdf_to_markdown");
   RegisterConversion<Conversion::Html>(loader, "pdf_to_html");

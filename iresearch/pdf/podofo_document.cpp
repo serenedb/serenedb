@@ -442,7 +442,7 @@ void InspectScan(ClientContext& context, TableFunctionInput& input,
 
 }  // namespace
 
-void LoadInspectionFunctions(ExtensionLoader& loader) {
+void LoadInspectionFunctions(BuiltinFunctions& loader) {
   for (auto name : {"read_pdf_meta", "pdf_outline", "pdf_attachments"}) {
     FunctionSignature signature;
     signature.AddPositionalOnly("path", LogicalType::VARCHAR)
@@ -452,8 +452,8 @@ void LoadInspectionFunctions(ExtensionLoader& loader) {
           options.Add("ignore_errors", LogicalType::BOOLEAN);
         }
       });
-    loader.RegisterFunction(TableFunction{
-      name, std::move(signature), InspectScan, InspectBind, InspectInit});
+    loader.AddFunction(TableFunction{name, std::move(signature), InspectScan,
+                                     InspectBind, InspectInit});
   }
 }
 

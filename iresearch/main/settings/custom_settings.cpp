@@ -28,7 +28,6 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/http/http_transport_manager.hpp"
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -582,15 +581,6 @@ Value DisabledOptimizersSetting::GetLocal(const ClientContext &context) {
 }
 
 //===----------------------------------------------------------------------===//
-// Duckdb Api
-//===----------------------------------------------------------------------===//
-void DuckDBAPISetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db) {
-		throw InvalidInputException("Cannot change duckdb_api setting while database is running");
-	}
-}
-
-//===----------------------------------------------------------------------===//
 // Enable External Access
 //===----------------------------------------------------------------------===//
 void EnableExternalAccessSetting::OnSet(SettingCallbackInfo &info, Value &input) {
@@ -741,13 +731,14 @@ void ForceVariantShredding::SetGlobal(DatabaseInstance *_, DBConfig &config, con
 	auto &force_variant_shredding = config.options.force_variant_shredding;
 
 	if (value.type().id() != LogicalTypeId::VARCHAR) {
-		throw InvalidInputException("The argument to 'force_variant_shredding' should be of type VARCHAR, not %s",
+		throw InvalidInputException("The argument to 'debug_force_variant_shredding' should be of type VARCHAR, not %s",
 		                            value.type().ToString());
 	}
 
 	auto logical_type = UnboundType::TryParseAndDefaultBind(value.GetValue<std::string>());
 	if (logical_type.id() == LogicalTypeId::INVALID) {
-		throw InvalidInputException("Could not parse the argument '%s' to 'force_variant_shredding' as a built in type",
+		throw InvalidInputException(
+		    "Could not parse the argument '%s' to 'debug_force_variant_shredding' as a built in type",
 		                            value.GetValue<std::string>());
 	}
 
@@ -1072,28 +1063,6 @@ void HTTPProxySetting::SetGlobal(DatabaseInstance *, DBConfig &config, const Val
 
 void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
 	config.options.http_proxy = FileSystem::GetEnvVariable("HTTP_PROXY");
-}
-
-//===----------------------------------------------------------------------===//
-// Log Query Path
-//===----------------------------------------------------------------------===//
-void LogQueryPathSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (!info.context) {
-		throw InvalidInputException("log_query_path can only be set when a context is present");
-	}
-	auto &client_data = ClientData::Get(*info.context);
-	auto path = input.ToString();
-	auto &writer = client_data.log_query_writer;
-	if (path.empty()) {
-		// empty path: clean up query writer
-		writer = nullptr;
-		return;
-	}
-	if (writer && writer->path == path) {
-		writer = nullptr;
-	}
-	writer = std::make_unique<BufferedFileWriter>(FileSystem::GetFileSystem(*info.context->db), path,
-	                                       BufferedFileWriter::DEFAULT_OPEN_FLAGS | FileFlags::FILE_FLAGS_APPEND);
 }
 
 //===----------------------------------------------------------------------===//

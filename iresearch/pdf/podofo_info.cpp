@@ -364,14 +364,14 @@ void ScanInfo(ClientContext& context, TableFunctionInput& input,
 
 bool IsLinearized(std::string_view bytes) { return Linearized(bytes); }
 
-void LoadInfoFunctions(ExtensionLoader& loader) {
+void LoadInfoFunctions(BuiltinFunctions& loader) {
   for (const auto name : {"pdf_info", "pdf_pages_info"}) {
     FunctionSignature signature;
     signature.AddPositionalOnly("path", LogicalType::VARCHAR)
       .WithTypedKwargs("options", [](TypedKwargs& options) {
         options.Add("password", LogicalType::VARCHAR);
       });
-    loader.RegisterFunction(MultiFileReader::CreateFunctionSet(
+    loader.AddFunction(MultiFileReader::CreateFunctionSet(
       TableFunction{name, std::move(signature), ScanInfo, BindInfo, InitInfo}));
   }
 }

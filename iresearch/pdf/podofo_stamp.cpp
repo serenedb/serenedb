@@ -147,7 +147,7 @@ void Stamp(DataChunk& args, ExpressionState& state, Vector& output,
 
 }  // namespace
 
-void LoadStampFunctions(ExtensionLoader& loader) {
+void LoadStampFunctions(BuiltinFunctions& loader) {
   auto add = [&](const char* name, std::vector<LogicalType> types,
                  bool watermark) {
     ScalarFunction function(
@@ -157,7 +157,7 @@ void LoadStampFunctions(ExtensionLoader& loader) {
       });
     function.SetStability(FunctionStability::VOLATILE);
     function.SetFallible();
-    loader.RegisterFunction(function);
+    loader.AddFunction(function);
   };
   const auto& text = LogicalType::VARCHAR;
   add("pdf_watermark", {text, text, text}, true);

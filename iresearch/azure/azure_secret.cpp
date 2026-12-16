@@ -3,7 +3,7 @@
 #include "iresearch/azure/azure_dfs_filesystem.hpp"
 #include "iresearch/common/types.hpp"
 #include <memory>
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/secret/secret.hpp"
 
 #include <azure/identity/azure_cli_credential.hpp>
@@ -177,7 +177,7 @@ static void RegisterCommonSecretParameters(CreateSecretFunction &function) {
 	function.named_parameters["proxy_password"] = LogicalType::VARCHAR;
 }
 
-void CreateAzureSecretFunctions::Register(ExtensionLoader &loader) {
+void CreateAzureSecretFunctions::Register(BuiltinFunctions &loader) {
 	std::string type = "azure";
 
 	// Register the new type
@@ -185,19 +185,19 @@ void CreateAzureSecretFunctions::Register(ExtensionLoader &loader) {
 	secret_type.name = Identifier(type);
 	secret_type.deserializer = KeyValueSecret::Deserialize<KeyValueSecret>;
 	secret_type.default_provider = "config";
-	loader.RegisterSecretType(secret_type);
+	loader.AddSecretType(secret_type);
 
 	// Register the connection string secret provider
 	CreateSecretFunction connection_string_function = {type, "config", CreateAzureSecretFromConfig};
 	connection_string_function.named_parameters["connection_string"] = LogicalType::VARCHAR;
 	RegisterCommonSecretParameters(connection_string_function);
-	loader.RegisterFunction(connection_string_function);
+	loader.AddFunction(connection_string_function);
 
 	// Register the credential_chain secret provider
 	CreateSecretFunction cred_chain_function = {type, "credential_chain", CreateAzureSecretFromCredentialChain};
 	cred_chain_function.named_parameters["chain"] = LogicalType::VARCHAR;
 	RegisterCommonSecretParameters(cred_chain_function);
-	loader.RegisterFunction(cred_chain_function);
+	loader.AddFunction(cred_chain_function);
 
 	// Register the managed identity secret provider
 	CreateSecretFunction managed_identity_function = {type, "managed_identity", CreateAzureSecretFromManagedIdentity};
@@ -205,7 +205,7 @@ void CreateAzureSecretFunctions::Register(ExtensionLoader &loader) {
 	managed_identity_function.named_parameters["object_id"] = LogicalType::VARCHAR;
 	managed_identity_function.named_parameters["resource_id"] = LogicalType::VARCHAR;
 	RegisterCommonSecretParameters(managed_identity_function);
-	loader.RegisterFunction(managed_identity_function);
+	loader.AddFunction(managed_identity_function);
 
 	// Register the service_principal secret provider
 	CreateSecretFunction service_principal_function = {type, "service_principal",
@@ -215,13 +215,13 @@ void CreateAzureSecretFunctions::Register(ExtensionLoader &loader) {
 	service_principal_function.named_parameters["client_secret"] = LogicalType::VARCHAR;
 	service_principal_function.named_parameters["client_certificate_path"] = LogicalType::VARCHAR;
 	RegisterCommonSecretParameters(service_principal_function);
-	loader.RegisterFunction(service_principal_function);
+	loader.AddFunction(service_principal_function);
 
 	// Register the access_token secret provider
 	CreateSecretFunction access_token_function = {type, "access_token", CreateAzureSecretFromAccessToken};
 	access_token_function.named_parameters["access_token"] = LogicalType::VARCHAR;
 	RegisterCommonSecretParameters(access_token_function);
-	loader.RegisterFunction(access_token_function);
+	loader.AddFunction(access_token_function);
 }
 
 } // namespace duckdb

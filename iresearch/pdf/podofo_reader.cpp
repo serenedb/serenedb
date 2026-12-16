@@ -45,9 +45,9 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/execution/execution_context.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/pdf/podofo_convert.hpp"
 #include "iresearch/pdf/podofo_document.hpp"
 #include "iresearch/pdf/podofo_elements.hpp"
@@ -490,7 +490,7 @@ virtual_column_map_t PdfVirtualColumns(ClientContext&,
 
 }  // namespace
 
-void RegisterPdfExtension(ExtensionLoader& loader) {
+void RegisterPdf(BuiltinFunctions& loader) {
   pdf::LoadConversionFunctions(loader);
   pdf::LoadWriteFunctions(loader);
   pdf::LoadMutationFunctions(loader);
@@ -520,7 +520,7 @@ void RegisterPdfExtension(ExtensionLoader& loader) {
     settings.claim_batch = PdfClaimBatch;
     settings.lookup = PdfLookup;
     settings.row_id_names = {"file_index", "file_row_number"};
-    loader.RegisterFunction(TableFunctionMultiFileWrapper::CreateFunctionSet(
+    loader.AddFunction(TableFunctionMultiFileWrapper::CreateFunctionSet(
       std::move(function), name, std::move(settings)));
   }
 }

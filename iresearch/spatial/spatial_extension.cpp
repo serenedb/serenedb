@@ -23,23 +23,19 @@
 #include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/spatial_settings.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 namespace duckdb {
 
-void RegisterSpatialExtension(ExtensionLoader &loader) {
+void RegisterSpatial(BuiltinFunctions &loader) {
 
 	// Register the types
 	GeoTypes::Register(loader);
-
-	// Register Settings
-	SpatialSettings::Register(loader);
 
 	RegisterSpatialCastFunctions(loader);
 	RegisterSpatialScalarFunctions(loader);
 	RegisterSpatialAggregateFunctions(loader);
 	RegisterSpatialTableFunctions(loader);
-	SpatialJoinOptimizer::Register(loader);
 
 #if SPATIAL_USE_GEOS
 	RegisterGEOSModule(loader);
@@ -60,7 +56,6 @@ void RegisterSpatialExtension(ExtensionLoader &loader) {
 	RTreeModule::RegisterIndexPlanScan(loader);
 #endif
 
-	RegisterSpatialOperatorExtension(loader.GetDatabaseInstance());
 }
 
 } // namespace duckdb

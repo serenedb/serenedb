@@ -644,7 +644,7 @@ void ScanElements(ClientContext& context, TableFunctionInput& input,
 
 }  // namespace
 
-void LoadElementFunctions(ExtensionLoader& loader) {
+void LoadElementFunctions(BuiltinFunctions& loader) {
   for (const auto name : {"read_pdf_elements", "pdf_chunks"}) {
     FunctionSignature signature;
     signature.AddPositionalOnly("path", LogicalType::VARCHAR)
@@ -684,7 +684,7 @@ void LoadElementFunctions(ExtensionLoader& loader) {
     };
     settings.lookup = ScanElements<true>;
     settings.row_id_names = {"file_index", "file_row_number"};
-    loader.RegisterFunction(TableFunctionMultiFileWrapper::CreateFunctionSet(
+    loader.AddFunction(TableFunctionMultiFileWrapper::CreateFunctionSet(
       std::move(function), name, std::move(settings)));
   }
 }

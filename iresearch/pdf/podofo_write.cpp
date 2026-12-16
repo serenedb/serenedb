@@ -718,7 +718,7 @@ void SaveDocument(ClientContext& context, PoDoFo::PdfMemDocument& document,
   WriteBytes(context, output, bytes);
 }
 
-void LoadWriteFunctions(ExtensionLoader& loader) {
+void LoadWriteFunctions(BuiltinFunctions& loader) {
   CopyFunction copy("pdf");
   copy.extension = "pdf";
   copy.copy_to_bind = WriteBind;
@@ -731,7 +731,7 @@ void LoadWriteFunctions(ExtensionLoader& loader) {
   copy.execution_mode = [](bool, bool, const FunctionData&) {
     return CopyFunctionExecutionMode::REGULAR_COPY_TO_FILE;
   };
-  loader.RegisterFunction(copy);
+  loader.AddFunction(copy);
   FunctionSignature sign_signature;
   sign_signature.AddPositionalOnly("input", LogicalType::VARCHAR)
     .AddPositionalOnly("output", LogicalType::VARCHAR)
@@ -745,7 +745,7 @@ void LoadWriteFunctions(ExtensionLoader& loader) {
     });
   TableFunction sign("pdf_sign", std::move(sign_signature), SignScan, SignBind,
                      SignInit);
-  loader.RegisterFunction(sign);
+  loader.AddFunction(sign);
   FunctionSignature verify_signature;
   verify_signature.AddPositionalOnly("path", LogicalType::VARCHAR)
     .WithTypedKwargs("options", [](TypedKwargs& options) {
@@ -753,14 +753,14 @@ void LoadWriteFunctions(ExtensionLoader& loader) {
     });
   TableFunction verify("pdf_signatures", std::move(verify_signature),
                        VerifyScan, VerifyBind, VerifyInit);
-  loader.RegisterFunction(verify);
+  loader.AddFunction(verify);
   for (const auto arity : {1, 2}) {
     ScalarFunction write("write_pdf",
                          std::vector<LogicalType>(arity, LogicalType::VARCHAR),
                          LogicalType::VARCHAR, WriteText);
     write.SetStability(FunctionStability::VOLATILE);
     write.SetFallible();
-    loader.RegisterFunction(write);
+    loader.AddFunction(write);
   }
 }
 

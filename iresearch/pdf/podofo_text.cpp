@@ -535,7 +535,7 @@ void ScanText(ClientContext& context, TableFunctionInput& input,
 
 }  // namespace
 
-void LoadTextFunctions(ExtensionLoader& loader) {
+void LoadTextFunctions(BuiltinFunctions& loader) {
   for (const auto name :
        {"read_pdf_lines", "read_pdf_words", "read_pdf_layout"}) {
     FunctionSignature signature;
@@ -567,7 +567,7 @@ void LoadTextFunctions(ExtensionLoader& loader) {
     };
     settings.lookup = ScanText<true>;
     settings.row_id_names = {"file_index", "file_row_number"};
-    loader.RegisterFunction(TableFunctionMultiFileWrapper::CreateFunctionSet(
+    loader.AddFunction(TableFunctionMultiFileWrapper::CreateFunctionSet(
       std::move(function), name, std::move(settings)));
   }
 }

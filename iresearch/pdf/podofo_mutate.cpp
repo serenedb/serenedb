@@ -288,10 +288,10 @@ void Mutate(DataChunk& args, ExpressionState& state, Vector& result,
 
 }  // namespace
 
-void LoadMutationFunctions(ExtensionLoader& loader) {
-  loader.RegisterFunction(
-    TableFunction("pdf_split", {LogicalType::VARCHAR, LogicalType::VARCHAR},
-                  ScanSplit, BindSplit, InitSplit));
+void LoadMutationFunctions(BuiltinFunctions& loader) {
+  loader.AddFunction(TableFunction("pdf_split",
+                                   {LogicalType::VARCHAR, LogicalType::VARCHAR},
+                                   ScanSplit, BindSplit, InitSplit));
   auto add = [&](const char* name, std::vector<LogicalType> types,
                  Mutation kind) {
     ScalarFunction function(
@@ -301,7 +301,7 @@ void LoadMutationFunctions(ExtensionLoader& loader) {
       });
     function.SetStability(FunctionStability::VOLATILE);
     function.SetFallible();
-    loader.RegisterFunction(function);
+    loader.AddFunction(function);
   };
   const auto& text = LogicalType::VARCHAR;
   add("pdf_merge", {LogicalType::LIST(text), text}, Mutation::Merge);

@@ -59,18 +59,15 @@ ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
         duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
     filter = child.get();
   }
-  const auto emptiness = duckdb::ExpressionFilter::GetEmptiness(*filter);
-  const auto length =
-    emptiness ? emptiness
-              : duckdb::ExpressionFilter::GetLengthComparison(*filter);
+  const auto length = duckdb::ExpressionFilter::GetLengthComparison(*filter);
   if (!length ||
       !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*length->input)) {
     return {};
   }
   return {
-    .input = {emptiness            ? ColumnOutput::Emptiness
-              : length->characters ? ColumnOutput::Utf8Length
-                                   : ColumnOutput::OctetLength,
+    .input = {length->IsEmptiness() ? ColumnOutput::Emptiness
+              : length->characters  ? ColumnOutput::Utf8Length
+                                    : ColumnOutput::OctetLength,
               duckdb::LogicalType::BIGINT},
     .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
       length->comparison, duckdb::Value::BIGINT(length->constant)),

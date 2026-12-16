@@ -310,8 +310,8 @@ static void ColumnsToReferences(std::unique_ptr<Expression> &expr, const std::ve
 }
 
 static void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression> &expr) {
-	const auto emptiness = ExpressionFilter::GetEmptiness(*expr);
-	if (!emptiness || emptiness->input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+	const auto emptiness = ExpressionFilter::GetLengthComparison(*expr);
+	if (!emptiness || emptiness->measured || emptiness->input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
 		return;
 	}
 	std::vector<std::unique_ptr<Expression>> arguments;

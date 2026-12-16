@@ -68,10 +68,15 @@ public:
 		ExpressionType comparison;
 		int64_t constant;
 		bool characters;
+		bool measured;
+
+		bool IsEmptiness() const {
+			return constant == 0 &&
+			       (comparison == ExpressionType::COMPARE_EQUAL || comparison == ExpressionType::COMPARE_GREATERTHAN);
+		}
 	};
 	static std::optional<LengthComparison> GetLengthComparison(const Expression &expr);
 	static bool IsSimpleFilterColumnRef(const Expression &expr);
-	static std::optional<LengthComparison> GetEmptiness(const Expression &expr);
 	//! Flips comparison_type for a constant on the left
 	static optional_ptr<const BoundConstantExpression>
 	TryGetColumnConstantComparison(const BoundFunctionExpression &comparison, ExpressionType &comparison_type);

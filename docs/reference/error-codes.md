@@ -219,7 +219,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
 | `42P16` | `invalid_table_definition` | A change would break a table's definition, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |
-| `42P18` | `indeterminate_datatype` | `list_reduce` gets an empty list: `Cannot perform list_reduce on an empty input list` |
+| `42P18` | `indeterminate_datatype` | The type of a parameter cannot be told from the statement, as in `PREPARE p AS SELECT $2::int`: `could not determine data type of parameter $1` |
 
 ### Class 53: Insufficient resources
 
@@ -290,18 +290,14 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 
 | Error | SereneDB | PostgreSQL |
 | --- | --- | --- |
-| A text that is not a date, such as `'abc'::DATE` | `22P02` | `22007` |
-| A date that does not exist, such as `'2024-02-30'::DATE` | `22P02` | `22008` |
-| A cast of a value out of the target type's range, such as `99999999999::INTEGER` | `22P02` | `22003` |
-| `ln(0)` and `log10(0)` | `22003` | `2201E` |
-| A scalar subquery that returns more than one row | `22023` | `21000` |
-| `ADD COLUMN` of a column that exists, or a column named twice in `CREATE TABLE` | `42P01` | `42701` |
-| `CREATE FUNCTION` or `CREATE MACRO` of a function that exists | `42P01` | `42723` |
-| A second primary key in `CREATE TABLE` | `42601` | `42P16` |
-| A second primary key added with `ALTER TABLE` | `42P01` | `42P16` |
-| A foreign key to columns without a unique constraint | `42703` | `42830` |
 | A table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | `42P01`, as for a table that does not exist | `42501` |
+| `COPY ... FROM` a file that does not exist, which SereneDB reads as a file pattern | `58030`, as for a pattern that matches no file | `58P01` |
+| An `INTERVAL` literal with a unit whose number is out of range, such as `INTERVAL '2147483648' MONTH` | `22003` | `22015` |
+| An `INTERVAL` literal with a unit whose text is not a number, such as `INTERVAL 'abc' DAY` | `22P02` | `22007` |
+| An interval whose fields overflow only together, such as `'1 decade 2147483647 years'::interval` | `22008` | `22015` |
+| An index expression on `xmin`, `xmax`, `cmin` or `cmax` | `42P17` | `0A000` |
+| A `LATERAL` subquery in `UPDATE ... FROM` that refers to the table being updated | `42P01` | `42P10` |
 
-`DROP ... IF EXISTS` of an object that does not exist sends no notice, where PostgreSQL sends one with `00000`. A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
+A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
 
 The [compatibility overview](./postgresql-compatibility/index.md) and the pages it links describe the other differences from PostgreSQL.

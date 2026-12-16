@@ -26,7 +26,7 @@ mode
 
 # Cannot use multiple ORDER BY clauses with WITHIN GROUP
 skipif postgres
-statement error (42601)
+statement error (42883)
 SELECT "dest", mode() WITHIN GROUP (ORDER BY "arr_delay", "arr_time") AS "median_delay"
 FROM "flights"
 GROUP BY "dest"

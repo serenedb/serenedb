@@ -394,7 +394,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 		}
 		order_modifier->orders = std::move(order_by_clause);
 		if (order_modifier->orders.size() != 1) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
 			                ERR_MSG("Cannot use multiple ORDER BY clauses with WITHIN GROUP"));
 		}
 		if (lowercase_name == "percentile_cont") {

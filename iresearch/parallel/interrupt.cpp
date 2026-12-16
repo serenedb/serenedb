@@ -37,6 +37,12 @@ void InterruptListeners::Unlisten(InterruptListener &listener) {
 	listeners.pop_back();
 }
 
+bool InterruptListeners::Sleep(absl::Duration duration) {
+	absl::MutexLock guard(&lock);
+	lock.AwaitWithTimeout(absl::Condition(&interrupted), duration);
+	return !interrupted;
+}
+
 InterruptState::InterruptState() : mode(InterruptMode::NO_INTERRUPTS) {
 }
 InterruptState::InterruptState(std::weak_ptr<Task> task) : mode(InterruptMode::TASK), current_task(std::move(task)) {

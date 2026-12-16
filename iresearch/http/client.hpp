@@ -81,7 +81,7 @@ class RetryBudget {
     : _retries{retries}, _wait{wait}, _backoff{backoff} {}
 
   bool Allows(bool throttled) const noexcept;
-  void Wait(bool throttled, std::string_view retry_after);
+  bool Wait(bool throttled, std::string_view retry_after);
   std::chrono::milliseconds Delay(bool throttled, std::string_view retry_after);
 
   uint32_t ThrottledRetries() const noexcept { return _throttled; }

@@ -505,7 +505,10 @@ Recovery S3Store::Recover(const Call& call, const Failure& failure,
   if (!attempts.budget.Allows(throttled)) {
     return Recovery::Fail;
   }
-  attempts.budget.Wait(throttled, failure.Header("Retry-After").value_or(""));
+  if (!attempts.budget.Wait(throttled,
+                            failure.Header("Retry-After").value_or(""))) {
+    throw duckdb::InterruptException();
+  }
   return Recovery::Retry;
 }
 

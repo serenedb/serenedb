@@ -43,3 +43,32 @@ def test_a_cancelled_query_stops_waiting_for_a_stalled_read(own_server) -> None:
                 assert conn.execute(query).fetchone() == (rows,)
         finally:
             fake.read_resumed.set()
+
+
+def test_a_cancelled_query_stops_waiting_out_a_slowdown(own_server) -> None:
+    with FakeS3() as fake:
+        with psycopg.connect(own_server.dsn(), autocommit=True) as conn:
+            conn.execute(
+                "CREATE SECRET throttled (TYPE s3, KEY_ID 'key', "
+                f"SECRET 'secret', ENDPOINT '{fake.endpoint}', "
+                "URL_STYLE 'path', USE_SSL false)")
+            conn.execute("SET http_retry_wait_ms = 30000")
+            fake.throttle_kind = "COMPLETE_UPLOAD"
+            fake.throttle = 100
+            throttled_at: list[float] = []
+
+            def cancel() -> None:
+                if fake.throttled.wait(30):
+                    throttled_at.append(time.monotonic())
+                    conn.cancel()
+
+            canceller = threading.Thread(target=cancel)
+            canceller.start()
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                conn.execute(
+                    "COPY (SELECT repeat('x', 1000) AS v FROM range(20000)) "
+                    "TO 's3://bucket/slow.csv' (FORMAT csv)")
+            returned = time.monotonic()
+            canceller.join()
+            assert throttled_at
+            assert returned - throttled_at[0] < 2

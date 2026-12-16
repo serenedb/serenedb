@@ -28,6 +28,8 @@ public:
 	void Clear();
 	void Listen(InterruptListener &listener);
 	void Unlisten(InterruptListener &listener);
+	//! Waits for [duration] or an interrupt, whichever comes first: false on an interrupt
+	bool Sleep(absl::Duration duration);
 
 private:
 	absl::Mutex lock;

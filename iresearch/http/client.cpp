@@ -259,11 +259,18 @@ bool RetryBudget::Allows(bool throttled) const noexcept {
   return _used < _retries || _used - _retries < extra;
 }
 
-void RetryBudget::Wait(bool throttled, std::string_view retry_after) {
-  if (const auto sleep = Delay(throttled, retry_after); sleep.count() > 0) {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    std::this_thread::sleep_for(sleep);
+bool RetryBudget::Wait(bool throttled, std::string_view retry_after) {
+  const auto sleep = Delay(throttled, retry_after);
+  if (sleep.count() <= 0) {
+    return true;
   }
+  const auto account = duckdb::TaskScheduler::CurrentAccount();
+  duckdb::TaskScheduler::BlockingScope blocking;
+  if (!account) {
+    std::this_thread::sleep_for(sleep);
+    return true;
+  }
+  return account->interrupts.Sleep(absl::FromChrono(sleep));
 }
 
 std::chrono::milliseconds RetryBudget::Delay(bool throttled,
@@ -896,15 +903,7 @@ bool Exchange::Stopped() {
 }
 
 bool Exchange::Retry(bool throttled, std::string_view retry_after) {
-  const auto delay = _budget.Delay(throttled, retry_after);
-  if (delay.count() <= 0) {
-    return !Stopped();
-  }
-  duckdb::TaskScheduler::BlockingScope blocking;
-  absl::MutexLock lock{&_mutex};
-  _mutex.AwaitWithTimeout(absl::Condition(&_interrupted),
-                          absl::FromChrono(delay));
-  return !_interrupted;
+  return _budget.Wait(throttled, retry_after) && !Stopped();
 }
 
 void Exchange::Adopt(std::unique_ptr<Connection> connection) noexcept {

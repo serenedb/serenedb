@@ -1,6 +1,6 @@
 # description: Test hex string literals being converted to blob
 
-skipif serenedb
+onlyif postgres
 query
 SELECT pg_typeof(X'FF');
 ----
@@ -8,14 +8,14 @@ pg_typeof
 bit
 
 # X'...' is a BYTEA in serened, where PostgreSQL reads a bit string
-onlyif serenedb
+skipif postgres
 query
 SELECT pg_typeof(X'FF');
 ----
 pg_typeof
 bytea
 
-skipif serenedb
+onlyif postgres
 query
 SELECT X'41'::VARCHAR;
 ----
@@ -23,21 +23,21 @@ varchar
 01000001
 
 # so its text is the hex form of the bytes, and the cast names its column text, serened's VARCHAR
-onlyif serenedb
+skipif postgres
 query
 SELECT X'41'::VARCHAR;
 ----
 text
 \\x41
 
-skipif serenedb
+onlyif postgres
 query
 SELECT X'48656C6C6F'::VARCHAR;
 ----
 varchar
 0100100001100101011011000110110001101111
 
-onlyif serenedb
+skipif postgres
 query
 SELECT X'48656C6C6F'::VARCHAR;
 ----

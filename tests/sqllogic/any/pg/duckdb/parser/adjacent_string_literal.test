@@ -30,7 +30,7 @@ SELECT 'one'
 ?column?
 onetwothree
 
-skipif serenedb
+onlyif postgres
 query
 SELECT DATE '2020-'
 '01-01'::VARCHAR;
@@ -39,7 +39,7 @@ varchar
 2020-01-01
 
 # serened's VARCHAR is text, so the cast names its column text
-onlyif serenedb
+skipif postgres
 query
 SELECT DATE '2020-'
 '01-01'::VARCHAR;
@@ -47,7 +47,7 @@ SELECT DATE '2020-'
 text
 2020-01-01
 
-skipif serenedb
+onlyif postgres
 query
 SELECT N'national'
 ' string';
@@ -56,7 +56,7 @@ bpchar
 national string
 
 # N'...' is a plain string in serened, where PostgreSQL makes it a character(n)
-onlyif serenedb
+skipif postgres
 query
 SELECT N'national'
 ' string';
@@ -71,7 +71,7 @@ SELECT E'escape\n'
 ?column?
 t
 
-skipif serenedb
+onlyif postgres
 query
 SELECT X'48656C6C6F'
 '20576F726C64'::VARCHAR;
@@ -80,7 +80,7 @@ varchar
 0100100001100101011011000110110001101111001000000101011101101111011100100110110001100100
 
 # X'...' is a BYTEA in serened, where PostgreSQL reads a bit string
-onlyif serenedb
+skipif postgres
 query
 SELECT X'48656C6C6F'
 '20576F726C64'::VARCHAR;

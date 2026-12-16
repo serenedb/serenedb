@@ -65,9 +65,9 @@ struct SchedulerWorker {
 #endif
 };
 
-static thread_local SchedulerWorker *current_worker = nullptr;                          // NOLINT
-static thread_local int64_t driver_slice_start = 0;                                     // NOLINT
-static thread_local std::optional<std::shared_ptr<SchedulerAccount>> thread_interrupts; // NOLINT
+static thread_local SchedulerWorker *current_worker = nullptr;                             // NOLINT
+static thread_local int64_t driver_slice_start = 0;                                        // NOLINT
+static thread_local const TaskScheduler::InterruptScope *thread_interrupts = nullptr;     // NOLINT
 
 static int64_t MinSliceTicks() {
 	static const int64_t ticks = TimePoint::FromNanos(MIN_SLICE_NANOS);
@@ -125,12 +125,12 @@ TaskScheduler::BlockingScope::~BlockingScope() {
 	}
 }
 
-TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account)
-    : previous(std::exchange(thread_interrupts, std::move(account))) {
+TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account_p)
+    : account(std::move(account_p)), previous(std::exchange(thread_interrupts, this)) {
 }
 
 TaskScheduler::InterruptScope::~InterruptScope() {
-	thread_interrupts = std::move(previous);
+	thread_interrupts = previous;
 }
 
 TaskScheduler::DriverSlice::DriverSlice() : previous(driver_slice_start) {
@@ -818,8 +818,8 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 }
 
 std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
-	if (thread_interrupts) {
-		return *thread_interrupts;
+	if (const auto *scope = thread_interrupts) {
+		return scope->account;
 	}
 	auto worker = current_worker;
 	return worker && worker->in_task ? worker->account : nullptr;

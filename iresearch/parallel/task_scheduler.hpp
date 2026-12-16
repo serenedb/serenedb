@@ -67,7 +67,9 @@ public:
 		InterruptScope &operator=(const InterruptScope &) = delete;
 
 	private:
-		std::optional<std::shared_ptr<SchedulerAccount>> previous;
+		friend class TaskScheduler;
+		std::shared_ptr<SchedulerAccount> account;
+		const InterruptScope *previous;
 	};
 
 	class DriverSlice {

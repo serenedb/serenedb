@@ -249,7 +249,7 @@ jobs:
             const optsStr = opts.length > 0 ? opts.join(', ') : 'default';
             const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16) + ' UTC';
             const latest = `\n\n<!-- ci-latest -->\n**Latest:** ${optsStr} · [View Run](${runUrl}) · ${timestamp}`;
-            const section = /\n\n<!-- ci-(data:.*?|latest) -->[\s\S]*$/;
+            const section = /\s*<!-- ci-(data:.*?|latest) -->[\s\S]*$/;
             const { data: current } = await github.rest.issues.getComment({ owner, repo, comment_id: comment.id });
             let updatedBody = current.body.replace('- [x] **Trigger Jobs**', '- [ ] **Trigger Jobs**');
             updatedBody = section.test(updatedBody) ? updatedBody.replace(section, latest) : updatedBody + latest;

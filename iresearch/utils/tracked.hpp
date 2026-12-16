@@ -255,11 +255,11 @@ class TrackedAllocator {
   }
 
   template<typename U, typename... Args>
-    requires(!std::is_same_v<Base, std::allocator<T>>)
+    requires requires(Base base, U* p, Args&&... args) {
+      base.construct(p, std::forward<Args>(args)...);
+    }
   void construct(U* p, Args&&... args) {
-    Base base;
-    std::allocator_traits<Base>::construct(base, p,
-                                           std::forward<Args>(args)...);
+    Base{}.construct(p, std::forward<Args>(args)...);
   }
 
   byte_type* AllocateData(size_t size) const {

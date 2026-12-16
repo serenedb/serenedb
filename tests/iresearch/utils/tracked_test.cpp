@@ -64,6 +64,7 @@
 #include <iresearch/utils/containers/stable_vector.hpp>
 #include <iresearch/utils/containers/tracked_buffer.hpp>
 #include <iresearch/utils/containers/tracked_strings.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/huge_page_allocator.hpp>
 #include <iresearch/utils/query_memory.hpp>
@@ -128,6 +129,12 @@ struct Plain {
   int64_t value;
 };
 
+template<typename Allocator, typename... Args>
+concept ConstructsItself =
+  requires(Allocator alloc, typename Allocator::value_type* p, Args&&... args) {
+    alloc.construct(p, std::forward<Args>(args)...);
+  };
+
 TEST_F(TrackedTest, VectorChargesItsCapacity) {
   const auto base = TrackedMemory();
   {
@@ -137,6 +144,27 @@ TEST_F(TrackedTest, VectorChargesItsCapacity) {
     EXPECT_EQ(base + 8 * kMiB, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST_F(TrackedTest, ScratchVectorConstructsOnlyTheElementsItAdds) {
+  using Scratch = irs::TrackedScratchVector<uint32_t>::allocator_type;
+  using Vector = irs::TrackedVector<uint32_t>::allocator_type;
+  static_assert(ConstructsItself<Scratch>);
+  static_assert(!ConstructsItself<Scratch, uint32_t>);
+  static_assert(!ConstructsItself<Vector>);
+  static_assert(!ConstructsItself<Vector, uint32_t>);
+
+  irs::LocalBudget budget{TestAccount()};
+  {
+    irs::TrackedScratchVector<uint32_t> values{irs::TrackedAllocator<>{budget}};
+    for (uint32_t i = 0; i != 1000; ++i) {
+      values.push_back(i);
+    }
+    values.resize(100'000);
+    for (uint32_t i = 0; i != 1000; ++i) {
+      ASSERT_EQ(values[i], i);
+    }
+  }
 }
 
 TEST_F(TrackedTest, BitsetChargesItsWords) {

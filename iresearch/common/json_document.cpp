@@ -18,6 +18,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -196,43 +197,11 @@ struct JSONWalkFrame {
 
 static_assert(JSONTreeParser::PADDING >= simdjson::SIMDJSON_PADDING, "JSONTreeParser::PADDING covers simdjson's");
 
-template <class T>
-struct JSONStateAllocator {
-	using value_type = T;
-
-	explicit JSONStateAllocator(irs::TrackedAllocator<> allocator_p) : allocator(allocator_p) {
-	}
-	template <class U>
-	JSONStateAllocator(const JSONStateAllocator<U> &other) : allocator(other.allocator) {
-	}
-
-	T *allocate(size_t count) {
-		return reinterpret_cast<T *>(allocator.AllocateData(count * sizeof(T)));
-	}
-	void deallocate(T *pointer, size_t count) {
-		allocator.FreeData(data_ptr_cast(pointer), count * sizeof(T));
-	}
-	template <class U>
-	bool operator==(const JSONStateAllocator<U> &other) const {
-		return allocator == other.allocator;
-	}
-	template <class U>
-	void construct(U *pointer) {
-		::new (static_cast<void *>(pointer)) U;
-	}
-	template <class U, class... ARGS>
-	void construct(U *pointer, ARGS &&... args) {
-		::new (static_cast<void *>(pointer)) U(std::forward<ARGS>(args)...);
-	}
-
-	irs::TrackedAllocator<> allocator;
-};
-
-using JSONNodes = std::vector<JSONNode, JSONStateAllocator<JSONNode>>;
+using JSONNodes = irs::TrackedScratchVector<JSONNode>;
 
 struct JSONTreeParserState {
 	explicit JSONTreeParserState(irs::TrackedAllocator<> allocator)
-	    : buffers(allocator), nodes(JSONStateAllocator<JSONNode>(allocator)), strings(allocator, irs::kBatchChunks) {
+	    : buffers(allocator), nodes(allocator), strings(allocator, irs::kBatchChunks) {
 		parser.set_allocator(&buffers.callbacks);
 	}
 

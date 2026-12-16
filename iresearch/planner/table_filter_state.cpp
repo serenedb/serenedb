@@ -2,6 +2,7 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/common/vector_operations/selection_helpers.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
@@ -334,7 +335,21 @@ private:
 		auto data = UnifiedVectorFormat::GetData<T>(vdata);
 		auto &mask = vdata.validity;
 		idx_t result_count = 0;
-		for (idx_t i = 0; i < approved_tuple_count; i++) {
+		idx_t i = 0;
+		if constexpr (UseBooleanSelectionBatch<T>() && !CAN_HAVE_NULL) {
+			if (!sel.IsSet() && !vdata.sel->IsSet()) {
+				array_ptr<sel_t> output(result_sel.data(), result_sel.Capacity());
+				for (; i + 64 <= approved_tuple_count; i += 64) {
+					bool matches[64];
+					for (idx_t j = 0; j < 64; j++) {
+						matches[j] = OP::Operation(data[i + j], predicate);
+					}
+					auto destination = output.SubArray(result_count, 64);
+					result_count += SelectionVector::SelectFromBoolean(matches, nullptr, 64, destination, {}, i);
+				}
+			}
+		}
+		for (; i < approved_tuple_count; i++) {
 			auto idx = sel.get_index(i);
 			auto vector_idx = vdata.sel->get_index(idx);
 			bool comparison_result =

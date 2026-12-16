@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/httpfs/azure/store.hpp>
 #include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/httpfs/azure/store.hpp>
 #include <iresearch/httpfs/file_system.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 

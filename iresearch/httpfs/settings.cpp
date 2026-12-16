@@ -155,14 +155,13 @@ void ApplyEnvironment(duckdb::DBConfig& config) {
 }
 
 }  // namespace irs::httpfs
-
 namespace duckdb {
 
 Value HttpTimeoutSetting::GetDefault() {
-  return Value::UBIGINT(static_cast<uint64_t>(
-    std::chrono::duration_cast<std::chrono::seconds>(
-      irs::http::Options{}.timeout)
-      .count()));
+  return Value::UBIGINT(
+    static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+                            irs::http::Options{}.timeout)
+                            .count()));
 }
 
 Value HttpConnectTimeoutMsSetting::GetDefault() {

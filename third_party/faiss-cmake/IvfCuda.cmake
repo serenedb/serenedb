@@ -34,7 +34,6 @@ string(
     APPEND CMAKE_CUDA_FLAGS
     " --cuda-path=${CUDAToolkit_LIBRARY_ROOT}"
     " --no-offload-new-driver"
-    " -D_ALLOW_UNSUPPORTED_LIBCPP"
 )
 
 set(sdb_cuda_flags "${CMAKE_CUDA_FLAGS}")

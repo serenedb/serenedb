@@ -8,7 +8,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if !defined(_WIN32)
 #include <sys/resource.h>
 #endif
 
@@ -219,7 +219,7 @@ idx_t HTTPTransportManager::CalculateCapacity(idx_t system_concurrency, optional
 }
 
 optional_idx HTTPTransportManager::GetFileDescriptorLimit() {
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if !defined(_WIN32)
 	struct rlimit limit;
 	if (getrlimit(RLIMIT_NOFILE, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) {
 		return optional_idx();

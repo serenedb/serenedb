@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3011
 show-column-names false
 
 # description: Test alias.name resolution in GROUP BY clause
@@ -14,6 +13,7 @@ ORDER BY x;
 1	2
 
 # quoted alias in GROUP BY
+onlyif duckdb
 query
 SELECT (a/2)::INT AS "Half", COUNT(*) AS c
 FROM (VALUES (1),(2),(3),(4)) t(a)
@@ -23,6 +23,18 @@ ORDER BY "Half";
 0	1
 1	1
 2	2
+
+# `/` between two integers truncates in serened, as in PostgreSQL
+skipif duckdb
+query
+SELECT (a/2)::INT AS "Half", COUNT(*) AS c
+FROM (VALUES (1),(2),(3),(4)) t(a)
+GROUP BY alias."Half"
+ORDER BY "Half";
+----
+0	1
+1	2
+2	1
 
 # Table actually named `alias` should keep working and be prioritized over alias references
 statement ok

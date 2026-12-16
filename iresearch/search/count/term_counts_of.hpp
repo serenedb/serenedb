@@ -20,12 +20,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
 #include "iresearch/search/count/term_counts.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
+#include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -36,17 +37,19 @@ class TermCountsOf : public TermCounts {
  public:
   TermCountsOf(detail::LazyBitset& set, const duckdb::InputFile* doc,
                IndexFeatures layout, bool bounds) noexcept
-    : _set{set}, _reader{doc}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
+    : _set{set}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
-    detail::CountAgainst sink{_set, min, max};
     if (term.docs_count == 1) {
-      sink.Doc(doc_limits::min() + term.doc_delta);
-    } else {
-      _reader.Read(term, _bounds, FeaturesHaveFreq(_layout), sink);
+      const auto doc = doc_limits::min() + term.doc_delta;
+      return doc >= min && doc < max && _set.Contains(doc);
     }
-    return sink.Total();
+    max = std::min(max, _set.End());
+    _set.Reach(max);
+    detail::PostingFill<Input> posting{term, _doc, _layout, _bounds,
+                                       FeaturesHaveFreq(_layout)};
+    return posting.CountIn(min, max, _set.Words(), detail::BitsetStorage::kMin);
   }
 
   bool Any(uint32_t ordinal, const PostingMeta& term, doc_id_t min,
@@ -88,7 +91,7 @@ class TermCountsOf : public TermCounts {
         doc = hint;
         continue;
       }
-      const auto next = _set.Probe(doc);
+      const auto next = _set.Probe(doc, max);
       if (next == doc) {
         return true;
       }
@@ -99,7 +102,6 @@ class TermCountsOf : public TermCounts {
 
   detail::LazyBitset& _set;
   std::vector<std::unique_ptr<detail::PostingProbe<Input>>> _probes;
-  detail::PostingReader<Input> _reader;
   const duckdb::InputFile* _doc;
   IndexFeatures _layout;
   bool _bounds;

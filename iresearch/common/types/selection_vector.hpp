@@ -128,6 +128,11 @@ public:
 		D_ASSERT(idx < capacity);
 		sel_vector[idx] = UnsafeNumericCast<sel_t>(loc);
 	}
+	//! Writes loc at position count and advances count only if keep is set, without a branch
+	inline void AppendIf(idx_t &count, idx_t loc, bool keep) {
+		set_index(count, loc);
+		count += keep;
+	}
 	inline void swap(idx_t i, idx_t j) { // NOLINT: allow casing for legacy reasons
 		D_ASSERT(i < capacity && j < capacity);
 		sel_t tmp = sel_vector[i];

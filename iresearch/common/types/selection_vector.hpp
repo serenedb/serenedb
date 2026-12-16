@@ -9,8 +9,11 @@
 #pragma once
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include <optional>
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector_size.hpp"
 
@@ -168,6 +171,12 @@ public:
 	void Verify(idx_t count, idx_t vector_size) const;
 	void Sort(idx_t count);
 	idx_t GetAllocationSize() const;
+
+	//! Select stable i + offset positions from optionally mapped matches; return the true count.
+	//! Outputs need count entries, including scratch; all buffers must be disjoint.
+	DUCKDB_API static idx_t SelectFromBoolean(const bool *matches, optional_ptr<const SelectionVector> match_sel,
+	                                          idx_t count, std::optional<array_ptr<sel_t>> true_sel,
+	                                          std::optional<array_ptr<sel_t>> false_sel = {}, idx_t offset = 0);
 
 private:
 	sel_t *sel_vector;

@@ -1737,15 +1737,25 @@ PEGTransformerFactory::TransformWindowClause(PEGTransformer &transformer,
 	return window_definition;
 }
 
+static SampleMethod SampleMethodFromName(const Identifier &name) {
+	const auto &method_name = name.GetIdentifierName();
+	const auto method = magic_enum::enum_cast<SampleMethod>(method_name, magic_enum::case_insensitive);
+	if (!method || *method == SampleMethod::INVALID) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("tablesample method ", method_name, " does not exist"),
+		                ERR_HINT("Available methods: system, bernoulli, reservoir."));
+	}
+	return *method;
+}
+
 SampleMethod PEGTransformerFactory::TransformSampleFunction(PEGTransformer &transformer, const Identifier &col_id) {
-	return EnumFromString<SampleMethod>(col_id.GetIdentifierName());
+	return SampleMethodFromName(col_id);
 }
 
 std::pair<SampleMethod, optional_idx>
 PEGTransformerFactory::TransformSampleProperties(PEGTransformer &transformer, const Identifier &col_id,
                                                  const std::optional<optional_idx> &sample_seed) {
-	return std::make_pair(EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
-	                 sample_seed ? *sample_seed : optional_idx());
+	return std::make_pair(SampleMethodFromName(col_id), sample_seed ? *sample_seed : optional_idx());
 }
 
 optional_idx PEGTransformerFactory::TransformRepeatableSample(PEGTransformer &transformer,

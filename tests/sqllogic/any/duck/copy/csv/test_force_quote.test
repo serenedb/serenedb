@@ -71,7 +71,7 @@ COPY test TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_d));
 
 # DUCKDB_ERROR: "force_quote" expected to find col_d, but it was not found in the table
 skipif duckdb
-statement error (42P10)
+statement error (42703)
 COPY test TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_d));
 
 # FORCE_QUOTE is only supported in COPY ... TO ...

@@ -233,8 +233,12 @@ def generate(gen, constants, all_types):
     types = Types(gen, all_types.values())
     reserved = [word for word, category in source.keywords()
                 if category != 'UNRESERVED_KEYWORD']
-    oids = (named_oids(config.SCHEMAS, lambda name: schema_oid(gen, name)) +
-            named_oids(config.DATABASES,
+    type_oids = (
+        named_oids(config.SCHEMAS, lambda name: schema_oid(gen, name)) +
+        named_oids(config.PROCEDURES,
+                   lambda name: gen.one('pg_proc', proname=name,
+                                        pronamespace=PG_CATALOG)['oid']))
+    oids = (named_oids(config.DATABASES,
                        lambda name: source.oid_macro('pg_database.h',
                                                      camel(name) + 'DbOid')) +
             named_oids(config.TABLESPACES,
@@ -253,9 +257,6 @@ def generate(gen, constants, all_types):
                         for name, const in config.LANGUAGES.items()},
                        lambda name: gen.one('pg_language',
                                             lanname=name)['lanvalidator']) +
-            named_oids(config.PROCEDURES,
-                       lambda name: gen.one('pg_proc', proname=name,
-                                            pronamespace=PG_CATALOG)['oid']) +
             named_oids(config.COLLATIONS,
                        lambda name: gen.one('pg_collation', collname=name,
                                             collnamespace=PG_CATALOG)['oid']))
@@ -290,6 +291,7 @@ def generate(gen, constants, all_types):
     tables.append('inline constexpr const SystemSql* kGeneratedTables[] = {')
     tables += ['  ' + line for line in all_tables]
     tables.append('};')
+    gen.write_types('type_catalog_oids.gen.inc', type_oids)
     gen.write('catalog_oids.gen.inc', oids)
     gen.write('tables.gen.inc', tables)
     object_classes(gen)

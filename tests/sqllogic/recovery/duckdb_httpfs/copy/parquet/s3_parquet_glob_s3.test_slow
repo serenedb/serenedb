@@ -138,7 +138,23 @@ select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob
 ----
 2
 
-# Question mark is not supported for S3 due to our use of query parameters
+# Question marks are literal characters, not single-character glob wildcards
+statement error
+select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/t?.parquet')
+----
+<slt:ignore>HTTP 404 Not Found<slt:ignore>
+
+
+statement error
+select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/?lob/t?.parquet')
+----
+<slt:ignore>HTTP 404 Not Found<slt:ignore>
+
+
+# Legacy URL parameter parsing still rejects these suffixes
+statement ok
+SET s3_enable_deprecated_url_parameters=true;
+
 statement error
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/t?.parquet')
 ----
@@ -166,6 +182,9 @@ select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/the_horror/?
 
 statement ok
 SET s3_url_compatibility_mode=false;
+
+statement ok
+RESET s3_enable_deprecated_url_parameters;
 
 endloop
 

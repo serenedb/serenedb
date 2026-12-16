@@ -8,7 +8,8 @@ connections and the most part uploads in flight at once, in all and in one uploa
 counting until its reply starts; `latency` delays every request, `trickle`
 sends the bodies of reads at that many bytes a second, `hold_read` holds a ranged read in the
 middle of its body, the part numbers in `failing_parts` are refused with a 500, and while
-`put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, and the next
+`put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, only
+completions of multipart uploads while `throttle_kind` is COMPLETE_UPLOAD, and `throttled` is set when one is; the next
 `drop[kind]` requests of a kind (PUT, COMPLETE_UPLOAD) take effect but get no response: the
 connection closes, and their keys are listed in `dropped`. `stall(kind, key)` holds the next
 request of a kind (PUT, PUT_PART, DELETE) whose key contains `key` before it takes effect, sets
@@ -156,6 +157,8 @@ class FakeS3(FakeStore):
         self.max_upload_parts_in_flight = 0
         self.failing_parts: set[int] = set()
         self.throttle = 0
+        self.throttle_kind: str | None = None
+        self.throttled = threading.Event()
         self.session_tokens: set[str] | None = None
         self.put_error: str | None = None
         self.stalling: tuple[str, str] | None = None
@@ -298,15 +301,16 @@ class _Handler(Handler):
                        "</Message></Error>")
         return True
 
-    def _throttled(self) -> bool:
+    def _throttled(self, kind: str | None = None) -> bool:
         with self.fake.lock:
-            if self.fake.throttle == 0:
+            if self.fake.throttle == 0 or self.fake.throttle_kind != kind:
                 return False
             self.fake.throttle -= 1
             self.fake.requests["THROTTLED"] += 1
         self._body()
         self._xml(503, "<Error><Code>SlowDown</Code><Message>Please reduce your request rate."
                        "</Message></Error>")
+        self.fake.throttled.set()
         return True
 
     def _stalled(self, kind: str, key: str) -> bool:
@@ -540,7 +544,8 @@ class _Handler(Handler):
 
     def do_POST(self) -> None:
         bucket, key, query = self._target()
-        if self._admin(bucket, key, query) or self._expired() or self._throttled():
+        if (self._admin(bucket, key, query) or self._expired() or self._throttled() or
+                ("uploadId" in query and self._throttled("COMPLETE_UPLOAD"))):
             return
         body = self._body()
         if "uploads" in query:

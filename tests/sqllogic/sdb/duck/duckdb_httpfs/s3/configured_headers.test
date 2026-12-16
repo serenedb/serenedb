@@ -1,0 +1,40 @@
+control substitution on
+
+# description: configured headers cannot replace the ones S3 and GCS requests set themselves, so a copy source cannot turn a write into a server-side copy
+
+statement ok
+SET http_retries = 0;
+
+statement ok
+CREATE SECRET ch_copy (TYPE s3, KEY_ID 'k', SECRET 's', REGION 'us-east-1', ENDPOINT '127.0.0.1:9', URL_STYLE 'path', USE_SSL false, SCOPE 's3://configured-headers/copy/', EXTRA_HTTP_HEADERS MAP {'X-AmZ-CoPy-SoUrCe': 'other-bucket/secret.txt'});
+
+statement error Configured S3 header "X-AmZ-CoPy-SoUrCe" conflicts with HTTPFS-owned header "x-amz-copy-source"
+COPY (SELECT 1 WHERE false) TO 's3://configured-headers/copy/out.csv' (FORMAT csv, HEADER false);
+
+statement error Configured S3 header "X-AmZ-CoPy-SoUrCe" conflicts with HTTPFS-owned header "x-amz-copy-source"
+SELECT * FROM glob('s3://configured-headers/copy/*.csv');
+
+statement ok
+CREATE SECRET ch_goog (TYPE gcs, KEY_ID 'k', SECRET 's', ENDPOINT '127.0.0.1:9', URL_STYLE 'path', USE_SSL false, SCOPE 'gs://configured-headers/', EXTRA_HTTP_HEADERS MAP {'x-goog-copy-source': '/other-bucket/secret.txt'});
+
+statement error Configured S3 header "x-goog-copy-source" conflicts with HTTPFS-owned header "x-goog-copy-source"
+COPY (SELECT 1 WHERE false) TO 'gs://configured-headers/out.csv' (FORMAT csv, HEADER false);
+
+statement ok
+CREATE SECRET ch_auth (TYPE s3, KEY_ID 'k', SECRET 's', REGION 'us-east-1', ENDPOINT '127.0.0.1:9', URL_STYLE 'path', USE_SSL false, SCOPE 's3://configured-headers/auth/', EXTRA_HTTP_HEADERS MAP {'Authorization': 'Bearer stolen'});
+
+statement error Configured S3 header "Authorization" conflicts with HTTPFS-owned header "Authorization"
+SELECT * FROM read_text('s3://configured-headers/auth/file.txt');
+
+statement ok
+CREATE SECRET ch_ok (TYPE s3, KEY_ID 'k', SECRET 's', REGION 'us-east-1', ENDPOINT '127.0.0.1:9', URL_STYLE 'path', USE_SSL false, SCOPE 's3://configured-headers/ok/', EXTRA_HTTP_HEADERS MAP {'x-custom': 'a'});
+
+statement error .*onnect.*
+SELECT * FROM read_text('s3://configured-headers/ok/file.txt');
+
+foreach name ch_copy ch_goog ch_auth ch_ok
+
+statement ok
+DROP SECRET ${name};
+
+endloop

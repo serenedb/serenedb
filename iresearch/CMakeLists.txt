@@ -80,6 +80,11 @@ add_subdirectory(index)
 add_subdirectory(search)
 add_subdirectory(store)
 add_subdirectory(utils)
+add_subdirectory(network)
+add_subdirectory(http)
+add_subdirectory(pg)
+add_subdirectory(cloud)
+add_subdirectory(runtime)
 
 target_include_directories(
     iresearch
@@ -202,7 +207,6 @@ list(
     autocomplete
     icu
     inet
-    azure
     spatial
     markdown
     clickhouse_scanner
@@ -216,7 +220,6 @@ add_subdirectory(database_connector)
 add_subdirectory(postgres)
 add_subdirectory(autocomplete)
 add_subdirectory(inet)
-add_subdirectory(azure)
 add_subdirectory(spatial)
 add_subdirectory(markdown)
 add_subdirectory(clickhouse)
@@ -228,5 +231,5 @@ target_link_libraries(duckdb_static PUBLIC ${extensions})
 target_link_libraries(
     iresearch
     PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static faiss s2
-    PRIVATE stemmer-static
+    PRIVATE stemmer-static llhttp
 )

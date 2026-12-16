@@ -86,6 +86,13 @@ void ArrowSchemaSetName(ArrowSchema &owned, std::string name) {
 	PointAtData(owned, data);
 }
 
+void ArrowSchemaSetFormat(ArrowSchema &owned, std::string format) {
+	D_ASSERT(owned.release == ReleaseOwnedSchema);
+	auto &data = *static_cast<OwnedSchemaData *>(owned.private_data);
+	data.format = std::move(format);
+	PointAtData(owned, data);
+}
+
 void ArrowSchemaCopy(const ArrowSchema &source, ArrowSchema &out) {
 	std::string metadata;
 	if (source.metadata) {

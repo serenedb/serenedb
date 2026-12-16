@@ -30,7 +30,7 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <optional>
 #include <thread>
 
@@ -39,7 +39,7 @@
 namespace {
 
 TEST(DatabaseDetach, ClosesAfterAReaderDropsItsReference) {
-  auto con = irs::DuckDBEngine::Instance().CreateConnection();
+  auto con = irs::Runtime::Get().CreateConnection();
   auto create = con->Query("CREATE DATABASE dx");
   ASSERT_FALSE(create->HasError()) << create->GetError();
   std::shared_ptr<duckdb::AttachedDatabase> owner;

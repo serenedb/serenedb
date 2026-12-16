@@ -29,7 +29,7 @@
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/storage_versions.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
@@ -112,8 +112,7 @@ std::string CorruptionOf(const tests::IndexDir& dir,
 }  // namespace
 
 TEST(segment_test, open_segment_without_files) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   auto& tracker = dir.Tracker(irs::FileName(id));
   irs::WriteSegment(tracker, [](duckdb::BinarySerializer&) {});
@@ -128,8 +127,7 @@ TEST(segment_test, open_segment_without_files) {
 }
 
 TEST(segment_test, writes_only_files_with_data) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   constexpr auto kPositions =
     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
   CommitNames(dir, {"A", "B"}, std::nullopt);
@@ -158,8 +156,7 @@ TEST(segment_test, writes_only_files_with_data) {
 }
 
 TEST(segment_test, opens_files_on_first_use) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -184,8 +181,7 @@ TEST(segment_test, opens_files_on_first_use) {
 }
 
 TEST(segment_test, reads_its_segment_file_on_first_use) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -220,8 +216,7 @@ TEST(segment_test, reads_its_segment_file_on_first_use) {
 }
 
 TEST(segment_test, releases_the_files_of_a_segment_never_read) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto written = dir.Files();
   ASSERT_EQ(4, written.size());
@@ -234,8 +229,7 @@ TEST(segment_test, releases_the_files_of_a_segment_never_read) {
 }
 
 TEST(segment_test, reads_its_segment_file_once) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -250,8 +244,7 @@ TEST(segment_test, reads_its_segment_file_once) {
 }
 
 TEST(segment_test, reads_files_at_recorded_sizes) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -292,8 +285,7 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
 }
 
 TEST(segment_test, segment_list_round_trip) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   CommitNames(dir, {"C"}, std::nullopt);
   const auto reader = dir.Read();
@@ -344,8 +336,7 @@ TEST(segment_test, segment_list_round_trip) {
 TEST(segment_test, open) {
   tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                               &tests::GenericJsonFieldFactory);
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto session = dir.Session();
     for (size_t i = 0; i != 5; ++i) {

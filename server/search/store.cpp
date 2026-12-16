@@ -42,13 +42,13 @@
 #include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block_manager.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -66,7 +66,6 @@
 #include "connector/search_sink_writer.hpp"
 #include "connector/term_dict.h"
 #include "pg/connection_context.h"
-#include "runtime/runtime.h"
 #include "search/engine.h"
 #include "search/log_entry.h"
 #include "search/scorer_options.h"
@@ -283,7 +282,7 @@ bool Store::CloseFiles() {
 }
 
 void Store::Open() {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = catalog::StorageFileSystem();
   _on_disk = !_in_memory;
   const auto memory = MemoryRoot(_db_id, _id);
@@ -423,7 +422,7 @@ void Store::PiecesAdded() noexcept {
 
 void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
                          void (*work)(Store&), std::string_view what) noexcept {
-  auto& runtime = Runtime::Get();
+  auto& runtime = irs::Runtime::Get();
   if (lifecycle::IsStopping() || runtime.IsStopping() ||
       (this->*requests).fetch_add(1, std::memory_order_acq_rel) != 0) {
     return;
@@ -860,7 +859,7 @@ std::shared_ptr<const irs::IndexFieldOptions> Store::CompactionOptions() {
   // Cloned for this merge: the merge encodes against what it took for its
   // whole length, and an ALTER writes a new configuration rather than mutating
   // this one, while a DROP destroys the bound index but not this clone.
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   for (auto& attached : duckdb::DatabaseManager::Get(db).GetDatabases()) {
     if (attached->oid != _db_id) {
       continue;

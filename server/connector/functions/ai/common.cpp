@@ -39,6 +39,7 @@
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_token.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -46,7 +47,6 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/settings.hpp>
-#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -372,15 +372,9 @@ class Sender {
   }
 
   void Sleep(uint64_t ms) const {
-    const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds{ms};
-    for (auto now = std::chrono::steady_clock::now(); now < deadline;
-         now = std::chrono::steady_clock::now()) {
-      _exec.context.InterruptCheck();
-      duckdb::TaskScheduler::BlockingScope blocking;
-      std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(
-        deadline - now, std::chrono::milliseconds{50}));
-    }
+    duckdb::TaskScheduler::BlockingScope blocking;
+    std::ignore = _exec.context.GetSchedulerAccount()->interrupts.Sleep(
+      absl::Milliseconds(ms));
   }
 
   const AIExecution& _exec;

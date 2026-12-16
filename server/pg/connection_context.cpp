@@ -540,6 +540,13 @@ void ConnectionContext::CommitVariables() noexcept {
 
 void ConnectionContext::ValidateIsolationLevel(
   duckdb::TransactionIsolationLevel level) {
+  if (IsExplicitTransaction() && HadQueryInTransaction() &&
+      level != GetIsolationLevel()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+      ERR_MSG(
+        "SET TRANSACTION ISOLATION LEVEL must be called before any query"));
+  }
   if (level != duckdb::TransactionIsolationLevel::READ_COMMITTED &&
       level != duckdb::TransactionIsolationLevel::REPEATABLE_READ) {
     THROW_SQL_ERROR(
@@ -547,13 +554,6 @@ void ConnectionContext::ValidateIsolationLevel(
       ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
               "\" is not supported"),
       ERR_HINT("Available values: repeatable read, read committed."));
-  }
-  if (IsExplicitTransaction() && HadQueryInTransaction() &&
-      level != GetIsolationLevel()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
-      ERR_MSG(
-        "SET TRANSACTION ISOLATION LEVEL must be called before any query"));
   }
 }
 

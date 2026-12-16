@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/execution/executor.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
@@ -242,9 +243,8 @@ TEST(QueryResultOnFinished, AParkedDriversWakeRunsWithoutTheExecutorLock) {
   auto handle = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
   ASSERT_TRUE(gGate.AwaitParked());
   FinishCount woken;
-  FinishCount finished;
   const std::function<void()> wake = [&, count = woken.Callback()] {
-    handle->OnFinished(finished.Callback());
+    EXPECT_FALSE(duckdb::Executor::Get(*con.context).IsCancelled());
     count();
   };
   auto status = duckdb::QueryResultState::NOT_READY;
@@ -255,12 +255,11 @@ TEST(QueryResultOnFinished, AParkedDriversWakeRunsWithoutTheExecutorLock) {
   EXPECT_EQ(woken.Count(), 0U);
   gGate.Unblock();
   ASSERT_TRUE(woken.AwaitFirst());
-  EXPECT_EQ(finished.Count(), 0U);
   gGate.Open();
-  ASSERT_TRUE(finished.AwaitFirst());
+  handle->Complete();
+  ASSERT_FALSE(handle->HasError()) << handle->GetError();
   EXPECT_EQ(handle->Collection().GetValue(0, 0).GetValue<int64_t>(), 0);
   EXPECT_EQ(woken.Count(), 1U);
-  EXPECT_EQ(finished.Count(), 1U);
 }
 
 TEST(QueryResultOnFinished, FiresOnceWhenAWorkerFailsTheQuery) {

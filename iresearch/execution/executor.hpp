@@ -162,8 +162,15 @@ private:
 	//! Whether this query's store can park a producer for the consumer at all. A store settled on
 	//! retained never parks, so the retained hot path skips the readiness checks
 	bool ResultStoreCanPark();
-	//! The query is over: wake an async driver parked on NO_TASKS_AVAILABLE and fire on_finished, both without
-	//! executor_lock.
+	//! Who wants to hear from this query: its driver, parked until there is something to do, or whoever asked to be
+	//! told when the query ends. A driver learns of the end from ExecuteTask, so a query never has both
+	enum class Listener : uint8_t { None, Driver, Finish };
+
+	//! Store the callback of the listener. Needs executor_lock
+	void SetListener(Listener kind, std::function<void()> callback);
+	//! Take the callback of the listener if it is of this kind. Needs executor_lock, to be released before the call
+	std::function<void()> TakeListener(Listener kind);
+	//! The query is over: call its listener, whatever its kind
 	void NotifyFinished();
 	void InitializeInternal(PhysicalOperator &physical_plan);
 
@@ -231,6 +238,7 @@ private:
 	QueryResultState execution_result;
 	bool caller_drives = false;
 	bool driver_only = false;
+	Listener listener = Listener::None;
 	//! The current task in process (if any)
 	std::shared_ptr<Task> task;
 	//! Driver-bypass slot (TrySubmitInlineTask). Own lock: submission happens
@@ -251,9 +259,8 @@ private:
 	//! The buffer of the result this query produces, or null for a query that has none
 	std::shared_ptr<BufferedData> result_buffer;
 
-	//! External callback for task rescheduling notification
-	std::function<void()> on_reschedule;
-	std::function<void()> on_finished;
+	//! The callback of the listener
+	std::function<void()> on_wake;
 
 	//! Total time blocked while waiting on tasks, in microseconds
 	std::atomic<idx_t> blocked_thread_time;

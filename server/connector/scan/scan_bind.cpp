@@ -519,7 +519,9 @@ bool ScanBindData::HasPushdowns() const noexcept {
          score.top_n_consumed || score.order ||
          score.static_floor != std::numeric_limits<float>::lowest() ||
          offsets.Active() || ts_dict.Active() || plan_cache.deferred ||
-         !expressions.empty();
+         absl::c_any_of(columns.outputs, [](const irs::ScanColumn& output) {
+           return output.Derived();
+         });
 }
 
 bool ScanBindData::ReadsParametersAtExecution() const {

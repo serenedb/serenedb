@@ -128,15 +128,14 @@ class Stream final {
   template<typename Deliver, typename Handler>
   void ArmRead(std::span<char> into, Deliver&& deliver, Handler&& handler) {
     _read_armed.store(true, std::memory_order_relaxed);
+    ReadOp<std::decay_t<Deliver>, std::decay_t<Handler>> op{
+      this, std::forward<Deliver>(deliver), std::forward<Handler>(handler)};
     if (!ReadsInto()) {
-      _input_begin = 0;
-      _input_end = 0;
-      into = {_input.get(), kInputSize};
+      WaitReadable(std::move(op));
+      return;
     }
-    _socket.async_read_some(
-      asio_ns::buffer(into.data(), into.size()),
-      ReadOp<std::decay_t<Deliver>, std::decay_t<Handler>>{
-        this, std::forward<Deliver>(deliver), std::forward<Handler>(handler)});
+    _socket.async_read_some(asio_ns::buffer(into.data(), into.size()),
+                            std::move(op));
   }
 
   template<typename Handler>
@@ -180,10 +179,6 @@ class Stream final {
 
     void operator()(const asio_ns::error_code& ec, size_t read) {
       stream->_received += read;
-      if (!stream->ReadsInto()) {
-        stream->_input_end = read;
-        stream->_input_eof = ec == asio_ns::error::eof;
-      }
       const std::span<char> next = deliver(ec, read);
       if (next.empty()) {
         stream->_read_armed.store(false, std::memory_order_release);
@@ -196,6 +191,14 @@ class Stream final {
                              std::move(*this));
     }
   };
+
+  template<typename Handler>
+  void WaitReadable(Handler&& handler) {
+    _socket.async_wait(
+      asio_ns::socket_base::wait_read,
+      [handler = std::forward<Handler>(handler)](
+        const asio_ns::error_code& ec) mutable { handler(ec, 0); });
+  }
 
   template<typename Enough, typename Handler>
   struct FillOp;

@@ -547,44 +547,23 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
 }
 
 asio_ns::error_code Stream::AwaitFill(std::span<char> into, size_t& read) {
-  const bool direct = ReadsInto();
-  char* const target = direct ? into.data() : _input.get();
-  LowWater(1);
-  const auto ec = Await(
-    [&](auto&& handler) {
-      _socket.async_read_some(asio_ns::buffer(target, 1),
-                              std::forward<decltype(handler)>(handler));
-    },
-    read);
-  _received += read;
-  if (!direct) {
-    _input_begin = 0;
-    _input_end = read;
-    _input_eof = ec == asio_ns::error::eof;
-    read = 0;
-  }
-  return ec;
+  return AwaitRead(into.first(std::min<size_t>(into.size(), 1)), read);
 }
 
 asio_ns::error_code Stream::AwaitRead(std::span<char> into, size_t& read) {
   const bool direct = ReadsInto();
-  if (!direct) {
-    into = {_input.get(), kInputSize};
-  }
   LowWater(1);
   const auto ec = Await(
     [&](auto&& handler) {
+      if (!direct) {
+        WaitReadable(std::forward<decltype(handler)>(handler));
+        return;
+      }
       _socket.async_read_some(asio_ns::buffer(into.data(), into.size()),
                               std::forward<decltype(handler)>(handler));
     },
     read);
   _received += read;
-  if (!direct) {
-    _input_begin = 0;
-    _input_end = read;
-    _input_eof = ec == asio_ns::error::eof;
-    read = 0;
-  }
   return ec;
 }
 
@@ -688,9 +667,8 @@ bool Stream::StartSsl(SSL_CTX* context) {
   BIO_set_init(bio, 1);
   SSL_set_bio(_ssl, bio, bio);
   SSL_set_ex_data(_ssl, PeerIndex(), this);
-  if (!_input) {
-    _input = std::make_unique_for_overwrite<char[]>(kInputSize);
-  }
+  SSL_set_read_ahead(_ssl, 1);
+  SSL_set_default_read_buffer_len(_ssl, kInputSize);
   return true;
 }
 
@@ -989,26 +967,24 @@ Stream::Status Stream::ReadUntil(
       return Status::Again;
     }
     const bool direct = ReadsInto();
-    const std::span<char> target =
-      direct ? into : std::span<char>{_input.get(), kInputSize};
     LowWater(1);
     size_t got = 0;
     bool expired = false;
     const auto ec = AwaitWakeable(
       [&](auto&& handler) {
+        if (!direct) {
+          WaitReadable(std::forward<decltype(handler)>(handler));
+          return;
+        }
         using Op = FillOp<absl::FunctionRef<bool(std::span<const char>)>,
                           std::decay_t<decltype(handler)>>;
-        _socket.async_read_some(asio_ns::buffer(target.data(), target.size()),
-                                Op{this, target, direct ? enough : Always,
-                                   std::forward<decltype(handler)>(handler)});
+        _socket.async_read_some(
+          asio_ns::buffer(into.data(), into.size()),
+          Op{this, into, enough, std::forward<decltype(handler)>(handler)});
       },
       until, got, expired);
     _received += got;
-    if (!direct) {
-      _input_begin = 0;
-      _input_end = got;
-      _input_eof = ec == asio_ns::error::eof;
-    } else if (got != 0) {
+    if (got != 0) {
       read = got;
       return Status::Done;
     }

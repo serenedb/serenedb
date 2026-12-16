@@ -58,8 +58,9 @@ std::string Join(std::string_view base, std::string_view segment) {
 }
 
 std::string NextPage(std::string_view link) {
-  for (const auto part : absl::StrSplit(link, ',')) {
-    std::vector<std::string_view> pieces = absl::StrSplit(part, ';');
+  for (const auto part : absl::StrSplit(absl::StripSuffix(link, ","), ',')) {
+    std::vector<std::string_view> pieces =
+      absl::StrSplit(absl::StripSuffix(part, ";"), ';');
     if (pieces.size() != 2) {
       throw duckdb::IOException(
         "Unexpected link header for huggingface pagination: %s",

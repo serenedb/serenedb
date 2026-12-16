@@ -63,8 +63,9 @@ class Objects {
               },
               tls} {}
 
-  void Add(std::string path, std::string body) {
+  void Add(std::string path, std::string body, std::string headers = {}) {
     std::lock_guard lock{_mutex};
+    _headers[path] = std::move(headers);
     _objects[std::move(path)] = std::move(body);
   }
 
@@ -143,6 +144,7 @@ class Objects {
     if (!version.empty()) {
       absl::StrAppend(&headers, "x-amz-version-id: ", version, "\r\n");
     }
+    headers += _headers[path];
     std::string_view part = content;
     std::string status = "200 OK";
     const auto range = head.find("\r\nRange: bytes=");
@@ -173,6 +175,7 @@ class Objects {
   int _arrived = 0;
   std::mutex _mutex;
   std::map<std::string, std::string> _objects;
+  std::map<std::string, std::string> _headers;
   std::vector<Seen> _seen;
   Server _server;
 };
@@ -227,6 +230,28 @@ TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
       seen.target.starts_with("/api/datasets/owner/repo/tree/main/data");
   }
   EXPECT_TRUE(listed);
+}
+
+TEST(HttpfsTest, HuggingFaceListingFollowsALinkWithTrailingSeparators) {
+  cloud::test::Environment env;
+  env.Unset("HF_ENDPOINT");
+  Objects hub;
+  hub.Add("/api/datasets/owner/repo/tree/main/data",
+          R"([{"type": "file", "path": "data/a.csv"}])",
+          absl::StrCat("Link: <",
+                       hub.Url("/api/datasets/owner/repo/tree/main/page-2"),
+                       ">; rel=\"next\";,\r\n"));
+  hub.Add("/api/datasets/owner/repo/tree/main/page-2",
+          R"([{"type": "file", "path": "data/b.csv"}])");
+  hub.Add("/datasets/owner/repo/resolve/main/data/a.csv", "x\n1\n");
+  hub.Add("/datasets/owner/repo/resolve/main/data/b.csv", "x\n2\n");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(*connection, absl::StrCat("SET hf_endpoint = '", hub.Url("/"), "'"));
+  const auto output = Execute(
+    *connection,
+    "SELECT sum(x) FROM read_csv('hf://datasets/owner/repo/data/*.csv')");
+  Execute(*connection, "RESET hf_endpoint");
+  EXPECT_EQ(output, "3\t\n");
 }
 
 TEST(HttpfsTest, HuggingFaceGlobListsOnlyDirectoriesItCanMatch) {

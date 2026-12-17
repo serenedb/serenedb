@@ -111,6 +111,8 @@ AREAS = [
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),
+    ("copy/parquet/required_dictionary_page_boundary.test", "sdb",
+     "serened's Parquet reader reads no page index and has no parquet_use_page_index setting"),
     ("window/test_window_filtered_count.test_slow", "sdb",
      "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),

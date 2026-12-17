@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test UPSERT while the global ART has nested leaves.
@@ -45,7 +44,8 @@ connection old
 statement ok
 COMMIT;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT id, payload, rowid FROM tbl WHERE id = 1;
 ----
-1	{"con2 payload"}	2
+1	{"con2 payload"}	0

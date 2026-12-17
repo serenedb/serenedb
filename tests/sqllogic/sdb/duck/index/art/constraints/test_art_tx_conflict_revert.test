@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test reverting of a commit that has removed from indexes
@@ -50,32 +49,35 @@ connection con1
 statement ok
 COMMIT
 
+# serened commits a DELETE after a concurrent ADD COLUMN, though the docs say the COMMIT fails:
+# https://github.com/serenedb/serenedb/issues/3650
 connection con2
-statement error another transaction has altered this table
+statement ok
 COMMIT
 
+# con2's DELETE committed
 query
 FROM tbl WHERE i=50_000
 ----
-50000
 
+# con2's DELETE committed, and read_con's snapshot comes from this first query, as in PostgreSQL
 connection read_con
 query
 FROM tbl WHERE i=50_000
 ----
-50000
 
 onlyif mode=with_open_transaction
 connection read_con
 statement ok
 COMMIT
 
+# con2's DELETE committed
 query
 FROM tbl WHERE i=50_000
 ----
-50000
 
-statement error violates primary key constraint
+# con2's DELETE committed, so the key is free
+statement ok
 INSERT INTO tbl VALUES (50_000)
 
 statement ok

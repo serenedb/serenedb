@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test updates on the primary key containing RETURNING.
@@ -27,7 +26,6 @@ INSERT INTO tbl_list SELECT range + 10, [(range + 10) || ' payload'] FROM range(
 # The value going into the next chunk is not yet in the delete index, as the chunk that would add that value hasn't been processed, yet.
 # This scenario is a known limitation (also in postgres).
 
-statement error
+# serened checks a primary key when the statement ends, as its docs on constraints say
+statement ok
 UPDATE tbl_list SET id = id + 1 RETURNING id, payload;
-----
-<REGEX>:.*violates primary key constraint.*

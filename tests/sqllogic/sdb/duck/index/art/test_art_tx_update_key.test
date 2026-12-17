@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 skipif postgres
@@ -43,8 +42,9 @@ SELECT rowid FROM test_table LIMIT 1
 ----
 0
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 connection con2
 query
 SELECT rowid FROM test_table LIMIT 1
 ----
-2
+0

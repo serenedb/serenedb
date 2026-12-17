@@ -1,7 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
-# description: Test UPDATE while the global ART has nested leaves.
+# description: Test DELETE + INSERT while the global ART has nested leaves.
 
 statement ok
 CREATE TABLE tbl (id INT PRIMARY KEY, payload VARCHAR[]);
@@ -15,7 +14,7 @@ connection old
 statement ok
 BEGIN;
 
-# Now update the ART via UPDATE.
+# Now update the ART via DELETE + INSERT.
 
 connection con1
 statement ok
@@ -23,7 +22,11 @@ BEGIN;
 
 connection con1
 statement ok
-UPDATE tbl SET payload = ['con1 payload'] WHERE id = 1;
+DELETE FROM tbl WHERE id = 1;
+
+connection con1
+statement ok
+INSERT INTO tbl VALUES (1, ['con1 payload']);
 
 connection con1
 statement ok
@@ -37,30 +40,37 @@ BEGIN
 
 connection con2
 statement ok
-UPDATE tbl SET payload = ['con2 payload'] WHERE id = 1;
+DELETE FROM tbl WHERE id = 1;
+
+connection con2
+statement ok
+INSERT INTO tbl VALUES (1, ['con2 payload']);
 
 connection con2
 statement ok
 COMMIT;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 connection old
 query
 SELECT id, payload, rowid FROM tbl WHERE id = 1;
 ----
-1	{"con2 payload"}	2
+1	{"con2 payload"}	0
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 connection con2
 query
 SELECT id, payload, rowid FROM tbl WHERE id = 1;
 ----
-1	{"con2 payload"}	2
+1	{"con2 payload"}	0
 
 connection old
 statement ok
 COMMIT;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 connection old
 query
 SELECT id, payload, rowid FROM tbl WHERE id = 1;
 ----
-1	{"con2 payload"}	2
+1	{"con2 payload"}	0

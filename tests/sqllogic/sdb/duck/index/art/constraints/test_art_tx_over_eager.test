@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 # description: Verify that, also with background transactions, we can immediately re-insert deleted keys after the delete is committed
 
 statement ok
@@ -25,12 +24,12 @@ connection con2
 statement ok
 INSERT INTO tbl VALUES (2, 'new row');
 
+# serened's transactions default to REPEATABLE READ, as its transactions docs say, so con1 keeps the snapshot of its first query
 connection con1
 query
 SELECT * FROM tbl WHERE i=2
 ----
 i	v
-2	new row
 
 connection con2
 query

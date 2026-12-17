@@ -103,6 +103,8 @@ class TermIteratorImpl : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
+  PostingPositions positions() const final { return _cursor.Positions(); }
+
  private:
   SeekResult Seek(bytes_view term) {
     const auto result = _cursor.SeekGe(term);
@@ -378,9 +380,10 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
     const auto entry =
       Find(view, Probe{keys.data() + probe.key, probe.size}, Fsst(), from);
     if (entry != kNoEntry) {
-      found(probe.index, records.Holds(entry)
+      const auto& meta = records.Holds(entry)
                            ? records.Meta()
-                           : records.Read(*this, view, parsed, entry));
+                           : records.Read(*this, view, parsed, entry);
+      found(probe.index, meta, [&] { return records.Positions(); });
     }
   }
 }

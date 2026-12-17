@@ -54,7 +54,7 @@ class Runs {
     }
   }
 
-  uint64_t SkipBefore(doc_id_t doc) {
+  uint64_t SkipBefore(uint32_t doc) {
     uint64_t skipped = 0;
     while (!Empty() && Front().max < doc) {
       skipped += uint64_t{Front().max} - Front().min + 1;
@@ -168,13 +168,13 @@ bool MapDocs(const DocMap& map, const DocumentMask& docs,
   while (const auto count = cursor.ReadRuns(runs)) {
     for (const auto& run : std::span{runs}.first(count)) {
       masked += holes.SkipBefore(run.min);
-      const uint64_t rank = run.min - doc_limits::min() - masked;
+      const uint64_t rank = run.min - masked;
       const uint64_t end = rank + (uint64_t{run.max} - run.min + 1);
       const auto from = std::max<uint64_t>(rank, map.rank_begin);
       const auto to = std::min<uint64_t>(end, map.rank_end);
       if (from < to) {
-        out.AddRange(static_cast<doc_id_t>(map.base + (from - map.rank_begin)),
-                     static_cast<doc_id_t>(map.base + (to - map.rank_begin)));
+        out.AddRange(map.base + (from - map.rank_begin),
+                     map.base + (to - map.rank_begin));
         mapped = true;
       }
       if (end >= map.rank_end) {
@@ -191,9 +191,8 @@ void MapRows(const DocMap& map, std::span<const uint64_t> rows,
   uint64_t masked = 0;
   for (size_t i = 0; i < rows.size(); ++i) {
     SDB_ASSERT(i == 0 || rows[i - 1] <= rows[i]);
-    const auto doc = static_cast<doc_id_t>(rows[i] + doc_limits::min());
-    masked += holes.SkipBefore(doc);
-    if (!holes.Empty() && holes.Front().min <= doc) {
+    masked += holes.SkipBefore(rows[i]);
+    if (!holes.Empty() && holes.Front().min <= rows[i]) {
       continue;
     }
     const uint64_t rank = rows[i] - masked;
@@ -203,9 +202,7 @@ void MapRows(const DocMap& map, std::span<const uint64_t> rows,
     if (rank >= map.rank_end) {
       return;
     }
-    out.push_back(
-      {.index = i,
-       .row = map.base - doc_limits::min() + (rank - map.rank_begin)});
+    out.push_back({.index = i, .row = map.base + (rank - map.rank_begin)});
   }
 }
 

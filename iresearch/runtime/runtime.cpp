@@ -108,8 +108,10 @@ std::shared_ptr<duckdb::DatabaseInstance> CreateDb(
   // Attached iceberg tables read CURRENT metadata: the default txn-start
   // time travel errors out any catalog enumeration that walks a table
   // created after the reader's transaction began.
-  db->config.SetOptionByName("iceberg_use_metadata_log",
-                             duckdb::Value::BOOLEAN(false));
+  if (duckdb::DBConfig::GetOptionByName("iceberg_use_metadata_log")) {
+    db->config.SetOptionByName("iceberg_use_metadata_log",
+                               duckdb::Value::BOOLEAN(false));
+  }
 
   auto& manager = db->GetLogManager();
 

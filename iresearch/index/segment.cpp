@@ -117,7 +117,7 @@ std::shared_ptr<const SegmentReader> OpenReader(
 
 std::shared_ptr<const Segment> OpenWritten(
   const std::shared_ptr<const SegmentDirectory>& directory,
-  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  FileTracker& tracker, uint64_t id, uint32_t docs,
   std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept) {
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
@@ -217,7 +217,7 @@ Segment::~Segment() {
   }
 }
 
-Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
+Segment::Segment(uint64_t id, uint32_t docs, uint64_t bytes,
                  std::shared_ptr<const SegmentReader>&& reader)
   : Segment{Private{},
             nullptr,

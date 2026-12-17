@@ -416,7 +416,7 @@ Result PeelMask(std::span<const Term> metas,
       return build.template operator()<false>(
         split.rest,
         [&](BitsetStorage& set) noexcept {
-          docs_mask.FillOr(BitsetStorage::kMin, set.End(), set.Words());
+          docs_mask.FillOr(doc_limits::kMin, set.End(), set.Words());
         },
         [&]<typename Rest>(auto&& rest) -> Result {
           if constexpr (std::is_same_v<Rest, Folded>) {

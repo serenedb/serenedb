@@ -79,6 +79,7 @@ class SingleIterator : public SeekTermIterator {
   }
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
+  PostingPositions positions() const final { return _field->SinglePositions(); }
 
  private:
   bool End() noexcept {
@@ -125,8 +126,8 @@ SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
 
   const auto& record = head.record;
   if (head.width > kMaxStride ||
-      PostingsReader::decode(record.bytes.data(), head.features, _single) !=
-        record.size) {
+      PostingsReader::decode(record.bytes.data(), head.features,
+                             _has_score_bounds, _single) != record.size) {
     Corrupted("record", head.id);
   }
 }
@@ -164,7 +165,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
                                    FoundTerm found) const {
   for (size_t i = 0; i != count; ++i) {
     if (term(i) == min()) {
-      found(i, _single);
+      found(i, _single.meta, [&] { return _single.pos; });
     }
   }
 }
@@ -172,7 +173,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
 bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
                                   TermVisitor visit) const {
   if ((from.empty() || from <= min()) && (to.empty() || min() < to)) {
-    visit(min(), _single);
+    visit(min(), _single.meta);
   }
   return false;
 }

@@ -136,7 +136,7 @@ inline bool TakeExclusionFold(const BitsetBuckets& buckets,
                               uint64_t candidates) noexcept {
   if (fills.children.empty() && buckets.masked == nullptr &&
       !buckets.NeedsSet() && !buckets.DenseLead(docs_count)) {
-    return false;
+    return TakeTermsFold(buckets, doc, docs_count);
   }
   const auto words = static_cast<double>(SegmentWords(docs_count));
   const auto docs = static_cast<double>(candidates);

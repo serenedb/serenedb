@@ -3961,8 +3961,7 @@ TEST_F(ColumnReaderTest, VectorReadsInRandomOrderLandOnTheirRows) {
   std::iota(rows.begin(), rows.end(), uint64_t{0});
   std::shuffle(rows.begin(), rows.end(), std::mt19937_64{7});
   for (const auto row : rows) {
-    const auto* v = reader.ReadDocBatch(
-      static_cast<irs::doc_id_t>(row + irs::doc_limits::min()), 1);
+    const auto* v = reader.ReadDocBatch(row, 1);
     for (duckdb::idx_t i = 0; i < kDim; ++i) {
       ASSERT_EQ(v[i], value_of(row, i)) << "row " << row << " elem " << i;
     }
@@ -6284,10 +6283,7 @@ TEST_F(ColumnReaderTest, NormColumnRoundTrip) {
   const auto reader = irs::MakePersistedNormReader(*nr);
   for (uint64_t d = 0; d < kDocs; ++d) {
     const auto expected = has_norm(d) ? norm_val(d) : 0u;
-    EXPECT_EQ(
-      reader->Get(static_cast<irs::doc_id_t>(d + irs::doc_limits::min())),
-      expected)
-      << "doc " << d;
+    EXPECT_EQ(reader->Get(d), expected) << "doc " << d;
   }
 }
 
@@ -6298,9 +6294,7 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
   const auto norm_val = [](uint64_t d) {
     return static_cast<uint32_t>(d + 300);
   };
-  const auto doc = [](uint64_t d) {
-    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
-  };
+  const auto doc = [](uint64_t d) -> irs::doc_id_t { return d; };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{mem.Tracker("seg")};
@@ -6342,9 +6336,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   const auto norm_val = [](uint64_t d) {
     return static_cast<uint32_t>(d + 300);
   };
-  const auto doc = [](uint64_t d) {
-    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
-  };
+  const auto doc = [](uint64_t d) -> irs::doc_id_t { return d; };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{mem.Tracker("seg")};
@@ -6387,9 +6379,7 @@ TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
   const auto norm_val = [](uint64_t d) {
     return static_cast<uint32_t>(d + 300);
   };
-  const auto doc = [](uint64_t d) {
-    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
-  };
+  const auto doc = [](uint64_t d) -> irs::doc_id_t { return d; };
 
   for (const uint32_t row_group_size : {65536U, 16384U}) {
     tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
@@ -6417,9 +6407,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   constexpr irs::field_id kN = 50;
   constexpr irs::field_id kVarying = 51;
   constexpr uint32_t kNorm = 7;
-  const auto doc = [](uint64_t d) {
-    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
-  };
+  const auto doc = [](uint64_t d) -> irs::doc_id_t { return d; };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{mem.Tracker("seg")};
@@ -6459,9 +6447,7 @@ TEST_F(ColumnReaderTest,
   const auto norm_val = [](uint64_t d) {
     return static_cast<uint32_t>(d + 300);
   };
-  const auto doc = [](uint64_t d) {
-    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
-  };
+  const auto doc = [](uint64_t d) -> irs::doc_id_t { return d; };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{mem.Tracker("seg")};
@@ -9671,7 +9657,7 @@ TEST_F(ColumnReaderTest,
   const uint64_t rows[] = {10, 200, 255, 256, 300, 511, 512, 700};
   std::vector<irs::doc_id_t> docs;
   for (const auto row : rows) {
-    docs.push_back(static_cast<irs::doc_id_t>(row + irs::doc_limits::min()));
+    docs.push_back(row);
   }
   duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
   binding.MaterializeRows(irs::DocRows{docs}, out, 0, false);

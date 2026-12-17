@@ -90,7 +90,8 @@ void CheckDocsBlock(Guards& guards, const std::vector<irs::doc_id_t>& docs,
              "docs size, len ", len);
   auto* in = guards.in.Bytes(size + bc::kInSlack);
   std::memcpy(in, encoded, size);
-  auto* out = guards.out.Values(len + bc::kOutSlack);
+  auto* out =
+    reinterpret_cast<irs::doc_id_t*>(guards.out.Values(len + bc::kOutSlack));
   const auto* end = full ? Codec::DecodeDeltaBlock(in, prev, out)
                          : Codec::DecodeDeltaTail(in, len, prev, out);
   SDB_VERIFY(end == in + size, "docs end, len ", len, " token ",
@@ -208,12 +209,13 @@ uint64_t SelfCheck() {
   }
   for (const auto& options : CheckedOptions()) {
     for (uint32_t len = 1; len <= kBlock; ++len) {
-      for (const irs::doc_id_t prev : {0U, 1000U, 50'000'000U}) {
+      for (const irs::doc_id_t prev :
+           {irs::doc_limits::kInvalid, 0, 1000, 50'000'000}) {
         for (const uint32_t max_gap : {1U, 2U, 3U, 64U, 70'000U}) {
           for (const uint32_t outliers : {0U, 1U, 5U}) {
             for (const uint32_t outlier_gap : {3'000'000U, 2'000'000'000U}) {
-              if (uint64_t{prev} + uint64_t{len} * max_gap +
-                    uint64_t{outliers} * outlier_gap >
+              if (int64_t{prev} + int64_t{len} * max_gap +
+                    int64_t{outliers} * outlier_gap >
                   std::numeric_limits<int32_t>::max()) {
                 continue;
               }
@@ -714,8 +716,11 @@ void DecodeTailDocs(benchmark::State& state) {
   irs::bstring bytes;
   std::array<irs::byte_type, bc::kMaxBlockBytes> block;
   for (uint32_t t = 0; t != kTails; ++t) {
-    bytes.append(block.data(), Encoder::EncodeDeltaTail(docs.data() + t * len,
-                                                        len, 0, block.data()));
+    bytes.append(
+      block.data(),
+      Encoder::EncodeDeltaTail(
+        reinterpret_cast<const irs::doc_id_t*>(docs.data()) + t * len, len, 0,
+        block.data()));
   }
   const auto size = bytes.size();
   bytes.append(kSlack, 0);
@@ -788,8 +793,9 @@ void BmEncodeTailDocs(benchmark::State& state) {
   std::array<irs::byte_type, bc::kMaxBlockBytes> block;
   for (auto _ : state) {
     for (uint32_t t = 0; t != kTails; ++t) {
-      benchmark::DoNotOptimize(
-        Encoder::EncodeDeltaTail(docs.data() + t * len, len, 0, block.data()));
+      benchmark::DoNotOptimize(Encoder::EncodeDeltaTail(
+        reinterpret_cast<const irs::doc_id_t*>(docs.data()) + t * len, len, 0,
+        block.data()));
     }
   }
   state.SetItemsProcessed(state.iterations() * kTails * len);
@@ -923,7 +929,7 @@ void BmBiasSink(benchmark::State& state) {
       irs::bytes_view{encoded.data(), encoded.size() - kSlack}};
     Sink sink{words.data()};
     irs::detail::ReadPosting(meta, in, nullptr, holes.data, buf.data(), false,
-                             false, sink);
+                             sink);
     benchmark::DoNotOptimize(words.data());
     benchmark::ClobberMemory();
   }

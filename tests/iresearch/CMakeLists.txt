@@ -169,6 +169,7 @@ add_library(
     search/idf_test.cpp
     search/index_reader_test.cpp
     search/indri_dirichlet_test.cpp
+    search/inline_posting_test.cpp
     search/levenshtein_filter_test.cpp
     search/lm_test.cpp
     search/masked_leaf_test.cpp
@@ -191,6 +192,7 @@ add_library(
     search/raw_tf_test.cpp
     search/regexp_filter_test.cpp
     search/score_constant_test.cpp
+    search/score_filter_test.cpp
     search/score_prune_norm_merge_test.cpp
     search/score_prune_scoring_test.cpp
     search/score_prune_test.cpp
@@ -245,6 +247,7 @@ add_library(
     pg/wire_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
+    utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
     utils/string_tests.cpp

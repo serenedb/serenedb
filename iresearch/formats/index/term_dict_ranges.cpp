@@ -381,12 +381,13 @@ void RangeWriter::Release(size_t level) {
     absl::c_sort(posting.docs);
     posting.docs.erase(std::ranges::unique(posting.docs).begin(),
                        posting.docs.end());
-    posting.meta = {};
+    PostingRecord record;
     _pw->WritePostings(
       PostingRows{
         .span = {.docs = posting.docs.data(), .count = posting.docs.size()},
       },
-      posting.meta);
+      record);
+    posting.meta = record.meta;
     posting.docs_count = posting.meta.docs_count;
   }
   range.starts.append(posting.key);

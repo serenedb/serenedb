@@ -44,7 +44,7 @@ class SingleTermReader final : public TermReader {
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
 
   PostingMeta Lookup(bytes_view term) const final {
-    return term == min() ? _single : PostingMeta{};
+    return term == min() ? _single.meta : PostingMeta{};
   }
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
   void ReadDocs(bytes_view term, Acceptor acceptor) const final;
@@ -56,7 +56,7 @@ class SingleTermReader final : public TermReader {
 
   const FieldMeta& meta() const noexcept final { return _meta; }
   size_t size() const noexcept final { return 1; }
-  uint64_t docs_count() const noexcept final { return _single.docs_count; }
+  uint64_t docs_count() const noexcept final { return _single.meta.docs_count; }
   bytes_view min() const noexcept final { return _term; }
   bytes_view max() const noexcept final { return _term; }
   void SampleTerms(
@@ -68,12 +68,15 @@ class SingleTermReader final : public TermReader {
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
-  const PostingMeta& SingleMeta() const noexcept { return _single; }
+  const PostingMeta& SingleMeta() const noexcept { return _single.meta; }
+  const PostingPositions& SinglePositions() const noexcept {
+    return _single.pos;
+  }
 
  private:
   const SegmentReader* _owner;
   FieldMeta _meta;
-  PostingMeta _single;
+  PostingRecord _single;
   bstring _term;
   FreqAttr _freq;
   bool _has_score_bounds;

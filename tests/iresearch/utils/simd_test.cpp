@@ -20,6 +20,8 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
+#include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/simd.hpp>
 #include <random>
 #include <vector>
@@ -99,6 +101,21 @@ void CheckDotI16(std::mt19937& gen) {
 }
 
 }  // namespace
+
+TEST(simd_test, baseline_level_turns_off_every_runtime_extension) {
+  setenv("IRS_SIMD_LEVEL", "baseline", 1);
+  const auto features = irs::DetectCpuFeatures();
+  unsetenv("IRS_SIMD_LEVEL");
+  EXPECT_FALSE(features.avx512);
+  EXPECT_FALSE(features.avx512_vbmi2);
+  EXPECT_FALSE(features.avx512_vpopcntdq);
+  EXPECT_FALSE(features.avx512_vnni);
+  EXPECT_FALSE(features.dotprod);
+  EXPECT_FALSE(features.i8mm);
+  EXPECT_FALSE(features.sve);
+  EXPECT_FALSE(features.sve2);
+  EXPECT_EQ(features.sve_bytes, 0);
+}
 
 TEST(simd_test, mul_add_pairs_sums_adjacent_products) {
   std::mt19937 gen{1};

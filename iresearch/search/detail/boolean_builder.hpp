@@ -138,10 +138,9 @@ Result<Family> MakeWindowDisjunctionOfTerms(std::span<const Term> terms,
 }
 
 inline bool DisjointDisjunctionIsCheaper(size_t terms, uint64_t docs,
-                                         doc_id_t docs_count) noexcept {
-  const uint64_t windows = docs_count / kWindowDocs + 1;
+                                         uint32_t docs_count) noexcept {
   return docs * std::bit_width(terms) <=
-         std::min(SegmentWords(docs_count), terms * windows);
+         std::min(SegmentWords(docs_count), terms * SegmentWindows(docs_count));
 }
 
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
@@ -264,9 +263,34 @@ template<typename Family>
 inline constexpr bool kScoredLeadWindow =
   requires { requires Family::kScoredLeadWindow; };
 
-inline constexpr uint64_t kScoredScanValues = 2;
-inline constexpr uint64_t kWindowPasses = 2;
 inline constexpr uint64_t kMaskWordsPerLeadDoc = 2;
+
+struct LeadWindowCosts {
+  uint64_t word;
+  uint64_t consumed_word;
+  uint64_t optional_doc;
+  uint64_t lead_doc;
+  uint64_t lead_doc_per_optional;
+  uint64_t probe;
+};
+
+inline constexpr LeadWindowCosts kPrunedLeadWindowCosts{
+  .word = 2,
+  .consumed_word = 4,
+  .optional_doc = 2,
+  .lead_doc = 0,
+  .lead_doc_per_optional = 1,
+  .probe = kProbeSteps,
+};
+
+inline constexpr LeadWindowCosts kEveryMatchLeadWindowCosts{
+  .word = 3,
+  .consumed_word = 6,
+  .optional_doc = 2,
+  .lead_doc = 4,
+  .lead_doc_per_optional = 0,
+  .probe = 5,
+};
 
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
@@ -282,21 +306,27 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
     return {};
   }
   const uint64_t lead_docs = CookieOf(lead).docs_count;
-  if (lead_docs * kMaskWordsPerLeadDoc * kWindowBits < segment.Docs()) {
+  const uint32_t docs = segment.Docs();
+  if (lead_docs * kMaskWordsPerLeadDoc * kWindowBits < docs) {
     return {};
   }
   const auto* const doc = DocOf(FieldOf(lead, nullptr));
-  const uint64_t windows = std::min<uint64_t>(
-    lead_docs, (segment.Docs() + kWindowDocs - 1) / kWindowDocs);
-  uint64_t scanned = windows * kWindowWords * kWindowPasses;
-  uint64_t probed = 0;
+  const auto& costs =
+    ctx.prune ? kPrunedLeadWindowCosts : kEveryMatchLeadWindowCosts;
+  const uint64_t words =
+    std::min<uint64_t>(lead_docs, (docs + kWindowDocs - 1) / kWindowDocs) *
+    kWindowWords;
+  uint64_t scanned =
+    words * costs.word + std::min(lead_docs, words) * costs.consumed_word;
+  uint64_t probed = lead_docs * costs.lead_doc;
   for (const auto& term : should) {
     if (DocOf(FieldOf(term, nullptr)) != doc || !ScoresPerDocTerm(term)) {
       return {};
     }
     const uint64_t docs = CookieOf(term).docs_count;
-    scanned += docs * kScoredScanValues;
-    probed += std::min(lead_docs, docs) * kProbeSteps + lead_docs;
+    scanned += docs * costs.optional_doc;
+    probed += std::min(lead_docs, docs) * costs.probe +
+              lead_docs * costs.lead_doc_per_optional;
   }
   if (scanned >= probed) {
     return {};
@@ -334,7 +364,7 @@ Result<Family> MakeWindowConjunction(std::span<const PostingClause> terms,
                                      std::span<const QueryBuilder::ptr> filters,
                                      const SegmentView& segment,
                                      const Ctx& ctx) {
-  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+  const auto docs_count = segment.Docs();
   if constexpr (Family::kWindowNodes) {
     if (!filters.empty()) {
       if (HeadEstimate(terms, filters) <

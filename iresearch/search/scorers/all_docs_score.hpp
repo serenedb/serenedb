@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/formats/posting/common.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -145,6 +146,21 @@ inline score_t SingleDocScore(const SegmentView& segment,
   auto score = PrepareScore(args, segment, field.meta(), provider);
   args.fetcher->Fetch(doc);
   return score.Score();
+}
+
+inline uint32_t InlineScores(const SegmentView& segment,
+                             const TermReader& field, const PostingMeta& meta,
+                             const ScoreArgs& args, doc_id_t* IRS_RESTRICT docs,
+                             score_t* IRS_RESTRICT scores) {
+  SDB_ASSERT(args.stats != nullptr, "an unscored term has a constant score");
+  uint32_t freqs[doc_limits::kBlockSize];
+  const auto n =
+    InlineDocs<true>(meta, docs + meta.docs_count, freqs + meta.docs_count);
+  LeafProvider provider;
+  provider.freq.value = freqs;
+  const auto score = PrepareScore(args, segment, field.meta(), provider);
+  FetchAndScore(*args.fetcher, score, docs, scores, n);
+  return n;
 }
 
 }  // namespace irs::detail

@@ -229,7 +229,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
   std::array<irs::doc_id_t, STANDARD_VECTOR_SIZE> batch;
   while (const auto read = cursor.Read(batch)) {
     for (const auto doc : std::span{batch}.first(read)) {
-      const uint64_t row = doc - irs::doc_limits::min();
+      const uint64_t row = doc;
       const auto start = row - row % STANDARD_VECTOR_SIZE;
       if (count != 0 && start != window) {
         flush();
@@ -249,13 +249,13 @@ void ForEachChunkKey(
   absl::FunctionRef<void(std::string_view key, irs::doc_id_t doc)> visit) {
   const auto count = chunk.size();
   auto values = key.Encode(chunk, column_ids).Values<duckdb::string_t>();
-  for (duckdb::idx_t row = 0; row != count; ++row) {
+  for (uint32_t row = 0; row != count; ++row) {
     const auto entry = values[row];
     if (!entry.IsValid()) {
       continue;
     }
     const auto& value = entry.GetValue();
-    visit(value.AsView(), static_cast<irs::doc_id_t>(first + row));
+    visit(value.AsView(), first + row);
   }
 }
 
@@ -415,14 +415,14 @@ void ForEachLiveChunk(duckdb::ColumnDataCollection& rows,
                       const irs::DocumentMask* removed, const auto& visit) {
   duckdb::SelectionVector live{STANDARD_VECTOR_SIZE};
   std::array<uint64_t, STANDARD_VECTOR_SIZE / 64 + 1> words;
-  auto doc = irs::doc_limits::min();
+  auto doc = irs::doc_limits::kMin;
   for (auto& chunk : rows.Chunks()) {
     const auto count = chunk.size();
-    const auto first = doc;
-    doc += static_cast<irs::doc_id_t>(count);
+    const uint32_t first = doc;
+    doc += count;
     if (removed) {
       SDB_ASSERT(0 < count && count <= STANDARD_VECTOR_SIZE);
-      const auto first_word = first / 64;
+      const uint32_t first_word = first / 64;
       removed->Words(first_word, std::span{words}.first(
                                    (first + count - 1) / 64 - first_word + 1));
       duckdb::idx_t kept = 0;
@@ -475,7 +475,7 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
                                           store.GetId(), context);
       });
   }
-  irs::doc_id_t rank = 0;
+  uint32_t rank = 0;
   const auto first_map = w.own_maps.size();
   for (const auto& segment : trx->Flush(/*sync=*/true)) {
     const auto docs = segment.segment->Docs();
@@ -484,7 +484,7 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
       .target = segment.segment->Id(),
       .mask = mask,
       .rank_begin = rank,
-      .rank_end = static_cast<irs::doc_id_t>(rank + docs),
+      .rank_end = rank + docs,
     });
     rank += docs;
     w.own_segments.push_back(segment);
@@ -1026,9 +1026,7 @@ void Writes::AddSearchTruncate(duckdb::ClientContext& context,
   for (uint32_t i = 0; i < segments.size(); ++i) {
     const auto& segment = segments[i];
     auto& docs = all.Group(i);
-    docs.AddRange(
-      irs::doc_limits::min(),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + segment.Docs()));
+    docs.AddRange(irs::doc_limits::kMin, segment.Docs());
     if (const auto* deleted = segment.Deleted()) {
       docs.Subtract(*deleted);
     }
@@ -1368,10 +1366,9 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
                        ? w.statement_heap
                        : heap;
         ForEachChunkKey(
-          chunk, w.changes.column_ids, encoders[spec],
-          static_cast<irs::doc_id_t>(irs::doc_limits::min() + first),
+          chunk, w.changes.column_ids, encoders[spec], first,
           [&](std::string_view key, irs::doc_id_t doc) {
-            if (doc - irs::doc_limits::min() < w.keyed_rows) {
+            if (static_cast<uint32_t>(doc) < w.keyed_rows) {
               return;
             }
             const auto stored = keys.AddBlob(key.data(), key.size());
@@ -1629,7 +1626,7 @@ void ConflictArbiter::ForEachHolder(
         continue;
       }
       _w.buffered_keys.ForEach(arbiter.field, key, [&](irs::doc_id_t doc) {
-        if (doc - irs::doc_limits::min() >= _own->docs ||
+        if (doc >= _own->docs ||
             (_own->removed && _own->removed->Contains(doc))) {
           return true;
         }

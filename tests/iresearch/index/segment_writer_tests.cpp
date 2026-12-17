@@ -89,12 +89,11 @@ TEST_F(SegmentWriterTests, memory_index_field) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      ASSERT_TRUE(
-        tests::InsertField(*writer, i + irs::doc_limits::min(), field));
+      ASSERT_TRUE(tests::InsertField(*writer, i, field));
       ASSERT_TRUE(writer->Valid());
     }
     batch.reset();
@@ -171,11 +170,11 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+      const auto doc = i;
       irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());
     }
@@ -239,11 +238,11 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+      const auto doc = i;
       ASSERT_TRUE(::tests::InsertField(*writer, doc, field));
       irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());

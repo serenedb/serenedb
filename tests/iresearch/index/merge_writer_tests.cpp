@@ -94,8 +94,9 @@ void ValidateTerms(
 
     ASSERT_NE(expected_terms.end(), itr);
 
-    for (auto docs_itr = tests::MaskPostings(segment, terms, term_itr->cookie(),
-                                             index_features);
+    for (auto docs_itr =
+           tests::MaskPostings(segment, terms, term_itr->cookie(),
+                               index_features, term_itr->positions());
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1, itr->second.erase(docs_itr->Value()));
 
@@ -183,7 +184,7 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
   ASSERT_EQ(30, segment.Docs());
   ASSERT_EQ(30, segment.LiveDocs());
 
-  const auto docs_count = segment.Docs();
+  const irs::doc_id_t docs_count = segment.Docs();
   const auto* col = segment.Column(kSeqId);
   ASSERT_NE(nullptr, col);
   irs::tests::BlobPointReader values{segment, *col};
@@ -191,7 +192,7 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
   ptrdiff_t prev = -1;
   for (irs::doc_id_t i = 0; i < docs_count; ++i) {
     SCOPED_TRACE(testing::Message("Doc id ") << i);
-    const auto doc = i + irs::doc_limits::min();
+    const auto doc = i;
 
     const auto bytes = values.Get(doc);
     auto* p = bytes.data();
@@ -729,10 +730,10 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("bytes1_data"))]
-        .emplace(1);
+        .emplace(0);
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("bytes2_data"))]
-        .emplace(2);
+        .emplace(1);
 
       ASSERT_EQ(2, docs_count(segment, kDocBytesId));
 
@@ -747,11 +748,10 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
         const auto norms = segment.Norms(field.norm);
         ASSERT_NE(nullptr, norms);
 
-        std::unordered_map<uint32_t, irs::doc_id_t> expected_values{{4, 1},
-                                                                    {2, 2}};
+        std::unordered_map<uint32_t, irs::doc_id_t> expected_values{{4, 0},
+                                                                    {2, 1}};
         const auto& reader = norms;
-        for (irs::doc_id_t doc = irs::doc_limits::min();
-             doc < irs::doc_limits::min() + 2; ++doc) {
+        for (irs::doc_id_t doc = irs::doc_limits::kMin; doc < 2; ++doc) {
           const auto actual_value = reader->Get(doc);
           auto it = expected_values.find(actual_value);
           ASSERT_NE(expected_values.end(), it);
@@ -774,8 +774,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
-      expected_terms[max_term].emplace(2);
+      expected_terms[min_term].emplace(0);
+      expected_terms[max_term].emplace(1);
 
       ASSERT_EQ(2, docs_count(segment, kDocDoubleId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -796,8 +796,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
-      expected_terms[max_term].emplace(2);
+      expected_terms[min_term].emplace(0);
+      expected_terms[max_term].emplace(1);
 
       ASSERT_EQ(2, docs_count(segment, kDocFloatId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -818,8 +818,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
-      expected_terms[max_term].emplace(2);
+      expected_terms[min_term].emplace(0);
+      expected_terms[max_term].emplace(1);
 
       ASSERT_EQ(2, docs_count(segment, kDocIntId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -840,8 +840,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
-      expected_terms[max_term].emplace(2);
+      expected_terms[min_term].emplace(0);
+      expected_terms[max_term].emplace(1);
 
       ASSERT_EQ(2, docs_count(segment, kDocLongId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -864,10 +864,10 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("string1_data"))]
-        .emplace(1);
+        .emplace(0);
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("string2_data"))]
-        .emplace(2);
+        .emplace(1);
 
       ASSERT_EQ(2, docs_count(segment, kDocStringId));
       ASSERT_EQ(features, field.index_features);
@@ -892,10 +892,10 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("text1_data"))]
-        .emplace(1);
+        .emplace(0);
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("text2_data"))]
-        .emplace(2);
+        .emplace(1);
 
       ASSERT_EQ(2, docs_count(segment, kDocTextId));
       ASSERT_EQ(features, field.index_features);
@@ -928,7 +928,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
         expected_terms;
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("bytes3_data"))]
-        .emplace(1);
+        .emplace(0);
 
       ASSERT_EQ(1, docs_count(segment, kDocBytesId));
       ASSERT_TRUE(irs::field_limits::valid(field.norm));
@@ -943,7 +943,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
         const auto norms = segment.Norms(field.norm);
         ASSERT_NE(nullptr, norms);
 
-        ASSERT_EQ(3u, norms->Get(irs::doc_limits::min()));
+        ASSERT_EQ(3u, norms->Get(irs::doc_limits::kMin));
       }
     }
 
@@ -959,7 +959,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
+      expected_terms[min_term].emplace(0);
 
       ASSERT_EQ(1, docs_count(segment, kDocDoubleId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -980,7 +980,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
+      expected_terms[min_term].emplace(0);
 
       ASSERT_EQ(1, docs_count(segment, kDocFloatId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -1001,7 +1001,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
+      expected_terms[min_term].emplace(0);
 
       ASSERT_EQ(1, docs_count(segment, kDocIntId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -1022,7 +1022,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                          absl::Hash<irs::bstring>>
         expected_terms;
 
-      expected_terms[min_term].emplace(1);
+      expected_terms[min_term].emplace(0);
 
       ASSERT_EQ(1, docs_count(segment, kDocLongId, kNumeric));
       ASSERT_EQ(features, field.index_features);
@@ -1045,7 +1045,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("string3_data"))]
-        .emplace(1);
+        .emplace(0);
       expected_terms[irs::ViewCast<irs::byte_type>(
         std::string_view("string4_data"))];
 
@@ -1072,7 +1072,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
       expected_terms[irs::ViewCast<irs::byte_type>(
                        std::string_view("text3_data"))]
-        .emplace(1);
+        .emplace(0);
 
       ASSERT_EQ(1, docs_count(segment, kDocTextId));
       ASSERT_EQ(features, field.index_features);
@@ -1116,13 +1116,13 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("bytes1_data"))]
-      .emplace(1);
+      .emplace(0);
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("bytes2_data"))]
-      .emplace(2);
+      .emplace(1);
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("bytes3_data"))]
-      .emplace(3);
+      .emplace(2);
 
     ASSERT_EQ(3, docs_count(*segment, kDocBytesId));
     ASSERT_EQ(features, field.index_features);
@@ -1137,13 +1137,12 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
       ASSERT_NE(nullptr, norms);
 
       std::unordered_map<uint32_t, irs::doc_id_t> expected_values{
-        {4, 1},  // norm value for 'doc_bytes' in 'doc1'
-        {2, 2},  // norm value for 'doc_bytes' in 'doc2'
-        {3, 3},  // norm value for 'doc_bytes' in 'doc3'
+        {4, 0},  // norm value for 'doc_bytes' in 'doc1'
+        {2, 1},  // norm value for 'doc_bytes' in 'doc2'
+        {3, 2},  // norm value for 'doc_bytes' in 'doc3'
       };
       const auto& reader = norms;
-      for (irs::doc_id_t doc = irs::doc_limits::min();
-           doc < irs::doc_limits::min() + 3; ++doc) {
+      for (irs::doc_id_t doc = irs::doc_limits::kMin; doc < 3; ++doc) {
         const auto actual_value = reader->Get(doc);
         auto it = expected_values.find(actual_value);
         ASSERT_NE(expected_values.end(), it);
@@ -1166,9 +1165,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                        absl::Hash<irs::bstring>>
       expected_terms;
 
-    expected_terms[min_term].emplace(1);
-    expected_terms[NumericTerm((double)(2.718281828 * 2))].emplace(2);
-    expected_terms[max_term].emplace(3);
+    expected_terms[min_term].emplace(0);
+    expected_terms[NumericTerm((double)(2.718281828 * 2))].emplace(1);
+    expected_terms[max_term].emplace(2);
 
     ASSERT_EQ(3, docs_count(*segment, kDocDoubleId, kNumeric));
     ASSERT_EQ(features, field.index_features);
@@ -1189,9 +1188,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                        absl::Hash<irs::bstring>>
       expected_terms;
 
-    expected_terms[min_term].emplace(1);
-    expected_terms[NumericTerm((float)(3.1415926535 * 2))].emplace(2);
-    expected_terms[max_term].emplace(3);
+    expected_terms[min_term].emplace(0);
+    expected_terms[NumericTerm((float)(3.1415926535 * 2))].emplace(1);
+    expected_terms[max_term].emplace(2);
 
     ASSERT_EQ(3, docs_count(*segment, kDocFloatId, kNumeric));
     ASSERT_EQ(features, field.index_features);
@@ -1212,9 +1211,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                        absl::Hash<irs::bstring>>
       expected_terms;
 
-    expected_terms[min_term].emplace(1);
-    expected_terms[NumericTerm(42 * 2)].emplace(2);
-    expected_terms[max_term].emplace(3);
+    expected_terms[min_term].emplace(0);
+    expected_terms[NumericTerm(42 * 2)].emplace(1);
+    expected_terms[max_term].emplace(2);
 
     ASSERT_EQ(3, docs_count(*segment, kDocIntId, kNumeric));
     ASSERT_EQ(features, field.index_features);
@@ -1235,9 +1234,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
                        absl::Hash<irs::bstring>>
       expected_terms;
 
-    expected_terms[min_term].emplace(1);
-    expected_terms[NumericTerm((int64_t)12345 * 2)].emplace(2);
-    expected_terms[max_term].emplace(3);
+    expected_terms[min_term].emplace(0);
+    expected_terms[NumericTerm((int64_t)12345 * 2)].emplace(1);
+    expected_terms[max_term].emplace(2);
 
     ASSERT_EQ(3, docs_count(*segment, kDocLongId, kNumeric));
     ASSERT_EQ(features, field.index_features);
@@ -1260,13 +1259,13 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("string1_data"))]
-      .emplace(1);
+      .emplace(0);
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("string2_data"))]
-      .emplace(2);
+      .emplace(1);
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("string3_data"))]
-      .emplace(3);
+      .emplace(2);
 
     ASSERT_EQ(3, docs_count(*segment, kDocStringId));
     ASSERT_EQ(features, field.index_features);
@@ -1291,13 +1290,13 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("text1_data"))]
-      .emplace(1);
+      .emplace(0);
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("text2_data"))]
-      .emplace(2);
+      .emplace(1);
     expected_terms[irs::ViewCast<irs::byte_type>(
                      std::string_view("text3_data"))]
-      .emplace(3);
+      .emplace(2);
 
     ASSERT_EQ(3, docs_count(*segment, kDocTextId));
     ASSERT_EQ(features, field.index_features);
@@ -1384,7 +1383,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
   // Pre-merge source-segment verification: each of the two segments
   // carries exactly 2 docs and all three columns. Read every cell
-  // (per-segment local doc ids start at doc_limits::min()=1) and
+  // (per-segment local doc ids start at doc_limits::kMin=1) and
   // cross-check the payload against what was written.
   {
     auto reader = dir.Read();
@@ -1415,8 +1414,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
       irs::tests::BlobPointReader text_reader{segment, *text_col};
 
       for (size_t local = 0; local < 2; ++local) {
-        const auto doc =
-          static_cast<irs::doc_id_t>(local + irs::doc_limits::min());
+        const irs::doc_id_t doc = local;
         const size_t global = s * 2 + local;
         SCOPED_TRACE(testing::Message("doc ") << doc << " global=" << global);
 
@@ -1565,7 +1563,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
     std::set<int32_t> walked_ints;
     std::set<std::string> walked_texts;
     for (size_t i = 0; i < 4; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i + irs::doc_limits::min());
+      const irs::doc_id_t doc = i;
       SCOPED_TRACE(testing::Message("merged doc ") << doc);
 
       ASSERT_FALSE(str_reader.IsNull(doc));
@@ -1719,7 +1717,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
       irs::tests::BlobPointReader ir{segment, *int_col};
       std::unordered_map<std::string, int32_t> seen;
       for (size_t i = 0; i < 2; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i + irs::doc_limits::min());
+        const irs::doc_id_t doc = i;
         const auto sb = sr.Get(doc);
         const auto* p = sb.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1810,7 +1808,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     irs::tests::BlobPointReader ir{merged, *int_col};
     std::unordered_map<std::string, int32_t> seen;
     for (size_t i = 0; i < 3; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i + irs::doc_limits::min());
+      const irs::doc_id_t doc = i;
       SCOPED_TRACE(testing::Message("merged doc ") << doc);
 
       ASSERT_FALSE(sr.IsNull(doc));
@@ -1870,7 +1868,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   if (const auto* another = merged.Column(kAnotherId); another != nullptr) {
     irs::tests::BlobPointReader vals{merged, *another};
     for (size_t i = 0; i < 3; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i + irs::doc_limits::min());
+      const irs::doc_id_t doc = i;
       EXPECT_TRUE(vals.IsNull(doc)) << "doc=" << doc;
     }
     size_t calls = 0;
@@ -1977,8 +1975,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     std::set<std::string> strings;
     std::set<int32_t> ints;
     std::set<std::string> anothers;
-    for (size_t i = 0; i < merged2.Docs(); ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i + irs::doc_limits::min());
+    for (irs::doc_id_t doc = 0, end = merged2.Docs(); doc < end; ++doc) {
       if (sr.IsNull(doc)) {
         // The killed doc is still on disk; the live-docs filter is the
         // segment-level mask. Skip it for this aggregation.
@@ -2130,16 +2127,16 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   EXPECT_EQ(irs::DictLayout::Json, layout_of(kField));
   EXPECT_EQ(irs::DictLayout::String, layout_of(kOther));
   EXPECT_EQ(irs::DictLayout::StringList, layout_of(kList));
-  EXPECT_EQ((Docs{1, 5}), docs_of(kField, irs::JsonLayout::kNulls));
-  EXPECT_EQ((Docs{2}), docs_of(kField, irs::JsonLayout::kJsonNulls));
-  EXPECT_EQ((Docs{6}), docs_of(kField, irs::JsonLayout::kFalse));
-  EXPECT_EQ((Docs{4, 7}), docs_of(kField, irs::JsonLayout::kTrue));
-  EXPECT_EQ((Docs{2, 3, 4, 6, 7}), docs_of(kField, irs::JsonLayout::kNumbers));
-  EXPECT_EQ((Docs{1, 2, 3, 4, 5, 6, 7}),
+  EXPECT_EQ((Docs{0, 4}), docs_of(kField, irs::JsonLayout::kNulls));
+  EXPECT_EQ((Docs{1}), docs_of(kField, irs::JsonLayout::kJsonNulls));
+  EXPECT_EQ((Docs{5}), docs_of(kField, irs::JsonLayout::kFalse));
+  EXPECT_EQ((Docs{3, 6}), docs_of(kField, irs::JsonLayout::kTrue));
+  EXPECT_EQ((Docs{1, 2, 3, 5, 6}), docs_of(kField, irs::JsonLayout::kNumbers));
+  EXPECT_EQ((Docs{0, 1, 2, 3, 4, 5, 6}),
             docs_of(kField, irs::JsonLayout::kStrings));
-  EXPECT_EQ((Docs{1, 2, 3, 4, 5, 6, 7}),
+  EXPECT_EQ((Docs{0, 1, 2, 3, 4, 5, 6}),
             docs_of(kOther, irs::StringLayout::kStrings));
-  EXPECT_EQ((Docs{1, 5}), docs_of(kList, irs::StringListLayout::kNullElements));
+  EXPECT_EQ((Docs{0, 4}), docs_of(kList, irs::StringListLayout::kNullElements));
   EXPECT_EQ(nullptr, segment->Field(kOther, irs::StringLayout::kNulls));
   EXPECT_EQ(nullptr, segment->Field(kList, irs::StringListLayout::kNulls));
   EXPECT_EQ(nullptr, segment->Field(kList, irs::StringListLayout::kStrings));
@@ -2233,13 +2230,13 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     return docs;
   };
   using Docs = std::vector<irs::doc_id_t>;
-  EXPECT_EQ((Docs{1}), docs_of(irs::JsonListLayout::kNulls));
-  EXPECT_EQ((Docs{4}), docs_of(irs::JsonListLayout::kNullElements));
-  EXPECT_EQ((Docs{3, 5}), docs_of(irs::JsonListLayout::kJsonNulls));
-  EXPECT_EQ((Docs{2}), docs_of(irs::JsonListLayout::kFalse));
-  EXPECT_EQ((Docs{5}), docs_of(irs::JsonListLayout::kTrue));
-  EXPECT_EQ((Docs{2, 5}), docs_of(irs::JsonListLayout::kNumbers));
-  EXPECT_EQ((Docs{3, 6}), docs_of(irs::JsonListLayout::kStrings));
+  EXPECT_EQ((Docs{0}), docs_of(irs::JsonListLayout::kNulls));
+  EXPECT_EQ((Docs{3}), docs_of(irs::JsonListLayout::kNullElements));
+  EXPECT_EQ((Docs{2, 4}), docs_of(irs::JsonListLayout::kJsonNulls));
+  EXPECT_EQ((Docs{1}), docs_of(irs::JsonListLayout::kFalse));
+  EXPECT_EQ((Docs{4}), docs_of(irs::JsonListLayout::kTrue));
+  EXPECT_EQ((Docs{1, 4}), docs_of(irs::JsonListLayout::kNumbers));
+  EXPECT_EQ((Docs{2, 5}), docs_of(irs::JsonListLayout::kStrings));
 }
 
 TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {

@@ -74,7 +74,7 @@ void Segments::Remove(const irs::DocRemoval& removal) {
     if (it->deleted) {
       deleted.Merge(*it->deleted);
     }
-    if (deleted.Count() >= it->segment->Docs()) {
+    if (deleted.Count() >= static_cast<size_t>(it->segment->Docs())) {
       _segments.erase(it);
       continue;
     }

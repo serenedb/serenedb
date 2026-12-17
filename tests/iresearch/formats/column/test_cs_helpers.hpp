@@ -72,7 +72,7 @@ inline bool NullsInData(const ColumnReader& column) {
 // doc -- BLOB matches that shape exactly.
 ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id);
 
-// Append one BLOB row at `doc - doc_limits::min()`. Wraps the
+// Append one BLOB row at `doc`. Wraps the
 // per-row-at-a-time append pattern legacy tests use (one Insert per
 // doc). For tests that already have a typed Vector available, call
 // ColumnWriter::Append directly.

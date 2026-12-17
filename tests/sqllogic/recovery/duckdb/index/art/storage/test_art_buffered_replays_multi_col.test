@@ -49,7 +49,7 @@ SELECT EXISTS (SELECT 1 FROM tbl WHERE idx_col = ${i} * 2 + 1);
 t
 
 # serened words a duplicate key as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl (col1, col2, idx_col, col5) VALUES (${i} * 2 + 1, ${i} * 4 + 2, ${i} * 2 + 1, 'duplicate' || (${i} * 2 + 1)::VARCHAR);
 ----
 db error: ERROR: duplicate key value violates unique constraint "idx_tbl_idx_col"

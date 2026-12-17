@@ -19,7 +19,7 @@ endloop
 loop i 1 300
 
 # serened words this error as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO test VALUES (${i}, 'hello');
 ----
 <REGEX>:.*(violates primary key constraint|duplicate key value violates unique constraint "test_pkey").*

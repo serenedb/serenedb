@@ -29,7 +29,7 @@ foreach datatype TIMESTAMP TIMESTAMPTZ DATE
 
 foreach special infinity -infinity epoch
 
-statement error
+statement error (22007)
 SELECT '${special} 00:00:00'::${datatype};
 
 endloop

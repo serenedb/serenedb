@@ -1,11 +1,15 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 control comparemode duckdb
 
 # description: Issue 3821: Setting default_collation=NOCASE modifies values of GROUP BY queries
 
+# one INSERT fills t, as t_schema below, so its rows keep their order: a UNION ALL's branches can arrive in any order in
+# serened (https://github.com/serenedb/serenedb/issues/2105), and the groups below show their first row
 statement ok
-CREATE TABLE t AS (SELECT 'hello' AS x UNION ALL SELECT 'WORLD' AS x UNION ALL SELECT 'WoRlD' AS x);
+CREATE TABLE t(x VARCHAR);
+
+statement ok
+INSERT INTO t VALUES ('hello'), ('WORLD'), ('WoRlD');
 
 # 3 groups because no collation
 query rowsort

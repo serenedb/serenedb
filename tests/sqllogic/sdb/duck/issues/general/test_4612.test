@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Issue 4612: Can't select by blob field
+
+statement ok
+CREATE TABLE blobs (b BYTEA);
+
+# serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits
+statement ok
+INSERT INTO blobs VALUES('\xaaffaa'), ('\xAAFFAAAAFFAA'), ('\xAAFFAAAAFFAAAAFFAA');
+
+query rowsort
+SELECT * FROM blobs;
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+# as above
+query
+SELECT * FROM blobs where b = '\xaaffaA';
+----
+\\xaaffaa
+
+# as above
+query
+SELECT * FROM blobs where b = '\xAAFFAA';
+----
+\\xaaffaa

@@ -63,7 +63,6 @@ std::shared_ptr<duckdb::InputFile> OpenInput(
 
 std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out);
 
-
 template<typename Read>
 auto ReadRange(const duckdb::InputFile& file, uint64_t offset, uint64_t size,
                Read&& read) {

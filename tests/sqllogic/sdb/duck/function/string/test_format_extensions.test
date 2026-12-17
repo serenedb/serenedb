@@ -167,11 +167,11 @@ select format('{L}', 123456789)
 {L}
 
 # better error messages
-statement error Invalid type specifier ":"
+statement error (22023) Invalid type specifier ":"
 select printf('%:', 123456789)
 
-statement error Invalid type specifier ":"
+statement error (22023) Invalid type specifier ":"
 select printf('%:', 123456789.123)
 
-statement error Invalid type specifier ":"
+statement error (22023) Invalid type specifier ":"
 select printf('%:', 'str')

@@ -114,14 +114,14 @@ SELECT list_contains([1.0,2.0,3.0],4)
 ----
 f
 
-statement error
+statement error (22P02)
 SELECT list_contains([1.0,2.0,3.0], 'a')
 ----
 <slt:ignore>Could not convert string "a" to DECIMAL(2,1)<slt:ignore>
 
 
 # Not a list as input
-statement error
+statement error (22P02)
 SELECT list_contains('a', 'a')
 
 query
@@ -217,19 +217,19 @@ SELECT list_contains([NULL,7], 7)
 ----
 t
 
-statement error
+statement error (42601)
 SELECT list_contains([[1,2,3],[1],[1,2,3])
 ----
 <slt:ignore>syntax error at or near ")"<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT list_contains([[1,2,3],[1],[1,2,3]])
 
-statement error
+statement error (42883)
 SELECT list_contains(1)
 
-statement error
+statement error (42883)
 SELECT list_contains(1,1)
 
 loop i 0 2

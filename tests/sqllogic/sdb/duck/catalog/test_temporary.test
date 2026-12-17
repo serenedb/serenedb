@@ -13,7 +13,7 @@ statement ok
 CREATE TEMPORARY TABLE integersx(i INTEGER)
 
 # we don't support temporary schemas (yet?)
-statement error
+statement error (0A000)
 CREATE TEMPORARY SCHEMA asdf
 ----
 <REGEX>:.*Temporary schemas are not supported.*
@@ -21,7 +21,7 @@ CREATE TEMPORARY SCHEMA asdf
 
 # we can prefix temp tables with a schema that is not "temp"
 # serened's temporary tables go in its schema pg_temp (docs/reference/sql/statements/create-table.md), and it has no schema main
-statement error
+statement error (3F000)
 CREATE TEMPORARY TABLE main.integersy(i INTEGER)
 ----
 db error: ERROR: Schema with name main does not exist!
@@ -40,7 +40,7 @@ SELECT * FROM s1
 ----
 42
 
-statement error
+statement error (42P16)
 CREATE TABLE temp.integersy(i INTEGER)
 ----
 <REGEX>:.*Only TEMPORARY.*
@@ -54,7 +54,7 @@ statement ok
 CREATE TABLE temp.integersy(i INTEGER)
 
 # DuckDB's memory catalog is the test's database, whose schema temp got integersy above
-statement error
+statement error (42P07)
 CREATE TABLE ${__DATABASE__}.temp.integersy(i INTEGER)
 ----
 db error: ERROR: relation "integersy" already exists
@@ -63,7 +63,7 @@ db error: ERROR: relation "integersy" already exists
 statement ok
 DROP SCHEMA temp CASCADE
 
-statement error
+statement error (42P01)
 DROP TABLE ${__DATABASE__}.public.integersx
 ----
 <REGEX>:.*does not exist.*
@@ -79,14 +79,14 @@ statement ok
 DROP TABLE temp.integersx
 
 # unsupported
-statement error
+statement error (0A000)
 CREATE TEMPORARY TABLE integers2(i INTEGER) ON COMMIT DELETE ROWS
 ----
 <REGEX>:.*Only ON COMMIT.*
 
 
 # temp table already exists
-statement error
+statement error (42P07)
 CREATE TEMPORARY TABLE integers(i INTEGER)
 ----
 <REGEX>:.*already exists.*
@@ -167,7 +167,7 @@ SELECT i from integers3
 statement ok
 ROLLBACK
 
-statement error
+statement error (42P01)
 SELECT i from integers3
 ----
 <REGEX>:.*does not exist.*
@@ -175,7 +175,7 @@ SELECT i from integers3
 
 # table is not visible to other cons
 connection con2
-statement error
+statement error (42P01)
 INSERT INTO integers VALUES (42)
 ----
 <REGEX>:.*does not exist.*

@@ -7,20 +7,20 @@ statement ok
 CREATE TYPE "integer" AS ENUM ('1', '2', '3');
 
 # use a type that is almost a built-in type
-statement error
+statement error (42704)
 SELECT 4::INTEGEE
 ----
 <REGEX>:.*does not exist.*
 
 
 # cannot drop built-in types
-statement error
+statement error (2BP01)
 DROP TYPE "INTEGER"
 ----
 <REGEX>:.*Cannot drop internal catalog entry.*
 
 
-statement error
+statement error (42704)
 DROP TYPE "INTEGEE"
 ----
 <REGEX>:.*does not exist.*
@@ -28,7 +28,7 @@ DROP TYPE "INTEGEE"
 
 # cannot create built-in type
 # in serened this fails because the first record created the type
-statement error
+statement error (42710)
 CREATE TYPE integer AS ENUM ('1', '2', '3');
 ----
 <REGEX>:.*already exists.*

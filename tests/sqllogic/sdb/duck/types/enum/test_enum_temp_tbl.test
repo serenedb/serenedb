@@ -16,12 +16,12 @@ select count(*) from tbl_temp;
 ----
 2
 
-statement error Could not convert string 'invalid'
+statement error (22P02) Could not convert string 'invalid'
 insert into tbl_temp values ('bla', 'invalid')
 
 # We can drop the type and the temp table is still fine
 # serened refuses to drop a type that a column uses, as PostgreSQL does and its docs on enums say
-statement error
+statement error (2BP01)
 DROP TYPE mood;
 ----
 db error: ERROR: cannot drop type mood because other objects depend on it
@@ -37,5 +37,5 @@ select count(*) from tbl_temp;
 ----
 4
 
-statement error Could not convert string 'invalid'
+statement error (22P02) Could not convert string 'invalid'
 insert into tbl_temp values ('bla', 'invalid')

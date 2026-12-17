@@ -51,7 +51,7 @@ SELECT list_histogram([1.0, 'nan'::DOUBLE, 'nan'::DOUBLE, 1.0])::VARCHAR;
 {1=2, NaN=2}
 
 # incorrect usage
-statement error
+statement error (42883)
 select list_histogram()
 
 # temporal types

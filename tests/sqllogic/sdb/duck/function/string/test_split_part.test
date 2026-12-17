@@ -90,7 +90,7 @@ NULL
 
 # test incorrect usage
 # serened's split_part is a function, as in DuckDB's test, and its error lists the function's signature; in DuckDB 2.0.1 it is a macro
-statement error
+statement error (42883)
 select split_part()
 ----
 db error: ERROR: No function matches the given name and argument types 'split_part()'. You might need to add explicit type casts.
@@ -99,7 +99,7 @@ db error: ERROR: No function matches the given name and argument types 'split_pa
 
 
 # as above
-statement error
+statement error (42883)
 select split_part('a')
 ----
 db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL)'. You might need to add explicit type casts.
@@ -108,7 +108,7 @@ db error: ERROR: No function matches the given name and argument types 'split_pa
 
 
 # as above
-statement error
+statement error (42883)
 select split_part('a','a')
 ----
 db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL, STRING_LITERAL)'. You might need to add explicit type casts.

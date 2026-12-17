@@ -77,7 +77,7 @@ Pedro	Oogie
 
 #SET Operations (e.g. SELECT enum_one UNION ALL SELECT enum_two)
 # serened gives the union the first enum's type, which lacks beaming (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+statement error (22P02)
 SELECT person.current_mood
 FROM person
 UNION ALL
@@ -111,7 +111,7 @@ Tim	Chorizo	ok	NULL
 
 #CASE expressions (e.g. SELECT CASE WHEN cond THEN enum_one ELSE enum_two END
 # serened gives the CASE the type of pet_mood, which lacks ok (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+statement error (22P02)
 SELECT CASE WHEN person_name = 'Tim' THEN person_mood ELSE pet_mood END FROM person_pet_den
 ----
 db error: ERROR: Type mood with value ok can't be cast to the destination type pet_mood when casting from source column person_mood
@@ -127,7 +127,7 @@ f
 t
 
 # serened casts the value to the left enum's type, which lacks beaming (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+statement error (22P02)
 SELECT person_mood in ('beaming'::pet_mood) FROM person_pet_den
 ----
 db error: ERROR: Type pet_mood with value beaming can't be cast to the destination type mood
@@ -135,7 +135,7 @@ db error: ERROR: Type pet_mood with value beaming can't be cast to the destinati
 
 # LISTS (e.g. SELECT [enum_one, enum_two])
 # serened gives the list the first enum's type, which lacks beaming (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+statement error (22P02)
 SELECT [person_mood, pet_mood] FROM person_pet_den
 ----
 db error: ERROR: Type pet_mood with value beaming can't be cast to the destination type mood when casting from source column pet_mood
@@ -161,7 +161,7 @@ Diego	Vacilo	sad	beaming
 Tim	Chorizo	ok	NULL
 
 # Explicit casts from one enum to another
-statement error
+statement error (22P02)
 SELECT person_mood::pet_mood FROM person_pet_den
 
 # Use enums as normal strings (testing e.g. substr, LIKE, REGEXP_MATCHES).

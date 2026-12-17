@@ -127,12 +127,9 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
   }
 }
 
-std::shared_ptr<duckdb::InputFile> OpenInput(duckdb::FileSystem& fs,
-                                             std::string_view root,
-                                             std::string_view name,
-                                             uint64_t size,
-                                             std::string_view tag,
-                                             duckdb::MappedFileAccess access) {
+std::shared_ptr<duckdb::InputFile> OpenInput(
+  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
+  uint64_t size, std::string_view tag, duckdb::MappedFileAccess access) {
   if (size == 0) {
     return nullptr;
   }

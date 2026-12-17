@@ -50,7 +50,7 @@ public:
 		return strict && proven != NumericLimits<int64_t>::Maximum();
 	}
 	void RaiseFloor(int64_t proven) {
-		AtomicMax(floor, proven, std::memory_order_relaxed);
+		floor.fetch_max(proven, std::memory_order_relaxed);
 	}
 	void RaiseFloor(const GroupedAggregateHashTable &table);
 	int64_t NthLargest(const data_ptr_t rows[], idx_t count, int64_t amounts[]) const;

@@ -1,6 +1,5 @@
 #include "iresearch/execution/group_pruning.hpp"
 
-#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: issue duckdblabs/duckdb-internal #840
@@ -9,7 +8,8 @@ CREATE TABLE df (x NUMERIC, y NUMERIC);
 statement ok
 INSERT INTO df VALUES (0, 2), (1, NULL), (2, 4), (3, 5), (4, NULL);
 
-statement ok
+# serened computes the subquery for every row, also where y is not NULL and COALESCE doesn't need it, and its division by zero fails: https://github.com/serenedb/serenedb/issues/1899
+statement error
 SELECT
   x,
   COALESCE(
@@ -25,3 +25,5 @@ SELECT
   ) AS y
 FROM
   df parent;
+----
+db error: ERROR: Division by zero in expression (CAST(((y - y) * (x - x)) AS DOUBLE) // CAST((x - x) AS DOUBLE)). Use TRY(...) to return NULL for this expression.

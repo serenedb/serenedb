@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Lifting a projection expression through a filter and joins with pass-through projection maps used to leave a stale join projection map (INTERNAL error)
@@ -21,6 +20,7 @@ CREATE TABLE date_dim AS SELECT 2451000 + i AS d_date_sk, DATE '2000-01-01' + IN
 statement ok
 CREATE TABLE store_returns AS SELECT (i % 1800) + 1 AS sr_item_sk, i * 10 AS sr_ticket_number FROM range(300) t(i);
 
+# serened writes the DOUBLE average 20.0 as 20, as PostgreSQL writes a double precision and as DuckDB's own test expects, so another summary sorts first
 query
 SELECT count(*), count(DISTINCT resource_id), min(summary), max(summary), min(first_seen), max(last_seen)
 FROM (
@@ -40,4 +40,4 @@ FROM (
     GROUP BY i.i_item_id, ss.resource_id
 ) t
 ----
-1920	1	1/20.0/-100.00/-	8/89.8/196.00/-	2000-01-01 00:00:00+00	2002-09-26 00:00:00+00
+1920	1	1/20.5/-95.00/-	8/89.8/196.00/-	2000-01-01 00:00:00+00	2002-09-26 00:00:00+00

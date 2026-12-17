@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test cardinality function for maps
@@ -131,6 +130,7 @@ from (SELECT a%4 as grp, list([a]) as lsta, list(a) as lstb FROM range(7) tbl(a)
 3	{"({3},3)"}	NULL
 
 # Doubly nested lists
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length
 query
 select map([3, 2, 1],
 [
@@ -146,6 +146,6 @@ select map([3, 2, 1],
 		[2],
 		[NULL, 3, 2]
 	]
-])[1]
+])[1]::TEXT[]
 ----
-{{3,3,3},{2},{NULL,3,2}}
+{"[3, 3, 3]",[2],"[NULL, 3, 2]"}

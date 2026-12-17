@@ -8,7 +8,7 @@ statement ok
 CREATE VIEW t0 AS SELECT 1 FROM t1 GROUP BY c1;
 
 # serened keeps a view's dependency on its table, as PostgreSQL does: the table stays
-statement error
+statement error (2BP01)
 DROP TABLE t1;
 ----
 db error: ERROR: cannot drop table t1 because other objects depend on it
@@ -20,7 +20,7 @@ statement ok
 CREATE TABLE t2 (c1 INT);
 
 # the table stayed, as above
-statement error
+statement error (42P07)
 CREATE TABLE t1 (c2 INT);
 ----
 db error: ERROR: relation "t1" already exists

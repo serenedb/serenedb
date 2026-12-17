@@ -7,11 +7,19 @@ CREATE TABLE t0(c0 DATE);
 statement ok
 INSERT INTO t0 VALUES (DATE '2000-01-01');
 
-# serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (42804)
 ALTER TABLE t0 ALTER COLUMN c0 SET DATA TYPE INT;
 ----
-<REGEX>:.*(column "c0" cannot be cast automatically to type integer|Unimplemented type for cast \(DATE -> INTEGER\) when casting from source column c0).*
+<REGEX>:.*column "c0" cannot be cast automatically to type integer.*
+
+
+# serened words this error as DuckDB does
+skipif postgres
+statement error (42846)
+ALTER TABLE t0 ALTER COLUMN c0 SET DATA TYPE INT;
+----
+<REGEX>:.*Unimplemented type for cast \(DATE -> INTEGER\) when casting from source column c0.*
 
 
 statement ok

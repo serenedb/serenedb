@@ -13,7 +13,7 @@ INSERT INTO t0(c0) VALUES ('a');
 # error (should) is already thrown during index creation
 # cannot CAST str to int
 # DUCKDB_ERROR: Could not convert string 'c' to INT32
-statement error
+statement error (42P16)
 CREATE INDEX i1 ON t0 (c1, CAST('c' AS INT));
 
 statement ok
@@ -32,7 +32,7 @@ INSERT INTO t0(c0) VALUES (1);
 # error (should) is already thrown during index creation
 # Error: Conversion Error: Failure in decode: [...] blob contained invalid UTF8 characters.*
 # DUCKDB_ERROR: <REGEX>:.*Failure in decode.*blob to UTF8.*
-statement error
+statement error (42P16)
 CREATE INDEX i1 ON t0 ((decode(from_hex('0CE485F5')::BLOB)::VARCHAR), c1);
 
 
@@ -52,7 +52,7 @@ statement ok
 DELETE FROM t1;
 
 # serened's index expression must read a column of the table, as its CREATE INDEX docs say
-statement error
+statement error (42P16)
 CREATE INDEX i0 ON t1 (c1, (decode(from_hex('815CE5')::BLOB)::VARCHAR));
 ----
 db error: ERROR: indexed expression must reference at least one base table column

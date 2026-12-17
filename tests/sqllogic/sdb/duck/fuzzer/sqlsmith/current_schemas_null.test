@@ -19,7 +19,7 @@ SELECT current_schemas(NULL);
 ----
 NULL
 
-statement error
+statement error (42P10)
 SELECT current_schemas(ref_0.bool) AS c4 FROM booleans AS ref_0;
 ----
 <REGEX>:.*current_schemas.*must be a constant expression.*

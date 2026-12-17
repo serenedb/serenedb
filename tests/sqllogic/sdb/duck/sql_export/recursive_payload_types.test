@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 
 control substitution on
@@ -39,8 +38,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,3::INTEGER UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,3::INTEGER UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 3	1	3
 3	2	3
@@ -54,8 +54,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,3.25::DECIMAL(9,2) UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,3.25::DECIMAL(9,2) UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 3.25	1	3.25
 3.25	2	3.25
@@ -69,8 +70,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,'a'::VARCHAR UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,'a'::VARCHAR UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 a	1	a
 a	2	a
@@ -84,8 +86,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,'a' COLLATE "binary" UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,'a' COLLATE "binary" UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 a	1	a
 a	2	a
@@ -99,8 +102,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,[3,NULL]::INTEGER[] UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,[3,NULL]::INTEGER[] UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 {3,NULL}	1	{3,NULL}
 {3,NULL}	2	{3,NULL}
@@ -114,8 +118,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,{'n':3}::STRUCT(n INTEGER) UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,{'n':3}::STRUCT(n INTEGER) UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 (3)	1	(3)
 (3)	2	(3)
@@ -129,8 +134,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,DATE '2001-02-03' UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,DATE '2001-02-03' UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 2001-02-03	1	2001-02-03
 2001-02-03	2	2001-02-03
@@ -144,8 +150,9 @@ foreach aggregate min max last
 
 foreach quantifier DISTINCT ALL
 
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
 query
-WITH RECURSIVE r(k,v) USING KEY(k,system.main.${aggregate}(v)) AS (SELECT 1,[3]::INTEGER[1] UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
+WITH RECURSIVE r(k,v) USING KEY(k,pg_catalog.${aggregate}(v)) AS (SELECT 1,[3]::INTEGER[1] UNION ${quantifier} SELECT k+1,v FROM r WHERE k<3) SELECT v,k,v FROM r ORDER BY k;
 ----
 {3}	1	{3}
 {3}	2	{3}

@@ -1,12 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 
 control substitution on
 
 # description: Test query logging
 
+# serened logs to stdout by default, which sdb_logs can't read, as its docs say
 statement ok
-CALL enable_logging('QueryLog')
+CALL enable_logging('QueryLog', storage = 'memory')
 
 query
 SELECT 42

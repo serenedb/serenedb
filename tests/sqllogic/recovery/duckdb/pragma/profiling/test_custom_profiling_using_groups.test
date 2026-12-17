@@ -1,8 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+# this file runs in recovery/, on the simple protocol alone: over the extended protocol a query's profile
+# has no optimizer metrics (https://github.com/serenedb/serenedb/issues/3718)
 
 # description: Test tracked_metrics using glob patterns.
 
@@ -33,7 +35,8 @@ SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-statement ok
+# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
+statement error
 SELECT operator[1].extra_info,
 	optimizer,
 	optimizer.total_time,
@@ -55,6 +58,9 @@ SELECT operator[1].extra_info,
 	system.peak_temp_dir_size,
 	system.total_memory_allocated
 FROM metrics_output;
+----
+<REGEX>:.*Referenced table "parser" not found.*
+
 
 # Test query.* glob: query metrics only
 statement ok
@@ -235,7 +241,8 @@ planner.*
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-statement ok
+# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
+statement error
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,
@@ -246,6 +253,9 @@ SELECT optimizer.total_time,
 	planner.binding_time,
 	planner.total_time
 FROM metrics_output;
+----
+<REGEX>:.*Referenced table "parser" not found.*
+
 
 # Test multiple globs combined
 statement ok
@@ -318,7 +328,8 @@ system.*
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-statement ok
+# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
+statement error
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,
@@ -333,3 +344,5 @@ SELECT optimizer.total_time,
 	system.peak_temp_dir_size,
 	system.total_memory_allocated
 FROM metrics_output;
+----
+<REGEX>:.*Referenced table "parser" not found.*

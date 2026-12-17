@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 
 # description: SQL export preserves bound alias names and argument evaluation
@@ -9,12 +8,13 @@ CREATE TABLE names("MiXeD" INTEGER, other INTEGER);
 statement ok
 INSERT INTO names VALUES (1,2),(NULL,3),(1,2);
 
-query rowsort
+# serened folds the unquoted name mixed to lower case, as PostgreSQL does, so it doesn't match the column "MiXeD"
+statement error
 SELECT alias(mixed), alias(other) AS "explicit name" FROM names
 ----
-MiXeD	explicit name
-MiXeD	explicit name
-MiXeD	explicit name
+db error: ERROR: Referenced column "mixed" not found in FROM clause!
+Candidate bindings: "MiXeD"
+
 
 query rowsort
 SELECT alias(renamed) FROM (SELECT "MiXeD" AS renamed FROM names)

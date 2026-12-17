@@ -18,7 +18,7 @@ i	j
 statement ok
 INSERT INTO test VALUES (1, 2)
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (2, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"
@@ -26,7 +26,7 @@ DETAIL: Key (j)=(1) already exists.
 
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO test VALUES (2, NULL)
 ----
 <REGEX>:.*(null value in column "j" of relation "test" violates not-null constraint|NOT NULL constraint failed: test\.j).*
@@ -35,14 +35,14 @@ INSERT INTO test VALUES (2, NULL)
 # FIXME: Perform duplicate verification before building the index.
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P16)
 ALTER TABLE test ADD PRIMARY KEY (i)
 ----
 <REGEX>:.*(multiple primary keys for table "test" are not allowed|table "test" can have only one primary key: PRIMARY KEY\(j\)).*
 
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P16)
 ALTER TABLE test ADD PRIMARY KEY (j)
 ----
 <REGEX>:.*(multiple primary keys for table "test" are not allowed|table "test" can have only one primary key: PRIMARY KEY\(j\)).*
@@ -59,14 +59,14 @@ INSERT INTO reverse VALUES (1, 2)
 statement ok
 ALTER TABLE reverse ADD PRIMARY KEY (j, i)
 
-statement error
+statement error (23505)
 INSERT INTO reverse VALUES (1, 2)
 ----
 db error: ERROR: duplicate key value violates unique constraint "reverse_pkey"
 DETAIL: Key (j, i)=(2, 1) already exists.
 
 
-statement error
+statement error (23505)
 INSERT INTO reverse (j, i) VALUES (2, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "reverse_pkey"
@@ -93,7 +93,7 @@ statement ok
 CREATE VIEW view_test AS SELECT 'hello' AS name, 42 AS value
 
 # serened words this error as DuckDB does
-statement error
+statement error (42809)
 ALTER TABLE view_test ADD PRIMARY KEY (name)
 ----
 <REGEX>:.*(ALTER action ADD CONSTRAINT cannot be performed on relation "view_test"|Cannot execute the `ALTER TABLE` statement on `View`, only `Table` entries are accepted\.).*

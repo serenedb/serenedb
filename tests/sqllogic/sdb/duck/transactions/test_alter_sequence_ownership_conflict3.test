@@ -37,10 +37,10 @@ COMMIT;
 # This should no longer be able to commit
 # The sequence and the table were already dropped
 connection con2
-statement error Could not commit creation of dependency, subject "tbl1" has been deleted
+statement error (40001) Could not commit creation of dependency, subject "tbl1" has been deleted
 COMMIT;
 
-statement error Table with name tbl1 does not exist
+statement error (42P01) Table with name tbl1 does not exist
 drop table tbl1
 
 # tbl1 does not own 'seq', so it has to be dropped manually

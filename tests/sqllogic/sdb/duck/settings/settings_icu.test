@@ -17,7 +17,7 @@ SELECT name, value, description, input_type, scope FROM sdb_settings() WHERE nam
 TimeZone	Pacific/Honolulu	Sets the time zone for displaying and interpreting time stamps.	VARCHAR	LOCAL
 
 # serened words this error as PostgreSQL does
-statement error
+statement error (22023)
 SET TimeZone='Pacific/Honolooloo';
 ----
 db error: ERROR: invalid value for parameter "TimeZone": "Pacific/Honolooloo"
@@ -32,15 +32,15 @@ SELECT name, value, description, input_type, scope FROM sdb_settings() WHERE nam
 ----
 Calendar	coptic	The current calendar	VARCHAR	LOCAL
 
-statement error islamic
+statement error (22023) islamic
 SET Calendar='muslim';
 
 # the server's TimeZone setting names itself in lower case in this error
-statement error
+statement error (22023)
 SET TimeZone = NULL;
 ----
 db error: ERROR: timezone setting cannot be NULL
 
 
-statement error Calendar setting cannot be NULL
+statement error (22023) Calendar setting cannot be NULL
 SET Calendar = NULL;

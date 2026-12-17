@@ -18,32 +18,32 @@ statement ok
 BEGIN TRANSACTION
 
 # parser errors do not invalidate the current transaction
-statement error syntax error
+statement error (42601) syntax error
 SELEC 42
 
 # the parser error aborts the transaction all the same (https://github.com/serenedb/serenedb/issues/3574)
-query error
+query error (25P02)
 SELECT 42
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 # neither do binder errors
-statement error
+statement error (25P02)
 SELECT * FROM nonexistanttable
 
 # as above
-query error
+query error (25P02)
 SELECT 42
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 # however primary key conflicts do invalidate it
-statement error
+statement error (25P02)
 UPDATE integers SET i=2
 
-statement error
+statement error (25P02)
 SELECT 42
 
 # now we need to rollback

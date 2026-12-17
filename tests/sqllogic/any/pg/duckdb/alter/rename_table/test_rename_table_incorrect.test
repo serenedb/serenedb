@@ -8,14 +8,14 @@ CREATE TABLE tbl2(i INTEGER)
 
 # Renaming a non existing table
 # serened words this error as DuckDB does
-statement error
+statement error (42P01)
 ALTER TABLE non_table RENAME TO tbl
 ----
 <REGEX>:.*(relation "non_table" does not exist|Table with name non_table does not exist!).*
 
 
 # rename to an already existing table
-statement error
+statement error (42P07)
 ALTER TABLE tbl2 RENAME TO tbl
 ----
 db error: ERROR: relation "tbl" already exists

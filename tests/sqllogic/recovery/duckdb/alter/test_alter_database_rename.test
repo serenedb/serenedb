@@ -15,24 +15,24 @@ SELECT COUNT(*) FROM test_db.sample
 100
 
 # serened refuses renaming a database until it renames the catalog entry and the attach alias together, as sdb/pg/ddl/alter_database.test says
-statement error
+statement error (0A000)
 ALTER DATABASE test_db SET ALIAS TO renamed_db;
 ----
 db error: ERROR: renaming a database is not supported
 
 
 # test_db kept its name, so renamed_db names a schema that doesn't exist
-statement error
+statement error (42P01)
 SELECT COUNT(*) FROM renamed_db.sample
 ----
 db error: ERROR: Table with name "renamed_db.sample" does not exist because schema "renamed_db" does not exist.
 
 
-statement error
+statement error (0A000)
 ALTER DATABASE non_existent SET ALIAS TO something_else;
 
 # serened refuses renaming a database before it looks the database up
-statement error
+statement error (0A000)
 ALTER DATABASE IF EXISTS non_existent SET ALIAS TO something_else;
 ----
 db error: ERROR: renaming a database is not supported
@@ -41,11 +41,11 @@ db error: ERROR: renaming a database is not supported
 statement ok
 CREATE DATABASE another_db;
 
-statement error
+statement error (0A000)
 ALTER DATABASE another_db SET ALIAS TO renamed_db;
 
-statement error syntax error at or near "DATABSE"
+statement error (42601) syntax error at or near "DATABSE"
 ALTER DATABSE renamed_db RENAME TO system;
 
-statement error syntax error at or near "DATABSE"
+statement error (42601) syntax error at or near "DATABSE"
 ALTER DATABSE renamed_db RENAME TO temp;

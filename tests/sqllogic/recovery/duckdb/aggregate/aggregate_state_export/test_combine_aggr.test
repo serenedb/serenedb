@@ -196,7 +196,7 @@ FROM states;
 ----
 1	1
 
-statement error
+statement error (22023)
 WITH states AS (
     SELECT list(v) EXPORT_STATE AS s FROM (VALUES (1), (2)) t(v)
 )
@@ -205,7 +205,7 @@ SELECT finalize(combine_aggr(s, -1)) FROM states;
 <REGEX>:.*combine_aggr multiplicity must be non-negative.*
 
 
-statement error
+statement error (22023)
 WITH states AS (
     SELECT sum(v) EXPORT_STATE AS s FROM (VALUES (1), (2)) t(v)
 )
@@ -216,14 +216,14 @@ SELECT finalize(combine_aggr(s, -1)) FROM states;
 
 # Persistence
 # the import dropped DuckDB's load of a new database, so this part runs in the same database and finds the tables above
-statement error
+statement error (42P07)
 create table dummy as select range % 10 g, range d from range(100);
 ----
 db error: ERROR: relation "dummy" already exists
 
 
 # as above
-statement error
+statement error (42P07)
 create table states as select g, avg(d) export_state state from dummy group by g;
 ----
 db error: ERROR: relation "states" already exists
@@ -261,7 +261,7 @@ select finalize(combine(combine_aggr(state), (select avg(d) export_state from du
 45
 
 # Can't finalize twice
-statement error
+statement error (42804)
 select finalize(finalize(combine_aggr(state))) from states;
 
 # skewness states are struct-based and can be combined

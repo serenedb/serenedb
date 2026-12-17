@@ -237,7 +237,7 @@ CREATE TRIGGER t6b_with_ref AFTER INSERT ON t6b
     INSERT INTO t6b_audit VALUES ('fired');
 
 # serened's message has no "Catalog Error:" prefix, and its hint names whichever table is closest
-statement error
+statement error (42P01)
 CREATE TRIGGER t6b_no_ref AFTER INSERT ON t6b FOR EACH STATEMENT
     INSERT INTO t6b_audit SELECT id FROM new_rows;
 ----
@@ -393,7 +393,7 @@ SELECT COUNT(*) FROM tb_audit;
 statement ok
 CREATE TABLE t8 (id INTEGER);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER t8_recursive AFTER INSERT ON t8 FOR EACH STATEMENT
     INSERT INTO t8 VALUES (1);
 ----
@@ -419,7 +419,7 @@ statement ok
 CREATE TRIGGER t_cycle_a_to_b AFTER INSERT ON t_cycle_a FOR EACH STATEMENT
     INSERT INTO t_cycle_b VALUES (1);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER t_cycle_b_to_a AFTER INSERT ON t_cycle_b FOR EACH STATEMENT
     INSERT INTO t_cycle_a VALUES (1);
 ----
@@ -445,7 +445,7 @@ statement ok
 CREATE TRIGGER t_cycle2_a_to_c AFTER INSERT ON t_cycle2_a FOR EACH STATEMENT
     INSERT INTO t_cycle2_c VALUES (1);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER t_cycle2_c_to_a AFTER INSERT ON t_cycle2_c FOR EACH STATEMENT
     INSERT INTO t_cycle2_a VALUES (1);
 ----

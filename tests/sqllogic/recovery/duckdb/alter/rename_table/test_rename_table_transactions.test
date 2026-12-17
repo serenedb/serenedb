@@ -34,7 +34,7 @@ SELECT * FROM tbl2
 999
 
 connection con1
-statement error Table with name tbl does not exist
+statement error (42P01) Table with name tbl does not exist
 SELECT * FROM tbl
 
 connection con2
@@ -45,7 +45,7 @@ SELECT * FROM tbl
 999
 
 connection con2
-statement error Table with name tbl2 does not exist
+statement error (42P01) Table with name tbl2 does not exist
 SELECT * FROM tbl2
 
 connection con1
@@ -68,7 +68,7 @@ SELECT * FROM tbl
 
 # the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM tbl2
 ----
 db error: ERROR: Table with name tbl2 does not exist!
@@ -77,7 +77,7 @@ Did you mean "tbl"?
 
 # the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM tbl2
 ----
 db error: ERROR: Table with name tbl2 does not exist!
@@ -87,7 +87,7 @@ Did you mean "tbl"?
 # we can create "tbl" again
 # the rename rolled back, so "tbl" is taken: https://github.com/serenedb/serenedb/issues/3574
 connection con1
-statement error
+statement error (42P07)
 CREATE TABLE tbl(i INTEGER);
 ----
 db error: ERROR: relation "tbl" already exists
@@ -111,7 +111,7 @@ CREATE TABLE tbl2(i INTEGER);
 # a rename fails now
 # serened words this error as PostgreSQL does
 connection con1
-statement error
+statement error (42P07)
 ALTER TABLE tbl RENAME TO tbl2
 ----
 db error: ERROR: relation "tbl2" already exists

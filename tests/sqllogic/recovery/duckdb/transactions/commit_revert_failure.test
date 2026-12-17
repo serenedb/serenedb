@@ -31,7 +31,7 @@ UPDATE t SET i = i + 100 WHERE i = 1;
 statement ok
 DELETE FROM t WHERE i = 2;
 
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT
 
 statement ok
@@ -76,7 +76,7 @@ BEGIN
 statement ok
 UPDATE indexed_t SET b = 99 WHERE a = 2
 
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT
 
 statement ok
@@ -109,7 +109,7 @@ BEGIN
 statement ok
 INSERT INTO t VALUES (6);
 
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT
 
 # the failing revert left the database in an undefined state - it is now invalidated

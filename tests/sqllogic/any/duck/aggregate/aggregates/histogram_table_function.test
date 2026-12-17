@@ -21,7 +21,7 @@ SELECT * FROM histogram_values('integers', i, bin_count := 2)
 80	0
 
 # missing column
-statement error
+statement error (42703)
 SELECT * FROM histogram_values('integers', k)
 ----
 <REGEX>:.*not found in FROM clause.*
@@ -84,7 +84,7 @@ SELECT * FROM histogram_values('integers', (i%2)::VARCHAR)
 # mode skip
 
 # varchar does not work with equi-width-bins
-statement error
+statement error (42804)
 SELECT * FROM histogram_values('integers', (i%2)::VARCHAR, technique := 'equi-width')
 ----
 <REGEX>:.*Unsupported type "VARCHAR" for equi_width_bins.*

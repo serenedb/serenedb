@@ -299,7 +299,7 @@ count
 
 # an alias hides the table name
 # serened words this error as DuckDB does
-statement error
+statement error (42P01)
 SELECT count(r.*) FROM l LEFT JOIN r rr ON l.id = rr.id;
 ----
 <REGEX>:.*(invalid reference to FROM-clause entry for table "r"|Referenced table "r" not found).*

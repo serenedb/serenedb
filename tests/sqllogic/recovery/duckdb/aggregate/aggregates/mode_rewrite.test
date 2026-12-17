@@ -210,11 +210,11 @@ statement ok
 INSERT INTO mode_rewrite_errors VALUES ('bad', false), ('1', true);
 
 # FILTER does not suppress evaluation errors in aggregate arguments
-statement error
+statement error (22P02)
 SELECT mode(value::INTEGER) FILTER (WHERE keep) FROM mode_rewrite_errors;
 
 # FILTER does not suppress evaluation errors in aggregate ordering
-statement error
+statement error (22P02)
 SELECT mode(value ORDER BY value::INTEGER) FILTER (WHERE keep) FROM mode_rewrite_errors;
 
 statement ok

@@ -3,7 +3,7 @@ show-column-names false
 # description: Test arg_min_null and arg_max_null operator
 
 #Corner cases
-statement error
+statement error (42883)
 select arg_min_null()
 
 query
@@ -16,7 +16,7 @@ select arg_min_null(1,1)
 ----
 1
 
-statement error
+statement error (42883)
 select arg_min_null(*)
 
 query
@@ -29,7 +29,7 @@ select arg_min_null(i,i) from range (100) tbl(i) where 1 = 0;
 ----
 NULL
 
-statement error
+statement error (42883)
 select arg_max_null()
 
 query
@@ -42,7 +42,7 @@ select arg_max_null(1,1)
 ----
 1
 
-statement error
+statement error (42883)
 select arg_max_null(*)
 
 query

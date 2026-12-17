@@ -23,7 +23,7 @@ ALTER TABLE test ALTER j TYPE VARCHAR
 # con2 cannot alter another column now!
 # DUCKDB_ERROR: Catalog write-write conflict on alter with "test"
 connection con2
-statement error
+statement error (55006)
 ALTER TABLE test ALTER i TYPE VARCHAR
 
 connection con1
@@ -60,7 +60,7 @@ ALTER TABLE test ALTER i TYPE VARCHAR
 # con2 cannot append now!
 # DUCKDB_ERROR: <REGEX>:.*Transaction conflict.*altered by a different transaction.*
 connection con2
-statement error
+statement error (40001)
 INSERT INTO test (i, j) VALUES (3, 3)
 
 
@@ -87,7 +87,7 @@ SELECT * FROM test
 # we cannot update rows on tables that have been altered
 # serened words this conflict as documented
 connection con2
-statement error
+statement error (40001)
 UPDATE test SET i=1000
 ----
 db error: ERROR: table "test" was altered by a concurrent transaction
@@ -96,7 +96,7 @@ HINT: Retry the transaction.
 
 # serened words this conflict as documented
 connection con2
-statement error
+statement error (40001)
 UPDATE test SET j=100
 ----
 db error: ERROR: table "test" was altered by a concurrent transaction
@@ -150,7 +150,7 @@ ALTER TABLE test ALTER i TYPE VARCHAR
 # cannot commit con2! conflict on append
 # serened words this conflict as documented
 connection con2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: table "test" was altered by a concurrent transaction
@@ -182,7 +182,7 @@ ALTER TABLE test ALTER j TYPE VARCHAR
 # now con tries to add an index to that column: this should fail
 # serened words this conflict as documented
 connection con1
-statement error
+statement error (55006)
 CREATE INDEX i_index ON test(j)
 ----
 db error: ERROR: table "test" is being changed by another transaction

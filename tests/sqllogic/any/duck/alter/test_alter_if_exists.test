@@ -11,14 +11,14 @@ statement ok
 ALTER TABLE IF EXISTS t0 ADD COLUMN c0 INT;
 
 # Make sure the column was not actually created
-statement error
+statement error (42P01)
 INSERT INTO t0 VALUES (42);
 
 # Add column if not exists to non-existing table
 statement ok
 ALTER TABLE IF EXISTS t0 ADD COLUMN IF NOT EXISTS c0 int;
 
-statement error
+statement error (42P01)
 INSERT INTO t0 VALUES (42);
 
 statement ok
@@ -33,7 +33,7 @@ statement ok
 INSERT INTO t0 VALUES (42);
 
 # Alter existing table with existing column
-statement error
+statement error (42701)
 ALTER TABLE t0 ADD COLUMN c0 int;
 
 # Alter existing table with new column
@@ -59,19 +59,19 @@ ALTER TABLE IF EXISTS t1 DROP COLUMN IF EXISTS c3;
 statement ok
 ALTER TABLE IF EXISTS t0 DROP COLUMN if EXISTS c3;
 
-statement error
+statement error (42P01)
 ALTER TABLE t1 DROP COLUMN IF EXISTS c3;
 
-statement error
+statement error (42P01)
 ALTER TABLE t1 DROP COLUMN c3;
 
-statement error
+statement error (42703)
 ALTER TABLE t0 DROP COLUMN c3;
 
 statement ok
 ALTER TABLE t0 DROP COLUMN IF EXISTS c3
 
-statement error
+statement error (42703)
 ALTER TABLE IF EXISTS t0 DROP COLUMN c3
 
 # Change type of column if exists
@@ -79,7 +79,7 @@ statement ok
 ALTER TABLE IF EXISTS t1 ALTER COLUMN c0 TYPE varchar;
 
 # Not supported for ALTER COLUMN
-statement error syntax error at or near "EXISTS"
+statement error (42601) syntax error at or near "EXISTS"
 ALTER TABLE IF EXISTS t1 ALTER COLUMN IF EXISTS c0 TYPE varchar;
 
 statement ok

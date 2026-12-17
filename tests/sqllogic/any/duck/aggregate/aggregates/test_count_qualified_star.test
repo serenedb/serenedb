@@ -203,31 +203,31 @@ NULL	0	0
 
 # ---- unsupported qualified stars ----
 
-statement error
+statement error (0A000)
 SELECT min(r.*) FROM r;
 ----
 <REGEX>:.*STAR expression is only allowed as the root element.*
 
 
-statement error
+statement error (0A000)
 SELECT count(DISTINCT r.*) FROM r;
 ----
 <REGEX>:.*STAR expression is only allowed as the root element.*
 
 
-statement error
+statement error (0A000)
 SELECT count(r.* EXCLUDE (y)) FROM r;
 ----
 <REGEX>:.*STAR expression is only allowed as the root element.*
 
 
-statement error
+statement error (0A000)
 SELECT count(r.* RENAME (y AS z)) FROM r;
 ----
 <REGEX>:.*STAR expression is only allowed as the root element.*
 
 
-statement error
+statement error (0A000)
 SELECT count(* RENAME (y AS z)) FROM r;
 ----
 <REGEX>:.*STAR expression.*

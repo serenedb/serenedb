@@ -3,7 +3,7 @@ show-column-names false
 # description: Issue #3505: foreign key support without an explicit column name
 
 # non-existant reference
-statement error
+statement error (42P01)
 CREATE TABLE routes (
 	route_id TEXT PRIMARY KEY,
 	agency_id TEXT,
@@ -17,7 +17,7 @@ CREATE TABLE agency (
 );
 
 # column count mismatch
-statement error
+statement error (42830)
 CREATE TABLE routes (
 	route_id TEXT PRIMARY KEY,
 	agency_id TEXT,
@@ -32,7 +32,7 @@ CREATE TABLE routes (
 );
 
 # verify foreign key functionality
-statement error
+statement error (23503)
 INSERT INTO routes VALUES (1, 1);
 
 statement ok
@@ -42,7 +42,7 @@ statement ok
 INSERT INTO routes VALUES (1, 1);
 
 # now without a primary key
-statement error
+statement error (2BP01)
 DROP TABLE agency;
 
 statement ok
@@ -57,7 +57,7 @@ CREATE TABLE agency (
 	agency_name TEXT NOT NULL
 );
 
-statement error
+statement error (42704)
 CREATE TABLE routes (
 	route_id TEXT PRIMARY KEY,
 	agency_id TEXT,
@@ -76,7 +76,7 @@ statement ok
 INSERT INTO routes VALUES (1, NULL);
 
 # route 3 doesn't exist: a row that references its own key passes in serened, as in PostgreSQL, and fails in DuckDB
-statement error
+statement error (23503)
 INSERT INTO routes VALUES (2, 3);
 
 statement ok

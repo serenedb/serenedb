@@ -29,8 +29,16 @@ CREATE TABLE timestamps AS SELECT ts::TIMESTAMPTZ AS ts, era FROM (VALUES
 ) tbl(ts, era);
 
 # The TIMETZ cast is not valid (checked against PG)
-# serened, as DuckDB, refuses the TIMETZ literal where PostgreSQL refuses the TIMESTAMPTZ one
-statement error
+onlyif postgres
+statement error (22009)
 SELECT strftime(TIMESTAMPTZ '-23831-1-15 2:5:17 America/La_Paz',TIMETZ '0:8:29 America/Cayman'::VARCHAR);
 ----
-<REGEX>:.*(time zone displacement out of range: "-23831-1-15 2:5:17 America/La_Paz"|time field value out of range: "0:8:29 America/Cayman").*
+<REGEX>:.*time zone displacement out of range: "-23831-1-15 2:5:17 America/La_Paz".*
+
+
+# serened, as DuckDB, refuses the TIMETZ literal where PostgreSQL refuses the TIMESTAMPTZ one
+skipif postgres
+statement error (22007)
+SELECT strftime(TIMESTAMPTZ '-23831-1-15 2:5:17 America/La_Paz',TIMETZ '0:8:29 America/Cayman'::VARCHAR);
+----
+<REGEX>:.*time field value out of range: "0:8:29 America/Cayman".*

@@ -3,7 +3,7 @@ show-column-names false
 # description: Test kurtosis aggregate
 
 #Corner cases
-statement error
+statement error (42883)
 select kurtosis()
 
 query
@@ -16,7 +16,7 @@ select kurtosis(1)
 ----
 NULL
 
-statement error
+statement error (42883)
 select kurtosis(*)
 
 query
@@ -25,7 +25,7 @@ select kurtosis(i) from (values (0), (0), (0), (0), (0), (0)) tbl(i)
 NULL
 
 # out of range
-statement error
+statement error (22003)
 select kurtosis(i) from (values (2e304), (2e305), (2e306), (2e307)) tbl(i)
 
 # Constant Value (This should be an error)

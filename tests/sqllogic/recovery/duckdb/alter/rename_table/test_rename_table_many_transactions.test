@@ -48,7 +48,7 @@ ALTER TABLE tbl3 RENAME TO tbl4
 # con2 sees ONLY tbl1
 # serened's transaction takes its snapshot at its first statement, as PostgreSQL's does, so con2 sees con1's renames
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM tbl1
 ----
 db error: ERROR: Table with name tbl1 does not exist!
@@ -56,70 +56,70 @@ Did you mean "tbl4"?
 
 
 connection con2
-statement error
+statement error (25P02)
 SELECT * FROM tbl2
 
 connection con2
-statement error
+statement error (25P02)
 SELECT * FROM tbl3
 
 connection con2
-statement error
+statement error (25P02)
 SELECT * FROM tbl4
 
 # con3 sees ONLY tbl2
 connection con3
-statement error
+statement error (42P01)
 SELECT * FROM tbl1
 
 # con3 also took its snapshot after the renames, and the error above aborted its transaction: https://github.com/serenedb/serenedb/issues/3574
 connection con3
-statement error
+statement error (25P02)
 SELECT * FROM tbl2
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 connection con3
-statement error
+statement error (25P02)
 SELECT * FROM tbl3
 
 connection con3
-statement error
+statement error (25P02)
 SELECT * FROM tbl4
 
 # con4 sees ONLY tbl3
 connection con4
-statement error
+statement error (42P01)
 SELECT * FROM tbl1
 
 connection con4
-statement error
+statement error (25P02)
 SELECT * FROM tbl2
 
 # con4 also took its snapshot after the renames, and the error above aborted its transaction: https://github.com/serenedb/serenedb/issues/3574
 connection con4
-statement error
+statement error (25P02)
 SELECT * FROM tbl3
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 connection con4
-statement error
+statement error (25P02)
 SELECT * FROM tbl4
 
 # con1 sees ONLY tbl4
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM tbl1
 
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM tbl2
 
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM tbl3
 
 connection con1

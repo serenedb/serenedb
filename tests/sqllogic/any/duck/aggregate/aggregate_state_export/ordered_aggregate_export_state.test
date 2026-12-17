@@ -316,14 +316,14 @@ SELECT finalize(combine(
 {1,3,2,4}
 
 # the ORDER BY argument must reference a valid column
-statement error
+statement error (22023)
 SELECT to_aggregate_state([{'v0': 1, 'v1': 10}], 'list', ['INTEGER'], [NULL], [{'column': 5, 'order': 'ASC NULLS LAST'}]);
 ----
 <REGEX>:.*out of range.*
 
 
 # the 'order' of an ORDER BY entry must be a string
-statement error
+statement error (22023)
 SELECT to_aggregate_state([{'v0': 'a'}], 'string_agg', ['VARCHAR'], NULL, [{'column': 0, 'order': 42}]);
 ----
 <REGEX>:.*'order'.*must be a string.*

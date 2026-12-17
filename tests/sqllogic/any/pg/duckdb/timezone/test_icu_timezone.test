@@ -25,7 +25,7 @@ timezone
 
 # recommendation
 # serened words this error as DuckDB does
-statement error
+statement error (22023)
 SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Donver';
 ----
 <REGEX>:.*(time zone "America/Donver" not recognized|Unknown TimeZone 'America/Donver'!).*
@@ -39,14 +39,14 @@ timezone
 
 # Invalid time zone
 # serened words this error as DuckDB does
-statement error
+statement error (22023)
 SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'Europe/Duck';
 ----
 <REGEX>:.*(time zone "Europe/Duck" not recognized|Unknown TimeZone 'Europe/Duck'!).*
 
 
 # as above
-statement error
+statement error (22023)
 SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'Europe/Duck';
 ----
 <REGEX>:.*(time zone "Europe/Duck" not recognized|Unknown TimeZone 'Europe/Duck'!).*
@@ -114,10 +114,10 @@ SELECT '-infinity'::DATE::TIMESTAMPTZ AS dttz;
 dttz
 -infinity
 
-statement error
+statement error (22008)
 select '5877642-06-25 (BC)'::DATE::TIMESTAMPTZ AS dttz;
 
-statement error
+statement error (22008)
 select '5881580-07-10'::DATE::TIMESTAMPTZ AS dttz;
 
 # Table
@@ -219,7 +219,7 @@ timestamptz
 # 2023a
 # Egypt now uses DST again, from April through October
 statement ok
-SET TimeZone = 'Egypt';
+SET TimeZone = 'Africa/Cairo';
 
 query
 SELECT '2023-05-15 12:00:00+00'::TIMESTAMPTZ;
@@ -335,7 +335,7 @@ utc_offset	is_dst
 # Baja California agreed with California’s DST rules in 1953 and in
 # 1961 through 1975, instead of observing standard time all year.
 statement ok
-set timezone='Mexico/BajaNorte';
+set timezone='America/Tijuana';
 
 query
 select '1962-07-31'::timestamptz;

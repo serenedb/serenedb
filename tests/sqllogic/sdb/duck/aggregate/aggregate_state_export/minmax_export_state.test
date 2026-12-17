@@ -5,7 +5,7 @@ control comparemode duckdb
 
 # stress test - min export/import roundtrips for all types
 # test_all_types() has a BIGNUM column, and min's state of a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement error (0A000)
 SELECT min(COLUMNS(*)) EXPORT_STATE FROM test_all_types();
 ----
 db error: ERROR: Type 'AGGREGATE_STATE' is not supported

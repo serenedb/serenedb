@@ -21,7 +21,7 @@ ALTER TABLE t ALTER COLUMN j SET NOT NULL
 statement ok
 COMMIT
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO t VALUES (1, NULL)
 
 statement ok
@@ -37,7 +37,7 @@ statement ok
 UPDATE u SET j = NULL WHERE i = 2500
 
 # DUCKDB_ERROR: NOT NULL constraint failed
-statement error
+statement error (23502)
 ALTER TABLE u ALTER COLUMN j SET NOT NULL
 
 statement ok
@@ -50,7 +50,7 @@ statement ok
 UPDATE u SET j = NULL WHERE i = 0
 
 # DUCKDB_ERROR: NOT NULL constraint failed
-statement error
+statement error (23502)
 ALTER TABLE u ALTER COLUMN j SET NOT NULL
 
 statement ok
@@ -98,7 +98,7 @@ statement ok
 UPDATE u SET j = -1 WHERE i = 2500
 
 # DUCKDB_ERROR: CHECK constraint failed
-statement error
+statement error (23514)
 ALTER TABLE u ADD CHECK (j >= 0)
 
 statement ok
@@ -108,7 +108,7 @@ statement ok
 UPDATE u SET j = -1 WHERE i = 2500
 
 # DUCKDB_ERROR: CHECK constraint failed
-statement error
+statement error (23514)
 ALTER TABLE u ADD CHECK (j >= 0)
 
 statement ok
@@ -123,7 +123,7 @@ ALTER TABLE u ADD CHECK (j >= 0)
 statement ok
 COMMIT
 
-statement error CHECK constraint failed
+statement error (23514) CHECK constraint failed
 INSERT INTO u VALUES (5000, -1, 'short')
 
 statement ok
@@ -136,7 +136,7 @@ statement ok
 UPDATE u SET s = repeat('y', 29) WHERE i = 2999
 
 # DUCKDB_ERROR: CHECK constraint failed
-statement error
+statement error (23514)
 ALTER TABLE u ADD CHECK (length(s) = 30)
 
 statement ok

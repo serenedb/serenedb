@@ -6,7 +6,7 @@ CREATE TABLE t(a INTEGER);
 statement ok
 INSERT INTO t VALUES (1);
 
-statement error
+statement error (23502)
 ALTER TABLE t ADD COLUMN b INTEGER NOT NULL;
 
 statement ok
@@ -16,7 +16,7 @@ statement ok
 ALTER TABLE t ADD COLUMN b INTEGER NOT NULL;
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO t VALUES (2, NULL);
 ----
 <REGEX>:.*(null value in column "b" of relation "t" violates not-null constraint|NOT NULL constraint failed: t\.b).*

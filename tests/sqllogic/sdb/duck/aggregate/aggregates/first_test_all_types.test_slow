@@ -12,28 +12,28 @@ statement ok
 CREATE TABLE all_types AS FROM test_all_types();
 
 # test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement error (0A000)
 SELECT * FROM all_types LIMIT 1
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
 
 
 # as above
-statement error
+statement error (0A000)
 SELECT FIRST(COLUMNS(*)) FROM all_types
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
 
 
 # as above
-statement error
+statement error (0A000)
 SELECT * FROM all_types LIMIT 1 OFFSET 2
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
 
 
 # as above
-statement error
+statement error (0A000)
 SELECT LAST(COLUMNS(*)) FROM all_types
 ----
 db error: ERROR: Type 'BIGNUM' is not supported

@@ -23,7 +23,7 @@ ALTER TABLE test DROP COLUMN j
 # con2 cannot add a new column now!
 # DUCKDB_ERROR: Catalog write-write conflict
 connection con2
-statement error
+statement error (55006)
 ALTER TABLE test ADD COLUMN k INTEGER
 
 connection con1
@@ -60,7 +60,7 @@ ALTER TABLE test DROP COLUMN i
 # con2 cannot append now!
 # DUCKDB_ERROR: <REGEX>:.*Transaction conflict.*altered by a different transaction.*
 connection con2
-statement error
+statement error (40001)
 INSERT INTO test (i, j) VALUES (3, 3)
 
 
@@ -87,7 +87,7 @@ SELECT * FROM test
 # we can't update on tables that have been altered
 # serened words this conflict as documented
 connection con2
-statement error
+statement error (40001)
 UPDATE test SET j=100
 ----
 db error: ERROR: table "test" was altered by a concurrent transaction
@@ -103,7 +103,7 @@ SELECT * FROM test
 
 # con2 deleted a row con1 still sees, and the first to commit wins, as documented
 connection con1
-statement error
+statement error (40001)
 UPDATE test SET j=100
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -149,7 +149,7 @@ ALTER TABLE test DROP COLUMN i
 # cannot commit con2! conflict on append
 # serened words this conflict as documented
 connection con2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: table "test" was altered by a concurrent transaction
@@ -181,7 +181,7 @@ ALTER TABLE test DROP COLUMN j
 # now con tries to add an index to that column: this should fail
 # serened words this conflict as documented
 connection con1
-statement error
+statement error (55006)
 CREATE INDEX i_index ON test(j)
 ----
 db error: ERROR: table "test" is being changed by another transaction

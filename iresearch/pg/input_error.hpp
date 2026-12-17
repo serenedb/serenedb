@@ -59,6 +59,9 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
                               std::string_view value,
                               const InputFailure& failure);
 
+std::exception_ptr BinaryInputError(const InputFailure& failure,
+                                    std::string message);
+
 [[noreturn]] void ThrowInContext(const std::exception_ptr& error,
                                  std::string context);
 

@@ -1819,6 +1819,27 @@ def test_inet_binary_param_rejects_malformed(conn, value, sqlstate, message):
     assert [e.get("M") for e in errors(m)] == [message], errors(m)
 
 
+@pytest.mark.parametrize(
+    "oid, value, error",
+    [
+        (650, bytes([2, 24, 1, 4, 10, 0, 0, 1]),
+         ("22P03", 'invalid external "cidr" value',
+          "Value has bits set to right of mask.")),
+        (3904, b"\x02" + struct.pack("!iiii", 4, 1, 4, 5) + b"\x00",
+         ("08P01", "invalid message format", None)),
+    ],
+    ids=["cidr_host_bits", "range_trailing_bytes"],
+)
+def test_binary_param_error_fields(conn, oid, value, error):
+    conn.parse("", "select $1::text", oids=(oid,))
+    conn.bind("", "", params=(value,), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert [(e.get("C"), e.get("M"), e.get("D")) for e in errors(m)] == [
+        error], errors(m)
+
+
 def test_bytea_binary_param_keeps_its_bytes(conn):
     for value in (b"", bytes(range(12)), bytes(range(13)),
                   bytes(range(256)) * 40):

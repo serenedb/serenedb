@@ -104,7 +104,8 @@ std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
                                                     duckdb::idx_t row);
 
 bool RecvGeometric(Geometric kind, std::string_view data,
-                   duckdb::Vector& result, duckdb::idx_t row);
+                   duckdb::Vector& result, duckdb::idx_t row,
+                   std::optional<irs::pg::SqlErrorData>& error);
 
 struct GeometricText {
   using Fn = void (*)(const duckdb::RecursiveUnifiedVectorFormat& value,

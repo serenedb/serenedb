@@ -318,10 +318,12 @@ size_t WriteMacaddr8(uint64_t mac, char* buffer) {
   return WriteHexBytes(mac, 8, buffer);
 }
 
-std::optional<uint64_t> MacaddrRecv(std::string_view bytes) {
+std::optional<uint64_t> MacaddrRecv(std::string_view bytes,
+                                    std::optional<SqlErrorData>& error) {
   if (bytes.size() < kMacaddrBytes) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("no data left in message"));
+    error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                           ERR_MSG("no data left in message"));
+    return std::nullopt;
   }
   if (bytes.size() != kMacaddrBytes) {
     return std::nullopt;
@@ -329,13 +331,15 @@ std::optional<uint64_t> MacaddrRecv(std::string_view bytes) {
   return LoadBigEndian(bytes);
 }
 
-std::optional<uint64_t> Macaddr8Recv(std::string_view bytes) {
+std::optional<uint64_t> Macaddr8Recv(std::string_view bytes,
+                                     std::optional<SqlErrorData>& error) {
   if (bytes.size() == kMacaddrBytes) {
     return Macaddr8FromMacaddr(LoadBigEndian(bytes));
   }
   if (bytes.size() < kMacaddr8Bytes) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("no data left in message"));
+    error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                           ERR_MSG("no data left in message"));
+    return std::nullopt;
   }
   if (bytes.size() != kMacaddr8Bytes) {
     return std::nullopt;

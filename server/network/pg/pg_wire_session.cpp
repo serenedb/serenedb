@@ -1929,7 +1929,7 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
           if (IsDeclaredNumeric(stmt, i) &&
               !irs::pg::DeclaredNumericType(
                 field, format, stmt.ParamOids()[i] == irs::pg::kNumericArray,
-                type)) {
+                type, dctx.failure)) {
             return false;
           }
           irs::pg::ValueSink sink{type, out};
@@ -1941,8 +1941,8 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
     if (!decoded && !error) {
       error =
         format == irs::pg::VarFormat::Binary
-          ? irs::pg::SqlError(
-              ERRCODE_INVALID_BINARY_REPRESENTATION,
+          ? irs::pg::BinaryInputError(
+              dctx.failure,
               absl::StrCat("incorrect binary data format in bind parameter ",
                            i + 1))
           : irs::pg::InputError(*_connection_ctx, type, field, dctx.failure);

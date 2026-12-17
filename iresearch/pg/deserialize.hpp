@@ -37,6 +37,7 @@
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -55,6 +56,7 @@ struct RecordDeserializers;
 
 struct InputFailure {
   duckdb::TextParsed parsed{duckdb::TextFailure::NONE, 0};
+  std::optional<SqlErrorData> error;
 };
 
 struct DeserializeContext {
@@ -265,7 +267,7 @@ DeserializationFunction<Sink> GetDeserialization(
   const duckdb::LogicalType& type, VarFormat format);
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
-                         duckdb::LogicalType& type);
+                         duckdb::LogicalType& type, InputFailure& failure);
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the

@@ -110,10 +110,23 @@ std::exception_ptr InvalidUtf8Error(std::string_view field) {
                   duckdb::CopyInvalidUtf8(field));
 }
 
+std::exception_ptr BinaryInputError(const InputFailure& failure,
+                                    std::string message) {
+  if (failure.error) {
+    return std::make_exception_ptr(irs::SqlException{
+      SqlErrorData{*failure.error}, std::source_location::current()});
+  }
+  return SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION, std::move(message));
+}
+
 std::exception_ptr InputError(duckdb::ClientContext& context,
                               const duckdb::LogicalType& type,
                               std::string_view value,
                               const InputFailure& failure) {
+  if (failure.error) {
+    return std::make_exception_ptr(irs::SqlException{
+      SqlErrorData{*failure.error}, std::source_location::current()});
+  }
   const auto& parsed = failure.parsed;
   if (const auto datetime = DateTimeTypeName(type.id()); !datetime.empty()) {
     if (parsed.failure == duckdb::TextFailure::MONTH) {

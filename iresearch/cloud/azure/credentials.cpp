@@ -418,10 +418,10 @@ class Chained final : public cloud::TokenSource {
         errors.push_back(absl::StrCat(name, ": ", error.RawMessage()));
       }
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-                    ERR_MSG("No Azure credential of the chain '", _name,
-                            "' provided a token: ",
-                            absl::StrJoin(errors, "; ")));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+      ERR_MSG("No Azure credential of the chain '", _name,
+              "' provided a token: ", absl::StrJoin(errors, "; ")));
   }
 
  private:

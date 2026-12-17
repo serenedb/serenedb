@@ -72,15 +72,14 @@ http::Options TokenOptions(const http::Options& base) {
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field) {
   if (response.status != 200) {
-    THROW_SQL_ERROR(
-      ERR_CODE(response.status == 0
-                 ? ERRCODE_CONNECTION_FAILURE
-                 : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-      ERR_MSG("Could not get a token from ", source, ": ",
-              response.status == 0
-                ? response.error
-                : absl::StrCat("HTTP ", response.status, " ",
-                               response.body.substr(0, 500))));
+    THROW_SQL_ERROR(ERR_CODE(response.status == 0
+                               ? ERRCODE_CONNECTION_FAILURE
+                               : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                    ERR_MSG("Could not get a token from ", source, ": ",
+                            response.status == 0
+                              ? response.error
+                              : absl::StrCat("HTTP ", response.status, " ",
+                                             response.body.substr(0, 500))));
   }
   auto json = Json::Parse(response.body);
   if (!json) {

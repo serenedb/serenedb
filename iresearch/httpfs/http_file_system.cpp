@@ -305,11 +305,10 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
     if (response.status != 200) {
       THROW_SQL_ERROR(
         ERR_HTTP_STATUS(response.status),
-        ERR_MSG("HTTP GET error listing '", page, "' (HTTP ", response.status,
-                " ",
-                duckdb::HTTPStatusMessage(
-                  duckdb::ToHTTPStatusCode(response.status)),
-                ")"));
+        ERR_MSG(
+          "HTTP GET error listing '", page, "' (HTTP ", response.status, " ",
+          duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(response.status)),
+          ")"));
     }
     auto link = response.Find("Link");
     page = link ? NextPage(*link) : std::string{};

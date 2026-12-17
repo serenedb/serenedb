@@ -151,9 +151,8 @@ std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Fetch(
   Request(_get);
   auto object = Find(path);
   if (!object) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_FILE),
-      ERR_MSG("GET \"", path, "\": the object no longer exists"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                    ERR_MSG("GET \"", path, "\": the object no longer exists"));
   }
   if (version != 0 && object->version != version) {
     THROW_SQL_ERROR(

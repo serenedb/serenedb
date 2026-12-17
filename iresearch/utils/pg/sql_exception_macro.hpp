@@ -46,9 +46,9 @@
   sdb_sql_error_data.datatype_name = absl::StrCat(__VA_ARGS__)
 #define ERR_CONSTRAINT(...) \
   sdb_sql_error_data.constraint_name = absl::StrCat(__VA_ARGS__)
-#define ERR_HTTP_STATUS(status)                  \
-  sdb_sql_error_data.http_status = (status),     \
-  sdb_sql_error_data.errcode =                   \
+#define ERR_HTTP_STATUS(status)              \
+  sdb_sql_error_data.http_status = (status), \
+  sdb_sql_error_data.errcode =               \
     ::irs::pg::ErrcodeForHttpStatus(sdb_sql_error_data.http_status)
 
 #define SQL_ERROR_BUILDER(...)                \

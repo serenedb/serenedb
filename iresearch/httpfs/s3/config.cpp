@@ -188,11 +188,11 @@ Route RoutedUrl(std::string_view url) {
     for (const auto& [prefix, kind] : kBuiltin) {
       prefixes.push_back(prefix);
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("URL needs to start with ",
-                            absl::StrJoin(prefixes, ", "),
-                            " (or a scheme listed in the "
-                            "'s3_url_scheme_aliases' setting)"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("URL needs to start with ", absl::StrJoin(prefixes, ", "),
+              " (or a scheme listed in the "
+              "'s3_url_scheme_aliases' setting)"));
   }
   return {Kind::S3, absl::AsciiStrToLower(url.substr(0, scheme + 3)), true};
 }

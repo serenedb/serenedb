@@ -890,9 +890,9 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
         ERR_MSG("Malformed S3 bulk delete response for \"", Display({}), "\""));
     }
     if (!errors.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
-                      ERR_MSG("S3 bulk delete for \"", Display({}),
-                              "\" failed: ", errors));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("S3 bulk delete for \"", Display({}), "\" failed: ", errors));
     }
   }
 }

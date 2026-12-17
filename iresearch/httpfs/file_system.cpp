@@ -738,11 +738,10 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     if (actual.IsSet() && (actual.kind != VersionKind::GcsGeneration ||
                            actual.value != *expected)) {
       Forget(handle.path);
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-        ERR_MSG("GCS generation on reading file \"", handle.path,
-                "\" was initially ", *expected, " and now it returned ",
-                actual.value));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                      ERR_MSG("GCS generation on reading file \"", handle.path,
+                              "\" was initially ", *expected,
+                              " and now it returned ", actual.value));
     }
     return;
   }
@@ -1000,8 +999,8 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
       ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("Short read for HTTP GET to '", handle.store->Display(handle.key),
               "': requested range bytes=", location, "-",
-              location + capacity - 1, " (", capacity,
-              " bytes), but received ", sink.targets.Written(), " bytes"));
+              location + capacity - 1, " (", capacity, " bytes), but received ",
+              sink.targets.Written(), " bytes"));
   }
   if (prober) {
     state.Resolve(Ranges::Supported);

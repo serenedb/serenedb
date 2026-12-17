@@ -60,7 +60,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | --- | --- | --- |
 | `08000` | `connection_exception` | A read of a file over HTTP gets an error status, as in `HTTP GET error on 'http://host/x.csv' (HTTP 401 Unauthorized)` |
 | `08006` | `connection_failure` | A subscription cannot reach its publisher or loses the connection: `subscription "s" could not connect to the publisher` |
-| `08P01` | `protocol_violation` | A client sends a message the protocol does not allow, such as `bind message supplies 0 parameters, but prepared statement "s1" requires 1` |
+| `08P01` | `protocol_violation` | A client sends a message the protocol does not allow, such as `bind message supplies 0 parameters, but prepared statement "s1" requires 1`. Also a remote server, such as an Iceberg catalog or object storage, whose response is malformed: `Could not get token from <uri>: server returned invalid JSON` |
 
 ### Class 0A: Feature not supported
 
@@ -145,7 +145,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `28000` | `invalid_authorization_specification` | A login that the rules refuse, or a role that may not log in: `role "r" is not permitted to log in`. Also an AI provider that rejects its key |
+| `28000` | `invalid_authorization_specification` | A login that the rules refuse, or a role that may not log in: `role "r" is not permitted to log in`. Also an AI provider that rejects its key, and object storage or an Iceberg catalog that finds no credentials or refuses them: `No valid Azure credentials found!` |
 | `28P01` | `invalid_password` | A login with a wrong password, or as a role that does not exist: `password authentication failed for user "alice"` |
 
 ### Class 2B: Dependent privilege descriptors still exist

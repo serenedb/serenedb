@@ -22,6 +22,7 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 
 #include <cstring>
 #include <iresearch/common/exception.hpp>
@@ -213,9 +214,14 @@ void Upload::Throw(const Failure& failure) {
   if (!failure.abort) {
     failure.primary->Throw();
   }
-  throw duckdb::Exception(failure.primary->ExtraInfo(), failure.primary->Type(),
-                          failure.primary->RawMessage() + "\n\nAdditionally, " +
-                            failure.abort->RawMessage());
+  auto message = absl::StrCat(failure.primary->RawMessage(),
+                              "\n\nAdditionally, ", failure.abort->RawMessage());
+  if (failure.primary->Type() == duckdb::ExceptionType::INVALID) {
+    THROW_SQL_ERROR(ERR_CODE(failure.primary->Code()),
+                    ERR_MSG(std::move(message)));
+  }
+  throw duckdb::Exception(failure.primary->ExtraInfo(),
+                          failure.primary->Type(), message);
 }
 
 void Upload::AwaitFailed() noexcept {

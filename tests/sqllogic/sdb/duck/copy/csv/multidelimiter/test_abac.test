@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -21,13 +20,17 @@ A	C
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR, b VARCHAR, c VARCHAR);
 
-statement count 1
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
+statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/abac.csv' (DELIMITER 'ABAC', AUTO_DETECT FALSE);
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
 
+
+# the COPY above loaded nothing, so the table is empty
 query
 SELECT * FROM abac_tbl
 ----
-AB	ABAB	NULL
 
 # do the same but with a large unused quote specifier
 statement ok
@@ -126,10 +129,11 @@ CREATE TABLE abac_tbl (a VARCHAR);
 statement count 1
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/file_ends_in_quoted_value.csv' (QUOTE '"', AUTO_DETECT FALSE);
 
+# serened's COPY reads a quoted empty value "" as an empty string, as PostgreSQL does and as its docs say
 query
 SELECT * FROM abac_tbl
 ----
-NULL
+(empty)
 
 statement ok
 DROP TABLE abac_tbl
@@ -139,13 +143,17 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR);
 
-statement count 1
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
+statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/file_ends_in_quoted_value.csv' (QUOTE '"', DELIMITER 'AAAB', AUTO_DETECT FALSE);
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
 
+
+# the COPY above loaded nothing, so the table is empty
 query
 SELECT * FROM abac_tbl
 ----
-NULL
 
 statement ok
 DROP TABLE abac_tbl
@@ -203,14 +211,19 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR);
 
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/incomplete_multibyte_delimiter.csv' (DELIMITER 'ABAC', AUTO_DETECT FALSE, quote '"', strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: COPY delimiter must be a single one-byte character
 
 
-statement count 1
+# as above
+statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/incomplete_multibyte_delimiter.csv' (DELIMITER 'AB', AUTO_DETECT FALSE , quote '"');
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
+
 
 statement ok
 DROP TABLE abac_tbl
@@ -261,10 +274,11 @@ CREATE TABLE abac_tbl (a VARCHAR);
 # statement error
 # COPY abac_tbl FROM '{DATA_DIR}/csv/multidelimiter/abac.csv' (ESCAPE 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', AUTO_DETECT FALSE);
 
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/abac.csv' (DELIMITER 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', AUTO_DETECT FALSE);
 ----
-<slt:ignore>The delimiter option cannot exceed a size of 4 bytes.<slt:ignore>
+db error: ERROR: COPY delimiter must be a single one-byte character
 
 
 # query I
@@ -279,14 +293,17 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR, b VARCHAR);
 
-statement count 2
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
+statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/carriage_feed_newline.csv' (DELIMITER 'BA', AUTO_DETECT FALSE);
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
 
+
+# the COPY above loaded nothing, so the table is empty
 query rowsort
 SELECT * FROM abac_tbl
 ----
-A	B
-A	C
 
 statement ok
 DROP TABLE abac_tbl
@@ -295,14 +312,17 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR, b VARCHAR);
 
-statement count 2
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
+statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/windows_newline.csv' (DELIMITER 'BA', AUTO_DETECT FALSE);
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
 
+
+# the COPY above loaded nothing, so the table is empty
 query rowsort
 SELECT * FROM abac_tbl
 ----
-A	B
-A	C
 
 statement ok
 DROP TABLE abac_tbl
@@ -311,10 +331,11 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR);
 
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/unterminated_quote_multi_line.csv' (DELIMITER 'BA', AUTO_DETECT FALSE, strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: COPY delimiter must be a single one-byte character
 
 
 statement ok
@@ -324,10 +345,11 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR, b VARCHAR);
 
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/unquote_without_delimiter.csv' (DELIMITER 'BA', AUTO_DETECT FALSE, strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: COPY delimiter must be a single one-byte character
 
 
 statement ok
@@ -347,13 +369,17 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR);
 
-statement count 1
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
+statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/trailing_delimiter_complex.csv' (DELIMITER 'BA', AUTO_DETECT FALSE);
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
 
+
+# the COPY above loaded nothing, so the table is empty
 query
 SELECT * FROM abac_tbl
 ----
-AAA
 
 statement ok
 DROP TABLE abac_tbl

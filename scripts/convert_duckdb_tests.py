@@ -353,6 +353,33 @@ AREAS = [
     ("aggregate/aggregates/histogram_tpch.test_slow", "sdb",
      "serened's `range` of dates gives dates, as DuckDB's test expects, and serened writes a whole DOUBLE "
      "without `.0`, as PostgreSQL does"),
+    ("copy/csv/auto/test_auto_greek_ncvoter.test", "sdb",
+     "serened's COPY reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/auto/test_auto_ontime.test", "sdb",
+     "serened's COPY reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/auto/test_header_completion.test", "sdb",
+     "serened names a duplicate header that meets another column's name a_2, as DuckDB's test expects"),
+    ("copy/csv/auto/test_sniffer_blob.test", "sdb",
+     "serened reads a BYTEA string as PostgreSQL does, with one `\\x` before all its hex digits"),
+    ("copy/csv/multidelimiter/test_abac.test", "sdb",
+     "serened's COPY takes a one-byte delimiter, as PostgreSQL does (serenedb/serenedb#2959)"),
+    ("copy/csv/parallel/test_parallel_cast_errors.test", "sdb",
+     "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/parallel/test_parallel_row_shapes.test", "sdb",
+     "serened applies `force_not_null` to its own column in any column order, as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_buffer_size_rejects.test_slow", "sdb",
+     "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_auto.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_cache_key_collision.test", "sdb",
+     "serened's `information_schema` lists no temporary table (serenedb/serenedb#998)"),
+    ("copy/csv/rejects/csv_rejects_flush_cast.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_flush_message.test", "sdb",
+     "serened words a CSV cast error and names its column as DuckDB's test expects, and its DECIMAL is DECIMAL(38,10)"),
+    ("copy/csv/rejects/csv_rejects_read.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_two_tables.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/test_mixed.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/test_multiple_errors_same_line.test", "sdb",
+     "serened words a CSV cast error as DuckDB's test expects"),
     ("aggregate/aggregates/test_corr.test", "sdb",
      "serened's `corr` is NULL when a variance is zero, as PostgreSQL's is"),
     ("aggregate/aggregates/test_corr_covar_batched.test", "sdb",
@@ -3919,12 +3946,12 @@ def data_sizes(duckdb, paths):
         else:
             matched = [duckdb / path]
         for p in matched:
-            if p.is_dir():
+            if p.is_dir() and not p.is_symlink():
                 for f in p.rglob("*"):
-                    if f.is_file():
-                        files[str(f.relative_to(duckdb))] = f.stat().st_size
-            elif p.is_file():
-                files[str(p.relative_to(duckdb))] = p.stat().st_size
+                    if f.is_file() or f.is_symlink():
+                        files[str(f.relative_to(duckdb))] = f.lstat().st_size
+            elif p.is_file() or p.is_symlink():
+                files[str(p.relative_to(duckdb))] = p.lstat().st_size
     return files
 
 
@@ -4076,8 +4103,15 @@ def install_files(args, work, root, manifest, rels):
         link_to(data, duckdb)
     else:
         for name in sorted(data_sizes(duckdb, used | {"LICENSE"}) if used else ()):
-            (data / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(duckdb / name, data / name)
+            src, dst = duckdb / name, data / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.is_symlink() or dst.is_symlink():
+                dst.unlink(missing_ok=True)
+            # DuckDB's tests read some of its links as links, the glob crawl's among them
+            if src.is_symlink():
+                dst.symlink_to(src.readlink())
+            else:
+                shutil.copyfile(src, dst)
     for link, dest in STAGED_LINKS.items():
         path = root / SQLLOGIC / link
         if not path.exists() and not path.is_symlink():

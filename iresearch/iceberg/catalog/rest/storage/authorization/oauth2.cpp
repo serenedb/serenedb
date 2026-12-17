@@ -1,7 +1,7 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/oauth2.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/google.hpp"
 
-#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/value.hpp"

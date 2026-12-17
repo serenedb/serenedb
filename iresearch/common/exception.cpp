@@ -1,46 +1,9 @@
 #include "iresearch/common/exception.hpp"
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/exception/list.hpp"
-#include "iresearch/common/stacktrace.hpp"
 
 namespace duckdb {
-
-Exception::Exception(ExceptionType exception_type, std::string_view message)
-    : std::runtime_error(ToJSON(exception_type, message)) {
-}
-
-Exception::Exception(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType exception_type,
-                     std::string_view message)
-    : std::runtime_error(ToJSON(extra_info, exception_type, message)) {
-}
-
-std::string Exception::ToJSON(ExceptionType type, std::string_view message) {
-	irs::containers::NodeHashMap<std::string, std::string> extra_info;
-	return ToJSON(extra_info, type, message);
-}
-
-std::string Exception::ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,
-                         std::string_view message) {
-#ifndef DUCKDB_DEBUG_STACKTRACE
-	// by default we only enable stack traces for internal exceptions
-	if (type == ExceptionType::INTERNAL)
-#endif
-	{
-		auto extended_extra_info = extra_info;
-		// We only want to add the stack trace pointers if they are not already present, otherwise the original
-		// stack traces are lost
-		if (extended_extra_info.find("stack_trace_pointers") == extended_extra_info.end() &&
-		    extended_extra_info.find("stack_trace") == extended_extra_info.end()) {
-			extended_extra_info["stack_trace_pointers"] = StackTrace::GetStacktracePointers();
-		}
-		return StringUtil::ExceptionToJSONMap(type, message, extended_extra_info);
-	}
-	return StringUtil::ExceptionToJSONMap(type, message, extra_info);
-}
 
 bool Exception::UncaughtException() {
 #if __cplusplus >= 201703L
@@ -58,10 +21,6 @@ bool Exception::InvalidatesTransaction(int sqlstate) {
 	default:
 		return sqlstate != ERRCODE_OBJECT_IN_USE;
 	}
-}
-
-bool Exception::InvalidatesDatabase(ExceptionType exception_type) {
-	return exception_type == ExceptionType::FATAL;
 }
 
 std::string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
@@ -89,36 +48,6 @@ std::string Exception::ConstructMessageRecursive(std::string_view msg, std::vect
 	return ExceptionFormatValue::Format(msg, values);
 }
 
-struct ExceptionEntry {
-	ExceptionType type;
-	char text[48];
-};
-
-static constexpr ExceptionEntry EXCEPTION_MAP[] = {{ExceptionType::INVALID, "Invalid"},
-                                                   {ExceptionType::IO, "IO"},
-                                                   {ExceptionType::FATAL, "FATAL"},
-                                                   {ExceptionType::INTERNAL, "INTERNAL"},
-                                                   {ExceptionType::INVALID_INPUT, "Invalid Input"},
-                                                   {ExceptionType::HTTP, "HTTP"}};
-
-std::string_view Exception::ExceptionTypeToString(ExceptionType type) {
-	for (auto &e : EXCEPTION_MAP) {
-		if (e.type == type) {
-			return e.text;
-		}
-	}
-	return "Unknown";
-}
-
-ExceptionType Exception::StringToExceptionType(std::string_view type) {
-	for (auto &e : EXCEPTION_MAP) {
-		if (e.text == type) {
-			return e.type;
-		}
-	}
-	return ExceptionType::INVALID;
-}
-
 bool Exception::IsExecutionError(int sqlstate) {
 	return ERRCODE_TO_CATEGORY(sqlstate) == ERRCODE_DATA_EXCEPTION;
 }
@@ -135,17 +64,6 @@ void Exception::SetQueryLocation(QueryLocation error_location, irs::containers::
 		// "location" is the structured [start, length] source range
 		extra_info["location"] = absl::StrCat("[", error_location.offset, ",", error_location.length, "]");
 	}
-}
-
-IOException::IOException(std::string_view msg) : Exception(ExceptionType::IO, msg) {
-}
-
-IOException::IOException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::IO, msg) {
-}
-
-FatalException::FatalException(ExceptionType type, std::string_view msg) : Exception(type, msg) {
-	// FIXME: Make any log context available to add error logging.
 }
 
 } // namespace duckdb

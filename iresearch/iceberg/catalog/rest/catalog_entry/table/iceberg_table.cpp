@@ -4,7 +4,6 @@
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/common/types/string.hpp"

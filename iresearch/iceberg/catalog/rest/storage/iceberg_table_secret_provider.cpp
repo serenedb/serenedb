@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/function/built_in_functions.hpp"

@@ -54,10 +54,6 @@ bool BaseQueryResult::HasError() const {
 	return !success;
 }
 
-const ExceptionType &BaseQueryResult::GetErrorType() const {
-	return error.Type();
-}
-
 const std::string &BaseQueryResult::GetError() const {
 	D_ASSERT(HasError());
 	return error.Message();
@@ -339,10 +335,6 @@ void QueryResult::HandleFetchFailure(ClientContextLock &lock, ErrorData error) {
 	if (!context->ErrorInvalidatesTransaction(error.Code())) {
 		// standard exceptions do not invalidate the current transaction
 		invalidate_query = false;
-	} else if (Exception::InvalidatesDatabase(error.Type())) {
-		// fatal exceptions invalidate the entire database
-		auto &db_instance = DatabaseInstance::GetDatabase(*context);
-		ValidChecker::Invalidate(db_instance, error.RawMessage());
 	}
 	context->ProcessError(error, context->GetCurrentQuery());
 	SetError(std::move(error));

@@ -104,11 +104,7 @@ void TransactionContext::Commit() {
 			s->TransactionRollback(*transaction, context, error);
 		}
 		context.OnTransactionRollback(*transaction);
-		if (Exception::InvalidatesDatabase(error.Type()) || error.Type() == ExceptionType::INTERNAL ||
-		    error.Type() == ExceptionType::INVALID) {
-			error.Throw();
-		}
-		error.Throw("Failed to commit: ");
+		error.Throw();
 	}
 	for (auto &state : context.registered_state->States()) {
 		state->TransactionCommit(*transaction, context);

@@ -41,7 +41,7 @@ static void RunQuery(Connection &conn, const std::string &query, std::string_vie
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
 			                ERR_MSG("Error generating RDS IAM token: ", res->GetError()));
 		} else {
-			const auto error_type = magic_enum::enum_name(res->GetErrorType());
+			const auto error_type = SqlState(res->GetErrorObject().Code());
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
 			                ERR_MSG("Error generating RDS IAM token, type: ", error_type, ", ", err_msg));
 		}

@@ -27,7 +27,7 @@
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_update.hpp"
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

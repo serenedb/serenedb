@@ -214,15 +214,10 @@ void Upload::Throw(const Failure& failure) {
   if (!failure.abort) {
     failure.primary->Throw();
   }
-  auto message =
-    absl::StrCat(failure.primary->RawMessage(), "\n\nAdditionally, ",
-                 failure.abort->RawMessage());
-  if (failure.primary->Type() == duckdb::ExceptionType::INVALID) {
-    THROW_SQL_ERROR(ERR_CODE(failure.primary->Code()),
-                    ERR_MSG(std::move(message)));
-  }
-  throw duckdb::Exception(failure.primary->ExtraInfo(), failure.primary->Type(),
-                          message);
+  auto data = failure.primary->Error();
+  absl::StrAppend(&data.errmsg, "\n\nAdditionally, ",
+                  failure.abort->RawMessage());
+  THROW_SQL_ERROR_FROM_DATA(std::move(data));
 }
 
 void Upload::AwaitFailed() noexcept {

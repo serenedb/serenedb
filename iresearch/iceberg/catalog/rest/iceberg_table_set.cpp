@@ -6,7 +6,7 @@
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/common/enums/http_status_code.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"

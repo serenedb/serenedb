@@ -29,8 +29,6 @@ public:
 	DUCKDB_API
 	ErrorData(const std::exception &ex, // NOLINT: allow implicit construction from exception
 	          const std::exception_ptr &ptr = std::current_exception());
-	//! From a raw string and exception type
-	DUCKDB_API ErrorData(ExceptionType type, std::string raw_message);
 	DUCKDB_API explicit ErrorData(irs::pg::SqlErrorData error);
 	//! From a raw string
 	DUCKDB_API explicit ErrorData(std::string_view raw_message);
@@ -42,8 +40,6 @@ public:
 public:
 	//! Throw the error
 	[[noreturn]] DUCKDB_API void Throw(std::string_view prepended_message = "") const;
-	//! Get the internal exception type of the error.
-	DUCKDB_API const ExceptionType &Type() const;
 	int Code() const {
 		return Error().errcode;
 	}
@@ -59,7 +55,7 @@ public:
 	}
 	DUCKDB_API void Merge(const ErrorData &other);
 	bool IsInternal() const {
-		return type == ExceptionType::INTERNAL || !Error().stack_trace_pointers.empty();
+		return !Error().stack_trace_pointers.empty();
 	}
 
 	//! Returns true, if this error data contains an exception, else false.
@@ -84,8 +80,6 @@ public:
 	DUCKDB_API void AddQueryLocation(const TableRef &ref);
 
 private:
-	//! The ExceptionType of the preserved exception
-	ExceptionType type;
 	std::unique_ptr<irs::pg::SqlErrorData> error;
 	std::string final_message;
 	//! Extra exception info
@@ -95,7 +89,6 @@ private:
 
 private:
 	DUCKDB_API static const irs::pg::SqlErrorData &NoError();
-	DUCKDB_API static std::string SanitizeErrorMessage(std::string error);
 	DUCKDB_API std::string ConstructFinalMessage(std::string_view query = {}) const;
 };
 

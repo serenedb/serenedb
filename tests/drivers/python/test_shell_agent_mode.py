@@ -149,6 +149,7 @@ def test_json_error(shell):
     assert "LINE 1" not in result.stderr
     assert "^^^" not in result.stderr
     assert '"candidates"' not in result.stderr
+    assert "exception_type" not in result.stderr
 
 def test_json_parser_error(shell):
     test = agent_shell(shell).statement("SELEC 1")
@@ -160,8 +161,8 @@ def test_json_shell_error(shell):
     # errors raised by the shell itself (not the engine) are JSON too
     test = agent_shell(shell).statement(".nonsense")
     result = test.run()
-    result.check_stderr('"exception_type":"Invalid Input"')
-    result.check_stderr('"exception_message":"Unknown Command Error: Unrecognized command \'nonsense\'')
+    result.check_stderr('"message":"Unknown Command Error: Unrecognized command \'nonsense\'')
+    assert "exception_type" not in result.stderr
 
 def test_error_without_agent(shell):
     test = ShellTest(shell).statement("SELECT foo FROM (SELECT 1 AS bar)")

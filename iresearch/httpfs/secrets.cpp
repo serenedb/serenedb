@@ -578,10 +578,7 @@ bool RefreshSecret(duckdb::ClientContext& context,
                    ". To fix this, please recreate or remove the secret and "
                    "try again. Error: '",
                    error.Message(), "'");
-    if (error.Type() == duckdb::ExceptionType::INVALID) {
-      THROW_SQL_ERROR(ERR_CODE(error.Code()), ERR_MSG(std::move(message)));
-    }
-    throw duckdb::Exception(error.Type(), message);
+    THROW_SQL_ERROR(ERR_CODE(error.Code()), ERR_MSG(std::move(message)));
   }
 }
 

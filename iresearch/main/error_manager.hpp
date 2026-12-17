@@ -53,7 +53,7 @@ public:
 
 	DUCKDB_API static irs::pg::SqlErrorData InvalidUnicodeError(std::string_view input, std::string_view context);
 
-	DUCKDB_API static FatalException InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg);
+	DUCKDB_API static irs::pg::SqlErrorData InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg);
 
 	DUCKDB_API static irs::pg::SqlErrorData InvalidatedTransaction(ClientContext &context);
 

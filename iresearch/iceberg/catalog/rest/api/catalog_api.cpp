@@ -5,7 +5,7 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/http/client.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"

@@ -178,8 +178,7 @@ bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
 
 // Rethrow a DuckDB result's error iff it carries one. ErrorData::Throw()
 // re-raises the original exception_ptr, so a serenedb irs::SqlException
-// (sqlstate/detail/hint) survives execution typed -- instead of being flattened
-// through DuckErrorToSqlData, which only sees the bare message.
+// (sqlstate/detail/hint) survives execution typed.
 template<typename Result>
 void ThrowIfError(Result& result) {
   if (result.HasError()) {

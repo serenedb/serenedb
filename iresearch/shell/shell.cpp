@@ -1776,31 +1776,14 @@ static std::string ErrorToJSON(const std::string &message) {
 	if (!message.empty() && message[0] == '{') {
 		// already JSON - drop the candidates field, the message already lists them
 		auto fields = StringUtil::ParseJSONMap(message, true);
-		if (fields.find("candidates") == fields.end()) {
+		if (fields.erase("candidates") == 0) {
 			return message;
 		}
-		fields.erase("candidates");
-		auto type = duckdb::Exception::StringToExceptionType(fields["exception_type"]);
-		auto text = fields["exception_message"];
-		fields.erase("exception_type");
-		fields.erase("exception_message");
-		return StringUtil::ExceptionToJSONMap(type, text, fields);
+		return StringUtil::ToJSONMap(fields);
 	}
-	// preserve the exception type when the message starts with e.g. "Binder Error: "
-	auto type = duckdb::ExceptionType::INVALID_INPUT;
 	auto text = message;
-	auto prefix_pos = message.find(" Error: ");
-	if (prefix_pos != std::string::npos) {
-		auto prefix_type = duckdb::Exception::StringToExceptionType(message.substr(0, prefix_pos));
-		if (prefix_type != duckdb::ExceptionType::INVALID) {
-			type = prefix_type;
-			text = message.substr(prefix_pos + 8);
-		}
-	}
 	absl::StripTrailingAsciiWhitespace(&text);
-	ErrorData error(type, text);
-	error.ConvertErrorToJSON();
-	return error.Message();
+	return StringUtil::ToJSONMap({{"message", std::move(text)}});
 }
 
 void ShellState::PrintDatabaseError(ErrorData error, const std::string &query) {

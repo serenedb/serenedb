@@ -1,7 +1,7 @@
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/config.hpp"
 #include "utf8proc_wrapper.hpp"
-#include "iresearch/common/exception/list.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 
@@ -64,8 +64,9 @@ irs::pg::SqlErrorData ErrorManager::InvalidUnicodeError(std::string_view input, 
 	                      ERR_MSG(base_message, " detected in ", context));
 }
 
-FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
-	return FatalException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_DATABASE, invalidated_msg));
+irs::pg::SqlErrorData ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ErrorManager::FormatException(
+	                                                      context, ErrorType::INVALIDATED_DATABASE, invalidated_msg)));
 }
 
 irs::pg::SqlErrorData ErrorManager::InvalidatedTransaction(ClientContext &context) {

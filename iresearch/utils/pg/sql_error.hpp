@@ -50,6 +50,7 @@ struct SqlErrorData {
   std::string constraint_name;
   std::string stack_trace_pointers;
   std::source_location source{};
+  int http_status{};
 };
 
 enum class NoticeLevel : uint8_t {

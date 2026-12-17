@@ -30,8 +30,6 @@
 #include <openssl/md5.h>
 
 #include <iresearch/cloud/xml_reader.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/httpfs/secrets.hpp>
@@ -39,6 +37,7 @@
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 #include <vector>
 
@@ -673,8 +672,9 @@ Version S3Store::VersionOf(const http::Headers& headers) const {
       }
       Version version{VersionKind::GcsGeneration, absl::StrCat(generation)};
       if (result.IsSet() && result != version) {
-        throw duckdb::IOException(
-          "Conflicting x-goog-generation response headers");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+          ERR_MSG("Conflicting x-goog-generation response headers"));
       }
       result = std::move(version);
     }
@@ -770,22 +770,25 @@ void S3Store::List(std::string_view prefix, bool delimited,
           result.token = text;
         } else if (entry == Entry::Contents) {
           if (!has_key || key.empty()) {
-            throw duckdb::IOException("Malformed S3 list response for \"%s\"",
-                                      Display(prefix));
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("Malformed S3 list response for \"",
+                                    Display(prefix), "\""));
           }
           auto& object = result.objects.emplace_back();
           object.key = duckdb::StringUtil::URLDecode(key, true);
           object.etag = std::move(etag);
           if (!absl::SimpleAtoi(size, &object.size)) {
-            throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", key);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+              ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
           if (!modified.empty() &&
               duckdb::Timestamp::TryConvertTimestamp(
                 modified.data(), modified.size(), object.last_modified, true) !=
                 duckdb::TimestampCastResult::SUCCESS) {
-            throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", key);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+              ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
         } else if (entry == Entry::Common && !common.empty()) {
           result.prefixes.push_back(
@@ -799,8 +802,9 @@ void S3Store::List(std::string_view prefix, bool delimited,
       return;
     }
     if (parsed >= _options.retries) {
-      throw duckdb::IOException("Malformed S3 list response for \"%s\"",
-                                Display(prefix));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed S3 list response for \"", Display(prefix), "\""));
     }
   }
 }
@@ -881,12 +885,14 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
         }
       });
     if (!parsed || !deleted) {
-      throw duckdb::IOException("Malformed S3 bulk delete response for \"%s\"",
-                                Display({}));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed S3 bulk delete response for \"", Display({}), "\""));
     }
     if (!errors.empty()) {
-      throw duckdb::IOException("S3 bulk delete for \"%s\" failed: %s",
-                                Display({}), errors);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("S3 bulk delete for \"", Display({}),
+                              "\" failed: ", errors));
     }
   }
 }
@@ -901,11 +907,12 @@ std::string S3Store::PostXml(Call& call, std::string_view xml) {
   if (!Execute(call, body, failure)) {
     if (!failure.Received() && !failure.unsent &&
         (call.op == Op::Complete || call.op == Op::Begin)) {
-      throw AmbiguousUpload(absl::StrCat(
-        "S3 ", Verb(call.op), " \"", Display(call.key),
-        "\" has an unknown outcome because the response was not received; "
-        "the request was not retried: ",
-        failure.error));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+        ERR_MSG("S3 ", Verb(call.op), " \"", Display(call.key),
+                "\" has an unknown outcome because the response was not "
+                "received; the request was not retried: ",
+                failure.error));
     }
     Throw(call, failure);
   }
@@ -1000,10 +1007,11 @@ std::string S3Store::UploadBegin(std::string_view key, bool checksum,
                   ? std::optional<std::string>{std::move(root->value)}
                   : std::nullopt;
   if (!upload || upload->empty()) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload initialization for \"", Display(key),
-      "\" returned an unrecognized response; the request was not retried and "
-      "cannot be aborted without an upload ID"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload initialization for \"", Display(key),
+              "\" returned an unrecognized response; the request was not "
+              "retried and cannot be aborted without an upload ID"));
   }
   return std::string{*upload};
 }
@@ -1040,7 +1048,8 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
     Throw(call, failure);
   }
   if (part.id.empty()) {
-    throw duckdb::IOException("Unexpected response when uploading to S3");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("Unexpected response when uploading to S3"));
   }
   return part;
 }
@@ -1073,37 +1082,40 @@ std::string S3Store::UploadComplete(std::string_view key,
   std::string response;
   try {
     response = PostXml(call, xml);
-  } catch (const duckdb::HTTPException& ex) {
-    duckdb::ErrorData error{ex};
-    auto status = error.ExtraInfo().find("status_code");
-    if (exclusive && status != error.ExtraInfo().end() &&
-        status->second == "412") {
-      throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                                Display(key));
+  } catch (const irs::SqlException& ex) {
+    if (exclusive && ex.Error().http_status == 412) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_FILE),
+        ERR_MSG("Cannot create file \"", Display(key), "\": File exists"));
     }
     throw;
   }
   auto root = ParseRoot(response, "ETag");
   if (!root) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key),
-      "\" returned malformed XML; the request was not retried or aborted"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" returned malformed XML; the request was not retried or "
+              "aborted"));
   }
   if (root->name == "Error") {
-    throw duckdb::HTTPException(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key), "\" failed: ",
-      root->code.empty() ? std::string{"S3 returned an embedded error"}
-                         : root->code,
-      root->message.empty() ? "" : ": ", root->message));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" failed: ",
+              root->code.empty() ? std::string{"S3 returned an embedded error"}
+                                 : root->code,
+              root->message.empty() ? "" : ": ", root->message));
   }
   auto etag = root->name == "CompleteMultipartUploadResult"
                 ? std::optional<std::string>{std::move(root->value)}
                 : std::nullopt;
   if (!etag || etag->empty()) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key),
-      "\" returned an unrecognized response; the request was not retried or "
-      "aborted"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" returned an unrecognized response; the request was not "
+              "retried or aborted"));
   }
   return std::string{*etag};
 }
@@ -1150,8 +1162,9 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   Failure failure;
   if (!Execute(call, sink, failure)) {
     if (exclusive && failure.status == 412) {
-      throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                                Display(key));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_FILE),
+        ERR_MSG("Cannot create file \"", Display(key), "\": File exists"));
     }
     Throw(call, failure);
   }

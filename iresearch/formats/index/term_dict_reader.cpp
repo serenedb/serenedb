@@ -31,6 +31,7 @@
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
@@ -101,16 +102,6 @@ class TermIteratorImpl : public SeekTermIterator {
   bool seek(bytes_view term) final { return Seek(term) == SeekResult::Found; }
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
-
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
-  }
 
  private:
   SeekResult Seek(bytes_view term) {
@@ -392,6 +383,15 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
                            : records.Read(*this, view, parsed, entry));
     }
   }
+}
+
+void TermReaderImpl::ReadDocs(bytes_view term, Acceptor acceptor) const {
+  ReadPostingDocs(*this, Lookup(term), acceptor);
+}
+
+void TermReaderImpl::ReadDocs(const PostingMeta& meta,
+                              Acceptor acceptor) const {
+  ReadPostingDocs(*this, meta, acceptor);
 }
 
 PostingsHandles TermReaderImpl::Handles() const noexcept {

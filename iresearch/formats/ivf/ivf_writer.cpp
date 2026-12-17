@@ -232,23 +232,13 @@ class IvfTermIterator final : public TermOnlyIterator {
       return false;
     }
     _cur = _next++;
+    const doc_id_t* p = _cluster_docs.data() + _cluster_offsets[_cur];
+    const size_t len = _cluster_offsets[_cur + 1] - _cluster_offsets[_cur];
+    _doc_itr.Reset({p, len});
     return true;
   }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures /*features*/,
-                                  TermPostings::ptr reuse) const final {
-    const doc_id_t* p = _cluster_docs.data() + _cluster_offsets[_cur];
-    const size_t len = _cluster_offsets[_cur + 1] - _cluster_offsets[_cur];
-    if (!reuse || TermPostings::IsEmpty(*reuse)) {
-      reuse = std::make_unique<DocIter>();
-    }
-    utils::downCast<DocIter>(*reuse).Reset({p, len});
-    return reuse;
-  }
+  TermPostings& postings() noexcept final { return _doc_itr; }
 
   Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
 
@@ -297,6 +287,7 @@ class IvfTermIterator final : public TermOnlyIterator {
   std::span<const uint64_t> _cluster_offsets;
   size_t _count;
   std::vector<byte_type> _terms;
+  DocIter _doc_itr;
   size_t _cur = 0;
   size_t _next = 0;
 };
@@ -317,17 +308,15 @@ IvfTermReader::IvfTermReader(
     _cluster_centroids{cluster_centroids},
     _normalize{normalize},
     _count{cluster_offsets.empty() ? 0 : cluster_offsets.size() - 1},
-    _meta{postings_id, IndexFeatures::Vec} {
+    _meta{postings_id, IndexFeatures::Vec},
+    _it{std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets)} {
   SDB_ASSERT(qw->BlockSetting().record_size != 0);
   key_width = kCentroidTermWidth;
 }
 
 IvfTermReader::~IvfTermReader() = default;
 
-TermOnlyIterator& IvfTermReader::iterator() const {
-  _it = std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets);
-  return *_it;
-}
+TermOnlyIterator& IvfTermReader::iterator() const { return *_it; }
 
 void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
                                      std::span<const doc_id_t> docs) {

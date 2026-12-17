@@ -47,6 +47,7 @@
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/formats/piece_fields.hpp"
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
@@ -56,7 +57,6 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string.hpp"
@@ -117,9 +117,8 @@ class ProgressTracker {
 class CompoundPostings : public TermPostings {
  public:
   struct PostingsT {
-    TermPostings::ptr it;
+    TermPostings* it;
     const DocRemap* remap;
-    size_t source;
   };
   using IteratorsT = std::vector<PostingsT>;
 
@@ -171,7 +170,7 @@ class CompoundPostings : public TermPostings {
 
 uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
   for (; _current_itr < _iterators.size(); ++_current_itr) {
-    auto& [it, remap, source] = _iterators[_current_itr];
+    auto& [it, remap] = _iterators[_current_itr];
     uint32_t n = 0;
     if (remap->id_map.empty()) {
       n = it->NextDocs(docs, freqs);
@@ -234,13 +233,14 @@ class CompoundTermIterator : public TermOnlyIterator {
   static constexpr const size_t kProgressStepTerms = size_t{1} << 7;
 
   explicit CompoundTermIterator(const MergeWriter::FlushProgress& progress)
-    : _flush_progress{&progress}, _progress{progress, kProgressStepTerms} {}
+    : _progress{progress, kProgressStepTerms}, _postings{progress, _aborted} {}
 
   bool Aborted() const { return !static_cast<bool>(_progress) || _aborted; }
 
   void Reset(const FieldMeta& meta) noexcept {
     _current_term = {};
     _meta = &meta;
+    _postings.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
   }
@@ -256,29 +256,24 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bool next() final;
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final;
+  TermPostings& postings() noexcept final { return _postings; }
 
   bytes_view value() const noexcept final { return _current_term; }
 
  private:
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
+    PostingsCursor::ptr postings;
     const DocRemap* remap;
-    mutable TermPostings::ptr postings;
   };
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
-  const MergeWriter::FlushProgress* _flush_progress;
   ProgressTracker _progress;
-  mutable bool _aborted{false};
+  bool _aborted{false};
+  CompoundPostings _postings;
 };
 
 void CompoundTermIterator::Add(const TermReader& reader,
@@ -286,8 +281,9 @@ void CompoundTermIterator::Add(const TermReader& reader,
   auto it = reader.iterator();
   SDB_ASSERT(it);
   if (it) [[likely]] {
+    auto postings = OpenPostings(reader, Meta().index_features);
     _term_iterator_mask.emplace_back(_term_iterators.size());
-    _term_iterators.emplace_back(std::move(it), &remap);
+    _term_iterators.emplace_back(std::move(it), std::move(postings), &remap);
   }
 }
 
@@ -295,6 +291,7 @@ bool CompoundTermIterator::next() {
   _progress();
 
   if (Aborted()) {
+    _postings.Clear();
     _term_iterators.clear();
     _term_iterator_mask.clear();
     return false;
@@ -332,37 +329,25 @@ bool CompoundTermIterator::next() {
     _term_iterator_mask.emplace_back(i);
   }
 
-  return !IsNull(_current_term);
-}
-
-TermPostings::ptr CompoundTermIterator::ReusePostings(
-  IndexFeatures /*features*/, TermPostings::ptr reuse) const {
-  auto add_iterators = [this](CompoundPostings::IteratorsT& itrs) {
-    for (auto& entry : itrs) {
-      if (entry.it && !TermPostings::IsEmpty(*entry.it)) {
-        _term_iterators[entry.source].postings = std::move(entry.it);
-      }
-    }
-    itrs.clear();
-    itrs.reserve(_term_iterator_mask.size());
-    for (const auto itr_id : _term_iterator_mask) {
-      auto& term_itr = _term_iterators[itr_id];
-      SDB_ASSERT(term_itr.it);
-      auto it = term_itr.it->ReusePostings(Meta().index_features,
-                                           std::move(term_itr.postings));
-      SDB_ASSERT(it);
-      if (it) [[likely]] {
-        itrs.emplace_back(std::move(it), term_itr.remap, itr_id);
-      }
-    }
-  };
-
-  if (!reuse || TermPostings::IsEmpty(*reuse)) {
-    reuse = std::make_unique<CompoundPostings>(*_flush_progress, _aborted);
+  if (IsNull(_current_term)) {
+    return false;
   }
-  utils::downCast<CompoundPostings>(*reuse).Reset(add_iterators,
-                                                  Meta().index_features);
-  return reuse;
+
+  _postings.Reset(
+    [this](CompoundPostings::IteratorsT& itrs) {
+      itrs.clear();
+      itrs.reserve(_term_iterator_mask.size());
+      for (const auto itr_id : _term_iterator_mask) {
+        auto& term_itr = _term_iterators[itr_id];
+        SDB_ASSERT(term_itr.it);
+        SDB_ASSERT(term_itr.postings);
+        term_itr.postings->Reset(term_itr.it->cookie());
+        itrs.emplace_back(term_itr.postings.get(), term_itr.remap);
+      }
+    },
+    Meta().index_features);
+
+  return true;
 }
 
 class CompoundFieldIterator final : public BasicTermReader {
@@ -503,10 +488,15 @@ bool CompoundFieldIterator::Next() {
 
   if (!field_limits::valid(_current.id)) {
     _current_meta = &FieldMeta::kEmpty;
+    _term_itr.Reset(*_current_meta);
     return false;
   }
   _synthesized_meta.id = _current.id;
   _current_meta = &_synthesized_meta;
+  _term_itr.Reset(Meta());
+  for (const auto& segment : _field_iterator_mask) {
+    _term_itr.Add(*(segment.reader), *(_field_iterators[segment.itr_id].remap));
+  }
   return true;
 }
 
@@ -522,13 +512,7 @@ void CompoundFieldIterator::SampleTerms(
   }
 }
 
-TermOnlyIterator& CompoundFieldIterator::iterator() const {
-  _term_itr.Reset(Meta());
-  for (const auto& segment : _field_iterator_mask) {
-    _term_itr.Add(*(segment.reader), *(_field_iterators[segment.itr_id].remap));
-  }
-  return _term_itr;
-}
+TermOnlyIterator& CompoundFieldIterator::iterator() const { return _term_itr; }
 
 bool ComputeFieldMeta(FieldMetaMapT& field_meta_map,
                       IndexFeatures& index_features, const SegmentView& reader,
@@ -740,8 +724,7 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
     if (!IsTermMember(dict.member)) {
       if (auto& terms = field_itr.iterator(); terms.next()) {
         SDB_ASSERT(terms.value() == kSlotTerm);
-        field_writer.WriteSlot(key.id, dict,
-                               *terms.postings(IndexFeatures::None));
+        field_writer.WriteSlot(key.id, dict, terms.postings());
       }
       continue;
     }

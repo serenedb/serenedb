@@ -220,9 +220,6 @@ class TermsIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _terms->keys[_next - 1]; }
   bool next() final { return _next++ < _terms->keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -251,16 +248,13 @@ class TermsIterator : public irs::TermOnlyIterator {
 class TermsReader final : public irs::BasicTermReader {
  public:
   TermsReader(const Terms& terms, Ladder ladder, bool ranges) noexcept
-    : _terms{&terms}, _ranges{ranges} {
+    : _it{terms}, _ranges{ranges} {
     key_width = ladder == Ladder::Adaptive
                   ? static_cast<uint32_t>(terms.keys.front().size())
                   : 0;
   }
 
-  irs::TermOnlyIterator& iterator() const final {
-    _it = std::make_unique<TermsIterator>(*_terms);
-    return *_it;
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
     return {.index_features =
@@ -268,8 +262,7 @@ class TermsReader final : public irs::BasicTermReader {
   }
 
  private:
-  mutable std::unique_ptr<TermsIterator> _it;
-  const Terms* _terms;
+  mutable TermsIterator _it;
   bool _ranges;
 };
 

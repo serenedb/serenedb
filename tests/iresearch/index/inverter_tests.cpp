@@ -1244,7 +1244,8 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
     auto terms = keyword_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("alpha"), terms->value());
-    auto docs = ::tests::Docs(terms->postings(kKeywordFeatures));
+    auto docs =
+      ::tests::Docs(*keyword_reader, terms->cookie(), kKeywordFeatures);
     ASSERT_FALSE(irs::doc_limits::eof(docs->Next()));
     ASSERT_FALSE(irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
@@ -1261,7 +1262,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   {
     auto terms = text_reader->iterator();
     ASSERT_TRUE(terms->seek(ToBytesView("fox")));
-    auto docs = ::tests::Docs(terms->postings(kTextFeatures), kTextFeatures);
+    auto docs = ::tests::Docs(*text_reader, terms->cookie(), kTextFeatures);
     auto* pos = docs->Positions();
     ASSERT_NE(nullptr, pos);
 
@@ -1342,7 +1343,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
     auto terms = field->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("t"), terms->value());
-    auto docs = ::tests::Docs(terms->postings(kFeatures), kFeatures);
+    auto docs = ::tests::Docs(*field, terms->cookie(), kFeatures);
     auto* pos = docs->Positions();
     ASSERT_NE(nullptr, pos);
     auto* offs = irs::GetMutable<OffsAttr>(pos);
@@ -1367,7 +1368,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
     ASSERT_NE(nullptr, field);
     auto terms = field->iterator();
     ASSERT_TRUE(terms->next());
-    auto docs = ::tests::Docs(terms->postings(kFeatures), kFeatures);
+    auto docs = ::tests::Docs(*field, terms->cookie(), kFeatures);
     doc_id_t expected = doc_limits::min();
     for (doc_id_t i = 0; i < kFreq1Docs; ++i, ++expected) {
       ASSERT_EQ(expected, docs->Next());
@@ -1489,13 +1490,14 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
     auto terms = keyword_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("a"), terms->value());
-    auto docs = ::tests::Docs(terms->postings(IndexFeatures::None));
+    auto docs =
+      ::tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d, docs->Next());
     EXPECT_EQ(d + 3, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(ToBytesView("c"), terms->value());
-    docs = ::tests::Docs(terms->postings(IndexFeatures::None));
+    docs = ::tests::Docs(*keyword_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d + 2, docs->Next());
     EXPECT_EQ(d + 5, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));
@@ -1508,7 +1510,8 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
     auto terms = null_reader->iterator();
     ASSERT_TRUE(terms->next());
     EXPECT_EQ(irs::bytes_view{}, terms->value());
-    auto docs = ::tests::Docs(terms->postings(IndexFeatures::None));
+    auto docs =
+      ::tests::Docs(*null_reader, terms->cookie(), IndexFeatures::None);
     EXPECT_EQ(d + 1, docs->Next());
     EXPECT_EQ(d + 4, docs->Next());
     ASSERT_TRUE(irs::doc_limits::eof(docs->Next()));

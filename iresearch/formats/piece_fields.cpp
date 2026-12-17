@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_reader.hpp"
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
@@ -107,16 +108,6 @@ class PieceTermIterator : public SeekTermIterator {
   }
 
   const PostingMeta& cookie() const final { return _field->MetaAt(Entry()); }
-
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->MetaAt(Entry()),
-                              std::move(reuse));
-  }
 
  private:
   bool Filtered() const noexcept { return !_matches.empty(); }
@@ -306,13 +297,6 @@ Attribute* PieceTermReader::GetMutable(TypeInfo::type_id type) noexcept {
            : nullptr;
 }
 
-TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,
-                                              const PostingMeta& meta,
-                                              TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     false, std::move(reuse));
-}
-
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
   SDB_ASSERT(state.clusters.empty());
   _pw.Prepare(state);
@@ -337,11 +321,9 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   };
   auto& terms = reader.iterator();
   if (_compaction) {
-    TermPostings::ptr postings;
     while (terms.next()) {
       PostingMeta posting;
-      postings = terms.ReusePostings(props.index_features, std::move(postings));
-      _pw.Write(*postings, posting);
+      _pw.Write(terms.postings(), posting);
       consume(terms.value(), posting);
     }
   } else {

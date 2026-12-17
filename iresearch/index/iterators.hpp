@@ -52,22 +52,9 @@
 namespace irs {
 
 struct TermPostings {
-  // TODO(codeworse) Allocate postings, the empty one included, in an arena:
-  // then no pointer refers to a shared object, and this goes away.
-  struct Deleter {
-    Deleter() = default;
-    template<typename T>
-    explicit(false) Deleter(std::default_delete<T>) noexcept {}
-
-    void operator()(TermPostings* it) const noexcept;
-  };
-
-  using ptr = std::unique_ptr<TermPostings, Deleter>;
+  using ptr = std::unique_ptr<TermPostings>;
 
   virtual ~TermPostings() = default;
-
-  [[nodiscard]] static ptr empty() noexcept;
-  [[nodiscard]] static bool IsEmpty(const TermPostings& it) noexcept;
 
   virtual uint32_t NextDocs(doc_id_t* docs, uint32_t* freqs) = 0;
 
@@ -81,6 +68,12 @@ struct TermPostings {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("term postings hold no positions"));
   }
+};
+
+struct PostingsCursor : TermPostings {
+  using ptr = std::unique_ptr<PostingsCursor>;
+
+  virtual void Reset(const PostingMeta& meta) = 0;
 };
 
 struct ScoreDoc {
@@ -448,31 +441,12 @@ struct PostingRows {
   }
 };
 
-// What a field writer reads: each term hands over its posting list whole,
-// through the batched span pull when the reader provides one and through
-// `postings()`/`PostingsWriter::Write` otherwise. The write-side walk never
-// asks what a term's postings cost, so it owes no record -- a separate
-// contract rather than a mode of `TermIterator`.
 struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
-  // Return the associated posting list with the requested features.
-  [[nodiscard]] virtual TermPostings::ptr postings(
-    IndexFeatures features) const = 0;
-
-  [[nodiscard]] virtual TermPostings::ptr ReusePostings(
-    IndexFeatures features, TermPostings::ptr /*reuse*/) const {
-    return postings(features);
+  [[nodiscard]] virtual TermPostings& postings() {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("term reader has no streaming postings"));
   }
 
-  // Columnar in-memory readers expose the current term's postings as
-  // in-place row views so a postings writer can consume them without
-  // per-doc iterator dispatch; file-backed and merge iterators keep
-  // `postings`.
-  // Batched term pull: fills a prefix of the parallel `terms`/`postings`
-  // arrays with consecutive terms. Returns how many terms were filled
-  // (0 = exhausted). Term views and row data stay valid until the following
-  // NextTermsWithPostings call. A reader without a batched pull is
-  // compaction-only and must never reach the flush path, so the default
-  // refuses rather than reporting an empty field.
   virtual size_t NextTermsWithPostings(std::span<bytes_view> /*terms*/,
                                        std::span<PostingRows> /*postings*/,
                                        IndexFeatures /*features*/) {
@@ -481,7 +455,7 @@ struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
   }
 };
 
-struct TermIterator : TermOnlyIterator {
+struct TermIterator : Iterator<bytes_view, AttributeProvider> {
   // TODO(codeworse) Allocate iterators, the empty one included, in an arena:
   // then no pointer refers to a shared object, and this goes away.
   struct Deleter {
@@ -494,12 +468,6 @@ struct TermIterator : TermOnlyIterator {
 
   using ptr = std::unique_ptr<TermIterator, Deleter>;
 
-  // Where the current term's postings live and how big they are. Decoding
-  // happens here, once, so statistics collection and posting-list construction
-  // share one parse of the entry. Answers the term the iterator stands on, so
-  // it is called per term -- a pointer kept across a move reports the term it
-  // was taken on. The reference is the iterator's own storage and dies with the
-  // next move; copy to keep it.
   [[nodiscard]] virtual const PostingMeta& cookie() const = 0;
 };
 

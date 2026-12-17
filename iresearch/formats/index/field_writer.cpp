@@ -185,11 +185,9 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
 
   const auto tee = _ranges.Tee();
   if (_compaction) {
-    TermPostings::ptr postings;
     while (terms.next()) {
       PostingMeta meta;
-      postings = terms.ReusePostings(props.index_features, std::move(postings));
-      _pw.Write(*postings, meta, tee);
+      _pw.Write(terms.postings(), meta, tee);
       consume(terms.value(), meta);
     }
   } else {

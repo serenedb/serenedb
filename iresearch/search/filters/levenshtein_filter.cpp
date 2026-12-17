@@ -275,10 +275,6 @@ class SelectedTermsIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
-
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {
     if (irs::Type<TermBoost>::id() == id) {
       return &_boost;

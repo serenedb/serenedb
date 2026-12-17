@@ -52,11 +52,6 @@ class ColumnarTermIterator final : public TermOnlyIterator {
     return false;
   }
 
-  TermPostings::ptr postings(IndexFeatures) const final {
-    SDB_ENSURE(false, "columnar postings are span-only");
-    return TermPostings::empty();
-  }
-
   Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
 
   size_t NextTermsWithPostings(std::span<bytes_view> terms,

@@ -78,7 +78,7 @@ bool IsNumbers(irs::DictRef dict) {
   return dict.member == irs::DictMember::Numbers;
 }
 
-class OracleTerms final : public irs::TermIterator {
+class OracleTerms final : public tests::MockTerms {
  public:
   explicit OracleTerms(const std::vector<Entry>& entries)
     : _entries{&entries} {}
@@ -93,9 +93,7 @@ class OracleTerms final : public irs::TermIterator {
 
   irs::bytes_view value() const noexcept final { return _value; }
 
-  const irs::PostingMeta& cookie() const noexcept final { return _meta; }
-
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings::ptr MakePostings(irs::IndexFeatures) const final {
     return std::make_unique<tests::FormatTestCase::TestPostings>(
       (*_entries)[_next - 1].docs);
   }
@@ -107,7 +105,6 @@ class OracleTerms final : public irs::TermIterator {
  private:
   const std::vector<Entry>* _entries;
   irs::bytes_view _value;
-  irs::PostingMeta _meta;
   size_t _next = 0;
 };
 

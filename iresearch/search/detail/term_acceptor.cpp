@@ -56,10 +56,6 @@ class LiteralSetIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
-
   bool next() final {
     while (_next != _literals.size()) {
       if (_impl->seek(_literals[_next++])) {

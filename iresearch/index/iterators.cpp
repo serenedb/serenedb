@@ -36,22 +36,8 @@
 namespace irs {
 namespace {
 
-// A term whose posting list holds nothing
-struct EmptyTermPostings : TermPostings {
-  uint32_t NextDocs(doc_id_t* /*docs*/, uint32_t* /*freqs*/) noexcept final {
-    return 0;
-  }
-};
-
-EmptyTermPostings gEmptyTermPostings;
-
-// Represents an iterator without terms
 struct EmptySeekTermIterator : SeekTermIterator {
   bytes_view value() const noexcept final { return {}; }
-
-  TermPostings::ptr postings(IndexFeatures /*features*/) const noexcept final {
-    return TermPostings::empty();
-  }
 
   bool next() noexcept final { return false; }
 
@@ -108,20 +94,6 @@ void TermIterator::Deleter::operator()(TermIterator* it) const noexcept {
 
 SeekTermIterator::ptr SeekTermIterator::empty() noexcept {
   return ptr{&gEmptySeekIterator};
-}
-
-void TermPostings::Deleter::operator()(TermPostings* it) const noexcept {
-  if (it != &gEmptyTermPostings) {
-    delete it;
-  }
-}
-
-TermPostings::ptr TermPostings::empty() noexcept {
-  return ptr{&gEmptyTermPostings};
-}
-
-bool TermPostings::IsEmpty(const TermPostings& it) noexcept {
-  return &it == &gEmptyTermPostings;
 }
 
 }  // namespace irs

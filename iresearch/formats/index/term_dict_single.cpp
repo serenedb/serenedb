@@ -80,15 +80,6 @@ class SingleIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->SingleMeta(), std::move(reuse));
-  }
-
  private:
   bool End() noexcept {
     _position = Position::After;
@@ -186,6 +177,15 @@ bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
   return false;
 }
 
+void SingleTermReader::ReadDocs(bytes_view term, Acceptor acceptor) const {
+  ReadPostingDocs(*this, Lookup(term), acceptor);
+}
+
+void SingleTermReader::ReadDocs(const PostingMeta& meta,
+                                Acceptor acceptor) const {
+  ReadPostingDocs(*this, meta, acceptor);
+}
+
 PostingsHandles SingleTermReader::Handles() const noexcept {
   return _owner->Postings().Handles();
 }
@@ -195,13 +195,6 @@ Attribute* SingleTermReader::GetMutable(TypeInfo::type_id type) noexcept {
              _meta.dict.member == DictMember::Strings
            ? &_freq
            : nullptr;
-}
-
-TermPostings::ptr SingleTermReader::PostingsOf(IndexFeatures features,
-                                               const PostingMeta& meta,
-                                               TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
 }
 
 }  // namespace irs::term_dict

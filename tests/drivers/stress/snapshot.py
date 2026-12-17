@@ -1,5 +1,6 @@
 import os
 import re
+import time
 
 import ops
 
@@ -138,10 +139,23 @@ def take(conn, run_tag, datadir=None, scan_artifacts=False):
         # this only runs where that contract applies: after a restart.
         if scan_artifacts:
             try:
-                snap.orphan_files = scan_datadir(datadir, owned_files(conn))
+                snap.orphan_files = settled_orphans(
+                    lambda: scan_datadir(datadir, owned_files(conn)))
             except Exception as exc:
                 snap.errors.append(f"store scan failed: {exc}")
     return snap
+
+
+ORPHAN_SETTLE_S = 60.0
+
+
+def settled_orphans(sample, timeout=ORPHAN_SETTLE_S, poll=0.25):
+    deadline = time.monotonic() + timeout
+    found = sample()
+    while found and time.monotonic() < deadline:
+        time.sleep(poll)
+        found = sample()
+    return found
 
 
 SEGMENT_FILE = re.compile(r"[0-9a-f]{16}\.")

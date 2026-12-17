@@ -203,17 +203,17 @@ SELECT {
 # Error cases
 
 # Cannot cast unnamed struct to MAP
-statement error Cannot cast unnamed STRUCTs to MAP
+statement error (42846) Cannot cast unnamed STRUCTs to MAP
 SELECT (1, 2, 3)::MAP(INT, INT);
 
 # Key casting can fail
-statement error Could not convert string 'duck' to INT32
+statement error (22P02) Could not convert string 'duck' to INT32
 SELECT col::MAP(INT, INT)
 FROM VALUES ({"duck": 1}),({"goose": 2})
 AS tab(col);
 
 # Value casting can fail  
-statement error Could not convert string 'not_a_number' to INT32
+statement error (22P02) Could not convert string 'not_a_number' to INT32
 SELECT {"number": 'not_a_number'}::MAP(VARCHAR, INT);
 
 # Special character handling in keys

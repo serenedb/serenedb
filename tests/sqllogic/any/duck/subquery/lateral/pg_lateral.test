@@ -490,7 +490,7 @@ select x.* from
 4567890123456789	4567890123456789
 
 # FIXME: postgres has a better error message here
-statement error LATERAL join cannot contain aggregates
+statement error (42803) LATERAL join cannot contain aggregates
 select 1 from tenk1 a, lateral (select max(a.unique1) from int4_tbl b) ss;
 
 statement ok
@@ -505,13 +505,13 @@ select * from xx1;
 123456	-123456
 2147483647	-2147483647
 
-statement error not found
+statement error (42703) not found
 update xx1 set x2 = f1 from (select * from int4_tbl where f1 = x1) ss;
 
-statement error not found
+statement error (42P01) not found
 update xx1 set x2 = f1 from (select * from int4_tbl where f1 = xx1.x1) ss;
 
-statement error not found
+statement error (42703) not found
 update xx1 set x2 = f1 from lateral (select * from int4_tbl where f1 = x1) ss;
 
 statement ok
@@ -526,11 +526,11 @@ select * from xx1;
 123456	-2147483647
 2147483647	-2147483647
 
-statement error not found
+statement error (42703) not found
 delete from xx1 using (select * from int4_tbl where f1 = x1) ss;
 
-statement error not found
+statement error (42P01) not found
 delete from xx1 using (select * from int4_tbl where f1 = xx1.x1) ss;
 
-statement error not found
+statement error (42703) not found
 delete from xx1 using lateral (select * from int4_tbl where f1 = x1) ss;

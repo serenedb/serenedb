@@ -304,38 +304,38 @@ SELECT * FROM t;
 # Error cases: statements not allowed as CTE bodies
 
 # DDL (CREATE TABLE, DROP TABLE, ALTER TABLE) is rejected by the parser grammar or transformer
-statement error
+statement error (42601)
 WITH cte AS (CREATE TABLE forbidden (i INT)) SELECT 1;
 ----
 <REGEX>:.*(syntax error|A CTE body must be).*
 
 
-statement error
+statement error (42601)
 WITH cte AS (DROP TABLE forbidden) SELECT 1;
 ----
 <REGEX>:.*(syntax error|A CTE body must be).*
 
 
-statement error
+statement error (42601)
 WITH cte AS (ALTER TABLE t ADD COLUMN x INT) SELECT 1;
 ----
 <REGEX>:.*(syntax error|A CTE body must be).*
 
 
 # Recursive CTEs with DML bodies are not supported
-statement error
+statement error (0A000)
 WITH RECURSIVE ins AS (INSERT INTO t VALUES (1, 2) RETURNING i) SELECT * FROM ins;
 ----
 <REGEX>:.*Recursive CTEs with DML statements are not supported.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE upd AS (UPDATE t SET j = 0 RETURNING i) SELECT * FROM upd;
 ----
 <REGEX>:.*Recursive CTEs with DML statements are not supported.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE del AS (DELETE FROM t RETURNING i) SELECT * FROM del;
 ----
 <REGEX>:.*Recursive CTEs with DML statements are not supported.*
@@ -704,7 +704,7 @@ CREATE TABLE t_unique (i INTEGER UNIQUE);
 statement ok
 INSERT INTO t_unique VALUES (1);
 
-statement error
+statement error (23505)
 WITH ins1 AS (INSERT INTO t1 VALUES (1, 10)),
      ins2 AS (INSERT INTO t_unique VALUES (1))
 SELECT 1;
@@ -1074,19 +1074,19 @@ DROP TABLE t_aux;
 
 # DML CTEs must be at the top level (not inside subqueries)
 
-statement error
+statement error (0A000)
 SELECT (WITH ins AS (INSERT INTO t VALUES (1, 2) RETURNING i) SELECT * FROM ins) AS x;
 ----
 <REGEX>:.*data-modifying statement must be at the top level.*
 
 
-statement error
+statement error (0A000)
 SELECT * FROM (WITH ins AS (INSERT INTO t VALUES (1, 2) RETURNING i) SELECT * FROM ins) AS sub;
 ----
 <REGEX>:.*data-modifying statement must be at the top level.*
 
 
-statement error
+statement error (0A000)
 SELECT * FROM t WHERE i IN (WITH del AS (DELETE FROM t WHERE i = 1 RETURNING i) SELECT i FROM del);
 ----
 <REGEX>:.*data-modifying statement must be at the top level.*
@@ -1187,7 +1187,7 @@ TRUNCATE t;
 statement ok
 INSERT INTO t VALUES (1, 1), (2, 2), (3, 3);
 
-statement error
+statement error (0A000)
 WITH outer_del AS (
     DELETE FROM t WHERE i = 1 RETURNING i
 )
@@ -1222,19 +1222,19 @@ SELECT * FROM t;
 1	1
 
 # DML CTEs are not allowed as CTE bodies inside a VIEW
-statement error
+statement error (0A000)
 CREATE VIEW v_bad AS WITH ins AS (INSERT INTO t VALUES (1, 2) RETURNING i) SELECT * FROM ins;
 ----
 <REGEX>:.*DML statements.*are not allowed.*VIEW.*
 
 
-statement error
+statement error (0A000)
 CREATE VIEW v_bad AS WITH upd AS (UPDATE t SET j = 0 RETURNING i) SELECT * FROM upd;
 ----
 <REGEX>:.*DML statements.*are not allowed.*VIEW.*
 
 
-statement error
+statement error (0A000)
 CREATE VIEW v_bad AS WITH del AS (DELETE FROM t RETURNING i) SELECT * FROM del;
 ----
 <REGEX>:.*DML statements.*are not allowed.*VIEW.*

@@ -46,7 +46,7 @@ COMMIT;
 
 # of two transactions that change the same rows, the first to commit wins in serened, as documented, so con2 fails at COMMIT
 connection con2
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update

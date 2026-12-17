@@ -12,7 +12,7 @@ SELECT 1::STRUCT(i INTEGER)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (42846)
 SELECT 1::STRUCT(i INTEGER)
 
 
@@ -26,7 +26,7 @@ SELECT 1000::utinyint
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 SELECT 1000::utinyint
 
 
@@ -40,7 +40,7 @@ SELECT 'hello'::int
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT 'hello'::int
 
 
@@ -54,7 +54,7 @@ SELECT 1000::decimal(2,1)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 SELECT 1000::decimal(2,1)
 
 
@@ -68,7 +68,7 @@ SELECT 1000.0::decimal(5,1)::decimal(2,1)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 SELECT 1000.0::decimal(5,1)::decimal(2,1)
 
 
@@ -82,7 +82,7 @@ SELECT [1000]::utinyint[]
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 SELECT [1000]::utinyint[]
 
 
@@ -96,7 +96,7 @@ SELECT {'x': 1000}::row(x tinyint)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 SELECT {'x': 1000}::row(x tinyint)
 
 
@@ -110,7 +110,7 @@ select 1e308::float
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 select 1e308::float
 
 
@@ -124,7 +124,7 @@ select 1e308::hugeint
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 select 1e308::hugeint
 
 
@@ -138,7 +138,7 @@ select 1000000000000000000000000000000::hugeint::int
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 select 1000000000000000000000000000000::hugeint::int
 
 
@@ -152,7 +152,7 @@ select nth_value(42, 'hello') over ()
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 select nth_value(42, 'hello') over ()
 
 
@@ -166,7 +166,7 @@ select '1900'::date
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22007)
 select '1900'::date
 
 
@@ -179,7 +179,7 @@ select 42::utinyint + 'hello'
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 select 42::utinyint + 'hello'
 
 
@@ -193,7 +193,7 @@ SELECT bitstring('1', 9)::BOOL;
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22003)
 SELECT bitstring('1', 9)::BOOL;
 
 
@@ -207,7 +207,7 @@ SELECT [1,2,3]::INT[2]
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (2202E)
 SELECT [1,2,3]::INT[2]
 
 
@@ -228,7 +228,7 @@ INSERT INTO cast_table VALUES (1000, 'hello', 1000.0, [1000], {'i': 1000}, 1e308
 
 # out of range integer cast
 # serened sends an error's position in a field of its own, as PostgreSQL does, so the message has no caret
-statement error
+statement error (22003)
 SELECT i::utinyint from cast_table
 ----
 db error: ERROR: Type INT32 with value 1000 can't be cast because the value is out of range for the destination type UINT8 when casting from source column i
@@ -236,7 +236,7 @@ db error: ERROR: Type INT32 with value 1000 can't be cast because the value is o
 
 # string cast
 # as above
-statement error
+statement error (22P02)
 SELECT s::int FROM cast_table
 ----
 db error: ERROR: Could not convert string 'hello' to INT32 when casting from source column s
@@ -244,7 +244,7 @@ db error: ERROR: Could not convert string 'hello' to INT32 when casting from sou
 
 # numeric -> decimal cast
 # as above
-statement error
+statement error (22003)
 SELECT i::decimal(2,1) FROM cast_table
 ----
 db error: ERROR: Could not cast value 1000 to DECIMAL(2,1) when casting from source column i
@@ -252,7 +252,7 @@ db error: ERROR: Could not cast value 1000 to DECIMAL(2,1) when casting from sou
 
 # decimal -> decimal cast
 # as above
-statement error
+statement error (22003)
 SELECT d::decimal(2,1) FROM cast_table
 ----
 db error: ERROR: Casting value "1000.0" to type DECIMAL(2,1) failed: value is out of range! when casting from source column d
@@ -260,13 +260,13 @@ db error: ERROR: Casting value "1000.0" to type DECIMAL(2,1) failed: value is ou
 
 # list cast
 # as above
-statement error
+statement error (22003)
 SELECT l::utinyint[] FROM cast_table
 ----
 db error: ERROR: Type INT32 with value 1000 can't be cast because the value is out of range for the destination type UINT8
 
 
-statement error
+statement error (42846)
 SELECT int_struct::ROW(x TINYINT) FROM cast_table
 ----
 <REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
@@ -275,7 +275,7 @@ SELECT int_struct::ROW(x TINYINT) FROM cast_table
 # DOUBLE to FLOAT cast.
 
 # as above
-statement error
+statement error (22003)
 select dbl::float FROM cast_table
 ----
 db error: ERROR: Type DOUBLE with value 1e+308 can't be cast because the value is out of range for the destination type FLOAT when casting from source column dbl
@@ -283,7 +283,7 @@ db error: ERROR: Type DOUBLE with value 1e+308 can't be cast because the value i
 
 # double -> hugeint
 # as above
-statement error
+statement error (22003)
 select dbl::hugeint FROM cast_table
 ----
 db error: ERROR: Type DOUBLE with value 1e+308 can't be cast because the value is out of range for the destination type INT128 when casting from source column dbl
@@ -291,7 +291,7 @@ db error: ERROR: Type DOUBLE with value 1e+308 can't be cast because the value i
 
 # hugeint -> int
 # as above
-statement error
+statement error (22003)
 select hge::hugeint::int FROM cast_table
 ----
 db error: ERROR: Type INT128 with value 1000000000000000000000000000000 can't be cast because the value is out of range for the destination type INT32 when casting from source column hge
@@ -299,7 +299,7 @@ db error: ERROR: Type INT128 with value 1000000000000000000000000000000 can't be
 
 # array
 # as above
-statement error
+statement error (2202E)
 SELECT l::INT[3] FROM cast_table
 ----
 db error: ERROR: Cannot cast list with length 1 to array with length 3 when casting from source column l
@@ -324,21 +324,21 @@ statement ok
 CREATE TABLE ts_tbl(ts TIMESTAMP)
 
 # serened sends an error's position in a field of its own, as PostgreSQL does, so the message has no caret
-statement error
+statement error (42846)
 INSERT INTO ts_tbl SELECT my_integer FROM int_tbl
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP) when casting from source column my_integer
 
 
 # as above
-statement error
+statement error (42846)
 INSERT INTO ts_tbl SELECT my_integer * 2 FROM int_tbl
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
 
 
-statement error my_integer
+statement error (42846) my_integer
 INSERT INTO ts_tbl FROM int_tbl
 
-statement error my_str
+statement error (22007) my_str
 INSERT INTO ts_tbl FROM str_tbl

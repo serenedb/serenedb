@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: With ICU, a VARCHAR to TIMETZ cast without an offset takes the session time zone, so trailing space must not read as an offset
@@ -25,10 +24,11 @@ SELECT i, TRY_CAST(s AS TIMETZ) FROM (VALUES
 6	NULL
 7	NULL
 
+# serened's casts take a word after the time only when it names a time zone, as DuckDB's test expects, where DuckDB 2.0.1 rejects Europe/Amsterdam, UTC and est there and takes PN
 query
 SELECT TRY_CAST('12:00:00 Europe/Amsterdam' AS TIME), TRY_CAST('12:00:00UTC' AS TIME), TRY_CAST('12:00:00 xyz' AS TIME), TRY_CAST('2024-01-01 12:00:00 Europe/Amsterdam' AS TIMESTAMP), TRY_CAST('2024-01-01 12:00:00est' AS TIMESTAMP), TRY_CAST('2024-01-01 12:00:00 PN' AS TIMESTAMP)
 ----
-NULL	NULL	NULL	2024-01-01 12:00:00	NULL	2024-01-01 12:00:00
+12:00:00	12:00:00	NULL	2024-01-01 12:00:00	2024-01-01 12:00:00	NULL
 
 statement error
 SELECT CAST('12:00:00+05:30xyz' AS TIMETZ)

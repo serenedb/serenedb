@@ -66,11 +66,15 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 
 bool GroupedAggregateData::SortKeysMatchValues(const std::vector<std::unique_ptr<Expression>> &keys) {
 	for (auto &key : keys) {
-		if (HasUncollatedComparison(key->GetReturnType(), true)) {
+		if (!SortKeysMatchValues(key->GetReturnType())) {
 			return false;
 		}
 	}
 	return true;
+}
+
+bool GroupedAggregateData::SortKeysMatchValues(const LogicalType &type) {
+	return !HasUncollatedComparison(type, true);
 }
 
 void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups,

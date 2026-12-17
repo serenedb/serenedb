@@ -470,3 +470,60 @@ query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM skipped f WHERE f.k = r.k)) FROM (SELECT k, count(*) AS c FROM skipped GROUP BY k LIMIT 30000) r
 ----
 30000	t
+
+statement ok
+CREATE TABLE ordered_aggs AS SELECT (range % 5000) * 1000003 AS k, range AS v FROM range(100000)
+
+query
+EXPLAIN SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY s LIMIT 3
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+query II
+SELECT count(*), count(s) FROM (SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY s LIMIT 3)
+----
+3	3
+
+query II
+SELECT count(*), count(s) FROM (SELECT k, list(v ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY k, s LIMIT 3)
+----
+3	3
+
+query II
+SELECT count(*), count(s) FROM (SELECT k, count(*) AS c, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY c DESC, s LIMIT 3)
+----
+3	3
+
+statement ok
+CREATE TABLE union_keys AS SELECT (range % 1000) * 1000003 AS k FROM range(4000000)
+
+statement ok
+CREATE TABLE distinct_on_keys AS SELECT range // 2 AS x, range % 2 AS y, CASE WHEN range % 2 = 0 THEN 9000000000000 ELSE 0 END AS k FROM range(4000000)
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (SELECT DISTINCT ON (x) x, k FROM distinct_on_keys ORDER BY x, y)) GROUP BY k ORDER BY k, c DESC LIMIT 1
+----
+physical_plan	<REGEX>:.*Group Limit: 1.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (SELECT DISTINCT ON (x) x, k FROM distinct_on_keys ORDER BY x, y)) GROUP BY k ORDER BY k, c DESC LIMIT 1
+----
+physical_plan	<!REGEX>:.*Dynamic Filter.*Dynamic Filter.*
+
+query II
+SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (SELECT DISTINCT ON (x) x, k FROM distinct_on_keys ORDER BY x, y)) GROUP BY k ORDER BY k, c DESC LIMIT 1
+----
+0	4000
+
+statement ok
+CREATE TABLE averaged AS SELECT 'key_' || (range % 1000) AS s, range AS v FROM range(1000000)
+
+query
+EXPLAIN SELECT s, avg(v) FROM averaged GROUP BY s ORDER BY ALL LIMIT 10
+----
+physical_plan	<REGEX>:.*__internal_compress_string.*
+
+query
+EXPLAIN SELECT s, avg(v) FROM averaged GROUP BY s ORDER BY ALL LIMIT 10
+----
+physical_plan	<!REGEX>:.*Group Limit.*

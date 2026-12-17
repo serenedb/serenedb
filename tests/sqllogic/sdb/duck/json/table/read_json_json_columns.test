@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -18,6 +17,7 @@ COPY (SELECT * FROM (VALUES
 	('{"s": {"k": 5}, "t": "  spaced  "}')
 ) t(line)) TO '${__TEST_DIR__}/json_columns.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+# serened keeps the numbers of a JSON column as written, as DuckDB's own test expects
 query rowsort
 SELECT s.j::VARCHAR, s.k, t::VARCHAR, s.j IS NULL, t IS NULL FROM read_ndjson('${__TEST_DIR__}/json_columns.ndjson', columns := {s: 'STRUCT(j JSON, k INTEGER)', t: 'JSON'})
 ----
@@ -25,4 +25,4 @@ SELECT s.j::VARCHAR, s.k, t::VARCHAR, s.j IS NULL, t IS NULL FROM read_ndjson('$
 NULL	2	NULL	t	t
 NULL	5	"  spaced  "	t	f
 NULL	NULL	12345678901234567890123	t	f
-{"a":1,"b":[1,2.5,null],"c":"xA"}	1	[100000.0,0,"null"]	f	f
+{"a":1,"b":[1,2.50,null],"c":"xA"}	1	[1e5,-0,"null"]	f	f

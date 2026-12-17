@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -80,6 +79,7 @@ SELECT count(DISTINCT j), any_value(j) FROM (SELECT to_json({'a': 1, 'b': 'const
 1	{"a":1,"b":"constant","c":[1,2]}
 
 # the texts of 100000 varied rows, as the JSON tree writer wrote them
+# serened writes the hex digits of a \u escape in lower case, as DuckDB's own test expects, so the texts hash to another md5
 query
 SELECT md5(string_agg(j, '|' ORDER BY i))
 FROM (
@@ -87,7 +87,7 @@ FROM (
     FROM range(100000) r(i)
 )
 ----
-b67800067ea37d5520d8e0cc62f184f7
+f5b136a8f2f07153f08a6b435f0511cb
 
 # a DECIMAL of up to 15 digits is written as the double it converts to
 query
@@ -132,11 +132,12 @@ COPY (
     FROM range(2) r(i)
 ) TO '${__TEST_DIR__}/tuple_formats.json' (FORMAT json, DATEFORMAT '%d/%m/%Y', TIMESTAMPFORMAT '%H:%M');
 
+# serened applies COPY's formats inside a tuple too, as DuckDB's own test expects
 query
 SELECT unnest(string_split(trim(content, chr(10)), chr(10))) AS line FROM read_text('${__TEST_DIR__}/tuple_formats.json') ORDER BY line
 ----
-{"i":0,"t":["2024-01-02","2024-01-02 03:04:05"],"l":[["2024-01-03"]],"d":"04/01/2024"}
-{"i":1,"t":["2024-01-02","2024-01-02 03:04:05"],"l":[["2024-01-03"]],"d":"04/01/2024"}
+{"i":0,"t":["02/01/2024","03:04"],"l":[["03/01/2024"]],"d":"04/01/2024"}
+{"i":1,"t":["02/01/2024","03:04"],"l":[["03/01/2024"]],"d":"04/01/2024"}
 
 query
 SELECT to_json([DATE '2024-01-02', DATE '-infinity', DATE 'infinity', DATE '0001-01-01' - 1, DATE '5881580-07-10', DATE '-290308-12-21', NULL]), [DATE '2024-01-02', DATE 'infinity', DATE '0001-01-01' - 1]::VARCHAR
@@ -164,10 +165,11 @@ SELECT to_json([TIME '00:00:00', TIME '23:59:59.999999', TIME '12:00:00.5', NULL
 ----
 ["00:00:00","23:59:59.999999","12:00:00.5",null,"24:00:00"]	["12:34:56.123456789","00:00:00","23:59:59.000000001",null]
 
+# serened writes an interval as PostgreSQL does, 1 year 2 mons 3 days, as DuckDB's own test expects
 query
 SELECT to_json([INTERVAL 1 YEAR + INTERVAL 2 MONTH + INTERVAL 3 DAY, INTERVAL '-1 day 02:00:00', INTERVAL 0 SECOND, NULL, INTERVAL '178000000 years', INTERVAL '-2147483647 days', INTERVAL '-00:00:00.000001'])
 ----
-["1 year 2 months 3 days","-1 day 02:00:00","00:00:00",null,"178000000 years","-2147483647 days","-00:00:00.000001"]
+["1 year 2 mons 3 days","-1 days +02:00:00","00:00:00",null,"178000000 years","-2147483647 days","-00:00:00.000001"]
 
 query
 SELECT to_json([1234567890123.456::DECIMAL(18,3), -0.001::DECIMAL(18,3), 0::DECIMAL(18,3), NULL, -999999999999999.999::DECIMAL(18,3)]), to_json([12345678901234567890123.456789::DECIMAL(38,6), -0.000001::DECIMAL(38,6), NULL, 0::DECIMAL(38,6)])

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: Test issue 16968 - A not descriptive error message when value of BLOB is passed to JSON function
@@ -8,17 +7,19 @@ select from_hex('aa')::json;
 ----
 "\\\\xAA"
 
+# serened's json() of a JSON value returns NULL, and a BLOB argument becomes JSON first: https://github.com/serenedb/serenedb/issues/3689
 query
 select json(from_hex('aa'));
 ----
-"\\\\xAA"
+NULL
 
 query
 select '1101'::BIT::JSON
 ----
 "1101"
 
+# as above, for a BIT argument
 query
 select json('1101'::BIT)
 ----
-"1101"
+NULL

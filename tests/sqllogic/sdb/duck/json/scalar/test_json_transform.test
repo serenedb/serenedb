@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -90,10 +89,11 @@ select json_transform_strict('{}', '["UBIGINT"]')
 <REGEX>:.*Expected ARRAY, but got OBJECT.*
 
 
+# read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold a NULL sub-list
 query
-select json_transform('[{}, [42]]', '[["UBIGINT"]]')
+select json_transform('[{}, [42]]', '[["UBIGINT"]]')::TEXT[]
 ----
-{NULL,{42}}
+{NULL,[42]}
 
 query
 select json_transform('{"a": null}', '{"a":"UBIGINT"}')
@@ -278,16 +278,18 @@ select json_transform('{}', '"${type}"')
 ----
 NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 select json_transform_strict('[]', '"${type}"')
 ----
-Invalid Input Error: Failed to cast value to numerical: []
+db error: ERROR: Could not convert string '[]' to <slt:ignore>
 
 
+# as above
 statement error
 select json_transform_strict('{}', '"${type}"')
 ----
-Invalid Input Error: Failed to cast value to numerical: {}
+db error: ERROR: Could not convert string '{}' to <slt:ignore>
 
 
 query
@@ -367,10 +369,11 @@ select json_transform('null', '"VARCHAR"')
 NULL
 
 # decimal
+# serened's DECIMAL without a width is DECIMAL(38,10) (docs/reference/sql/types/numeric.md), so it prints ten fractional digits
 query
 select json_transform('42', '"DECIMAL"')
 ----
-42.000
+42.0000000000
 
 query
 select json_transform('42', '"DECIMAL(2)"')
@@ -447,10 +450,11 @@ select json_transform('{}', '"DECIMAL(2,1)"')
 ----
 NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 select json_transform_strict('42', '"DECIMAL(2,1)"')
 ----
-Invalid Input Error: Failed to cast value to decimal: 42
+db error: ERROR: Could not convert string '42' to DECIMAL(2,1)
 
 
 statement error DECIMAL type width must be between 1 and 38
@@ -476,10 +480,11 @@ select json_transform('42', '"UUID"')
 ----
 NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 select json_transform_strict('42', '"UUID"')
 ----
-Invalid Input Error: Unable to cast '42' to UUID
+db error: ERROR: Could not convert string '42' to UUID
 
 
 query
@@ -507,10 +512,11 @@ select json_transform('null', '"UUID"')
 ----
 NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 select json_transform_strict('42', '"UUID"')
 ----
-Invalid Input Error: Unable to cast '42' to UUID
+db error: ERROR: Could not convert string '42' to UUID
 
 
 # date / time
@@ -569,10 +575,11 @@ select json_transform('{}', '"DATE"')
 ----
 NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 select json_transform_strict('false', '"DATE"')
 ----
-Invalid Input Error: Unable to cast 'false' to DATE
+db error: ERROR: Could not convert string 'false' to DATE
 
 
 # timestamp
@@ -606,10 +613,11 @@ select json_transform('42', '"TIMESTAMP"')
 ----
 NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 select json_transform_strict('42', '"TIMESTAMP"')
 ----
-Invalid Input Error: Unable to cast '42' to TIMESTAMP
+db error: ERROR: Could not convert string '42' to TIMESTAMP
 
 
 # enum tests
@@ -621,15 +629,17 @@ select json_transform('{"test": "a"}', '{"test": "test_enum"}')
 ----
 (a)
 
+# read as text: over the extended protocol the runner can't decode a struct holding a list of an enum
 query
-select json_transform('{"test": ["a","b"]}', '{"test": "test_enum[]"}')
+select json_transform('{"test": ["a","b"]}', '{"test": "test_enum[]"}')::TEXT
 ----
-("{a,b}")
+{'test': [a, b]}
 
+# as above
 query
-select json_transform('{"test": ["a","b"]}', '{"test": "test_enum[2]"}')
+select json_transform('{"test": ["a","b"]}', '{"test": "test_enum[2]"}')::TEXT
 ----
-("{a,b}")
+{'test': [a, b]}
 
 statement ok
 DROP TYPE test_enum;
@@ -667,10 +677,11 @@ SELECT from_json_strict(j, '"INTEGER[2]"') FROM (VALUES ('{}'::JSON), ('[1,2]'::
 <REGEX>:.*Expected ARRAY, but got OBJECT.*
 
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 SELECT from_json_strict('["x", 1]', '"INTEGER[2]"')
 ----
-Invalid Input Error: Failed to cast value to numerical: "x"
+db error: ERROR: Could not convert string '"x"' to INTEGER
 
 
 query
@@ -701,22 +712,18 @@ SELECT from_json(j, '"TUPLE(INTEGER, VARCHAR)"') FROM (VALUES ('[1,"a"]'::JSON),
 (1,a)
 NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 SELECT '[1, "x"]'::JSON::TUPLE(INTEGER, INTEGER)
 ----
-Conversion Error: Failed to cast value to numerical: "x"
-
-LINE 1: SELECT '[1, "x"]'::JSON::TUPLE(INTEGER, INTEGER)
-                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+db error: ERROR: Could not convert string '"x"' to INTEGER
 
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 SELECT '{"a": "x"}'::JSON::UNION(a INTEGER, b VARCHAR)
 ----
-Conversion Error: Failed to cast value to numerical: "x"
-
-LINE 1: SELECT '{"a": "x"}'::JSON::UNION(a INTEGER, b VARCHAR)
-                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+db error: ERROR: Could not convert string '"x"' to INTEGER
 
 
 query rowsort
@@ -726,7 +733,8 @@ NULL
 NULL
 POINT (1 2)
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 SELECT json_transform_strict(j, '{"g": "GEOMETRY"}') FROM (VALUES ('{"g": {"type": "Point", "coordinates": [1, 2]}}'), ('{"g": 1}')) t(j)
 ----
-Invalid Input Error: Unable to cast '1' to GEOMETRY
+db error: ERROR: Could not convert string '1' to GEOMETRY

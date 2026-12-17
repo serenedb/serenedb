@@ -144,7 +144,6 @@ class FieldWriter final : public FieldSink {
   void Commit(bytes_view term, const PostingMeta& meta);
   void AssignOrdinal();
   void FeedIndex(const BlockBuilder& block);
-  bool Append(bytes_view term, const PostingMeta& meta);
   void Cut();
   duckdb::WriteStream& Out();
   void WriteBlock(const BlockBuilder& block, const BlockRecords& records,
@@ -230,17 +229,15 @@ class FieldWriter final : public FieldSink {
   std::vector<FieldHead> _heads;
   DictIndexBuilder _index;
   bstring _key_prefix;
-  bstring _min;
+  DictTerms _terms;
   bstring _last;
   Separators _separators;
   std::vector<DictSections> _sections;
   std::vector<const BasicTermReader*> _clusters;
   size_t _next_cluster = 0;
-  PostingMeta _single;
   IndexWriter* _idx = nullptr;
   duckdb::WriteStream* _out = nullptr;
   uint64_t _docs = 0;
-  uint64_t _terms = 0;
   uint64_t _first_page = 0;
   uint32_t _blocks = 0;
   uint32_t _width = 0;

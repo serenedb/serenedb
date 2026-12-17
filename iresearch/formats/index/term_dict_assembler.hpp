@@ -22,12 +22,15 @@
 
 #include <cstdint>
 
+#include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/index/term_dict_block_writer.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
@@ -85,6 +88,53 @@ struct BlockAssembler {
   BlockRecords records;
 };
 
+struct DictTerms {
+  uint64_t count = 0;
+  bstring min;
+  PostingMeta single;
+};
+
+inline bool CountTerm(DictTerms& terms, bytes_view term,
+                      const PostingMeta& meta) {
+  if (terms.count++ != 0) {
+    return false;
+  }
+  terms.min.assign(term);
+  terms.single = meta;
+  return true;
+}
+
+inline void ClearTerms(DictTerms& terms) noexcept {
+  terms.count = 0;
+  terms.min.clear();
+}
+
+inline void BeginPostings(PostingsWriter& pw, const FieldProperties& props,
+                          TermPayloadWriter* payload,
+                          uint64_t precomputed_docs_count) {
+  pw.SetTermPayloadWriter(payload);
+  pw.BeginField(props, precomputed_docs_count);
+}
+
+inline TermCursor StartTerms(BlockAssembler& assembler,
+                             const BasicTermReader& reader,
+                             const FieldProperties& props, uint32_t width,
+                             const DictFsst* fsst, DocTee tee) {
+  assembler.records.Start(props.index_features);
+  if (fsst) {
+    assembler.encoder.StartField(*fsst, width);
+  } else {
+    assembler.encoder.StartField(reader, width);
+  }
+  TermCursor cursor{
+    .terms = reader.iterator(),
+    .tee = tee,
+    .features = props.index_features,
+  };
+  SDB_ASSERT(cursor.terms);
+  return cursor;
+}
+
 inline bool AppendTerm(BlockAssembler& assembler, bytes_view prefix,
                        bytes_view term, const PostingMeta& meta, bool owns) {
   auto& run = assembler.records.Open();
@@ -97,8 +147,24 @@ inline bool AppendTerm(BlockAssembler& assembler, bytes_view prefix,
   return true;
 }
 
+template<typename Owns, typename Cut>
+void AppendOrCut(BlockAssembler& assembler, bytes_view prefix, bytes_view term,
+                 const PostingMeta& meta, Owns&& owns, Cut&& cut) {
+  if (AppendTerm(assembler, prefix, term, meta, owns())) {
+    return;
+  }
+  SDB_ASSERT(!assembler.encoder.Empty());
+  cut();
+  [[maybe_unused]] const bool appended =
+    AppendTerm(assembler, prefix, term, meta, owns());
+  SDB_ASSERT(appended);
+}
+
 template<typename Sink>
 void SealBlock(BlockAssembler& assembler, Sink&& sink) {
+  if (assembler.encoder.Empty()) {
+    return;
+  }
   assembler.records.Close();
   const uint64_t records = assembler.records.Bytes();
   const uint64_t size = assembler.encoder.Seal(records);

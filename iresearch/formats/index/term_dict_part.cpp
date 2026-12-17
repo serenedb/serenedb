@@ -74,13 +74,10 @@ DictPart::DictPart(const FlushState& state, const BasicTermReader& terms,
   SDB_ASSERT(width == 0 ||
              !IsSubsetOf(IndexFeatures::Ranges, _props.index_features));
   _pw.Prepare(state);
-  _pw.SetTermPayloadWriter(nullptr);
-  _pw.BeginField(_props, _docs.PrecomputedDocsCount());
-  _assembler.records.Start(_props.index_features);
-  _assembler.encoder.StartField(fsst, width);
+  BeginPostings(_pw, _props, terms.PayloadWriter(),
+                _docs.PrecomputedDocsCount());
+  _cursor = StartTerms(_assembler, terms, _props, width, &fsst, {});
   AppendOrdinal(_key_prefix, ordinal, ordinal_bytes);
-  _cursor = {.terms = terms.iterator(), .features = _props.index_features};
-  SDB_ASSERT(_cursor.terms);
 }
 
 bool DictPart::Step(uint64_t budget) {
@@ -119,21 +116,15 @@ bool DictPart::FoldDocs(uint64_t& budget) {
 }
 
 void DictPart::AddTerm(bytes_view term, const PostingMeta& meta) {
-  if (_totals.terms++ == 0) {
-    _min.assign(term);
-    _single = meta;
-  }
+  CountTerm(_terms, term, meta);
   auto shifted = meta;
   shifted.doc_start += kPartBase;
   shifted.pos_start += kPartBase;
   shifted.pay_start += kPartBase;
-  const bool owns = !_first || _totals.terms > 1;
-  if (!AppendTerm(_assembler, _key_prefix, term, shifted, owns)) {
-    Cut();
-    [[maybe_unused]] const bool appended =
-      AppendTerm(_assembler, _key_prefix, term, shifted, owns);
-    SDB_ASSERT(appended);
-  }
+  const bool owns = !_first || _terms.count > 1;
+  AppendOrCut(
+    _assembler, _key_prefix, term, shifted, [owns] { return owns; },
+    [&] { Cut(); });
 }
 
 uint64_t DictPart::RetainedBytes() const noexcept {
@@ -144,9 +135,6 @@ uint64_t DictPart::RetainedBytes() const noexcept {
 }
 
 void DictPart::Cut() {
-  if (_assembler.encoder.Empty()) {
-    return;
-  }
   SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
                             uint64_t size, uint64_t records_bytes) {
     _blocks.push_back({

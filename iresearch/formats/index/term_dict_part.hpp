@@ -103,7 +103,6 @@ class DictPart {
   };
 
   struct Totals {
-    uint64_t terms = 0;
     uint64_t total_freq = 0;
     uint64_t docs_sum = 0;
     bool fsst_used = false;
@@ -117,8 +116,7 @@ class DictPart {
 
   std::vector<Block>& Blocks() noexcept { return _blocks; }
   const Totals& Stats() const noexcept { return _totals; }
-  bytes_view Min() const noexcept { return _min; }
-  const PostingMeta& Single() const noexcept { return _single; }
+  const DictTerms& Terms() const noexcept { return _terms; }
   const PostingsInputs& Inputs() const noexcept { return _inputs; }
   const PostingsBases& Sizes() const noexcept { return _sizes; }
   uint64_t RetainedBytes() const noexcept;
@@ -136,9 +134,8 @@ class DictPart {
   std::vector<Block> _blocks;
   PostingsInputs _inputs;
   PostingsBases _sizes;
-  PostingMeta _single;
+  DictTerms _terms;
   bstring _key_prefix;
-  bstring _min;
   FieldProperties _props;
   Totals _totals;
   size_t _word = 0;

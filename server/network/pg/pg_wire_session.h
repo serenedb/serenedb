@@ -162,37 +162,18 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   using Deps = PgServerContext;
 
   PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
-    : StreamTransport<PgWireSession>{exec},
+    : StreamTransport<PgWireSession>{exec, ctx.cancel, ctx.sessions},
       _tls{ctx.tls},
       _credentials{ctx.credentials},
       _allow_cleartext{ctx.allow_cleartext_without_tls},
       _require_tls{ctx.require_tls},
-      _cancel{ctx.cancel},
       _max_message{ctx.max_message_bytes},
       _active{ctx.active},
-      _sessions{ctx.sessions},
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
-
-  static void Start(std::shared_ptr<PgWireSession> session) {
-    auto& self = *session;
-    self._cancel_token = std::make_shared<CancelToken>();
-    self._cancel_token->session = session;
-    if (self._cancel) {
-      self._cancel_key = self._cancel->Register(self._cancel_token);
-    }
-    self._sessions->Consume<false>(self.Run(std::move(session)));
-    self._task->Start();
-  }
-
-  void OnStop() {
-    if (_cancel_token) {
-      _cancel_token->Cancel();
-    }
-  }
 
   void OnDeadline() { Stop(); }
 
@@ -208,6 +189,8 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<std::string> Ident();
 
  protected:
+  friend class StreamTransport<PgWireSession>;
+
   class CopyDataOutput final : public connector::CopyOutput {
    public:
     explicit CopyDataOutput(PgWireSession& session) : _session{session} {}
@@ -379,12 +362,8 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   const CredentialProvider* _credentials = nullptr;
   bool _allow_cleartext = false;
   bool _require_tls = false;
-  CancelRegistry* _cancel = nullptr;
-  std::shared_ptr<CancelToken> _cancel_token;
-  uint64_t _cancel_key = 0;
   uint32_t _max_message = kDefaultMaxMessageBytes;
   std::atomic<uint32_t>* _active = nullptr;
-  yaclib::WaitGroup<>* _sessions = nullptr;
   uint32_t _max_conn = 0;
   std::chrono::milliseconds _auth_timeout{0};
   ProxyMode _proxy = ProxyMode::Off;

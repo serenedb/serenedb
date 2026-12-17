@@ -49,14 +49,7 @@ yaclib::Future<> HttpSession::Run(std::shared_ptr<HttpSession> session) {
     }
     metrics::Sub(metrics::Gauge::HttpConnections);
   };
-  // Detach-then-Unregister on every exit path, while _conn is still alive, so
-  // a racing Cancel/Terminate can never touch a torn-down context or session.
-  absl::Cleanup cancel_guard = [this] {
-    _cancel_token->Detach();
-    if (_cancel && _cancel_key) {
-      _cancel->Unregister(_cancel_key);
-    }
-  };
+  const auto cancel_guard = CancelGuard();
   if (co_await Negotiate()) {
     _peer = Peer();
     CaptureNetwork();

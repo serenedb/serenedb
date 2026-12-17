@@ -2554,14 +2554,7 @@ yaclib::Future<> PgWireSession::Run(std::shared_ptr<PgWireSession> session) {
     }
     metrics::Sub(metrics::Gauge::PgConnections);
   };
-  // Detach-then-Unregister on every exit path, while _conn is still alive, so
-  // a racing Cancel/Terminate can never touch a torn-down context or session.
-  absl::Cleanup cancel_guard = [this] {
-    _cancel_token->Detach();
-    if (_cancel && _cancel_key) {
-      _cancel->Unregister(_cancel_key);
-    }
-  };
+  const auto cancel_guard = this->CancelGuard();
   if (co_await Negotiate()) {
     this->CaptureNetwork();
     co_await Serve();

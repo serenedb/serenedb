@@ -41,6 +41,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <yaclib/algo/wait_group.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
@@ -120,9 +121,26 @@ class StreamTransport : public TransportBase {
     Task,
   };
 
-  explicit StreamTransport(irs::network::IoExecutor& exec)
-    : _stream{exec}, _task{MakeResumer()}, _timer{exec.Context()} {
+  StreamTransport(irs::network::IoExecutor& exec, CancelRegistry* cancel,
+                  yaclib::WaitGroup<>* sessions)
+    : _stream{exec},
+      _task{MakeResumer()},
+      _cancel{cancel},
+      _sessions{sessions},
+      _timer{exec.Context()} {
     _recv.UsePool(&_recv_chunks);
+  }
+
+  // Run is the session's sole owner: Start hands it the acceptor's reference.
+  static void Start(std::shared_ptr<Session> session) {
+    auto& self = *session;
+    self._cancel_token = std::make_shared<CancelToken>();
+    self._cancel_token->session = session;
+    if (self._cancel) {
+      self._cancel_key = self._cancel->Register(self._cancel_token);
+    }
+    self._sessions->template Consume<false>(self.Run(std::move(session)));
+    self._task->Start();
   }
 
   auto& Lowest() noexcept { return _stream.Lowest(); }
@@ -161,6 +179,9 @@ class StreamTransport : public TransportBase {
   }
 
   void Stop() final {
+    if (_stopping.load(std::memory_order_acquire)) {
+      return;
+    }
     auto pin = Pin();
     if (_stopping.exchange(true, std::memory_order_acq_rel)) {
       return;
@@ -174,7 +195,9 @@ class StreamTransport : public TransportBase {
     if (auto* reader = _reader.load(std::memory_order_acquire)) {
       reader->RequestRun();
     }
-    Self().OnStop();
+    if (_cancel_token) {
+      _cancel_token->Cancel();
+    }
   }
 
  protected:
@@ -183,6 +206,18 @@ class StreamTransport : public TransportBase {
   IoPin Pin() noexcept {
     _io_pins.fetch_add(1, std::memory_order_relaxed);
     return IoPin{this};
+  }
+
+  // Detach-then-Unregister on every exit path, while the connection is still
+  // alive, so a racing Cancel/Terminate can never touch a torn-down context or
+  // session.
+  auto CancelGuard() {
+    return absl::Cleanup{[this] {
+      _cancel_token->Detach();
+      if (_cancel && _cancel_key) {
+        _cancel->Unregister(_cancel_key);
+      }
+    }};
   }
 
   bool SendBroken() const noexcept {
@@ -536,6 +571,10 @@ class StreamTransport : public TransportBase {
   std::atomic<bool> _stopping{false};
   const std::shared_ptr<CpuResumer> _task;
   SendGate _send_gate{_send_written, *_task};
+  CancelRegistry* _cancel = nullptr;
+  yaclib::WaitGroup<>* _sessions = nullptr;
+  std::shared_ptr<CancelToken> _cancel_token;
+  uint64_t _cancel_key = 0;
 
  private:
   Session& Self() noexcept { return *static_cast<Session*>(this); }

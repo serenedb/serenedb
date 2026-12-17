@@ -345,7 +345,7 @@ void FileRowSource::ProduceAhead(idx_t until) const {
 	}
 	producing = true;
 	if (!executor) {
-		executor = std::make_unique<TaskExecutor>(scheduler, TaskSchedulerType::ASYNC);
+		executor = std::make_unique<TaskExecutor>(scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	}
 	executor->ScheduleTask(std::make_unique<StreamAheadTask>(*executor, *this));
 }

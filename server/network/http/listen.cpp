@@ -35,7 +35,6 @@
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "network/connection.h"
 #include "network/http/auth.h"
 #include "network/http/router.h"
 #include "network/http/routes.h"
@@ -152,13 +151,13 @@ std::shared_ptr<const ListenOptions> ParseHttps(
 class HttpListener final : public AcceptorBase {
  public:
   HttpListener(const ListenContext& context, const ListenSpec& spec)
-    : _ssl{HttpOptions(spec).https ? MakeTls(context, spec, {.required = true})
+    : _tls{HttpOptions(spec).https ? MakeTls(context, spec, {.required = true})
                                    : nullptr},
       _cors_origins{absl::GetFlag(FLAGS_http_cors_origins)},
       _deps{.router = _router} {
     const auto& options = HttpOptions(spec);
     http::AddRoutes(_router, options.apis);
-    _deps.ssl = _ssl.get();
+    _deps.tls = _tls.get();
     _deps.credentials = context.credentials;
     _deps.active = &context.active;
     _deps.max_connections =
@@ -177,14 +176,9 @@ class HttpListener final : public AcceptorBase {
     _deps.proxy = spec.proxy;
     _deps.proxy_from = spec.proxy_from;
     _deps.auth_timeout = AuthTimeout();
-    if (_ssl) {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Ssl>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    } else {
-      _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Tcp>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    }
-    LogListening(spec, static_cast<bool>(_ssl));
+    _acceptor = std::make_shared<Acceptor<HttpSession>>(
+      context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
+    LogListening(spec, static_cast<bool>(_tls));
   }
 
   void Start() final { _acceptor->Start(); }
@@ -193,7 +187,7 @@ class HttpListener final : public AcceptorBase {
 
  private:
   HttpRouter _router;
-  std::unique_ptr<asio_ns::ssl::context> _ssl;
+  std::unique_ptr<ListenerTls> _tls;
   std::string _cors_origins;
   HttpServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;

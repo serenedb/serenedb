@@ -6,7 +6,6 @@
 
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_storage.hpp"
-#include "iresearch/postgres/postgres_binary_copy.hpp"
 #include "iresearch/postgres/postgres_secrets.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
@@ -45,14 +44,6 @@ void PgStalenessQuerySetting::OnSet(SettingCallbackInfo &info, Value &parameter)
 			throw InvalidInputException("pg_staleness_query must contain a ${SCHEMA} placeholder");
 		}
 	}
-	PostgresClearCacheFunction::ClearCacheOnSetting(info);
-}
-
-void PgArrayAsVarcharSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	PostgresClearCacheFunction::ClearCacheOnSetting(info);
-}
-
-void PgNumericAsVarcharSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	PostgresClearCacheFunction::ClearCacheOnSetting(info);
 }
 
@@ -105,9 +96,6 @@ Value PgPoolHealthCheckQuerySetting::GetDefault() {
 }
 
 void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
-	// Register the OAuth bearer token hook before any connections are made
-	PostgresInitOAuthHook();
-
 	PostgresScanFunction postgres_fun;
 	loader.AddFunction(postgres_fun);
 
@@ -128,12 +116,6 @@ void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 
 	PostgresExecuteFunction execute_func;
 	loader.AddFunction(execute_func);
-
-	PostgresBinaryCopyFunction binary_copy;
-	loader.AddFunction(binary_copy);
-
-	PostgresReadBinaryFunction read_binary_func;
-	loader.AddFunction(read_binary_func);
 
 	PostgresConfigurePoolFunction configure_pool_function;
 	loader.AddFunction(configure_pool_function);

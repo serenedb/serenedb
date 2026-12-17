@@ -35,6 +35,7 @@
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/parser/query_parser.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -47,7 +48,6 @@
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -152,10 +152,9 @@ Executor::Executor(std::string_view path)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
-    _reader{OpenIndex(::irs::DuckDBEngine::Instance().instance(),
-                      duckdb::FileSystem::GetFileSystem(
-                        ::irs::DuckDBEngine::Instance().instance()),
-                      path)} {}
+    _reader{OpenIndex(
+      ::irs::Runtime::Get().Db(),
+      duckdb::FileSystem::GetFileSystem(::irs::Runtime::Get().Db()), path)} {}
 
 Executor::Executor(tests::Reader reader)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},

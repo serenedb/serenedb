@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test the list_value function
@@ -10,8 +9,9 @@ CREATE TABLE large_list_table(a INTEGER[], b INTEGER[], c INTEGER[]);
 statement ok
 INSERT INTO large_list_table SELECT [i, i, i], [i + 1, i + 1], [i + 2] FROM range(10000) tbl(i);
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 statement ok
-SELECT LIST_VALUE(a, b, c) FROM large_list_table;
+SELECT LIST_VALUE(a, b, c)::TEXT[] FROM large_list_table;
 
 # test very large table with structs
 statement ok

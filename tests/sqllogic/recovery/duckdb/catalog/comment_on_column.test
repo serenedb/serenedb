@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -68,11 +67,12 @@ select comment from sdb_columns() where column_name='test_view_column';
 ----
 very gezellige view column
 
+# the test's own database stands in for DuckDB's comment_on_column.db, and its name changes from run to run
 query rowsort
 SELECT database_name, table_name, column_name, comment FROM sdb_columns() where internal is false
 ----
-comment_on_column	test_table	test_table_column	very gezellige column
-comment_on_column	test_view	test_view_column	very gezellige view column
+<slt:ignore>	test_table	test_table_column	very gezellige column
+<slt:ignore>	test_view	test_view_column	very gezellige view column
 
 # check some erroneous inputs
 statement error

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test that lambda functions respect query interruption via max_execution_time
@@ -20,9 +19,13 @@ CREATE TABLE interrupt_list AS SELECT list(i) AS l FROM range(1000000) t(i)
 statement ok
 SET max_execution_time=50
 
-statement error Query exceeded maximum execution time
+# serened words the timeout error as PostgreSQL's statement_timeout does
+statement error
 SELECT list_transform(l, lambda x: printf('%09d-%09d-%09d', x, x * 2 + 1, x * 3 + 2))
 FROM interrupt_list
+----
+<REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
+
 
 statement ok
 RESET max_execution_time
@@ -32,9 +35,13 @@ RESET max_execution_time
 statement ok
 SET max_execution_time=50
 
-statement error Query exceeded maximum execution time
+# as above
+statement error
 SELECT list_filter(l, lambda x: printf('%09d-%09d-%09d', x, x * 2 + 1, x * 3 + 2) LIKE '%999%')
 FROM interrupt_list
+----
+<REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
+
 
 statement ok
 RESET max_execution_time
@@ -45,9 +52,13 @@ RESET max_execution_time
 statement ok
 SET max_execution_time=50
 
-statement error Query exceeded maximum execution time
+# as above
+statement error
 SELECT list_reduce(l, lambda a, b: a + b + (b % 3))
 FROM interrupt_list
+----
+<REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
+
 
 statement ok
 RESET max_execution_time
@@ -60,10 +71,14 @@ SELECT list_transform(range(100), lambda x: x * 2)
 statement ok
 SET max_execution_time=200
 
-statement error Query exceeded maximum execution time
+# as above
+statement error
 SELECT sum(r) FROM (
   SELECT list_reduce(range(i, i + 200), lambda acc, x: acc + damerau_levenshtein(repeat('ab', 300 + x % 7), repeat('ba', 300))) AS r
   FROM range(64) t(i))
+----
+<REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
+
 
 statement ok
 RESET max_execution_time

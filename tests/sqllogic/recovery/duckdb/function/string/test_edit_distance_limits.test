@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -12,11 +11,19 @@ SELECT levenshtein(repeat('ab', 300), repeat('ba', 300)), damerau_levenshtein(re
 statement ok
 SET max_execution_time=200
 
-statement error Query exceeded maximum execution time
+# serened words a timeout as PostgreSQL's statement_timeout does
+statement error
 SELECT levenshtein(repeat('a', 300000), repeat('b', 300000))
+----
+db error: ERROR: canceling statement due to statement timeout
 
-statement error Query exceeded maximum execution time
+
+# as above
+statement error
 SELECT damerau_levenshtein(repeat('a', 16000), repeat('b', 16000))
+----
+db error: ERROR: canceling statement due to statement timeout
+
 
 statement ok
 RESET max_execution_time

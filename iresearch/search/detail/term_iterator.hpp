@@ -46,9 +46,6 @@ class WrappedTermIterator : public TermIterator {
  public:
   bytes_view value() const noexcept final { return _impl->value(); }
   const PostingMeta& cookie() const final { return _impl->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept override {
     return _impl->GetMutable(id);
   }
@@ -155,10 +152,6 @@ class BoundedTermIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
-
   bool next() final {
     if (_done) {
       return false;
@@ -232,7 +225,7 @@ class BoundedTermIterator : public SeekTermIterator {
 class ByTermIterator : public TermIterator {
  public:
   ByTermIterator(const TermReader& reader, bytes_view term)
-    : _reader{&reader}, _meta{reader.Lookup(term)} {
+    : _meta{reader.Lookup(term)} {
     _term.value = term;
   }
 
@@ -244,22 +237,9 @@ class ByTermIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _meta; }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    if (_meta.docs_count == 0) {
-      return TermPostings::empty();
-    }
-    auto it = _reader->iterator();
-    SDB_ASSERT(it);
-    if (!it->seek(_term.value)) {
-      return TermPostings::empty();
-    }
-    return it->postings(features);
-  }
-
   bool next() final { return std::exchange(_found, false); }
 
  private:
-  const TermReader* _reader;
   const PostingMeta _meta;
   TermAttr _term;
   bool _found{_meta.docs_count != 0};
@@ -314,9 +294,6 @@ class FilteredTermIterator : public TermIterator {
   }
   bytes_view value() const noexcept final { return _inner->value(); }
   const PostingMeta& cookie() const final { return _inner->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _inner->postings(features);
-  }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {
     return _inner->GetMutable(id);
   }

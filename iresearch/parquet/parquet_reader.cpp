@@ -415,7 +415,8 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
                                              ParquetColumnSchema &schema) {
 	// inner node
 	if (s_ele.type == Type::FIXED_LEN_BYTE_ARRAY && !s_ele.__isset.type_length) {
-		throw IOException("FIXED_LEN_BYTE_ARRAY requires length to be set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("FIXED_LEN_BYTE_ARRAY requires length to be set"));
 	}
 	if (s_ele.__isset.type_length) {
 		schema.type_length = NumericCast<uint32_t>(s_ele.type_length);
@@ -475,73 +476,85 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::TINYINT;
 			} else {
-				throw IOException("INT8 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT8 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::INT_16:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::SMALLINT;
 			} else {
-				throw IOException("INT16 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT16 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::INT_32:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::INTEGER;
 			} else {
-				throw IOException("INT32 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT32 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::INT_64:
 			if (s_ele.type == Type::INT64) {
 				return LogicalType::BIGINT;
 			} else {
-				throw IOException("INT64 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT64 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_8:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::UTINYINT;
 			} else {
-				throw IOException("UINT8 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT8 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_16:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::USMALLINT;
 			} else {
-				throw IOException("UINT16 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT16 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_32:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::UINTEGER;
 			} else {
-				throw IOException("UINT32 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT32 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_64:
 			if (s_ele.type == Type::INT64) {
 				return LogicalType::UBIGINT;
 			} else {
-				throw IOException("UINT64 converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT64 converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::DATE:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::DATE;
 			} else {
-				throw IOException("DATE converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("DATE converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::TIMESTAMP_MICROS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MICROS;
 			if (s_ele.type == Type::INT64) {
 				return LogicalType(ParquetTimestampLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIMESTAMP converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIMESTAMP converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::TIMESTAMP_MILLIS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MS;
 			if (s_ele.type == Type::INT64) {
 				return LogicalType(ParquetTimestampLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIMESTAMP converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIMESTAMP converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::DECIMAL:
 			if (!s_ele.__isset.precision || !s_ele.__isset.scale) {
-				throw IOException("DECIMAL requires a length and scale specifier!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("DECIMAL requires a length and scale specifier!"));
 			}
 			schema.type_scale = NumericCast<uint32_t>(s_ele.scale);
 			if (s_ele.precision > DecimalType::MaxWidth()) {
@@ -560,8 +573,9 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 				schema.type_info = ParquetExtraTypeInfo::DECIMAL_INT64;
 				break;
 			default:
-				throw IOException(
-				    "DECIMAL converted type can only be set for value of Type::(FIXED_LEN_)BYTE_ARRAY/INT32/INT64");
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				    ERR_MSG("DECIMAL converted type can only be set for value of Type::(FIXED_LEN_)BYTE_ARRAY/INT32/INT64"));
 			}
 			return LogicalType::DECIMAL(s_ele.precision, s_ele.scale);
 		case ConvertedType::UTF8:
@@ -571,21 +585,24 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 			case Type::FIXED_LEN_BYTE_ARRAY:
 				return LogicalType::VARCHAR;
 			default:
-				throw IOException("UTF8 converted type can only be set for Type::(FIXED_LEN_)BYTE_ARRAY");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UTF8 converted type can only be set for Type::(FIXED_LEN_)BYTE_ARRAY"));
 			}
 		case ConvertedType::TIME_MILLIS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MS;
 			if (s_ele.type == Type::INT32) {
 				return LogicalType(ParquetTimeLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIME_MILLIS converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIME_MILLIS converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::TIME_MICROS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MICROS;
 			if (s_ele.type == Type::INT64) {
 				return LogicalType(ParquetTimeLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIME_MICROS converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIME_MICROS converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::INTERVAL:
 			return LogicalType::INTERVAL;
@@ -596,7 +613,8 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 		case ConvertedType::LIST:
 		case ConvertedType::BSON:
 		default:
-			throw IOException("Unsupported converted type (%d)", (int32_t)s_ele.converted_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported converted type (", static_cast<int32_t>(s_ele.converted_type), ")"));
 		}
 	} else {
 		// no converted type set
@@ -1045,10 +1063,10 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 
 		if (is_map_kv) {
 			if (child_schemas.size() != 2) {
-				throw IOException("MAP_KEY_VALUE requires two children");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("MAP_KEY_VALUE requires two children"));
 			}
 			if (!is_repeated) {
-				throw IOException("MAP_KEY_VALUE needs to be repeated");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("MAP_KEY_VALUE needs to be repeated"));
 			}
 			auto result_type = LogicalType::MAP(child_schemas[0].type, child_schemas[1].type);
 			std::vector<ParquetColumnSchema> map_children;
@@ -1120,10 +1138,12 @@ std::unique_ptr<ParquetColumnSchema> ParquetReader::ParseSchema(ClientContext &c
 	idx_t next_file_idx = 0;
 
 	if (file_meta_data->schema.empty()) {
-		throw IOException("Failed to read Parquet file \"%s\": no schema elements found", file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Failed to read Parquet file \"", file.path, "\": no schema elements found"));
 	}
 	if (file_meta_data->schema[0].num_children == 0) {
-		throw IOException("Failed to read Parquet file \"%s\": root schema element has no children", file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Failed to read Parquet file \"", file.path, "\": root schema element has no children"));
 	}
 	auto root = ParseSchemaRecursive(0, 0, 0, next_schema_idx, next_file_idx, context);
 	if (!StructType::IsStruct(root.type)) {
@@ -2107,11 +2127,12 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(ClientContext &cont
 
 		if (to_scan_compressed_bytes > total_row_group_span) {
 			if (!state.file_handle->OnDiskFile()) {
-				throw IOException(
-				    "The parquet file '%s' seems to have incorrectly set page offsets. This interferes with the "
-				    "prefetching optimization. SereneDB may still be able to scan this file by manually disabling the "
-				    "prefetching mechanism using: 'SET disable_parquet_prefetching=true'.",
-				    GetFileName());
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				    ERR_MSG("The parquet file '", GetFileName(),
+				            "' seems to have incorrectly set page offsets. This interferes with the prefetching "
+				            "optimization. SereneDB may still be able to scan this file by manually disabling the "
+				            "prefetching mechanism using: 'SET disable_parquet_prefetching=true'."));
 			}
 			// broken page offsets cannot be prefetched, local files fall back to synchronous reads
 			state.prefetch_mode = false;

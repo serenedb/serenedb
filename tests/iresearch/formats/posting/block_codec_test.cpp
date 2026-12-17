@@ -353,6 +353,33 @@ TEST(BlockCodecTest, DocsFirstBlockOfTerm) {
   }
 }
 
+TEST(BlockCodecTest, BitsetsFromEveryOffsetInAWord) {
+  std::mt19937 rng{47};
+  constexpr irs::doc_id_t kWord = 1 << 20;
+  for (irs::doc_id_t prev = kWord - 1; prev != kWord + 63; ++prev) {
+    uint32_t bitsets = 0;
+    for (const uint32_t every : {2U, 3U, 5U}) {
+      for (const uint32_t len : {bc::kBlock, 100U, 33U}) {
+        std::vector<irs::doc_id_t> docs(len);
+        irs::doc_id_t doc = prev;
+        for (auto& d : docs) {
+          doc += rng() % every == 0 ? 2 : 1;
+          d = doc;
+        }
+        Buffer encoded;
+        const auto size =
+          len == bc::kBlock
+            ? Encoder::EncodeDeltaBlock(docs.data(), prev, encoded.data())
+            : Encoder::EncodeDeltaTail(docs.data(), len, prev, encoded.data());
+        ASSERT_LE(size, bc::kMaxBlockBytes);
+        bitsets += bc::IsTokenBitset(encoded[0]);
+        CheckDocs(docs, prev, {});
+      }
+    }
+    EXPECT_LE(3U, bitsets) << "prev " << prev;
+  }
+}
+
 TEST(BlockCodecTest, ValuesRoundTrip) {
   std::mt19937 rng{46};
   for (const auto& options : AllOptions()) {

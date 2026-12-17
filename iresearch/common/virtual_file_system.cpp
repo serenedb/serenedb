@@ -37,8 +37,9 @@ std::unique_ptr<MemoryMappedFile> VirtualFileSystem::MemoryMapFile(const OpenFil
 	return FindFileSystem(path.path).MemoryMapFile(path, flags, options, opener);
 }
 
-std::shared_ptr<InputFile> VirtualFileSystem::OpenBlockFile(const std::string &path) {
-	return FindFileSystem(path).OpenBlockFile(path);
+std::shared_ptr<InputFile> VirtualFileSystem::OpenBlockFile(const std::string &path,
+                                                       optional_ptr<const WrittenFile> written) {
+	return FindFileSystem(path).OpenBlockFile(path, written);
 }
 
 std::unique_ptr<FileWriter> VirtualFileSystem::OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener) {

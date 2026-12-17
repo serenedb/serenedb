@@ -23,9 +23,10 @@ std::unique_ptr<MemoryMappedFile> OpenerFileSystem::MemoryMapFile(const OpenFile
 	return GetFileSystem().MemoryMapFile(path, flags, options, GetOpener());
 }
 
-std::shared_ptr<InputFile> OpenerFileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> OpenerFileSystem::OpenBlockFile(const std::string &path,
+                                                      optional_ptr<const WrittenFile> written) {
 	VerifyCanAccessFile(path, RoleCapability::ReadServerFiles);
-	return GetFileSystem().OpenBlockFile(path);
+	return GetFileSystem().OpenBlockFile(path, written);
 }
 
 std::unique_ptr<FileWriter> OpenerFileSystem::OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener) {

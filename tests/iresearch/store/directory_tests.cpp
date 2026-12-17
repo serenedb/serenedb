@@ -4221,7 +4221,9 @@ TEST_P(DirectoryTestCase, large_writes_between_buffered_bytes_round_trip) {
     ASSERT_EQ(written.size(), out->Position());
   }
   EXPECT_EQ(static_cast<uint32_t>(crc), out->Checksum());
-  const auto in_file = irs::format_utils::CloseOutput(*out);
+  out->Close();
+  const auto in_file =
+    out->fs.OpenInputFile(out->path, duckdb::MappedFileAccess::RANDOM);
   ASSERT_EQ(written.size(), in_file->GetSize());
   duckdb::InputFileReader in{*in_file};
   std::vector<irs::byte_type> read(written.size());
@@ -4262,7 +4264,9 @@ TEST_P(DirectoryTestCase, closed_output_reads_what_was_written) {
   auto out = _dir->Create("finish");
   ASSERT_FALSE(!out);
   out->WriteData(data.data(), data.size());
-  const auto in_file = irs::format_utils::CloseOutput(*out);
+  out->Close();
+  const auto in_file =
+    out->fs.OpenInputFile(out->path, duckdb::MappedFileAccess::RANDOM);
   ASSERT_EQ(data.size(), in_file->GetSize());
   duckdb::InputFileReader in{*in_file};
   std::vector<irs::byte_type> read(data.size());
@@ -4277,6 +4281,19 @@ TEST_P(DirectoryTestCase, closed_output_reads_what_was_written) {
   std::vector<irs::byte_type> again(data.size());
   again_in.ReadData(again.data(), again.size());
   EXPECT_EQ(0, std::memcmp(again.data(), data.data(), data.size()));
+}
+
+TEST_P(DirectoryTestCase, a_second_close_gives_no_tag) {
+  auto out = _dir->Create("twice");
+  ASSERT_FALSE(!out);
+  const irs::byte_type byte = 1;
+  out->WriteData(&byte, 1);
+  out->Close();
+  EXPECT_TRUE(out->Close().empty());
+  auto& fs = out->fs;
+  const auto writer = fs.OpenFileWriter(fs.JoinPath(_dir->Root(), "raw"));
+  writer->Close();
+  EXPECT_TRUE(writer->Close().empty());
 }
 
 TEST_P(DirectoryTestCase, evict_keeps_contents) {

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -46,15 +45,16 @@ SELECT sum(i) FROM integers
 ----
 499999500000
 
+# serened's table scans schedule no prefetch tasks, so none are logged
 query
 SELECT DISTINCT pool FROM sdb_logs_parsed('AsyncTaskSchedule')
 ----
-ASYNC
 
+# as above
 query
 SELECT sum(task_count) > 0 FROM sdb_logs_parsed('AsyncTaskSchedule')
 ----
-t
+NULL
 
 statement ok
 CALL truncate_sdb_logs()

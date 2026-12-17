@@ -103,14 +103,15 @@ void BufferedFileWriter::Flush() {
 	CloseWindow();
 }
 
-void BufferedFileWriter::Close() {
+std::string BufferedFileWriter::Close() {
 	if (!writer) {
-		return;
+		return {};
 	}
 	Flush();
-	writer->Close();
+	auto version_tag = writer->Close();
 	writer.reset();
 	handle = nullptr;
+	return version_tag;
 }
 
 void BufferedFileWriter::Sync() {

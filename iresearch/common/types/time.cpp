@@ -102,6 +102,27 @@ bool Time::TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &tim
 	return true;
 }
 
+static bool TryParseClockField(const char *buf, idx_t len, idx_t &pos, int32_t &value,
+                               optional_ptr<TextFailure> failure) {
+	if (!Date::ParseDoubleDigit(buf, len, pos, value)) {
+		return false;
+	}
+	const auto end = pos;
+	auto full = value;
+	for (; pos < len && absl::ascii_isdigit(buf[pos]); pos++) {
+		if (full < 60) {
+			full = full * 10 + (buf[pos] - '0');
+		}
+	}
+	if (full >= 60) {
+		if (failure) {
+			*failure = TextFailure::RANGE;
+		}
+		return false;
+	}
+	return pos == end;
+}
+
 // string format is hh:mm:ss.microsecondsZ
 // microseconds and Z are optional
 // ISO 8601
@@ -139,6 +160,9 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 		if (digits-- > 0) {
 			hour = hour * 10 + (buf[pos] - '0');
 		} else {
+			if (failure) {
+				*failure = TextFailure::RANGE;
+			}
 			return false;
 		}
 	}
@@ -156,16 +180,8 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 	idx_t sep_pos = pos;
 	if (pos == len && !strict) {
 		min = 0;
-	} else {
-		if (!Date::ParseDoubleDigit(buf, len, pos, min)) {
-			return false;
-		}
-		if (min < 0 || min >= 60) {
-			if (failure) {
-				*failure = TextFailure::RANGE;
-			}
-			return false;
-		}
+	} else if (!TryParseClockField(buf, len, pos, min, failure)) {
+		return false;
 	}
 
 	if (pos > len) {
@@ -185,16 +201,8 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 
 		if (pos == len && !strict) {
 			sec = 0;
-		} else {
-			if (!Date::ParseDoubleDigit(buf, len, pos, sec)) {
-				return false;
-			}
-			if (sec < 0 || sec >= 60) {
-				if (failure) {
-					*failure = TextFailure::RANGE;
-				}
-				return false;
-			}
+		} else if (!TryParseClockField(buf, len, pos, sec, failure)) {
+			return false;
 		}
 	}
 

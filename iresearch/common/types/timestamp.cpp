@@ -316,16 +316,14 @@ static bool TryParsePostgresUTCOffset(const char *str, idx_t &pos, idx_t len, in
 	}
 	int64_t minutes = 0;
 	int64_t seconds = 0;
+	bool complete = true;
 	if (curpos < len && str[curpos] == ':') {
 		curpos++;
 		if (read_digits(minutes) == 0) {
-			return false;
-		}
-		if (curpos < len && str[curpos] == ':') {
+			complete = false;
+		} else if (curpos < len && str[curpos] == ':') {
 			curpos++;
-			if (read_digits(seconds) == 0) {
-				return false;
-			}
+			complete = read_digits(seconds) != 0;
 		}
 	} else if (digits > 2) {
 		minutes = hours % 100;
@@ -335,6 +333,9 @@ static bool TryParsePostgresUTCOffset(const char *str, idx_t &pos, idx_t len, in
 		if (failure) {
 			*failure = TextFailure::DISPLACEMENT;
 		}
+		return false;
+	}
+	if (!complete) {
 		return false;
 	}
 	hh = sign * UnsafeNumericCast<int>(hours);

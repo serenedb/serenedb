@@ -294,7 +294,12 @@ interval_parse_time : {
 	// parse the remainder of the time as a Time type
 	dtime_t time;
 	idx_t pos;
-	if (!Time::TryConvertInterval(str + start_pos, len - start_pos, pos, time)) {
+	auto failure = TextFailure::SYNTAX;
+	if (!Time::TryConvertInterval(str + start_pos, len - start_pos, pos, time, false, nullptr, &failure)) {
+		const bool signed_field = start_pos > 0 && (str[start_pos - 1] == '-' || str[start_pos - 1] == '+');
+		if (failure == TextFailure::RANGE && !signed_field) {
+			AssignFieldOverflowErrorOrThrow(input, parameters);
+		}
 		return false;
 	}
 	if (!IntervalTryAddition<int64_t>(input, result.micros, negative ? -time.value : time.value, 1, parameters)) {

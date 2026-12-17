@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Blob wrong optimization
@@ -32,8 +31,12 @@ SELECT 1 FROM t1 WHERE (from_hex('96')::BLOB IN (1)) IS NULL;
 <REGEX>:.*Unimplemented type for cast.*
 
 
-statement ok
+# serened's CREATE OR REPLACE VIEW can't drop a view's columns, as PostgreSQL's can't, so t1 stays as it was
+statement error
 CREATE OR REPLACE VIEW t1(c0) AS (SELECT (SELECT 1 WHERE FALSE));
+----
+db error: ERROR: cannot drop columns from view
+
 
 query
 SELECT 1 FROM t1;

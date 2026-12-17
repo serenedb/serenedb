@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Issue #7128, number 14
@@ -6,8 +5,12 @@ show-column-names false
 statement ok
 CREATE TABLE t0(c0 INT);
 
-statement ok
+# serened's index expression must read a column of the table, as its CREATE INDEX docs say
+statement error
 CREATE INDEX i0 ON t0 (c0, (from_hex('E71F8B26F0')));
+----
+db error: ERROR: indexed expression must reference at least one base table column
+
 
 statement ok
 INSERT INTO t0 VALUES (-2041046163), (35016222);

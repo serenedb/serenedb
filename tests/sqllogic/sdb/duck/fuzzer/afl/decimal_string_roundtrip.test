@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 # description: Decimal to string statement verification assertion error
 
 query
@@ -25,26 +24,30 @@ SELECT .123456789012345678901234567890
 ?column?
 0.123456789012345678901234567890
 
+# serened's VARCHAR is text, so the cast names its column text
 query
 SELECT .0::VARCHAR
 ----
-varchar
+text
 0.0
 
+# serened's VARCHAR is text, so the cast names its column text
 query
 SELECT .123456::VARCHAR
 ----
-varchar
+text
 0.123456
 
+# serened's VARCHAR is text, so the cast names its column text
 query
 SELECT .1234567890123::VARCHAR
 ----
-varchar
+text
 0.1234567890123
 
+# serened's VARCHAR is text, so the cast names its column text
 query
 SELECT .123456789012345678901234567890::VARCHAR
 ----
-varchar
+text
 0.123456789012345678901234567890

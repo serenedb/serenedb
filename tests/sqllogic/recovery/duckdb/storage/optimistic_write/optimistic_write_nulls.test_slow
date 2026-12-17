@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -49,5 +48,9 @@ query
 SELECT SUM(a), COUNT(a), COUNT(*) FROM test
 ----
 833332166667	1666666	2000000
+
+# the import dropped DuckDB's load of a new database for each iteration, so the next one creates test again
+statement ok
+DROP TABLE test
 
 endloop

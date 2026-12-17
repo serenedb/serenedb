@@ -196,6 +196,9 @@ AREAS = [
     ("window/test_window_tpcds.test", "sdb",
      "serened's avg returns double precision (serenedb/serenedb#1435) and its DECIMAL without a precision prints "
      "ten fractional digits"),
+    ("storage/concurrent_wal/concurrent_checkpoint_abort.test_slow", "drop", "feature removed in #2983: DuckDB database files"),
+    ("storage/encryption/temp_files/temp_directory_enable_external_access.test", "drop", "feature removed in #2983: DuckDB database files"),
+    ("storage/prefetch/prefetch_run_size_cap.test", "drop", "feature removed in #2983: DuckDB database files"),
     ("trigger/trigger_before_after_mixed.test", "sdb",
      "serened's AFTER statement trigger reads its table as it was before the statement (serenedb/serenedb#2196)"),
     ("trigger/trigger_for_each_row.test", "sdb",

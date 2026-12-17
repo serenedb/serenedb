@@ -37,28 +37,21 @@
 namespace irs {
 
 struct MergedPostingsInput {
-  TermPostings::ptr it;
+  TermPostings* it;
   const DocRemap* remap;
-  size_t source;
 };
 
 template<typename Inputs>
-void RefillPostings(std::vector<MergedPostingsInput>& itrs, Inputs& inputs,
-                    std::span<const size_t> group, IndexFeatures features) {
-  const auto* const empty = TermPostings::empty().get();
-  for (auto& entry : itrs) {
-    if (entry.it.get() != empty) {
-      inputs[entry.source].postings = std::move(entry.it);
-    }
-  }
+void OpenTermPostings(std::vector<MergedPostingsInput>& itrs, Inputs& inputs,
+                      std::span<const size_t> group) {
   itrs.clear();
   itrs.reserve(group.size());
   for (const auto i : group) {
     auto& input = inputs[i];
     SDB_ASSERT(input.it);
-    auto it = input.it->ReusePostings(features, std::move(input.postings));
-    SDB_ASSERT(it);
-    itrs.emplace_back(std::move(it), input.remap, i);
+    SDB_ASSERT(input.postings);
+    input.postings->Reset(input.it->cookie());
+    itrs.push_back({.it = input.postings.get(), .remap = input.remap});
   }
 }
 
@@ -72,7 +65,7 @@ class CompoundPostings : public TermPostings {
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
              IndexFeatures features) {
-    RefillPostings(_iterators, inputs, group, features);
+    OpenTermPostings(_iterators, inputs, group);
     _current_itr = 0;
     _at = 0;
     _size = 0;
@@ -117,7 +110,7 @@ class SortedPostings : public TermPostings {
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
              IndexFeatures features) {
-    RefillPostings(_iterators, inputs, group, features);
+    OpenTermPostings(_iterators, inputs, group);
     _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
     _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
     _cursors.resize(_iterators.size());
@@ -194,7 +187,7 @@ class ReorderedPostings : public TermPostings {
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
              IndexFeatures features) {
-    RefillPostings(_iterators, inputs, group, features);
+    OpenTermPostings(_iterators, inputs, group);
     _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
     _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
     _has_offs = _has_pos && IsSubsetOf(IndexFeatures::Offs, features);

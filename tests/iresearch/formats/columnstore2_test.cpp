@@ -71,11 +71,8 @@ namespace {
 // apply to the new cs, so the parameter is unused.
 class Columnstore2TestCase : public ::testing::TestWithParam<bool> {
  protected:
-  tests::IndexDir _dir{::irs::DuckDBEngine::Instance().instance(),
-                       TestEnv::MemoryRoot()};
-  duckdb::DatabaseInstance& Db() {
-    return ::irs::DuckDBEngine::Instance().instance();
-  }
+  tests::IndexDir _dir{::irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
 
   // Open a BLOB column and write every doc in [lo, hi] as an empty BLOB
   // (validity bit = present, payload = empty bytes) -- the new-cs analog
@@ -509,9 +506,7 @@ TEST_P(Columnstore2TestCase, sparse_mask_column) {
   }
 }
 
-// Sparse column with per-doc string payload. The old `_m` suffix was the
-// "managed resource" variant -- TestResourceManager hooks; new cs has no
-// equivalent, so the scenario reduces to "round-trips sparse + payload".
+// Sparse column with per-doc string payload: round-trips sparse + payload.
 // Covers (a) stateful per-doc reads, (b) stateless strided reads, and
 // (c) iterate-all consistency, (d) random-order point access (reverse +
 // scrambled, x2 readers), (e) boundary docs (min / last_valid / past-end),

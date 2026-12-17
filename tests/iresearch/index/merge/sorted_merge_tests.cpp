@@ -41,8 +41,8 @@
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -329,7 +329,7 @@ class SortedMergeTest : public ::testing::Test {
     _merged = nullptr;
     _doc_map.clear();
     for (const auto* input : inputs) {
-      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(input);
     }
     _planned =
       PlanMerge(out, {.field_options = &_field_options, .sort = &spec});
@@ -374,7 +374,7 @@ class SortedMergeTest : public ::testing::Test {
   tests::Reader _reader;
   irs::FunctionFieldOptions _field_options{
     PlainColumns, irs::tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
-  irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
   SegmentPtr _merged;
   std::optional<irs::MergePlan> _plan;
@@ -518,13 +518,13 @@ TEST_F(SortedMergeTest, PartitionsExpandedOnSeveralThreadsGiveOneOrder) {
   RemoveTerms(*_writer, kIdField, removed);
   const auto inputs = Snapshot();
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
-  irs::MergeDocMap serial_map{{irs::IResourceManager::gNoop}};
-  irs::MergeDocMap split_map{{irs::IResourceManager::gNoop}};
-  irs::MergeDocMap stopped_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap serial_map;
+  irs::MergeDocMap split_map;
+  irs::MergeDocMap stopped_map;
   for (const auto* input : inputs) {
-    serial_map.emplace_back(input, irs::IResourceManager::gNoop);
-    split_map.emplace_back(input, irs::IResourceManager::gNoop);
-    stopped_map.emplace_back(input, irs::IResourceManager::gNoop);
+    serial_map.emplace_back(input);
+    split_map.emplace_back(input);
+    stopped_map.emplace_back(input);
   }
   irs::KeyOrder serial{serial_map, spec, nullptr};
   ASSERT_TRUE(OrderKeys(serial, 1));
@@ -579,11 +579,11 @@ TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
   const std::vector<irs::SortKey> spec{
     {.column = kText},
     {.column = kBigint, .order = duckdb::OrderType::DESCENDING}};
-  irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
-  irs::MergeDocMap stopped_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap map;
+  irs::MergeDocMap stopped_map;
   for (const auto* input : inputs) {
-    map.emplace_back(input, irs::IResourceManager::gNoop);
-    stopped_map.emplace_back(input, irs::IResourceManager::gNoop);
+    map.emplace_back(input);
+    stopped_map.emplace_back(input);
   }
   irs::KeyOrder order{map, spec, nullptr, false};
   ASSERT_TRUE(OrderKeys(order, 1));
@@ -643,9 +643,9 @@ TEST_F(SortedMergeTest, UnsortedInputsWithoutTheKeySortItAsNull) {
   const auto inputs = Snapshot();
   const std::vector<irs::SortKey> spec{
     {.column = kDouble, .null_order = duckdb::OrderByNullType::NULLS_FIRST}};
-  irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap map;
   for (const auto* input : inputs) {
-    map.emplace_back(input, irs::IResourceManager::gNoop);
+    map.emplace_back(input);
   }
   irs::KeyOrder order{map, spec, nullptr, false};
   ASSERT_TRUE(OrderKeys(order, 1));
@@ -729,9 +729,9 @@ TEST_F(SortedMergeTest, UnsortedInputsLargerThanARunMergeTheirSortedRuns) {
   const std::vector<irs::SortKey> by_bigint{{.column = kBigint}};
   for (const auto* spec : {&by_text, &by_bigint}) {
     SCOPED_TRACE(spec == &by_text ? "text" : "bigint");
-    irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
+    irs::MergeDocMap map;
     for (const auto* input : inputs) {
-      map.emplace_back(input, irs::IResourceManager::gNoop);
+      map.emplace_back(input);
     }
     irs::KeyOrder order{map, *spec, nullptr, false};
     size_t steps = 0;
@@ -807,9 +807,9 @@ TEST_F(SortedMergeTest, KeyOrderMapsAtMostAStepOfDocsAtATime) {
   const std::vector<irs::SortKey> by_missing{{.column = kMissing}};
   for (const auto* spec : {&by_bigint, &by_missing}) {
     SCOPED_TRACE(spec == &by_bigint ? "presorted" : "without key");
-    irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
+    irs::MergeDocMap map;
     for (const auto* input : inputs) {
-      map.emplace_back(input, irs::IResourceManager::gNoop);
+      map.emplace_back(input);
     }
     const auto mapped = [&] {
       uint64_t docs = 0;
@@ -1090,44 +1090,6 @@ TEST_F(SortedMergeTest, EveryCancellationStopsTheMerge) {
   EXPECT_LT(2, stopped);
 }
 
-TEST_F(SortedMergeTest, DocMapsThatCannotBeChargedRefuseTheMerge) {
-  AddSegment(Keys(0, 2, 10));
-  AddSegment(Keys(1, 2, 10));
-  const auto inputs = Snapshot();
-  const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
-  SimpleMemoryAccounter refusing;
-  refusing.result = false;
-  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
-  for (const auto* input : inputs) {
-    doc_map.emplace_back(input, refusing);
-  }
-  const auto out = MemoryDir();
-  const auto planned =
-    PlanMerge(out, {.field_options = &_field_options, .sort = &spec});
-  irs::MergePlan plan{
-    out.Directory(), *planned.tracker, doc_map, planned.options, {}};
-  EXPECT_THROW(PreparePlan(plan, 1), std::runtime_error);
-}
-
-TEST_F(SortedMergeTest, AnOrderThatCannotBeChargedRefusesTheMerge) {
-  AddSegment(Keys(0, 2, 10));
-  AddSegment(Keys(1, 2, 10));
-  const auto inputs = Snapshot();
-  const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
-  SimpleMemoryAccounter refusing;
-  irs::MergeDocMap doc_map{{refusing}};
-  for (const auto* input : inputs) {
-    doc_map.emplace_back(input, irs::IResourceManager::gNoop);
-  }
-  refusing.result = false;
-  const auto out = MemoryDir();
-  const auto planned =
-    PlanMerge(out, {.field_options = &_field_options, .sort = &spec});
-  irs::MergePlan plan{
-    out.Directory(), *planned.tracker, doc_map, planned.options, {}};
-  EXPECT_THROW(PreparePlan(plan, 1), std::runtime_error);
-}
-
 TEST_F(SortedMergeTest, InputsWithoutAColumnStoreSortAsNulls) {
   AddSegment(Keys(0, 2, 300), true);
   AddSegment(Keys(1, 2, 300), true);
@@ -1307,7 +1269,7 @@ TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
     _merged = nullptr;
     _doc_map.clear();
     for (const auto* input : inputs) {
-      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(input);
     }
     _planned = PlanMerge(out, {.field_options = &options, .sort = &spec});
     auto& plan = _plan.emplace(out.Directory(), *_planned.tracker, _doc_map,
@@ -1567,7 +1529,7 @@ class SortedMergeListTest : public ::testing::TestWithParam<bool> {};
 TEST_P(SortedMergeListTest, RepeatedListsKeepTheirValues) {
   constexpr irs::field_id kKey = 3000;
   const bool interleaved = GetParam();
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   const auto dir = MemoryDir();
   auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
   for (int64_t s = 0; s != 2; ++s) {

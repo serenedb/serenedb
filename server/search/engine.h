@@ -35,10 +35,12 @@
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
-namespace sdb {
+namespace irs {
 
 class Runtime;
 
+}  // namespace irs
+namespace sdb {
 namespace search {
 
 class Store;
@@ -90,7 +92,7 @@ class SearchEngine final {
  public:
   inline static SearchEngine* gInstance = nullptr;
 
-  explicit SearchEngine(Runtime& runtime);
+  explicit SearchEngine(irs::Runtime& runtime);
   ~SearchEngine() {
     if (gInstance == this) {
       gInstance = nullptr;
@@ -122,7 +124,7 @@ class SearchEngine final {
   void LeaveMerge() noexcept;
 
  private:
-  Runtime& _runtime;
+  irs::Runtime& _runtime;
   irs::Workers _build_workers;
   std::shared_ptr<duckdb::SchedulerAccount> _merge_account;
   MergeContexts _merges;

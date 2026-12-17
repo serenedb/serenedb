@@ -473,7 +473,8 @@ def test_exit_hint_after_failure(shell):
     result = test.run()
     assert result.status_code == 1
     result.check_stderr(
-        "\nhint: -agent renders errors as JSON and results compactly for AI coding agents (duckdb -help lists all options)"
+        "\nhint: -agent renders errors as JSON and results compactly for AI coding agents (serenedb shell -help lists "
+        "all options)"
     )
 
 def test_no_exit_hint_on_success(shell):

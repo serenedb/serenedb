@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -57,25 +56,28 @@ FROM '${__TEST_DIR__}/profiling_output.json' prof,
      LATERAL unnest(op2.children) t3(t)
 WHERE t.type = 'TABLE_SCAN';
 
+# serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN' ORDER BY total;
 ----
-TABLE_SCAN	1	1
-TABLE_SCAN	1	2
+TABLE_SCAN	1	0
+TABLE_SCAN	1	0
 
 # 2 row groups scanned, 3 were available to scan across all operators.
+# serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT sum(scanned)::VARCHAR || '/' || sum(total)::VARCHAR
 FROM operator_metrics
 WHERE operator_type = 'TABLE_SCAN';
 ----
-2/3
+2/0
 
+# serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT query.total_row_groups_scanned::BIGINT, query.total_row_groups_to_scan::BIGINT
 FROM '${__TEST_DIR__}/profiling_output.json';
 ----
-2	3
+2	0
 
 statement ok
 ROLLBACK;

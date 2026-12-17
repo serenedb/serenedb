@@ -21,6 +21,7 @@
 #pragma once
 
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -151,6 +152,31 @@ inline std::unique_ptr<PostingsCursor> Docs(
   irs::TermPostings::ptr postings,
   irs::IndexFeatures features = irs::IndexFeatures::None) {
   return std::make_unique<PostingsCursor>(std::move(postings), features);
+}
+
+inline irs::TermPostings::ptr PostingsOf(const irs::PostingsReader& reader,
+                                         irs::IndexFeatures field_features,
+                                         irs::IndexFeatures features,
+                                         const irs::PostingMeta& meta,
+                                         bool has_score_bounds) {
+  auto cursor = irs::PostingsReader::Open(reader.Handles(), field_features,
+                                          features, has_score_bounds);
+  cursor->Reset(meta);
+  return cursor;
+}
+
+inline irs::TermPostings::ptr PostingsOf(
+  const irs::TermReader& field, const irs::PostingMeta& meta,
+  irs::IndexFeatures features = irs::IndexFeatures::None) {
+  auto cursor = irs::OpenPostings(field, features);
+  cursor->Reset(meta);
+  return cursor;
+}
+
+inline std::unique_ptr<PostingsCursor> Docs(
+  const irs::TermReader& field, const irs::PostingMeta& meta,
+  irs::IndexFeatures features = irs::IndexFeatures::None) {
+  return Docs(PostingsOf(field, meta, features), features);
 }
 
 }  // namespace tests

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3097
 show-column-names false
 
 # description: Test $variable syntax as shorthand for getvariable()
@@ -6,51 +5,114 @@ show-column-names false
 statement ok
 SET VARIABLE animal = 'duck'
 
+skipif pg-wire-extended
 query
 SELECT $animal
 ----
 duck
 
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $animal
+----
+expected 1 parameters but got 0
+
+
 # $variable and getvariable() return the same value
+skipif pg-wire-extended
 query
 SELECT $animal = getvariable('animal')
 ----
 t
 
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $animal = getvariable('animal')
+----
+expected 1 parameters but got 0
+
+
 statement ok
 SET VARIABLE x = 42
 
+skipif pg-wire-extended
 query
 SELECT $x + 1
 ----
 43
 
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $x + 1
+----
+expected 1 parameters but got 0
+
+
 statement ok
 SET VARIABLE greeting = 'hello'
 
+skipif pg-wire-extended
 query
 SELECT $x, $greeting
 ----
 42	hello
 
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $x, $greeting
+----
+expected 2 parameters but got 0
+
+
 statement ok
 SET VARIABLE animal = 'goose'
 
+skipif pg-wire-extended
 query
 SELECT $animal
 ----
 goose
 
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $animal
+----
+expected 1 parameters but got 0
+
+
 # RESET clears the variable — $variable should fail without a value
 statement ok
 RESET VARIABLE animal
 
+skipif pg-wire-extended
 statement error Values were not provided
 SELECT $animal
 
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+statement error
+SELECT $animal
+----
+expected 1 parameters but got 0
+
+
 # $variable with non-existent variable gives a clear error
+skipif pg-wire-extended
 statement error Values were not provided
 SELECT $does_not_exist
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+statement error
+SELECT $does_not_exist
+----
+expected 1 parameters but got 0
+
 
 # PREPARE with $param — variable serves as default value
 statement ok
@@ -165,16 +227,34 @@ INSERT INTO t VALUES (1), (2), (3), (4), (5)
 statement ok
 SET VARIABLE threshold = 3
 
+skipif pg-wire-extended
 query
 SELECT i FROM t WHERE i > $threshold ORDER BY i
 ----
 4
 5
 
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT i FROM t WHERE i > $threshold ORDER BY i
+----
+expected 1 parameters but got 0
+
+
+skipif pg-wire-extended
 query
 SELECT count(*) FROM t WHERE i <= $threshold
 ----
 3
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT count(*) FROM t WHERE i <= $threshold
+----
+expected 1 parameters but got 0
+
 
 # PREPARE using $variable in WHERE
 statement ok
@@ -197,8 +277,16 @@ EXECUTE filter_stmt(threshold := 1)
 statement ok
 SET VARIABLE limit_val = 2
 
+skipif pg-wire-extended
 query
 SELECT i FROM t ORDER BY i LIMIT $limit_val
 ----
 1
 2
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT i FROM t ORDER BY i LIMIT $limit_val
+----
+expected 1 parameters but got 0

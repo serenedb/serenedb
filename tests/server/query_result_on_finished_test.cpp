@@ -26,11 +26,11 @@
 #include <functional>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/execution/executor.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/interrupt.hpp>
@@ -157,8 +157,8 @@ duckdb::DuckDB GatedInstance(bool fail) {
   duckdb::DBConfig config;
   config.options.maximum_threads = 4;
   auto db = app::NewInstance(config);
-  duckdb::ExtensionLoader loader{*db.instance, "finish_gate"};
-  loader.RegisterFunction(
+  duckdb::BuiltinFunctions builtins{*db.instance};
+  builtins.AddFunction(
     duckdb::TableFunction("finish_gate", {}, FinishGateScan, FinishGateBind,
                           FinishGateInitGlobal, FinishGateInitLocal));
   return db;

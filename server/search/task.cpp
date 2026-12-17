@@ -36,6 +36,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/attached_database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
@@ -51,7 +52,6 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/transaction.h"
-#include "runtime/runtime.h"
 #include "search/engine.h"
 #include "search/store.h"
 #include "server/utils/lifecycle.h"
@@ -229,7 +229,7 @@ void StartSettle(const std::shared_ptr<Target>& target,
     target->compaction_at =
       Clock::now() + ToDuration(target->compaction_interval);
   }
-  Runtime::Get()
+  irs::Runtime::Get()
     .Run([target = std::weak_ptr{target}, store = std::weak_ptr{store},
           leave = std::move(leave)] {
       bool settled = false;
@@ -425,7 +425,7 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
 }
 
 yaclib::Future<> MaintenanceLoop() {
-  auto& s = Runtime::Get();
+  auto& s = irs::Runtime::Get();
   auto& targets = GetTargets();
   duckdb::transaction_t settled_commit = 0;
   try {

@@ -41,8 +41,8 @@
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -94,14 +94,14 @@ tests::Terms MakeByTerm(std::string_view name, std::string_view value) {
 }
 
 tests::IndexDir MemoryDir() {
-  return {irs::DuckDBEngine::Instance().instance(), TestEnv::MemoryRoot()};
+  return {irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 }
 
 irs::WrittenSegment MergeAll(const tests::IndexDir& dir,
                              std::span<const irs::SegmentView> segments,
                              const irs::SegmentWriterOptions& options,
                              irs::MergeProfile* profile = nullptr) {
-  auto doc_map = irs::MakeMergeDocMap(segments, irs::IResourceManager::gNoop);
+  auto doc_map = irs::MakeMergeDocMap(segments);
   const tests::merge::MergeSession session{1};
   return irs::MergeSegments(session.Context(), dir.Directory(),
                             irs::NextSegmentId(dir.SegmentIds()), doc_map,
@@ -137,8 +137,8 @@ void ValidateTerms(
 
     ASSERT_NE(expected_terms.end(), itr);
 
-    for (auto docs_itr = tests::MaskPostings(
-           segment, term_itr->postings(index_features), index_features);
+    for (auto docs_itr = tests::MaskPostings(segment, terms, term_itr->cookie(),
+                                             index_features);
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1, itr->second.erase(docs_itr->Value()));
 
@@ -188,8 +188,7 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
     }
   };
 
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
   {
     auto segment0 = dir.Session();
@@ -256,8 +255,7 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
 }
 
 TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
-  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
-                           TestEnv::MemoryRoot()};
+  tests::IndexDir data_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
   // populate directory
   {
@@ -286,8 +284,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
   // merge 33 segments to writer (segments > 32 to trigger GCC 8.2.0 optimizer
   // bug)
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     const irs::SegmentWriterOptions options{};
     irs::MergeWriter writer(dir.Directory(), options);
     writer.Reset(reader);
@@ -306,7 +303,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
 }
 
 TEST_P(MergeWriterTestCase, MergeReportsStepTimes) {
-  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
+  tests::IndexDir data_dir{irs::Runtime::Get().Db(),
                            TestEnv::MemoryRoot()};
   {
     tests::JsonDocGenerator gen(TestBase::resource("simple_sequential_33.json"),
@@ -322,7 +319,7 @@ TEST_P(MergeWriterTestCase, MergeReportsStepTimes) {
   const auto reader = data_dir.Read();
   ASSERT_EQ(4, reader.size());
 
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+  tests::IndexDir dir{irs::Runtime::Get().Db(),
                       TestEnv::MemoryRoot()};
   irs::MergeProfile profile;
   ASSERT_TRUE(MergeAll(dir, reader, {}, &profile).segment);
@@ -368,8 +365,7 @@ TEST_P(MergeWriterTestCase, FieldsPastFourBillionTermsOpen) {
 }
 
 TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
-  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
-                           TestEnv::MemoryRoot()};
+  tests::IndexDir data_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
   // populate directory
   {
@@ -392,8 +388,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
 
   // test default progress (false)
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress;
     const irs::SegmentWriterOptions options{};
     irs::MergeWriter writer(dir.Directory(), options);
@@ -413,8 +408,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
 
   // test always-false progress
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
     const irs::SegmentWriterOptions options{};
     irs::MergeWriter writer(dir.Directory(), options);
@@ -427,8 +421,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
 
   // test always-true progress
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress =
       [&progress_call_count]() -> bool {
       ++progress_call_count;
@@ -458,8 +451,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
        ++i) {  // +1 for pre-decrement in 'progress'
     absl::Mutex mutex;
     size_t call_count = i;
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress = [&mutex, &call_count]() -> bool {
       absl::MutexLock lock{&mutex};
       return call_count != 0 && --call_count != 0;
@@ -501,8 +493,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     doc1.indexed.get_by_id<tests::StringField>(kDocStringId)
       ->GetIndexFeatures()));
 
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
   // populate directory
   {
@@ -556,8 +547,7 @@ TEST_P(MergeWriterTestCase, EnsureDocBlocksNotMixed) {
 }
 
 TEST_P(MergeWriterTestCase, test_merge_writer) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
   irs::bstring bytes1;
   irs::bstring bytes2;
@@ -1428,8 +1418,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   constexpr irs::field_id kIntId = kDocIntId;        // doc_int
   constexpr irs::field_id kTextId = kDocTextId;      // doc_text
   constexpr irs::field_id kUnusedId = 99;            // never registered
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
   constexpr std::string_view kStrings[4] = {"string1_data", "string2_data",
                                             "string3_data", "string4_data"};
@@ -1738,8 +1727,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   constexpr irs::field_id kIntId = kDocIntId;
   constexpr irs::field_id kAnotherId = kAnotherColumnId;
   constexpr irs::field_id kUnusedId = 99;
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
   constexpr std::string_view kStrings[4] = {"string1_data", "string2_data",
                                             "string3_data", "string4_data"};
@@ -2006,8 +1994,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   // carries all 3 columns; remove doc2; expect 3 live docs post-merge
   // and all three column slots still present + iterable.
   {
-    tests::IndexDir dir2{irs::DuckDBEngine::Instance().instance(),
-                         TestEnv::MemoryRoot()};
+    tests::IndexDir dir2{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     {
       auto writer = dir2.Session();
       // Segment 0: doc1, doc2 -- both carry all 3 columns.
@@ -2366,7 +2353,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
     auto it = terms->iterator();
     ASSERT_TRUE(
       it->seek(irs::ViewCast<irs::byte_type>(std::string_view{expected[row]})));
-    auto postings = it->postings(irs::IndexFeatures::None);
+    const auto postings = tests::PostingsOf(*terms, it->cookie());
     irs::doc_id_t docs[irs::doc_limits::kBlockSize];
     uint32_t freqs[irs::doc_limits::kBlockSize];
     ASSERT_EQ(1, postings->NextDocs(docs, freqs)) << expected[row];
@@ -2389,7 +2376,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
     same_it->seek(irs::ViewCast<irs::byte_type>(std::string_view{"AAA"})));
   std::vector<irs::doc_id_t> same_docs;
   auto same_postings =
-    tests::MaskPostings(segment, same_it->postings(irs::IndexFeatures::None));
+    tests::MaskPostings(segment, *same, same_it->cookie());
   for (auto doc = same_postings->Next(); !irs::doc_limits::eof(doc);
        doc = same_postings->Next()) {
     same_docs.push_back(doc);
@@ -2478,8 +2465,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     return absl::StrCat("s", segment, "-", i);
   };
 
-  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
-                           TestEnv::MemoryRoot()};
+  tests::IndexDir data_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto writer = data_dir.Session();
     for (size_t segment = 0; segment != 2; ++segment) {
@@ -2541,8 +2527,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   auto reader = data_dir.Read();
   ASSERT_EQ(2, reader.size());
 
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
@@ -2561,7 +2546,8 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     }
     auto it = terms->iterator();
     while (it->next()) {
-      auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
+      auto postings =
+        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
            doc = postings->Next()) {
         docs.push_back(doc);
@@ -2599,8 +2585,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   constexpr irs::field_id kField = 1;
   constexpr uint32_t kDocs = 3;
 
-  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
-                           TestEnv::MemoryRoot()};
+  tests::IndexDir data_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto writer = data_dir.Session();
     for (size_t segment = 0; segment != 2; ++segment) {
@@ -2645,8 +2630,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   auto reader = data_dir.Read();
   ASSERT_EQ(2, reader.size());
 
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
@@ -2670,7 +2654,8 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     }
     auto it = terms->iterator();
     while (it->next()) {
-      auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
+      auto postings =
+        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
            doc = postings->Next()) {
         docs.push_back(doc);
@@ -2691,8 +2676,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
 
 TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   constexpr irs::field_id kField = 1;
-  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
-                           TestEnv::MemoryRoot()};
+  tests::IndexDir data_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   for (const auto layout : {irs::DictLayout::Bool, irs::DictLayout::Json}) {
     auto writer = data_dir.Session();
     {
@@ -2711,8 +2695,7 @@ TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   auto reader = data_dir.Read();
   ASSERT_EQ(2, reader.size());
 
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);

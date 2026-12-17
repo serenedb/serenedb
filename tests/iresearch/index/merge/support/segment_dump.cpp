@@ -105,7 +105,7 @@ DumpField DumpOneField(const irs::SegmentView& segment,
   uint64_t postings = 0;
   for (auto it = reader.iterator(); it->next();) {
     DumpTerm term{.value = irs::bstring{it->value()}};
-    PostingsCursor cursor{it->postings(meta.index_features),
+    PostingsCursor cursor{PostingsOf(reader, it->cookie(), meta.index_features),
                           meta.index_features, segment.Deleted()};
     for (auto doc = cursor.Next(); !irs::doc_limits::eof(doc);
          doc = cursor.Next()) {

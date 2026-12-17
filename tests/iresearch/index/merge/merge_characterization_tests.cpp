@@ -29,10 +29,9 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
-#include <new>
 #include <random>
 #include <string>
 #include <string_view>
@@ -51,21 +50,6 @@ namespace {
 using irs::IndexFeatures;
 using namespace tests::merge;
 
-struct NthIncreaseFails final : irs::IResourceManager {
-  explicit NthIncreaseFails(size_t n) noexcept : fail_at{n} {}
-
-  void Increase(size_t) final {
-    if (++calls == fail_at) {
-      throw std::bad_alloc{};
-    }
-  }
-
-  void Decrease(size_t) noexcept final {}
-
-  size_t fail_at;
-  std::atomic<size_t> calls{0};
-};
-
 irs::ColumnOptions PlainColumns(irs::field_id) { return {}; }
 
 struct MergeResult {
@@ -76,9 +60,8 @@ struct MergeResult {
 SegmentPtr MergeWith(const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,
                      const irs::SegmentWriterOptions& options,
-                     const irs::MergeProgress& progress,
-                     irs::IResourceManager& memory, size_t threads) {
-  auto doc_map = irs::MakeMergeDocMap(inputs, memory);
+                     const irs::MergeProgress& progress, size_t threads) {
+  auto doc_map = irs::MakeMergeDocMap(inputs);
   const MergeSession session{threads};
   return Own(irs::MergeSegments(session.Context(), out.Directory(),
                                 irs::NextSegmentId(out.SegmentIds()), doc_map,
@@ -88,15 +71,13 @@ SegmentPtr MergeWith(const tests::IndexDir& out,
 MergeResult RunMerge(
   const tests::IndexDir& out, std::span<const irs::SegmentView* const> inputs,
   const irs::IndexFieldOptions* field_options,
-  const irs::MergeProgress& progress = {},
-  irs::IResourceManager& memory = irs::IResourceManager::gNoop,
-  irs::ScorerPtr scorer = nullptr, size_t threads = 1) {
+  const irs::MergeProgress& progress = {}, irs::ScorerPtr scorer = nullptr, size_t threads = 1) {
   MergeResult result;
   const irs::SegmentWriterOptions options{
     .scorer = scorer,
     .field_options = field_options,
   };
-  result.reader = MergeWith(out, inputs, options, progress, memory, threads);
+  result.reader = MergeWith(out, inputs, options, progress, threads);
   result.flushed = result.reader != nullptr;
   return result;
 }
@@ -141,13 +122,12 @@ class MergeCharacterizationTest : public ::testing::Test {
   }
 
   SegmentPtr Merge(const irs::MergeProgress& progress,
-                   irs::IResourceManager& memory = irs::IResourceManager::gNoop,
                    const irs::IndexFieldOptions* field_options = nullptr) {
     const irs::SegmentWriterOptions options{
       .field_options =
         field_options != nullptr ? field_options : _field_options.get(),
     };
-    return MergeWith(_out, _inputs, options, progress, memory, 1);
+    return MergeWith(_out, _inputs, options, progress, 1);
   }
 
   tests::IndexDir _dir = MemoryDir();
@@ -200,11 +180,10 @@ TEST_F(MergeCharacterizationTest, ScoredMergeReadsTheMergedNorms) {
   const irs::BM25 bm25;
   const auto scored_dir = MemoryDir();
   const auto scored = RunMerge(scored_dir, _inputs, _field_options.get(), {},
-                               irs::IResourceManager::gNoop, &bm25);
+                               &bm25);
   ASSERT_TRUE(scored.flushed);
   const auto unnormed_dir = MemoryDir();
-  const auto unnormed = RunMerge(unnormed_dir, _inputs, nullptr, {},
-                                 irs::IResourceManager::gNoop, &bm25);
+  const auto unnormed = RunMerge(unnormed_dir, _inputs, nullptr, {}, &bm25);
   ASSERT_TRUE(unnormed.flushed);
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*scored.reader)));
   EXPECT_TRUE(scored.reader->Field(kNormField)->HasScoreBounds());
@@ -214,29 +193,13 @@ TEST_F(MergeCharacterizationTest, InvalidNormColumnIdIsRefused) {
   const auto no_norm_ids = tests::FieldOptions(
     PlainColumns, DEFAULT_ROW_GROUP_SIZE, {},
     [](irs::field_id) { return irs::field_limits::invalid(); });
-  const auto merge = [&] {
-    Merge({}, irs::IResourceManager::gNoop, no_norm_ids.get());
-  };
+  const auto merge = [&] { Merge({}, no_norm_ids.get()); };
 #ifdef SDB_DEV
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_DEATH(merge(), "GetNormColumnId did not mint a valid id");
 #else
   EXPECT_ANY_THROW(merge());
 #endif
-}
-
-TEST_F(MergeCharacterizationTest, DocMapAllocationFailureFailsTheMerge) {
-  bool doc_map_failed = false;
-  for (size_t fail_at = 1; fail_at <= 8; ++fail_at) {
-    SCOPED_TRACE(fail_at);
-    NthIncreaseFails memory{fail_at};
-    try {
-      Merge({}, memory);
-    } catch (const std::bad_alloc&) {
-      doc_map_failed = true;
-    }
-  }
-  EXPECT_TRUE(doc_map_failed);
 }
 
 TEST_F(MergeCharacterizationTest, FullyDeletedInputYieldsNoSegment) {
@@ -569,8 +532,8 @@ void ExpectIvfMerge(std::span<const irs::SegmentView* const> inputs,
     IvfColumns, irs::tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
     IvfAnns()};
   const auto out = MemoryDir();
-  const auto merged = RunMerge(out, inputs, &field_options, {},
-                               irs::IResourceManager::gNoop, nullptr, threads);
+  const auto merged =
+    RunMerge(out, inputs, &field_options, {}, nullptr, threads);
   ASSERT_TRUE(merged.flushed);
   for (const auto id : {kLowVector, kHighVector}) {
     SCOPED_TRACE(id);

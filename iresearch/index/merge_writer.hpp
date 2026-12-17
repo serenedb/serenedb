@@ -72,7 +72,7 @@ class MergeWriter : public util::Noncopyable {
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
-  MergeDocMap _readers{{IResourceManager::gNoop}};
+  MergeDocMap _readers;
   SegmentWriterOptions _options;
 };
 

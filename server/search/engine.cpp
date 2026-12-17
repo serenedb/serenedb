@@ -31,10 +31,11 @@
 #include <iresearch/main/client_config.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <utility>
@@ -46,30 +47,28 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
-#include "runtime/runtime.h"
 #include "search/store.h"
 #include "search/task.h"
 #include "search/wal_recovery.h"
 #include "server/utils/lifecycle.h"
-#include "server/utils/number_of_cores.h"
 
 namespace sdb::search {
 namespace {
 
 size_t FlushBuildWorkers() noexcept {
   return static_cast<size_t>(std::clamp<int64_t>(
-    static_cast<int64_t>(CountLogicalCores()) / 4 - 1, 1, 16));
+    static_cast<int64_t>(irs::CountLogicalCores()) / 4 - 1, 1, 16));
 }
 
 }  // namespace
 
 const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
-SearchEngine::SearchEngine(Runtime& runtime)
+SearchEngine::SearchEngine(irs::Runtime& runtime)
   : _runtime{runtime},
     _build_workers{
-      .scheduler = duckdb::TaskScheduler::GetScheduler(
-        irs::DuckDBEngine::Instance().instance()),
+      .scheduler =
+        duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
       .account = runtime.Background().Account(),
       .queue = duckdb::TaskSchedulerType::ASYNC,
       .width = FlushBuildWorkers(),
@@ -84,7 +83,7 @@ SearchEngine::SearchEngine(Runtime& runtime)
 MergeWorkers SearchEngine::BackgroundMerges() const {
   const auto threads =
     GetGlobalSetting(
-      duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance()),
+      duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
       kCompactionThreadsSetting)
       .GetValue<uint32_t>();
   return {
@@ -114,7 +113,7 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   }
   if (!_idle.connection) {
     _idle.connection = MakeConnection(
-      irs::DuckDBEngine::Instance().instance(),
+      irs::Runtime::Get().Db(),
       {.user = irs::StaticStrings::kDefaultUser, .role = pg::kRootUser});
     auto& context = *_idle.connection->context;
     duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(

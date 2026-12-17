@@ -48,16 +48,30 @@ uint32_t OffsStart(uint32_t pos) { return pos * 10; }
 
 uint32_t OffsLen(uint32_t pos) { return pos % 7 + 1; }
 
-class FakePostings : public irs::TermPostings {
+struct FakeTerms {
+  const irs::PostingMeta& cookie() const { return meta; }
+
+  std::vector<Doc> docs;
+  std::vector<uint32_t> stream;
+  irs::PostingMeta meta;
+  uint32_t block = 3;
+};
+
+class FakePostings final : public irs::PostingsCursor {
  public:
-  FakePostings(std::span<const Doc> docs, std::span<const uint32_t> stream,
-               uint32_t block)
-    : _docs{docs}, _stream{stream}, _block{block} {}
+  explicit FakePostings(const FakeTerms& terms) : _terms{terms} {}
+
+  void Reset(const irs::PostingMeta&) final {
+    _next = 0;
+    _announced = 0;
+    _read = 0;
+  }
 
   uint32_t NextDocs(irs::doc_id_t* docs, uint32_t* freqs) final {
-    const auto n = std::min<size_t>(_docs.size() - _next, _block);
+    const auto n =
+      std::min<size_t>(_terms.docs.size() - _next, _terms.block);
     for (size_t i = 0; i != n; ++i) {
-      const auto& doc = _docs[_next + i];
+      const auto& doc = _terms.docs[_next + i];
       docs[i] = doc.doc;
       freqs[i] = static_cast<uint32_t>(doc.pos.size());
       _announced += doc.pos.size();
@@ -70,7 +84,7 @@ class FakePostings : public irs::TermPostings {
                      uint32_t n) final {
     EXPECT_LE(_read + n, _announced);
     for (uint32_t i = 0; i != n; ++i) {
-      const auto p = _stream[_read + i];
+      const auto p = _terms.stream[_read + i];
       pos[i] = p;
       if (offs_start) {
         offs_start[i] = OffsStart(p);
@@ -86,27 +100,10 @@ class FakePostings : public irs::TermPostings {
   }
 
  private:
-  std::span<const Doc> _docs;
-  std::span<const uint32_t> _stream;
-  uint32_t _block;
+  const FakeTerms& _terms;
   size_t _next = 0;
   size_t _announced = 0;
   size_t _read = 0;
-};
-
-struct FakeTerms {
-  irs::TermPostings::ptr ReusePostings(irs::IndexFeatures,
-                                       irs::TermPostings::ptr) const {
-    return irs::memory::make_managed<irs::TermPostings, FakePostings>(
-      std::span<const Doc>{docs}, std::span<const uint32_t>{stream}, block);
-  }
-
-  const irs::PostingMeta& cookie() const { return meta; }
-
-  std::vector<Doc> docs;
-  std::vector<uint32_t> stream;
-  irs::PostingMeta meta;
-  uint32_t block = 3;
 };
 
 void Seal(FakeTerms& terms) {
@@ -120,9 +117,17 @@ void Seal(FakeTerms& terms) {
 
 struct FakeInput {
   const FakeTerms* it;
-  irs::TermPostings::ptr postings;
+  irs::PostingsCursor::ptr postings;
   const irs::DocRemap* remap;
 };
+
+FakeInput MakeInput(const FakeTerms& terms, const irs::DocRemap& remap) {
+  return {
+    .it = &terms,
+    .postings = std::make_unique<FakePostings>(terms),
+    .remap = &remap,
+  };
+}
 
 struct Drained {
   std::vector<irs::doc_id_t> docs;
@@ -185,7 +190,7 @@ class ReorderedPostingsTest : public ::testing::Test {
     for (size_t i = 0; i != shapes.size(); ++i) {
       const auto& [docs, masked] = shapes[i];
       auto& terms = _terms.emplace_back();
-      auto& remap = _remaps.emplace_back(irs::IResourceManager::gNoop);
+      auto& remap = _remaps.emplace_back();
       remap.id_map.assign(docs + irs::doc_limits::min(),
                           irs::doc_limits::eof());
       for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= docs; ++doc) {
@@ -200,7 +205,7 @@ class ReorderedPostingsTest : public ::testing::Test {
       Seal(terms);
     }
     for (size_t i = 0; i != _terms.size(); ++i) {
-      _inputs.push_back({.it = &_terms[i], .remap = &_remaps[i]});
+      _inputs.push_back(MakeInput(_terms[i], _remaps[i]));
     }
   }
 
@@ -285,7 +290,7 @@ TEST_F(ReorderedPostingsTest, DocsWithoutPositions) {
 
 TEST_F(ReorderedPostingsTest, AStoppedMergeYieldsNoDocs) {
   FakeTerms big;
-  irs::DocRemap remap{irs::IResourceManager::gNoop};
+  irs::DocRemap remap;
   constexpr auto kDocs =
     static_cast<irs::doc_id_t>(3 * irs::ReorderedPostings::kProgressStepDocs);
   remap.id_map.resize(kDocs + irs::doc_limits::min());
@@ -296,7 +301,7 @@ TEST_F(ReorderedPostingsTest, AStoppedMergeYieldsNoDocs) {
   big.block = irs::doc_limits::kBlockSize;
   Seal(big);
   std::vector<FakeInput> inputs;
-  inputs.push_back({.it = &big, .remap = &remap});
+  inputs.push_back(MakeInput(big, remap));
   const std::vector<size_t> group{0};
   const irs::MergeProgress stop = [] { return false; };
   irs::ReorderedPostings postings{stop};
@@ -314,7 +319,7 @@ TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
 #else
   constexpr irs::doc_id_t kDocs = 8193;
   FakeTerms big;
-  irs::DocRemap remap{irs::IResourceManager::gNoop};
+  irs::DocRemap remap;
   remap.id_map.resize(kDocs + irs::doc_limits::min());
   for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kDocs; ++doc) {
     big.docs.push_back(Doc{.doc = doc, .pos = {doc}});
@@ -323,7 +328,7 @@ TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
   big.block = irs::doc_limits::kBlockSize;
   Seal(big);
   std::vector<FakeInput> inputs;
-  inputs.push_back({.it = &big, .remap = &remap});
+  inputs.push_back(MakeInput(big, remap));
   const std::vector<size_t> group{0};
   const auto features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                         irs::IndexFeatures::Offs;

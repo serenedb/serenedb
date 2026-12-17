@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Json execute serialize cannot execute on NULL argument

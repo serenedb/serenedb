@@ -41,7 +41,6 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs {
 namespace {
@@ -70,8 +69,6 @@ class FieldsWriter {
     if (_writer.Step(PostingsStepBudget())) {
       return !_fields.Aborted();
     }
-    _slot.reset();
-    _slot_terms.reset();
     _fields.ReleaseTerms();
     if (_written) {
       _written->Release();
@@ -92,14 +89,12 @@ class FieldsWriter {
         continue;
       }
       if (!IsTermMember(meta.dict.member)) {
-        auto terms = _fields.iterator();
-        if (!terms->next()) {
+        auto& terms = _fields.iterator();
+        if (!terms.next()) {
           continue;
         }
-        SDB_ASSERT(terms->value() == kSlotTerm);
-        _slot = terms->postings(IndexFeatures::None);
-        _slot_terms = std::move(terms);
-        _writer.StartSlot(key.id, meta.dict, *_slot);
+        SDB_ASSERT(terms.value() == kSlotTerm);
+        _writer.StartSlot(key.id, meta.dict, terms.postings());
         return true;
       }
       _fields.SetProperties(
@@ -144,8 +139,6 @@ class FieldsWriter {
 
   CompoundFieldIterator<Postings> _fields;
   term_dict::FieldWriter _writer{/*compaction=*/true};
-  TermOnlyIterator::ptr _slot_terms;
-  TermPostings::ptr _slot;
   const MergedNormIdMap& _merged_norm_ids;
   std::span<const std::unique_ptr<SplitDict>> _splits;
   PostingsInputs& _postings;

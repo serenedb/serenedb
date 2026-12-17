@@ -111,10 +111,9 @@ bool WriteFields(FieldSink& field_writer, const FlushState& flush_state,
   while (fields.Next()) {
     const auto& meta = fields.Meta();
     if (!IsTermMember(meta.dict.member)) {
-      if (auto terms = fields.iterator(); terms->next()) {
-        SDB_ASSERT(terms->value() == kSlotTerm);
-        field_writer.WriteSlot(meta.id, meta.dict,
-                               *terms->postings(IndexFeatures::None));
+      if (auto& terms = fields.iterator(); terms.next()) {
+        SDB_ASSERT(terms.value() == kSlotTerm);
+        field_writer.WriteSlot(meta.id, meta.dict, terms.postings());
       }
       continue;
     }
@@ -135,7 +134,7 @@ MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
 void MergeWriter::Reset(std::span<const SegmentView> sources) {
   _readers.reserve(_readers.size() + sources.size());
   for (const auto& source : sources) {
-    _readers.emplace_back(source, IResourceManager::gNoop);
+    _readers.emplace_back(source);
   }
 }
 

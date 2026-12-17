@@ -43,7 +43,7 @@ void Fit(std::vector<T>& values, uint64_t size) {
 
 uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
   for (; _current_itr < _iterators.size(); ++_current_itr) {
-    auto& [it, remap, source] = _iterators[_current_itr];
+    auto& [it, remap] = _iterators[_current_itr];
     uint32_t n = 0;
     if (remap->id_map.empty()) {
       n = it->NextDocs(docs, freqs);
@@ -99,7 +99,7 @@ uint32_t CompoundPostings::NextLive(TermPostings& it, const DocRemap& remap,
 
 void SortedPostings::Settle(size_t i) {
   auto& c = _cursors[i];
-  auto& [it, remap, source] = _iterators[i];
+  auto& [it, remap] = _iterators[i];
   while (true) {
     if (c.at == c.size) {
       c.size = it->NextDocs(c.docs, c.freqs);
@@ -253,7 +253,7 @@ void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {
   _walk_at = 0;
   doc_id_t docs[doc_limits::kBlockSize];
   uint32_t freqs[doc_limits::kBlockSize];
-  for (auto& [it, remap, source] : _iterators) {
+  for (auto& [it, remap] : _iterators) {
     uint64_t skip = 0;
     uint64_t take = 0;
     while (const auto n = it->NextDocs(docs, freqs)) {

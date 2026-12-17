@@ -39,8 +39,8 @@
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iterator>
 #include <numeric>
 #include <random>
@@ -108,7 +108,7 @@ class MergePlanTest : public ::testing::Test {
     _inputs = Segments(_reader);
     ASSERT_EQ(3, _inputs.size());
     for (const auto* input : _inputs) {
-      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(input);
     }
   }
 
@@ -125,7 +125,7 @@ class MergePlanTest : public ::testing::Test {
     _planned = {};
     _doc_map.clear();
     for (const auto* input : _inputs) {
-      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(input);
     }
   }
 
@@ -158,7 +158,7 @@ class MergePlanTest : public ::testing::Test {
     irs::tests::MakeNormColumnIdProvider(),
     kSmallRowGroup,
     {}};
-  irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
 };
 
@@ -192,7 +192,7 @@ TEST_F(MergePlanTest, OnlyDeletedDocsGiveNoSegment) {
   for (size_t i = 0; i < 2; ++i) {
     deleted.push_back(AllDeleted(_reader[i]));
     ASSERT_EQ(0, deleted.back()->LiveDocs());
-    _doc_map.emplace_back(deleted.back().get(), irs::IResourceManager::gNoop);
+    _doc_map.emplace_back(deleted.back().get());
   }
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
@@ -210,8 +210,8 @@ TEST_F(MergePlanTest, MergeUpToTheDocIdLimitIsPlanned) {
     static_cast<irs::doc_id_t>(irs::kMergeDocsMax - 1)};
   const OversizedSegment one{1};
   _doc_map.clear();
-  _doc_map.emplace_back(&most, irs::IResourceManager::gNoop);
-  _doc_map.emplace_back(&one, irs::IResourceManager::gNoop);
+  _doc_map.emplace_back(&most);
+  _doc_map.emplace_back(&one);
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
   ASSERT_TRUE(PreparePlan(plan, 1));
@@ -226,7 +226,7 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
   const irs::SegmentView* const segments[] = {&first, &whole, &last};
   _doc_map.clear();
   for (const auto* segment : segments) {
-    _doc_map.emplace_back(segment, irs::IResourceManager::gNoop);
+    _doc_map.emplace_back(segment);
   }
   const auto mapped = [&] {
     uint64_t docs = 0;
@@ -278,7 +278,7 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
   ResetMerge();
   _doc_map.clear();
   for (const auto* segment : segments) {
-    _doc_map.emplace_back(segment, irs::IResourceManager::gNoop);
+    _doc_map.emplace_back(segment);
   }
   size_t calls = 0;
   const auto stopped_out = MemoryDir();
@@ -311,8 +311,8 @@ TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {
   const OversizedSegment most{static_cast<irs::doc_id_t>(irs::kMergeDocsMax)};
   const OversizedSegment one{1};
   _doc_map.clear();
-  _doc_map.emplace_back(&most, irs::IResourceManager::gNoop);
-  _doc_map.emplace_back(&one, irs::IResourceManager::gNoop);
+  _doc_map.emplace_back(&most);
+  _doc_map.emplace_back(&one);
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
   EXPECT_FALSE(PreparePlan(plan, 1));
@@ -569,7 +569,7 @@ class ColumnSplitTest : public ::testing::Test {
                                                 size_t threads) {
     _doc_map.clear();
     for (const auto* input : _inputs) {
-      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(input);
     }
     _options = std::make_unique<irs::FunctionFieldOptions>(
       _merge_columns, irs::tests::MakeNormColumnIdProvider(), row_group,
@@ -640,7 +640,7 @@ class ColumnSplitTest : public ::testing::Test {
   size_t _next = 0;
   tests::Reader _reader;
   std::vector<const irs::SegmentView*> _inputs;
-  irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
   std::unique_ptr<irs::FunctionFieldOptions> _options;
   std::unique_ptr<irs::MergePlan> _plan;
@@ -656,7 +656,7 @@ TEST_F(ColumnSplitTest, SplitTextPartsTrainTheirOwnSegments) {
 }
 
 TEST_F(ColumnSplitTest, SplitTextUnderAForcedNumericCodecStillTrains) {
-  auto con = irs::DuckDBEngine::Instance().CreateConnection();
+  auto con = irs::Runtime::Get().CreateConnection();
   ASSERT_FALSE(con->Query("SET force_compression = 'bitpacking'")->HasError());
   absl::Cleanup reset = [&] { con->Query("SET force_compression = 'auto'"); };
   ExpectEveryPartTrains(30000, true, 8192);
@@ -1017,7 +1017,7 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
     removed.emplace_back(absl::StrCat("doc-", row));
   }
   RemoveTerms(*_writer, kIdField, removed);
-  auto con = irs::DuckDBEngine::Instance().CreateConnection();
+  auto con = irs::Runtime::Get().CreateConnection();
   const absl::Cleanup restore = [&] {
     con->Query("RESET GLOBAL variant_minimum_shredding_size");
   };

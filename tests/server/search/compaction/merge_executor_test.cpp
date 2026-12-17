@@ -36,6 +36,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
@@ -46,7 +47,7 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -71,7 +72,7 @@ using namespace sdb;
 using namespace sdb::connector;
 
 duckdb::DatabaseInstance& TestDb() {
-  return ::irs::DuckDBEngine::Instance().instance();
+  return ::irs::Runtime::Get().Db();
 }
 
 tests::IndexDir MemoryDir() {
@@ -134,9 +135,9 @@ Planned PlanOutput(const tests::IndexDir& out) {
 }
 
 irs::MergeDocMap DocMapOf(std::span<const irs::SegmentView> segments) {
-  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap doc_map;
   for (const auto& segment : segments) {
-    doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
+    doc_map.emplace_back(&segment);
   }
   return doc_map;
 }
@@ -293,9 +294,11 @@ class EngineMergeExecutorTest : public ::testing::Test {
       const auto rowids = Read(segment, kGeneratedPKId);
       for (const auto id : segment.FieldIds()) {
         for (const auto* field : segment.Fields(id)) {
+          const auto postings =
+            irs::OpenPostings(*field, irs::IndexFeatures::None);
           for (auto it = field->iterator(); it->next();) {
             const irs::bstring term{it->value()};
-            auto postings = it->postings(irs::IndexFeatures::None);
+            postings->Reset(it->cookie());
             const auto* mask = segment.Deleted();
             irs::doc_id_t docs[irs::doc_limits::kBlockSize];
             uint32_t freqs[irs::doc_limits::kBlockSize];

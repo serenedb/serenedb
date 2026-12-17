@@ -73,10 +73,8 @@ SegmentWriter::SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
                              const SegmentWriterOptions& options)
   : _directory{std::move(directory)},
     _options{options},
-    _fields{
-      InverterMemory{duckdb::BufferManager::GetBufferManager(_directory->Db())
-                       .GetBufferAllocator(),
-                     IResourceManager::gNoop}} {
+    _fields{duckdb::BufferManager::GetBufferManager(_directory->Db())
+              .GetBufferAllocator()} {
   SDB_ASSERT(!_options.sort || !_options.sort->empty());
 }
 

@@ -31,6 +31,7 @@
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/collector.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/ann/shared_floor.hpp>
@@ -38,7 +39,6 @@
 #include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
@@ -295,7 +295,7 @@ TEST(MergeAnnTest, MergesBuildTheGraphOnTheirWorkers) {
 
   const irs::Workers workers{
     .scheduler = duckdb::TaskScheduler::GetScheduler(
-      irs::DuckDBEngine::Instance().instance()),
+      irs::Runtime::Get().Db()),
     .width = 4,
   };
   options.workers = &workers;

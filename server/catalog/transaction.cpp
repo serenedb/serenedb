@@ -31,6 +31,7 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/external_resources_manager.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -42,10 +43,8 @@
 #include "catalog/base_catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/record.h"
-#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/log.hpp"
 #include "pg/connection_context.h"
-#include "runtime/runtime.h"
 #include "search/engine.h"
 #include "search/task.h"
 #include "search/wal_recovery.h"
@@ -177,8 +176,7 @@ void PastTick(duckdb::transaction_t commit, Apply&& apply) noexcept {
 }
 
 uint64_t NextOid() {
-  return duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance())
-    .NextOid(0);
+  return duckdb::DatabaseManager::Get(irs::Runtime::Get().Db()).NextOid(0);
 }
 
 }  // namespace
@@ -474,7 +472,7 @@ void Transactions::RequestCollect() noexcept {
     }
   }
   try {
-    Runtime::Get().Run([this] { RunCollector(); }).Detach();
+    irs::Runtime::Get().Run([this] { RunCollector(); }).Detach();
   } catch (...) {
     _collect_state.store(CollectState::Idle, std::memory_order_release);
   }
@@ -551,13 +549,14 @@ void Transactions::Collect(duckdb::transaction_t oldest) {
       _garbage.pop_front();
     }
   }
-  std::vector<std::shared_ptr<duckdb::AttachedDatabase>> databases;
+  std::vector<duckdb::DatabasePin> databases;
   std::vector<std::unique_ptr<duckdb::CatalogEntry>> freed;
   for (auto& garbage : ready) {
-    auto database = duckdb::AttachedDatabase::TryGetReference(garbage.database);
+    auto database = duckdb::AttachedDatabase::TryPin(garbage.database);
     if (!database) {
       continue;
     }
+    SDB_PARK_ONCE_ON_FAILURE("catalog_collect_pinned");
     if (auto older = garbage.set->Trim(*garbage.version)) {
       freed.push_back(std::move(older));
     }
@@ -721,7 +720,7 @@ void Transactions::MaintainLog(Lsn end) {
   }
   if (!_log->HasNext() && end - _log->NewestChunk() > Log::kChunkBytes / 2 &&
       !_preparing_next.exchange(true, std::memory_order_acq_rel)) {
-    Runtime::Get()
+    irs::Runtime::Get()
       .Run([this] {
         absl::Cleanup done = [this] {
           _preparing_next.store(false, std::memory_order_release);
@@ -761,7 +760,7 @@ void Transactions::MaintainInBackground(bool snapshot_due) {
       _truncating.exchange(true, std::memory_order_acq_rel)) {
     return;
   }
-  Runtime::Get()
+  irs::Runtime::Get()
     .Run([this, snapshot] {
       absl::Cleanup done = [this] {
         _truncating.store(false, std::memory_order_release);

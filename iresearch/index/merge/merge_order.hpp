@@ -27,7 +27,6 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/resource_manager.hpp"
 
 namespace irs {
 
@@ -52,7 +51,7 @@ class MergeOrder {
     std::span<const uint16_t> _wide;
   };
 
-  MergeOrder(size_t inputs, uint64_t rows, IResourceManager& memory);
+  MergeOrder(size_t inputs, uint64_t rows);
 
   static uint64_t InputIdBytes(size_t inputs) noexcept {
     return inputs > kNarrowInputs ? sizeof(uint16_t) : sizeof(uint8_t);
@@ -72,7 +71,7 @@ class MergeOrder {
 
   InputIds Inputs() const noexcept { return {_narrow, _wide}; }
 
-  void SetPermutation(ManagedVector<uint32_t>&& permutation) noexcept {
+  void SetPermutation(std::vector<uint32_t>&& permutation) noexcept {
     SDB_ASSERT(permutation.size() == Rows());
     _permutation = std::move(permutation);
   }
@@ -89,9 +88,9 @@ class MergeOrder {
   static constexpr uint64_t kCheckpointRows = uint64_t{1} << 16;
   static constexpr size_t kNarrowInputs = size_t{1} << 8;
 
-  ManagedVector<uint8_t> _narrow;
-  ManagedVector<uint16_t> _wide;
-  ManagedVector<uint32_t> _permutation;
+  std::vector<uint8_t> _narrow;
+  std::vector<uint16_t> _wide;
+  std::vector<uint32_t> _permutation;
   std::vector<uint64_t> _checkpoints;
   std::vector<uint64_t> _live;
   uint64_t _counted = 0;

@@ -3,6 +3,13 @@ control comparemode duckdb
 
 # description: Test time parsing
 
+# nanosecond precision gets truncated
+# serened cuts off the digits past microseconds, as DuckDB does, where PostgreSQL rounds them
+query
+SELECT '14:42:04.999999999'::TIME::VARCHAR
+----
+14:42:04.999999
+
 # strict parsing rejects a single-digit minute at the end of the string, instead of looking
 # past the end of the buffer for a seconds separator. strict parsing is reached via the VARIANT cast.
 statement error

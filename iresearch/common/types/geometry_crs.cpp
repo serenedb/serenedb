@@ -1,6 +1,5 @@
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/serializer/serializer.hpp"

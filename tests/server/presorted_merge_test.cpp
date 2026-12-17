@@ -27,8 +27,8 @@
 #include <iresearch/common/sorting/presorted_merge.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <limits>
 #include <random>
 #include <string>
@@ -175,8 +175,8 @@ void RowsInScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 class PresortedMergeTest : public ::testing::Test {
  protected:
   PresortedMergeTest() {
-    duckdb::ExtensionLoader loader{*_db.instance, "presorted_merge_test"};
-    loader.RegisterFunction(
+    duckdb::BuiltinFunctions builtins{*_db.instance};
+    builtins.AddFunction(
       duckdb::TableFunction("rows_in", {}, RowsInScan, RowsInBind, RowsInInit));
   }
 

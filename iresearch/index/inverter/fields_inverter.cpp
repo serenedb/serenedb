@@ -34,9 +34,9 @@ bool HasTerms(const FieldInverter* field) noexcept {
   return field && field->Log().Size() != 0;
 }
 
-std::span<const doc_id_t> SlotDocs(const ManagedVector<doc_id_t>& docs,
+std::span<const doc_id_t> SlotDocs(const std::vector<doc_id_t>& docs,
                                    const DocOrder& order,
-                                   ManagedVector<doc_id_t>& remapped) {
+                                   std::vector<doc_id_t>& remapped) {
   if (order.Empty()) {
     return docs;
   }
@@ -65,8 +65,7 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
   IndexFeatures index_features{IndexFeatures::None};
   uint64_t keyed_dicts = 0;
 
-  ManagedVector<const FieldsMap::value_type*> sorted{
-    ManagedTypedAllocator<const FieldsMap::value_type*>{_mem.rm}};
+  std::vector<const FieldsMap::value_type*> sorted;
   sorted.reserve(_fields_map.size());
   for (const auto& item : _fields_map) {
     const auto& entry = item.second;
@@ -95,10 +94,10 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
     return lhs->first < rhs->first;
   });
 
-  ScatterScratch scratch{_mem.rm};
-  ScatteredField scattered{_mem, scratch};
+  ScatterScratch scratch;
+  ScatteredField scattered{_allocator, scratch};
   ColumnarTermReader terms;
-  ManagedVector<doc_id_t> slot_docs{ManagedTypedAllocator<doc_id_t>{_mem.rm}};
+  std::vector<doc_id_t> slot_docs;
 
   fw.prepare(state, keyed_dicts);
   for (const auto* item : sorted) {

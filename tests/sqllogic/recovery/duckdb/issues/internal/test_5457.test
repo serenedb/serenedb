@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 control comparemode duckdb
 
@@ -14,5 +13,6 @@ statement ok
 SELECT 42;
 
 # explain causes more allocations
-statement error
+# serened's EXPLAIN of SELECT 42 fits in 300 KiB
+statement ok
 EXPLAIN SELECT 42;

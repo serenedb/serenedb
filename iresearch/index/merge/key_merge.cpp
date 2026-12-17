@@ -197,9 +197,7 @@ class SortedRunsItem final : public MergeItem {
       _order{order},
       _rows{rows},
       _sort{std::in_place, types, std::move(modifiers), rows},
-      _live(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack),
-      _permutation{{doc_map.get_allocator().Manager()}},
-      _rank_rows{{doc_map.get_allocator().Manager()}} {
+      _live(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack) {
     _chunk.InitializeEmpty(types);
   }
 
@@ -329,8 +327,8 @@ class SortedRunsItem final : public MergeItem {
   duckdb::DataChunk _chunk;
   std::vector<duckdb::sel_t> _live;
   std::optional<SegmentKeyReader> _reader;
-  ManagedVector<uint32_t> _permutation;
-  ManagedVector<uint32_t> _rank_rows;
+  std::vector<uint32_t> _permutation;
+  std::vector<uint32_t> _rank_rows;
   Phase _phase = Phase::Read;
   size_t _input = 0;
   doc_id_t _first = doc_limits::min();
@@ -551,10 +549,7 @@ std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
   switch (_phases[phase].kind) {
     case PhaseKind::Init:
       if (index == _doc_map.size()) {
-        return call([this] {
-          _order.emplace(_doc_map.size(), _rows,
-                         _doc_map.get_allocator().Manager());
-        });
+        return call([this] { _order.emplace(_doc_map.size(), _rows); });
       }
       return call([this, index] {
         auto& input = _doc_map[index];

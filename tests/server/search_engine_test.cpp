@@ -27,20 +27,19 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <thread>
 #include <vector>
 
-#include "runtime/runtime.h"
 #include "search/engine.h"
 
 namespace sdb::search {
 namespace {
 
 TEST(SearchEngineTest, SnapshotsRunOnAtMostTheCompactionThreads) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   absl::Cleanup reset = [&] {
     connection->Query("RESET GLOBAL compaction_threads");
   };
@@ -65,7 +64,7 @@ TEST(SearchEngineTest, SnapshotsRunOnAtMostTheCompactionThreads) {
 }
 
 TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
   ASSERT_TRUE(engine.EnterMerge());
   engine.LeaveMerge();
@@ -74,10 +73,10 @@ TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
 }
 
 TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
+    irs::Runtime::Get().Db());
   auto session = scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND);
   const duckdb::ClientContext* leased = nullptr;
   {
@@ -99,11 +98,11 @@ TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
 }
 
 TEST(SearchEngineTest, BackgroundMergesRunOnTheCompactionThreads) {
-  Runtime runtime{1};
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+    irs::Runtime::Get().Db());
+  auto connection = irs::Runtime::Get().CreateConnection();
   ASSERT_FALSE(
     connection->Query("SET GLOBAL compaction_threads = 3")->HasError());
   absl::Cleanup reset = [&] {

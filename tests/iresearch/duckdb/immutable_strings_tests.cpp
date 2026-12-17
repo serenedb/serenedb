@@ -296,22 +296,28 @@ TEST(immutable_strings_test, flattened_dictionary_keeps_certificate) {
     sel.set_index(i, (i * 3) % kDict);
   }
 
-  duckdb::Vector certified(duckdb::LogicalType::VARCHAR, kDict);
-  Fill(certified, kDict);
-  Mark(certified);
-  duckdb::Vector source(certified, sel, kRows);
-  const auto expected = Snapshot(source, kRows);
-  source.Flatten();
-  ASSERT_EQ(source.GetVectorType(), duckdb::VectorType::FLAT_VECTOR);
+  auto certified =
+    std::make_unique<duckdb::Vector>(duckdb::LogicalType::VARCHAR, kDict);
+  Fill(*certified, kDict);
+  Mark(*certified);
+  auto source = std::make_unique<duckdb::Vector>(*certified, sel, kRows);
+  ASSERT_EQ(source->GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
+  const auto expected = Snapshot(*source, kRows);
+  source->Flatten();
+  ASSERT_EQ(source->GetVectorType(), duckdb::VectorType::FLAT_VECTOR);
   duckdb::Vector target(duckdb::LogicalType::VARCHAR, kRows);
-  duckdb::ImmutableStrings::Copy(source, target, kRows, 0, 0);
+  duckdb::ImmutableStrings::Copy(*source, target, kRows, 0, 0);
+  EXPECT_EQ(CountAliases(*source, target, kRows),
+            CountLong(kDict) * (kRows / kDict));
+  certified.reset();
+  source.reset();
   EXPECT_EQ(Snapshot(target, kRows), expected);
-  EXPECT_GT(CountAliases(source, target, kRows), 0);
 
   duckdb::Vector plain(duckdb::LogicalType::VARCHAR, kDict);
   Fill(plain, kDict);
   duckdb::Vector unmarked(plain, sel, kRows);
   unmarked.Flatten();
+  ASSERT_EQ(unmarked.GetVectorType(), duckdb::VectorType::FLAT_VECTOR);
   duckdb::Vector deep(duckdb::LogicalType::VARCHAR, kRows);
   duckdb::ImmutableStrings::Copy(unmarked, deep, kRows, 0, 0);
   EXPECT_EQ(Snapshot(deep, kRows), Snapshot(unmarked, kRows));

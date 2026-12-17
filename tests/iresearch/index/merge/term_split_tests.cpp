@@ -39,8 +39,8 @@
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <random>
@@ -115,7 +115,7 @@ absl::flat_hash_map<irs::field_id, size_t> TermParts(
 
 std::vector<std::string> MergePartFiles() {
   std::vector<std::string> files;
-  irs::DuckDBEngine::Instance().instance().GetInternalFileSystem().ListFiles(
+  irs::Runtime::Get().Db().GetInternalFileSystem().ListFiles(
     absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge"),
     [&](const std::string& name, bool) { files.push_back(name); });
   return files;
@@ -273,7 +273,7 @@ class TermSplitTest : public ::testing::Test {
   void ExpectBalancedCuts(std::vector<std::string> terms, size_t parts) {
     absl::c_sort(terms);
     const auto inputs = Snapshot();
-    irs::DocRemap remap{irs::IResourceManager::gNoop};
+    irs::DocRemap remap;
     std::vector<irs::SplitInput> split_inputs;
     for (const auto* input : inputs) {
       split_inputs.push_back({
@@ -289,7 +289,7 @@ class TermSplitTest : public ::testing::Test {
       std::move(split_inputs),
       parts,
       irs::SplitDict::Target{
-        .fs = irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
+        .fs = irs::Runtime::Get().Db().GetInternalFileSystem(),
         .root = "",
         .norms = nullptr,
         .scorer = nullptr,
@@ -331,7 +331,7 @@ class TermSplitTest : public ::testing::Test {
     _merged = nullptr;
     _doc_map.clear();
     for (const auto* input : inputs) {
-      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(input);
     }
     _planned = PlanMerge(
       out, {.scorer = scorer,
@@ -365,7 +365,7 @@ class TermSplitTest : public ::testing::Test {
     irs::tests::MakeNormColumnIdProvider(),
     DEFAULT_ROW_GROUP_SIZE,
     {}};
-  irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
   SegmentPtr _merged;
   std::optional<irs::MergePlan> _plan;
@@ -634,7 +634,7 @@ TEST_F(TermSplitTest, SplitMergesOnDiskReadTheirOwnPostings) {
                  reinterpret_cast<uintptr_t>(this));
   std::filesystem::create_directories(path);
   const absl::Cleanup remove = [&] { std::filesystem::remove_all(path); };
-  const tests::IndexDir out{irs::DuckDBEngine::Instance().instance(),
+  const tests::IndexDir out{irs::Runtime::Get().Db(),
                             path.string()};
   const irs::SegmentWriterOptions options{.field_options = &_field_options};
   const auto merged = MergeInto(out, inputs, options, 8);

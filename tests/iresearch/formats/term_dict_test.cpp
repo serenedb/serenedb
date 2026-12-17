@@ -37,11 +37,11 @@
 #include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
@@ -80,7 +80,7 @@ bool IsNumbers(irs::DictRef dict) {
   return dict.member == irs::DictMember::Numbers;
 }
 
-class OracleTerms final : public irs::TermIterator {
+class OracleTerms final : public tests::MockTerms {
  public:
   explicit OracleTerms(const std::vector<Entry>& entries)
     : _entries{&entries} {}
@@ -95,10 +95,8 @@ class OracleTerms final : public irs::TermIterator {
 
   irs::bytes_view value() const noexcept final { return _value; }
 
-  const irs::PostingMeta& cookie() const noexcept final { return _meta; }
-
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::memory::make_managed<tests::FormatTestCase::TestPostings>(
+  irs::TermPostings::ptr MakePostings(irs::IndexFeatures) const final {
+    return std::make_unique<tests::FormatTestCase::TestPostings>(
       (*_entries)[_next - 1].docs);
   }
 
@@ -109,13 +107,11 @@ class OracleTerms final : public irs::TermIterator {
  private:
   const std::vector<Entry>* _entries;
   irs::bytes_view _value;
-  irs::PostingMeta _meta;
   size_t _next = 0;
 };
 
 uint64_t CacheMisses() {
-  return duckdb::ExternalFileCache::Get(
-           irs::DuckDBEngine::Instance().instance())
+  return duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db())
     .GetStatistics()
     .misses;
 }
@@ -310,9 +306,7 @@ class EntriesReader final : public irs::BasicTermReader {
     key_width = KeyWidth(field.entries);
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return _field->id; }
   irs::FieldProperties properties() const final {
     return {.index_features = IsNumbers(_field->dict)
@@ -699,9 +693,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       docs.push_back(irs::doc_limits::min() + meta.doc_delta);
       return docs;
     }
-    auto it = _reader->Postings().Postings(reader.meta().index_features,
-                                           irs::IndexFeatures::None, meta,
-                                           reader.HasScoreBounds());
+    auto it = tests::PostingsOf(reader, meta);
     irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
     while (const auto n = it->NextDocs(buffer, nullptr)) {
       docs.insert(docs.end(), buffer, buffer + n);

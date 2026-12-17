@@ -61,21 +61,21 @@ struct TermCursor {
         }
         --budget;
         meta = {};
-        postings = terms->postings(features);
+        postings = &terms->postings();
         pw.OpenTerm(meta);
       }
       if (!pw.WriteDocs(*postings, meta, tee, budget)) {
         return false;
       }
       pw.CloseTerm(meta);
-      postings.reset();
+      postings = nullptr;
       Consume(terms->value(), meta, on_term);
     }
     return false;
   }
 
-  TermOnlyIterator::ptr terms;
-  TermPostings::ptr postings;
+  TermOnlyIterator* terms = nullptr;
+  TermPostings* postings = nullptr;
   PostingMeta meta;
   DocTee tee;
   IndexFeatures features = IndexFeatures::None;
@@ -126,13 +126,11 @@ inline TermCursor StartTerms(BlockAssembler& assembler,
   } else {
     assembler.encoder.StartField(reader, width);
   }
-  TermCursor cursor{
-    .terms = reader.iterator(),
+  return {
+    .terms = &reader.iterator(),
     .tee = tee,
     .features = props.index_features,
   };
-  SDB_ASSERT(cursor.terms);
-  return cursor;
 }
 
 inline bool AppendTerm(BlockAssembler& assembler, bytes_view prefix,

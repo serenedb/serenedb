@@ -20,13 +20,13 @@
 
 #include "iresearch/index/segment_view.hpp"
 
+#include <iresearch/runtime/runtime.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/lead/impl.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -61,21 +61,20 @@ const SegmentView& SegmentView::Empty() {
   static const Segment kSegment{
     0, 0, 0,
     std::make_shared<const SegmentReader>(
-      DuckDBEngine::Instance().instance(),
-      std::vector<std::unique_ptr<ColumnReader>>{})};
+      irs::Runtime::Get().Db(), std::vector<std::unique_ptr<ColumnReader>>{})};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }
 
 lead::Node::ptr SegmentView::DocsIterator() const {
   if (!_deleted) {
-    return memory::make_managed<SegmentAllDocs>(Docs());
+    return std::make_unique<SegmentAllDocs>(Docs());
   }
   SDB_ASSERT(!_deleted->Empty());
   const auto live_end = static_cast<doc_id_t>(doc_limits::min() + Docs());
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
-      return memory::make_managed<lead::Impl<detail::LiveDocs<Mask>>>(
+      return std::make_unique<lead::Impl<detail::LiveDocs<Mask>>>(
         std::move(docs_mask), live_end);
     });
 }

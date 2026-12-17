@@ -26,13 +26,8 @@
 
 namespace irs {
 
-MergeOrder::MergeOrder(size_t inputs, uint64_t rows, IResourceManager& memory)
-  : _narrow{{memory}},
-    _wide{{memory}},
-    _permutation{{memory}},
-    _checkpoints(inputs, 0),
-    _live(inputs, 0),
-    _inputs{inputs} {
+MergeOrder::MergeOrder(size_t inputs, uint64_t rows)
+  : _checkpoints(inputs, 0), _live(inputs, 0), _inputs{inputs} {
   SDB_ASSERT(inputs <= kSortedMergeInputsMax);
   if (inputs > kNarrowInputs) {
     _wide.resize(rows);

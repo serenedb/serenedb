@@ -30,7 +30,7 @@
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
@@ -102,7 +102,7 @@ class MergeExecutorTest : public ::testing::Test {
   void ResetDocMap() {
     _doc_map.clear();
     for (const auto* input : _inputs) {
-      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(input);
     }
   }
 
@@ -152,7 +152,7 @@ class MergeExecutorTest : public ::testing::Test {
   irs::FunctionFieldOptions _vectors{VectorColumns,
                                      irs::tests::MakeNormColumnIdProvider(),
                                      DEFAULT_ROW_GROUP_SIZE, VectorAnns()};
-  irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap _doc_map;
   irs::SegmentWriterOptions _options;
   uint64_t _id = 0;
   irs::FileTracker* _tracker = nullptr;

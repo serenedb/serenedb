@@ -250,6 +250,7 @@ private:
 
 	//! Task that have been descheduled
 	reference_map_t<Task, std::shared_ptr<Task>> to_be_rescheduled_tasks;
+	reference_map_t<Task, std::shared_ptr<Task>> rescheduled_early;
 
 	//! Currently alive executor tasks
 	std::atomic<idx_t> executor_tasks;

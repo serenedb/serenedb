@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3069
 show-column-names false
 
 # description: Test large CREATE TABLE AS with varchar columns
@@ -20,8 +19,9 @@ SELECT COUNT(*), SUM(REPLACE(v, 'thisisalongstring', '')::INT) FROM varchars2
 ----
 1000000	499999500000
 
+# ORDER BY i gives both engines these rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM varchars2 LIMIT 5
+SELECT * FROM varchars2 ORDER BY i LIMIT 5
 ----
 0	thisisalongstring0
 1	thisisalongstring1
@@ -29,8 +29,9 @@ SELECT * FROM varchars2 LIMIT 5
 3	thisisalongstring3
 4	thisisalongstring4
 
+# as above
 query rowsort
-SELECT * FROM varchars2 LIMIT 5 OFFSET 77777
+SELECT * FROM varchars2 ORDER BY i LIMIT 5 OFFSET 77777
 ----
 77777	thisisalongstring77777
 77778	thisisalongstring77778
@@ -42,8 +43,9 @@ SELECT * FROM varchars2 LIMIT 5 OFFSET 77777
 statement count 1000000
 INSERT INTO varchars2 SELECT i + 1000000, concat('thisisalongstring', i + 1000000) AS v FROM varchars;
 
+# as above
 query rowsort
-SELECT * FROM varchars2 LIMIT 5 OFFSET 1000000
+SELECT * FROM varchars2 ORDER BY i LIMIT 5 OFFSET 1000000
 ----
 1000000	thisisalongstring1000000
 1000001	thisisalongstring1000001
@@ -51,8 +53,9 @@ SELECT * FROM varchars2 LIMIT 5 OFFSET 1000000
 1000003	thisisalongstring1000003
 1000004	thisisalongstring1000004
 
+# as above
 query rowsort
-SELECT * FROM varchars2 LIMIT 5 OFFSET 1077777
+SELECT * FROM varchars2 ORDER BY i LIMIT 5 OFFSET 1077777
 ----
 1077777	thisisalongstring1077777
 1077778	thisisalongstring1077778

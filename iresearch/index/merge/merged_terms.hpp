@@ -55,10 +55,10 @@ class CompoundTermIterator : public TermOnlyIterator {
   CompoundTermIterator& operator=(const CompoundTermIterator&) = delete;
 
   explicit CompoundTermIterator(const MergeProgress& progress)
-    : _doc_itr{progress}, _progress{progress, kProgressStepTerms} {}
+    : _postings{progress}, _progress{progress, kProgressStepTerms} {}
 
   bool Aborted() const {
-    return !static_cast<bool>(_progress) || _doc_itr.Aborted();
+    return !static_cast<bool>(_progress) || _postings.Aborted();
   }
 
   void Reset(const FieldMeta& meta) noexcept {
@@ -72,7 +72,7 @@ class CompoundTermIterator : public TermOnlyIterator {
   }
 
   void Release() noexcept {
-    _doc_itr.Clear();
+    _postings.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
   }
@@ -92,7 +92,7 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bool next() final;
 
-  TermPostings::ptr postings(IndexFeatures features) const final;
+  TermPostings& postings() noexcept final { return _postings; }
 
   bytes_view value() const noexcept final { return _current_term; }
 
@@ -101,8 +101,8 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
+    PostingsCursor::ptr postings;
     const DocRemap* remap;
-    mutable TermPostings::ptr postings;
     uint64_t left = 0;
   };
 
@@ -172,7 +172,7 @@ class CompoundTermIterator : public TermOnlyIterator {
   bytes_view _end;
   bool _ranged = false;
   bool _started = false;
-  mutable Postings _doc_itr;
+  Postings _postings;
   ProgressTracker _progress;
 };
 
@@ -209,7 +209,7 @@ class CompoundFieldIterator final : public BasicTermReader {
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
-  TermOnlyIterator::ptr iterator() const final;
+  TermOnlyIterator& iterator() const final;
   uint64_t PrecomputedDocsCount() const noexcept final;
 
   bool Aborted() const {

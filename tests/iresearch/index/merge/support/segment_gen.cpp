@@ -32,7 +32,7 @@
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 
@@ -354,7 +354,7 @@ std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader) {
 }
 
 tests::IndexDir MemoryDir() {
-  return {irs::DuckDBEngine::Instance().instance(), TestEnv::MemoryRoot()};
+  return {irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 }
 
 SegmentPtr MergeInto(const tests::IndexDir& out,
@@ -362,7 +362,7 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
                      const irs::SegmentWriterOptions& options, size_t threads,
                      const irs::MergeProgress& progress,
                      irs::MergeProfile* profile, bool presorted) {
-  auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
+  auto doc_map = irs::MakeMergeDocMap(inputs);
   const MergeSession session{threads};
   return Own(irs::MergeSegments(session.Context(), out.Directory(),
                                 irs::NextSegmentId(out.SegmentIds()), doc_map,
@@ -373,7 +373,7 @@ SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,
                      const irs::SegmentWriterOptions& options,
                      const irs::MergeProgress& progress) {
-  auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
+  auto doc_map = irs::MakeMergeDocMap(inputs);
   return Own(irs::MergeSegments(context, out.Directory(),
                                 irs::NextSegmentId(out.SegmentIds()), doc_map,
                                 options, progress));

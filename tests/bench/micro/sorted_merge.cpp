@@ -54,7 +54,7 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <limits>
 #include <map>
@@ -140,7 +140,7 @@ std::vector<int64_t> KeysOf(Layout layout, size_t segment) {
 
 tests::IndexDir MemoryDir() {
   static constinit std::atomic<uint64_t> gDirs{0};
-  return {irs::DuckDBEngine::Instance().instance(),
+  return {irs::Runtime::Get().Db(),
           absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_merge/",
                        gDirs.fetch_add(1, std::memory_order_relaxed))};
 }
@@ -238,8 +238,7 @@ void BM_Merge(benchmark::State& state) {
       .field_options = &field_options,
       .sort = sorted ? &spec : nullptr,
     };
-    auto doc_map = irs::MakeMergeDocMap(inputs.reader.Segments(),
-                                        irs::IResourceManager::gNoop);
+    auto doc_map = irs::MakeMergeDocMap(inputs.reader.Segments());
     irs::MergeProfile profile;
     const auto merged = irs::MergeSegments(session.Context(), out.Directory(),
                                            irs::NextSegmentId(out.SegmentIds()),
@@ -292,7 +291,7 @@ std::string_view KeyExpression(Layout layout) {
 void BM_DuckDBOrder(benchmark::State& state) {
   const auto layout = static_cast<Layout>(state.range(0));
   const bool sorted = state.range(1) != 0;
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   const auto table = absl::StrCat("rows_", state.range(0));
   for (const auto& statement :
        {absl::StrCat("SET threads = ", state.range(2)),
@@ -353,7 +352,7 @@ void BM_OtelOrder(benchmark::State& state) {
     state.SkipWithError("SDB_BENCH_OTEL_PARQUET is not set");
     return;
   }
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   for (const auto& statement :
        {absl::StrCat("SET threads = ", state.range(1)),
         absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
@@ -454,7 +453,7 @@ const OtelInputs& OtelInputsOf(bool composite, std::string_view parquet) {
     return *cached;
   }
   cached = std::make_unique<OtelInputs>();
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   connection.Query(
     absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
                  "file_row_number // 625000 AS seg, file_row_number AS rn, "
@@ -606,9 +605,9 @@ void BM_KeyOrder(benchmark::State& state) {
   const auto& inputs = InputsOf(static_cast<Layout>(state.range(0)));
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
   for (auto _ : state) {
-    irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
+    irs::MergeDocMap doc_map;
     for (const auto& segment : inputs.reader) {
-      doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
+      doc_map.emplace_back(&segment);
     }
     irs::KeyOrder order{doc_map, spec, nullptr};
     order.Begin(1);
@@ -640,7 +639,7 @@ std::vector<std::vector<int64_t>> AllKeys(Layout layout) {
 
 void BM_DuckDBSortPhases(benchmark::State& state) {
   const auto keys = AllKeys(static_cast<Layout>(state.range(0)));
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   auto& context = *connection.context;
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                duckdb::LogicalType::UBIGINT};
@@ -784,12 +783,10 @@ BENCHMARK(BM_KWayMerge)
   ->Iterations(5);
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   Cache().clear();
-  irs::DuckDBEngine::Instance().Shutdown();
   return 0;
 }
 

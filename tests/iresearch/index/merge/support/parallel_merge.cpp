@@ -24,7 +24,7 @@
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/main/client_config.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 namespace tests::merge {
 namespace {
@@ -46,7 +46,7 @@ void DisarmShuffle() {
 }  // namespace
 
 MergeSession::MergeSession(size_t threads)
-  : _connection{irs::DuckDBEngine::Instance().instance()} {
+  : _connection{irs::Runtime::Get().Db()} {
   duckdb::ClientConfig::GetConfig(*_connection.context).threads = threads;
 }
 

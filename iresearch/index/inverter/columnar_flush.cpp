@@ -94,8 +94,8 @@ IRS_FORCE_INLINE uint32_t Get(uint32_t* const* blocks, uint64_t i) noexcept {
 }
 
 template<uint32_t kBits, uint32_t kPasses, typename T, typename Key>
-void RadixSort(ManagedVector<T>& items, ManagedVector<T>& spare,
-               ManagedVector<uint32_t>& counts, Key key) {
+void RadixSort(std::vector<T>& items, std::vector<T>& spare,
+               std::vector<uint32_t>& counts, Key key) {
   constexpr size_t kBuckets = size_t{1} << kBits;
   constexpr uint64_t kMask = kBuckets - 1;
   const size_t n = items.size();
@@ -134,8 +134,8 @@ constexpr uint64_t kDocRadixCountsBytes =
   kDocRadixPasses * (uint64_t{1} << kDocRadixBits) * sizeof(uint32_t);
 
 template<typename T, typename DocOf>
-void SortByDoc(ManagedVector<T>& items, ManagedVector<T>& spare,
-               ManagedVector<uint32_t>& counts, DocOf doc_of) {
+void SortByDoc(std::vector<T>& items, std::vector<T>& spare,
+               std::vector<uint32_t>& counts, DocOf doc_of) {
   constexpr size_t kComparisonSortMax = 256;
   if (items.size() <= kComparisonSortMax) {
     absl::c_sort(items);
@@ -381,14 +381,14 @@ uint64_t ScatteredField::PrefixSums() {
   return sum;
 }
 
-uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
+uint32_t** ScatteredField::AssignBlocks(std::vector<uint32_t*>& col,
                                         size_t nblocks, size_t& next) {
   auto& pool = _s->blocks;
   col.resize(nblocks);
   for (auto& block : col) {
     if (next == pool.size()) {
-      pool.push_back(_mem->allocator.Allocate(ScatterScratch::kBlockValues *
-                                              sizeof(uint32_t)));
+      pool.push_back(
+        _allocator->Allocate(ScatterScratch::kBlockValues * sizeof(uint32_t)));
     }
     block = reinterpret_cast<uint32_t*>(pool[next++].get());
   }

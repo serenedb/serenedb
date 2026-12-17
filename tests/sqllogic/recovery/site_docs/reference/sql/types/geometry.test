@@ -114,7 +114,6 @@ SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337') AS my_point;
 ----
 db error: ERROR: Encountered unrecognized coordinate system 'FOO:1337' when trying to create GEOMETRY type
 The coordinate system definition may be incomplete or invalid. Your options are as follows:
-* Load an extension that can identify this coordinate system
 * Provide a full coordinate system definition in e.g. "PROJJSON" or "WKT2" format
 * Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting geometry type and make this error go away
 

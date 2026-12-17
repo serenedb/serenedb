@@ -344,6 +344,7 @@ void Executor::CancelTasks() {
 	}
 	std::function<void()> wake;
 	reference_map_t<Task, std::shared_ptr<Task>> to_destroy;
+	reference_map_t<Task, std::shared_ptr<Task>> early_to_destroy;
 	{
 		absl::MutexLock elock(executor_lock);
 		// mark the query as cancelled so tasks will early-out
@@ -351,8 +352,11 @@ void Executor::CancelTasks() {
 		wake = TakeListener(Listener::Finish);
 		to_destroy = std::move(to_be_rescheduled_tasks);
 		to_be_rescheduled_tasks.clear();
+		early_to_destroy = std::move(rescheduled_early);
+		rescheduled_early.clear();
 	}
 	to_destroy.clear();
+	early_to_destroy.clear();
 	std::shared_ptr<Task> inline_to_destroy;
 	{
 		absl::MutexLock slot_lock(inline_task_lock);
@@ -361,7 +365,6 @@ void Executor::CancelTasks() {
 	inline_to_destroy.reset();
 	// Drain all tasks first — they hold references to pipelines/events/states,
 	// so those must stay alive until all tasks have completed
-#ifndef DUCKDB_NO_THREADS
 	if (producer) {
 		auto &scheduler = TaskScheduler::GetScheduler(context);
 		std::shared_ptr<Task> task_from_producer;
@@ -382,11 +385,6 @@ void Executor::CancelTasks() {
 			task_from_producer.reset();
 		}
 	}
-#else
-	while (executor_tasks > 0) {
-		WorkOnTasks();
-	}
-#endif
 	// Now safe to destroy pipelines, events and states — no tasks reference them
 	std::vector<std::shared_ptr<Pipeline>> finished;
 	{
@@ -399,6 +397,7 @@ void Executor::CancelTasks() {
 		pipelines.clear();
 		root_pipelines.clear();
 		to_be_rescheduled_tasks.clear();
+		rescheduled_early.clear();
 		events.clear();
 	}
 	for (auto &pipeline : finished) {
@@ -434,7 +433,6 @@ bool Executor::WorkOnTasks() {
 }
 
 void Executor::UnregisterTask() {
-#ifndef DUCKDB_NO_THREADS
 	auto tasks = executor_tasks.load(std::memory_order_relaxed);
 	while (tasks > 1) {
 		if (executor_tasks.compare_exchange_weak(tasks, tasks - 1)) {
@@ -445,17 +443,12 @@ void Executor::UnregisterTask() {
 	executor_tasks--;
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
-#else
-	executor_tasks--;
-#endif
 }
 
 void Executor::WakeWaiters() {
-#ifndef DUCKDB_NO_THREADS
 	const absl::MutexLock producer_lock(producer->producer_lock);
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
-#endif
 }
 
 void Executor::WaitForTask() {
@@ -463,7 +456,6 @@ void Executor::WaitForTask() {
 }
 
 void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
-#ifndef DUCKDB_NO_THREADS
 	static constexpr std::chrono::microseconds WAIT_TIME_MS = std::chrono::microseconds(WAIT_TIME * 1000);
 	auto begin = TimePoint::Tick();
 	idx_t epoch;
@@ -497,25 +489,24 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 		}
 	}
 	blocked_thread_time += NumericCast<idx_t>(TimePoint::ElapsedMicros(wait_begin, TimePoint::Tick()));
-#endif
 }
 
 void Executor::RescheduleTask(std::shared_ptr<Task> &task_p) {
 	std::function<void()> wake;
-	// This function will spin lock until the task provided is added to the to_be_rescheduled_tasks
-	while (true) {
+	{
 		absl::MutexLock l(executor_lock);
 		if (cancelled) {
 			return;
 		}
 		auto entry = to_be_rescheduled_tasks.find(*task_p);
-		if (entry != to_be_rescheduled_tasks.end()) {
-			auto &scheduler = TaskScheduler::GetScheduler(context);
-			to_be_rescheduled_tasks.erase(*task_p);
-			scheduler.ScheduleConcurrentTask(GetToken(), task_p);
-			wake = TakeListener(Listener::Driver);
-			break;
+		if (entry == to_be_rescheduled_tasks.end()) {
+			auto &task_ref = *task_p;
+			rescheduled_early.emplace(task_ref, task_p);
+			return;
 		}
+		to_be_rescheduled_tasks.erase(entry);
+		TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(), task_p);
+		wake = TakeListener(Listener::Driver);
 	}
 	if (wake) {
 		wake();
@@ -529,19 +520,24 @@ void Executor::AddToBeRescheduled(std::shared_ptr<Task> &task_p) {
 		if (cancelled) {
 			return;
 		}
-		if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
-			return;
-		}
-		// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
-		auto &task_ref = *task_p;
-		to_be_rescheduled_tasks[task_ref] = std::move(task_p);
-		// Only a result-sink park needs the consumer, so only a store that can park wakes it
-		if (ResultStoreCanPark()) {
-			WakeWaiters();
-			if (listener == Listener::Driver && ResultCollectorIsBlocked()) {
-				// A streaming result chunk is ready (the collector blocked waiting for Fetch): the next
-				// ExecuteTask will return READY. Wake an async driver parked on NO_TASKS.
-				wake = TakeListener(Listener::Driver);
+		if (rescheduled_early.erase(*task_p) != 0) {
+			TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(), task_p);
+			wake = TakeListener(Listener::Driver);
+		} else {
+			if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
+				return;
+			}
+			// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
+			auto &task_ref = *task_p;
+			to_be_rescheduled_tasks[task_ref] = std::move(task_p);
+			// Only a result-sink park needs the consumer, so only a store that can park wakes it
+			if (ResultStoreCanPark()) {
+				WakeWaiters();
+				if (listener == Listener::Driver && ResultCollectorIsBlocked()) {
+					// A streaming result chunk is ready (the collector blocked waiting for Fetch): the next
+					// ExecuteTask will return READY. Wake an async driver parked on NO_TASKS.
+					wake = TakeListener(Listener::Driver);
+				}
 			}
 		}
 	}
@@ -686,7 +682,10 @@ void Executor::FailExecution() {
 
 QueryResultState Executor::FinishExecution() {
 	D_ASSERT(!task);
+	reference_map_t<Task, std::shared_ptr<Task>> early_to_destroy;
 	absl::MutexLock elock(executor_lock);
+	early_to_destroy = std::move(rescheduled_early);
+	rescheduled_early.clear();
 	if (progress_verifier && !HasError()) {
 		auto progress_error = progress_verifier->Finalize(pipelines);
 		if (!progress_error.empty()) {
@@ -722,6 +721,7 @@ void Executor::Reset() {
 	pipelines.clear();
 	events.clear();
 	to_be_rescheduled_tasks.clear();
+	rescheduled_early.clear();
 	execution_result = QueryResultState::NOT_READY;
 }
 

@@ -41,7 +41,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <limits>
 #include <numeric>
@@ -429,7 +429,7 @@ class SortedIndexTestCase : public tests::IndexTestBase {
       if (!it->seek(irs::ViewCast<irs::byte_type>(std::string_view{key}))) {
         continue;
       }
-      auto postings = it->postings(irs::IndexFeatures::None);
+      const auto postings = tests::PostingsOf(*ids, it->cookie());
       irs::doc_id_t docs[irs::doc_limits::kBlockSize];
       uint32_t freqs[irs::doc_limits::kBlockSize];
       const auto* mask = after[0].Deleted();
@@ -853,7 +853,7 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
     {{.column = kTypedColumn, .order = duckdb::OrderType::DESCENDING},
      {.column = kTypedColumn + 5,
       .null_order = duckdb::OrderByNullType::NULLS_FIRST}}};
-  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   auto result = connection.Query(
     "SELECT (hash(i) % 97)::BIGINT AS k, "
     "CASE WHEN i % 7 = 0 THEN NULL ELSE MAP {'a': i % 5, 'b': i % 3} END AS m, "

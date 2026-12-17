@@ -207,7 +207,7 @@ TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
   remaps.reserve(inputs.size());
   auto target = static_cast<irs::doc_id_t>(2 * kDocs + irs::doc_limits::min());
   for (const auto* input : inputs) {
-    auto& remap = remaps.emplace_back(irs::IResourceManager::gNoop);
+    auto& remap = remaps.emplace_back();
     remap.id_map.resize(input->Docs() + irs::doc_limits::min(),
                         irs::doc_limits::eof());
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= input->Docs();
@@ -229,8 +229,8 @@ TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
       }
       size_t count = 0;
       while (terms.next()) {
-        const auto postings = terms.postings(meta.index_features);
-        while (postings->NextDocs(docs, freqs) != 0) {
+        auto& postings = terms.postings();
+        while (postings.NextDocs(docs, freqs) != 0) {
         }
         ++count;
       }

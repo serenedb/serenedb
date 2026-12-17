@@ -22,10 +22,10 @@
 
 #include <cstdint>
 #include <iterator>
+#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -37,10 +37,8 @@ enum class MergedDocOrder : uint8_t {
 };
 
 struct DocRemap {
-  explicit DocRemap(IResourceManager& rm) noexcept : id_map{{rm}} {}
-
   doc_id_t base_id = doc_limits::invalid();
-  ManagedVector<doc_id_t> id_map;
+  std::vector<doc_id_t> id_map;
 
   bool IsMasked(doc_id_t src) const noexcept {
     SDB_ASSERT(id_map.empty() || src < id_map.size());
@@ -61,26 +59,25 @@ inline uint64_t IdMapBytes(const SegmentView& reader) noexcept {
 }
 
 struct MergeInput {
-  MergeInput(const SegmentView* reader, IResourceManager& rm) noexcept
-    : reader{reader}, remap{rm} {
+  explicit MergeInput(const SegmentView* reader) noexcept : reader{reader} {
     SDB_ASSERT(this->reader);
   }
 
-  MergeInput(const SegmentView& reader, IResourceManager& rm) noexcept
-    : MergeInput{&reader, rm} {}
+  explicit MergeInput(const SegmentView& reader) noexcept
+    : MergeInput{&reader} {}
 
   const SegmentView* reader;
   DocRemap remap;
 };
 
-using MergeDocMap = ManagedVector<MergeInput>;
+using MergeDocMap = std::vector<MergeInput>;
 
 template<typename Readers>
-MergeDocMap MakeMergeDocMap(const Readers& readers, IResourceManager& rm) {
-  MergeDocMap doc_map{{rm}};
+MergeDocMap MakeMergeDocMap(const Readers& readers) {
+  MergeDocMap doc_map;
   doc_map.reserve(std::size(readers));
   for (const auto& reader : readers) {
-    doc_map.emplace_back(reader, rm);
+    doc_map.emplace_back(reader);
   }
   return doc_map;
 }

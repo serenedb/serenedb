@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 # description: regex extract test
 
 statement ok
@@ -19,7 +18,8 @@ statement ok
 INSERT INTO test_opts VALUES ('foobarbaz', 'b..', 'i'), ('FOOBARBAZ', 'b..', 'i')
 
 # 'k' is rejected by regexp_replace
+# serened words this error as DuckDB does
 statement error
 SELECT regexp_replace('foobarbaz', 'b..', 'X', 'k')
 ----
-db error: ERROR: invalid regular expression option: "k"
+<REGEX>:.*(invalid regular expression option: "k"|Option 'k' \(keep input on no match\) is only valid for regexp_extract).*

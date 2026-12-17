@@ -33,7 +33,6 @@
 #include "iresearch/index/merge/merged_terms.tpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs {
 namespace {
@@ -73,13 +72,13 @@ class PartTerms final : public BasicTermReader {
     key_width = dict.KeyWidth();
   }
 
-  TermOnlyIterator::ptr iterator() const final {
+  TermOnlyIterator& iterator() const final {
     _it.Reset(_dict.Meta());
     for (const auto& input : _dict.Inputs()) {
       _it.Add(*input.terms, *input.remap);
     }
     _it.Range(_dict.PartBegin(_part), _dict.PartEnd(_part));
-    return memory::to_managed<TermOnlyIterator>(_it);
+    return _it;
   }
 
   field_id id() const final { return _dict.Meta().id; }

@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/index/term_dict_single.hpp"
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
@@ -78,15 +79,6 @@ class SingleIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->SingleMeta(), std::move(reuse));
-  }
-
  private:
   bool End() noexcept {
     _position = Position::After;
@@ -106,10 +98,10 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
   if constexpr (A::kHasPayload) {
     typename A::PayloadType payload{};
     if (a.Matches(field.min(), payload)) {
-      return memory::make_managed<SingleIterator<true>>(field, payload);
+      return std::make_unique<SingleIterator<true>>(field, payload);
     }
   } else if (a.Matches(field.min())) {
-    return memory::make_managed<SingleIterator<false>>(field);
+    return std::make_unique<SingleIterator<false>>(field);
   }
   return SeekTermIterator::empty();
 }
@@ -136,7 +128,7 @@ SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator() const {
-  return memory::make_managed<SingleIterator<false>>(*this);
+  return std::make_unique<SingleIterator<false>>(*this);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
@@ -181,15 +173,17 @@ bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
   return false;
 }
 
-PostingsHandles SingleTermReader::Handles() const noexcept {
-  return _owner->Postings().Handles();
+void SingleTermReader::ReadDocs(bytes_view term, Acceptor acceptor) const {
+  ReadPostingDocs(*this, Lookup(term), acceptor);
 }
 
-TermPostings::ptr SingleTermReader::PostingsOf(IndexFeatures features,
-                                               const PostingMeta& meta,
-                                               TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
+void SingleTermReader::ReadDocs(const PostingMeta& meta,
+                                Acceptor acceptor) const {
+  ReadPostingDocs(*this, meta, acceptor);
+}
+
+PostingsHandles SingleTermReader::Handles() const noexcept {
+  return _owner->Postings().Handles();
 }
 
 }  // namespace irs::term_dict

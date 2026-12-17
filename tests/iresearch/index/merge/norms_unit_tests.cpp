@@ -34,7 +34,7 @@
 #include <iresearch/index/merge/norms_unit.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -150,9 +150,9 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
 
     for (size_t i = 0; i != _inputs.size(); ++i) {
       if (i == 2) {
-        _doc_map.emplace_back(_deleted.get(), irs::IResourceManager::gNoop);
+        _doc_map.emplace_back(_deleted.get());
       }
-      _doc_map.emplace_back(_inputs[i], irs::IResourceManager::gNoop);
+      _doc_map.emplace_back(_inputs[i]);
     }
 
     const irs::SegmentWriterOptions options{
@@ -187,16 +187,16 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
     irs::tests::MakeNormColumnIdProvider(),
     DEFAULT_ROW_GROUP_SIZE,
     {}};
-  irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap _doc_map;
   SegmentPtr _merged;
   irs::field_id _column = irs::field_limits::invalid();
   const std::vector<irs::SortKey> _sort{{{.column = kFirstColumn}}};
 };
 
 TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
-  irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap map;
   for (const auto& input : _doc_map) {
-    map.emplace_back(input.reader, irs::IResourceManager::gNoop);
+    map.emplace_back(input.reader);
   }
   irs::KeyOrder order{map, _sort, nullptr, false};
   ASSERT_TRUE(OrderKeys(order, 1));
@@ -287,8 +287,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   std::shuffle(interleaved.begin(), interleaved.end(), std::mt19937{5});
   std::vector<uint32_t> interleaved_ranks(rows);
   auto next = starts;
-  irs::MergeOrder interleaved_order{sources.size(), rows,
-                                    irs::IResourceManager::gNoop};
+  irs::MergeOrder interleaved_order{sources.size(), rows};
   for (uint64_t row = 0; row != rows; ++row) {
     interleaved_ranks[row] = static_cast<uint32_t>(next[interleaved[row]]++);
     interleaved_order.Set(row, interleaved[row]);
@@ -297,12 +296,11 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   }
   std::vector<uint32_t> permuted_ranks = ranks;
   std::shuffle(permuted_ranks.begin(), permuted_ranks.end(), std::mt19937{9});
-  irs::MergeOrder permuted_order{sources.size(), rows,
-                                 irs::IResourceManager::gNoop};
+  irs::MergeOrder permuted_order{sources.size(), rows};
   for (uint64_t row = 0; row != rows; ++row) {
     permuted_order.Set(row, input_of(permuted_ranks[row]));
   }
-  irs::ManagedVector<uint32_t> permutation{{irs::IResourceManager::gNoop}};
+  std::vector<uint32_t> permutation;
   permutation.assign(permuted_ranks.begin(), permuted_ranks.end());
   permuted_order.SetPermutation(std::move(permutation));
   while (permuted_order.FinishStep()) {
@@ -374,8 +372,7 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
     interleaved[row] = static_cast<uint8_t>(row % kInputs);
   }
   std::shuffle(interleaved.begin(), interleaved.end(), std::mt19937{5});
-  irs::MergeOrder interleaved_order{kInputs, kRows,
-                                    irs::IResourceManager::gNoop};
+  irs::MergeOrder interleaved_order{kInputs, kRows};
   for (uint64_t row = 0; row != kRows; ++row) {
     interleaved_order.Set(row, interleaved[row]);
   }
@@ -384,11 +381,11 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
   std::vector<uint32_t> ranks(kRows);
   std::iota(ranks.begin(), ranks.end(), uint32_t{0});
   std::shuffle(ranks.begin(), ranks.end(), std::mt19937{9});
-  irs::MergeOrder permuted_order{kInputs, kRows, irs::IResourceManager::gNoop};
+  irs::MergeOrder permuted_order{kInputs, kRows};
   for (uint64_t row = 0; row != kRows; ++row) {
     permuted_order.Set(row, static_cast<uint8_t>(ranks[row] / kDocs));
   }
-  irs::ManagedVector<uint32_t> permutation{{irs::IResourceManager::gNoop}};
+  std::vector<uint32_t> permutation;
   permutation.assign(ranks.begin(), ranks.end());
   permuted_order.SetPermutation(std::move(permutation));
   while (permuted_order.FinishStep()) {

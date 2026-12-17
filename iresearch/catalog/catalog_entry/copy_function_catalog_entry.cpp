@@ -9,7 +9,6 @@ CopyFunctionCatalogEntry::CopyFunctionCatalogEntry(Catalog &catalog, SchemaCatal
                                                    CreateCopyFunctionInfo &info)
     : StandardEntry(CatalogType::COPY_FUNCTION_ENTRY, schema, catalog, info.GetCopyFunctionName()),
       function(info.function) {
-	this->extension_name = info.extension_name;
 }
 
 } // namespace duckdb

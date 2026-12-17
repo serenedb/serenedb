@@ -24,9 +24,9 @@
 
 #include <utility>
 
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/merge/merged_terms.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -36,7 +36,12 @@ void CompoundTermIterator<Postings>::Add(const TermReader& reader,
                                          const DocRemap& remap) {
   auto it = reader.iterator();
   SDB_ASSERT(it);
-  _term_iterators.emplace_back(std::move(it), &remap, nullptr, reader.size());
+  _term_iterators.push_back({
+    .it = std::move(it),
+    .postings = OpenPostings(reader, _meta->index_features),
+    .remap = &remap,
+    .left = reader.size(),
+  });
 }
 
 template<typename Postings>
@@ -119,14 +124,8 @@ bool CompoundTermIterator<Postings>::next() {
     [&](Head head) { return HasCurrentTerm(head); },
     [&](Head head) { _term_iterator_mask.push_back(InputOf(head)); });
   absl::c_sort(_term_iterator_mask);
-  return true;
-}
-
-template<typename Postings>
-TermPostings::ptr CompoundTermIterator<Postings>::postings(
-  IndexFeatures /*features*/) const {
-  _doc_itr.Reset(_term_iterators, _term_iterator_mask, _meta->index_features);
-  return memory::to_managed<TermPostings>(_doc_itr);
+  _postings.Reset(_term_iterators, _term_iterator_mask, _meta->index_features);
+  return !_postings.Aborted();
 }
 
 template<typename Postings>
@@ -217,12 +216,12 @@ uint64_t CompoundFieldIterator<Postings>::PrecomputedDocsCount()
 }
 
 template<typename Postings>
-TermOnlyIterator::ptr CompoundFieldIterator<Postings>::iterator() const {
+TermOnlyIterator& CompoundFieldIterator<Postings>::iterator() const {
   _term_itr.Reset(Meta());
   for (const auto& segment : _field_iterator_mask) {
     _term_itr.Add(*segment.reader, *_field_iterators[segment.itr_id].remap);
   }
-  return memory::to_managed<TermOnlyIterator>(_term_itr);
+  return _term_itr;
 }
 
 }  // namespace irs

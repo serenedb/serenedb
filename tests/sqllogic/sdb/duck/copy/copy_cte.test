@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -39,14 +38,17 @@ SELECT * FROM read_parquet('${__TEST_DIR__}/copy_cte_data.parquet');
 3	three
 
 # Table-source COPY TO is supported and exposes the normal Count result.
+# serened returns the query's rows, as DuckDB's own test expects; DuckDB 2.0.1 returns none
 query
 WITH copied(rows_written) AS (
     COPY copy_cte_source TO '${__TEST_DIR__}/copy_cte_table.csv' (FORMAT CSV, HEADER)
 )
 SELECT rows_written FROM copied;
 ----
+3
 
 # An unreferenced COPY CTE still executes for its side effect.
+# serened returns the query's rows, as DuckDB's own test expects; DuckDB 2.0.1 returns none
 query
 WITH copied AS (
     COPY (SELECT * FROM copy_cte_source)
@@ -54,6 +56,7 @@ WITH copied AS (
 )
 SELECT 42;
 ----
+42
 
 query
 SELECT count(*) FROM read_parquet('${__TEST_DIR__}/copy_cte_unreferenced.parquet');
@@ -61,6 +64,7 @@ SELECT count(*) FROM read_parquet('${__TEST_DIR__}/copy_cte_unreferenced.parquet
 3
 
 # Multiple references consume one materialized COPY result; the file is written once.
+# serened returns the query's rows, as DuckDB's own test expects; DuckDB 2.0.1 returns none
 query
 WITH copied AS (
     COPY (SELECT * FROM copy_cte_source)
@@ -68,8 +72,10 @@ WITH copied AS (
 )
 SELECT lhs.Count, rhs.Count FROM copied lhs, copied rhs;
 ----
+3	3
 
 # Distinct COPY CTEs expose independent result bindings.
+# serened returns the query's rows, as DuckDB's own test expects; DuckDB 2.0.1 returns none
 query
 WITH first_copy AS (
     COPY copy_cte_source TO '${__TEST_DIR__}/copy_cte_first.csv' (FORMAT CSV)
@@ -79,6 +85,7 @@ WITH first_copy AS (
 SELECT first_copy.Count, second_copy.Count
 FROM first_copy, second_copy;
 ----
+3	3
 
 query
 SELECT
@@ -119,13 +126,17 @@ WITH copied AS (
 )
 SELECT * FROM copied;
 
+# serened returns the query's rows, as DuckDB's own test expects; DuckDB 2.0.1 returns none
 query
 EXECUTE copy_cte_prepared('${__TEST_DIR__}/copy_cte_prepared.parquet');
 ----
+3
 
+# serened returns the query's rows, as DuckDB's own test expects; DuckDB 2.0.1 returns none
 query
 EXECUTE copy_cte_prepared('${__TEST_DIR__}/copy_cte_prepared.parquet');
 ----
+3
 
 # COPY FROM is an ingestion statement and is not accepted as a CTE body.
 statement error

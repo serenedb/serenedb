@@ -420,6 +420,18 @@ AREAS = [
      "serened writes a whole DOUBLE without `.0`, as PostgreSQL does and DuckDB's own test expects"),
     ("optimizer/projection_placement/lift_through_nested_joins.test", "sdb",
      "serened writes a whole DOUBLE without `.0`, as PostgreSQL does and DuckDB's own test expects"),
+    ("copy/copy_blob.test", "sdb",
+     "serened's gzip file of a three-byte blob is 29 bytes, as DuckDB's own test expects, "
+     "where DuckDB 2.0.1 writes 26"),
+    ("copy/copy_cte.test", "sdb",
+     "serened returns the rows of a query over a COPY CTE, as DuckDB's own test expects, "
+     "where DuckDB 2.0.1 returns none"),
+    ("copy/file_size_bytes.test", "sdb",
+     "serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows "
+     "(serenedb/serenedb#3795) and its scan reads a small table on one thread"),
+    ("copy/file_size_bytes_large.test_slow", "sdb",
+     "serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows "
+     "(serenedb/serenedb#3795)"),
     ("aggregate/aggregate_state_export/*", "duck", "DuckDB's EXPORT_STATE of aggregates"),
     ("optimizer/nested_null_segment_pruning.test", "sdb",
      "serened's scan reads only the rows its index finds for IS NULL"),

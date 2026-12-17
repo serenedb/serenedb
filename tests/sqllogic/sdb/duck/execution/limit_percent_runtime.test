@@ -42,3 +42,27 @@ EXECUTE runtime_offset(NULL)
 query
 EXECUTE runtime_offset(9223372036854775807)
 ----
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+query
+SELECT count(*) FROM (SELECT * FROM range(10) LIMIT (CASE WHEN random() < 2 THEN NULL ELSE 1 END)::BIGINT)
+----
+10
+
+query
+SELECT count(*) FROM (SELECT * FROM range(10) OFFSET (CASE WHEN random() < 2 THEN NULL ELSE 1 END)::BIGINT)
+----
+10
+
+statement error (2201W)
+SELECT count(*) FROM (SELECT * FROM range(10) LIMIT (CASE WHEN random() < 2 THEN -1 ELSE 1 END)::BIGINT)
+----
+<REGEX>:.*LIMIT/OFFSET cannot be negative.*
+
+
+statement error (2201X)
+SELECT count(*) FROM (SELECT * FROM range(10) OFFSET (CASE WHEN random() < 2 THEN -1 ELSE 1 END)::BIGINT)
+----
+<REGEX>:.*LIMIT/OFFSET cannot be negative.*

@@ -107,10 +107,12 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `2201B` | `invalid_regular_expression` | A regular expression has a mistake: `invalid regular expression: missing ): (` |
 | `2201E` | `invalid_argument_for_logarithm` | `log(b, x)` gets zero or a negative number: `cannot take logarithm of zero` |
 | `2201G` | `invalid_argument_for_width_bucket_function` | `width_bucket` gets a count below 1 or bounds it cannot use: `count must be greater than zero` |
+| `2201W` | `invalid_row_count_in_limit_clause` | `LIMIT` gets a negative row count or a percentage outside 0 to 100: `LIMIT/OFFSET cannot be negative` |
+| `2201X` | `invalid_row_count_in_result_offset_clause` | `OFFSET` gets a negative row count: `LIMIT/OFFSET cannot be negative` |
 | `22021` | `character_not_in_repertoire` | Bytes are not valid UTF-8: `invalid byte sequence for encoding "UTF8": 0xff` |
 | `22023` | `invalid_parameter_value` | An argument or a setting gets a value it does not take: `SETSEED accepts seed values between -1.0 and 1.0, inclusive` |
 | `22025` | `invalid_escape_sequence` | An `ESCAPE` has more than one character: `invalid escape string`. Also a `LIKE` pattern that ends in its escape character |
-| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object` |
+| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object`. Also a list cast to a fixed-size array of another length: `Cannot cast list with length 2 to array with length 3` |
 | `22P02` | `invalid_text_representation` | A value does not convert to the type: `Could not convert string 'abc' to INT32` |
 | `22P03` | `invalid_binary_representation` | A parameter sent in binary format does not decode: `incorrect binary data format in bind parameter 1` |
 | `22P04` | `bad_copy_file_format` | A row of `COPY ... FROM` does not fit the table or the format: `extra data after last expected column` |
@@ -205,7 +207,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(UNKNOWN) already exists in schema "s"` |
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
 | `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.` |
-| `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed` |
+| `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed`. Also `LIMIT` or `OFFSET` of a type that does not convert to `bigint`: `argument of LIMIT must be type bigint, not type date` |
 | `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
 | `42883` | `undefined_function` | A function does not exist: `Scalar Function with name f does not exist!` |
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
@@ -216,7 +218,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42P05` | `duplicate_prepared_statement` | A prepared statement gets a name in use: `prepared statement "p" already exists` |
 | `42P06` | `duplicate_schema` | `CREATE SCHEMA` names a schema that exists: `schema "public" already exists` |
 | `42P07` | `duplicate_table` | `CREATE TABLE` names a table that exists: `relation "t" already exists` |
-| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
+| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. Also `LIMIT` or `OFFSET` that refers to a column of its query: `argument of LIMIT must not contain variables` |
 | `42P16` | `invalid_table_definition` | A change would break a table's definition, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |
 | `42P18` | `indeterminate_datatype` | The type of a parameter cannot be told from the statement, as in `PREPARE p AS SELECT $2::int`: `could not determine data type of parameter $1` |

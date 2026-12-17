@@ -23,13 +23,31 @@ SELECT * FROM generate_series(0,10,1) LIMIT -1%
 statement ok
 CREATE TABLE integers AS SELECT -1 k;
 
+onlyif duckdb
 statement error (22003)
 SELECT * FROM generate_series(0,10,1) LIMIT (SELECT k FROM integers);
 ----
 <REGEX>:.*out of range.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*out of range.*
+skipif duckdb
+statement error (2201W)
+SELECT * FROM generate_series(0,10,1) LIMIT (SELECT k FROM integers);
+----
+<REGEX>:.*cannot be negative.*
+
+
+onlyif duckdb
 statement error (22003)
 SELECT * FROM generate_series(0,10,1) LIMIT 1 OFFSET (SELECT k FROM integers);
 ----
 <REGEX>:.*out of range.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*out of range.*
+skipif duckdb
+statement error (2201X)
+SELECT * FROM generate_series(0,10,1) LIMIT 1 OFFSET (SELECT k FROM integers);
+----
+<REGEX>:.*cannot be negative.*

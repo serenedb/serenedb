@@ -53,28 +53,6 @@ std::exception_ptr DecimalOverflow(const duckdb::LogicalType& type) {
     std::source_location::current()});
 }
 
-std::string TypeName(duckdb::ClientContext& context,
-                     const duckdb::LogicalType& type) {
-  const auto oid = Type2Oid(type);
-  if (const auto* builtin = FindBaseType(oid)) {
-    if (BuiltinLogicalType(*builtin).id() != type.id()) {
-      return absl::AsciiStrToLower(type.ToString());
-    }
-    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
-        !name.empty()) {
-      return std::string{name};
-    }
-  }
-  std::string name;
-  const auto format = [&] { name = GetHooks().type_name(context, oid); };
-  if (context.transaction.HasActiveTransaction()) {
-    format();
-  } else {
-    context.RunFunctionInTransaction(format);
-  }
-  return name;
-}
-
 std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
   switch (type) {
     case duckdb::LogicalTypeId::DATE:
@@ -98,6 +76,28 @@ std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
 }
 
 }  // namespace
+
+std::string FormatType(duckdb::ClientContext& context,
+                       const duckdb::LogicalType& type) {
+  const auto oid = Type2Oid(type);
+  if (const auto* builtin = FindBaseType(oid)) {
+    if (BuiltinLogicalType(*builtin).id() != type.id()) {
+      return absl::AsciiStrToLower(type.ToString());
+    }
+    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
+        !name.empty()) {
+      return std::string{name};
+    }
+  }
+  std::string name;
+  const auto format = [&] { name = GetHooks().type_name(context, oid); };
+  if (context.transaction.HasActiveTransaction()) {
+    format();
+  } else {
+    context.RunFunctionInTransaction(format);
+  }
+  return name;
+}
 
 std::exception_ptr SqlError(int code, std::string message) {
   return std::make_exception_ptr(irs::SqlException{
@@ -147,7 +147,7 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
   if (decimal && !money && parsed.OutOfRange()) {
     return DecimalOverflow(type);
   }
-  const auto name = TypeName(context, type);
+  const auto name = FormatType(context, type);
   if ((money || type.IsIntegral()) && parsed.OutOfRange()) {
     return SqlError(
       ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE,

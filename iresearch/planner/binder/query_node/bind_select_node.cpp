@@ -23,12 +23,14 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
+#include "iresearch/pg/input_error.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_expanded_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/expression_binder/column_alias_binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
@@ -60,6 +62,15 @@ std::unique_ptr<Expression> Binder::BindOrderExpression(OrderBinder &order_binde
 
 BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr<ParsedExpression> limit_val,
                                       LimitValueType value_type, bool is_offset) {
+	const std::string_view clause = is_offset ? "OFFSET" : "LIMIT";
+	ParsedExpressionIterator::VisitExpressionClass(
+	    *limit_val, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &column) {
+		    if (!bind_context.GetMatchingBindings(column.Cast<ColumnRefExpression>().GetColumnName()).empty()) {
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                    ERR_MSG("argument of ", clause, " must not contain variables"),
+			                    CURSOR_POS(column.GetQueryLocation()));
+		    }
+	    });
 	auto new_binder = Binder::CreateBinder(context, this);
 	ExpressionBinder expr_binder(*new_binder, context);
 	bool is_percentage = value_type == LimitValueType::PERCENTAGE;
@@ -67,6 +78,22 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 	expr_binder.target_type = target_type;
 	auto original_limit = limit_val->Copy();
 	auto expr = expr_binder.Bind(limit_val);
+	const bool coerced =
+	    BoundCastExpression::IsCast(*expr) &&
+	    (original_limit->GetExpressionClass() != ExpressionClass::CAST ||
+	     BoundCastExpression::IsCast(BoundCastExpression::Child(expr->Cast<BoundFunctionExpression>())));
+	const auto &argument = coerced ? BoundCastExpression::Child(expr->Cast<BoundFunctionExpression>()) : *expr;
+	const auto &argument_type = argument.GetReturnType();
+	const bool string_literal = argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+	                            (argument_type.id() == LogicalTypeId::VARCHAR ||
+	                             argument_type.id() == LogicalTypeId::STRING_LITERAL);
+	if (!is_percentage && !argument_type.IsNumeric() && argument_type.id() != LogicalTypeId::INTEGER_LITERAL &&
+	    argument_type.id() != LogicalTypeId::SQLNULL && !string_literal) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("argument of ", clause, " must be type bigint, not type ",
+		                        irs::pg::FormatType(context, argument_type)),
+		                CURSOR_POS(original_limit->GetQueryLocation()));
+	}
 	if (expr->HasSubquery()) {
 		if (!order_binder.HasExtraList()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

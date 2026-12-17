@@ -727,7 +727,7 @@ SELECT [0.1, 0.2, 0.3]::FLOAT[3] AS embedding;
 embedding
 {0.1,0.2,0.3}
 
-statement error (22P02)
+statement error (2202E)
 SELECT [0.1, 0.2]::FLOAT[3] AS embedding;
 ----
 db error: ERROR: Cannot cast list with length 2 to array with length 3

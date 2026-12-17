@@ -118,11 +118,14 @@ idx_t PhysicalLimit::GetLimitValue(const Value &val, bool is_offset) {
 		return is_offset ? 0 : MAX_LIMIT_VALUE;
 	}
 	auto bigint = val.DefaultTryCastAs(LogicalType::BIGINT);
-	if (!bigint || bigint->GetValue<int64_t>() < 0) {
-		auto value = val.GetValue<idx_t>();
+	if (!bigint) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Max value ", val.ToString(), " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
+	}
+	if (bigint->GetValue<int64_t>() < 0) {
 		THROW_SQL_ERROR(ERR_CODE(is_offset ? ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE
 		                                   : ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
-		                ERR_MSG("Max value ", value, " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
+		                ERR_MSG("LIMIT/OFFSET cannot be negative"));
 	}
 	return MinValue<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()), MAX_LIMIT_VALUE);
 }

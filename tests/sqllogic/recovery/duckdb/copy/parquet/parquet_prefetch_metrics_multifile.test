@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -49,6 +48,10 @@ COPY (
     FROM RANGE(12288) t(i)
 ) TO '${__TEST_DIR__}/multifile_b.parquet' (ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER FALSE)
 
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory'
+
 statement ok
 CALL enable_logging('ParquetPrefetch')
 
@@ -58,32 +61,34 @@ FROM read_parquet(['${__TEST_DIR__}/multifile_a.parquet', '${__TEST_DIR__}/multi
 WHERE g = 500
 
 # First file we get a fresh scan, so it takes a while to figure out the prefetch_filters
+# the import had quoted the inner lists of prefetch_groups, a list of lists
 query
 SELECT row_group_id, fully_filtered, strategy, prefetch_groups
 FROM sdb_logs_parsed('ParquetPrefetch')
 WHERE file_path LIKE '%multifile_a.parquet'
 ORDER BY row_group_id
 ----
-0	f	whole_group	{"{a,b,c,g}"}
-1	f	whole_group	{"{a,b,c,g}"}
-2	f	whole_group	{"{a,b,c,g}"}
-3	t	whole_group	{"{a,b,c,g}"}
-4	t	prefetch_filters	{"{g}","{a,b,c}"}
-5	t	prefetch_filters	{"{g}","{a,b,c}"}
+0	f	whole_group	{{a,b,c,g}}
+1	f	whole_group	{{a,b,c,g}}
+2	f	whole_group	{{a,b,c,g}}
+3	t	whole_group	{{a,b,c,g}}
+4	t	prefetch_filters	{{g},{a,b,c}}
+5	t	prefetch_filters	{{g},{a,b,c}}
 
 # File B already takes advantage of that info
+# as above
 query
 SELECT row_group_id, fully_filtered, strategy, prefetch_groups
 FROM sdb_logs_parsed('ParquetPrefetch')
 WHERE file_path LIKE '%multifile_b.parquet'
 ORDER BY row_group_id
 ----
-0	f	prefetch_filters	{"{g}","{a,b,c}"}
-1	f	prefetch_filters	{"{g}","{a,b,c}"}
-2	f	prefetch_filters	{"{g}","{a,b,c}"}
-3	t	prefetch_filters	{"{g}","{a,b,c}"}
-4	t	prefetch_filters	{"{g}","{a,b,c}"}
-5	t	prefetch_filters	{"{g}","{a,b,c}"}
+0	f	prefetch_filters	{{g},{a,b,c}}
+1	f	prefetch_filters	{{g},{a,b,c}}
+2	f	prefetch_filters	{{g},{a,b,c}}
+3	t	prefetch_filters	{{g},{a,b,c}}
+4	t	prefetch_filters	{{g},{a,b,c}}
+5	t	prefetch_filters	{{g},{a,b,c}}
 
 statement ok
 CALL truncate_sdb_logs()
@@ -94,15 +99,16 @@ SELECT sum(a + b + c + g)
 FROM read_parquet('${__TEST_DIR__}/multifile_b.parquet')
 WHERE g = 500
 
+# as above
 query
 SELECT row_group_id, fully_filtered, strategy, prefetch_groups
 FROM sdb_logs_parsed('ParquetPrefetch')
 WHERE file_path LIKE '%multifile_b.parquet'
 ORDER BY row_group_id
 ----
-0	f	whole_group	{"{a,b,c,g}"}
-1	f	whole_group	{"{a,b,c,g}"}
-2	f	whole_group	{"{a,b,c,g}"}
-3	t	whole_group	{"{a,b,c,g}"}
-4	t	prefetch_filters	{"{g}","{a,b,c}"}
-5	t	prefetch_filters	{"{g}","{a,b,c}"}
+0	f	whole_group	{{a,b,c,g}}
+1	f	whole_group	{{a,b,c,g}}
+2	f	whole_group	{{a,b,c,g}}
+3	t	whole_group	{{a,b,c,g}}
+4	t	prefetch_filters	{{g},{a,b,c}}
+5	t	prefetch_filters	{{g},{a,b,c}}

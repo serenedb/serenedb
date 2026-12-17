@@ -39,6 +39,7 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/parser/statement/discard_statement.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
@@ -260,6 +261,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
 }
 
 ConnectionContext::~ConnectionContext() {
+  SDB_ASSERT(!irs::network::IoThreadPool::OnIoThread());
   _commit_pass.reset();
   if (!duckdb::Exception::UncaughtException()) {
     try {
@@ -271,7 +273,6 @@ ConnectionContext::~ConnectionContext() {
     }
   }
   ConsumeNotices([](auto&) {});
-  backup::BackupSession::Instance().AbortIfOwnedBy(this);
   pg::ProgressRegistry::Instance().CollectTransactions(*_progress);
   ReleaseSnapshot();
   catalog::Transactions::Get().Leave(_slot);

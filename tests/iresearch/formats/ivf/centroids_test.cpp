@@ -478,7 +478,7 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   SegmentReader r{
     dir.Db(),
     format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
-                            dir.Written("seg").Size(kColFile),
+                            dir.Written("seg").Size(kColFile), {},
                             duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta)};
   const auto* col = r.Column(kVec);
@@ -506,7 +506,7 @@ TEST(centroids_builder_test,
   SegmentReader r{
     dir.Db(),
     format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
-                            dir.Written("seg").Size(kColFile),
+                            dir.Written("seg").Size(kColFile), {},
                             duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta)};
   const auto* col = r.Column(kVec);

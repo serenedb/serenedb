@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -25,10 +24,11 @@ select row_group_id, row_group_num_rows, stats_min, stats_max from parquet_metad
 8	1000	8000	8999
 9	1000	9000	9999
 
+# stats() returns a VARIANT, which serened sends to the client as JSON
 query
 select s.min, s.max, s.has_null, s.has_no_null from (select stats(seq) s from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/file_row_number.parquet') limit 1)
 ----
-0	9999	f	t
+0	9999	false	true
 
 query
 select min(file_row_number), max(file_row_number), count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/file_row_number.parquet', file_row_number=1) where seq > 6500;
@@ -36,10 +36,11 @@ select min(file_row_number), max(file_row_number), count(*) from parquet_scan('$
 6501	9999	3499
 
 # stats tests
+# as above
 query
 select s.min, s.max, s.has_null, s.has_no_null from (select first(stats(file_row_number)) s from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet', file_row_number=1));
 ----
-0	9999	f	t
+0	9999	false	true
 
 statement ok
 PRAGMA explain_output = OPTIMIZED_ONLY;

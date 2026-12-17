@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -22,8 +21,9 @@ statement ok
 COPY lineitem TO  '${__TEST_DIR__}/lineitem_partitioned_parquet' (FORMAT PARQUET, PARTITION_BY (l_returnflag, l_linestatus));
 
 # write to CSV as well
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY lineitem TO  '${__TEST_DIR__}/lineitem_partitioned_csv' (FORMAT CSV, PARTITION_BY (l_returnflag, l_linestatus));
+COPY lineitem TO  '${__TEST_DIR__}/lineitem_partitioned_csv' (FORMAT CSV, HEADER, PARTITION_BY (l_returnflag, l_linestatus));
 
 statement ok
 DROP TABLE lineitem

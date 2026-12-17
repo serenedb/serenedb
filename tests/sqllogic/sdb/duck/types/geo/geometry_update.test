@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -18,6 +17,10 @@ statement ok
 CHECKPOINT
 
 # Now lets do it with shredding enabled
+# DuckDB runs this part on a database of its own, which the import left out, so the file drops the first part's table
+statement ok
+DROP TABLE t
+
 statement ok
 CREATE TABLE t (id INT, geo GEOMETRY)
 

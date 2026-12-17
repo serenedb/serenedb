@@ -136,7 +136,10 @@ def take(conn, run_tag, datadir=None, scan_artifacts=False):
         # Artifact reclamation is deferred to a background pool after the commit
         # that decided the drop, so mid-run a just-dropped index legitimately
         # still has its files. Boot's orphan sweep is the real contract, so
-        # this only runs where that contract applies: after a restart.
+        # this only runs where that contract applies: after a restart. Even
+        # then the server is still writing out the rows it replayed from the
+        # WAL, and a segment's files are on disk before its store owns them,
+        # so the scan waits for the counts to agree; an orphan never does.
         if scan_artifacts:
             try:
                 snap.orphan_files = settled_orphans(

@@ -35,8 +35,8 @@ yaclib::Task<bool> HttpSession::Negotiate() {
   co_return handshaken;
 }
 
-yaclib::Future<> HttpSession::Run() {
-  auto self = shared_from_this();
+yaclib::Future<> HttpSession::Run(std::shared_ptr<HttpSession> session) {
+  const auto self = std::move(session);
   co_await Park();
   absl::Cleanup finish_guard = [this] { _task->Finish(); };
   if (_active) {

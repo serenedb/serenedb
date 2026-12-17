@@ -140,16 +140,17 @@ class HttpSession final : public StreamTransport<HttpSession>,
       _auth_timeout{ctx.auth_timeout},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
-  // Run is the session's sole owner: it grabs the one shared_from_this, starts
-  // the writer + cpu futures on a raw `this`, and joins both before it returns.
-  void Start() {
-    _cancel_token = std::make_shared<CancelToken>();
-    _cancel_token->session = this->shared_from_this();
-    if (_cancel) {
-      _cancel_key = _cancel->Register(_cancel_token);
+  // Run is the session's sole owner: Start hands it the acceptor's reference,
+  // and it joins the writer + cpu futures it starts on a raw `this`.
+  static void Start(std::shared_ptr<HttpSession> session) {
+    auto& self = *session;
+    self._cancel_token = std::make_shared<CancelToken>();
+    self._cancel_token->session = session;
+    if (self._cancel) {
+      self._cancel_key = self._cancel->Register(self._cancel_token);
     }
-    _sessions->Consume<false>(Run());
-    _task->Start();
+    self._sessions->Consume<false>(self.Run(std::move(session)));
+    self._task->Start();
   }
 
   void OnStop() {
@@ -337,7 +338,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     }
   }
 
-  yaclib::Future<> Run();
+  yaclib::Future<> Run(std::shared_ptr<HttpSession> session);
   yaclib::Task<bool> Negotiate();
   yaclib::Task<> Serve();
 

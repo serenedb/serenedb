@@ -2540,8 +2540,8 @@ void PgWireSession::HandleClose(std::string_view payload) {
   WriteEmptyFrame(this->_send, PQ_MSG_CLOSE_COMPLETE);
 }
 
-yaclib::Future<> PgWireSession::Run() {
-  auto self = this->shared_from_this();
+yaclib::Future<> PgWireSession::Run(std::shared_ptr<PgWireSession> session) {
+  const auto self = std::move(session);
   co_await this->Park();
   absl::Cleanup finish_guard = [this] { _task->Finish(); };
   if (_active) {

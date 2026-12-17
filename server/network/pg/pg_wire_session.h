@@ -177,14 +177,15 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
       _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
-  void Start() {
-    _cancel_token = std::make_shared<CancelToken>();
-    _cancel_token->session = this->shared_from_this();
-    if (_cancel) {
-      _cancel_key = _cancel->Register(_cancel_token);
+  static void Start(std::shared_ptr<PgWireSession> session) {
+    auto& self = *session;
+    self._cancel_token = std::make_shared<CancelToken>();
+    self._cancel_token->session = session;
+    if (self._cancel) {
+      self._cancel_key = self._cancel->Register(self._cancel_token);
     }
-    _sessions->Consume<false>(Run());
-    _task->Start();
+    self._sessions->Consume<false>(self.Run(std::move(session)));
+    self._task->Start();
   }
 
   void OnStop() {
@@ -222,7 +223,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
     PgWireSession& _session;
   };
 
-  yaclib::Future<> Run();
+  yaclib::Future<> Run(std::shared_ptr<PgWireSession> session);
   yaclib::Task<bool> Negotiate();
   yaclib::Task<bool> AcceptDirectTls();
   enum class StartupOutcome : bool {

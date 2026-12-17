@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 control substitution on
 
 # description: Parquet write with various codecs
@@ -12,21 +11,24 @@ foreach codec UNCOMPRESSED SNAPPY GZIP ZSTD LZ4 LZ4_RAW BROTLI
 endloop
 
 # unsupported codec
+# PostgreSQL has no Parquet format, and serened refuses the codec as DuckDB does
 statement error
 COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', CODEC 'BLABLABLA');
 ----
-db error: ERROR: COPY format "parquet" not recognized
+<REGEX>:.*(COPY format "parquet" not recognized|Unsupported COMPRESSION 'BLABLABLA' for Parquet).*
 
 
 # empty codec
+# as above
 statement error
 COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', CODEC);
 ----
-db error: ERROR: COPY format "parquet" not recognized
+<REGEX>:.*(COPY format "parquet" not recognized|Copy option "codec" requires an argument of type VARCHAR).*
 
 
 # integer codec
+# as above
 statement error
 COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', CODEC 3);
 ----
-db error: ERROR: COPY format "parquet" not recognized
+<REGEX>:.*(COPY format "parquet" not recognized|Copy option "codec" expected an argument of type VARCHAR - the argument "3" of type INTEGER could not be cast as this type).*

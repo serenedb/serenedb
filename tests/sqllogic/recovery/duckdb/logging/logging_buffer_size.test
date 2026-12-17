@@ -1,10 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: 
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
 
 # By default we flush the logger automatically at certain sensible moments (most importantly, on Query End)
 # for this test we want to disable automatic flushing to test the buffer size param  

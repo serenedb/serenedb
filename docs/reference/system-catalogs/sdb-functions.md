@@ -327,7 +327,7 @@ The `sdb_keywords()` function provides metadata about SereneDB's keywords and re
 
 ## `sdb_loaded_drivers`
 
-The `sdb_loaded_drivers()` function lists the vendor driver libraries the server has loaded at runtime, one row per driver. A driver is loaded into the server process the first time a feature needs it and stays loaded until the server restarts, so a driver that was never used does not appear.
+The `sdb_loaded_drivers()` function lists the vendor driver libraries the server has loaded at runtime, one row per driver. A driver is loaded into the server process the first time a feature needs it and stays loaded until the server restarts, so a driver that was never used does not appear. Only superusers may call it.
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_037" />
 

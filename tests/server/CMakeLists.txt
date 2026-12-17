@@ -111,7 +111,6 @@ foreach(abi 1 2)
             POSITION_INDEPENDENT_CODE ON
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
     )
-    add_dependencies(serenedb-tests sdb-test-driver-v${abi})
 endforeach()
 
 add_library(sdb-test-adbc-driver SHARED driver_fixture/test_adbc_driver.cpp)
@@ -127,4 +126,3 @@ set_target_properties(
         POSITION_INDEPENDENT_CODE ON
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
 )
-add_dependencies(serenedb-tests sdb-test-adbc-driver)

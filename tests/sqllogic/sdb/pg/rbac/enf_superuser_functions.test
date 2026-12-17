@@ -124,6 +124,20 @@ db error: ERROR: permission denied for function sdb_temporary_files
 
 connection c_ved user=esf_vedernikoff password=esf_pw
 statement error
+SELECT count(*) FROM sdb_loaded_drivers();
+----
+db error: ERROR: permission denied for function sdb_loaded_drivers
+
+
+connection c_ved user=esf_vedernikoff password=esf_pw
+statement error
+SELECT * FROM adbc_query('sqlite', 'SELECT 1');
+----
+db error: ERROR: permission denied for function adbc_query
+
+
+connection c_ved user=esf_vedernikoff password=esf_pw
+statement error
 SELECT count(*) FROM sdb_external_file_cache();
 ----
 db error: ERROR: permission denied for function sdb_external_file_cache

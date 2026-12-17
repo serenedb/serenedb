@@ -289,11 +289,13 @@ void RegisterCatalogIntrospectFunctions(duckdb::DatabaseInstance& db) {
                                      CatalogSetsState::Init};
   catalog_sets.required_capability = duckdb::RoleCapability::Superuser;
   loader.AddFunction(catalog_sets);
-  loader.AddFunction(duckdb::TableFunction{"sdb_loaded_drivers",
-                                           {},
-                                           LoadedDriversExecute,
-                                           LoadedDriversBind,
-                                           LoadedDriversState::Init});
+  duckdb::TableFunction loaded_drivers{"sdb_loaded_drivers",
+                                       {},
+                                       LoadedDriversExecute,
+                                       LoadedDriversBind,
+                                       LoadedDriversState::Init};
+  loaded_drivers.required_capability = duckdb::RoleCapability::Superuser;
+  loader.AddFunction(loaded_drivers);
 }
 
 }  // namespace sdb::connector

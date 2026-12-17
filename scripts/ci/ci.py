@@ -42,6 +42,7 @@ SQLLOGIC_TEST_DIR = "tests/sqllogic/"
 BUNDLE_PATHS = (
     "bin/serenedb", "bin/serened", "bin/croaring-tests", "CMakeCache.txt",
     "bin/search-benchmark-game-build", "bin/search-benchmark-game-query",
+    "bin/libsdb_test_driver_v1.so", "bin/libsdb_test_driver_v2.so", "bin/libadbc_driver_sdbtest.so",
 )
 BENCH_LATEST = "bench/main-latest.json"
 SIGNATURE_SUITES = ("server", "cancellation", "fuzz", "stress")

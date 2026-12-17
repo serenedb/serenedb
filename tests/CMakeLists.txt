@@ -63,3 +63,11 @@ if(SDB_GTEST)
     )
 endif()
 target_link_libraries(serenedb PRIVATE ${objects})
+if(SDB_GTEST)
+    add_dependencies(
+        serenedb
+        sdb-test-driver-v1
+        sdb-test-driver-v2
+        sdb-test-adbc-driver
+    )
+endif()

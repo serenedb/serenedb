@@ -77,9 +77,9 @@ std::string KeyOf(bytes_view pattern, PatternKind kind) {
 
 void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
                      bytes_view pattern) {
+  irs::containers::ReserveMore(key, 1 + kLengthBytes + pattern.size());
   key.push_back(static_cast<byte_type>(kind));
   const auto size = static_cast<uint32_t>(pattern.size());
-  irs::containers::ReserveMore(key, kLengthBytes);
   for (size_t i = 0; i != kLengthBytes; ++i) {
     key.push_back(static_cast<byte_type>(size >> (8 * i)));
   }

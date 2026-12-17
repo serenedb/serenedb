@@ -879,7 +879,7 @@ public:
 					run_first = list.offset;
 				}
 				const auto base = item_offsets[list.offset];
-				irs::containers::ReserveMore(item_cursors, list.offset + list.length - list.offset);
+				irs::containers::ReserveMore(item_cursors, list.length);
 				for (idx_t item = list.offset; item < list.offset + list.length; item++) {
 					item_cursors.push_back(out + (item_offsets[item] - base));
 				}

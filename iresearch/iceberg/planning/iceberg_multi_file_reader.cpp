@@ -67,7 +67,6 @@ using MultiFileColumnPath = std::vector<idx_t>;
 static void PopulateFieldIdMap(const std::vector<MultiFileColumnDefinition> &columns,
                                irs::containers::NodeHashMap<int32_t, MultiFileColumnPath> &field_id_map,
                                MultiFileColumnPath &column_path) {
-	irs::containers::ReserveMore(column_path, columns.size());
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto &column = columns[i];
 		column_path.push_back(i);

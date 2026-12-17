@@ -464,7 +464,6 @@ ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since) const {
   Entries entries{.values = duckdb::Vector{_type, count}};
   entries.rows.reserve(count);
   changed([&](uint64_t chunk_row, const Chunk& chunk) {
-    irs::containers::ReserveMore(entries.rows, chunk.offsets.size());
     for (const auto offset : chunk.offsets) {
       entries.rows.push_back(chunk_row + offset);
     }

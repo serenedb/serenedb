@@ -85,7 +85,7 @@ void BindTarget(duckdb::ClientContext& context,
   const auto& columns = table->Cast<duckdb::TableCatalogEntry>().GetColumns();
   irs::containers::ReserveMore(return_types, columns.LogicalColumnCount());
   irs::containers::ReserveMore(names, columns.LogicalColumnCount());
-  data.columns.reserve(data.columns.size() + columns.LogicalColumnCount());
+  irs::containers::ReserveMore(data.columns, columns.LogicalColumnCount());
   size_t index = 0;
   for (const auto& column : columns.Logical()) {
     return_types.push_back(column.Type());

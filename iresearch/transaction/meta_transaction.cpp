@@ -1,6 +1,7 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 
 #include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -101,7 +102,7 @@ Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 	// Rollback looks every entry of all_transactions up in transactions, so the two must not get out of sync:
 	// reserve first, then insert, so that a failing allocation happens before either is modified and the
 	// push_back that follows cannot allocate.
-	all_transactions.reserve(all_transactions.size() + 1);
+	irs::containers::ReserveMore(all_transactions, 1);
 	transactions.emplace(db, TransactionReference(new_transaction));
 	all_transactions.push_back(db);
 	auto shared_db = db.shared_from_this();

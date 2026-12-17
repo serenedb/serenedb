@@ -27,7 +27,6 @@
 #include <absl/strings/strip.h>
 #include <simdjson.h>
 
-#include <iresearch/utils/containers/reserve.hpp>
 #include <string_view>
 
 #include "network/http/common.h"
@@ -381,12 +380,11 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
 
   Clause out;
   std::vector<std::string> parts;
-  parts.reserve(must.size());
+  parts.reserve(must.size() + must_not.size() + (should.empty() ? 0 : 1));
   for (auto& clause : must) {
     out.uses_match |= clause.uses_match;
     parts.push_back(absl::StrCat("(", clause.sql, ")"));
   }
-  irs::containers::ReserveMore(parts, must_not.size());
   for (auto& clause : must_not) {
     out.uses_match |= clause.uses_match;
     parts.push_back(absl::StrCat("NOT (", clause.sql, ")"));

@@ -57,7 +57,6 @@ void CollectMetadata(const ArrowSchema *schema, std::vector<Value> &path, std::v
 	if (schema->dictionary) {
 		CollectMetadata(schema->dictionary, path, rows);
 	}
-	irs::containers::ReserveMore(path, schema->n_children);
 	for (int64_t i = 0; i < schema->n_children; i++) {
 		auto child = schema->children[i];
 		std::string name = child->name ? child->name : "";

@@ -209,8 +209,6 @@ std::unique_ptr<duckdb::FunctionData> StatsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
-  irs::containers::ReserveMore(names, 10);
-  irs::containers::ReserveMore(types, 10);
   names.emplace_back("subid");
   types.emplace_back(OID());
   for (const std::string_view name :

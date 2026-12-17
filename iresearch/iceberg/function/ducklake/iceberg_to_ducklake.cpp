@@ -602,14 +602,16 @@ public:
 			auto &snapshot = it.second;
 
 			std::vector<std::string> changes;
-			changes.reserve(snapshot.created_schema.size());
+			changes.reserve(snapshot.created_schema.size() + snapshot.created_table.size() +
+			                snapshot.inserted_into_table.size() + snapshot.deleted_from_table.size() +
+			                snapshot.dropped_schema.size() + snapshot.dropped_table.size() +
+			                snapshot.altered_table.size());
 			for (auto &schema_name : snapshot.created_schema) {
 				auto escaped_name = SQLString::ToString(schema_name);
 
 				changes.push_back(absl::StrCat("created_schema:", escaped_name));
 			}
 
-			irs::containers::ReserveMore(changes, snapshot.created_table.size());
 			for (auto &table_uuid : snapshot.created_table) {
 				auto &table = tables.at(table_uuid);
 
@@ -619,7 +621,6 @@ public:
 				changes.push_back(absl::StrCat("created_table:", schema_name, ".", table_name));
 			}
 
-			irs::containers::ReserveMore(changes, snapshot.inserted_into_table.size());
 			for (auto &table_uuid : snapshot.inserted_into_table) {
 				auto &table = tables.at(table_uuid);
 
@@ -627,7 +628,6 @@ public:
 				changes.push_back(absl::StrCat("inserted_into_table:", table_id));
 			}
 
-			irs::containers::ReserveMore(changes, snapshot.deleted_from_table.size());
 			for (auto &table_uuid : snapshot.deleted_from_table) {
 				auto &table = tables.at(table_uuid);
 
@@ -635,7 +635,6 @@ public:
 				changes.push_back(absl::StrCat("deleted_from_table:", table_id));
 			}
 
-			irs::containers::ReserveMore(changes, snapshot.dropped_schema.size());
 			for (auto &schema_name : snapshot.dropped_schema) {
 				auto &schema = schemas.at(schema_name);
 				auto schema_id = schema.schema_id.GetIndex();
@@ -643,7 +642,6 @@ public:
 				changes.push_back(absl::StrCat("dropped_schema:", schema_id));
 			}
 
-			irs::containers::ReserveMore(changes, snapshot.dropped_table.size());
 			for (auto &table_uuid : snapshot.dropped_table) {
 				auto &table = tables.at(table_uuid);
 

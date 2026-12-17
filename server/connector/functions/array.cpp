@@ -465,7 +465,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     const auto first = indexes.size();
     const auto begin = entry.offset - base;
-    irs::containers::ReserveMore(indexes, begin + entry.length - begin);
+    irs::containers::ReserveMore(indexes, entry.length);
     for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }

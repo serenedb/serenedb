@@ -103,7 +103,7 @@ void CollectExcludeBuckets(std::span<const Term> terms,
                            std::span<const QueryBuilder::ptr> filters,
                            const TermReader* field, doc_id_t docs_count,
                            BitsetBuckets& out, ExcludeFills& fills) {
-  out.must_not.reserve(out.must_not.size() + terms.size());
+  irs::containers::ReserveMore(out.must_not, terms.size());
   for (size_t i = 0; i != terms.size(); ++i) {
     out.must_not.emplace_back(ClauseOf(terms[i], field));
   }

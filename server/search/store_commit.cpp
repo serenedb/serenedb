@@ -1162,13 +1162,16 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     return changes[change_of[i]];
   };
   EntryIds ids;
+  size_t id_count = commit.patches.size();
   for (const auto& removal : commit.removals) {
-    irs::containers::ReserveMore(ids, removal->groups.size());
+    id_count += removal->groups.size();
+  }
+  ids.reserve(id_count);
+  for (const auto& removal : commit.removals) {
     for (const auto& group : removal->groups) {
       ids.push_back(group.segment);
     }
   }
-  irs::containers::ReserveMore(ids, commit.patches.size());
   for (const auto& patch : commit.patches) {
     ids.push_back(patch.segment);
   }

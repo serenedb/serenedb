@@ -561,13 +561,13 @@ void RoleKeys(const duckdb::AlterRoleInfo& alter,
   if (alter.reset_all_config) {
     keys.emplace_back(kConfig);
   }
-  irs::containers::ReserveMore(keys, alter.set_config.size());
+  irs::containers::ReserveMore(
+    keys, alter.set_config.size() + alter.reset_config.size());
   for (const std::string_view setting : alter.set_config) {
     keys.push_back(absl::StrCat(
       kConfig, ":",
       absl::AsciiStrToLower(setting.substr(0, setting.find('=')))));
   }
-  irs::containers::ReserveMore(keys, alter.reset_config.size());
   for (const auto& setting : alter.reset_config) {
     keys.push_back(absl::StrCat(kConfig, ":", absl::AsciiStrToLower(setting)));
   }

@@ -280,7 +280,6 @@ std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
 void BuildKey(std::string& key, const std::vector<size_t>& keys,
               const std::vector<PgColumn>& cells) {
   key.clear();
-  irs::containers::ReserveMore(key, keys.size());
   for (const auto i : keys) {
     const auto& cell = cells[i];
     key.push_back(static_cast<char>(cell.kind));

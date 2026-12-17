@@ -170,8 +170,9 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 	D_ASSERT(input.data[0].GetType() == result.GetType());
 
 	if (input.data[0].GetType().InternalType() != input.data[1].GetType().InternalType()) {
-		throw IOException("Aggregate state combine type mismatch, expect %s, got %s",
-		                  input.data[0].GetType().ToString(), input.data[1].GetType().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Aggregate state combine type mismatch, expect ", input.data[0].GetType().ToString(),
+		                        ", got ", input.data[1].GetType().ToString()));
 	}
 
 	auto &layout = local_state.layout;

@@ -300,10 +300,12 @@ void PostgresCatalog::RegisterSecretStorage() {
 		}
 
 		// Table does not exist and was requested by user - creating it in this PG catalog
-		std::string create_table_error = secret_storage_table.Create(connection.GetConnection());
+		int create_table_code = 0;
+		std::string create_table_error = secret_storage_table.Create(connection.GetConnection(), create_table_code);
 		if (!create_table_error.empty()) {
-			throw IOException("Error initializing secrets storage table, name: \"%s\" in attached database: \"%s\": %s",
-			                  secret_storage_table.name, attached_database_name, create_table_error);
+			THROW_SQL_ERROR(ERR_CODE(create_table_code),
+			                ERR_MSG("Error initializing secrets storage table, name: \"", secret_storage_table.name,
+			                        "\" in attached database: \"", attached_database_name, "\": ", create_table_error));
 		}
 	}
 

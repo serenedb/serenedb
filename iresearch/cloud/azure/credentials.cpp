@@ -141,7 +141,7 @@ class Certificate final : public cloud::TokenSource {
     auto content = cloud::ReadFile(path);
     if (!content) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("Could not read the client certificate '", path, "'"));
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{

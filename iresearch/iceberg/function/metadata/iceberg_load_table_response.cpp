@@ -59,8 +59,9 @@ static irs::http::Response MakeRequest(ClientContext &context, const IcebergLoad
 	irs::http::Response response =
 	    ic_catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers);
 	if (!response.Success()) {
-		throw IOException("GET request to '%s' failed with status %s: %s", url_builder.GetURLEncoded(),
-		                  magic_enum::enum_name(ToHTTPStatusCode(response.status)), response.body);
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(response.status)),
+		                ERR_MSG("GET request to '", url_builder.GetURLEncoded(), "' failed with status ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), ": ", response.body));
 	}
 	return response;
 }

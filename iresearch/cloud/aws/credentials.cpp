@@ -54,7 +54,8 @@ constexpr auto kProbeTimeout = std::chrono::seconds{1};
 constexpr uint32_t kMaxRoleDepth = 10;
 
 [[noreturn]] void Fail(std::string_view message) {
-  throw duckdb::IOException(std::string{message});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                  ERR_MSG(message));
 }
 
 std::string Trim(std::string_view text) {

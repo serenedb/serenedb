@@ -864,7 +864,8 @@ void QueryProfiler::WriteToFile(const char *path, std::string &info) const {
 	auto flags = FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE_NEW;
 	auto file = fs.OpenFile(path, flags);
 	if (!file) {
-		throw IOException("Could not open the profiling output file \"%s\" for writing", path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+		                ERR_MSG("Could not open the profiling output file \"", path, "\" for writing"));
 	}
 	file->Write((void *)info.c_str(), info.size());
 	file->Close();

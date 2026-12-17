@@ -117,8 +117,9 @@ std::unique_ptr<BaseSecret> SecretManager::DeserializeSecret(Deserializer &deser
 	case SecretSerializationType::CUSTOM:
 		break;
 	default:
-		throw IOException("Unrecognized secret serialization type found in secret '%s': %s", secret_path,
-		                  magic_enum::enum_name(serialization_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Unrecognized secret serialization type found in secret '", secret_path,
+		                        "': ", magic_enum::enum_name(serialization_type)));
 	}
 
 	SecretType deserialized_type;

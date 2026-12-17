@@ -310,7 +310,7 @@ DROP TABLE rc_many;
 
 
 skipif serenedb
-statement error collation "nocase"
+statement error (42704) collation "nocase"
 SELECT ROW('a' COLLATE NOCASE, 2) > ROW('A', 1) AS gt;
 
 
@@ -354,7 +354,7 @@ t	f
 
 
 skipif serenedb
-statement error
+statement error (42601)
 SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
 ----
 db error: ERROR: subquery has too few columns

@@ -251,7 +251,7 @@ db error: ERROR: permission denied for table evl_iceberg<slt:ignore>
 # the non-super-owned and the postgres-owned definer view.
 onlyif postgres
 connection c_bys1 user=evl_babsky password=evl_babsky_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evl_owner_view ORDER BY id;
 ----
 db error: ERROR: permission denied for view evl_owner_view<slt:ignore>
@@ -267,7 +267,7 @@ db error: ERROR: Table with name evl_owner_view does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_bys2 user=evl_babsky password=evl_babsky_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evl_flip ORDER BY id;
 ----
 db error: ERROR: permission denied for view evl_flip<slt:ignore>
@@ -327,7 +327,7 @@ f
 # Has the base, lacks the view relation -> denied at the view.
 onlyif postgres
 connection c_inv_nogrant user=evl_vedernikoff password=evl_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evl_inv ORDER BY id;
 ----
 db error: ERROR: permission denied for view evl_inv<slt:ignore>

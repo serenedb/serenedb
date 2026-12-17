@@ -16,7 +16,7 @@ first line - next line - third line
 
 
 # illegal string continuation syntax
-query error
+query error (42601)
 SELECT 'first line'
 ' - next line' /* this comment is not allowed here */
 ' - third line'
@@ -58,21 +58,21 @@ SELECT 'tricky' AS U&"\" UESCAPE '!';
 tricky
 
 
-query error
+query error (42601)
 SELECT U&'wrong: \061';
 ----
 db error: ERROR: invalid Unicode escape
 HINT: Unicode escapes must be \XXXX or \+XXXXXX.
 
 
-query error
+query error (42601)
 SELECT U&'wrong: \+0061';
 ----
 db error: ERROR: invalid Unicode escape
 HINT: Unicode escapes must be \XXXX or \+XXXXXX.
 
 
-query error
+query error (42601)
 SELECT U&'wrong: +0061' UESCAPE '+';
 ----
 db error: ERROR: invalid Unicode escape character at or near "'+'"
@@ -82,42 +82,42 @@ statement count 0
 SET standard_conforming_strings TO off;
 
 
-query error
+query error (0A000)
 SELECT U&'d\0061t\+000061' AS U&"d\0061t\+000061";
 ----
 db error: ERROR: unsafe use of string constant with Unicode escapes
 DETAIL: String constants with Unicode escapes cannot be used when "standard_conforming_strings" is off.
 
 
-query error
+query error (0A000)
 SELECT U&'d!0061t\+000061' UESCAPE '!' AS U&"d*0061t\+000061" UESCAPE '*';
 ----
 db error: ERROR: unsafe use of string constant with Unicode escapes
 DETAIL: String constants with Unicode escapes cannot be used when "standard_conforming_strings" is off.
 
 
-query error
+query error (0A000)
 SELECT U&' \' UESCAPE '!' AS "tricky";
 ----
 db error: ERROR: unsafe use of string constant with Unicode escapes
 DETAIL: String constants with Unicode escapes cannot be used when "standard_conforming_strings" is off.
 
 
-query error
+query error (0A000)
 SELECT U&'wrong: \061';
 ----
 db error: ERROR: unsafe use of string constant with Unicode escapes
 DETAIL: String constants with Unicode escapes cannot be used when "standard_conforming_strings" is off.
 
 
-query error
+query error (0A000)
 SELECT U&'wrong: \+0061';
 ----
 db error: ERROR: unsafe use of string constant with Unicode escapes
 DETAIL: String constants with Unicode escapes cannot be used when "standard_conforming_strings" is off.
 
 
-query error
+query error (0A000)
 SELECT U&'wrong: +0061' UESCAPE '+';
 ----
 db error: ERROR: unsafe use of string constant with Unicode escapes
@@ -147,13 +147,13 @@ bytea
 \\xdeadbeef
 
 
-query error
+query error (22023)
 SELECT E'\\xDeAdBeE'::bytea;
 ----
 db error: ERROR: invalid hexadecimal data: odd number of digits
 
 
-query error
+query error (22023)
 SELECT E'\\xDeAdBeEx'::bytea;
 ----
 db error: ERROR: invalid hexadecimal digit: "x"
@@ -194,7 +194,7 @@ bytea
 \\x4465536442654566
 
 
-query error
+query error (22P02)
 SELECT E'De\\678dBeEf'::bytea;
 ----
 db error: ERROR: invalid input syntax for type bytea
@@ -518,7 +518,7 @@ Z Z
 
 
 # invalid regexp option
-query error
+query error (22023)
 SELECT regexp_replace('AAA aaa', 'A+', 'Z', 'z');
 ----
 db error: ERROR: invalid regular expression option: "z"
@@ -643,19 +643,19 @@ regexp_matches
 
 
 # give me errors
-query error
+query error (22023)
 SELECT regexp_matches('foobarbequebaz', $re$(bar)(beque)$re$, 'gz');
 ----
 db error: ERROR: invalid regular expression option: "z"
 
 
-query error
+query error (2201B)
 SELECT regexp_matches('foobarbequebaz', $re$(barbeque$re$);
 ----
 db error: ERROR: invalid regular expression: parentheses () not balanced
 
 
-query error
+query error (2201B)
 SELECT regexp_matches('foobarbequebaz', $re$(bar)(beque){2,1}$re$);
 ----
 db error: ERROR: invalid regular expression: invalid repetition count(s)
@@ -799,26 +799,26 @@ regexp_split_to_array
 
 
 # errors
-query error
+query error (22023)
 SELECT foo, length(foo) FROM regexp_split_to_table('thE QUick bROWn FOx jUMPs ovEr The lazy dOG', 'e', 'zippy') AS foo;
 ----
 db error: ERROR: invalid regular expression option: "z"
 
 
-query error
+query error (22023)
 SELECT regexp_split_to_array('thE QUick bROWn FOx jUMPs ovEr The lazy dOG', 'e', 'iz');
 ----
 db error: ERROR: invalid regular expression option: "z"
 
 
 # global option meaningless for regexp_split
-query error
+query error (22023)
 SELECT foo, length(foo) FROM regexp_split_to_table('thE QUick bROWn FOx jUMPs ovEr The lazy dOG', 'e', 'g') AS foo;
 ----
 db error: ERROR: regexp_split_to_table() does not support the "global" option
 
 
-query error
+query error (22023)
 SELECT regexp_split_to_array('thE QUick bROWn FOx jUMPs ovEr The lazy dOG', 'e', 'g');
 ----
 db error: ERROR: regexp_split_to_array() does not support the "global" option
@@ -1372,7 +1372,7 @@ substr
 
 
 # If the length is less than zero, an ERROR is thrown.
-query error
+query error (22011)
 SELECT substr(f1, 5, -1) from toasttest;
 ----
 db error: ERROR: negative substring length not allowed
@@ -1447,7 +1447,7 @@ substr
 
 
 # If the length is less than zero, an ERROR is thrown.
-query error
+query error (22011)
 SELECT substr(f1, 5, -1) from toasttest;
 ----
 db error: ERROR: negative substring length not allowed
@@ -1561,7 +1561,7 @@ yaoo
 
 
 # test split_part
-query error
+query error (22023)
 select split_part('joeuser@mydatabase','@',0) AS "an error";
 ----
 db error: ERROR: field position must not be zero
@@ -1923,7 +1923,7 @@ chr
 A
 
 
-query error
+query error (54000)
 SELECT chr(0);
 ----
 db error: ERROR: null character not permitted

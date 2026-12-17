@@ -89,7 +89,7 @@ three parts
 
 
 onlyif postgres
-statement error
+statement error (42704)
 SHOW cst."not simple";
 ----
 db error: ERROR: unrecognized configuration parameter "cst.not simple"
@@ -119,7 +119,7 @@ DETAIL: Custom parameter names must be two or more simple identifiers separated 
 
 
 onlyif postgres
-statement error
+statement error (42704)
 SELECT set_config('nodot_setting_cst', 'x', false);
 ----
 db error: ERROR: unrecognized configuration parameter "nodot_setting_cst"
@@ -315,7 +315,7 @@ by a plain role
 
 onlyif postgres
 connection c_role user=cst_role password=cst_pw
-statement error
+statement error (42501)
 ALTER ROLE cst_role SET cst.self = 'x';
 ----
 db error: ERROR: permission denied to set parameter "cst.self"

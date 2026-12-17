@@ -286,7 +286,7 @@ r
 # it as a malformed array literal; SereneDB accepts it (DuckDB list syntax) and
 # parses it to {1,2,3}.
 onlyif postgres
-query error
+query error (22P02)
 SELECT '[1, 2, 3]' :: INTEGER[] AS r;
 ----
 db error: ERROR: malformed array literal: "[1, 2, 3]"

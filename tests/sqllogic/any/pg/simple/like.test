@@ -956,7 +956,7 @@ NULL	NULL
 
 
 skipif serenedb
-statement error
+statement error (42883)
 SELECT 'b%st'::bytea LIKE 'b!%%' ESCAPE '!'
 ----
 db error: ERROR: operator does not exist: bytea ~~ text

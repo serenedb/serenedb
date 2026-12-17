@@ -63,7 +63,7 @@ DETAIL: Key (a)=(42) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 UPDATE single_pk SET a = 42;
 ----
 db error: ERROR: duplicate key value violates unique constraint "single_pk_pkey"
@@ -241,7 +241,7 @@ DETAIL: Key (a)=(2) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 UPDATE dup_test SET a = 2 WHERE a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "dup_test_pkey"
@@ -486,7 +486,7 @@ DETAIL: Key (a, b)=(1, 2) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 UPDATE multi_pk2 SET a = 1, b = 2 WHERE a = 1 AND b = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "multi_pk2_pkey"

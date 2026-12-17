@@ -94,7 +94,7 @@ db error: ERROR: role "no_such_role" does not exist
 
 
 onlyif postgres
-statement error
+statement error (42P01)
 GRANT SELECT ON no_such_table TO err_role;
 ----
 db error: ERROR: relation "no_such_table" does not exist
@@ -119,7 +119,7 @@ db error: ERROR: invalid privilege type EXECUTE<slt:ignore>
 # 42601), while serenedb's grammar only admits the fixed keyword set, so it is a
 # parser syntax error.
 skipif serenedb
-statement error
+statement error (42601)
 GRANT FLY ON err_tbl TO err_role;
 ----
 db error: ERROR: unrecognized privilege type "fly"

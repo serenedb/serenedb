@@ -116,7 +116,7 @@ dmd_vedernikoff=r*/postgres
 
 # All three dependencies present -> DROP ROLE refused.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -136,7 +136,7 @@ ALTER TABLE drm_iceberg OWNER TO dmd_babsky;
 
 # Still refused -- the granted privilege and the grantor relationship remain.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -156,7 +156,7 @@ REVOKE SELECT ON drm_clickclack FROM dmd_vedernikoff;
 
 # Still refused -- vedernikoff is still the grantor of kostya's grant on drm_mop.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -180,7 +180,7 @@ HINT: Use CASCADE to revoke them too.
 
 # DROP ROLE is therefore still refused after the failed revoke (nothing changed).
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -251,7 +251,7 @@ RESET ROLE;
 
 # All three present again -> refused.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -291,7 +291,7 @@ dmd_vedernikoff=r*/postgres
 
 # Still refused -- dep3 not fully cleared (own grant remains), plus dep1, dep2.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -312,7 +312,7 @@ REVOKE SELECT ON drm_mop FROM dmd_vedernikoff;
 
 # Still refused -- dep1 (owns iceberg) and dep2 (granted on clickclack) remain.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -332,7 +332,7 @@ REVOKE SELECT ON drm_clickclack FROM dmd_vedernikoff;
 
 # Still refused -- vedernikoff still owns drm_iceberg.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dmd_vedernikoff;
 ----
 db error: ERROR: role "dmd_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

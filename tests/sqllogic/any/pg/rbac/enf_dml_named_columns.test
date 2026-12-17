@@ -88,7 +88,7 @@ db error: ERROR: permission denied for table ednc_notes
 
 
 onlyif postgres
-statement error
+statement error (42501)
 INSERT INTO ednc_vault SELECT amount FROM ednc_notes, ednc_ledger;
 ----
 db error: ERROR: permission denied for table ednc_vault
@@ -102,7 +102,7 @@ db error: ERROR: Table with name ednc_vault does not exist!<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (42501)
 UPDATE ednc_vault SET secret = (SELECT count(*) FROM ednc_notes);
 ----
 db error: ERROR: permission denied for table ednc_vault

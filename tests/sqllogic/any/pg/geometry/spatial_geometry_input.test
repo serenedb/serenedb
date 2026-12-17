@@ -36,7 +36,7 @@ statement error (22P02)
 SELECT '01'::geometry;
 
 onlyif postgres
-statement error
+statement error (XX000)
 SELECT '01'::geometry;
 
 skipif postgres
@@ -44,7 +44,7 @@ statement error (22P02)
 SELECT '0101000000000000000000F03F000000000000004'::geometry;
 
 onlyif postgres
-statement error
+statement error (XX000)
 SELECT '0101000000000000000000F03F000000000000004'::geometry;
 
 skipif postgres
@@ -52,7 +52,7 @@ statement error (22P02)
 SELECT '0101000000000000000000F03F00000000000000zz'::geometry;
 
 onlyif postgres
-statement error
+statement error (XX000)
 SELECT '0101000000000000000000F03F00000000000000zz'::geometry;
 
 statement ok

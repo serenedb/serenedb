@@ -1,5 +1,5 @@
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP SCHEMA pg_catalog;
 ----
 db error: ERROR: cannot drop schema pg_catalog because it is required by the database system
@@ -13,7 +13,7 @@ db error: ERROR: Cannot drop entry "pg_catalog" because it is an internal system
 
 
 skipif serenedb
-statement error
+statement error (42939)
 CREATE SCHEMA pg_catalog;
 ----
 db error: ERROR: unacceptable schema name "pg_catalog"
@@ -35,7 +35,7 @@ DETAIL: The prefix "pg_" is reserved for system schemas.
 
 
 skipif serenedb
-statement error
+statement error (42P06)
 CREATE SCHEMA information_schema;
 ----
 db error: ERROR: schema "information_schema" already exists

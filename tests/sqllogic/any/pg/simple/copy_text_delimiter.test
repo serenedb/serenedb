@@ -353,7 +353,7 @@ db error: ERROR: COPY delimiter cannot be newline or carriage return
 
 
 onlyif postgres
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.csv' (FORMAT csv, DELIMITER E'\r');
 ----
 db error: ERROR: COPY delimiter cannot be newline or carriage return

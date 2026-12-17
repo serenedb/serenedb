@@ -123,7 +123,7 @@ f
 
 onlyif postgres
 connection c_bab user=cci2_babsky password=cci2_babsky_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM cci2_iceberg;
 ----
 db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>

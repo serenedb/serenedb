@@ -197,7 +197,7 @@ db error: ERROR: relation "ident_iceberg" does not exist
 
 onlyif postgres
 connection c_dead user=ident_deadinside password=ident_deadinside_pw
-statement error
+statement error (42501)
 SELECT * FROM ident_iceberg;
 ----
 db error: ERROR: permission denied for table ident_iceberg<slt:ignore>

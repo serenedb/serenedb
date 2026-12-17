@@ -62,7 +62,7 @@ db error: ERROR: permission denied for table cpo_t
 
 
 onlyif postgres
-statement error
+statement error (42703)
 SELECT b, zzz FROM cpo_t;
 ----
 db error: ERROR: column "zzz" does not exist
@@ -77,7 +77,7 @@ Candidate bindings: "a"
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT * FROM cpo_t, cpo_hidden;
 ----
 db error: ERROR: permission denied for table cpo_t
@@ -91,7 +91,7 @@ db error: ERROR: Table with name cpo_hidden does not exist!<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT * FROM cpo_hidden, cpo_t;
 ----
 db error: ERROR: permission denied for table cpo_hidden
@@ -109,7 +109,7 @@ INSERT INTO cpo_t (a) VALUES (1);
 
 
 onlyif postgres
-statement error
+statement error (42501)
 INSERT INTO cpo_t (b) SELECT x FROM cpo_hidden;
 ----
 db error: ERROR: permission denied for table cpo_t
@@ -123,7 +123,7 @@ db error: ERROR: Table with name cpo_hidden does not exist!<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (42501)
 UPDATE cpo_t SET b = (SELECT x FROM cpo_hidden);
 ----
 db error: ERROR: permission denied for table cpo_t
@@ -137,7 +137,7 @@ db error: ERROR: Table with name cpo_hidden does not exist!<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (42703)
 INSERT INTO cpo_t (b) VALUES (1) RETURNING zzz;
 ----
 db error: ERROR: column "zzz" does not exist

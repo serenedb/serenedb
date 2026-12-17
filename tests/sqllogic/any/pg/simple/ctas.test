@@ -44,7 +44,7 @@ CREATE TABLE lmao(iq, lmao) AS SELECT 1;
 
 
 skipif serenedb # TODO(Pasha) better column names
-statement error
+statement error (42701)
 CREATE TABLE lmao AS SELECT 1 AS x, 2 AS x;
 ----
 db error: ERROR: column "x" specified more than once
@@ -124,14 +124,14 @@ db error: ERROR: <slt:ignore>"vedernikoff" already exists<slt:ignore>
 
 
 skipif serenedb # TODO(Pasha) better column names
-statement error
+statement error (42701)
 SELECT 1 AS x, 2 AS x INTO lmao;
 ----
 db error: ERROR: column "x" specified more than once
 
 
 skipif serenedb # TODO(Pasha) Fix ctas + select into
-statement error
+statement error (42601)
 CREATE TABLE lmao AS SELECT * INTO lmao FROM vedernikoff;
 ----
 db error: ERROR: SELECT ... INTO is not allowed here

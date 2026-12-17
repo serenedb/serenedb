@@ -232,7 +232,7 @@ SET ROLE fop_b;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 DROP FUNCTION fop_f(INT);
 ----
 db error: ERROR: must be owner of function fop_f
@@ -246,7 +246,7 @@ db error: ERROR: function fop_f(INTEGER) does not exist
 
 
 onlyif postgres
-statement error
+statement error (42501)
 ALTER FUNCTION fop_f(INT) OWNER TO fop_b;
 ----
 db error: ERROR: must be owner of function fop_f
@@ -260,7 +260,7 @@ db error: ERROR: function fop_f(INTEGER) does not exist
 
 
 onlyif postgres
-statement error
+statement error (42501)
 ALTER FUNCTION fop_f(INT) STABLE;
 ----
 db error: ERROR: must be owner of function fop_f

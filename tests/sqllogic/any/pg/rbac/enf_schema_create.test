@@ -41,7 +41,7 @@ f	f
 # Non-owner CREATE in a foreign schema is refused.
 onlyif postgres
 connection c_sc user=enf_sc_vedernikoff password=enf_sc_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE TABLE enf_sc_mop.intruder (x int);
 ----
 db error: ERROR: permission denied for schema enf_sc_mop<slt:ignore>

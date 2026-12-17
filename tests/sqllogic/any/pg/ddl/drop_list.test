@@ -22,7 +22,7 @@ CREATE TABLE dropl_c (x INT);
 
 
 skipif serenedb
-statement error
+statement error (42P01)
 DROP TABLE dropl_c, dropl_missing;
 ----
 db error: ERROR: table "dropl_missing" does not exist
@@ -504,7 +504,7 @@ SET ROLE dropl_u1;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 DROP VIEW dropl_va, dropl_vb CASCADE;
 ----
 db error: ERROR: must be owner of view dropl_vb

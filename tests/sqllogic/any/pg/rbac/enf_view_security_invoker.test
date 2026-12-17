@@ -271,7 +271,7 @@ by_off	by_zero	by_no
 # Control: direct base read is still refused.
 onlyif postgres
 connection c_base user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>

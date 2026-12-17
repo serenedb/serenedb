@@ -31,7 +31,7 @@ statement error (42883)
 SELECT i FROM UNNEST(1) AS tbl(i);
 
 onlyif postgres
-statement error
+statement error (42883)
 SELECT i FROM UNNEST(1) AS tbl(i);
 
 # issue 7927

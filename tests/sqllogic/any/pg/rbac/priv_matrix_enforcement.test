@@ -44,7 +44,7 @@ f	f
 
 onlyif postgres
 connection c_negaimorit user=pm_negaimorit password=pm_negaimorit_pw
-statement error
+statement error (42501)
 SELECT * FROM pm_kostya;
 ----
 db error: ERROR: permission denied for table pm_kostya<slt:ignore>
@@ -60,7 +60,7 @@ db error: ERROR: Table with name pm_kostya does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_negaimorit user=pm_negaimorit password=pm_negaimorit_pw
-statement error
+statement error (42501)
 INSERT INTO pm_kostya VALUES (3, 'pudge');
 ----
 db error: ERROR: permission denied for table pm_kostya<slt:ignore>
@@ -207,7 +207,7 @@ f	f	f	f
 
 onlyif postgres
 connection c_negaimorit user=pm_negaimorit password=pm_negaimorit_pw
-statement error
+statement error (42501)
 SELECT * FROM pm_kostya;
 ----
 db error: ERROR: permission denied for table pm_kostya<slt:ignore>
@@ -223,7 +223,7 @@ db error: ERROR: Table with name pm_kostya does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_negaimorit user=pm_negaimorit password=pm_negaimorit_pw
-statement error
+statement error (42501)
 INSERT INTO pm_kostya VALUES (5, 'zhidky');
 ----
 db error: ERROR: permission denied for table pm_kostya<slt:ignore>

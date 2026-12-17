@@ -129,7 +129,7 @@ ALTER SEQUENCE sso_t_id_seq OWNER TO CURRENT_USER
 
 onlyif postgres
 connection other user=sso_other password=sso_other_pw
-statement error
+statement error (42501)
 ALTER SEQUENCE sso_t_id_seq OWNER TO sso_heir
 ----
 db error: ERROR: must be owner of sequence sso_t_id_seq
@@ -145,7 +145,7 @@ db error: ERROR: Sequence with name sso_t_id_seq does not exist!<slt:ignore>
 
 onlyif postgres
 connection other user=sso_other password=sso_other_pw
-statement error
+statement error (42501)
 ALTER SEQUENCE sso_t_id_seq OWNER TO sso_owner
 ----
 db error: ERROR: must be owner of sequence sso_t_id_seq
@@ -161,7 +161,7 @@ db error: ERROR: Sequence with name sso_t_id_seq does not exist!<slt:ignore>
 
 onlyif postgres
 connection other user=sso_other password=sso_other_pw
-statement error
+statement error (42501)
 ALTER TABLE sso_t OWNER TO sso_owner
 ----
 db error: ERROR: must be owner of table sso_t
@@ -301,7 +301,7 @@ DETAIL: Sequence "sso_t_added_seq" is linked to table "sso_t".
 
 onlyif postgres
 connection other user=sso_other password=sso_other_pw
-statement error
+statement error (42501)
 ALTER TABLE sso_t ADD COLUMN theirs serial
 ----
 db error: ERROR: must be owner of table sso_t

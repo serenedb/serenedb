@@ -1,5 +1,5 @@
 skipif serenedb # DuckDB supports implicit cast from integer to boolean
-statement error
+statement error (42804)
 CREATE TABLE koshareff(a BOOLEAN DEFAULT 228);
 ----
 db error: ERROR: column "a" is of type boolean but default expression is of type integer
@@ -29,7 +29,7 @@ db error: ERROR: for a generated column, GENERATED ALWAYS must be specified
 
 
 skipif serenedb # Postgres doesn't support such cool queries
-statement error
+statement error (42P17)
 CREATE TABLE kil (
   id INTEGER GENERATED ALWAYS AS (1) STORED,
   id2 INTEGER GENERATED ALWAYS AS (id) STORED,
@@ -115,7 +115,7 @@ CREATE TABLE clickclack(
 
 
 skipif serenedb # DuckdDB supports implicit cast from boolean to integer
-statement error
+statement error (42804)
 CREATE TABLE clickclack(
   kal INTEGER GENERATED ALWAYS AS (false) STORED
 );

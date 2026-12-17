@@ -36,7 +36,7 @@ db error: ERROR: "avo_t" is not a view
 
 
 onlyif postgres
-statement error
+statement error (42P01)
 ALTER VIEW avo_missing OWNER TO avo_r;
 ----
 db error: ERROR: relation "avo_missing" does not exist

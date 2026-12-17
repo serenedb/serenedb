@@ -285,7 +285,7 @@ a	b
 
 onlyif postgres
 connection c_user user=efsp_user password=efsp_pw
-statement error
+statement error (42501)
 SELECT v FROM efsp_a.t;
 ----
 db error: ERROR: permission denied for schema efsp_a
@@ -300,7 +300,7 @@ db error: ERROR: Table with name "efsp_a.t" does not exist because schema "efsp_
 
 
 onlyif postgres
-statement error
+statement error (42809)
 SELECT efsp_echo(v) OVER () FROM efsp_a.t;
 ----
 db error: ERROR: OVER specified, but efsp_echo is not a window function nor an aggregate function
@@ -314,7 +314,7 @@ db error: ERROR: Window function macro bodies must contain exactly one aggregate
 
 
 onlyif postgres
-statement error
+statement error (42809)
 SELECT efsp_definer() OVER () FROM efsp_a.t;
 ----
 db error: ERROR: OVER specified, but efsp_definer is not a window function nor an aggregate function

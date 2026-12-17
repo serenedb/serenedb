@@ -38,7 +38,7 @@ a	b	c	d
 
 
 skipif serenedb # xml casts to json as a string
-statement error
+statement error (42846)
 SELECT '<a/>'::xml::json;
 ----
 db error: ERROR: cannot cast type xml to json<slt:ignore>

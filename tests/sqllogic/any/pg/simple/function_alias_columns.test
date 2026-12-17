@@ -141,7 +141,7 @@ a
 # SETOF is a return-type marker only; it is not a column type
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE TABLE bad_setof(c SETOF INT);
 ----
 db error: ERROR: column "c" cannot be declared SETOF

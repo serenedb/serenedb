@@ -80,7 +80,7 @@ SET ROLE rtea_other;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT rtea_f();
 ----
 db error: ERROR: permission denied for function rtea_f

@@ -31,7 +31,7 @@ statement error (22004)
 SELECT MAP_FROM_ENTRIES(ARRAY[(NULL, 2), ([3,4], 4)]);
 
 onlyif postgres
-statement error
+statement error (42601)
 SELECT MAP_FROM_ENTRIES(ARRAY[(NULL, 2), ([3,4], 4)]);
 
 ##Keys have to be unique

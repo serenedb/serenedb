@@ -38,7 +38,7 @@ CREATE FUNCTION etp_note() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NUL
 
 onlyif postgres
 connection c_etp user=etp_vedernikoff password=etp_pw
-statement error
+statement error (42501)
 CREATE TRIGGER etp_trg AFTER INSERT ON etp_t REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION etp_note();
 ----
 db error: ERROR: permission denied for table etp_t

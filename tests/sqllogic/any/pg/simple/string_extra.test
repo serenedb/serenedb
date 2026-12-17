@@ -413,7 +413,7 @@ t
 
 
 skipif serenedb
-statement error
+statement error (22023)
 SELECT decode('@@', 'base64');
 ----
 db error: ERROR: invalid symbol "@" found while decoding base64 sequence

@@ -157,7 +157,7 @@ db error: ERROR: bigint out of range<slt:ignore>
 
 
 skipif serenedb # money casts to json as a number
-statement error
+statement error (42846)
 SELECT '1'::money::json;
 ----
 db error: ERROR: cannot cast type money to json<slt:ignore>

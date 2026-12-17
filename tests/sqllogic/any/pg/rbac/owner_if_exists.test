@@ -51,7 +51,7 @@ ALTER SEQUENCE IF EXISTS oie_missing OWNER TO oie_mop;
 
 
 onlyif postgres
-statement error
+statement error (42P01)
 ALTER TABLE oie_missing OWNER TO oie_mop;
 ----
 db error: ERROR: relation "oie_missing" does not exist

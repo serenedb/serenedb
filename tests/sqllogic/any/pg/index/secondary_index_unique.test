@@ -28,7 +28,7 @@ DETAIL: Key (rank)=(10) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_unique_rank_idx"
@@ -816,7 +816,7 @@ DETAIL: Key (rank)=(10) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_csv_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_csv_unique_rank_idx"
@@ -937,7 +937,7 @@ DETAIL: Key (rank)=(10) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_pq_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_pq_unique_rank_idx"
@@ -2229,7 +2229,7 @@ DETAIL: Key (a)=(1) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO include_unique VALUES (1, 2);
 ----
 db error: ERROR: duplicate key value violates unique constraint "include_unique_a_idx"

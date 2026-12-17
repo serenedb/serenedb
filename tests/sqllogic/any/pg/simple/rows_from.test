@@ -207,7 +207,7 @@ val
 
 
 skipif serenedb # TODO(mbkkt) better table/generate_* functions support
-query error
+query error (42703)
 SELECT generate_series(1, 3) AS gs WHERE gs > 1;
 ----
 db error: ERROR: column "gs" does not exist
@@ -223,7 +223,7 @@ gs
 
 
 skipif serenedb # TODO(mbkkt) better table/generate_* functions support
-query error
+query error (42703)
 SELECT generate_series(1, 5) AS gs, generate_series(10, 14) AS vs WHERE gs + vs > 14;
 ----
 db error: ERROR: column "gs" does not exist
@@ -565,7 +565,7 @@ SELECT unnest(ARRAY[1, 2]) + 100;
 
 
 skipif serenedb # TODO(mbkkt) better unnest support and proper error then
-query error
+query error (42703)
 SELECT unnest(ARRAY[1, 2, 3]) AS x WHERE x > 1;
 ----
 db error: ERROR: column "x" does not exist

@@ -246,42 +246,42 @@ column1	column2
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (228), (true)) AS vedernikoff(iq);
 ----
 db error: ERROR: VALUES types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (1337, 'clickclack'), (true, 'deadinside')) AS lol(iq, kostya);
 ----
 db error: ERROR: VALUES types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (666, true), (993, 42)) AS pudge(vedernikoff, kostya);
 ----
 db error: ERROR: VALUES types boolean and integer cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (1), (2), (true)) AS gul(iq);
 ----
 db error: ERROR: VALUES types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (228::bigint), (true)) AS vedernikoff(iq);
 ----
 db error: ERROR: VALUES types bigint and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (4::smallint), (false)) AS kostya(pencil_size);
 ----
 db error: ERROR: VALUES types smallint and boolean cannot be matched
@@ -304,21 +304,21 @@ SELECT * FROM (VALUES ('deadinside'::text), (true)) AS kek(vedernikoff);
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (1, true), (true, 1)) AS babsky(iq, kostya);
 ----
 db error: ERROR: VALUES types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (1, 'vedernikoff', true), (2, 'kostya', 42)) AS lmao(iq, name, grade);
 ----
 db error: ERROR: VALUES types boolean and integer cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT * FROM (VALUES (228), (666), (993), (true)) AS gul(vedernikoff);
 ----
 db error: ERROR: VALUES types integer and boolean cannot be matched
@@ -349,59 +349,59 @@ db error: ERROR: VALUES lists<slt:ignore>
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 228 AS vedernikoff_iq UNION SELECT true;
 ----
 db error: ERROR: UNION types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 228 AS vedernikoff_iq UNION ALL SELECT true;
 ----
 db error: ERROR: UNION types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 'clickclack', 1 UNION SELECT 'deadinside', true;
 ----
 db error: ERROR: UNION types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT true, 'kostya' UNION SELECT 42, 'vedernikoff';
 ----
 db error: ERROR: UNION types boolean and integer cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 228::bigint AS vedernikoff UNION SELECT true;
 ----
 db error: ERROR: UNION types bigint and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 4::smallint AS kostya UNION SELECT false;
 ----
 db error: ERROR: UNION types smallint and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 2.71::double precision AS arelav UNION SELECT true;
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 3.14::real AS androed UNION SELECT false;
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 1 AS gul
 UNION ALL
 SELECT 2
@@ -412,28 +412,28 @@ db error: ERROR: UNION types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 228 AS vedernikoff INTERSECT SELECT true;
 ----
 db error: ERROR: INTERSECT types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 1337::bigint AS clickclack INTERSECT SELECT false;
 ----
 db error: ERROR: INTERSECT types bigint and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 993 AS deadinside EXCEPT SELECT true;
 ----
 db error: ERROR: EXCEPT types integer and boolean cannot be matched
 
 
 skipif serenedb # DuckDB supports implicit cast from boolean to integer
-query error
+query error (42804)
 SELECT 4::smallint AS kostya EXCEPT SELECT true;
 ----
 db error: ERROR: EXCEPT types smallint and boolean cannot be matched

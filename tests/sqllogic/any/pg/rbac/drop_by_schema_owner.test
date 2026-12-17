@@ -95,7 +95,7 @@ SET ROLE dbso_other;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 DROP TABLE dbso_s.t;
 ----
 db error: ERROR: must be owner of table t

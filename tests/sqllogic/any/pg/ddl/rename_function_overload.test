@@ -72,7 +72,7 @@ g	t
 
 
 onlyif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_g(text) RENAME TO rof_g;
 ----
 db error: ERROR: function rof_g(text) already exists in schema "public"
@@ -102,7 +102,7 @@ rof_u(text)
 
 
 onlyif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_u RENAME TO rof_u;
 ----
 db error: ERROR: function rof_u(text) already exists in schema "public"
@@ -120,7 +120,7 @@ CREATE FUNCTION rof_h(x INT) RETURNS INT LANGUAGE SQL AS 'SELECT x';
 
 
 onlyif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_g(integer) RENAME TO rof_h;
 ----
 db error: ERROR: function rof_h(integer) already exists in schema "public"
@@ -164,7 +164,7 @@ db error: ERROR: function rof_kind() already exists in schema "public"
 
 
 onlyif postgres
-statement error
+statement error (42723)
 CREATE PROCEDURE rof_kind() LANGUAGE SQL AS 'SELECT 1';
 ----
 db error: ERROR: function "rof_kind" already exists with same argument types
@@ -178,7 +178,7 @@ db error: ERROR: function rof_kind() already exists in schema "public"
 
 
 onlyif postgres
-statement error
+statement error (42809)
 CREATE OR REPLACE PROCEDURE rof_kind() LANGUAGE SQL AS 'SELECT 1';
 ----
 db error: ERROR: cannot change routine kind

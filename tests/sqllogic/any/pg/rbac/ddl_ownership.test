@@ -29,7 +29,7 @@ CREATE ROLE ddlo_vedernikoff LOGIN PASSWORD 'ddlo_vedernikoff_pw';
 
 onlyif postgres
 connection c_ved user=ddlo_vedernikoff password=ddlo_vedernikoff_pw
-statement error
+statement error (42501)
 DROP TABLE ddlo_kostya;
 ----
 db error: ERROR: must be owner of table ddlo_kostya<slt:ignore>
@@ -45,7 +45,7 @@ db error: ERROR: Table with name ddlo_kostya does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_ved user=ddlo_vedernikoff password=ddlo_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER TABLE ddlo_kostya ADD COLUMN sneaky int;
 ----
 db error: ERROR: must be owner of table ddlo_kostya<slt:ignore>
@@ -61,7 +61,7 @@ db error: ERROR: Table with name ddlo_kostya does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_ved user=ddlo_vedernikoff password=ddlo_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER TABLE ddlo_kostya RENAME TO ddlo_pwned;
 ----
 db error: ERROR: must be owner of table ddlo_kostya<slt:ignore>

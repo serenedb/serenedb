@@ -206,7 +206,7 @@ db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
 skipif serenedb
-statement error
+statement error (22021)
 COPY cbb_where_dst FROM '${__TEST_DIR__}/copy_binary_bad_utf8.bin' (FORMAT binary) WHERE id = 1;
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

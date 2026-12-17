@@ -72,7 +72,7 @@ CREATE PROCEDURE afa_proc(a int) LANGUAGE sql AS 'SELECT 1';
 
 onlyif postgres
 connection c_user user=afa_user password=afa_pw
-statement error
+statement error (42501)
 SELECT afa_read(1);
 ----
 db error: ERROR: permission denied for table afa_secret
@@ -120,7 +120,7 @@ ALTER ROUTINE afa_read(integer) EXTERNAL SECURITY INVOKER VOLATILE COST 10 RESTR
 
 onlyif postgres
 connection c_user user=afa_user password=afa_pw
-statement error
+statement error (42501)
 SELECT afa_read(1);
 ----
 db error: ERROR: permission denied for table afa_secret
@@ -172,7 +172,7 @@ int	text
 
 onlyif postgres
 connection c_owner user=afa_owner password=afa_pw
-statement error
+statement error (42883)
 ALTER FUNCTION afa_ov(boolean) STABLE;
 ----
 db error: ERROR: function afa_ov(boolean) does not exist
@@ -210,7 +210,7 @@ ALTER FUNCTION afa_read(int) SECURITY DEFINER;
 
 onlyif postgres
 connection c_user user=afa_user password=afa_pw
-statement error
+statement error (42501)
 SELECT afa_read(1);
 ----
 db error: ERROR: permission denied for function afa_read
@@ -225,7 +225,7 @@ db error: ERROR: Scalar Function with name afa_read does not exist!<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (42883)
 ALTER FUNCTION afa_missing(int) STABLE;
 ----
 db error: ERROR: function afa_missing(integer) does not exist
@@ -269,7 +269,7 @@ db error: ERROR: syntax error at or near "LANGUAGE"
 
 
 onlyif postgres
-statement error
+statement error (42601)
 ALTER FUNCTION afa_read(int) SET search_path = 1 + 1;
 ----
 db error: ERROR: syntax error at or near "+"

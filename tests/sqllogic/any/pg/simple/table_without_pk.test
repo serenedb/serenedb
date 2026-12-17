@@ -179,7 +179,7 @@ count
 0
 
 skipif serenedb # TODO(Pasha) Support tables without columns
-query error
+query error (42703)
 SELECT field FROM no_columns;
 ----
 db error: ERROR: column "field" does not exist

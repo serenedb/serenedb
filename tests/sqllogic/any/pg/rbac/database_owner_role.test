@@ -94,7 +94,7 @@ f
 
 onlyif postgres
 connection c_other_db user=dor_other password=dor_pw database=dor_db
-statement error
+statement error (42501)
 SELECT count(*) FROM dor_s.dor_t;
 ----
 db error: ERROR: permission denied for schema dor_s

@@ -462,7 +462,7 @@ SET ROLE bgr_view_n;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 GRANT SELECT ON bgr_v TO bgr_view_x;
 ----
 db error: ERROR: permission denied for table bgr_v

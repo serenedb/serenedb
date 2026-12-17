@@ -128,7 +128,7 @@ DETAIL: Only roles with privileges of role "rdo_alice" may reassign objects owne
 
 onlyif postgres
 connection c_alice user=rdo_alice password=rdo_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rdo_alice TO rdo_bob;
 ----
 db error: ERROR: permission denied to reassign objects

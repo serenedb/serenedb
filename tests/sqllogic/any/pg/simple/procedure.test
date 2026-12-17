@@ -34,7 +34,7 @@ HINT: To call a procedure, use CALL.
 
 
 skipif serenedb # TODO(mbkkt) Fix procedure call not in CALL
-query error
+query error (42809)
 SELECT WHERE typical_review() > 1
 ----
 db error: ERROR: typical_review() is a procedure
@@ -266,7 +266,7 @@ HINT: To call a procedure, use CALL.
 
 
 onlyif postgres
-statement error
+statement error (42809)
 CALL mixed_kind('x'::text);
 ----
 db error: ERROR: mixed_kind(text) is not a procedure

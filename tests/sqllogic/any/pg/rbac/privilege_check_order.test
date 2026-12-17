@@ -28,7 +28,7 @@ GRANT SELECT (a) ON pco_t TO pco_user;
 
 onlyif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 SELECT b, pco_missing FROM pco_t;
 ----
 db error: ERROR: column "pco_missing" does not exist
@@ -44,7 +44,7 @@ db error: ERROR: Referenced column "pco_missing" not found in FROM clause!<slt:i
 
 onlyif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 UPDATE pco_t SET pco_missing = 1;
 ----
 db error: ERROR: column "pco_missing" of relation "pco_t" does not exist
@@ -60,7 +60,7 @@ db error: ERROR: Referenced update column pco_missing not found in table!<slt:ig
 
 onlyif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 INSERT INTO pco_t (pco_missing) VALUES (1);
 ----
 db error: ERROR: column "pco_missing" of relation "pco_t" does not exist

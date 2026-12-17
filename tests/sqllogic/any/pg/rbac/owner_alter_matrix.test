@@ -89,7 +89,7 @@ db error: ERROR: must be able to SET ROLE "oam_iceberg"<slt:ignore>
 # (c) non-owner cannot transfer
 onlyif postgres
 connection c2 user=oam_iceberg password=oam_iceberg_pw
-statement error
+statement error (42501)
 ALTER TABLE oam_clickclack OWNER TO oam_iceberg;
 ----
 db error: ERROR: must be owner of table oam_clickclack<slt:ignore>

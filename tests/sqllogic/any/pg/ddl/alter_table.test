@@ -84,7 +84,7 @@ statement error (23514)
 INSERT INTO invoker VALUES (-1, 'kostya');
 
 skipif serenedb # Postgres error
-statement error
+statement error (23514)
 INSERT INTO invoker VALUES (-1, 'kostya');
 ----
 db error: ERROR: new row for relation "invoker" violates check constraint "invoker_bound"

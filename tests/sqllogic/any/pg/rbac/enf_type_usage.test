@@ -80,7 +80,7 @@ t	t
 # A non-owner CREATE TABLE with a column of the type is now denied.
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE TABLE enf_tu_t2 (m enf_tu_mop_money);
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money<slt:ignore>
@@ -96,7 +96,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE TABLE enf_tu_t2 (m enf_tu_mop_money[]);
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -126,7 +126,7 @@ db error: ERROR: permission denied for type enf_tu_mop_money
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE TYPE enf_tu_wrap AS (m enf_tu_mop_money);
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -142,7 +142,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER TABLE enf_tu_t1 ADD COLUMN m2 enf_tu_mop_money;
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -158,7 +158,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE FUNCTION enf_tu_f(m enf_tu_mop_money) RETURNS int LANGUAGE sql AS 'SELECT 1';
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -174,7 +174,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE FUNCTION enf_tu_f() RETURNS SETOF enf_tu_mop_money LANGUAGE sql AS 'SELECT m FROM enf_tu_t1';
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -190,7 +190,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE FUNCTION enf_tu_f() RETURNS TABLE (m enf_tu_mop_money) LANGUAGE sql AS 'SELECT m FROM enf_tu_t1';
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -206,7 +206,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE PROCEDURE enf_tu_p(m enf_tu_mop_money[]) LANGUAGE sql AS 'SELECT 1';
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -222,7 +222,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE TEMP TABLE enf_tu_t2 (m enf_tu_mop_money[]);
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money
@@ -238,7 +238,7 @@ db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER TABLE enf_tu_t1 ALTER COLUMN m TYPE enf_tu_mop_money[];
 ----
 db error: ERROR: permission denied for type enf_tu_mop_money

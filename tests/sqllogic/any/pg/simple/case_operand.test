@@ -16,7 +16,7 @@ g
 
 
 skipif serenedb
-statement error operator does not exist: text = integer
+statement error (42883) operator does not exist: text = integer
 PREPARE case_operand_param AS SELECT CASE $1 WHEN 1 THEN 'one' WHEN 2 THEN 'two' END AS r;
 
 

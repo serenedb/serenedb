@@ -107,7 +107,7 @@ DROP TRIGGER edo_mine_trg ON edo_mine;
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 DROP TRIGGER edo_theirs_trg ON edo_theirs;
 ----
 db error: ERROR: must be owner of relation edo_theirs
@@ -123,7 +123,7 @@ db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 DROP INDEX edo_theirs_idx;
 ----
 db error: ERROR: must be owner of index edo_theirs_idx
@@ -139,7 +139,7 @@ db error: ERROR: Index with name edo_theirs_idx does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 CREATE INDEX edo_more_idx ON edo_theirs (a);
 ----
 db error: ERROR: must be owner of table edo_theirs
@@ -155,7 +155,7 @@ db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 COMMENT ON TABLE edo_theirs IS 'mine now';
 ----
 db error: ERROR: must be owner of table edo_theirs

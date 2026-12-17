@@ -164,7 +164,7 @@ REVOKE mb_dia_kryakva FROM mb_dia_shlepach;
 
 onlyif postgres
 connection c_shlepach user=mb_dia_shlepach password=mb_dia_shlepach_pw
-statement error
+statement error (42501)
 SELECT * FROM mb_dia_iceberg;
 ----
 db error: ERROR: permission denied for table mb_dia_iceberg<slt:ignore>

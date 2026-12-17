@@ -116,7 +116,7 @@ d1	d2
 #       use the text format" (see the protocol-split blocks further below).
 # ---------------------------------------------------------------------------
 onlyif postgres
-query error
+query error (2202E)
 SELECT ARRAY[ARRAY[1, 2], NULL] AS a;
 ----
 db error: ERROR: multidimensional arrays must have array expressions with matching dimensions
@@ -147,7 +147,7 @@ db error: ERROR: cannot represent a NULL sub-array in a binary multi-dimensional
 #     {1,2,3} (PG array text format) on BOTH wire protocols.
 # ---------------------------------------------------------------------------
 onlyif postgres
-query error
+query error (42601)
 SELECT [1, 2, 3] AS a;
 ----
 db error: ERROR: syntax error at or near "["

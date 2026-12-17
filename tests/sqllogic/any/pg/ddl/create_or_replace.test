@@ -106,7 +106,7 @@ db error: ERROR: cannot change name of view column "b" to "bb"
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, b AS bb, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "b" to "bb"
@@ -122,7 +122,7 @@ db error: ERROR: cannot change name of view column "a" to "b"
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT b, a, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "a" to "b"
@@ -137,7 +137,7 @@ db error: ERROR: cannot change data type of view column "b" from VARCHAR to INTE
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, c AS b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change data type of view column "b" from text to integer
@@ -151,7 +151,7 @@ db error: ERROR: cannot change data type of view column "a" from INTEGER to BIGI
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a::BIGINT AS a, b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change data type of view column "a" from integer to bigint
@@ -165,7 +165,7 @@ db error: ERROR: More VIEW aliases than columns in query result
 
 
 skipif serenedb
-statement error
+statement error (42601)
 CREATE OR REPLACE VIEW corpg_v (a, b, c, s, k, extra) AS SELECT a, b, c, a + c, 'k' FROM corpg_t;
 ----
 db error: ERROR: CREATE VIEW specifies more column names than columns
@@ -193,7 +193,7 @@ db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single 
 
 
 skipif serenedb
-statement error
+statement error (42601)
 CREATE OR REPLACE VIEW IF NOT EXISTS corpg_v AS SELECT a, b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: syntax error at or near "NOT"
@@ -218,7 +218,7 @@ db error: ERROR: Existing object "corpg_t" is of type Table, trying to replace w
 
 
 skipif serenedb
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_t AS SELECT 1 AS a;
 ----
 db error: ERROR: "corpg_t" is not a view
@@ -243,7 +243,7 @@ db error: ERROR: Existing object "corpg_seq" is of type Sequence, trying to repl
 
 
 skipif serenedb
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_seq AS SELECT 1 AS one;
 ----
 db error: ERROR: "corpg_seq" is not a view
@@ -272,7 +272,7 @@ db error: ERROR: Existing object "corpg_t_a_idx" is of type Index, trying to rep
 
 
 skipif serenedb
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_t_a_idx AS SELECT 1 AS one;
 ----
 db error: ERROR: "corpg_t_a_idx" is not a view
@@ -335,7 +335,7 @@ db error: ERROR: cannot change name of view column "y" to "b"
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_cl (x) AS SELECT a, b, c, c * 2 FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "y" to "b"
@@ -358,7 +358,7 @@ db error: ERROR: cannot change data type of view column "n" from DECIMAL(4,1) to
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_num AS SELECT 2.5::NUMERIC(5,1) AS n;
 ----
 db error: ERROR: cannot change data type of view column "n" from numeric(4,1) to numeric(5,1)
@@ -871,7 +871,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP VIEW corpg_dep2;
 ----
 db error: ERROR: cannot drop view corpg_dep2 because other objects depend on it
@@ -959,7 +959,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e1;
 ----
 db error: ERROR: cannot drop table corpg_e1 because other objects depend on it
@@ -985,7 +985,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e2;
 ----
 db error: ERROR: cannot drop table corpg_e2 because other objects depend on it
@@ -1081,7 +1081,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e3;
 ----
 db error: ERROR: cannot drop table corpg_e3 because other objects depend on it
@@ -1214,7 +1214,7 @@ db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single 
 
 
 skipif serenedb
-statement error
+statement error (42601)
 CREATE OR REPLACE FUNCTION IF NOT EXISTS corpg_f(x INT) RETURNS INT AS $$ SELECT x $$ LANGUAGE sql;
 ----
 db error: ERROR: syntax error at or near "NOT"
@@ -1302,7 +1302,7 @@ CREATE OR REPLACE FUNCTION corpg_acl() RETURNS TEXT AS $$ SELECT 'acl1' $$ LANGU
 
 onlyif postgres
 connection reader user=corpg_reader password=corpg_reader_pw
-statement error
+statement error (42501)
 SELECT corpg_acl();
 ----
 db error: ERROR: permission denied for function corpg_acl
@@ -1419,7 +1419,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP FUNCTION corpg_callee(INT);
 ----
 db error: ERROR: cannot drop function corpg_callee(integer) because other objects depend on it
@@ -1474,7 +1474,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP VIEW corpg_atv;
 ----
 db error: ERROR: cannot drop view corpg_atv because other objects depend on it

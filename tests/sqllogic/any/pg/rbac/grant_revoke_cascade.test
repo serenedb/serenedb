@@ -128,7 +128,7 @@ f	f
 # expected block ends with an ignore marker that matches both engines.
 onlyif postgres
 connection c_bob2 user=dgrc_bob password=dgrc_bob_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM dgrc_clickclack;
 ----
 db error: ERROR: permission denied for table dgrc_clickclack<slt:ignore>

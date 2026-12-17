@@ -33,7 +33,7 @@ CREATE TYPE cine_mood AS ENUM ('a');
 
 
 skipif serenedb
-statement error
+statement error (42710)
 CREATE TABLE IF NOT EXISTS cine_mood (a INT);
 ----
 db error: ERROR: type "cine_mood" already exists

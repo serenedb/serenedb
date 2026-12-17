@@ -81,7 +81,7 @@ RESET ROLE;
 
 # The grantor cannot be dropped while the grant it authored exists.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -96,7 +96,7 @@ db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects d
 
 # The grantee is equally a dependency of the same ACL -> also refused.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_clickclack;
 ----
 db error: ERROR: role "drm_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -122,7 +122,7 @@ REVOKE SELECT ON drm_kostya FROM drm_clickclack;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -185,7 +185,7 @@ RESET ROLE;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -251,7 +251,7 @@ RESET ROLE;
 
 # vedernikoff is the grantor of two distinct grants -> refused.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drm_vedernikoff;
 ----
 db error: ERROR: role "drm_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

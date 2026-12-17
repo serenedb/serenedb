@@ -47,7 +47,7 @@ GRANT SELECT ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -78,7 +78,7 @@ GRANT INSERT ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -109,7 +109,7 @@ GRANT UPDATE ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -140,7 +140,7 @@ GRANT DELETE ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -171,7 +171,7 @@ GRANT TRUNCATE ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -202,7 +202,7 @@ GRANT REFERENCES ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -233,7 +233,7 @@ GRANT TRIGGER ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -264,7 +264,7 @@ GRANT ALL ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -295,7 +295,7 @@ GRANT SELECT ON dat_iceberg TO dat_vedernikoff WITH GRANT OPTION;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -326,7 +326,7 @@ GRANT SELECT, INSERT, UPDATE ON dat_iceberg TO dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -345,7 +345,7 @@ REVOKE SELECT ON dat_iceberg FROM dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -364,7 +364,7 @@ REVOKE INSERT ON dat_iceberg FROM dat_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -396,7 +396,7 @@ GRANT SELECT, INSERT ON dat_iceberg TO dat_kostya;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_kostya;
 ----
 db error: ERROR: role "dat_kostya" cannot be dropped because some objects depend on it<slt:ignore>
@@ -435,7 +435,7 @@ GRANT SELECT ON dat_iceberg TO dat_clickclack;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_vedernikoff;
 ----
 db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -459,7 +459,7 @@ DROP ROLE dat_vedernikoff;
 
 # clickclack's grant is untouched, so clickclack is still refused.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_clickclack;
 ----
 db error: ERROR: role "dat_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -508,7 +508,7 @@ GRANT INSERT ON dat_iceberg TO dat_kostya;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dat_kostya;
 ----
 db error: ERROR: role "dat_kostya" cannot be dropped because some objects depend on it<slt:ignore>

@@ -89,7 +89,7 @@ t	t	t	f
 
 onlyif postgres
 connection c_reader user=prr_reader password=prr_pw
-statement error
+statement error (42501)
 SELECT v FROM prr_s.prr_t;
 ----
 db error: ERROR: permission denied for schema prr_s

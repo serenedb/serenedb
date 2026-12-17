@@ -103,7 +103,7 @@ INSERT INTO set_config_zero VALUES (0);
 
 
 onlyif postgres
-statement error
+statement error (22012)
 SELECT set_config('application_name', 'failed', false), 1 / x FROM set_config_zero;
 ----
 db error: ERROR: division by zero

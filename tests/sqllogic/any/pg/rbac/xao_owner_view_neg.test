@@ -69,7 +69,7 @@ xao_ovn_mop
 # (a) non-owner cannot transfer
 onlyif postgres
 connection cveder user=xao_ovn_vedernikoff password=xao_ovn_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER VIEW xao_ovn_iceberg OWNER TO xao_ovn_vedernikoff;
 ----
 db error: ERROR: must be owner of view xao_ovn_iceberg<slt:ignore>

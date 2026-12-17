@@ -314,7 +314,7 @@ db error: ERROR: permission denied for view evdn_iid_2<slt:ignore>
 # Control: the reader still cannot touch the BASE TABLE directly.
 onlyif postgres
 connection c_base user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_iceberg;
 ----
 db error: ERROR: permission denied for table evdn_iceberg<slt:ignore>
@@ -333,7 +333,7 @@ db error: ERROR: Table with name evdn_iceberg does not exist!<slt:ignore>
 # caller has no grant on it -> DENY on the VIEW relation itself.
 onlyif postgres
 connection c_mid user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_ddd_1 ORDER BY mop;
 ----
 db error: ERROR: permission denied for view evdn_ddd_1<slt:ignore>

@@ -137,7 +137,7 @@ COPY ccsvt_json FROM '${__TEST_DIR__}/ccsvt_json_lenient.csv' (FORMAT csv);
 
 
 skipif serenedb
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 COPY ccsvt_json FROM '${__TEST_DIR__}/ccsvt_json_lenient.csv' (FORMAT csv);
 
 
@@ -236,7 +236,7 @@ COPY ccsvt_frozen FROM '${__TEST_DIR__}/ccsvt_latin1.csv' (FORMAT csv, ENCODING 
 
 
 skipif serenedb
-statement error
+statement error (55000)
 COPY ccsvt_frozen FROM '${__TEST_DIR__}/ccsvt_latin1.csv' (FORMAT csv, ENCODING 'LATIN1', FREEZE);
 ----
 db error: ERROR: cannot perform COPY FREEZE because the table was not created or truncated in the current subtransaction

@@ -136,7 +136,7 @@ ALTER TABLE pcv_ledger DROP COLUMN mop;
 # error -- the point is that the prepared plan is NOT served stale.)
 skipif serenedb
 connection c_ved3 user=pcv_vedernikoff password=pcv_vedernikoff_pw
-statement error
+statement error (42703)
 EXECUTE pcv_selmop;
 ----
 db error: ERROR: column "mop" does not exist<slt:ignore>

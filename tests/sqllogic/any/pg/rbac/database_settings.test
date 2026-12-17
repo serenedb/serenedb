@@ -53,7 +53,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 onlyif postgres
 connection c_owner user=dbs_owner password=dbs_pw
-statement error
+statement error (42501)
 ALTER DATABASE dbs_db SET session_replication_role = replica;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"

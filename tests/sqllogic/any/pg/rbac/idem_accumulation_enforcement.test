@@ -45,7 +45,7 @@ f	f
 
 onlyif postgres
 connection c_gul user=idem_gul password=idem_gul_pw
-statement error
+statement error (42501)
 SELECT * FROM idem_kostyatable;
 ----
 db error: ERROR: permission denied for table idem_kostyatable<slt:ignore>

@@ -36,7 +36,7 @@ rest
 
 
 skipif serenedb
-statement error function .*substring\(bytea, integer, bigint\) does not exist
+statement error (42883) function .*substring\(bytea, integer, bigint\) does not exist
 SELECT substring('\x0102'::bytea FROM 2 FOR 9223372036854775807) AS rest;
 
 

@@ -121,7 +121,7 @@ SET ROLE cvg_vedernikoff;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT a FROM cvg_clickclack;
 ----
 db error: ERROR: permission denied for view cvg_clickclack

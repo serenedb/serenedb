@@ -49,8 +49,8 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
   : SegmentReader{db,
                   format_utils::OpenInput(
                     fs, root, FileName(FileName(files.Id(kColFile)), kColFile),
-                    files.Size(kColFile), files.Tag(kColFile),
-                    duckdb::MappedFileAccess::RANDOM),
+                    files.Size(kColFile), duckdb::MappedFileAccess::RANDOM,
+                    files.Tag(kColFile)),
                   SegmentMeta{
                     .columns = std::move(meta.columns),
                     .row_group_starts = std::move(meta.row_group_starts),
@@ -58,7 +58,7 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
   const auto open = [&](uint8_t kind) {
     return format_utils::OpenInput(
       fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
-      files.Tag(kind), duckdb::MappedFileAccess::RANDOM);
+      duckdb::MappedFileAccess::RANDOM, files.Tag(kind));
   };
   IndexInputs inputs{
     .file = open(kIdxFile),

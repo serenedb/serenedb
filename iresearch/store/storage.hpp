@@ -87,7 +87,7 @@ class FileTracker : private util::Noncopyable {
   SegmentFiles Written(uint64_t id) const;
 
   void Add(uint8_t kind) noexcept { _kinds |= kind; }
-  void Closed(uint8_t kind, uint64_t size, std::string tag) noexcept {
+  void Closed(uint8_t kind, uint64_t size, std::string tag = {}) noexcept {
     _files[KindIndex(kind)] = size;
     _tags[KindIndex(kind)] = std::move(tag);
     _bytes += size;

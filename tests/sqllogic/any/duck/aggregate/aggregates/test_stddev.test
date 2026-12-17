@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: STDDEV aggregations
@@ -160,6 +159,10 @@ query
 select var_pop(a) from (values (1e301), (-1e301)) tbl(a)
 ----
 Infinity
+
+# serened fails a division by zero, as PostgreSQL does: ieee_floating_point_ops = true gives the infinities below on both engines
+statement ok
+SET ieee_floating_point_ops = true;
 
 # infinity values produce nan variance/stddev (IEEE-754 compliant)
 query

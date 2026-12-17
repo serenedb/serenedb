@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test CORR operator
@@ -12,10 +11,11 @@ select corr(NULL,NULL)
 ----
 NULL
 
+# serened's corr is NULL when a variance is zero, as PostgreSQL's is; DuckDB 2.0.1 returns NaN
 query
 select corr(1,1)
 ----
-NaN
+NULL
 
 statement error
 select corr(*)
@@ -48,12 +48,14 @@ select  corr(v, v2) over (partition by k)
 0.9988445981121534
 NULL
 
+# as above: b is constant
 query
 SELECT corr(a,b) FROM (values (1e301, 0), (-1e301, 0)) tbl(a,b);
 ----
-NaN
+NULL
 
+# as above
 query
 SELECT corr(b,a) FROM (values (1e301, 0), (-1e301, 0)) tbl(a,b);
 ----
-NaN
+NULL

@@ -29,9 +29,12 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <memory>
 #include <optional>
+#include <string>
 #include <thread>
 
 #include "app/embedded.h"
@@ -91,6 +94,47 @@ TEST(DatabaseDetach, AnInstanceClosesADatabaseAfterTheCollectorUnpinsIt) {
   EXPECT_FALSE(closed.WaitForNotificationWithTimeout(absl::Milliseconds(200)));
   duckdb::FaultPoints::Arm(absl::StrCat(kPinned, ":release"));
   closer.join();
+}
+
+TEST(DatabaseDetach, ADropKeepsTheTemporaryCatalogsItWalksOpen) {
+  constexpr std::string_view kWalked = "drop_dependents_walked";
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto admin = irs::Runtime::Get().CreateConnection();
+  auto created = admin->Query("CREATE DATABASE walked");
+  ASSERT_FALSE(created->HasError()) << created->GetError();
+  auto session = irs::Runtime::Get().CreateConnection();
+  for (const auto* sql : {"USE walked", "CREATE TABLE t (a INTEGER)",
+                          "CREATE TEMP VIEW v AS SELECT a FROM t"}) {
+    auto result = session->Query(sql);
+    ASSERT_FALSE(result->HasError()) << sql << ": " << result->GetError();
+  }
+  const std::weak_ptr<duckdb::AttachedDatabase> temporary =
+    duckdb::ClientData::Get(*session->context).temporary_objects;
+  if (!duckdb::FaultPoints::Arm(kWalked)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  std::unique_ptr<duckdb::QueryResult> drop;
+  std::thread dropper{[&] {
+    drop = admin->Query("DROP DATABASE walked");
+    duckdb::FaultPoints::Disarm(kWalked);
+  }};
+  duckdb::FaultPoints::WaitWhileArmed(kWalked);
+  const bool walked =
+    duckdb::FaultPoints::Armed(absl::StrCat(kWalked, ":parked"));
+  if (walked) {
+    session.reset();
+    EXPECT_FALSE(temporary.expired());
+    duckdb::FaultPoints::Arm(absl::StrCat(kWalked, ":release"));
+  }
+  dropper.join();
+  ASSERT_TRUE(walked) << drop->GetError();
+  ASSERT_TRUE(drop->HasError());
+  EXPECT_NE(drop->GetError().find("other objects depend on it"),
+            std::string::npos)
+    << drop->GetError();
+  EXPECT_TRUE(temporary.expired());
+  auto again = admin->Query("DROP DATABASE walked");
+  EXPECT_FALSE(again->HasError()) << again->GetError();
 }
 
 }  // namespace

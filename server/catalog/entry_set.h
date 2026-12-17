@@ -132,13 +132,18 @@ class OidIndex {
   void RemoveDependents(const duckdb::CatalogEntry& version,
                         duckdb::idx_t dependent);
 
+  // A member of another database comes with the pin that keeps its catalog
+  // open, and one of this database with an empty pin: a caller that uses the
+  // member after the callback returns takes the pin.
   void ForEachDependent(
     duckdb::CatalogTransaction transaction, duckdb::idx_t subject,
-    absl::FunctionRef<void(duckdb::CatalogEntry&)> callback);
+    absl::FunctionRef<void(duckdb::CatalogEntry&, duckdb::DatabasePin&)>
+      callback);
 
   void ForEachForeignDependent(
     duckdb::CatalogTransaction transaction,
-    absl::FunctionRef<void(duckdb::CatalogEntry&)> callback);
+    absl::FunctionRef<void(duckdb::CatalogEntry&, duckdb::DatabasePin&)>
+      callback);
 
   void CheckCreated(const duckdb::SnapshotView& view,
                     const duckdb::CatalogEntry& version);

@@ -27,7 +27,8 @@ FROM interrupt_list
 <REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
 
 
-statement ok
+# RESET runs under the limit it resets, and a busy CI runner once took longer than 50 ms for it: it is retried
+statement ok retry 20 backoff 50ms
 RESET max_execution_time
 
 # list_filter — same ExecuteLambda code path.
@@ -43,7 +44,8 @@ FROM interrupt_list
 <REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
 
 
-statement ok
+# as above
+statement ok retry 20 backoff 50ms
 RESET max_execution_time
 
 # list_reduce — separate fold-left loop in list_reduce.cpp.
@@ -60,7 +62,8 @@ FROM interrupt_list
 <REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
 
 
-statement ok
+# as above
+statement ok retry 20 backoff 50ms
 RESET max_execution_time
 
 # Sanity check: a short list completes without error after reset.
@@ -80,7 +83,8 @@ SELECT sum(r) FROM (
 <REGEX>:.*(Query exceeded maximum execution time|canceling statement due to statement timeout).*
 
 
-statement ok
+# as above
+statement ok retry 20 backoff 50ms
 RESET max_execution_time
 
 statement ok

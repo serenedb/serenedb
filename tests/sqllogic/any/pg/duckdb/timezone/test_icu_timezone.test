@@ -218,6 +218,8 @@ timestamptz
 
 # 2023a
 # Egypt now uses DST again, from April through October
+# Africa/Cairo, which Egypt is an old alias of: PostgreSQL knows the old aliases only where the system has them
+# (tzdata-legacy), and CI's image doesn't
 statement ok
 SET TimeZone = 'Africa/Cairo';
 
@@ -334,6 +336,7 @@ utc_offset	is_dst
 # 2025c
 # Baja California agreed with California’s DST rules in 1953 and in
 # 1961 through 1975, instead of observing standard time all year.
+# America/Tijuana, which Mexico/BajaNorte is an old alias of, as above
 statement ok
 set timezone='America/Tijuana';
 
@@ -374,8 +377,9 @@ timestamptz
 
 # 2026d
 # Canada’s Northwest Territories moved to permanent -06 on 2026-08-21.
+# America/Edmonton, which America/Yellowknife is an old alias of, as above
 statement ok
-set timezone='America/Yellowknife';
+set timezone='America/Edmonton';
 
 query
 select '2026-11-02'::TIMESTAMPTZ;

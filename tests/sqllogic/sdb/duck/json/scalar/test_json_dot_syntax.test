@@ -1,0 +1,234 @@
+show-column-names false
+
+# description: Test JSON extract with dot syntax
+
+# should work within other functions (no conflict with list Lambda functions)
+# serened's dot syntax reads no member of a JSON value and gives NULL (docs/reference/sql/functions/json.md)
+query
+SELECT json_structure(json('{"duck":"goose"}').duck);
+----
+NULL
+
+# should go to our NULL
+# as above
+query
+select json('{"foo": null}').foo
+----
+NULL
+
+query
+select json('{"foo": null}').foo.bar
+----
+NULL
+
+# also supports this syntax
+query
+select json('{"foo": null}')['foo']
+----
+null
+
+query
+select json('{"foo": null}')['foo']['bar']
+----
+NULL
+
+query
+select json('null')
+----
+null
+
+query
+select json('[null]')."0"
+----
+NULL
+
+# this doesn't work, we can't extract array elements using dots
+query
+select json('{"my_field": {"my_nested_field": ["goose", "duck"]}}').my_field.my_nested_field."1"
+----
+NULL
+
+# but we can using array extract syntax
+# as above
+query
+select json('{"my_field": {"my_nested_field": ["goose", "duck"]}}').my_field.my_nested_field[1]
+----
+NULL
+
+# again, this won't work
+query
+select ('{"my_field": {"my_nested_field": ["goose", "duck"]}}'::JSON).my_field.my_nested_field."1"
+----
+NULL
+
+# but this will
+# as above
+query
+select ('{"my_field": {"my_nested_field": ["goose", "duck"]}}'::JSON).my_field.my_nested_field[1]
+----
+NULL
+
+# can also access from back
+# as above
+query
+select ('{"my_field": {"my_nested_field": ["goose", "duck"]}}'::JSON).my_field.my_nested_field[-1]
+----
+NULL
+
+# array slicing doesn't work (yet) for json extract
+# this looks a bit weird, but this actually does a string slice
+# as above
+query
+select ('{"my_field": {"my_nested_field": ["goose", "duck"]}}'::JSON).my_field.my_nested_field[0:1]
+----
+NULL
+
+# as above
+query
+select json('{"my_field": {"my_nested_field": ["goose", "duck"]}}').my_field.my_nested_field[1]
+----
+NULL
+
+# as above
+query
+select json('{"my_field": {"my_nested_field": ["goose", "duckduckduckduck"]}}').my_field.my_nested_field[1]
+----
+NULL
+
+# as above
+query
+select ('{"my_field": {"my_nested_field": ["goose", "duckduckduckduck"]}}'::JSON).my_field.my_nested_field[1]
+----
+NULL
+
+# as above
+query
+select json('{"my_field": {"my_nested_field": ["goose", "duckduckduckduck"]}}').my_field.my_nested_field[1]
+----
+NULL
+
+# doesn't work
+query
+select json('[1, 2, 42]')."2"
+----
+NULL
+
+# works!
+query
+select json('[1, 2, 42]')[2]
+----
+42
+
+query
+select json('[1, 2, 42]')[2]::text
+----
+42
+
+# chained
+# as above
+query
+select ('{"my_field": {"my_nested_field": ["goose", "duck"]}}'::JSON).my_field.my_nested_field[1]
+----
+NULL
+
+# some sqlite tests
+# as above
+query
+SELECT json('{"a":2,"c":[4,5,{"f":7}]}').c
+----
+NULL
+
+# as above
+query
+SELECT json('{"a":2,"c":[4,5,{"f":7}]}').c[2]
+----
+NULL
+
+# as above
+query
+SELECT json('{"a":2,"c":[4,5,{"f":7}]}').c[2].f
+----
+NULL
+
+query
+SELECT json('{"a":2,"c":[4,5,{"f":7}]}').x
+----
+NULL
+
+statement ok
+CREATE TABLE obj(x varchar);
+
+statement ok
+INSERT INTO obj VALUES('{"a":1,"b":2}');
+
+# as above
+query
+SELECT json(x).b FROM obj;
+----
+NULL
+
+# as above
+query
+SELECT json(x)."b" FROM obj;
+----
+NULL
+
+statement ok
+CREATE TABLE t12(x varchar);
+
+statement ok
+INSERT INTO t12(x) VALUES(
+'{"settings":
+    {"layer2":
+       {"hapax.legomenon":
+          {"forceDisplay":true,
+           "transliterate":true,
+           "add.footnote":true,
+           "summary.report":true},
+        "dis.legomenon":
+          {"forceDisplay":true,
+           "transliterate":false,
+           "add.footnote":false,
+           "summary.report":true},
+        "tris.legomenon":
+          {"forceDisplay":true,
+           "transliterate":false,
+           "add.footnote":false,
+           "summary.report":false}
+       }
+    }
+ }');
+
+# as above
+query
+SELECT json(x).settings.layer2."tris.legomenon"."summary.report" FROM t12;
+----
+NULL
+
+# as above
+query
+SELECT (x::JSON).settings.layer2."tris.legomenon"."summary.report" FROM t12;
+----
+NULL
+
+# this will be upcast to JSON, cannot parse 'bar'
+# as above: the member is NULL, so the statement succeeds
+statement ok
+SELECT json('{"foo": "bar"}').foo = 'bar';
+
+# as above
+query
+SELECT json('{"foo": "bar"}').foo = '"bar"';
+----
+NULL
+
+# as above
+query
+SELECT json('{"foo": 1}').foo = 1;
+----
+NULL
+
+query
+SELECT json('{"foo": "bar"}') = {foo: 'bar'}
+----
+t

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -16,8 +15,9 @@ SET threads = 8;
 statement ok
 CREATE TABLE src AS SELECT i AS id, repeat('x', (i * 7919) % 400) AS s, CASE WHEN i % 5 = 0 THEN NULL ELSE i * 1.5 END AS d FROM range(60000) t(i);
 
+# ORDER BY id: the file_row_number check below needs the rows in id order, which serened's src doesn't keep: https://github.com/serenedb/serenedb/issues/2105
 statement ok
-COPY src TO '${__TEST_DIR__}/ranges.ndjson' (FORMAT json);
+COPY (FROM src ORDER BY id) TO '${__TEST_DIR__}/ranges.ndjson' (FORMAT json);
 
 statement ok
 COPY src TO '${__TEST_DIR__}/ranges.ndjson.gz' (FORMAT json, COMPRESSION gzip);

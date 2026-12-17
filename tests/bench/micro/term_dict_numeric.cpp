@@ -39,7 +39,7 @@
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
 #include <numeric>
@@ -146,9 +146,6 @@ class ValuesIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -178,22 +175,18 @@ class ValuesIterator : public irs::TermOnlyIterator {
 class ValuesReader final : public irs::BasicTermReader {
  public:
   ValuesReader(std::span<const bstring> keys, Postings postings) noexcept
-    : _keys{keys}, _postings{postings} {
+    : _it{keys, postings} {
     key_width = static_cast<uint32_t>(keys.front().size());
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, ValuesIterator>(
-      _keys, _postings);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
     return {.index_features = irs::IndexFeatures::Ranges};
   }
 
  private:
-  std::span<const bstring> _keys;
-  Postings _postings;
+  mutable ValuesIterator _it;
 };
 
 struct Data {
@@ -225,7 +218,7 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   irs::FlushState state{
@@ -248,7 +241,7 @@ void Write(Data& data) {
 }
 
 void Open(Data& data) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   auto meta =
     irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));

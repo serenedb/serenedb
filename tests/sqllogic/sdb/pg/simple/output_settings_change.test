@@ -1,0 +1,131 @@
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t, '\x01ff'::BYTEA AS b, 0.1::FLOAT8 AS f;
+----
+t	b	f
+2024-01-01 00:00:00+00	\\x01ff	0.1
+
+
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t;
+----
+t
+2024-01-01 09:00:00+09
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL TimeZone = 'America/New_York';
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t;
+----
+t
+2023-12-31 19:00:00-05
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t;
+----
+t
+2024-01-01 09:00:00+09
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL TimeZone = 'Europe/Berlin';
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t;
+----
+t
+2024-01-01 09:00:00+09
+
+
+statement ok
+RESET TimeZone;
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t;
+----
+t
+2024-01-01 00:00:00+00
+
+
+statement ok
+SET bytea_output = 'escape';
+
+
+skipif pg-wire-extended
+query
+SELECT '\x01ff'::BYTEA AS b;
+----
+b
+\\001\\377
+
+
+statement ok
+SET extra_float_digits = 0;
+
+
+skipif pg-wire-extended
+query
+SELECT 0.1::FLOAT8 AS f, 1.0 / 3.0::FLOAT8 AS third;
+----
+f	third
+0.1	0.333333333333333
+
+
+statement ok
+RESET bytea_output;
+
+
+statement ok
+RESET extra_float_digits;
+
+
+skipif pg-wire-extended
+connection output_settings_admin
+statement ok
+SET GLOBAL TimeZone = 'Asia/Kolkata';
+
+
+skipif pg-wire-extended
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t;
+----
+t
+2024-01-01 05:30:00+05:30
+
+
+skipif pg-wire-extended
+connection output_settings_admin
+statement ok
+RESET GLOBAL TimeZone;
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS t;
+----
+t
+2024-01-01 00:00:00+00

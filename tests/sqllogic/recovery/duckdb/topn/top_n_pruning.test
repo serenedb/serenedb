@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3046
 show-column-names false
 control comparemode duckdb
 
@@ -78,15 +77,16 @@ SET threads TO 1
 statement ok
 SET explain_output_format = 'CLI'
 
+# serened's scan counts the rows that pass the Top N's bound as it tightens, so some counts below differ from DuckDB's
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 2
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,049 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 3
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,050 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 4097
@@ -96,7 +96,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 4098
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,191 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 8192
@@ -121,12 +121,12 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 2050
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,143 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 4096
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,143 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 4097
@@ -141,7 +141,7 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 6144
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,191 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 8190
@@ -151,17 +151,17 @@ analyzed_plan	<REGEX>:.*TABLE_SCAN.*8,192 rows.*
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i DESC LIMIT 8191
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*10,240 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*10,239 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 1 OFFSET 1
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,049 rows.*
 
 query
 EXPLAIN ANALYZE SELECT * FROM t ORDER BY i LIMIT 1 OFFSET 2
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*6,144 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,050 rows.*
 
 # FIXME: we don't yet do pruning with NULL values
 # query II

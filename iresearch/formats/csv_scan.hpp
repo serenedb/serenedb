@@ -232,7 +232,8 @@ public:
 	~CsvScan();
 
 	void Start(idx_t range);
-	bool Scan(DataChunk &output, idx_t max_rows = STANDARD_VECTOR_SIZE);
+	bool Scan(DataChunk &output, idx_t max_rows = STANDARD_VECTOR_SIZE,
+	          optional_ptr<TableFunctionInput> function_input = nullptr);
 	idx_t Lookup(std::span<const int64_t> offsets, std::span<idx_t> result_rows, DataChunk &output);
 	bool Done() const {
 		return done;
@@ -257,7 +258,7 @@ public:
 private:
 	void Prepare();
 	void ReserveParseRows(idx_t rows);
-	bool ScanRange(DataChunk &output, idx_t max_rows);
+	bool ScanRange(DataChunk &output, idx_t max_rows, optional_ptr<TableFunctionInput> function_input);
 	bool ScanLean(DataChunk &output, idx_t max_rows);
 	void DecodeLean(idx_t count, DataChunk &output);
 	void DecodeLookupRuns(idx_t count, RowCursor merged, DataChunk &output);
@@ -326,6 +327,7 @@ private:
 	bool done = true;
 	bool started = false;
 	bool reserved = false;
+	bool cutting = false;
 	idx_t lean_rows = DConstants::INVALID_INDEX;
 	bool counting = false;
 	bool chunk_open = false;

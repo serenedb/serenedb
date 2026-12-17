@@ -273,7 +273,7 @@ struct ST_Area_Spheroid {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Area_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -453,7 +453,7 @@ struct ST_Perimeter_Spheroid {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Perimeter_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -610,7 +610,7 @@ struct ST_Length_Spheroid {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Length_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -690,7 +690,7 @@ struct ST_Distance_Spheroid {
 	-- Roughly 5863km!
 	)";
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_Distance_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("p1", GeoTypes::POINT_2D());
@@ -756,7 +756,7 @@ struct ST_DWithin_Spheroid {
 	// TODO: add example
 	static constexpr auto EXAMPLE = "";
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_DWithin_Spheroid", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("p1", GeoTypes::POINT_2D());
@@ -781,7 +781,7 @@ struct ST_DWithin_Spheroid {
 
 } // namespace
 
-void RegisterGeodesicModule(ExtensionLoader &loader) {
+void RegisterGeodesicModule(BuiltinFunctions &loader) {
 	ST_Area_Spheroid::Register(loader);
 	ST_Perimeter_Spheroid::Register(loader);
 	ST_Length_Spheroid::Register(loader);

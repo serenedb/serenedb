@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <re2/re2.h>
 #include <simdutf.h>
 
@@ -872,6 +873,69 @@ TEST_P(AcceptorWalkIndexTestCase, walk_crosses_block_boundaries) {
   }
 }
 
+TEST_P(AcceptorWalkIndexTestCase, union_walk_over_sequential_terms) {
+  constexpr size_t kCount = 20000;
+  std::vector<std::string> storage;
+  storage.reserve(kCount);
+  for (size_t i = 0; i != kCount; ++i) {
+    storage.emplace_back(absl::StrCat("blk", i));
+  }
+  std::vector<std::string_view> terms{storage.begin(), storage.end()};
+
+  AddTerms(terms);
+
+  auto reader = open_reader();
+
+  using Kind = irs::RegexpAcceptor::PartKind;
+  using Part = irs::RegexpAcceptor::Part;
+  const auto part = [](Kind kind, std::string_view pattern) {
+    return Part{kind, irs::ViewCast<irs::byte_type>(pattern)};
+  };
+  const std::vector<std::vector<Part>> unions{
+    {part(Kind::Perl, "blk12.*"), part(Kind::Perl, ".*99")},
+    {part(Kind::Prefix, "blk12"), part(Kind::Wildcard, "%99")},
+    {part(Kind::Prefix, "blk1"), part(Kind::Wildcard, "%999")},
+    {part(Kind::Prefix, "blk199"), part(Kind::Wildcard, "%99")},
+    {part(Kind::Perl, "blk199.*"), part(Kind::Perl, ".*99")},
+    {part(Kind::Term, "blk1234"), part(Kind::Term, "blk1"),
+     part(Kind::Prefix, "blk12"), part(Kind::Wildcard, "%77")},
+    {part(Kind::Term, "blk1"), part(Kind::Wildcard, "%4")},
+    {part(Kind::Prefix, "blk3"), part(Kind::Prefix, "blk19"),
+     part(Kind::Term, "blk15555"), part(Kind::Perl, ".*(00|11)")},
+    {part(Kind::Perl, "blk1(?s).*"), part(Kind::PosixEre, ".*5")},
+    {part(Kind::Prefix, "blk"), part(Kind::Wildcard, "%0")},
+    {part(Kind::Prefix, "a"), part(Kind::Prefix, "zzz"),
+     part(Kind::Wildcard, "%3")},
+    {part(Kind::Perl, "blk12[0-9]+"), part(Kind::Perl, ".*99")},
+    {part(Kind::Wildcard, "blk1_9%"), part(Kind::Wildcard, "%5")},
+    {part(Kind::Perl, "blk1234|blk3.*"), part(Kind::Wildcard, "%77")},
+  };
+  for (const auto& parts : unions) {
+    const auto key = irs::UnionKey(parts);
+    SCOPED_TRACE(testing::Message("Union: '")
+                 << irs::DescribeUnion(key) << "'");
+    const irs::RegexpAcceptor acceptor{std::span{parts}};
+    ASSERT_TRUE(acceptor.ok());
+    ASSERT_FALSE(acceptor.RequiredSuffixes().empty());
+    ASSERT_FALSE(acceptor.ExemptKeys().empty());
+    AssertWalk(reader, acceptor, false);
+  }
+  constexpr std::string_view kAlternations[]{
+    "blk12.*|.*99",
+    "blk1234|.*99",
+    "blk1[0-9]+|.*77",
+    "blk3.*|.*(00|11)|blk19.*",
+  };
+  for (const auto pattern : kAlternations) {
+    SCOPED_TRACE(testing::Message("Regexp: '") << pattern << "'");
+    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    ASSERT_TRUE(acceptor.ok());
+    ASSERT_FALSE(acceptor.RequiredSuffixes().empty());
+    ASSERT_FALSE(acceptor.ExemptKeys().empty());
+    AssertWalk(reader, acceptor, false);
+  }
+}
+
 TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
   AddEuroparl();
 
@@ -1705,6 +1769,11 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
      part(Kind::Wildcard, "%ment")},
     {part(Kind::Term, "parliamentary"), part(Kind::Prefix, "international"),
      part(Kind::Term, "parliament"), part(Kind::Wildcard, "%ness")},
+    {part(Kind::Perl, "a.*"), part(Kind::Wildcard, "%den")},
+    {part(Kind::PosixEre, "atl.*"), part(Kind::Perl, ".*(ion|ing)")},
+    {part(Kind::Perl, "a(?s).*"), part(Kind::Term, "zz"),
+     part(Kind::Wildcard, "%ment")},
+    {part(Kind::PerlBytes, "atl.*"), part(Kind::WildcardBytes, "%den")},
   };
   for (const auto& parts : unions) {
     const auto key = irs::UnionKey(parts);

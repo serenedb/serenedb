@@ -34,8 +34,8 @@
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
@@ -96,9 +96,6 @@ class KeysIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -124,7 +121,8 @@ class KeysIterator : public irs::TermOnlyIterator {
 
 class KeysReader final : public irs::BasicTermReader {
  public:
-  explicit KeysReader(std::span<const bstring> keys) noexcept : _keys{keys} {
+  explicit KeysReader(std::span<const bstring> keys) noexcept
+    : _it{keys}, _keys{keys} {
     const auto width = keys.front().size();
     key_width = absl::c_all_of(
                   keys, [&](const bstring& key) { return key.size() == width; })
@@ -132,10 +130,7 @@ class KeysReader final : public irs::BasicTermReader {
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, KeysIterator>(
-      _keys);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final { return {}; }
 
@@ -164,6 +159,7 @@ class KeysReader final : public irs::BasicTermReader {
   }
 
  private:
+  mutable KeysIterator _it;
   std::span<const bstring> _keys;
 };
 
@@ -196,7 +192,7 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   irs::FlushState state{
@@ -217,7 +213,7 @@ void Write(Data& data) {
 }
 
 void Open(Data& data) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   auto meta =
     irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
@@ -263,7 +259,7 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::HnswBases hnsw;
   for (auto _ : state) {

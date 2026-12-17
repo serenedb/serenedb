@@ -1,5 +1,4 @@
 #include "iresearch/parallel/executor_task.hpp"
-#include "iresearch/parallel/task_notifier.hpp"
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/thread_context.hpp"
@@ -41,7 +40,6 @@ TaskExecutionResult ExecutorTask::Execute(TaskExecutionMode mode) {
 		if (thread_context) {
 			TaskExecutionResult result;
 			do {
-				TaskNotifier task_notifier {context};
 				thread_context->profiler.StartOperator(op);
 				result = ExecuteTask(mode);
 				thread_context->profiler.EndOperator(nullptr);
@@ -49,7 +47,6 @@ TaskExecutionResult ExecutorTask::Execute(TaskExecutionMode mode) {
 			} while (result == TaskExecutionResult::TASK_NOT_FINISHED && !TaskScheduler::ShouldYield(mode));
 			return result;
 		} else {
-			TaskNotifier task_notifier {context};
 			TaskExecutionResult result;
 			do {
 				result = ExecuteTask(mode);

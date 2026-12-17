@@ -24,14 +24,13 @@
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <mutex>
 #include <optional>
 #include <vector>
 
-#include "absl/container/inlined_vector.h"
 #include "network/cpu_resumer.h"
 #include "network/pg/wire_frames.h"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace duckdb {
@@ -93,8 +92,8 @@ class WireSinkContext {
   // drain on it (a non-QUERY_RESULT statement and discard_rows leave the
   // context unused).
   bool engaged = false;
-  std::vector<sdb::pg::VarFormat> formats;
-  sdb::pg::SerializationContext proto;
+  std::vector<irs::pg::VarFormat> formats;
+  irs::pg::SerializationContext proto;
   // Normal SELECT emits DataRow; COPY ... TO STDOUT emits PGCOPY rows
   // (CopyBinary) or PG-text rows (CopyText). The session brackets a COPY
   // stream -- CopyOutResponse before, trailer (binary) + CopyDone after --
@@ -133,7 +132,7 @@ class WireSinkContext {
     announce_rowdesc = false;
     discard_rows = false;
     engaged = false;
-    proto = sdb::pg::SerializationContext{};
+    proto = irs::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;
     copy_binary_header = false;
     duckdb_rendering = false;
@@ -175,9 +174,7 @@ class WireSinkContext {
 
   // Registering wakes the session so a drain pass is guaranteed to follow every
   // registration -- otherwise a sink registering right after the session's last
-  // drain would sleep forever. Sinks must never fire the callbacks themselves:
-  // a callback for a task that does not end up descheduled spins
-  // Executor::RescheduleTask indefinitely.
+  // drain would sleep forever.
   void BlockSink(const duckdb::InterruptState& state) {
     {
       std::lock_guard lock{_lock};
@@ -190,14 +187,13 @@ class WireSinkContext {
   // the cap (`under_cap` from the caller); `force_all` is the broken-connection
   // path.
   void UnblockSinks(bool under_cap, bool force_all = false) {
-    absl::InlinedVector<duckdb::InterruptState, 8> ready;
+    std::vector<duckdb::InterruptState> ready;
     {
       std::lock_guard lock{_lock};
       if (!force_all && !under_cap) {
         return;
       }
-      ready.assign(_blocked.begin(), _blocked.end());
-      _blocked.clear();
+      ready.swap(_blocked);
     }
     for (auto& state : ready) {
       state.Callback();

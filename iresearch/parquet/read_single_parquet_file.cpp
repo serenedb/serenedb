@@ -265,25 +265,41 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleParquetFileInitLocal(E
 }
 
 //! Assign the next row group of the file to this thread
-static bool ClaimNextRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
-                              ReadSingleParquetFileLocalState &lstate) {
-	{
-		absl::MutexLock guard(gstate.lock);
-		if (!gstate.reader->TryInitializeScan(context, gstate.state, lstate.state)) {
-			return false;
-		}
-	}
-	// preparing the scan of the claimed row group is done without the lock
+static bool ClaimRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                          ReadSingleParquetFileLocalState &lstate) {
+	absl::MutexLock guard(gstate.lock);
+	return gstate.reader->TryInitializeScan(context, gstate.state, lstate.state);
+}
+
+static void PrepareRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                            ReadSingleParquetFileLocalState &lstate) {
 	gstate.reader->PrepareScan(context, gstate.state, lstate.state);
 	lstate.has_row_group = true;
+}
+
+static bool ClaimNextRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                              ReadSingleParquetFileLocalState &lstate) {
+	if (!ClaimRowGroup(context, gstate, lstate)) {
+		return false;
+	}
+	PrepareRowGroup(context, gstate, lstate);
 	return true;
+}
+
+static AsyncResult ScheduleRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
+                                    ReadSingleParquetFileLocalState &lstate) {
+	auto result = gstate.reader->ScheduleIO(context, gstate.state, lstate.state);
+	if (result.GetResultType() == AsyncResultType::FINISHED) {
+		lstate.has_row_group = false;
+	}
+	return result;
 }
 
 //! Register and run the reads of the row group this thread claimed. Our caller schedules this I/O itself when it
 //! drives the scan through "schedule_io"
 static void LoadClaimedRowGroup(ClientContext &context, ReadSingleParquetFileGlobalState &gstate,
                                 ReadSingleParquetFileLocalState &lstate) {
-	auto io_result = gstate.reader->ScheduleIO(context, gstate.state, lstate.state);
+	auto io_result = ScheduleRowGroup(context, gstate, lstate);
 	if (io_result.GetResultType() == AsyncResultType::BLOCKED) {
 		io_result.ExecuteTasksSynchronously();
 	}
@@ -295,7 +311,12 @@ static bool ReadSingleParquetFileClaimBatch(ClientContext &context, TableFunctio
 	lstate.state.scan_state.filter_order = input.filter_order;
 	// our caller hands out the row groups, so we must not claim the next one ourselves
 	lstate.claimed_externally = true;
-	return ClaimNextRowGroup(context, gstate, lstate);
+	return ClaimRowGroup(context, gstate, lstate);
+}
+
+static void ReadSingleParquetFilePrepareBatch(ClientContext &context, TableFunctionInput &input) {
+	PrepareRowGroup(context, input.global_state->Cast<ReadSingleParquetFileGlobalState>(),
+	                input.local_state->Cast<ReadSingleParquetFileLocalState>());
 }
 
 //! Pre-open the handle the scan reads the file through, so that claiming a row group does not have to open the file
@@ -317,7 +338,7 @@ static AsyncResult ReadSingleParquetFileScheduleIO(ClientContext &context, Table
 	if (!lstate.has_row_group) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
-	return gstate.reader->ScheduleIO(context, gstate.state, lstate.state);
+	return ScheduleRowGroup(context, gstate, lstate);
 }
 
 //! Release the row group this thread was reading
@@ -344,6 +365,9 @@ static void ReadSingleParquetFileFunction(ClientContext &context, TableFunctionI
 				return;
 			}
 			LoadClaimedRowGroup(context, gstate, lstate);
+			if (!lstate.has_row_group) {
+				continue;
+			}
 		}
 		if (!resuming_blocked_scan) {
 			// a blocked scan left partial data in the chunk that resuming it completes - everything else starts
@@ -560,6 +584,7 @@ TableFunctionMultiFileSettings ParquetScanFunction::GetMultiFileSettings() {
 	settings.glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "parquet");
 	settings.reader_type = "Parquet";
 	settings.claim_batch = ReadSingleParquetFileClaimBatch;
+	settings.prepare_batch = ReadSingleParquetFilePrepareBatch;
 	settings.finish_batch = ReadSingleParquetFileFinishBatch;
 	settings.scans_partitions = true;
 	settings.supports_read_ahead = ReadSingleParquetFileSupportsReadAhead;

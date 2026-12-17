@@ -18,7 +18,9 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "utf8proc_wrapper.hpp"
 
 namespace duckdb {
@@ -27,8 +29,6 @@ namespace {
 
 constexpr idx_t HEADER_READ_BYTES = 64 * 1024;
 constexpr idx_t READ_BYTES = 1024 * 1024;
-constexpr idx_t MIN_RANGE_BYTES = 1024 * 1024;
-constexpr idx_t MAX_RANGE_BYTES = 8 * 1024 * 1024;
 constexpr idx_t RECORD_INDEX_BITS = 24;
 constexpr idx_t MAX_BLOCK_OFFSET = idx_t(1) << (63 - RECORD_INDEX_BITS);
 constexpr int64_t MAX_EMPTY_ITEMS = int64_t(1) << 32;
@@ -741,8 +741,9 @@ AvroNode AvroNode::Plan(const AvroType &type, Utf8Validation utf8_validation, bo
 
 static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, const OpenFileInfo &file) {
 	CSVReaderOptions options;
-	const auto caching = FileSystem::GetFileSystem(context).IsPipe(file.path) ? CachingMode::CACHE_REMOTE_ONLY
-	                                                                          : CachingMode::ALWAYS_CACHE;
+	const bool cached = CachingFileSystem::ShouldCacheFile(DatabaseInstance::GetDatabase(context), file.path) &&
+	                    (FileSystem::IsRemoteFile(file.path) || !FileSystem::GetFileSystem(context).IsPipe(file.path));
+	const auto caching = cached ? CachingMode::ALWAYS_CACHE : CachingMode::CACHE_REMOTE_ONLY;
 	return CSVBufferManager::Open(context, options, file, false,
 	                              CSVFileHandle::OpenFile(context, file, options, caching));
 }
@@ -824,8 +825,7 @@ AvroReaderGlobal::AvroReaderGlobal(ClientContext &context_p, std::shared_ptr<Avr
 			range_bytes = stream_bytes;
 		}
 	} else if (TaskScheduler::QueryThreads(context) > 1) {
-		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context), MIN_RANGE_BYTES,
-		                                    MAX_RANGE_BYTES);
+		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context));
 	}
 	ranges =
 	    std::make_unique<RowRanges>(BufferAllocator::Get(context), source->Rows(), header.size, source->Size(), range_bytes);
@@ -861,10 +861,7 @@ idx_t AvroReaderGlobal::FinishBlocks(idx_t range, idx_t first_block, idx_t block
 }
 
 idx_t AvroReaderGlobal::MaxThreads() const {
-	if (ranges->Intake()) {
-		return TaskScheduler::QueryThreads(context);
-	}
-	return ranges->RangeCount();
+	return ranges->MaxThreads(context);
 }
 
 AvroReader::AvroReader(AvroReaderGlobal &global_p)
@@ -882,7 +879,7 @@ AvroReader::~AvroReader() {
 }
 
 bool AvroReader::Park(TableFunctionInput &input) {
-	return claimed && !loaded && global.ranges->Intake() && global.ranges->Park(range, input);
+	return claimed && !loaded && !intake && global.ranges->Intake() && global.ranges->Park(range, input);
 }
 
 bool AvroReader::Claim() {
@@ -910,8 +907,7 @@ idx_t AvroReader::Ensure(idx_t from, idx_t to) {
 	return window.read_to;
 }
 
-void AvroReader::Load() {
-	loaded = true;
+void AvroReader::Load(optional_ptr<TableFunctionInput> input) {
 	auto &ranges = *global.ranges;
 	block_left = 0;
 	cursor = nullptr;
@@ -919,9 +915,10 @@ void AvroReader::Load() {
 	first_block = DConstants::INVALID_INDEX;
 	blocks_end = DConstants::INVALID_INDEX;
 	if (ranges.Intake()) {
-		LoadIntake();
+		LoadIntake(input);
 		return;
 	}
+	loaded = true;
 	const idx_t begin = ranges.RangeBegin(range);
 	range_end = ranges.RangeEnd(range);
 	if (begin == ranges.start) {
@@ -938,24 +935,39 @@ void AvroReader::Load() {
 	}
 }
 
-void AvroReader::LoadIntake() {
-	RowIntake intake(window);
-	if (!intake.Start(range, global.stream_bytes)) {
+void AvroReader::LoadIntake(optional_ptr<TableFunctionInput> input) {
+	if (!intake) {
+		intake.emplace(window);
+		if (!intake->Read(range, global.stream_bytes)) {
+			intake.reset();
+			claimed = false;
+			return;
+		}
+	}
+	const auto turn = intake->Claim(input);
+	if (turn == RowTurn::PARKED) {
+		return;
+	}
+	absl::Cleanup done_intake = [this] {
+		intake.reset();
+	};
+	loaded = true;
+	if (turn == RowTurn::ENDED) {
 		claimed = false;
 		return;
 	}
-	const idx_t begin = intake.claim.begin;
+	const idx_t begin = intake->claim.begin;
 	const idx_t read_to = window.Parted() ? window.PartsEnd() : window.read_to;
 	idx_t end = CutBlocks(begin);
 	if (read_to >= global.ranges->Size()) {
 		end = read_to;
 	} else if (end == begin) {
-		intake.CarryOn(RowSearch());
+		intake->CarryOn(RowSearch());
 		global.Finish(range);
 		claimed = false;
 		return;
 	}
-	intake.Cut(end);
+	intake->Cut(end);
 	next_block = begin;
 	range_end = end;
 	searching = false;
@@ -1307,23 +1319,23 @@ idx_t AvroReader::Complete(DataChunk &output, idx_t rows) {
 	return count;
 }
 
-idx_t AvroReader::Scan(DataChunk &output) {
+idx_t AvroReader::Scan(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	absl::Cleanup fail = [&] {
 		global.ranges->FailIntake();
 	};
-	const idx_t rows = ScanBlocks(output);
+	const idx_t rows = ScanBlocks(output, input);
 	std::move(fail).Cancel();
 	return rows;
 }
 
-idx_t AvroReader::ScanBlocks(DataChunk &output) {
+idx_t AvroReader::ScanBlocks(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	D_ASSERT(claimed);
 	while (true) {
 		output.Reset();
 		pins.clear();
 		if (!loaded) {
-			Load();
-			if (!claimed) {
+			Load(input);
+			if (!claimed || !loaded) {
 				return 0;
 			}
 		} else if (block_left != 0 && block_bytes) {

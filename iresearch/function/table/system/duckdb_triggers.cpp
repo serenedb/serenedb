@@ -146,7 +146,7 @@ void DuckDBTriggersFunction(ClientContext &context, TableFunctionInput &data_p, 
 }
 
 void DuckDBTriggersFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("triggers"), {}, DuckDBTriggersFunction, DuckDBTriggersBind,
+	TableFunction fn(Identifier("sdb_triggers"), {}, DuckDBTriggersFunction, DuckDBTriggersBind,
 	                 DuckDBTriggersInit);
 	fn.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
 	fn.required_capability = RoleCapability::Superuser;

@@ -1,0 +1,79 @@
+show-column-names false
+
+# description: Conflict: drop a table, then delete from a table in another transaction
+
+statement ok
+create or replace table original_table as from range(10) select 1 as col
+
+# drop a table, then delete from that table in another transaction
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+connection con1
+statement ok
+create table new_incremental as
+  from range(10000)
+  select 42 as col
+
+connection con2
+statement ok
+drop table original_table
+
+connection con2
+statement ok
+COMMIT
+
+# serened refuses the write once another transaction has committed the drop, where DuckDB fails the COMMIT
+connection con1
+statement error
+delete from original_table where rowid % 2 = 0
+----
+db error: ERROR: Attempting to write to table original_table but another transaction dropped it
+
+
+# the failed transaction ends with a rollback, as in PostgreSQL
+connection con1
+statement ok
+COMMIT
+
+statement ok
+create or replace table original_table as from range(10) select 1 as col
+
+# do the same - but now reverse: delete from the table, then drop
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+connection con1
+statement ok
+delete from original_table where rowid % 2 = 0
+
+connection con1
+statement ok
+create table new_incremental as
+  from range(10000)
+  select 42 as col
+
+connection con2
+statement ok
+drop table original_table
+
+connection con2
+statement ok
+COMMIT
+
+# serened words the conflict its own way
+connection con1
+statement error
+COMMIT
+----
+db error: ERROR: Attempting to write to table original_table but another transaction dropped it

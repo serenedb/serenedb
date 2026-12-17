@@ -329,6 +329,7 @@ def test_a_test_outside_test_sql_is_imported_under_its_directory(conv, tmp_path)
                                        ("function/list/lambdas/arrow/test_deprecated_lambda.test", "pg duck"),
                                        ("settings/deprecated_settings.test", "drop"),
                                        ("copy/parquet/parquet_debug_use_openssl.test", "drop"),
+                                       ("table_function/duckdb_dialects.test", "drop"),
                                        ("settings/integer_division_setting.test", "duck")])
 def test_duckdbs_tests_outside_test_sql_run_where_their_area_says(conv, rel, rule):
     assert conv.area_rule(rel)[1] == rule
@@ -484,6 +485,9 @@ def test_values_that_differ_are_not_the_same(conv, duck, ours):
 @pytest.mark.parametrize("duck, ours", [
     ("[1, 2, NULL]", "{1,2,NULL}"),
     ("[a b, '']", '{"a b",""}'),
+    ("[[1, 2], NULL, [], [a b]]", '{{1,2},NULL,{},{"a b"}}'),
+    ("[{a=1}]", '{{"(a,1)"}}'),
+    ("{'a': [1, 2]}", '("{1,2}")'),
     ("{'a': 1, 'b': x y}", '(1,"x y")'),
     ("true", "t"),
     ("-inf", "-Infinity"),
@@ -704,12 +708,28 @@ def test_an_extension_forks_tests_and_data_go_under_its_name(conv, tmp_path, mon
         "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb_demo/data/csv/a.csv'"]
 
 
+def test_duckdbs_working_directory_alone_is_where_its_data_went(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET VARIABLE w = 'file:///' || ltrim('{WORKING_DIRECTORY}', '/')\n")
+    assert sql_of(conv, out) == ["SET VARIABLE w = 'file:///' || ltrim('${TEST_RESOURCES}/duckdb', '/')"]
+
+
 def test_a_write_to_duckdbs_data_goes_to_the_tests_directory(conv, tmp_path):
     out = convert_text(conv, tmp_path, "statement error\nCOPY t TO '{DATA_DIR}/csv/a.csv' (encoding 'utf-16')\n----\n"
                                        "not supported\n\nquery I\nSELECT count(*) FROM '{DATA_DIR}/csv/b.csv'\n----\n1\n")
     assert [o.sql for o in out.records if o.kind in ("statement", "query")] == [
         "COPY t TO '${__TEST_DIR__}/a.csv' (encoding 'utf-16')", "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/b.csv'"]
     assert out.data == {"data/csv/b.csv"}
+
+
+def test_a_session_that_sets_its_own_explain_format_keeps_it(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET explain_output_format = 'SERVER';\n\n"
+                                       "query II\nEXPLAIN SELECT 1\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n")
+    assert [o.sql for o in out.records if "explain_output_format" in o.sql] == ["SET explain_output_format = 'SERVER';"]
+
+
+def test_a_copy_from_duckdbs_memory_database_copies_from_the_files_database(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCOPY FROM DATABASE memory TO db1\n")
+    assert sql_of(conv, out) == ["COPY FROM DATABASE ${__DATABASE__} TO db1"]
 
 
 def test_each_session_that_checks_a_plan_gets_duckdbs_explain_columns(conv, tmp_path):

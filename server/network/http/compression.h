@@ -31,7 +31,6 @@
 #include <string_view>
 
 #include "server/utils/message_buffer.h"
-#include "server/utils/message_sequence_view.h"
 
 namespace duckdb {
 

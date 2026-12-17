@@ -28,6 +28,7 @@ Secrets belong to the server and work in all of its databases and sessions. Only
 | `s3` | Amazon S3 and services with an S3-compatible API | [Object storage](./index.md), [AWS credentials](#aws-credentials) |
 | `r2` | Cloudflare R2 | [Cloudflare R2](./index.md#cloudflare-r2) |
 | `gcs` | Google Cloud Storage | [Google Cloud Storage](./google-cloud-storage.md) |
+| `gcp` | Google Cloud: OAuth credentials for the Cloud Storage paths that no `gcs` secret with keys or a token matches | [Google Cloud Storage](./google-cloud-storage.md#cloud-storage-files-with-oauth) |
 | `azure` | Azure Blob Storage | [Azure credentials](./azure.md) |
 | `aws` | AWS: serves the `s3://`, `r2://` and `gcs://` paths that no secret of their own type matches, and Iceberg catalogs that take an `s3` secret. Its options are those of `s3`, except `SSE_C_KEY`. | [AWS credentials](#aws-credentials) |
 | `iceberg` | Iceberg REST catalogs | [Iceberg catalog authentication](../formats/iceberg.md) |
@@ -63,11 +64,14 @@ The next query uses the second key, also when it reads through a view. `CREATE S
 
 | Type | Providers | Values |
 |---|---|---|
+| `s3`, `r2`, `aws` | `credential_chain`, `none` | `credential_chain` finds AWS credentials, see [Credential chain](#credential-chain); `none` sends the requests unsigned, see [Unsigned requests](#unsigned-requests) |
+| `gcs` | `credential_chain`, `none` | `credential_chain` uses Google's application default credentials; `none` sends the requests unsigned |
+| `gcp` | `credential_chain` (the default), `service_account`, `access_token` | See [Cloud Storage files with OAuth](./google-cloud-storage.md#cloud-storage-files-with-oauth) |
 | `azure` | `service_principal`, `managed_identity`, `credential_chain`, `access_token` | See [Azure credentials](./azure.md#which-credential-should-i-use) |
 | `iceberg` | `google` | See [Google service account key](../formats/iceberg.md#google-service-account-key) |
 | `http` | `env` | The proxy from the server's environment variables `HTTP_PROXY`, `HTTP_PROXY_USERNAME` and `HTTP_PROXY_PASSWORD` |
 
-An `s3` secret has no `credential_chain` provider. [AWS credentials](#which-credential-should-i-use) shows the ways to authenticate to S3, including with the credentials of the machine that the server runs on.
+[AWS credentials](#which-credential-should-i-use) shows the ways to authenticate to S3, including with the credentials of the machine that the server runs on.
 
 <a id="scoping-secrets-to-paths"></a>
 
@@ -191,27 +195,54 @@ SereneDB reads and writes AWS resources: files in S3, and Iceberg tables in the 
 | --- | --- |
 | Production | [Access keys](#access-keys) of a dedicated least-privilege IAM identity |
 | A server running on AWS: EC2, EKS, ECS | [The server's own credentials](#the-servers-own-credentials) |
+| An AWS profile, SSO, `credential_process` or a role to assume | [Credential chain](#credential-chain) |
 | Temporary credentials from STS or an assumed role | [Session tokens](#session-tokens) |
+| A public bucket, read without signing | [Unsigned requests](#unsigned-requests) |
 | S3-compatible stores (MinIO, Cloudflare R2, Tigris, ...) | [Custom endpoints](#s3-compatible-stores), or the dedicated [`r2` secret type](./index.md#cloudflare-r2) |
-
-<DocCallout type="attention">
-    <code>PROVIDER credential_chain</code> is not available for <code>s3</code> secrets: creating such a secret fails with <em>Secret provider "credential_chain" not found for type "s3"</em>. Configure explicit keys as shown below, or rely on <a href="#the-servers-own-credentials">the server's own credentials</a>.
-</DocCallout>
 
 ### The server's own credentials
 
 Wherever neither a secret nor the `s3_access_key_id` and `s3_secret_access_key` settings name keys, the server signs `s3://` requests with the credentials of its environment, found the way AWS tools find them:
 
 1. `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`.
-2. A web identity: `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`, as EKS sets them for IAM roles for service accounts; the server exchanges the token for credentials with STS in the `AWS_REGION`.
-3. The container credentials endpoint: `AWS_CONTAINER_CREDENTIALS_FULL_URI` or `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, with `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` or `AWS_CONTAINER_AUTHORIZATION_TOKEN`, as EKS Pod Identity and ECS set them.
-4. The EC2 instance metadata service at `AWS_EC2_METADATA_SERVICE_ENDPOINT`, `http://169.254.169.254` by default, unless `AWS_EC2_METADATA_DISABLED` is `true`. Until it gives credentials, requests go unsigned, and the server asks it again 10 seconds after it last failed to answer, then twice as long after each failure, up to five minutes.
+2. The profile named by `AWS_PROFILE` (or `AWS_DEFAULT_PROFILE`, else `default`) in `~/.aws/credentials` and `~/.aws/config` (`AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` name other files): its keys, its SSO session (after `aws sso login`; an expired SSO token is renewed with its refresh token), its `credential_process`, or the role in its `role_arn`, assumed with the credentials of its `source_profile`, `credential_source` or `web_identity_token_file`. Roles can chain through up to ten profiles; `external_id`, `role_session_name` and `duration_seconds` are honored.
+3. A web identity: `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`, as EKS sets them for IAM roles for service accounts; the server exchanges the token for credentials with STS in the `AWS_REGION`.
+4. The container credentials endpoint: `AWS_CONTAINER_CREDENTIALS_FULL_URI` or `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, with `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` or `AWS_CONTAINER_AUTHORIZATION_TOKEN`, as EKS Pod Identity and ECS set them.
+5. The EC2 instance metadata service at `AWS_EC2_METADATA_SERVICE_ENDPOINT`, `http://169.254.169.254` by default, unless `AWS_EC2_METADATA_DISABLED` is `true`; it is asked for a session token first (IMDSv2), and without one only if `AWS_EC2_METADATA_V1_DISABLED` is not `true`. Until it gives credentials, requests go unsigned, and the server asks it again 10 seconds after it last failed to answer, then twice as long after each failure, up to five minutes.
+
+STS, SSO and the SSO token service are reached at `AWS_ENDPOINT_URL_STS`, `AWS_ENDPOINT_URL_SSO` and `AWS_ENDPOINT_URL_SSO_OIDC`, at `AWS_ENDPOINT_URL`, or at the `endpoint_url` of the profile's `services` section when one is set, unless `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` is `true`.
+
+Credentials that expire are fetched again five minutes before they do, so a server keeps working on them for as long as it runs, background work included. A fetch that fails is tried again 10 seconds after it ends; until then, requests use the credentials the server has while they last, and fail with the error of the fetch after that. Setting `s3_access_key_id` or `s3_secret_access_key`, even to an empty string, or turning `enable_global_s3_configuration` off, stops the server from using them. The keys are not settings, so `current_setting('s3_access_key_id')` does not show them.
 
 Credentials that expire are fetched again five minutes before they do, so a server keeps working on them for as long as it runs, background work included. A fetch that fails is tried again 10 seconds after it ends; until then, requests use the credentials the server has while they last, and fail with the error of the fetch after that. Setting `s3_access_key_id` or `s3_secret_access_key`, even to an empty string, or turning `enable_global_s3_configuration` off, stops the server from using them. The keys are not settings, so `current_setting('s3_access_key_id')` does not show them.
 
 Every role that may read or write server files reads and writes `s3://` paths with these credentials: superusers and the members of `pg_read_server_files` and `pg_write_server_files`. `SET GLOBAL enable_global_s3_configuration = off` stops this in every session until a [restart](../../reference/settings.md#change-a-setting).
 
 The environment also gives the defaults of the region (`AWS_REGION` or `AWS_DEFAULT_REGION`) and, for S3-compatible stores, of the endpoint (`SDB_S3_ENDPOINT`), of TLS (`SDB_S3_USE_SSL`) and of the URL style (`SDB_S3_URL_STYLE`). A [server directory on an object store](../../operate/upgrades.md#server-directory) is read with these credentials, since the server needs them before it reads its secrets.
+
+### Credential chain
+
+A secret with `PROVIDER credential_chain` finds credentials the way the server finds its own, or along a `CHAIN` you name, and stores what it found:
+
+<SqlLogicTest id="data/object-storage/credentials/example_chain" />
+
+| Option | Meaning |
+| --- | --- |
+| `CHAIN` | Sources to try, in order, separated by `;`: `env`, `config` (the profile's keys or role), `sso`, `process` (the profile's `credential_process`), `web_identity`, `container`, `instance`, `sts` (assume `ASSUME_ROLE_ARN` with the server's own credentials). Without it, the order of [the server's own credentials](#the-servers-own-credentials) applies. |
+| `PROFILE` | The profile to read; defaults to `AWS_PROFILE`, `AWS_DEFAULT_PROFILE` or `default`. |
+| `ASSUME_ROLE_ARN`, `EXTERNAL_ID`, `SESSION_NAME` | A role to assume with the credentials the chain found first; needs a `CHAIN`. |
+| `WEB_IDENTITY_TOKEN_FILE` | The token file of the `web_identity` source, in place of `AWS_WEB_IDENTITY_TOKEN_FILE`. |
+| `REGION` | Defaults to `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile's `region`. |
+| `VALIDATION` | `'exists'` (default) fails `CREATE SECRET` when no source gives credentials; `'none'` creates the secret anyway. |
+| `REFRESH` | `'auto'` (default) runs the chain again five minutes before the stored credentials expire, and when a request with them is refused; `'none'` keeps them. |
+
+The options of `CONFIG` secrets that are not about keys (`ENDPOINT`, `URL_STYLE`, `USE_SSL`, `KMS_KEY_ID`, `SSE_C_KEY`, ...) work as well, and so does `ENDPOINT` from the profile's `services` section. With `REFRESH 'auto'` the secret keeps working past the lifetime of temporary credentials, background work included; `sdb_secrets()` shows when the stored ones expire as `expiration_epoch_ms`.
+
+### Unsigned requests
+
+A secret with `PROVIDER none` makes the requests whose paths it matches go out unsigned, even where the server has credentials of its own:
+
+<SqlLogicTest id="data/object-storage/credentials/example_none" />
 
 ### Access keys
 
@@ -246,7 +277,7 @@ When your organization issues only **temporary credentials**, from [STS](https:/
 <SqlLogicTest id="data/object-storage/credentials/example_session" />
 
 <DocCallout type="attention">
-    Temporary credentials in a secret expire, typically after 1 to 12 hours, and SereneDB can't renew them. When they lapse, create the secret again with fresh ones. They are fine for interactive sessions and testing. For unattended production use, prefer the permanent keys of a dedicated IAM user or <a href="#the-servers-own-credentials">the server's own credentials</a>, which the server renews.
+    Temporary credentials written into a secret expire, typically after 1 to 12 hours, and SereneDB can't renew them. When they lapse, create the secret again with fresh ones. They are fine for interactive sessions and testing. For unattended production use, prefer the permanent keys of a dedicated IAM user, a <a href="#credential-chain">credential chain</a> or <a href="#the-servers-own-credentials">the server's own credentials</a>, which the server renews.
 </DocCallout>
 
 ### S3-compatible stores
@@ -256,6 +287,14 @@ An `s3` secret also works with any S3-compatible service. Point it at the servic
 <SqlLogicTest id="data/object-storage/credentials/example_compatible" />
 
 Settings for particular services: [Cloudflare R2](./index.md#cloudflare-r2), [Tigris](./index.md#tigris), [Fastly](./index.md#fastly-object-storage).
+
+### Credentials in URLs
+
+An S3, GCS or R2 URL carries no credentials or other settings: in `s3://bucket/data.parquet?s3_access_key_id=...`, the `?` and the text after it are part of the object key, because the query text a URL is part of can end up in logs. When the store refuses a request for such a key, the error says how to turn URL parameters on.
+
+A superuser turns URL parameters on for every session of the server with `SET s3_enable_deprecated_url_parameters = true`. A URL then sets `s3_region`, `s3_access_key_id`, `s3_secret_access_key`, `s3_session_token`, `s3_endpoint`, `s3_url_style`, `s3_use_ssl`, `s3_requester_pays`, `s3_sse_c_key` and `s3_version_id`, and for GCS also `gcs_user_project` and `gcs_generation`; any other parameter is an error. With `s3_url_compatibility_mode` on, the parameters stay part of the key.
+
+`RESET s3_enable_deprecated_url_parameters` turns URL parameters off again. `SET s3_enable_deprecated_url_parameters = false` turns them off for good: the setting cannot be changed again while the server runs.
 
 ## HTTP and Hugging Face secrets {#http-secrets}
 
@@ -300,7 +339,7 @@ CREATE SERVER shop_server FOREIGN DATA WRAPPER postgres_fdw
 
 ## ClickHouse secrets {#clickhouse-secrets}
 
-A `clickhouse` secret holds the [connection options](../../integrations/databases/clickhouse.md#clickhouse-connection-options) of a ClickHouse server, or a `URI` that gives them all. Besides the options in this example, it takes `PORT`, `DATABASE` and `SECURE`. `COMPRESSION` is `none`, `zstd` or `lz4`:
+A `clickhouse` secret holds the [connection options](../../integrations/databases/clickhouse.md#clickhouse-connection-options) of a ClickHouse server, or a `URI` that gives them all. Besides the options in this example, it takes `PORT` (the HTTP port of ClickHouse, `8123` by default and `8443` with `SECURE`), `DATABASE` and `SECURE`. `COMPRESSION` is `none`, `zstd` or `lz4`:
 
 <SqlLogicTest id="data/object-storage/credentials/clickhouse" />
 

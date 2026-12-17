@@ -34,8 +34,6 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t JSON_MIN_RANGE_BYTES = 1024 * 1024;
-constexpr idx_t JSON_MAX_RANGE_BYTES = 8 * 1024 * 1024;
 constexpr idx_t JSON_READ_BYTES = 8 * 1024 * 1024;
 constexpr idx_t JSON_TAIL_BYTES = 64 * 1024;
 constexpr idx_t JSON_PADDING = RowWindow::PADDING;
@@ -509,8 +507,7 @@ JsonScanGlobal::JsonScanGlobal(ClientContext &context_p, const JSONScanData &bin
 	if (format == JSONFormat::NEWLINE_DELIMITED && parallel && source->Stream()) {
 		range_bytes = stream_bytes;
 	} else if ((format == JSONFormat::NEWLINE_DELIMITED || split_values) && parallel && !source->Stream()) {
-		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context), JSON_MIN_RANGE_BYTES,
-		                                    JSON_MAX_RANGE_BYTES);
+		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context));
 	}
 	ranges = std::make_unique<RowRanges>(BufferAllocator::Get(context), source->Rows(), 0, source->Size(), range_bytes);
 	ranges->path = source->Path();
@@ -633,10 +630,10 @@ void JsonScanGlobal::Detect() {
 }
 
 idx_t JsonScanGlobal::MaxThreads() const {
-	if (ranges->Intake()) {
-		return bind.max_threads.IsValid() ? bind.max_threads.GetIndex() : GlobalTableFunctionState::MAX_THREADS;
+	if (ranges->Intake() && bind.max_threads.IsValid()) {
+		return bind.max_threads.GetIndex();
 	}
-	return ranges->RangeCount();
+	return ranges->MaxThreads(context);
 }
 
 idx_t JsonScanGlobal::BufferCapacity() const {
@@ -733,7 +730,7 @@ JsonScan::~JsonScan() {
 }
 
 bool JsonScan::Park(TableFunctionInput &input) {
-	return claimed && !loaded && global.ranges->Intake() && global.ranges->Park(unit, input);
+	return claimed && !loaded && !intake && global.ranges->Intake() && global.ranges->Park(unit, input);
 }
 
 bool JsonScan::Claim() {
@@ -749,15 +746,29 @@ bool JsonScan::Claim() {
 	return true;
 }
 
-void JsonScan::Load() {
+void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
 	auto &ranges = *global.ranges;
 	if (ranges.Intake()) {
-		RowIntake intake(window);
-		if (!intake.Start(unit, global.stream_bytes)) {
+		if (!intake) {
+			intake.emplace(window);
+			if (!intake->Read(unit, global.stream_bytes)) {
+				intake.reset();
+				claimed = false;
+				return;
+			}
+		}
+		const auto turn = intake->Claim(input);
+		if (turn == RowTurn::PARKED) {
+			return;
+		}
+		absl::Cleanup done_intake = [this] {
+			intake.reset();
+		};
+		if (turn == RowTurn::ENDED) {
 			claimed = false;
 			return;
 		}
-		const auto &claim = intake.claim;
+		const auto &claim = intake->claim;
 		begin = claim.begin;
 		first = begin == 0;
 		data = window.bytes->data;
@@ -769,12 +780,12 @@ void JsonScan::Load() {
 		search.searched_to = claim.resumed ? claim.search.searched_to : begin;
 		limit = CutRecords(search.searched_to);
 		if (limit == DConstants::INVALID_INDEX) {
-			intake.CarryOn(search);
+			intake->CarryOn(search);
 			global.Finish(unit, 0);
 			claimed = false;
 			return;
 		}
-		intake.Cut(limit);
+		intake->Cut(limit);
 		Begin();
 		return;
 	}
@@ -1166,19 +1177,22 @@ void JsonScan::TransformError(idx_t record, const std::string &message) {
 	stopped = true;
 }
 
-idx_t JsonScan::Scan(DataChunk &output) {
+idx_t JsonScan::Scan(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	absl::Cleanup fail = [&] {
 		global.ranges->FailIntake();
 	};
-	const idx_t rows = ScanUnit(output);
+	const idx_t rows = ScanUnit(output, input);
 	std::move(fail).Cancel();
 	return rows;
 }
 
-idx_t JsonScan::ScanUnit(DataChunk &output) {
+idx_t JsonScan::ScanUnit(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	output.Reset();
 	if (claimed && !loaded) {
-		Load();
+		Load(input);
+		if (!loaded) {
+			return 0;
+		}
 	}
 	while (claimed && !stopped) {
 		if (!NextRecords()) {

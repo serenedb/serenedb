@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 struct LogicalType;
 struct FunctionData;
 class ScalarFunction;
@@ -30,7 +30,7 @@ struct GeoTypes {
 	static LogicalType BOX_2D();
 	static LogicalType BOX_2DF();
 
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 	static LogicalType CreateEnumType(const std::string &name, const std::vector<std::string> &members);
 

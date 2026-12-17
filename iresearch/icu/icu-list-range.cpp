@@ -6,7 +6,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -152,7 +152,7 @@ struct ICUListRange : public ICUDateFunc {
 		result.Verify();
 	}
 
-	static void AddICUListRangeFunction(ExtensionLoader &loader) {
+	static void AddICUListRangeFunction(BuiltinFunctions &loader) {
 		ScalarFunctionSet range("range");
 		ScalarFunction range_fun({}, LogicalType::LIST(LogicalType::TIMESTAMP_TZ), ICUListRangeFunction<false>, Bind);
 		range_fun.GetSignature()
@@ -162,7 +162,7 @@ struct ICUListRange : public ICUDateFunc {
 		range.AddFunction(range_fun);
 		// throws for infinite or mixed-sign intervals
 		range.SetFallible();
-		loader.RegisterFunction(range);
+		loader.AddFunction(range);
 
 		// generate_series: similar to range, but inclusive instead of exclusive bounds on the RHS
 		ScalarFunctionSet generate_series("generate_series");
@@ -176,11 +176,11 @@ struct ICUListRange : public ICUDateFunc {
 
 		// throws for infinite or mixed-sign intervals
 		generate_series.SetFallible();
-		loader.RegisterFunction(generate_series);
+		loader.AddFunction(generate_series);
 	}
 };
 
-void RegisterICUListRangeFunctions(ExtensionLoader &loader) {
+void RegisterICUListRangeFunctions(BuiltinFunctions &loader) {
 	ICUListRange::AddICUListRangeFunction(loader);
 }
 

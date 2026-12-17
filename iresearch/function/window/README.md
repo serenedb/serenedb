@@ -4,7 +4,6 @@ Starting with V2.0, window functions will no longer be special cased via enums
 but will be stored in the catalog as a new function type.
 They are in the same namespace as macros and as scalar and aggregate functions.
 
-Among other things, this means that extensions will be able to register _new_ window functions.
 New window functions should be functions that _cannot_ be implemented as windowed aggregates.
 The internal `FILL` function is an example of such a function:
 it is more like `LEAD`/`LAG` than an aggregate.
@@ -229,7 +228,7 @@ but they are available for new functions that may require them.
 
 ## Registration
 
-To add a new window function, you can now register it with the new window `ExtensionLoader::RegisterFunction` APIs.
+To add a new window function, register it with the window `BuiltinFunctions::AddFunction` APIs.
 You can register a single `WindowFunction`, a `WindowFunctionSet` or by using a `CreateWindowFunctionInfo` object.
 The existing functions are generated from `functions.json` files by `scripts/codegen/generate_functions.py`, which the build runs.
 Because the script requires "subclassifications" the window functions have been split into three groups:
@@ -237,14 +236,3 @@ Because the script requires "subclassifications" the window functions have been 
 * `rows` - Functions that compute row numbers;
 * `ranking` - Functions that compute numeric rankings;
 * `value` - Functions that return argument values.
-
-Extensions can now use these mechanisms to add new window functions to the catalog.
-
-## Extension Example
-
-There is an example of a simple "fill down" window function extension called "duckweed"
-in `loadable_extension_demo.cpp`.
-The function fills in `NULL`s using the most recent non-`NULL` value.
-This operation is streamable, so it demonstrates the full API set.
-
-(The name is the answer to "What fills up a duck?")

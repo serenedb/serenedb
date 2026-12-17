@@ -348,7 +348,7 @@ static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData 
 	const auto &options = bind.options;
 	const auto &file_path = bind.file;
 	try {
-		state.content = MarkdownReader::ReadMarkdownFile(context, file_path, options);
+		state.content = MarkdownReader::ReadMarkdownFile(context, bind.file_info, options);
 		const auto content = state.content.text;
 		switch (KIND) {
 		case MarkdownReadKind::DOCUMENTS:
@@ -685,7 +685,9 @@ static TableFunction MarkdownKindFunction(const char *name, const std::vector<Ma
 			return std::make_unique<NodeStatistics>(1);
 		}
 		idx_t size = 0;
-		if (!bind.file_info.extended_info || !bind.file_info.extended_info->TryGetOption("file_size", size)) {
+		if (bind.file_info.extended_info && bind.file_info.extended_info->file_size.IsValid()) {
+			size = bind.file_info.extended_info->file_size.GetIndex();
+		} else {
 			try {
 				auto &fs = FileSystem::GetFileSystem(context);
 				size = NumericCast<idx_t>(fs.GetFileSize(*fs.OpenFile(bind.file_info, FileFlags::FILE_FLAGS_READ)));
@@ -814,7 +816,7 @@ static std::unique_ptr<FunctionData> MarkdownBind(ClientContext &context, TableF
 //===--------------------------------------------------------------------===//
 
 template <MarkdownReadKind KIND>
-static void RegisterReader(ExtensionLoader &loader, const std::string &name, const std::string &description,
+static void RegisterReader(BuiltinFunctions &loader, const std::string &name, const std::string &description,
                            const std::string &example) {
 	auto function_set = TableFunctionMultiFileWrapper::CreateFunctionSet(
 	    MarkdownFileFunction(KIND), Identifier(name), MarkdownFileSettings<KIND>(), MarkdownBind<KIND>);
@@ -826,14 +828,14 @@ static void RegisterReader(ExtensionLoader &loader, const std::string &name, con
 	desc.examples = {example};
 	desc.categories = {"markdown"};
 	info.descriptions.push_back(desc);
-	loader.RegisterFunction(std::move(info));
+	loader.AddFunction(std::move(info));
 	auto single_file_function = MarkdownFileFunction(KIND);
 	TableFunctionSet single_file_set(single_file_function.GetName());
 	single_file_set.AddFunction(std::move(single_file_function));
-	loader.RegisterFunction(std::move(single_file_set));
+	loader.AddFunction(std::move(single_file_set));
 }
 
-void MarkdownReader::RegisterFunction(ExtensionLoader &loader) {
+void MarkdownReader::RegisterFunction(BuiltinFunctions &loader) {
 	RegisterReader<MarkdownReadKind::DOCUMENTS>(
 	    loader, "read_markdown", "Read Markdown documents from files into table format with frontmatter and content.",
 	    "SELECT * FROM read_markdown('README.md')");

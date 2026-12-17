@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test many deletes on list columns
@@ -33,10 +32,11 @@ INSERT INTO lists SELECT [[i], NULL, [i+1, 4], [NULL, 1, 2]] FROM range(10000) t
 statement ok
 DELETE FROM lists WHERE i[1][1] <= 9995
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query rowsort
-SELECT * FROM lists
+SELECT i::TEXT[] FROM lists
 ----
-{{9996},NULL,{9997,4},{NULL,1,2}}
-{{9997},NULL,{9998,4},{NULL,1,2}}
-{{9998},NULL,{9999,4},{NULL,1,2}}
-{{9999},NULL,{10000,4},{NULL,1,2}}
+{[9996],NULL,"[9997, 4]","[NULL, 1, 2]"}
+{[9997],NULL,"[9998, 4]","[NULL, 1, 2]"}
+{[9998],NULL,"[9999, 4]","[NULL, 1, 2]"}
+{[9999],NULL,"[10000, 4]","[NULL, 1, 2]"}

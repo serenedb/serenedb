@@ -235,12 +235,10 @@ static idx_t GetLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
 }
 
 static void ApplyLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-#ifndef DUCKDB_NO_THREADS
 	auto delay_ms = GetLocalFileSystemDelay(db);
 	if (delay_ms > 0) {
 		ThreadUtil::SleepMs(delay_ms);
 	}
-#endif
 }
 
 static void ApplyLocalFileSystemDelay(optional_ptr<FileOpener> opener) {
@@ -275,9 +273,14 @@ public:
 		}
 	};
 	bool IsPipe() override {
-		struct stat status;
-		return fstat(fd, &status) == 0 && (S_ISFIFO(status.st_mode) || S_ISCHR(status.st_mode));
+		const auto file_type = Type();
+		return file_type == FileType::FILE_TYPE_FIFO || file_type == FileType::FILE_TYPE_CHARDEV;
 	}
+	FileType Type();
+	FileMetadata Stats();
+
+private:
+	std::atomic<FileType> type {FileType::FILE_TYPE_INVALID};
 };
 
 static void CloseFileAndAppendError(int fd, std::string &extended_error) {
@@ -549,6 +552,32 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 	return UnsafeNumericCast<idx_t>(position);
 }
 
+bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
+#if defined(__linux__) && defined(RWF_NOWAIT)
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
+	if (GetLocalFileSystemDelay(unix_handle.db) > 0) {
+		return false;
+	}
+	const auto bytes_to_read = nr_bytes;
+	const auto start = location;
+	auto read_buffer = char_ptr_cast(buffer);
+	while (nr_bytes > 0) {
+		iovec io {read_buffer, nr_bytes};
+		const auto bytes_read = ::preadv2(unix_handle.fd, &io, 1, NumericCast<off_t>(location), RWF_NOWAIT);
+		if (bytes_read <= 0) {
+			return false;
+		}
+		read_buffer += bytes_read;
+		nr_bytes -= NumericCast<idx_t>(bytes_read);
+		location += NumericCast<idx_t>(bytes_read);
+	}
+	DUCKDB_LOG_FILE_SYSTEM_READ(handle, bytes_to_read, start);
+	return true;
+#else
+	return false;
+#endif
+}
+
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	auto bytes_to_read = nr_bytes;
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
@@ -707,20 +736,30 @@ bool LocalFileSystem::Trim(FileHandle &handle, idx_t offset_bytes, idx_t length_
 }
 
 int64_t LocalFileSystem::GetFileSize(FileHandle &handle) {
-	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).file_size;
+	return handle.Cast<UnixFileHandle>().Stats().file_size;
 }
 
 timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle &handle) {
-	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).last_modification_time;
+	return handle.Cast<UnixFileHandle>().Stats().last_modification_time;
+}
+
+FileMetadata UnixFileHandle::Stats() {
+	auto stats = StatsInternal(fd, path);
+	type.store(stats.file_type, std::memory_order_relaxed);
+	return stats;
+}
+
+FileType UnixFileHandle::Type() {
+	const auto known = type.load(std::memory_order_relaxed);
+	return known == FileType::FILE_TYPE_INVALID ? Stats().file_type : known;
 }
 
 FileType LocalFileSystem::GetFileType(FileHandle &handle) {
-	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).file_type;
+	return handle.Cast<UnixFileHandle>().Type();
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
-	int fd = handle.Cast<UnixFileHandle>().fd;
-	auto file_metadata = StatsInternal(fd, handle.GetPath());
+	auto file_metadata = handle.Cast<UnixFileHandle>().Stats();
 	file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
 	return file_metadata;
 }
@@ -930,14 +969,13 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			continue;
 		}
 		// now stat the file to figure out if it is a regular file or directory
-		std::string full_path = JoinPath(normalized_dir, name);
 		struct stat status;
-		auto res = stat(full_path.c_str(), &status);
+		auto res = fstatat(dirfd(dir), name.c_str(), &status, 0);
 		if (res != 0) {
 			const int error = errno;
 			if (options.strict && error != ENOENT) {
-				throw IOException({{"errno", absl::StrCat(error)}}, "Could not stat \"%s\": %s", full_path,
-				                  strerror(error));
+				throw IOException({{"errno", absl::StrCat(error)}}, "Could not stat \"%s\": %s",
+				                  JoinPath(normalized_dir, name), strerror(error));
 			}
 			continue;
 		}
@@ -945,15 +983,9 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			// not a file or directory: skip
 			continue;
 		}
-		// create extended info
 		info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = info.extended_info->options;
-		// file type
-		Value file_type(S_ISDIR(status.st_mode) ? "directory" : "file");
-		auto file_metadata = StatsFromStruct(status);
-		options.emplace("type", std::move(file_type));
-
-		FillFileOptions(file_metadata, options);
+		info.extended_info->directory = S_ISDIR(status.st_mode);
+		FillFileOptions(StatsFromStruct(status), *info.extended_info);
 
 		// invoke callback
 		callback(info);
@@ -1135,6 +1167,7 @@ public:
 	void Close() override;
 	void Advise(MappedFileAccess access) override;
 	void Prefetch(idx_t location, idx_t nr_bytes) override;
+	void Populate(idx_t location, idx_t nr_bytes) override;
 	void Evict(idx_t location, idx_t nr_bytes) override;
 	void Release(idx_t location, idx_t nr_bytes) override;
 	bool IsCached(idx_t location, idx_t nr_bytes) override;
@@ -1228,6 +1261,22 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 		::posix_fadvise(fd, NumericCast<off_t>(location + at), NumericCast<off_t>(chunk), POSIX_FADV_WILLNEED);
 #endif
 	}
+}
+
+void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
+	if (location >= size) {
+		return;
+	}
+	nr_bytes = MinValue(nr_bytes, size - location);
+#ifdef MADV_POPULATE_READ
+	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+	const auto begin = location / page * page;
+	const auto end = AlignValue(location + nr_bytes, page);
+	if (::madvise(data + begin, end - begin, MADV_POPULATE_READ) == 0) {
+		return;
+	}
+#endif
+	Prefetch(location, nr_bytes);
 }
 
 std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr_bytes) {
@@ -1683,6 +1732,10 @@ static DWORD FSInternalRead(FileHandle &handle, HANDLE hFile, void *buffer, int6
 	return bytes_read;
 }
 
+bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
+	return false;
+}
+
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	HANDLE hFile = ((WindowsFileHandle &)handle).fd;
 	auto bytes_read = FSInternalRead(handle, hFile, buffer, nr_bytes, location);
@@ -1967,14 +2020,11 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			if (name != "." && name != "..") {
 				OpenFileInfo info(name);
 				info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-				auto &options = info.extended_info->options;
-				// file type
-				Value file_type(entry->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? "directory" : "file");
-				options.emplace("type", std::move(file_type));
+				info.extended_info->directory = (entry->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
 				auto metadata = StatsFromDirInfo(*entry);
 				metadata.device_id = volume_serial_number;
-				FillFileOptions(metadata, options);
+				FillFileOptions(metadata, *info.extended_info);
 
 				callback(info);
 			}
@@ -2480,13 +2530,10 @@ std::string LocalFileSystem::VersionTagFromMetadata(const FileMetadata &stats) {
 	return std::string(char_ptr_cast(version_tag), sizeof(uint64_t) * 4);
 }
 
-void LocalFileSystem::FillFileOptions(const FileMetadata &file_metadata, irs::containers::NodeHashMap<std::string, Value> &options) {
-	// file size
-	options.emplace("file_size", Value::BIGINT(file_metadata.file_size));
-	// last modified time
-	options.emplace("last_modified", Value::TIMESTAMP(file_metadata.last_modification_time));
-	// version tag
-	options.emplace("etag", Value::BLOB_RAW(VersionTagFromMetadata(file_metadata)));
+void LocalFileSystem::FillFileOptions(const FileMetadata &file_metadata, ExtendedOpenFileInfo &info) {
+	info.file_size = NumericCast<idx_t>(file_metadata.file_size);
+	info.last_modified = file_metadata.last_modification_time;
+	info.etag = VersionTagFromMetadata(file_metadata);
 }
 
 std::string LocalFileSystem::GetVersionTag(FileHandle &handle) {
@@ -2534,9 +2581,8 @@ std::optional<FileType> LocalFileSystem::DescribeFile(OpenFileInfo &file, option
 	// a regular file comes with its type, size, modification time and version tag, as from a glob
 	if (file_metadata->file_type == FileType::FILE_TYPE_REGULAR) {
 		file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = file.extended_info->options;
-		options.emplace("type", Value("file"));
-		FillFileOptions(*file_metadata, options);
+		file.extended_info->directory = false;
+		FillFileOptions(*file_metadata, *file.extended_info);
 	}
 	return file_metadata->file_type;
 }

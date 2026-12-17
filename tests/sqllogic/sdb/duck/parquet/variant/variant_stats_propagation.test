@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -9,15 +8,17 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # shredded stats
+# serened sends a VARIANT to the client as JSON
 query
 SELECT stats(var::TIMESTAMP_NS).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_timestamp_nanos_ntz_positive.parquet';
 ----
-2024-11-07 12:33:54.123456789
+"2024-11-07 12:33:54.123456789"
 
+# as above
 query
 SELECT stats(var::FLOAT).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_float_negative.parquet';
 ----
--10.11
+-10.109999656677246
 
 query
 SELECT stats(var::BIGINT).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_int64_negative.parquet';

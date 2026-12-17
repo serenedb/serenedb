@@ -2,7 +2,7 @@ control substitution on
 
 # Lookup fetch-back of an array of a custom type (1-D and 2-D), an enum and a
 # composite. The lookup types each column the way the attached catalog does, so
-# the values match a plain scan, and a composite holding a custom-type field fails
+# the values match a plain scan, and a composite holding a field read as text fails
 # cleanly, as in the scan.
 #
 # The remote table is created with postgres_execute because SereneDB's parser has
@@ -32,13 +32,13 @@ CALL postgres_execute('pgrt_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_rt.p
 
 
 statement ok
-CALL postgres_execute('pgrt_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_rt.macpair AS (m macaddr, n int)');
+CALL postgres_execute('pgrt_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_rt.textpair AS (v tsvector, n int)');
 
 
 statement ok
 CALL postgres_execute('pgrt_${__DATABASE__}',
   'CREATE TABLE s${__DATABASE__}_rt.docs (id bigint, macs macaddr[], grid macaddr[][],
-     mood s${__DATABASE__}_rt.mood, p s${__DATABASE__}_rt.pair, q s${__DATABASE__}_rt.macpair, body text)');
+     mood s${__DATABASE__}_rt.mood, p s${__DATABASE__}_rt.pair, q s${__DATABASE__}_rt.textpair, body text)');
 
 
 statement ok
@@ -46,9 +46,9 @@ CALL postgres_execute('pgrt_${__DATABASE__}',
   'INSERT INTO s${__DATABASE__}_rt.docs VALUES
      (1, ''{08:00:2b:01:02:01,08:00:2b:01:02:02}'',
          ''{{08:00:2b:01:02:01,08:00:2b:01:02:02},{08:00:2b:01:02:03,08:00:2b:01:02:04}}'',
-         ''happy'', ROW(7, ''x''), ROW(''08:00:2b:01:02:01'', 7), ''servis doc 1''),
+         ''happy'', ROW(7, ''x''), ROW(''a b'', 7), ''servis doc 1''),
      (2, ''{08:00:2b:01:02:05}'', ''{{08:00:2b:01:02:05}}'',
-         ''sad'', ROW(8, ''y''), ROW(''08:00:2b:01:02:02'', 8), ''servis doc 2'')');
+         ''sad'', ROW(8, ''y''), ROW(''c d'', 8), ''servis doc 2'')');
 
 
 statement ok

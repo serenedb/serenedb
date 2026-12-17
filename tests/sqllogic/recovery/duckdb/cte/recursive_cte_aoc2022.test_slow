@@ -4,6 +4,9 @@ control substitution on
 
 # description: Adapted recursive Advent of Code 2022 SQL workloads
 
+# this file runs on a server of its own: on a shared server, other files' queries held the server's workers, and the
+# Day 18 query passed its time limit on busy CI runners, though it takes 2 s on one CPU here
+
 statement ok
 SET threads=2;
 

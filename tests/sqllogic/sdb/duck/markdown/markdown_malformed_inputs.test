@@ -59,3 +59,13 @@ query
 SELECT len(parse_markdown_to_md_blocks(repeat('> ', 1000) || 'deep')) > 0;
 ----
 t
+
+# Section ids are ASCII slugs: every non-[a-z0-9_-] byte becomes '-', runs
+# collapse, and leading/trailing hyphens are trimmed -- so a heading that is
+# entirely non-ASCII after the first character slugs down hard. Pinned because
+# it is surprising, not because it is ideal.
+# serened makes this ASCII slug, as DuckDB's own test expects; DuckDB 2.0.1 keeps the letters that are not ASCII
+query
+SELECT s.section_id FROM (SELECT UNNEST(md_extract_sections('# héllo 世界 🎆' || chr(10) || 'x')) s);
+----
+h-llo

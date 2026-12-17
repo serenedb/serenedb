@@ -1,16 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Fuzzer #54: test validity mask out of bounds
 
+# the query names DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and the table in it
 statement ok
-CREATE TABLE all_types(struct_of_arrays STRUCT(a INTEGER[], b VARCHAR[]), "smallint" SMALLINT);;
+CREATE SCHEMA IF NOT EXISTS main;
 
 statement ok
-INSERT INTO all_types VALUES({'a': NULL, 'b': NULL}, -32768);
+CREATE TABLE main.all_types(struct_of_arrays STRUCT(a INTEGER[], b VARCHAR[]), "smallint" SMALLINT);;
 
 statement ok
-INSERT INTO all_types VALUES({'a': [42, 999, NULL, NULL, -42], 'b': ['🦆🦆🦆🦆🦆🦆', 'goose', NULL, ]}, 32767);
+INSERT INTO main.all_types VALUES({'a': NULL, 'b': NULL}, -32768);
+
+statement ok
+INSERT INTO main.all_types VALUES({'a': [42, 999, NULL, NULL, -42], 'b': ['🦆🦆🦆🦆🦆🦆', 'goose', NULL, ]}, 32767);
 
 query rowsort
 SELECT ref_2.struct_of_arrays AS c3 FROM main.all_types AS ref_0 RIGHT JOIN main.all_types AS ref_1 INNER JOIN main.all_types AS ref_2 ON (ref_1."smallint" = ref_2."smallint") ON (NULL)

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -61,6 +60,9 @@ j['l_shipinstruct'] AS l_shipinstruct,
 j['l_shipmode'] AS l_shipmode,
 j['l_comment'] AS l_comment
 FROM lineitem_struct
+
+# the last digit of serened's avg of a DECIMAL can differ from DuckDB's: compare as DuckDB's runner does
+control comparemode duckdb
 
 query
 PRAGMA tpch(1)

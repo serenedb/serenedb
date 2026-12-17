@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that writing a BLOB inside a VARIANT to parquet preserves the type when reading it back
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT from_hex('0001414243')::BLOB::VARIANT AS v) TO '${__TEST_DIR__}/variant_blob.parquet' (FORMAT PARQUET);
+
+# serened casts a BLOB to VARCHAR in hex, as PostgreSQL does
+query
+SELECT
+    variant_typeof(v) AS reread_type,
+    v::VARCHAR AS reread_text,
+    hex(v::BLOB) AS reread_blob_hex,
+    v = from_hex('0001414243')::BLOB::VARIANT AS roundtrips
+FROM read_parquet('${__TEST_DIR__}/variant_blob.parquet');
+----
+BLOB	\\x0001414243	0001414243	t

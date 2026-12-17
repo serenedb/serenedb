@@ -13,7 +13,7 @@ statement ok
 CREATE TABLE tbl(i INTEGER);
 
 # serened has no wal_autocheckpoint_entries: max_wal_size starts its snapshots, as docs/reference/settings.md says
-statement error
+statement error (42704)
 SET wal_autocheckpoint_entries = 1;
 ----
 db error: ERROR: unrecognized configuration parameter "wal_autocheckpoint_entries"

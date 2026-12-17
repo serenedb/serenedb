@@ -62,14 +62,14 @@ select a from read_avro('${__TEST_DIR__}/codec_ci.avro');
 1
 
 # DuckDB 2.0.1 reports an unknown codec, serened an unsupported COMPRESSION, as DuckDB's own test expects: a regex matches both messages
-statement error
+statement error (22023)
 COPY (select 1 a) TO '${__TEST_DIR__}/codec_bad.avro' (FORMAT AVRO, CODEC 'nope');
 ----
 <REGEX>:.*(Unknown codec nope|Unsupported COMPRESSION 'nope' for Avro).*
 
 
 # DuckDB 2.0.1 reports a CODEC without a value, serened one without exactly one argument, as DuckDB's own test expects: a regex matches both messages
-statement error
+statement error (42601)
 COPY (select 1 a) TO '${__TEST_DIR__}/codec_empty.avro' (FORMAT AVRO, CODEC);
 ----
 <REGEX>:.*(CODEC can not be provided without a value|CODEC requires exactly one argument).*

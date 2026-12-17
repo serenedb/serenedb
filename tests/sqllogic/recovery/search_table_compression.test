@@ -392,7 +392,7 @@ DROP TABLE search_forced_numeric;
 statement ok
 DROP TABLE search_auto_numeric;
 
-statement error (42804)
+statement error (0A000)
 CREATE TABLE search_roaring_int (a INTEGER PRIMARY KEY, v INTEGER USING COMPRESSION roaring) WITH (compaction_interval = 0);
 ----
 db error: ERROR: Can't compress column "v" with type 'INTEGER' (physical: INT32) using compression type 'Roaring'
@@ -688,7 +688,7 @@ SELECT count(*) FROM search_nested_codecs WHERE attrs['service'] IS DISTINCT FRO
 count
 0
 
-statement error (42804)
+statement error (0A000)
 CREATE TABLE search_mixed_map_codec (a INTEGER PRIMARY KEY, m MAP(TEXT, INTEGER) USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 ----
 db error: ERROR: Can't compress column "m" with type 'MAP(VARCHAR, INTEGER)' (physical: LIST) using compression type 'DICT_FSST'
@@ -733,7 +733,7 @@ CREATE TABLE search_mixed_uncompressed (a INTEGER PRIMARY KEY, m MAP(TEXT, INTEG
 statement ok
 DROP TABLE search_mixed_uncompressed;
 
-statement error (42804)
+statement error (0A000)
 CREATE TABLE search_mixed_fsst (a INTEGER PRIMARY KEY, m MAP(TEXT, INTEGER) USING COMPRESSION fsst) WITH (compaction_interval = 0);
 ----
 db error: ERROR: Can't compress column "m" with type 'MAP(VARCHAR, INTEGER)' (physical: LIST) using compression type 'FSST'

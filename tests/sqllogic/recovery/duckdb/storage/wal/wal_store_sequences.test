@@ -51,7 +51,7 @@ SELECT nextval('seq_cycle')
 ----
 2
 
-statement error
+statement error (42P01)
 SELECT nextval('seq2')
 
 # again
@@ -90,7 +90,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # verify that sequence is gone
-statement error
+statement error (42P01)
 SELECT nextval('seq')
 
 # other sequence is still there

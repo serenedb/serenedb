@@ -80,7 +80,7 @@ SELECT len(wikilinks), len(tags) FROM read_markdown('${TEST_RESOURCES}/duckdb/da
 5	3
 
 # Unknown feature errors with a helpful message
-statement error Unknown extract_extensions feature
+statement error (22023) Unknown extract_extensions feature
 SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/wikilinks_tags_sample.md', extract_extensions := 'nope');
 
 #===================================================================
@@ -288,7 +288,7 @@ SELECT len(wikilinks) > 0 FROM read_markdown('${TEST_RESOURCES}/duckdb/data/mark
 t
 
 # Case sensitivity is intentional (matches `flavor` strictness) — uppercase is rejected
-statement error Unknown extract_extensions feature
+statement error (22023) Unknown extract_extensions feature
 SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/wikilinks_tags_sample.md', extract_extensions := 'Obsidian');
 
 #===================================================================
@@ -345,7 +345,7 @@ SELECT len(tags) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/mark
 
 # extract_extensions splits ONLY on commas (not whitespace), so a token containing an
 # internal space is rejected as unknown — matching the existing `flavor` strictness.
-statement error Unknown extract_extensions feature
+statement error (22023) Unknown extract_extensions feature
 SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/wikilinks_tags_sample.md', extract_extensions := 'wiki links');
 
 #===================================================================

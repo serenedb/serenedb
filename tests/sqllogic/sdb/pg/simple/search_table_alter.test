@@ -153,7 +153,7 @@ ALTER TABLE alc SET (row_group_size = 4096);
 db error: ERROR: option "row_group_size" cannot be changed with ALTER TABLE
 
 
-statement error (42804)
+statement error (0A000)
 ALTER TABLE alc ALTER COLUMN n SET COMPRESSION dict_fsst;
 ----
 db error: ERROR: Can't compress column "n" with type 'INTEGER' (physical: INT32) using compression type 'DICT_FSST'
@@ -261,7 +261,7 @@ INSERT INTO alt_tx SELECT i, i // 1000 FROM range(50000) t(i);
 statement ok
 ALTER TABLE alt_tx ALTER COLUMN b SET COMPRESSION rle;
 
-statement error (42804)
+statement error (0A000)
 ALTER TABLE alt_tx ALTER COLUMN b SET COMPRESSION dict_fsst;
 ----
 db error: ERROR: Can't compress column "b" with type 'INTEGER' (physical: INT32) using compression type 'DICT_FSST'

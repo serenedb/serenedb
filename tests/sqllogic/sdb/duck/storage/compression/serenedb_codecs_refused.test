@@ -27,11 +27,11 @@ ALTER TABLE t ALTER COLUMN s SET COMPRESSION dict_zstd;
 statement ok
 ALTER TABLE t ALTER COLUMN s SET COMPRESSION zstd(compression_level = 3);
 
-statement error Table "t" does not have a column with name "rowid"
+statement error (42703) Table "t" does not have a column with name "rowid"
 ALTER TABLE t ALTER COLUMN rowid SET COMPRESSION zstd;
 
 # serened's temporary table takes the columnstore's codecs too, and delta_zstd stores only numbers (docs/data/compression.md)
-statement error
+statement error (0A000)
 CREATE TEMPORARY TABLE tt (s VARCHAR USING COMPRESSION delta_zstd);
 ----
 db error: ERROR: Can't compress column "s" with type 'VARCHAR' (physical: VARCHAR) using compression type 'DELTA_ZSTD'

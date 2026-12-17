@@ -33,7 +33,7 @@ SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidate
 1	1.1	bla
 
 # the type's name matches in either case: serened's message writes it in lower case
-statement error
+statement error (22023)
 SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['MAP']);
 ----
 <REGEX>:.*Type \"[Mm][Aa][Pp]\" requires type parameters.*
@@ -104,11 +104,11 @@ SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${
 ----
 SMALLINT	FLOAT	VARCHAR
 
-statement error Auto Type Candidate of type USMALLINT is not accepted as a valid input
+statement error (22023) Auto Type Candidate of type USMALLINT is not accepted as a valid input
 SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['USMALLINT', 'VARCHAR']);
 
-statement error Type with name bla does not exist!
+statement error (42704) Type with name bla does not exist!
 SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['bla', 'VARCHAR'])
 
-statement error auto_type_candidates requires at least one type
+statement error (22023) auto_type_candidates requires at least one type
 SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=[]);

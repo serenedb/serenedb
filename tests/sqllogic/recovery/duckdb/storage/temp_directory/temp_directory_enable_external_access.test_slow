@@ -15,10 +15,10 @@ statement ok
 SET enable_external_access=false
 
 # cannot modify the temp directory when enable_external_access is set
-statement error disabled by configuration
+statement error (42501) disabled by configuration
 SET temp_directory='${__TEST_DIR__}/new_temp_dir'
 
-statement error disabled by configuration
+statement error (42501) disabled by configuration
 RESET temp_directory
 
 # 10M row table with 8B rows -> 80MB uncompressed - this requires the temp directory

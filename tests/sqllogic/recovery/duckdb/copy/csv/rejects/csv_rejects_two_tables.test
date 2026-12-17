@@ -31,7 +31,7 @@ SELECT * EXCLUDE (scan_id) FROM reject_errors order by all;
 1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
 
 # Test giving the name of errors table
-statement error
+statement error (42P07)
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -131,7 +131,7 @@ drop table reject_scans;
 statement ok
 create temporary table t (a integer);
 
-statement error
+statement error (42P07)
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -143,7 +143,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
 
 # Test giving the name of an existing table to the scans table
 
-statement error
+statement error (42P07)
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -153,7 +153,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
 <slt:ignore>Reject Scan Table name "t" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -165,7 +165,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
 
 
 # Test giving the name of the tables with store_rejects and/or ignore_errors set to false throws
-statement error STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
+statement error (22023) STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -174,7 +174,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
      ignore_errors = false
     );
 
-statement error STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
+statement error (22023) STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -182,7 +182,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
      ignore_errors = false
     );
 
-statement error STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
+statement error (22023) STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -190,7 +190,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
      ignore_errors = false
     );
 
-statement error STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
+statement error (22023) STORE_REJECTS option is only supported when IGNORE_ERRORS is not manually set to false
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -198,7 +198,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
      ignore_errors = false
     );
 
-statement error REJECTS_TABLE option is only supported when store_rejects is not manually set to false
+statement error (22023) REJECTS_TABLE option is only supported when store_rejects is not manually set to false
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -207,7 +207,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
      store_rejects = false
     );
 
-statement error REJECTS_TABLE option is only supported when store_rejects is not manually set to false
+statement error (22023) REJECTS_TABLE option is only supported when store_rejects is not manually set to false
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -215,7 +215,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
      store_rejects = false
     );
 
-statement error REJECTS_SCAN option is only supported when store_rejects is not manually set to false
+statement error (22023) REJECTS_SCAN option is only supported when store_rejects is not manually set to false
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,
@@ -224,7 +224,7 @@ SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), M
     );
 
 # Add a test where both tables have the same name (This should fail, because they both have the same name)
-statement error
+statement error (22023)
 SELECT typeof(first(column0)), typeof(first(column1)), COUNT(*), SUM(column0), MAX(len(column1)) FROM read_csv_auto(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad*.csv',
     sample_size=1,

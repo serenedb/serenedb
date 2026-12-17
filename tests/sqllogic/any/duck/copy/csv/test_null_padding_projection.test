@@ -5,7 +5,7 @@ control substitution on
 # description: Test CSV with nullpading interoping with other options and projection pushdown
 
 # Test simple null_padding, this will fail because we have a row with more columns that defined
-statement error Expected Number of Columns: 4 Found: 5
+statement error (22P04) Expected Number of Columns: 4 Found: 5
 from read_csv('${TEST_RESOURCES}/duckdb/data/csv/nullpadding.csv',null_padding=true, columns={
 'a': 'INTEGER','b': 'INTEGER','c': 'INTEGER','d': 'INTEGER'}, auto_detect = false, strict_mode=True)
 

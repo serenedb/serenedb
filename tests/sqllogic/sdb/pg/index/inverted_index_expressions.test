@@ -1290,7 +1290,7 @@ id	s
 1	foobar
 2	bazqux
 
-statement error (42804)
+statement error (0A000)
 CREATE INDEX inc_e_zstd_bad ON inc_e_num USING inverted(
     id, (a + b) included (compression='fsst'));
 ----

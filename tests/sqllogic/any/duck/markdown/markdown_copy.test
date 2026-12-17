@@ -565,21 +565,21 @@ DROP TABLE blocks_hr;
 # Test: Error handling - invalid markdown_mode
 # =============================================================================
 
-statement error Invalid markdown_mode
+statement error (22023) Invalid markdown_mode
 COPY (SELECT 1 as x) TO '${__TEST_DIR__}/invalid.md' (FORMAT MARKDOWN, markdown_mode 'invalid');
 
 # =============================================================================
 # Test: Error handling - missing element_type column
 # =============================================================================
 
-statement error Blocks mode requires a 'element_type' column
+statement error (42703) Blocks mode requires a 'element_type' column
 COPY (SELECT 'content' as content) TO '${__TEST_DIR__}/missing.md' (FORMAT MARKDOWN, markdown_mode 'blocks');
 
 # =============================================================================
 # Test: Error handling - missing level column for document mode
 # =============================================================================
 
-statement error Document mode requires a 'level' column
+statement error (42703) Document mode requires a 'level' column
 COPY (SELECT 'title' as title, 'content' as content) TO '${__TEST_DIR__}/missing.md' (FORMAT MARKDOWN, markdown_mode 'document');
 
 # =============================================================================

@@ -246,7 +246,7 @@ public:
 			if (interface->ParseCopyOption(option_name, option_values, *options)) {
 				continue;
 			}
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
 			                ERR_MSG("Unsupported option for COPY FROM: ", SQLQuotedIdentifier::ToString(option_name)));
 		}
 		interface->FinalizeCopyBind(*options, expected_names, expected_types);

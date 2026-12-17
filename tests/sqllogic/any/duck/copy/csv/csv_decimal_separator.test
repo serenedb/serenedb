@@ -9,7 +9,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # period-separated decimal doesn't parse
-statement error Line: 2
+statement error (22P02) Line: 2
 CREATE TABLE decimal_separators AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv', column_types={'commas': 'double', 'periods': 'double'}, delim=';', decimal_separator=',')
 
 statement ok
@@ -30,11 +30,11 @@ SELECT typeof(commas), typeof(periods) FROM decimal_separators limit 1;
 DOUBLE	VARCHAR
 
 # reading the commas column as decimal fails when decimal separator is set to '.'
-statement error Line: 2
+statement error (22P02) Line: 2
 CREATE TABLE decimal_separators2 AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv',  column_types={'commas': 'decimal', 'periods': 'decimal'}, delim=';', decimal_separator='.')
 
 # reading the commas column as float fails when decimal separator is set to '.'
-statement error Line: 2
+statement error (22P02) Line: 2
 CREATE TABLE decimal_separators2 AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv',  column_types={'commas': 'float', 'periods': 'decimal'}, delim=';', decimal_separator='.')
 
 # the column types name DuckDB's default width, DECIMAL(18,3): serened's DECIMAL without one is DECIMAL(38,10), as its docs say
@@ -85,12 +85,12 @@ SELECT typeof(commas), typeof(periods) FROM decimal_separators4 limit 1;
 DOUBLE	VARCHAR
 
 # unsupported separator characters result in error
-statement error
+statement error (22023)
 SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/invalid_char.csv', column_types={'foo': 'double'}, decimal_separator='ö')
 ----
 <slt:ignore>Unsupported parameter for DECIMAL_SEPARATOR: should be '.' or ','<slt:ignore>
 
 
 # data with mixed separators will fail reading
-statement error Line: 4
+statement error (22P02) Line: 4
 SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/mixed_format_fail.csv', column_types={'foo': 'double'}, decimal_separator=',', skip=0)

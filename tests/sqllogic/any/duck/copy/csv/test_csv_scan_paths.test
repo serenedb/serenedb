@@ -8,7 +8,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-statement error
+statement error (22021)
 SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_first_column.csv', auto_detect = false, header = true, columns = {'a': 'VARCHAR', 'b': 'VARCHAR'});
 ----
 <slt:ignore>Invalid unicode (byte sequence mismatch) detected<slt:ignore>
@@ -83,7 +83,7 @@ SELECT * FROM read_csv('${__TEST_DIR__}/tinyint_bounds.csv', auto_detect = false
 statement ok
 COPY (FROM (VALUES ('1,a'), (',b'), ('3,c'))) TO '${__TEST_DIR__}/force_not_null_typed.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
-statement error Error when converting column "a"
+statement error (22P02) Error when converting column "a"
 SELECT * FROM read_csv('${__TEST_DIR__}/force_not_null_typed.csv', auto_detect = false, header = false, columns = {'a': 'INTEGER', 'b': 'VARCHAR'}, force_not_null = ['a']);
 
 query
@@ -122,7 +122,7 @@ statement ok
 COPY (FROM (VALUES ('true,x'), ('fa\lse,y'), ('false,z'))) TO '${__TEST_DIR__}/bool_escape_unquoted.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
 # the engines quote the string and the type differently: a regex matches both messages
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${__TEST_DIR__}/bool_escape.csv', auto_detect = false, header = false, escape = '\', strict_mode = false, columns = {'b': 'BOOLEAN', 's': 'VARCHAR'});
 ----
 <REGEX>:.*Could not convert string .fa\\lse. to .?BOOLEAN.*Column b is being converted as type BOOLEAN.*
@@ -182,7 +182,7 @@ statement ok
 COPY (FROM (VALUES ('1,000|x'), ('NA|y'), ('NB|z'), ('2,500|w'))) TO '${__TEST_DIR__}/thousands_null.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
 # as above
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${__TEST_DIR__}/thousands_null.csv', auto_detect = false, header = false, delim = '|', thousands = ',', nullstr = 'NA', columns = {'a': 'INTEGER', 'b': 'VARCHAR'});
 ----
 <REGEX>:.*CSV Error on Line: 3\nOriginal Line: NB\|z\nError when converting column "a"\. Could not convert string .NB. to .?INTEGER.*
@@ -243,7 +243,7 @@ SELECT count(*), max(u)::VARCHAR FROM read_csv('${__TEST_DIR__}/uuid_rows.csv', 
 statement ok
 COPY (SELECT encode('1,a' || chr(10) || '2,b' || chr(10) || '3,"abc')) TO '${__TEST_DIR__}/unterminated_tail.csv' (FORMAT blob);
 
-statement error
+statement error (22P04)
 SELECT * FROM read_csv('${__TEST_DIR__}/unterminated_tail.csv', auto_detect = false, header = false, max_line_size = 32, columns = {'i': 'INTEGER', 's': 'VARCHAR'});
 ----
 <slt:ignore>Value with unterminated quote found.<slt:ignore>
@@ -258,7 +258,7 @@ SELECT * FROM read_csv('${__TEST_DIR__}/unterminated_tail.csv', auto_detect = fa
 statement ok
 COPY (SELECT encode('1,a' || chr(10) || '2, "abc')) TO '${__TEST_DIR__}/space_quote_tail.csv' (FORMAT blob);
 
-statement error
+statement error (22P04)
 SELECT * FROM read_csv('${__TEST_DIR__}/space_quote_tail.csv', auto_detect = false, header = false, columns = {'i': 'INTEGER', 's': 'VARCHAR'});
 ----
 <slt:ignore>Value with unterminated quote found.<slt:ignore>
@@ -269,7 +269,7 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/unterminated_tail.csv', auto_dete
 ----
 2
 
-statement error
+statement error (22P04)
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/unterminated_tail.csv', auto_detect = false, header = false, columns = {'i': 'INTEGER', 's': 'VARCHAR'});
 ----
 <slt:ignore>Value with unterminated quote found.<slt:ignore>
@@ -283,7 +283,7 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/invalid_utf8_tail.csv', auto_dete
 ----
 1
 
-statement error
+statement error (22021)
 SELECT count(b) FROM read_csv('${__TEST_DIR__}/invalid_utf8_tail.csv', auto_detect = false, header = true, columns = {'a': 'VARCHAR', 'b': 'VARCHAR'});
 ----
 <slt:ignore>Invalid unicode (byte sequence mismatch) detected<slt:ignore>
@@ -292,7 +292,7 @@ SELECT count(b) FROM read_csv('${__TEST_DIR__}/invalid_utf8_tail.csv', auto_dete
 statement ok
 COPY (SELECT encode('a,b' || chr(10) || '"' || repeat('x', 200)) || from_hex('FF')::BLOB || encode(repeat('y', 200) || '",1' || chr(10) || '2,z' || chr(10))) TO '${__TEST_DIR__}/invalid_utf8_quoted.csv' (FORMAT blob);
 
-statement error
+statement error (22021)
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/invalid_utf8_quoted.csv', auto_detect = false, header = true, columns = {'a': 'VARCHAR', 'b': 'VARCHAR'});
 ----
 <slt:ignore>Invalid unicode (byte sequence mismatch) detected<slt:ignore>
@@ -445,7 +445,7 @@ SELECT sum(a) FROM read_csv('${__TEST_DIR__}/null_extras.csv', auto_detect = fal
 statement ok
 COPY (SELECT encode('1,a' || chr(10) || '2,b' || chr(13) || chr(10))) TO '${__TEST_DIR__}/lf_in_crlf.csv' (FORMAT blob);
 
-statement error invalid state
+statement error (22P04) invalid state
 SELECT * FROM read_csv('${__TEST_DIR__}/lf_in_crlf.csv', auto_detect = false, header = false, quote = '', new_line = '\r\n', columns = {'a': 'INTEGER', 'b': 'VARCHAR'});
 
 statement ok
@@ -466,7 +466,7 @@ endloop
 statement ok
 COPY (SELECT repeat('x', 80) || CASE WHEN i = 5000 THEN ',y,z' ELSE ',y' END AS line FROM range(10000) t(i)) TO '${__TEST_DIR__}/batch_arity.csv' (HEADER false, QUOTE '', DELIMITER '|');
 
-statement error Expected Number of Columns: 2 Found: 3
+statement error (22P04) Expected Number of Columns: 2 Found: 3
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/batch_arity.csv', columns = {'a': 'VARCHAR', 'b': 'VARCHAR'}, auto_detect = false, header = false, delim = ',');
 
 query
@@ -493,5 +493,5 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/list_column.csv', columns = {'a':
 statement ok
 COPY (SELECT 'a,b' AS line FROM range(8)) TO '${__TEST_DIR__}/eight.csv.gz' (HEADER false, QUOTE '', DELIMITER '|', COMPRESSION gzip);
 
-statement error Error when sniffing file
+statement error (22P04) Error when sniffing file
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/eight.csv.gz', skip = 100, buffer_size = 32, max_line_size = 16);

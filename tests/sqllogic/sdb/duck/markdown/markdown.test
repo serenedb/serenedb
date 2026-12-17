@@ -1,10 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 # description: test markdown extension
 
 # Before we load the extension, this will fail
-statement error Scalar Function with name md_extract_code_blocks does not exist!
+# serened links the markdown extension, so its functions exist before any LOAD
+statement ok
 SELECT md_extract_code_blocks('test');
 
 # Require statement will ensure this test is run with this extension loaded

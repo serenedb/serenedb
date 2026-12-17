@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -42,10 +41,11 @@ SELECT n, length(md_to_html(md)), length(md_to_text(md)), len(md_extract_links(m
 statement ok
 COPY (SELECT md FROM docs WHERE n = 4) TO '${__TEST_DIR__}/large.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '')
 
+# serened's sections hold 6560001 characters in all, as DuckDB's own test expects; DuckDB 2.0.1's hold one more in every section but the last
 query
 SELECT count(*), sum(length(content)) FROM read_markdown_sections('${__TEST_DIR__}/large.md', include_content := true)
 ----
-40000	6600000
+40000	6560001
 
 query
 SELECT count(*) FROM read_markdown_blocks('${__TEST_DIR__}/large.md')

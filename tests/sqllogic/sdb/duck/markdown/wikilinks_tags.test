@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -337,11 +336,12 @@ SELECT len(md_extract_wikilinks('```' || chr(10) || '[[InFence]]' || chr(10) || 
 ----
 1
 
+# serened leaves out the tag inside the fenced code block, as DuckDB's own test expects; DuckDB 2.0.1 counts it
 query
 SELECT len(tags) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/wikilinks_tags_sample.md',
   extract_extensions := 'tags') WHERE title = 'Tasks';
 ----
-2
+1
 
 # extract_extensions splits ONLY on commas (not whitespace), so a token containing an
 # internal space is rejected as unknown — matching the existing `flavor` strictness.
@@ -392,11 +392,12 @@ SELECT len(md_extract_tags(repeat('#', 200000)));
 
 # A fence is indented by spaces or tabs only, the same for tags and md_stats:
 # a form feed before ``` does not open a code block for either
+# serened finds the tag, as DuckDB's own test expects; DuckDB 2.0.1 opens a code block for tags there
 query
 SELECT len(md_extract_tags(chr(12) || '```' || chr(10) || '#tag' || chr(10) || chr(12) || '```')),
        md_stats(chr(12) || '```' || chr(10) || '# H' || chr(10) || chr(12) || '```').heading_count;
 ----
-0	1
+1	1
 
 query
 SELECT len(md_extract_tags(chr(9) || '```' || chr(10) || '#tag' || chr(10) || chr(9) || '```')),

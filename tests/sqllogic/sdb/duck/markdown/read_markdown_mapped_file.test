@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -27,11 +26,12 @@ FROM read_markdown('${__TEST_DIR__}/mapped.md');
 ----
 1	2520001	t
 
+# serened turns the CRLFs of a file this large into LF too, as DuckDB's own test expects; DuckDB 2.0.1 leaves them
 query
 SELECT sum(length(content)), bool_and(content NOT LIKE E'%\r%'), bool_and(starts_with(content, E'# Title\n\nSome *text* here.\n\n## Sub\n\nmore\n\n# Title'))
 FROM read_markdown('${__TEST_DIR__}/mapped_crlf.md');
 ----
-3000001	f	f
+2520001	t	t
 
 query
 SELECT sum(length(content)) FROM read_markdown('${__TEST_DIR__}/mapped_crlf.md', normalize_content = false);
@@ -49,12 +49,13 @@ FROM read_markdown_sections('${__TEST_DIR__}/mapped_crlf.md');
 ----
 120000	120000	1380000	0
 
+# serened numbers repeated section ids title-1, title-2 and on, as DuckDB's own test expects; DuckDB 2.0.1 numbers them title-1, title-1-1, title-1-2
 query
 SELECT section_id, parent_id, section_path FROM read_markdown_sections('${__TEST_DIR__}/mapped.md')
 ORDER BY start_line DESC LIMIT 2;
 ----
-sub-1-59998	title-1-59998	title-1-59998/sub-1-59998
-title-1-59998	NULL	title-1-59998
+sub-59999	title-59999	title-59999/sub-59999
+title-59999	NULL	title-59999
 
 query
 SELECT count(*), count(*) FILTER (WHERE element_type = 'heading')

@@ -39,9 +39,9 @@ public:
 	                      const bitpacking_width_t width) {
 		CheckWidth(width);
 		if (width > sizeof(T) * BITPACK_DLEN) {
-			throw IOException("The width (%d) of the bitpacked data exceeds the maximum width (%d) for "
-			                  "the target type, the file might be corrupted.",
-			                  width, sizeof(T) * BITPACK_DLEN);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("The width (", static_cast<int>(width), ") of the bitpacked data exceeds the maximum width (",
+			                        sizeof(T) * BITPACK_DLEN, ") for the target type, the file might be corrupted."));
 		}
 		const auto mask = BITPACK_MASKS[width];
 		src.available(count * width / BITPACK_DLEN); // check if buffer has enough space available once
@@ -96,9 +96,9 @@ public:
 	static void BitUnpackAlignedInternal(ByteBuffer &src, T *dst, const idx_t count, const bitpacking_width_t width) {
 		D_ASSERT(count % BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE == 0);
 		if (width > sizeof(T) * BITPACK_DLEN) {
-			throw IOException("The width (%d) of the bitpacked data exceeds the maximum width (%d) for "
-			                  "the target type, the file might be corrupted.",
-			                  width, sizeof(T) * BITPACK_DLEN);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("The width (", static_cast<int>(width), ") of the bitpacked data exceeds the maximum width (",
+			                        sizeof(T) * BITPACK_DLEN, ") for the target type, the file might be corrupted."));
 		}
 
 		if (cast_pointer_to_uint64(src.ptr) % sizeof(T) == 0) {

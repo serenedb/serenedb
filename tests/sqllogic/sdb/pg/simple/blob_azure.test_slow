@@ -357,7 +357,7 @@ CREATE OR REPLACE SECRET azurite_ghost_${__DATABASE__} (
 );
 
 
-statement error (58030)
+statement error (08000)
 SELECT * FROM read_csv('az://absent-container/x.csv');
 ----
 <REGEX>:(?s).*HTTP GET error listing 'az://absent-container/' \(HTTP 404 Not Found\).*ContainerNotFound: The specified container does not exist.*

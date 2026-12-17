@@ -115,6 +115,13 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   }
 }
 
+[[noreturn]] void ThrowInContext(std::string_view context, SqlErrorData error,
+                                 std::source_location location) {
+  error.errmsg = absl::StrCat(context, ": ", error.errmsg);
+  error.location = {};
+  throw irs::SqlException{std::move(error), location};
+}
+
 }  // namespace
 
 SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
@@ -156,10 +163,12 @@ SqlErrorData ToSqlError(const duckdb::ErrorData& error) {
 
 void ThrowWithContext(std::string_view context, const std::exception& exception,
                       std::source_location location) {
-  auto error = ToSqlError(exception);
-  error.errmsg = absl::StrCat(context, ": ", error.errmsg);
-  error.location = {};
-  throw irs::SqlException{std::move(error), location};
+  ThrowInContext(context, ToSqlError(exception), location);
+}
+
+void ThrowWithContext(std::string_view context, const duckdb::ErrorData& error,
+                      std::source_location location) {
+  ThrowInContext(context, ToSqlError(error), location);
 }
 
 }  // namespace irs::pg

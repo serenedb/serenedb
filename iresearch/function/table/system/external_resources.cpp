@@ -10,6 +10,7 @@
 #include "iresearch/main/external_resource_type_registry.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -94,8 +95,9 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	if (!type.search_path.empty()) {
 		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type.search_path).ToSQLString()));
 		if (set_res->HasError()) {
-			set_res->GetErrorObject().Throw(absl::StrCat("external resource discovery for type \"", type.name,
-			                                             "\": failed to set the type's registration search path: "));
+			irs::pg::ThrowWithContext(absl::StrCat("external resource discovery for type \"", type.name,
+			                                       "\": failed to set the type's registration search path"),
+			                          set_res->GetErrorObject());
 		}
 	}
 	auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type.list_function).ToString(),
@@ -107,12 +109,14 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	try {
 		res = con.Query(sql);
 	} catch (const std::exception &ex) {
-		ErrorData(ex).Throw(absl::StrCat("external resource discovery for type \"", type.name,
-		                                 "\": the list callback \"", type.list_function, "\" failed: "));
+		irs::pg::ThrowWithContext(absl::StrCat("external resource discovery for type \"", type.name,
+		                                       "\": the list callback \"", type.list_function, "\" failed"),
+		                          ex);
 	}
 	if (res->HasError()) {
-		res->GetErrorObject().Throw(absl::StrCat("external resource discovery for type \"", type.name,
-		                                         "\": the list callback \"", type.list_function, "\" failed: "));
+		irs::pg::ThrowWithContext(absl::StrCat("external resource discovery for type \"", type.name,
+		                                       "\": the list callback \"", type.list_function, "\" failed"),
+		                          res->GetErrorObject());
 	}
 	// Resolve the columns we consume by name; only `handle` is required.
 	idx_t handle_idx = DConstants::INVALID_INDEX, reference_idx = DConstants::INVALID_INDEX,

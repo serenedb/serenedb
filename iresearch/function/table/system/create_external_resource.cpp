@@ -13,6 +13,7 @@
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -187,9 +188,10 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	if (!type->search_path.empty()) {
 		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type->search_path).ToSQLString()));
 		if (set_res->HasError()) {
-			set_res->GetErrorObject().Throw(absl::StrCat("create_external_resource: could not apply resource type \"",
-			                                             bind_data.type_name, "\" registered search path (",
-			                                             type->search_path, "): "));
+			irs::pg::ThrowWithContext(absl::StrCat("create_external_resource: could not apply resource type \"",
+			                                       bind_data.type_name, "\" registered search path (",
+			                                       type->search_path, ")"),
+			                          set_res->GetErrorObject());
 		}
 	}
 
@@ -212,8 +214,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		try {
 			auto result = con.Query(sql);
 			if (result->HasError()) {
-				throw IOException("create_external_resource: create function \"%s\" failed: %s", type->create_function,
-				                  result->GetError());
+				irs::pg::ThrowWithContext(
+				    absl::StrCat("create_external_resource: create function \"", type->create_function, "\" failed"),
+				    result->GetErrorObject());
 			}
 			if (result->RowCount() == 0) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -292,8 +295,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		try {
 			auto sres = con.Query(status_sql);
 			if (sres->HasError()) {
-				throw IOException("create_external_resource: status function \"%s\" failed: %s", type->status_function,
-				                  sres->GetError());
+				irs::pg::ThrowWithContext(
+				    absl::StrCat("create_external_resource: status function \"", type->status_function, "\" failed"),
+				    sres->GetErrorObject());
 			}
 			if (sres->RowCount() == 0) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -443,8 +447,9 @@ static void DestroyExternalResourceFunction(ClientContext &context, TableFunctio
 	try {
 		auto result = con.Query(sql);
 		if (result->HasError()) {
-			throw IOException("destroy_external_resource: deleter function \"%s\" failed: %s",
-			                  bind_data.deleter_function, result->GetError());
+			irs::pg::ThrowWithContext(absl::StrCat("destroy_external_resource: deleter function \"",
+			                                       bind_data.deleter_function, "\" failed"),
+			                          result->GetErrorObject());
 		}
 		LogExternalResourceOperation(context, std::string(), std::string(), "destroy", std::string(), NoExtraInfo());
 	} catch (std::exception &ex) {

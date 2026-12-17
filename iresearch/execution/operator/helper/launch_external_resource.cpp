@@ -8,6 +8,7 @@
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -43,7 +44,8 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 	                        adopt_handle.IsNull() ? "" : ", handle := ", handle_sql, ")");
 	auto res = con.Query(sql);
 	if (res->HasError()) {
-		throw IOException("EXTERNAL RESOURCE: provisioning '%s' failed: %s", provider, res->GetError());
+		irs::pg::ThrowWithContext(absl::StrCat("EXTERNAL RESOURCE: provisioning '", provider, "' failed"),
+		                          res->GetErrorObject());
 	}
 	if (res->RowCount() == 0) {
 		throw IOException("EXTERNAL RESOURCE: create_external_resource returned no rows for '%s'", provider);

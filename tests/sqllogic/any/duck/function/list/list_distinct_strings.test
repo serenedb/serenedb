@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: list_distinct on VARCHAR lists keeps each distinct non-NULL string once, for short and long lists
@@ -19,10 +18,11 @@ SELECT count(*) FROM t WHERE l IS NULL AND list_distinct(l) IS NOT NULL;
 ----
 0
 
+# list_distinct doesn't keep the order of the elements, and serened's order differs from DuckDB 2.0.1's: sort them
 query
-SELECT list_distinct(['b', 'a', 'b', NULL, 'a', 'c']), list_distinct([]::VARCHAR[]), list_distinct([NULL::VARCHAR]), list_distinct(NULL::VARCHAR[]);
+SELECT list_sort(list_distinct(['b', 'a', 'b', NULL, 'a', 'c'])), list_distinct([]::VARCHAR[]), list_distinct([NULL::VARCHAR]), list_distinct(NULL::VARCHAR[]);
 ----
-{c,a,b}	{}	{}	NULL
+{a,b,c}	{}	{}	NULL
 
 query
 SELECT len(list_distinct(list_transform(range(1000), lambda x: (x % 100)::VARCHAR)));

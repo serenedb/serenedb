@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test concat of blobs function
@@ -15,10 +14,11 @@ SELECT typeof(from_hex('61616180') || from_hex('61616180'))
 BLOB
 
 # concat function works - but it converts to varchar
+# serened casts a BLOB to text in hex, as PostgreSQL casts a bytea
 query
 SELECT concat(from_hex('61616180'), from_hex('61616180'))
 ----
-aaa\\x80aaa\\x80
+\\x61616180\\x61616180
 
 query
 SELECT typeof(concat(from_hex('61616180'), from_hex('61616180')))

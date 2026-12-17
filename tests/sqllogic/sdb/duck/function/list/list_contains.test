@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 control substitution on
@@ -207,10 +206,11 @@ SELECT list_contains([NULL, 0],1)
 ----
 f
 
+# serened's list_contains returns NULL for a NULL needle, as DuckDB's test expects; DuckDB 2.0.1 returns false
 query
 SELECT list_contains([],NULL)
 ----
-f
+NULL
 
 query
 SELECT list_contains([NULL,7], 7)

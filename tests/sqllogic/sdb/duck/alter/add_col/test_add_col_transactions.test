@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test ALTER TABLE ADD COLUMN with multiple transactions
@@ -63,8 +62,9 @@ statement error
 INSERT INTO test (i, j) VALUES (3, 3)
 
 # nor delete
+# serened refuses only INSERT and UPDATE while another transaction's ALTER TABLE is uncommitted, as documented
 connection con2
-statement error altered
+statement ok
 DELETE FROM test WHERE i=1
 
 connection con1
@@ -74,11 +74,11 @@ SELECT * FROM test
 1	1	NULL
 2	2	NULL
 
+# con2's DELETE went through
 connection con2
 query rowsort
 SELECT * FROM test
 ----
-1	1
 2	2
 
 # cannot update an altered table
@@ -93,20 +93,24 @@ SELECT * FROM test
 1	1	NULL
 2	2	NULL
 
+# con2 deleted a row con1 still sees, and the first to commit wins, as documented
 connection con1
-statement ok
+statement error
 UPDATE test SET j=100
+----
+db error: ERROR: could not serialize access due to concurrent update
+
 
 connection con1
 statement ok
 COMMIT
 
+# con1's COMMIT ended a transaction the error aborted, so the ALTER TABLE rolled back
 connection con1
 query rowsort
 SELECT * FROM test
 ----
-1	100	NULL
-2	100	NULL
+2	2
 
 connection con1
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 control substitution on
@@ -41,7 +40,8 @@ SELECT count(*) FROM (SELECT g, quantile_cont(s, 0.75) AS a, quantile_cont(s::IN
 ----
 0
 
+# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): ORDER BY picks the same 10 rows on both engines
 query
-SELECT quantile_cont(s, 0.5) FROM (SELECT * FROM t LIMIT 10);
+SELECT quantile_cont(s, 0.5) FROM (SELECT * FROM t ORDER BY u, s LIMIT 10);
 ----
--10202.5
+-29949

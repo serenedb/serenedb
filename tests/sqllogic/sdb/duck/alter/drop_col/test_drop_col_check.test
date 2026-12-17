@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test ALTER TABLE DROP COLUMN: DROP COLUMN with check constraint
@@ -40,5 +39,6 @@ SELECT * FROM test2
 1	1
 2	2
 
-statement error Cannot drop column "j"
+# serened's DROP COLUMN drops the CHECK constraints that use the column, as PostgreSQL's does
+statement ok
 ALTER TABLE test2 DROP COLUMN j

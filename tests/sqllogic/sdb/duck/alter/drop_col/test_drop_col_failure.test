@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test ALTER TABLE DROP COLUMN: Incorrect DROP COLUMN usage
@@ -21,34 +20,42 @@ ALTER TABLE test DROP COLUMN IF EXISTS blabla
 statement ok
 ALTER TABLE test DROP COLUMN i
 
-statement error Cannot drop column: table only has one column remaining
+# serened drops a table's last column, as PostgreSQL does
+statement ok
 ALTER TABLE test DROP COLUMN j
 
 # cannot drop column that is part of a multi-column unique constraint
 statement ok
 CREATE TABLE test2 (id INT PRIMARY KEY, name TEXT, surname TEXT, age INT, UNIQUE(surname, age))
 
+# a column of a UNIQUE constraint can't be dropped, as documented; serened words the error otherwise
 statement error
 ALTER TABLE test2 DROP COLUMN surname
 ----
-<slt:ignore>Cannot drop column "surname" because it is referenced in unique constraint UNIQUE(surname, age)<slt:ignore>
+db error: ERROR: Cannot drop column surname because there is a UNIQUE constraint that depends on it
 
 
+# a column of a UNIQUE constraint can't be dropped, as documented; serened words the error otherwise
 statement error
 ALTER TABLE test2 DROP COLUMN age
 ----
-<slt:ignore>Cannot drop column "age" because it is referenced in unique constraint UNIQUE(surname, age)<slt:ignore>
+db error: ERROR: Cannot drop column age because there is a UNIQUE constraint that depends on it
 
 
 # dropping a single-column PRIMARY KEY reports the PRIMARY KEY constraint
-statement error Cannot drop column "id" because there is a PRIMARY KEY constraint that depends on it
+# serened's message leaves the column name unquoted
+statement error
 ALTER TABLE test2 DROP COLUMN id
+----
+db error: ERROR: Cannot drop column id because there is a PRIMARY KEY constraint that depends on it
+
 
 # dropping a column of a multi-column PRIMARY KEY reports the PRIMARY KEY constraint
 statement ok
 CREATE TABLE test3 (a INT, b INT, c INT, PRIMARY KEY(a, b))
 
+# a column of a PRIMARY KEY can't be dropped, as documented; serened words the error otherwise
 statement error
 ALTER TABLE test3 DROP COLUMN a
 ----
-<slt:ignore>Cannot drop column "a" because it is referenced in primary key constraint PRIMARY KEY(a, b)<slt:ignore>
+db error: ERROR: Cannot drop column a because there is a PRIMARY KEY constraint that depends on it

@@ -280,11 +280,14 @@ select count(*) from big  inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b) w
 1
 
 # Use with rowid column (non-flat and non-constant vector)
-# serened's rowid is a row's position in a snapshot (docs/reference/sql/select/index.md), and writing the table into
-# a new segment changes it: the join takes the rowids of the rows a = 1 and a = 2 from the same snapshot, with
-# tbl_2's NULL
+# serened's rowid is a row's position in a snapshot (docs/reference/sql/select/index.md): rowids 1 and 2 exist only
+# while the table's first segment holds three rows or more, and a parallel load or a write-out can leave fewer
+# there. One segment, which compaction leaves, gives the table the rowids DuckDB's test expects
+statement ok
+VACUUM (COMPACT_TABLE) big
+
 query
-select count(*) from big inner join (select rowid as b from big where a in (1, 2) union all select NULL) t on (big.rowid IS NOT DISTINCT FROM t.b)
+select count(*) from big inner join tbl_2 on (big.rowid IS NOT DISTINCT FROM tbl_2.b)
 ----
 2
 

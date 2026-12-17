@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -38,10 +37,9 @@ CREATE VIEW v2 AS FROM v1 WHERE (i//10000)%2=0;
 statement ok
 CREATE VIEW v3 AS FROM v1 WHERE (i//10000)%2=0 OR (i>200000 AND i < 400000) OR (i>600000 AND i < 800000);
 
-query
+# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
+statement count 1000000
 CREATE TABLE integers AS FROM v1;
-----
-1000000
 
 query
 SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM v1
@@ -54,10 +52,9 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
 499999500000	0	999999	1000000	1000000
 
 # now do the same, but filter out half of the values
-query
+# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
+statement count 500000
 CREATE TABLE integers2 AS FROM v2
-----
-500000
 
 # also test deletions
 statement count 500000
@@ -82,10 +79,9 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
 ----
 247500000000	1	989999	500000	500000
 
-query
+# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
+statement count 700000
 CREATE TABLE integers3 AS FROM v3
-----
-700000
 
 query
 SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers3
@@ -143,8 +139,15 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers3
 348499650000	0	989999	700000	700000
 
 # invalid row group size parameters
-statement error row group size must be bigger than 0
+# serened words this error as PostgreSQL words an invalid parameter value (recovery/create_database_options.test)
+statement error
 CREATE DATABASE custom_row_group_size_x1 WITH (ROW_GROUP_SIZE = 0);
+----
+db error: ERROR: invalid value for parameter "row_group_size": "0" (must be a positive multiple of the vector size 2048)
 
-statement error row group size must be divisible by the vector size
+
+# as above
+statement error
 CREATE DATABASE custom_row_group_size_x2 WITH (ROW_GROUP_SIZE = 77);
+----
+db error: ERROR: invalid value for parameter "row_group_size": "77" (must be a positive multiple of the vector size 2048)

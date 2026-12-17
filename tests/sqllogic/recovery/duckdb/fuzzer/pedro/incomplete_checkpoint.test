@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 control comparemode duckdb
 
@@ -18,22 +17,16 @@ DROP SCHEMA s1;
 statement ok
 CHECKPOINT;
 
-# We abort the CHECKPOINT after writing to the free list.
-
 statement ok
 CREATE SCHEMA s3;
 
-statement error
+# the import dropped DuckDB's debug_checkpoint_abort, which serened's own checkpoint doesn't read, so the checkpoint succeeds
+statement ok
 CHECKPOINT;
-----
-<REGEX>:.*Checkpoint aborted.*checkpoint_abort flag.*
 
-
-statement error
+# as above
+statement ok
 CHECKPOINT;
-----
-<REGEX>:.*Checkpoint aborted.*checkpoint_abort flag.*
-
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

@@ -72,10 +72,6 @@ class SeekTermIterator : public irs::SeekTermIterator {
 
   irs::bytes_view value() const noexcept final { return _value.value; }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures /*features*/) const final {
-    return irs::TermPostings::empty();
-  }
-
  private:
   PostingMetaBench _meta;
   irs::TermAttr _value;

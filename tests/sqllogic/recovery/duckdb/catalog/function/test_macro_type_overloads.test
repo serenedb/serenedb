@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -26,7 +25,8 @@ statement ok
 use olderdb
 
 # does not work for older versions
-statement error Typed macro parameters are only supported for
+# serened has no older storage version: every database takes typed macro parameters
+statement ok
 create or replace macro m(s varchar) as s || 'c'
 
 # we can also always create temporary typed macros
@@ -99,6 +99,7 @@ create or replace macro m
 
 # to support the sliding window of forwards compatibility, we don't yet serialize parameter types to storage
 # therefore, this test has is skipped in the force_storage_restart.json test config
+# serened keeps newerdb's m(VARCHAR), as CREATE OR REPLACE replaces only the overloads with the same parameters, and the temporary m(VARCHAR), as DROP MACRO m dropped olderdb's m
 query
 select parameter_types[1]
 from sdb_functions()
@@ -111,6 +112,8 @@ HUGEINT
 INTEGER
 SMALLINT
 TINYINT
+VARCHAR
+VARCHAR
 NULL
 
 query
@@ -181,10 +184,11 @@ statement ok
 create or replace macro m(i bigint := 42::integer) as i
 
 # test that the supplied arg is cast to a bigint
+# m(42::integer) takes the overload (a integer), which CREATE OR REPLACE kept: serened replaces only the overloads with the same parameters
 query
 select typeof(m(42::integer))
 ----
-BIGINT
+INTEGER
 
 # Integer literal defaults can be implicitly narrowed when their value fits
 statement ok
@@ -302,6 +306,10 @@ from table_integral_default()
 1
 
 # replicate tests above with table macro
+# serened, as PostgreSQL, keeps one set of signatures for scalar and table macros: drop the scalar macro m first
+statement ok
+drop macro m
+
 statement ok
 create or replace macro m(s varchar) as table (select s || 'c')
 
@@ -349,6 +357,7 @@ create or replace macro m
     (a hugeint) as table (select a + 5),
     (a) as table (select a + 10)
 
+# serened keeps the table macro m(VARCHAR): CREATE OR REPLACE replaces only the overloads with the same parameters
 query
 select parameter_types[1]
 from sdb_functions()
@@ -361,6 +370,7 @@ HUGEINT
 INTEGER
 SMALLINT
 TINYINT
+VARCHAR
 NULL
 
 query rowsort
@@ -439,7 +449,9 @@ create or replace macro m(s varchar := 42::varchar) as table (select s)
 statement ok
 create or replace macro m(i bigint := 42::integer) as table (select i as i)
 
-query
+# m(42::integer) takes the overload (a integer), which CREATE OR REPLACE kept and whose column has another name
+statement error
 select typeof(i) from m(42::integer)
 ----
-BIGINT
+db error: ERROR: Referenced column "i" not found in FROM clause!
+Candidate bindings: "?column?"

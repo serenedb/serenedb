@@ -81,11 +81,12 @@ constexpr std::string_view kBackupsDir = "backups";
 std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
                                         const ServerDirectory& layout) {
   const auto path = fs.JoinPath(layout.directory, kOwnerFile);
-  if (!fs.FileExists(path)) {
+  const auto content =
+    irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+  if (!content) {
     return std::nullopt;
   }
-  auto owner = UniqueId::FromBytes(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path));
+  auto owner = UniqueId::FromBytes(*content);
   if (!owner) {
     SDB_FATAL(STARTUP, "'", path,
               "' is damaged: it must hold the last 16 bytes of the ",
@@ -575,10 +576,12 @@ void InitCatalog(const CatalogStart& start) {
       TakeServerOwner(fs, layout, opened.wal_id,
                       opened.owner == OwnerStart::kReplaced);
     }
-    fs.CreateDirectoryExtended(layout.StoreDir(),
-                               {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
-                                .sync = true,
-                                .owner_only = true});
+    if (opened.created || !layout.Remote()) {
+      fs.CreateDirectoryExtended(
+        layout.StoreDir(), {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                            .sync = true,
+                            .owner_only = true});
+    }
     if (clean) {
       log->Append(StartupRecord());
     }

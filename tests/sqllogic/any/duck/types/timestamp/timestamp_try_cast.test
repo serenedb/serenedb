@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test timestamp try cast
@@ -90,8 +89,9 @@ select try_cast('294247-01-10 04:00:54.775807' as timestamp)
 ----
 NULL
 
+# read as text: a binary timestamp, which the extended protocol sends, counts from 2000 and reaches back only to about 290278 BC
 query
-select try_cast('290309-12-22 (BC) 00:00:00' as timestamp)
+select try_cast('290309-12-22 (BC) 00:00:00' as timestamp)::VARCHAR
 ----
 290309-12-22 (BC) 00:00:00
 

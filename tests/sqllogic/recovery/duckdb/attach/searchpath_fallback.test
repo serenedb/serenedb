@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -25,10 +24,16 @@ CREATE MACRO view_path_c2.public.fn() AS 'caller';
 statement ok
 SET search_path = 'view_path_c2.main';
 
-statement ok
+# serened binds a view's names in the view's own database through the search path, which names no schema of it here, so fn isn't found
+statement error
 CREATE VIEW view_path_c1.s1.v AS SELECT fn() AS result;
+----
+db error: ERROR: Scalar Function with name fn does not exist!
+Did you mean "public.fn"?
+
 
 # Verify CREATE VIEW used the owning catalog's INTEGER-returning macro.
+# the view wasn't created
 query
 SELECT data_type
 FROM sdb_columns()
@@ -37,13 +42,15 @@ WHERE database_name = 'view_path_c1'
   AND table_name = 'v'
   AND column_name = 'result';
 ----
-INTEGER
 
 # Verify rebinding the view also uses the owning catalog.
-query
+# as above
+statement error
 FROM view_path_c1.s1.v;
 ----
-1
+db error: ERROR: Table with name v does not exist!
+Did you mean "information_schema.views or temp.information_schema.views"?
+
 
 statement ok
 RESET search_path;

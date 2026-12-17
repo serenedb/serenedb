@@ -24,6 +24,7 @@
 
 #include <bitset>
 #include <iresearch/common/vector_size.hpp>
+#include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
@@ -455,7 +456,7 @@ void ForEachSegmentKey(
     std::unique_ptr<const irs::DocumentMask> merged;
     const irs::DocumentMask* gone = nullptr;
     irs::SeekTermIterator::ptr terms;
-    irs::TermPostings::ptr postings;
+    irs::PostingsCursor::ptr postings;
   };
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
@@ -474,7 +475,7 @@ void ForEachSegmentKey(
       range.from.empty()
         ? terms->next()
         : terms->seek_ge(Bytes(range.from)) != irs::SeekResult::End;
-    if (positioned) {
+    if (positioned && (range.to.empty() || Chars(terms->value()) < range.to)) {
       const auto* deleted = segment.sub.Deleted();
       std::unique_ptr<const irs::DocumentMask> merged;
       if (deleted && segment.removed) {
@@ -485,9 +486,12 @@ void ForEachSegmentKey(
       }
       const auto* gone =
         merged ? merged.get() : (deleted ? deleted : segment.removed);
+      auto postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
       heap.push_back(cursors.size());
-      cursors.push_back(
-        {.merged = std::move(merged), .gone = gone, .terms = std::move(terms)});
+      cursors.push_back({.merged = std::move(merged),
+                         .gone = gone,
+                         .terms = std::move(terms),
+                         .postings = std::move(postings)});
     }
   }
   const auto later = [&](size_t lhs, size_t rhs) {
@@ -511,8 +515,7 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings = cursor.terms->ReusePostings(irs::IndexFeatures::None,
-                                                    std::move(cursor.postings));
+      cursor.postings->Reset(cursor.terms->cookie());
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
       while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
         rows += n - gone.CountMasked(docs, n);

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
+#include <iresearch/common/path.hpp>
 #include <iresearch/store/storage.hpp>
 #include <utility>
 
@@ -37,7 +38,7 @@ Pins& Pins::Get() {
 }
 
 void Pins::Load(duckdb::FileSystem& fs, const std::string& backups) {
-  if (!fs.DirectoryExists(backups)) {
+  if (!duckdb::Path::IsRemote(backups) && !fs.DirectoryExists(backups)) {
     return;
   }
   std::vector<std::string> names;

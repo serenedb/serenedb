@@ -96,9 +96,6 @@ class KeysIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -124,7 +121,8 @@ class KeysIterator : public irs::TermOnlyIterator {
 
 class KeysReader final : public irs::BasicTermReader {
  public:
-  explicit KeysReader(std::span<const bstring> keys) noexcept : _keys{keys} {
+  explicit KeysReader(std::span<const bstring> keys) noexcept
+    : _it{keys}, _keys{keys} {
     const auto width = keys.front().size();
     key_width = absl::c_all_of(
                   keys, [&](const bstring& key) { return key.size() == width; })
@@ -132,10 +130,7 @@ class KeysReader final : public irs::BasicTermReader {
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, KeysIterator>(
-      _keys);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final { return {}; }
 
@@ -164,6 +159,7 @@ class KeysReader final : public irs::BasicTermReader {
   }
 
  private:
+  mutable KeysIterator _it;
   std::span<const bstring> _keys;
 };
 

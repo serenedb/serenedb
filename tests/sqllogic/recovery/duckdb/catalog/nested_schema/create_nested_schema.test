@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -35,25 +34,27 @@ CREATE SCHEMA s1.child.grandchild;
 statement ok
 CREATE SCHEMA db2.s3.s3child;
 
+# DuckDB's memory catalog is the test's database, whose name changes from run to run and sorts before db2
 query
 SELECT database_name, schema_name, parent_schema, parent_schema_oid IS NULL
 FROM sdb_schemas()
 WHERE schema_name IN ('s1','s2','s3','child','child2','grandchild','s3child')
 ORDER BY database_name, schema_name;
 ----
+<slt:ignore>	child	s1	f
+<slt:ignore>	child2	s1	f
+<slt:ignore>	grandchild	child	f
+<slt:ignore>	s1	NULL	t
+<slt:ignore>	s2	NULL	t
 db2	s3	NULL	t
 db2	s3child	s3	f
-memory	child	s1	f
-memory	child2	s1	f
-memory	grandchild	child	f
-memory	s1	NULL	t
-memory	s2	NULL	t
 
 # the parent_schema_oid points at the parent schema's oid
+# DuckDB's memory catalog is the test's database
 query
 SELECT p.oid = c.parent_schema_oid
 FROM sdb_schemas() c, sdb_schemas() p
-WHERE c.schema_name = 'child' AND p.schema_name = 's1' AND p.database_name = 'memory';
+WHERE c.schema_name = 'child' AND p.schema_name = 's1' AND p.database_name = '${__DATABASE__}';
 ----
 t
 

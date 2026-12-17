@@ -713,7 +713,7 @@ TEST(lazy_bitset_test, fills_only_as_far_as_asked) {
 
   size_t windows = 0;
   irs::detail::LazyBitset set{
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows), kDocs,
+    std::make_unique<WindowFill>(MakeSet(kDocs, docs), windows), kDocs,
     irs::MakeGenericDocsMask(nullptr)};
 
   ASSERT_EQ(0, windows);
@@ -752,7 +752,7 @@ TEST(lazy_bitset_test, skips_the_windows_it_holds_nothing_in) {
 
   size_t windows = 0;
   irs::detail::LazyBitset set{
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows), kDocs,
+    std::make_unique<WindowFill>(MakeSet(kDocs, docs), windows), kDocs,
     irs::MakeGenericDocsMask(nullptr)};
 
   // The segment spans three windows, the middle one holds nothing, and two
@@ -772,8 +772,7 @@ TEST(lazy_bitset_test, unfilled_windows_read_empty_over_reused_memory) {
   const std::vector<irs::doc_id_t> docs{3, 60000};
 
   size_t windows = 0;
-  auto node =
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows);
+  auto node = std::make_unique<WindowFill>(MakeSet(kDocs, docs), windows);
   {
     irs::detail::BitsetStorage dirty{kDocs, irs::memory::kAllocateOnly};
     std::fill_n(dirty.Words(), dirty.Alloc(), ~uint64_t{0});
@@ -793,8 +792,7 @@ TEST(lazy_bitset_test, skipped_windows_read_empty_over_reused_memory) {
   const std::vector<irs::doc_id_t> docs{3, 20000, 70000};
 
   size_t windows = 0;
-  auto node =
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows);
+  auto node = std::make_unique<WindowFill>(MakeSet(kDocs, docs), windows);
   {
     irs::detail::BitsetStorage dirty{kDocs, irs::memory::kAllocateOnly};
     std::fill_n(dirty.Words(), dirty.Alloc(), ~uint64_t{0});
@@ -816,8 +814,7 @@ TEST(lazy_bitset_test, gaps_and_skips_read_empty_over_reused_memory) {
   const std::vector<irs::doc_id_t> docs{3, 20000, 20001, 70000, 99999};
 
   size_t windows = 0;
-  auto node =
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows);
+  auto node = std::make_unique<WindowFill>(MakeSet(kDocs, docs), windows);
   {
     irs::detail::BitsetStorage dirty{kDocs, irs::memory::kAllocateOnly};
     std::fill_n(dirty.Words(), dirty.Alloc(), ~uint64_t{0});

@@ -623,6 +623,8 @@ AREAS = [
      "serened drops a column beside a UNIQUE constraint on another column, as PostgreSQL does"),
     ("issues/rigger/zonemap_column_out_of_range.test", "sdb",
      "serened's rowid holds the row's storage segment in its upper 32 bits"),
+    ("types/struct/struct_case_insensitivity.test", "sdb",
+     "serened matches a quoted name only in its own case, as PostgreSQL does"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")

@@ -293,6 +293,7 @@ struct ICUStrptime : public ICUDateFunc {
 				throw InvalidInputException("strptime format list must not be empty");
 			}
 			std::vector<StrpTimeFormat> formats;
+			formats.reserve(children.size());
 			for (const auto &child : children) {
 				format_string = child.ToString();
 				format.format_specifier = format_string;

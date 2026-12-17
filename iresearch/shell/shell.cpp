@@ -1307,6 +1307,7 @@ std::vector<std::string> ShellState::TableColumnList(const char *zTab) {
 	if (query_result->HasError()) {
 		return result;
 	}
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		result.push_back(row.GetValue<std::string>(0));
 	}
@@ -2377,6 +2378,7 @@ GROUP BY ALL;
 		return MetadataResult::FAIL;
 	}
 	std::vector<ShellTableInfo> result;
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ShellTableInfo table;
 		table.database_name = row.GetValue<std::string>(0);
@@ -2384,7 +2386,9 @@ GROUP BY ALL;
 		table.table_name = row.GetValue<std::string>(2);
 
 		auto column_val = row.GetBaseValue(3);
-		for (auto &column_entry : duckdb::ListValue::GetChildren(column_val)) {
+		auto &column_entries = duckdb::ListValue::GetChildren(column_val);
+		table.columns.reserve(column_entries.size());
+		for (auto &column_entry : column_entries) {
 			ShellColumnInfo column;
 			auto &struct_children = duckdb::StructValue::GetChildren(column_entry);
 			column.column_name = struct_children[0].GetValue<std::string>();
@@ -2413,7 +2417,9 @@ static std::vector<std::string> ManualStringList(const duckdb::Value &value) {
 	if (value.IsNull()) {
 		return result;
 	}
-	for (auto &child : duckdb::ListValue::GetChildren(value)) {
+	auto &children = duckdb::ListValue::GetChildren(value);
+	result.reserve(children.size());
+	for (auto &child : children) {
 		result.push_back(child.IsNull() ? "" : child.ToString());
 	}
 	return result;
@@ -2467,6 +2473,7 @@ ORDER BY function_name, function_type, database_name, schema_name, length(parame
 	}
 
 	std::vector<ManualItem> items;
+	items.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ManualItem item;
 		item.function_name = row.GetValue<std::string>(0);
@@ -2500,6 +2507,7 @@ LIMIT 5)");
 			    suggest_prepared->Execute(name_pattern.c_str(), database_pattern.c_str(), schema_pattern.c_str());
 			if (!suggest_result->HasError()) {
 				std::vector<std::string> suggestions;
+				suggestions.reserve(suggest_result->RowCount());
 				for (auto &row : *suggest_result) {
 					suggestions.push_back(row.GetValue<std::string>(0));
 				}
@@ -2656,6 +2664,7 @@ SELECT DISTINCT display_name FROM disambiguated ORDER BY display_name
 		PrintDatabaseError(query_result->GetError());
 	}
 	std::vector<std::string> result;
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		result.push_back(row.GetValue<std::string>(0));
 	}
@@ -2718,6 +2727,7 @@ SuccessState ShellState::ShowDatabases() {
 	}
 	ShellTableInfo result;
 	result.table_name = "databases";
+	result.columns.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ShellColumnInfo column;
 		// database name

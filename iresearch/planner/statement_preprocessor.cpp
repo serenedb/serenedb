@@ -354,6 +354,7 @@ std::vector<std::unique_ptr<SQLStatement>> StatementPreprocessor::ExpandImport(c
 		for (auto &statement : parser.statements) {
 			if (loads && statement->type == StatementType::COPY_STATEMENT) {
 				auto &info = *statement->Cast<CopyStatement>().info;
+				info.GetQualifiedNameMutable().ShowMainSchema();
 				info.file_path = fs.JoinPath(import.directory, fs.ExtractName(info.file_path));
 				statement->query = statement->ToString();
 			}

@@ -26,6 +26,7 @@
 #include <bit>
 #include <span>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -121,6 +122,8 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     r.base = slots - uint64_t{r.first_doc} * bytes;
     r.window = _windows.size();
     const uint64_t window_bytes = (uint64_t{1} << kNormWindowShift) * bytes;
+    irs::containers::ReserveMore(_windows,
+                                 size == 0 ? 0 : (size - 1) / window_bytes + 1);
     for (uint64_t at = 0; at < size; at += window_bytes) {
       _windows.emplace_back(slots + at, std::min(window_bytes, size - at));
     }

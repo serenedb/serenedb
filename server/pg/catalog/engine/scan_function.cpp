@@ -31,6 +31,7 @@
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/node_statistics.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "catalog/entry/system_table.h"
@@ -186,6 +187,8 @@ std::unique_ptr<duckdb::FunctionData> SystemFunctionBind(
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
   const auto& table = input.info->Cast<SystemFunctionInfo>().table;
+  irs::containers::ReserveMore(types, table.Columns().LogicalColumnCount());
+  irs::containers::ReserveMore(names, table.Columns().LogicalColumnCount());
   for (const auto& column : table.Columns().Logical()) {
     types.emplace_back(column.Type());
     names.emplace_back(column.Name());

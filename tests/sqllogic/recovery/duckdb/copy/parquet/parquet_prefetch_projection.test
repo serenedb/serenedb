@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -28,6 +27,10 @@ COPY (
     FROM RANGE(8192) t(i)
 ) TO '${__TEST_DIR__}/rgo_proj.parquet' (ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER FALSE)
 
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory'
+
 statement ok
 CALL enable_logging('ParquetPrefetch')
 
@@ -37,16 +40,17 @@ FROM read_parquet('${__TEST_DIR__}/rgo_proj.parquet')
 WHERE a >= 0 AND b >= 0
 
 # We are requesting 4 consecutive columns as filtes and projections, the fitler is not fully selective
+# the import had quoted the inner lists of prefetch_groups, a list of lists
 query
 SELECT row_group_id, fully_filtered, strategy, prefetch_groups
 FROM sdb_logs_parsed('ParquetPrefetch')
 WHERE file_path LIKE '%rgo_proj.parquet'
 ORDER BY row_group_id
 ----
-0	f	column_wise_eager	{"{a,b,g,d}"}
-1	f	column_wise_eager	{"{a,b,g,d}"}
-2	f	column_wise_eager	{"{a,b,g,d}"}
-3	f	column_wise_eager	{"{a,b,g,d}"}
+0	f	column_wise_eager	{{a,b,g,d}}
+1	f	column_wise_eager	{{a,b,g,d}}
+2	f	column_wise_eager	{{a,b,g,d}}
+3	f	column_wise_eager	{{a,b,g,d}}
 
 statement ok
 CALL truncate_sdb_logs()
@@ -72,16 +76,17 @@ FROM read_parquet('${__TEST_DIR__}/rgo_proj_gap.parquet')
 WHERE a >= 0 AND c >= 0
 
 # We are requesting 3 consecutive columns as filtes projections, and onde column with a big gap, we get two groups
+# as above
 query
 SELECT row_group_id, fully_filtered, strategy, prefetch_groups
 FROM sdb_logs_parsed('ParquetPrefetch')
 WHERE file_path LIKE '%rgo_proj_gap.parquet'
 ORDER BY row_group_id
 ----
-0	f	column_wise_eager	{"{a,b,c}","{j}"}
-1	f	column_wise_eager	{"{a,b,c}","{j}"}
-2	f	column_wise_eager	{"{a,b,c}","{j}"}
-3	f	column_wise_eager	{"{a,b,c}","{j}"}
+0	f	column_wise_eager	{{a,b,c},{j}}
+1	f	column_wise_eager	{{a,b,c},{j}}
+2	f	column_wise_eager	{{a,b,c},{j}}
+3	f	column_wise_eager	{{a,b,c},{j}}
 
 statement ok
 CALL truncate_sdb_logs()
@@ -93,13 +98,14 @@ WHERE a >= 0 AND c >= 0
 
 # We are requesting 2 close enough columns, with a small gap as filters, and onde column with a big gap, we get two groups
 # The gap column gets shown as **
+# as above
 query
 SELECT row_group_id, fully_filtered, strategy, prefetch_groups
 FROM sdb_logs_parsed('ParquetPrefetch')
 WHERE file_path LIKE '%rgo_proj_gap.parquet'
 ORDER BY row_group_id
 ----
-0	f	column_wise_eager	{"{a,*b*,c}","{j}"}
-1	f	column_wise_eager	{"{a,*b*,c}","{j}"}
-2	f	column_wise_eager	{"{a,*b*,c}","{j}"}
-3	f	column_wise_eager	{"{a,*b*,c}","{j}"}
+0	f	column_wise_eager	{{a,*b*,c},{j}}
+1	f	column_wise_eager	{{a,*b*,c},{j}}
+2	f	column_wise_eager	{{a,*b*,c},{j}}
+3	f	column_wise_eager	{{a,*b*,c},{j}}

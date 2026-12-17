@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_scan_planning.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
@@ -194,6 +195,7 @@ static IcebergDataFile ConvertContentFile(const rest_api_objects::ContentFile &s
 		    "Iceberg server-side scan-planning returned %d partition values for spec %d, expected %d",
 		    source.partition.size(), source.spec_id, fields.size());
 	}
+	irs::containers::ReserveMore(result.partition_info, fields.size());
 	for (idx_t i = 0; i < fields.size(); i++) {
 		auto column = metadata.FindColumnByFieldId(NumericCast<int32_t>(fields[i].source_id));
 		auto &field = fields[i];
@@ -257,6 +259,8 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
                         PlanningAccumulator &result) {
 	std::vector<idx_t> local_delete_indexes;
 	if (tasks.delete_files) {
+		local_delete_indexes.reserve(tasks.delete_files->size());
+		irs::containers::ReserveMore(result.delete_files, tasks.delete_files->size());
 		for (auto &delete_file : *tasks.delete_files) {
 			local_delete_indexes.push_back(result.delete_files.size());
 			result.delete_files.push_back(ConvertDeleteFile(delete_file, metadata));
@@ -264,10 +268,12 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
 	}
 
 	if (tasks.file_scan_tasks) {
+		irs::containers::ReserveMore(result.file_tasks, tasks.file_scan_tasks->size());
 		for (auto &file_task : *tasks.file_scan_tasks) {
 			PlannedFileTask task;
 			task.data_file = ConvertDataFile(file_task.data_file, metadata);
 			if (file_task.delete_file_references) {
+				irs::containers::ReserveMore(task.delete_file_references, file_task.delete_file_references->size());
 				for (auto reference : *file_task.delete_file_references) {
 					if (reference < 0) {
 						throw InvalidInputException("Iceberg REST delete-file reference must be non-negative");
@@ -396,6 +402,7 @@ static std::vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const
 
 	std::vector<IcebergManifestListEntry> result;
 	int64_t next_row_id = 0;
+	result.reserve(by_spec.size());
 	for (auto &entry : by_spec) {
 		auto manifest_metadata = IcebergManifestMetadata::FromTableMetadata(metadata, content, entry.first);
 		auto manifest = IcebergManifestListEntry::CreateFromEntries(fs, sequence_number, metadata, manifest_metadata,

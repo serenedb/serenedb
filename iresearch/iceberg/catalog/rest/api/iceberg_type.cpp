@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 
 #include "iresearch/common/string_util.hpp"
@@ -323,6 +324,7 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std
 		rest_type.struct_type->type = "struct";
 		auto &children = StructType::GetChildTypes(type);
 
+		irs::containers::ReserveMore(rest_type.struct_type->fields, children.size());
 		for (idx_t i = 0; i < children.size(); i++) {
 			auto &child = children[i];
 			auto &child_name = child.first;

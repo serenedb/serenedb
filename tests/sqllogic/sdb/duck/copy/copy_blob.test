@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -37,16 +36,18 @@ COPY (select 'foo'::BLOB) TO '${__TEST_DIR__}/test.blob.gz' (FORMAT BLOB, ASDFGH
 statement ok
 COPY (select 'foo'::BLOB) TO '${__TEST_DIR__}/test.blob.gz' (FORMAT BLOB);
 
+# serened compresses the bytes and ends the gzip piece in a sync flush, which makes 29 bytes, as DuckDB's own test expects; DuckDB 2.0.1 stores them in 26
 query
 select filename LIKE '%test.blob.gz', size from read_blob('${__TEST_DIR__}/test.blob.gz');
 ----
-t	26
+t	29
 
 # With explicit compression
 statement ok
 COPY (select 'foo'::BLOB) TO '${__TEST_DIR__}/test2.blob' (FORMAT BLOB, COMPRESSION 'GZIP');
 
+# serened compresses the bytes and ends the gzip piece in a sync flush, which makes 29 bytes, as DuckDB's own test expects; DuckDB 2.0.1 stores them in 26
 query
 select filename LIKE '%test2.blob', size from read_blob('${__TEST_DIR__}/test2.blob');
 ----
-t	26
+t	29

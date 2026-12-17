@@ -50,6 +50,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text::onpair {
@@ -452,6 +453,7 @@ void Codec::Finalize() {
   }
   _chains.resize(n);
   _stack.clear();
+  irs::containers::ReserveMore(_stack, n);
   for (uint32_t t = 0; t < n; ++t) {
     const std::string_view token = _tokens[t];
     while (!_stack.empty() && !token.starts_with(_tokens[_stack.back()])) {

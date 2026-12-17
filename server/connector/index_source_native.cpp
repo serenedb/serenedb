@@ -33,6 +33,7 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -83,6 +84,7 @@ NativeIndexSource::NativeIndexSource(
   }
   if (HasDerivedColumns()) {
     std::vector<duckdb::LogicalType> types;
+    types.reserve(_source->GetColumnIds().size());
     for (const auto& column : _source->GetColumnIds()) {
       types.push_back(_source->GetColumnType(column));
     }
@@ -164,6 +166,7 @@ void NativeIndexSource::BindFiles(
         duckdb::LogicalType::VARCHAR}});
     std::vector<duckdb::Value> paths;
     paths.reserve(files.size());
+    irs::containers::ReserveMore(_paths, files.size());
     for (const auto* file : files) {
       _file_positions.emplace(file->file_id, _paths.size());
       _paths.push_back(file->path);

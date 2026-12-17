@@ -7,6 +7,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "utf8proc_wrapper.hpp"
 
@@ -172,6 +173,7 @@ public:
 			lines.push_back(pad);
 			return;
 		}
+		irs::containers::ReserveMore(lines, wrapped.size());
 		for (auto &chunk : wrapped) {
 			lines.push_back(absl::StrCat(pad, chunk));
 		}
@@ -187,6 +189,7 @@ public:
 		}
 		lines.push_back(absl::StrCat(MarkerPrefix(level, marker), wrapped[0]));
 		const std::string pad(indent, ' ');
+		irs::containers::ReserveMore(lines, wrapped.size() - 1);
 		for (idx_t i = 1; i < wrapped.size(); i++) {
 			lines.push_back(absl::StrCat(pad, wrapped[i]));
 		}
@@ -473,6 +476,7 @@ std::string RenderManualPage(const std::vector<ManualItem> &items, idx_t content
 
 		// number this frame's items; group descriptions/examples so numbering can react to them
 		std::vector<NumberedItem> numbered;
+		numbered.reserve(frame.items.size());
 		for (const auto &item : frame.items) {
 			numbered.emplace_back(numbered.size() + 1, item);
 		}

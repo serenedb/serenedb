@@ -149,6 +149,7 @@ std::vector<std::string> IndexAttributeNames(
   const R& attnums,
   std::span<const duckdb::ParsedExpression* const> expressions) {
   std::vector<std::string> names;
+  names.reserve(attnums.size());
   for (const int16_t attnum : attnums) {
     const auto base =
       attnum == 0 ? IndexExpressionName(*expressions[names.size()])

@@ -1,4 +1,5 @@
 #include "iresearch/json/json_engine.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/json/json_functions.hpp"
 
 #include "absl/cleanup/cleanup.h"
@@ -570,6 +571,7 @@ void JsonScanGlobal::PlanDirect() {
 	walk_steps.resize(walk.size());
 	for (idx_t i = 0; i < walk.size(); i++) {
 		column_walk[walk[i].column].push_back(i);
+		irs::containers::ReserveMore(walk_steps[i], walk[i].path.size());
 		for (const auto &key : walk[i].path) {
 			walk_steps[i].push_back(JSONPathStep::Key(key, !walk[i].text));
 		}
@@ -1977,6 +1979,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> surviv
 	const bool decode = global.direct && !columns.column_ids.empty();
 	std::vector<Vector *> vectors;
 	if (decode) {
+		vectors.reserve(columns.column_ids.size());
 		for (auto column : columns.column_ids) {
 			vectors.push_back(&output.data[column]);
 		}

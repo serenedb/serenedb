@@ -92,8 +92,10 @@ SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y,
 {a,c}
 
 # combine_aggr across groups, including a NULL state
+# b and c tie, and their order follows the order the UNION ALL's branches arrive in, which serened doesn't fix
+# (https://github.com/serenedb/serenedb/issues/2105): sort the list
 query
-SELECT finalize(combine_aggr(s)) FROM (
+SELECT list_sort(finalize(combine_aggr(s))) FROM (
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (VALUES ('a'), ('b'), ('a')) t(x)
     UNION ALL
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (VALUES ('a'), ('c')) t(x)

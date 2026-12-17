@@ -41,7 +41,7 @@ public:
 	}
 
 	idx_t InitialThreads() const override {
-		return scan ? scan->ranges->InitialThreads(max_threads) : max_threads;
+		return scan ? scan->ranges->InitialThreads() : NumericLimits<idx_t>::Maximum();
 	}
 
 public:

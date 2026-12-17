@@ -91,7 +91,7 @@ public:
 	}
 
 	virtual idx_t InitialThreads() const {
-		return MaxThreads();
+		return NumericLimits<idx_t>::Maximum();
 	}
 
 	virtual bool ResetForReuse(ClientContext &context) {

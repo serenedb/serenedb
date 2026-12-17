@@ -254,7 +254,7 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 	}
 
 	idx_t InitialThreads() const override {
-		return MinValue(initial_threads, max_threads);
+		return initial_threads;
 	}
 
 	bool CanRemoveColumns() const {

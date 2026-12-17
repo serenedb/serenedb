@@ -151,7 +151,7 @@ public:
 	}
 
 	virtual idx_t InitialThreads() {
-		return MaxThreads();
+		return NumericLimits<idx_t>::Maximum();
 	}
 
 	virtual bool SupportsReuse() const {

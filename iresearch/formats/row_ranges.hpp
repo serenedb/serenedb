@@ -208,7 +208,7 @@ public:
 		return range_count.load(std::memory_order_acquire);
 	}
 	idx_t MaxThreads(ClientContext &context) const;
-	idx_t InitialThreads(idx_t max_threads) const;
+	idx_t InitialThreads() const;
 	bool Intake() const {
 		return intake;
 	}

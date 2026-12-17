@@ -157,9 +157,7 @@ class BinaryRanges {
     return _ranges->MaxThreads(context);
   }
 
-  duckdb::idx_t InitialThreads(duckdb::idx_t max_threads) const {
-    return _ranges->InitialThreads(max_threads);
-  }
+  duckdb::idx_t InitialThreads() const { return _ranges->InitialThreads(); }
 
   std::unique_ptr<duckdb::RowLookup> Lookup() const {
     return std::make_unique<duckdb::RowLookup>(*_ranges);
@@ -491,7 +489,7 @@ struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::idx_t MaxThreads() const final { return max_threads; }
 
   duckdb::idx_t InitialThreads() const final {
-    return ranges->InitialThreads(max_threads);
+    return ranges->InitialThreads();
   }
 
   irs::pg::CopyInTarget target;

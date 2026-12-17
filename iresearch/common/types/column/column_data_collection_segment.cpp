@@ -29,16 +29,18 @@ void ColumnDataCollectionSegment::Reset() {
 	heap->GetAllocator().Reset();
 }
 
-idx_t ColumnDataCollectionSegment::GetDataSize(idx_t type_size) {
-	return AlignValue(type_size * STANDARD_VECTOR_SIZE);
+idx_t ColumnDataCollectionSegment::GetDataSize(idx_t type_size, idx_t capacity) {
+	return AlignValue(type_size * capacity);
 }
 
-validity_t *ColumnDataCollectionSegment::GetValidityPointerForWriting(data_ptr_t base_ptr, idx_t type_size) {
-	return reinterpret_cast<validity_t *>(base_ptr + GetDataSize(type_size));
+validity_t *ColumnDataCollectionSegment::GetValidityPointerForWriting(data_ptr_t base_ptr, idx_t type_size,
+                                                                     idx_t capacity) {
+	return reinterpret_cast<validity_t *>(base_ptr + GetDataSize(type_size, capacity));
 }
 
-validity_t *ColumnDataCollectionSegment::GetValidityPointer(data_ptr_t base_ptr, idx_t type_size, idx_t count) {
-	auto validity_mask = reinterpret_cast<validity_t *>(base_ptr + GetDataSize(type_size));
+validity_t *ColumnDataCollectionSegment::GetValidityPointer(data_ptr_t base_ptr, idx_t type_size, idx_t capacity,
+                                                            idx_t count) {
+	auto validity_mask = reinterpret_cast<validity_t *>(base_ptr + GetDataSize(type_size, capacity));
 
 	// Optimized check to see if all entries are valid
 	for (idx_t i = 0; i < (count / ValidityMask::BITS_PER_VALUE); i++) {
@@ -59,15 +61,16 @@ validity_t *ColumnDataCollectionSegment::GetValidityPointer(data_ptr_t base_ptr,
 }
 
 VectorDataIndex ColumnDataCollectionSegment::AllocateVectorInternal(const LogicalType &type, ChunkMetaData &chunk_meta,
-                                                                    ChunkManagementState *chunk_state) {
+                                                                    ChunkManagementState *chunk_state, idx_t capacity) {
 	VectorMetaData meta_data;
 	meta_data.count = 0;
+	meta_data.capacity = NumericCast<uint16_t>(capacity);
 
 	auto internal_type = type.InternalType();
 	auto struct_or_array = internal_type == PhysicalType::STRUCT || internal_type == PhysicalType::ARRAY;
 	auto type_size = struct_or_array ? 0 : GetTypeIdSize(internal_type);
 
-	const auto allocation_size = GetDataSize(type_size) + ValidityMask::STANDARD_MASK_SIZE;
+	const auto allocation_size = GetDataSize(type_size, capacity) + ValidityMask::ValidityMaskSize(capacity);
 	allocator->AllocateData(allocation_size, meta_data.block_id, meta_data.offset, chunk_state);
 	total_allocated += allocation_size;
 	if (allocator->GetType() == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR ||
@@ -82,8 +85,8 @@ VectorDataIndex ColumnDataCollectionSegment::AllocateVectorInternal(const Logica
 
 VectorDataIndex ColumnDataCollectionSegment::AllocateVector(const LogicalType &type, ChunkMetaData &chunk_meta,
                                                             ChunkManagementState *chunk_state,
-                                                            VectorDataIndex prev_index) {
-	auto index = AllocateVectorInternal(type, chunk_meta, chunk_state);
+                                                            VectorDataIndex prev_index, idx_t capacity) {
+	auto index = AllocateVectorInternal(type, chunk_meta, chunk_state, capacity);
 	if (prev_index.IsValid()) {
 		GetVectorData(prev_index).next_data = index;
 	}
@@ -96,7 +99,8 @@ VectorDataIndex ColumnDataCollectionSegment::AllocateVector(const LogicalType &t
 			if (prev_index.IsValid()) {
 				prev_child_index = GetChildIndex(GetVectorData(prev_index).child_index, child_idx);
 			}
-			auto child_index = AllocateVector(child_types[child_idx].second, chunk_meta, chunk_state, prev_child_index);
+			auto child_index =
+			    AllocateVector(child_types[child_idx].second, chunk_meta, chunk_state, prev_child_index, capacity);
 			SetChildIndex(base_child_index, child_idx, child_index);
 		}
 		GetVectorData(index).child_index = base_child_index;
@@ -135,7 +139,7 @@ VectorDataIndex ColumnDataCollectionSegment::AllocateStringHeap(idx_t size, Chun
 	return index;
 }
 
-void ColumnDataCollectionSegment::AllocateNewChunk(ChunkManagementState &chunk_state) {
+void ColumnDataCollectionSegment::AllocateNewChunk(ChunkManagementState &chunk_state, idx_t capacity) {
 	if (!chunk_data.empty()) {
 		chunk_data.back().allocation_size = total_allocated - last_chunk_total_allocated;
 	}
@@ -143,12 +147,63 @@ void ColumnDataCollectionSegment::AllocateNewChunk(ChunkManagementState &chunk_s
 
 	ChunkMetaData meta_data;
 	meta_data.count = 0;
+	meta_data.capacity = NumericCast<uint16_t>(capacity);
 	meta_data.vector_data.reserve(types.size());
 	for (idx_t i = 0; i < types.size(); i++) {
-		auto vector_idx = AllocateVector(types[i], meta_data, &chunk_state);
+		auto vector_idx = AllocateVector(types[i], meta_data, &chunk_state, VectorDataIndex(), capacity);
 		meta_data.vector_data.push_back(vector_idx);
 	}
 	chunk_data.push_back(std::move(meta_data));
+}
+
+void ColumnDataCollectionSegment::GrowChunk(idx_t chunk_index, ChunkManagementState &chunk_state) {
+	auto &chunk = chunk_data[chunk_index];
+	for (idx_t i = 0; i < types.size(); i++) {
+		GrowVector(types[i], chunk, chunk.vector_data[i], chunk_state);
+	}
+	chunk.capacity = STANDARD_VECTOR_SIZE;
+}
+
+void ColumnDataCollectionSegment::GrowVector(const LogicalType &type, ChunkMetaData &chunk_meta, VectorDataIndex index,
+                                             ChunkManagementState &chunk_state) {
+	const auto internal_type = type.InternalType();
+	const auto struct_or_array = internal_type == PhysicalType::STRUCT || internal_type == PhysicalType::ARRAY;
+	const auto type_size = struct_or_array ? 0 : GetTypeIdSize(internal_type);
+	const auto allocation_size = GetDataSize(type_size, STANDARD_VECTOR_SIZE) + ValidityMask::STANDARD_MASK_SIZE;
+	uint32_t block_id;
+	uint32_t offset;
+	allocator->AllocateData(allocation_size, block_id, offset, &chunk_state);
+	total_allocated += allocation_size;
+	if (allocator->GetType() == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR ||
+	    allocator->GetType() == ColumnDataAllocatorType::HYBRID) {
+		chunk_meta.block_ids.insert(block_id);
+	}
+
+	auto &vdata = GetVectorData(index);
+	const auto old_ptr = allocator->GetDataPointer(chunk_state, vdata.block_id, vdata.offset);
+	const auto new_ptr = allocator->GetDataPointer(chunk_state, block_id, offset);
+	memcpy(new_ptr, old_ptr, vdata.count * type_size);
+	ValidityMask validity(GetValidityPointerForWriting(new_ptr, type_size, STANDARD_VECTOR_SIZE), STANDARD_VECTOR_SIZE);
+	validity.SetAllValid(STANDARD_VECTOR_SIZE);
+	if (const auto old_validity = GetValidityPointer(old_ptr, type_size, vdata.capacity, vdata.count)) {
+		const ValidityMask old_mask(old_validity, vdata.capacity);
+		for (idx_t row = 0; row < vdata.count; row++) {
+			if (!old_mask.RowIsValid(row)) {
+				validity.SetInvalid(row);
+			}
+		}
+	}
+	vdata.block_id = block_id;
+	vdata.offset = offset;
+	vdata.capacity = STANDARD_VECTOR_SIZE;
+
+	if (internal_type == PhysicalType::STRUCT) {
+		const auto child_index = vdata.child_index;
+		auto &child_types = StructType::GetChildTypes(type);
+		for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
+			GrowVector(child_types[child_idx].second, chunk_meta, GetChildIndex(child_index, child_idx), chunk_state);
+		}
+	}
 }
 
 void ColumnDataCollectionSegment::InitializeChunkState(idx_t chunk_index, ChunkManagementState &state) {
@@ -244,13 +299,13 @@ idx_t ColumnDataCollectionSegment::ReadVectorInternal(ChunkManagementState &stat
 	auto &vdata = GetVectorData(vector_index);
 
 	auto base_ptr = allocator->GetDataPointer(state, vdata.block_id, vdata.offset);
-	auto validity_data = GetValidityPointer(base_ptr, type_size, vdata.count);
+	auto validity_data = GetValidityPointer(base_ptr, type_size, vdata.capacity, vdata.count);
 	if (!vdata.next_data.IsValid() && state.properties != ColumnDataScanProperties::DISALLOW_ZERO_COPY) {
 		// no next data, we can do a zero-copy read of this vector
 		if (TypeHasData(result.GetType())) {
 			FlatVector::SetData(result, base_ptr, count_t(vdata.count));
 		}
-		FlatVector::ValidityMutable(result).Initialize(validity_data, STANDARD_VECTOR_SIZE);
+		FlatVector::ValidityMutable(result).Initialize(validity_data, vdata.capacity);
 		FlatVector::SetSize(result, count_t(vdata.count));
 		return vdata.count;
 	}
@@ -275,11 +330,11 @@ idx_t ColumnDataCollectionSegment::ReadVectorInternal(ChunkManagementState &stat
 	while (next_index.IsValid()) {
 		auto &current_vdata = GetVectorData(next_index);
 		base_ptr = allocator->GetDataPointer(state, current_vdata.block_id, current_vdata.offset);
-		validity_data = GetValidityPointer(base_ptr, type_size, current_vdata.count);
+		validity_data = GetValidityPointer(base_ptr, type_size, current_vdata.capacity, current_vdata.count);
 		if (type_size > 0) {
 			memcpy(target_data + current_offset * type_size, base_ptr, current_vdata.count * type_size);
 		}
-		ValidityMask current_validity(validity_data, STANDARD_VECTOR_SIZE);
+		ValidityMask current_validity(validity_data, current_vdata.capacity);
 		target_validity.SliceInPlace(current_validity, current_offset, 0, current_vdata.count);
 		current_offset += current_vdata.count;
 		next_index = current_vdata.next_data;

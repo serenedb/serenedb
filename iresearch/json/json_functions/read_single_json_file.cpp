@@ -44,7 +44,7 @@ public:
 	}
 
 	idx_t InitialThreads() const override {
-		return global->ranges->InitialThreads(MaxThreads());
+		return global->ranges->InitialThreads();
 	}
 
 public:

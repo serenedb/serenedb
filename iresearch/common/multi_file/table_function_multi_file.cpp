@@ -646,7 +646,7 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(ClientContext &context, c
 
 idx_t TableFunctionMultiFileWrapper::InitialThreads(const MultiFileGlobalState &global_state) {
 	const auto state = global_state.readers[0]->reader->Cast<TableFunctionFileReader>().GetFunctionState();
-	return state ? state->InitialThreads() : global_state.max_threads;
+	return state ? state->InitialThreads() : NumericLimits<idx_t>::Maximum();
 }
 
 void TableFunctionMultiFileWrapper::CombineSchemas(ClientContext &context,

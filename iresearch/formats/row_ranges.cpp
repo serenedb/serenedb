@@ -566,8 +566,8 @@ idx_t RowRanges::MaxThreads(ClientContext &context) const {
 	return MaxValue<idx_t>(Intake() ? TaskScheduler::QueryThreads(context) : RangeCount(), 1);
 }
 
-idx_t RowRanges::InitialThreads(idx_t max_threads) const {
-	return Intake() ? 1 : max_threads;
+idx_t RowRanges::InitialThreads() const {
+	return Intake() ? 1 : NumericLimits<idx_t>::Maximum();
 }
 
 bool RowRanges::Claim(idx_t &range) {

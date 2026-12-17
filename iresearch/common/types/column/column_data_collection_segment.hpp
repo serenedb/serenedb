@@ -55,6 +55,7 @@ struct VectorMetaData {
 	uint32_t offset;
 	//! The number of entries present in this vector
 	uint16_t count;
+	uint16_t capacity = STANDARD_VECTOR_SIZE;
 	//! Meta data about string pointers
 	std::vector<SwizzleMetaData> swizzle_data;
 
@@ -78,6 +79,7 @@ struct ChunkMetaData {
 	irs::containers::NodeHashSet<uint32_t> block_ids;
 	//! The number of entries in the chunk
 	uint16_t count;
+	uint16_t capacity = STANDARD_VECTOR_SIZE;
 	//! Total allocation size for this chunk
 	optional_idx allocation_size;
 };
@@ -108,11 +110,13 @@ public:
 public:
 	//! Reset this segment for reuse, clearing all metadata while keeping allocated buffers
 	void Reset();
-	void AllocateNewChunk(ChunkManagementState &chunk_state);
+	void AllocateNewChunk(ChunkManagementState &chunk_state, idx_t capacity);
+	void GrowChunk(idx_t chunk_index, ChunkManagementState &chunk_state);
 	//! Allocate space for a vector of a specific type in the segment
 	VectorDataIndex AllocateVector(const LogicalType &type, ChunkMetaData &chunk_data,
 	                               ChunkManagementState *chunk_state = nullptr,
-	                               VectorDataIndex prev_index = VectorDataIndex());
+	                               VectorDataIndex prev_index = VectorDataIndex(),
+	                               idx_t capacity = STANDARD_VECTOR_SIZE);
 	//! Allocate space for a vector during append
 	VectorDataIndex AllocateVector(const LogicalType &type, ChunkMetaData &chunk_data,
 	                               ColumnDataAppendState &append_state, VectorDataIndex prev_index = VectorDataIndex());
@@ -150,15 +154,17 @@ public:
 
 	void Verify();
 
-	static idx_t GetDataSize(idx_t type_size);
-	static validity_t *GetValidityPointerForWriting(data_ptr_t base_ptr, idx_t type_size);
-	static validity_t *GetValidityPointer(data_ptr_t base_ptr, idx_t type_size, idx_t count);
+	static idx_t GetDataSize(idx_t type_size, idx_t capacity);
+	static validity_t *GetValidityPointerForWriting(data_ptr_t base_ptr, idx_t type_size, idx_t capacity);
+	static validity_t *GetValidityPointer(data_ptr_t base_ptr, idx_t type_size, idx_t capacity, idx_t count);
 
 private:
 	idx_t ReadVectorInternal(ChunkManagementState &state, VectorDataIndex vector_index, Vector &result);
 	void CollectBlocks(const LogicalType &type, VectorDataIndex vector_index, std::vector<uint32_t> &blocks);
 	VectorDataIndex AllocateVectorInternal(const LogicalType &type, ChunkMetaData &chunk_meta,
-	                                       ChunkManagementState *chunk_state);
+	                                       ChunkManagementState *chunk_state, idx_t capacity);
+	void GrowVector(const LogicalType &type, ChunkMetaData &chunk_meta, VectorDataIndex index,
+	                ChunkManagementState &chunk_state);
 };
 
 } // namespace duckdb

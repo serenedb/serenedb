@@ -232,8 +232,13 @@ inline optional_idx FindCopyColumn(const std::vector<Identifier> &names, const s
 	                      [](const Identifier &column) -> const std::string & { return column.GetIdentifierName(); });
 }
 
+struct CopyRelation {
+	std::string_view name;
+	const std::vector<Identifier> &columns;
+};
+
 std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<Identifier> &names, const Identifier &option,
-                            CopyDialectKind dialect, bool require_all = true);
+                            CopyDialectKind dialect, bool require_all = true, const CopyRelation *relation = nullptr);
 
 std::string CopyEncodingName(const std::string &name, bool postgres);
 

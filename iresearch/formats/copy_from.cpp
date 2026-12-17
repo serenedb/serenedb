@@ -70,22 +70,17 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyF
 	for (auto &name : expected_names) {
 		rules->names.push_back(name.GetIdentifierName());
 	}
+	std::vector<Identifier> table_columns;
 	if (!options.force_not_null.names.empty() || !options.force_null.names.empty()) {
-		const auto table_columns = input.table.GetColumns().GetColumnNames();
-		for (const auto *columns : {&options.force_not_null, &options.force_null}) {
-			for (const auto &name : columns->names) {
-				if (!FindCopyColumn(table_columns, name, [](const std::string &column) -> const std::string & {
-					     return column;
-				     }).IsValid()) {
-					THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-					                ERR_MSG("column \"", name, "\" of relation \"", rules->table, "\" does not exist"));
-				}
-			}
+		for (auto &column : input.table.GetColumns().Logical()) {
+			table_columns.push_back(column.Name());
 		}
 	}
-	rules->force_not_null =
-	    CopyColumnMask(options.force_not_null, expected_names, "FORCE_NOT_NULL", CopyDialectKind::PG_COPY);
-	rules->force_null = CopyColumnMask(options.force_null, expected_names, "FORCE_NULL", CopyDialectKind::PG_COPY);
+	const CopyRelation relation {rules->table, table_columns};
+	rules->force_not_null = CopyColumnMask(options.force_not_null, expected_names, "FORCE_NOT_NULL",
+	                                       CopyDialectKind::PG_COPY, true, &relation);
+	rules->force_null =
+	    CopyColumnMask(options.force_null, expected_names, "FORCE_NULL", CopyDialectKind::PG_COPY, true, &relation);
 	if (options.has_default) {
 		rules->defaults = BindDefaults(context, input.table, expected_names);
 	}

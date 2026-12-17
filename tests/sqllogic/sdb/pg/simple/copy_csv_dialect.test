@@ -365,7 +365,7 @@ db error: ERROR: invalid input syntax for type bigint: "5x"
 statement error (22023)
 EXPORT DATABASE '${__TEST_DIR__}/beast_export_force' (FORMAT csv, FORCE_QUOTE);
 ----
-db error: ERROR: "force_quote" expects a column list or * as parameter
+db error: ERROR: FORCE_QUOTE expects a column list or * as parameter
 
 
 statement error (0A000)

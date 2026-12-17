@@ -184,24 +184,11 @@ std::vector<irs::pg::VarFormat> CopyFieldFormats(
     return std::vector<irs::pg::VarFormat>(names.size(),
                                            irs::pg::VarFormat::CopyText);
   }
-  if (info.select_list.empty()) {
-    for (const auto& name : options.force_quote.names) {
-      if (duckdb::FindCopyColumn(names, name).IsValid()) {
-        continue;
-      }
-      const auto& relation = info.GetQualifiedName().Name().GetIdentifierName();
-      if (relation.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                        ERR_MSG("column \"", name, "\" does not exist"));
-      }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("column \"", name, "\" of relation \"", relation,
-                              "\" does not exist"));
-    }
-  }
-  const auto quoted =
-    duckdb::CopyColumnMask(options.force_quote, names, "FORCE_QUOTE",
-                           duckdb::CopyDialectKind::PG_COPY);
+  const duckdb::CopyRelation relation{
+    info.GetQualifiedName().Name().GetIdentifierName(), names};
+  const auto quoted = duckdb::CopyColumnMask(
+    options.force_quote, names, "FORCE_QUOTE", duckdb::CopyDialectKind::PG_COPY,
+    true, info.select_list.empty() ? &relation : nullptr);
   std::vector<irs::pg::VarFormat> formats(names.size(),
                                           irs::pg::VarFormat::CopyCsv);
   for (size_t column = 0; column < quoted.size(); ++column) {

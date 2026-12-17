@@ -126,7 +126,7 @@ void ParseHeader(CsvOptionValue &option, const std::vector<Value> &values) {
 
 CopyColumns ParseColumns(const std::vector<Value> &values, std::string_view option) {
 	if (values.empty()) {
-		ThrowCopyError(SQLSTATE_SYNTAX_ERROR, absl::StrCat(option, " expects a column list or * as parameter"));
+		ThrowCopyError(SQLSTATE_INVALID_PARAMETER_VALUE, absl::StrCat(option, " expects a column list or * as parameter"));
 	}
 	CopyColumns columns;
 	for (auto &value : values) {
@@ -1203,7 +1203,7 @@ CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value> &values) {
 }
 
 std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<Identifier> &names, const Identifier &option,
-                            CopyDialectKind dialect, bool require_all) {
+                            CopyDialectKind dialect, bool require_all, const CopyRelation *relation) {
 	if (!columns.all && columns.names.empty()) {
 		return {};
 	}
@@ -1215,6 +1215,17 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 				continue;
 			}
 			if (dialect == CopyDialectKind::PG_COPY) {
+				for (auto &listed : columns.names) {
+					if (!relation || FindCopyColumn(relation->columns, listed).IsValid()) {
+						continue;
+					}
+					if (relation->name.empty()) {
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+						                ERR_MSG("column \"", listed, "\" does not exist"));
+					}
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+					                ERR_MSG("column \"", listed, "\" of relation \"", relation->name, "\" does not exist"));
+				}
 				ThrowCopyError(SQLSTATE_INVALID_COLUMN_REFERENCE, absl::StrCat(option.GetIdentifierName(), " column \"",
 				                                                               name, "\" not referenced by COPY"));
 			}

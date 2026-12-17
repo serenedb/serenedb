@@ -187,7 +187,7 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &co
 	auto res = std::make_unique<GlobMultiFileList>(context, paths, glob_input);
 	if (res->GetExpandResult() == FileExpandResult::NO_FILES && !glob_input.AllowsEmpty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-		                ERR_MSG(function_name, " needs at least one file to read"));
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name), " needs at least one file to read"));
 	}
 	return std::move(res);
 }
@@ -213,7 +213,7 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &co
 	auto res = std::make_unique<GlobMultiFileList>(context, std::move(files), glob_input);
 	if (res->GetExpandResult() == FileExpandResult::NO_FILES && !glob_input.AllowsEmpty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-		                ERR_MSG(function_name, " needs at least one file to read"));
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name), " needs at least one file to read"));
 	}
 	return std::move(res);
 }

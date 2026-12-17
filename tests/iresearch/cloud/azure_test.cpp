@@ -294,7 +294,9 @@ TEST_F(AzureCredentialsTest, ChainsCliAfterUnavailableSources) {
   try {
     Value(Chain("env;cli"));
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode,
+              ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "env: Environment credential"))
       << error.what();
     EXPECT_TRUE(absl::StrContains(error.what(), "Please run az login"))
@@ -320,9 +322,11 @@ TEST(AzureConfigTest, ParsesUrlsAndConnectionStrings) {
   url = Url::Parse("azure://account.blob.core.windows.net/c/x");
   EXPECT_EQ(url.account, "account");
   EXPECT_EQ(url.container, "c");
-  EXPECT_THROW(Url::Parse("s3://bucket/key"), duckdb::IOException);
-  EXPECT_THROW(Url::Parse("az://container"), duckdb::IOException);
-  EXPECT_THROW(Url::Parse("az:///x"), duckdb::IOException);
+  ASSERT_SQL_ERROR(Url::Parse("s3://bucket/key"),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
+  ASSERT_SQL_ERROR(Url::Parse("az://container"),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
+  ASSERT_SQL_ERROR(Url::Parse("az:///x"), ERRCODE_INVALID_PARAMETER_VALUE);
 
   auto connection = ConnectionString::Parse(
     "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=a2V5;"
@@ -418,7 +422,8 @@ TEST(AzureStoreTest, SpeaksTheDataLakeProtocol) {
   EXPECT_TRUE(store.MakeDirectory("made"));
   EXPECT_FALSE(store.MakeDirectory("exists"));
   EXPECT_FALSE(store.DeleteTree("gone"));
-  EXPECT_THROW(store.UploadBegin("taken", false, true), duckdb::IOException);
+  ASSERT_SQL_ERROR(store.UploadBegin("taken", false, true),
+                   ERRCODE_DUPLICATE_FILE);
 
   const std::string first = "hello ";
   const std::string second = "world";

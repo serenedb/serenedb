@@ -346,9 +346,11 @@ void Upload::RunCleanup(const std::string& upload) noexcept {
     _store->UploadAbort(_key, upload);
   } catch (std::exception& ex) {
     duckdb::ErrorData data{ex};
-    error = std::make_shared<const duckdb::ErrorData>(
-      data.Type(), "Failed to abort the multipart upload of \"" +
-                     _store->Display(_key) + "\": " + data.RawMessage());
+    auto abort = data.Error();
+    abort.errmsg =
+      absl::StrCat("Failed to abort the multipart upload of \"",
+                   _store->Display(_key), "\": ", data.RawMessage());
+    error = std::make_shared<const duckdb::ErrorData>(std::move(abort));
   } catch (...) {
   }
   absl::MutexLock lock{&_mutex};
@@ -501,9 +503,10 @@ std::vector<Upload::Part> Upload::Prepare(
     if (_failure.primary) {
       failure = _failure;
     } else if (location != _next_offset) {
+      const auto expected = _next_offset;
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Writes must be sequential: expected offset ",
-                              _next_offset, ", got ", location));
+                              expected, ", got ", location));
     } else if (size > _config.max_file_size - _next_offset) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("Upload exceeds the configured maximum file "

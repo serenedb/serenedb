@@ -213,7 +213,9 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
   try {
     Fetch({.chain = "process", .profile = "broken"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode,
+              ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
   }
 }
@@ -390,7 +392,9 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   try {
     Fetch({.chain = "config", .profile = "loop"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode,
+              ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "too many roles"));
   }
   try {
@@ -588,7 +592,7 @@ struct Counter final : cloud::Refreshing<Credentials> {
   std::optional<Credentials> Fetch() final {
     ++fetches;
     if (fail) {
-      throw duckdb::IOException("down");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE), ERR_MSG("down"));
     }
     if (empty) {
       return std::nullopt;
@@ -630,8 +634,8 @@ TEST(RefreshingTest, CachesRefreshesEarlyAndBacksOff) {
 
   Counter failing;
   failing.fail = true;
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
+  EXPECT_THROW(failing.Current(), irs::SqlException);
+  EXPECT_THROW(failing.Current(), irs::SqlException);
   EXPECT_EQ(failing.fetches.load(), 1);
 
   Counter absent;

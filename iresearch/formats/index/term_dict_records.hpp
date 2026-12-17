@@ -47,6 +47,7 @@ inline constexpr byte_type kRunStreams = 4;
 inline constexpr byte_type kRunInline = 8;
 inline constexpr byte_type kRunKinds =
   kRunSingles | kRunMultis | kRunStreams | kRunInline;
+inline constexpr byte_type kRunBest = 16;
 
 inline constexpr uint32_t kStreamMinDocs = 3;
 inline constexpr uint64_t kBigStream =
@@ -157,6 +158,7 @@ struct RunView {
 
   const byte_type* multi_bits = nullptr;
   const byte_type* stream_bits = nullptr;
+  bool best = false;
   Packed firsts;
   Packed single_excess;
   Packed best_freqs;
@@ -173,6 +175,7 @@ struct RunView {
   Sparse big;
   Sparse pair_freqs;
   Sparse crossings;
+  Sparse extents;
   uint64_t first_base = 0;
   uint64_t start_base = 0;
   uint64_t pos_start = 0;
@@ -238,6 +241,12 @@ class RecordDecoder {
           pos.pay_start += view.crossings.values[1].At(up_to - 1);
         }
       }
+      if (const uint32_t k = view.extents.Find(_i); k != view.extents.count) {
+        pos.pos_extent = static_cast<uint32_t>(view.extents.values[0].At(k));
+        if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+          pos.pay_extent = static_cast<uint32_t>(view.extents.values[1].At(k));
+        }
+      }
     } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
       pos.pay_start = view.vec_base + view.vec_starts.At(_i);
       pos.pos_offset = static_cast<uint32_t>(view.lanes.At(_i));
@@ -273,8 +282,10 @@ class RecordDecoder {
       }
       return;
     }
-    meta.best = static_cast<uint32_t>(view.best_freqs.At(_multi) << 16 |
-                                      view.best_norms.At(_multi));
+    if (view.best) {
+      meta.best_freq = static_cast<uint32_t>(view.best_freqs.At(_multi));
+      meta.best_norm = static_cast<uint32_t>(view.best_norms.At(_multi));
+    }
     _was_stream = view.Stream(_multi);
     if (_was_stream) {
       DecodeStream(meta);
@@ -397,6 +408,7 @@ class RecordRun {
     SparseStats big;
     SparseStats pair_freqs;
     SparseStats crossings;
+    SparseStats extents;
     uint64_t single_excess = 0;
     uint64_t best_freq = 0;
     uint64_t best_norm = 0;
@@ -417,8 +429,9 @@ class RecordRun {
     uint32_t pos_offset = 0;
   };
 
-  void Start(IndexFeatures features) noexcept {
+  void Start(IndexFeatures features, bool bounds) noexcept {
     _features = features;
+    _bounds = bounds;
     Clear();
   }
 
@@ -455,6 +468,7 @@ class RecordRun {
                    const SparseColumn& column, uint32_t values) const;
 
   IndexFeatures _features = IndexFeatures::None;
+  bool _bounds = false;
   Stats _stats;
   std::vector<uint8_t> _multi_bits;
   std::vector<uint8_t> _stream_bits;
@@ -474,6 +488,7 @@ class RecordRun {
   SparseColumn _big;
   SparseColumn _pair_freqs;
   SparseColumn _crossings;
+  SparseColumn _extents;
 };
 
 class BlockRecords {
@@ -482,9 +497,10 @@ class BlockRecords {
 
   RecordRun& Open() noexcept { return _runs[_closed]; }
 
-  void Start(IndexFeatures features) noexcept {
+  void Start(IndexFeatures features, bool bounds) noexcept {
     _features = features;
-    Open().Start(features);
+    _bounds = bounds;
+    Open().Start(features, bounds);
   }
 
   void Close() {
@@ -496,7 +512,7 @@ class BlockRecords {
     if (++_closed == _runs.size()) {
       _runs.emplace_back();
     }
-    _runs[_closed].Start(_features);
+    _runs[_closed].Start(_features, _bounds);
   }
 
   void Write(duckdb::WriteStream& out) const {
@@ -509,7 +525,7 @@ class BlockRecords {
     SDB_ASSERT(Open().Empty());
     _closed = 0;
     _bytes = 0;
-    Open().Start(_features);
+    Open().Start(_features, _bounds);
   }
 
   void Clear() noexcept {
@@ -526,6 +542,7 @@ class BlockRecords {
   size_t _closed = 0;
   uint64_t _bytes = 0;
   IndexFeatures _features = IndexFeatures::None;
+  bool _bounds = false;
 };
 
 }  // namespace irs::term_dict

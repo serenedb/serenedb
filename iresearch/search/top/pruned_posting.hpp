@@ -83,7 +83,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
                      ? std::numeric_limits<score_t>::max()
                      : BoundScore({.freq = 1, .norm = 1});
     if (_walk.Armed()) {
-      _most_freq = BestFreq(meta.best);
+      _most_freq = meta.best_freq;
     }
   }
 

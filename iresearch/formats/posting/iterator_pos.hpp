@@ -158,7 +158,7 @@ class PositionImpl final : public PosAttr {
     _pos.in.Seek(positions.pos_start);
     if (!state.scan) {
       _pos.in.ReadAheadUntil(
-        positions.pos_start + PositionsExtent(state.freq, 1),
+        positions.pos_start + PosExtent(positions, state.freq),
         duckdb::ReadAheadSteps::SKIPPING);
     }
     _enc_buf = state.enc_buf;
@@ -167,7 +167,7 @@ class PositionImpl final : public PosAttr {
       _pay.in.Seek(positions.pay_start);
       if (!state.scan) {
         _pay.in.ReadAheadUntil(
-          positions.pay_start + PositionsExtent(state.freq, 2),
+          positions.pay_start + PayExtent(positions, state.freq),
           duckdb::ReadAheadSteps::SKIPPING);
       }
     }

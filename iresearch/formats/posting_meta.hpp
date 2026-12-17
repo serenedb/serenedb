@@ -40,21 +40,11 @@ struct PostingMeta {
   uint32_t freq = 0;  // How many times a particular term occur in documents
   doc_id_t first = 0;
   doc_id_t last = 0;
-  uint32_t best = 0;
+  uint32_t best_freq = 0;
+  uint32_t best_norm = 0;
   uint32_t index = 0;
   uint64_t doc_start = 0;  // where this term's postings start in the .doc file
 };
-
-inline constexpr uint32_t kBestFreqMax = 0xFFFF;
-inline constexpr uint32_t kBestNormMax = 0xFFFF;
-
-constexpr uint32_t PackBest(uint32_t freq, uint32_t norm) noexcept {
-  return std::min(freq, kBestFreqMax) << 16 | std::min(norm, kBestNormMax);
-}
-
-constexpr uint32_t BestFreq(uint32_t best) noexcept { return best >> 16; }
-
-constexpr uint32_t BestNorm(uint32_t best) noexcept { return best & 0xFFFF; }
 
 enum class PostingShape : uint8_t {
   Single,
@@ -114,6 +104,8 @@ struct PostingPositions {
   uint64_t pos_start = 0;  // where this term's postings start in the .pos file
   uint64_t pay_start = 0;  // where this term's postings start in the .pay file
   uint32_t pos_offset = 0;
+  uint32_t pos_extent = 0;
+  uint32_t pay_extent = 0;
 };
 
 struct PostingRecord {

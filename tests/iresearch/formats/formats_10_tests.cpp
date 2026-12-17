@@ -114,7 +114,8 @@ class Format10TestCase : public tests::FormatTestCase {
       // read term attributes
       {
         irs::PostingRecord read_meta;
-        begin += tests::ReadRecord(begin, field.index_features, read_meta);
+        begin +=
+          tests::ReadRecord(begin, field.index_features, false, read_meta);
 
         // check PostingMeta
         {
@@ -125,9 +126,12 @@ class Format10TestCase : public tests::FormatTestCase {
           ASSERT_EQ(posting_meta.pos.pos_start, read_meta.pos.pos_start);
           ASSERT_EQ(posting_meta.pos.pay_start, read_meta.pos.pay_start);
           ASSERT_EQ(posting_meta.pos.pos_offset, read_meta.pos.pos_offset);
+          ASSERT_EQ(posting_meta.pos.pos_extent, read_meta.pos.pos_extent);
+          ASSERT_EQ(posting_meta.pos.pay_extent, read_meta.pos.pay_extent);
           ASSERT_EQ(posting_meta.meta.first, read_meta.meta.first);
           ASSERT_EQ(posting_meta.meta.last, read_meta.meta.last);
-          ASSERT_EQ(posting_meta.meta.best, read_meta.meta.best);
+          ASSERT_EQ(0, read_meta.meta.best_freq);
+          ASSERT_EQ(0, read_meta.meta.best_norm);
           ASSERT_EQ(posting_meta.meta.index, read_meta.meta.index);
         }
 
@@ -335,7 +339,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
     {
       irs::PostingRecord read_meta;
 
-      begin += tests::ReadRecord(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, false, read_meta);
 
       // check PostingMeta for term0
       {
@@ -344,6 +348,8 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
         ASSERT_EQ(meta0.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta0.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta0.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta0.pos.pos_extent, read_meta.pos.pos_extent);
+        ASSERT_EQ(meta0.pos.pay_extent, read_meta.pos.pay_extent);
         ASSERT_EQ(meta0.meta.first, read_meta.meta.first);
         ASSERT_EQ(meta0.meta.last, read_meta.meta.last);
       }
@@ -360,7 +366,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
     // check PostingMeta for term1
     {
       irs::PostingRecord read_meta;
-      begin += tests::ReadRecord(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, false, read_meta);
 
       {
         ASSERT_EQ(meta1.meta.docs_count, read_meta.meta.docs_count);
@@ -369,6 +375,8 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
         ASSERT_EQ(meta1.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta1.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta1.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta1.pos.pos_extent, read_meta.pos.pos_extent);
+        ASSERT_EQ(meta1.pos.pay_extent, read_meta.pos.pay_extent);
         ASSERT_EQ(meta1.meta.first, read_meta.meta.first);
         ASSERT_EQ(meta1.meta.last, read_meta.meta.last);
       }
@@ -462,7 +470,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
     // read term0 attributes
     {
-      begin += tests::ReadRecord(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, false, read_meta);
 
       // check PostingMeta
       {
@@ -471,6 +479,8 @@ TEST_P(Format10TestCase, postings_read_write) {
         ASSERT_EQ(meta0.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta0.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta0.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta0.pos.pos_extent, read_meta.pos.pos_extent);
+        ASSERT_EQ(meta0.pos.pay_extent, read_meta.pos.pay_extent);
         ASSERT_EQ(meta0.meta.first, read_meta.meta.first);
         ASSERT_EQ(meta0.meta.last, read_meta.meta.last);
       }
@@ -486,7 +496,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
     // read term1 attributes
     {
-      begin += tests::ReadRecord(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, false, read_meta);
 
       // check PostingMeta
       {
@@ -495,6 +505,8 @@ TEST_P(Format10TestCase, postings_read_write) {
         ASSERT_EQ(meta1.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta1.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta1.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta1.pos.pos_extent, read_meta.pos.pos_extent);
+        ASSERT_EQ(meta1.pos.pay_extent, read_meta.pos.pay_extent);
         ASSERT_EQ(meta1.meta.first, read_meta.meta.first);
         ASSERT_EQ(meta1.meta.last, read_meta.meta.last);
       }
@@ -951,7 +963,8 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
         const auto* begin = records.data.get();
 
         irs::PostingRecord read_meta;
-        begin += tests::ReadRecord(begin, field.index_features, read_meta);
+        begin +=
+          tests::ReadRecord(begin, field.index_features, false, read_meta);
 
         const auto handles = reader.Handles();
 

@@ -48,7 +48,7 @@ class PostingsReader final {
   }
 
   static size_t decode(const byte_type* in, IndexFeatures field_features,
-                       PostingRecord& state);
+                       bool bounds, PostingRecord& state);
 
   static PostingsCursor::ptr Open(PostingsHandles handles,
                                   IndexFeatures field_features,
@@ -72,7 +72,7 @@ class PostingsReader final {
 };
 
 inline size_t PostingsReader::decode(const byte_type* in,
-                                     IndexFeatures features,
+                                     IndexFeatures features, bool bounds,
                                      PostingRecord& record) {
   const auto* p = in;
 
@@ -103,7 +103,10 @@ inline size_t PostingsReader::decode(const byte_type* in,
     posting_meta.first = vread<uint32_t>(p);
     posting_meta.last =
       posting_meta.first + vread<uint32_t>(p) + (posting_meta.docs_count - 1);
-    posting_meta.best = vread<uint32_t>(p);
+    if (bounds) {
+      posting_meta.best_freq = vread<uint32_t>(p);
+      posting_meta.best_norm = vread<uint32_t>(p);
+    }
     switch (ShapeOf(posting_meta)) {
       case PostingShape::Stream:
         posting_meta.doc_start = vread<uint64_t>(p);
@@ -122,6 +125,12 @@ inline size_t PostingsReader::decode(const byte_type* in,
       pos.pay_start = vread<uint64_t>(p);
     }
     pos.pos_offset = vread<uint32_t>(p);
+    if (pos_limits::kBlockSize < posting_meta.freq) {
+      pos.pos_extent = vread<uint32_t>(p);
+      if (IsSubsetOf(IndexFeatures::Offs, features)) {
+        pos.pay_extent = vread<uint32_t>(p);
+      }
+    }
   } else if (IsSubsetOf(IndexFeatures::Vec, features)) {
     pos.pay_start = vread<uint64_t>(p);
     pos.pos_offset = vread<uint32_t>(p);

@@ -126,8 +126,8 @@ SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
 
   const auto& record = head.record;
   if (head.width > kMaxStride ||
-      PostingsReader::decode(record.bytes.data(), head.features, _single) !=
-        record.size) {
+      PostingsReader::decode(record.bytes.data(), head.features,
+                             _has_score_bounds, _single) != record.size) {
     Corrupted("record", head.id);
   }
 }

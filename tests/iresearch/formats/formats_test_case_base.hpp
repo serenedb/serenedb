@@ -61,12 +61,12 @@ inline Records ReadRecords(duckdb::InputFileReader& in) {
 
 inline void WriteRecord(irs::PostingsWriter& writer, duckdb::WriteStream& out,
                         const irs::PostingRecord& record) {
-  writer.Encode(out, record);
+  writer.Encode(out, record, writer.HasScoreBounds());
 }
 
 inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
-                         irs::PostingRecord& record) {
-  return irs::PostingsReader::decode(in, features, record);
+                         bool bounds, irs::PostingRecord& record) {
+  return irs::PostingsReader::decode(in, features, bounds, record);
 }
 
 class SeekPostings : public irs::lead::Node {

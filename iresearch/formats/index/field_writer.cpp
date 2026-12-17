@@ -116,7 +116,8 @@ void FieldWriter::BeginSlot(field_id id, DictRef dict) {
 }
 
 void FieldWriter::EndSlot(field_id id, const PostingRecord& posting) {
-  _pw.EndField();
+  [[maybe_unused]] const auto stats = _pw.EndField();
+  SDB_ASSERT(!stats.has_score_bounds);
   if (posting.meta.docs_count == 0) {
     return;
   }
@@ -128,7 +129,7 @@ void FieldWriter::EndSlot(field_id id, const PostingRecord& posting) {
     .doc_count = posting.meta.docs_count,
   });
   RecordOutput record{head.record};
-  _pw.Encode(record, posting);
+  _pw.Encode(record, posting, false);
   head.record.size = record.Size();
 }
 
@@ -150,7 +151,7 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
   const auto props = reader.properties();
   _pw.SetTermPayloadWriter(reader.PayloadWriter());
   _pw.BeginField(props);
-  _records.Start(props.index_features);
+  _records.Start(props.index_features, _pw.HasScoreBounds());
   _width = reader.key_width <= kMaxStride ? reader.key_width : 0;
   _encoder.StartField(reader, _width);
   _index.Reset(GatesTerms(_dict.member, _width));
@@ -224,7 +225,7 @@ void FieldWriter::WriteLevels(FieldHead& head) {
     _terms = 0;
     _first_block = kNoBlock;
     _index.Reset(GatesTerms(_dict.member, _width));
-    _records.Start(head.features);
+    _records.Start(head.features, head.text.has_score_bounds);
     const uint32_t count = _ranges.Count(level);
     for (uint32_t i = 0; i != count; ++i) {
       const auto entry = _ranges.At(level, i);
@@ -364,7 +365,7 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
   head.min = _min;
   if (_terms == 1) {
     RecordOutput record{head.record};
-    _pw.Encode(record, _single);
+    _pw.Encode(record, _single, head.text.has_score_bounds);
     head.record.size = record.Size();
     return;
   }

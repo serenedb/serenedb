@@ -53,7 +53,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const detail::ScoreArgs& args) {
-    _most_freq = BestFreq(meta.best);
+    _most_freq = meta.best_freq;
     Base::PrepareCommon(meta, doc_in, layout, segment, field, args);
   }
 

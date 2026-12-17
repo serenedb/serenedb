@@ -192,7 +192,10 @@ class PostingsWriter final {
   void WritePostings(const PostingRows& postings, PostingRecord& record,
                      DocTee tee = {});
 
-  void Encode(duckdb::WriteStream& out, const PostingRecord& record);
+  void Encode(duckdb::WriteStream& out, const PostingRecord& record,
+              bool bounds);
+
+  bool HasScoreBounds() const noexcept { return _valid_writer != nullptr; }
 
   FieldStats EndField() {
     if (IsSubsetOf(IndexFeatures::Vec, _features) && _term_pay &&
@@ -201,7 +204,7 @@ class PostingsWriter final {
     }
     const auto count = _docs.count(_docs_first_word, _docs_end_word);
     SDB_ASSERT(count < doc_limits::kEOF);
-    return {.has_score_bounds = _valid_writer != nullptr,
+    return {.has_score_bounds = HasScoreBounds(),
             .docs_count = static_cast<uint32_t>(count)};
   }
 
@@ -256,14 +259,15 @@ class PostingsWriter final {
     }
   }
 
-  uint32_t TakeBest(size_t level) {
+  void TakeBest(size_t level, PostingMeta& meta) {
     if (!_valid_writer) {
-      return 0;
+      return;
     }
     uint32_t pair[2];
     _valid_writer->Take(level, pair);
     SDB_ASSERT(pair[0] != 0);
-    return PackBest(pair[0], pair[1]);
+    meta.best_freq = pair[0];
+    meta.best_norm = pair[1];
   }
 
   void MarkDocs(uint32_t first, uint32_t last) noexcept {
@@ -359,7 +363,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
 }
 
 inline void PostingsWriter::Encode(duckdb::WriteStream& out,
-                                   const PostingRecord& record) {
+                                   const PostingRecord& record, bool bounds) {
   SDB_ASSERT(!IsSubsetOf(IndexFeatures::Vec, _features) ||
              (!IsSubsetOf(IndexFeatures::Pos, _features) &&
               !IsSubsetOf(IndexFeatures::Offs, _features)));
@@ -387,7 +391,10 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
   if (!single) {
     out.WriteVarint<uint32_t>(first);
     out.WriteVarint<uint32_t>(meta.last - meta.first - (meta.docs_count - 1));
-    out.WriteVarint<uint32_t>(meta.best);
+    if (bounds) {
+      out.WriteVarint<uint32_t>(meta.best_freq);
+      out.WriteVarint<uint32_t>(meta.best_norm);
+    }
     const auto shape = ShapeOf(meta);
     if (shape == PostingShape::Stream) {
       out.WriteVarint<uint64_t>(meta.doc_start);
@@ -402,6 +409,12 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
       out.WriteVarint<uint64_t>(pos.pay_start);
     }
     out.WriteVarint<uint32_t>(pos.pos_offset);
+    if (pos_limits::kBlockSize < meta.freq) {
+      out.WriteVarint<uint32_t>(pos.pos_extent);
+      if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+        out.WriteVarint<uint32_t>(pos.pay_extent);
+      }
+    }
   } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
     out.WriteVarint<uint64_t>(pos.pay_start);
     out.WriteVarint<uint32_t>(pos.pos_offset);
@@ -414,9 +427,12 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
 
 inline void PostingsWriter::BeginTerm(PostingRecord& record) {
   _index.Reset();
-  record.meta.best = 0;
+  record.meta.best_freq = 0;
+  record.meta.best_norm = 0;
   record.meta.index = 0;
   record.meta.doc_start = _doc_out.Position();
+  record.pos.pos_extent = 0;
+  record.pos.pay_extent = 0;
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
     record.pos.pos_start = _pos_out.Position();
     if (IsSubsetOf(IndexFeatures::Offs, _features)) {
@@ -454,7 +470,7 @@ inline void PostingsWriter::EndTerm(PostingRecord& record) {
       WriteDocBlock(_doc_out.Get());
     }
     if (1 != meta.docs_count) {
-      meta.best = TakeBest(0);
+      TakeBest(0, meta);
     }
   }
   meta.first = _doc.first;
@@ -472,13 +488,35 @@ inline void PostingsWriter::EndTerm(PostingRecord& record) {
                index_start, " bytes exceeds the ",
                std::numeric_limits<uint32_t>::max(), " byte limit");
     meta.index = static_cast<uint32_t>(index_start);
-    meta.best = TakeBest(2);
+    TakeBest(2, meta);
     _index.Write(_doc_out.Get(),
                  {
                    .pos = IsSubsetOf(IndexFeatures::Pos, _features),
                    .offs = IsSubsetOf(IndexFeatures::Offs, _features),
                    .bounds = static_cast<bool>(_valid_writer),
                  });
+  }
+
+  if (IsSubsetOf(IndexFeatures::Pos, _features) &&
+      pos_limits::kBlockSize < meta.freq) {
+    const auto extent = [](uint64_t position, uint64_t start,
+                           const BlockGroup& group, bool partial,
+                           uint32_t blocks) {
+      const uint64_t bytes =
+        position - start + PosGroup::kHeaderBytes + group.Bytes() +
+        (partial ? blocks * block_codec::kMaxBlockBytes : 0);
+      SDB_ENSURE(bytes <= std::numeric_limits<uint32_t>::max(),
+                 "postings writer: a single term's positions footprint of ",
+                 bytes, " bytes exceeds the ",
+                 std::numeric_limits<uint32_t>::max(), " byte limit");
+      return static_cast<uint32_t>(bytes);
+    };
+    record.pos.pos_extent = extent(_pos_out.Position(), record.pos.pos_start,
+                                   _pos_group, _pos.size != 0, 1);
+    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      record.pos.pay_extent = extent(_pay_out.Position(), record.pos.pay_start,
+                                     _pay_group, _pay.size != 0, 2);
+    }
   }
 
   _doc.size = 0;

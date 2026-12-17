@@ -85,9 +85,8 @@ score_t MaxScoreOf(const irs::detail::PostingClause& posting,
                    const SegmentView& segment, const Context& ctx) {
   SDB_ASSERT(posting.state.reader != nullptr);
   SDB_ASSERT(HasScoreBounds(posting.stats.scorer));
-  const auto best = posting.state.cookie.best;
-  if (posting.stats.stats == nullptr || BestFreq(best) == 0 ||
-      BestFreq(best) == kBestFreqMax) {
+  const auto& meta = posting.state.cookie;
+  if (posting.stats.stats == nullptr || meta.best_freq == 0) {
     return std::numeric_limits<score_t>::max();
   }
   const auto args = posting.Args(&ctx.fetcher);
@@ -95,7 +94,7 @@ score_t MaxScoreOf(const irs::detail::PostingClause& posting,
   SDB_ASSERT(source);
   const auto bound = irs::detail::PrepareScore(
     args, segment, posting.state.reader->meta(), *source);
-  source->Set(BestFreq(best), BestNorm(best));
+  source->Set(meta.best_freq, meta.best_norm);
   return bound.Score();
 }
 

@@ -402,7 +402,8 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   const auto* begin = records.data.get();
 
   irs::PostingRecord read_meta;
-  begin += tests::ReadRecord(begin, features, read_meta);
+  begin +=
+    tests::ReadRecord(begin, features, HasScoreBounds(features), read_meta);
 
   {
     EXPECT_EQ(posting_meta.meta.docs_count, read_meta.meta.docs_count);
@@ -410,9 +411,12 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
     EXPECT_EQ(posting_meta.pos.pos_start, read_meta.pos.pos_start);
     EXPECT_EQ(posting_meta.pos.pay_start, read_meta.pos.pay_start);
     EXPECT_EQ(posting_meta.pos.pos_offset, read_meta.pos.pos_offset);
+    EXPECT_EQ(posting_meta.pos.pos_extent, read_meta.pos.pos_extent);
+    EXPECT_EQ(posting_meta.pos.pay_extent, read_meta.pos.pay_extent);
     EXPECT_EQ(posting_meta.meta.first, read_meta.meta.first);
     EXPECT_EQ(posting_meta.meta.last, read_meta.meta.last);
-    EXPECT_EQ(posting_meta.meta.best, read_meta.meta.best);
+    EXPECT_EQ(posting_meta.meta.best_freq, read_meta.meta.best_freq);
+    EXPECT_EQ(posting_meta.meta.best_norm, read_meta.meta.best_norm);
     EXPECT_EQ(posting_meta.meta.index, read_meta.meta.index);
   }
 

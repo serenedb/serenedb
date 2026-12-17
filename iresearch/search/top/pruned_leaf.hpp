@@ -153,9 +153,9 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _root_score = std::numeric_limits<score_t>::max();
     _threshold = std::numeric_limits<score_t>::lowest();
     _hint_at = 0;
-    if (BestFreq(meta.best) != 0 && BestFreq(meta.best) != kBestFreqMax) {
+    if (meta.best_freq != 0) {
       _root_score =
-        BoundScore({.freq = BestFreq(meta.best), .norm = BestNorm(meta.best)});
+        BoundScore({.freq = meta.best_freq, .norm = meta.best_norm});
     }
 
     if (IsInline(meta)) {

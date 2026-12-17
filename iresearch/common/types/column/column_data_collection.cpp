@@ -351,7 +351,7 @@ static void TemplatedColumnDataCopy(ColumnDataMetaData &meta_data, const Unified
 			// first time appending to this vector
 			// all data here is still uninitialized
 			// initialize the validity mask to set all to valid
-			result_validity.SetAllValid(capacity);
+			result_validity.SetAllValid(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(capacity));
 		}
 		if (source_data.validity.CannotHaveNull()) {
 			// Fast path: all valid
@@ -464,7 +464,7 @@ bool ColumnDataCopyCompressedStrings(ColumnDataMetaData &meta_data, const Vector
 		// first time appending to this vector
 		// all data here is still uninitialized
 		// initialize the validity mask to set all to valid
-		target_validity.SetAllValid(current_segment.capacity);
+		target_validity.SetAllValid(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(current_segment.capacity));
 	}
 
 	// now write the compressed data
@@ -683,7 +683,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData &meta_data, const UnifiedVector
 				// first time appending to this vector
 				// all data here is still uninitialized
 				// initialize the validity mask to set all to valid
-				target_validity.SetAllValid(current_segment.capacity);
+				target_validity.SetAllValid(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(current_segment.capacity));
 			}
 
 			auto target_entries = reinterpret_cast<string_t *>(base_ptr);

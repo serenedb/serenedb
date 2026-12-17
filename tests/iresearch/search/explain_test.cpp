@@ -201,8 +201,7 @@ class ExplainTest : public IndexTestBase {
                                                  float tolerance) {
     auto& run = *_runs.emplace_back(std::make_unique<ExplainRun>());
     run.index = open_reader();
-    const auto& prepared =
-      run.prepared.emplace(filter, run.index, &scorer, run.counter);
+    const auto& prepared = run.prepared.emplace(filter, run.index, &scorer);
     filter.ExplainStats(prepared.Collector(), run.stats);
     const auto rows = Execute(prepared);
     EXPECT_FALSE(rows.empty());
@@ -232,7 +231,6 @@ class ExplainTest : public IndexTestBase {
  private:
   struct ExplainRun {
     tests::Reader index;
-    MaxMemoryCounter counter;
     std::optional<tests::PreparedFilter> prepared;
     irs::explain::StatsIndex stats;
     std::vector<std::unique_ptr<irs::explain::Explainer>> plans;
@@ -610,8 +608,7 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
   irs::BM25 bm25;
   const auto filter = AnyOf({"quick", "fox"});
   auto index = open_reader();
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{*filter, index, &bm25, counter};
+  tests::PreparedFilter prepared{*filter, index, &bm25};
   irs::explain::StatsIndex stats;
   filter->ExplainStats(prepared.Collector(), stats);
   const auto rows = Execute(prepared);

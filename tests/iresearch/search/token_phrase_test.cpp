@@ -2158,8 +2158,7 @@ TEST(TokenPhraseIndexTest, table_filters_narrow_count_and_top) {
     const auto filter =
       PhraseOn(kPlainId, Phrase("quick brown"), Tokens<DenseWords>());
     irs::BM25 scorer;
-    MaxMemoryCounter counter;
-    tests::PreparedFilter prepared{filter, index.Reader(), &scorer, counter};
+    tests::PreparedFilter prepared{filter, index.Reader(), &scorer};
     ASSERT_EQ(1U, prepared.size());
     const auto* query = prepared.Query(0);
     ASSERT_NE(nullptr, query);
@@ -2189,8 +2188,7 @@ struct Top {
 Top TopOf(const Index& index, const irs::Filter& filter,
           const irs::Scorer& scorer, bool prune,
           irs::detail::TableFilter* table = nullptr, size_t k = tests::kTop) {
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index.Reader(), &scorer, counter};
+  tests::PreparedFilter prepared{filter, index.Reader(), &scorer};
   std::vector<irs::ScoreDoc> hits(k);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};

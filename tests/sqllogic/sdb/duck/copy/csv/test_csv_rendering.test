@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -40,7 +39,8 @@ SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'
 ----
 2024-01-02
 
-statement error The postgres rendering needs PostgreSQL's input functions, which this database does not provide
+# serened has PostgreSQL's input functions, and read_json reads the values with them, as its docs say
+statement ok
 SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'}, rendering = 'postgres')
 
 statement error rendering must be 'duckdb' or 'postgres', got 'sql'

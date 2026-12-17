@@ -70,6 +70,17 @@ def test_the_sample_files_convert_to_the_expected_files(conv, tmp_path):
     assert json.loads((tmp_path / "converted.json").read_text()) == json.loads((CASES / "converted.json").read_text())
 
 
+def test_data_sizes_keeps_a_data_file_whose_name_looks_like_a_glob(conv, tmp_path):
+    csv = tmp_path / "data" / "csv"
+    csv.mkdir(parents=True)
+    (csv / "[avalon]_daily-avg.csv").write_text("a\tb\n")
+    (csv / "n_daily-avg.csv").write_text("x\n")
+    assert conv.data_sizes(tmp_path, ["data/csv/[avalon]_daily-avg.csv"]) == {
+        "data/csv/n_daily-avg.csv": 2, "data/csv/[avalon]_daily-avg.csv": 4}
+    assert conv.data_sizes(tmp_path, ["data/csv/*.csv"]) == {
+        "data/csv/n_daily-avg.csv": 2, "data/csv/[avalon]_daily-avg.csv": 4}
+
+
 def test_an_import_without_references_places_the_expected_files_and_manifest(conv, tmp_path):
     root = tmp_path / "root"
     assert conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "work"),
@@ -1563,3 +1574,20 @@ def test_relaxed_records_survive_a_reinstall_and_an_upstream_merge(conv, tmp_pat
     assert "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n" in merged
     assert "SELECT count(*) FROM t\n----\n1\n" in merged
     assert json.loads(record.read_text())["files"]["x/e.test"]["relaxed"] == manifest["files"]["x/e.test"]["relaxed"]
+
+
+def test_an_import_copies_a_data_link_as_a_link(conv, tmp_path):
+    duckdb = tmp_path / "duckdb"
+    (duckdb / "test" / "sql" / "x").mkdir(parents=True)
+    (duckdb / "data" / "csv").mkdir(parents=True)
+    (duckdb / "data" / "csv" / "a.csv").write_text("i\n1\n")
+    (duckdb / "data" / "csv" / "link.csv").symlink_to("a.csv")
+    (duckdb / "test" / "sql" / "x" / "link.test").write_text(
+        "query I\nSELECT count(*) FROM 'data/csv/a.csv'\n----\n1\n\n"
+        "query I\nSELECT count(*) FROM 'data/csv/link.csv'\n----\n1\n")
+    root = tmp_path / "root"
+    assert conv.main(["import", "--duckdb", str(duckdb), "--duckdb-core", str(conv.DUCKDB_CORE), "--work",
+                      str(tmp_path / "work"), "--root", str(root)]) == 0
+    data = root / "tests" / "resources" / "duckdb" / "data" / "csv"
+    assert (data / "a.csv").read_text() == "i\n1\n" and not (data / "a.csv").is_symlink()
+    assert (data / "link.csv").is_symlink() and str((data / "link.csv").readlink()) == "a.csv"

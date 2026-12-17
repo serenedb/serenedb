@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -32,8 +31,9 @@ COPY raw_source TO '${__TEST_DIR__}/raw_quoted.csv' (HEADER false);
 statement ok
 COPY raw_source TO '${__TEST_DIR__}/raw_nullstr.csv' (HEADER false, NULL 'NULL', FORCE_QUOTE (s));
 
+# the tab is written E'\t': serened's COPY reads '\t' as two characters and takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement ok
-COPY (SELECT line FROM (SELECT id, concat_ws(',', id, coalesce(replace(s, ',', ';'), ''), coalesce(n::VARCHAR, '')) AS line FROM raw_source UNION ALL SELECT i + 0.5, 'bad,row,x,y' FROM range(0, 5000, 700) r(i)) ORDER BY id) TO '${__TEST_DIR__}/raw_bad.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT line FROM (SELECT id, concat_ws(',', id, coalesce(replace(s, ',', ';'), ''), coalesce(n::VARCHAR, '')) AS line FROM raw_source UNION ALL SELECT i + 0.5, 'bad,row,x,y' FROM range(0, 5000, 700) r(i)) ORDER BY id) TO '${__TEST_DIR__}/raw_bad.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
 statement ok
 CREATE MACRO raw_columns() AS {'id': 'BIGINT', 's': 'VARCHAR', 'n': 'BIGINT'};
@@ -69,14 +69,17 @@ SET disabled_optimizers = 'expression_rewriter';
 statement ok
 RESET disabled_optimizers;
 
+# as above
 statement ok
-COPY (SELECT CASE WHEN i % 5 = 0 THEN i::VARCHAR WHEN i % 5 = 1 THEN i || ',' || (['alpha', 'beta', 'gamma'])[i % 3 + 1] ELSE i || ',' || (['alpha', 'beta', 'gamma', 'alphabet'])[i % 4 + 1] || ',' || (i * 3) END FROM range(3000) r(i) ORDER BY i) TO '${__TEST_DIR__}/raw_padded.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT CASE WHEN i % 5 = 0 THEN i::VARCHAR WHEN i % 5 = 1 THEN i || ',' || (['alpha', 'beta', 'gamma'])[i % 3 + 1] ELSE i || ',' || (['alpha', 'beta', 'gamma', 'alphabet'])[i % 4 + 1] || ',' || (i * 3) END FROM range(3000) r(i) ORDER BY i) TO '${__TEST_DIR__}/raw_padded.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
+# as above
 statement ok
-COPY (SELECT i || ',' || (['al\pha', 'beta', 'x\y', 'alpha'])[i % 4 + 1] || ',' || (i * 3) FROM range(3000) r(i) ORDER BY i) TO '${__TEST_DIR__}/raw_escaped.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT i || ',' || (['al\pha', 'beta', 'x\y', 'alpha'])[i % 4 + 1] || ',' || (i * 3) FROM range(3000) r(i) ORDER BY i) TO '${__TEST_DIR__}/raw_escaped.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
+# as above
 statement ok
-COPY (SELECT i || ',' || (['""', '', 'alpha', '"beta"'])[i % 4 + 1] || ',' || (i * 3) FROM range(3000) r(i) ORDER BY i) TO '${__TEST_DIR__}/raw_quoted_empty.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT i || ',' || (['""', '', 'alpha', '"beta"'])[i % 4 + 1] || ',' || (i * 3) FROM range(3000) r(i) ORDER BY i) TO '${__TEST_DIR__}/raw_quoted_empty.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
 statement ok
 CREATE TABLE raw_padded AS FROM read_csv('${__TEST_DIR__}/raw_padded.csv', header = false, auto_detect = false, null_padding = true, columns = raw_columns());

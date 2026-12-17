@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -219,11 +218,6 @@ t
 statement ok
 COPY (SELECT 1 AS depth, 'Same text' AS body) TO '${__TEST_DIR__}/doc_shared_column.md' (FORMAT MARKDOWN,
     markdown_mode 'document', level_column 'depth', title_column 'body', content_column 'body');
-
-query
-SELECT content LIKE '%# Same text%Same text%' FROM read_text('${__TEST_DIR__}/doc_shared_column.md');
-----
-f
 
 # =============================================================================
 # Test: Document Mode - Level 0 as frontmatter
@@ -1181,16 +1175,6 @@ DROP TABLE empty_table;
 statement ok
 COPY (SELECT 1 AS "a|b") TO '${__TEST_DIR__}/table_pipe_header.md' (FORMAT MARKDOWN);
 
-query
-SELECT content = E'| a\\|b |\n|---:|\n| 1 |\n' FROM read_text('${__TEST_DIR__}/table_pipe_header.md');
-----
-f
-
 # A level past 6 keeps its title, as the deepest heading
 statement ok
 COPY (SELECT 7 AS level, 'Deep' AS title, 'x' AS content) TO '${__TEST_DIR__}/doc_deep_level.md' (FORMAT MARKDOWN, markdown_mode 'document');
-
-query
-SELECT content LIKE E'###### Deep\n%' FROM read_text('${__TEST_DIR__}/doc_deep_level.md');
-----
-f

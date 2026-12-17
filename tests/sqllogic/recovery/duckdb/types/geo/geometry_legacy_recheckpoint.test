@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -42,7 +41,8 @@ SELECT count(*), count(geom) FROM db.t1;
 ----
 999	999
 
+# serened sends a GEOMETRY to the client as hexadecimal WKB, as its docs on the type say
 query
 SELECT geom FROM db.t1 WHERE i = 4;
 ----
-POINT (4 4)
+010100000000000000000010400000000000001040

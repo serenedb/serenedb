@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: ENUM types used in temporary table
@@ -21,8 +20,14 @@ statement error Could not convert string 'invalid'
 insert into tbl_temp values ('bla', 'invalid')
 
 # We can drop the type and the temp table is still fine
-statement ok
+# serened refuses to drop a type that a column uses, as PostgreSQL does and its docs on enums say
+statement error
 DROP TYPE mood;
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column cur_mood of table tbl_temp depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 statement ok
 insert into tbl_temp values ('bla', 'sad'), ('bla_2', 'happy')

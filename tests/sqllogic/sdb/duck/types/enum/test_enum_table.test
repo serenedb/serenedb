@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: ENUM types used in table tests
@@ -41,15 +40,18 @@ select * from person where current_mood = 'sad'
 ----
 Mark	sad
 
+# serened converts the text to the enum type and compares in the enum's order, as PostgreSQL does and its docs on enums say
+# ORDER BY: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query
-select * from person where current_mood > 'sad'
-----
-
-query rowsort
-select * from person where current_mood < 'sad'
+select * from person where current_mood > 'sad' ORDER BY name
 ----
 Moe	happy
 Pedro	ok
+
+# serened compares in the enum's order, as above
+query rowsort
+select * from person where current_mood < 'sad'
+----
 
 statement ok
 CREATE TABLE pets (

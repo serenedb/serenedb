@@ -99,15 +99,29 @@ struct PackedReader {
 
   uint64_t Sum(duckdb::idx_t first, duckdb::idx_t end) {
     uint64_t sum = 0;
-    ForEach(first, end,
-            [&](duckdb::idx_t, uint32_t v) IRS_FORCE_INLINE { sum += v; });
+    while (first < end) {
+      const duckdb::idx_t group = first / kGroup;
+      Load(group);
+      const auto to = std::min<duckdb::idx_t>(end - group * kGroup, kGroup);
+      for (auto i = first % kGroup; i < to; ++i) {
+        sum += values[i];
+      }
+      first = (group + 1) * kGroup;
+    }
     return sum;
   }
 
   void Read(duckdb::idx_t first, duckdb::idx_t count, uint32_t* out) {
-    ForEach(first, first + count,
-            [&](duckdb::idx_t i, uint32_t v)
-              IRS_FORCE_INLINE { out[i - first] = v; });
+    while (count != 0) {
+      const duckdb::idx_t group = first / kGroup;
+      Load(group);
+      const auto at = first % kGroup;
+      const auto take = std::min<duckdb::idx_t>(count, kGroup - at);
+      std::memcpy(out, values + at, take * sizeof(uint32_t));
+      out += take;
+      first += take;
+      count -= take;
+    }
   }
 
   duckdb::data_ptr_t src;

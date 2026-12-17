@@ -31,10 +31,9 @@ public:
 	using const_iterator = typename STRING_MAP_TYPE::const_iterator;
 
 public:
-	explicit OwningStringMap(Allocator &allocator) : allocator(allocator), free_type(AllocatorFreeType::REQUIRES_FREE) {
+	explicit OwningStringMap(Allocator &allocator) : allocator(&allocator) {
 	}
-	explicit OwningStringMap(ArenaAllocator &allocator)
-	    : allocator(allocator.GetAllocator()), free_type(AllocatorFreeType::DOES_NOT_REQUIRE_FREE) {
+	explicit OwningStringMap(ArenaAllocator &arena) : arena(&arena) {
 	}
 	~OwningStringMap() {
 		Destroy();
@@ -116,7 +115,7 @@ private:
 		D_ASSERT(!input_str.IsInlined());
 		// if the string is not inlined we need to allocate space for it
 		auto input_str_size = UnsafeNumericCast<uint32_t>(input_str.GetSize());
-		auto string_memory = allocator.AllocateData(input_str_size);
+		auto string_memory = arena ? arena->Allocate(input_str_size) : allocator->AllocateData(input_str_size);
 		// copy over the string
 		memcpy(string_memory, input_str.GetData(), input_str_size);
 		// now return the final string_t
@@ -133,17 +132,14 @@ private:
 	}
 
 	void DestroyString(const string_t &str) const {
-		if (free_type != AllocatorFreeType::REQUIRES_FREE) {
+		if (arena || str.IsInlined()) {
 			return;
 		}
-		if (str.IsInlined()) {
-			return;
-		}
-		allocator.FreeData(data_ptr_cast(str.GetDataWriteable()), str.GetSize());
+		allocator->FreeData(data_ptr_cast(str.GetDataWriteable()), str.GetSize());
 	}
 
 	void Destroy() {
-		if (free_type == AllocatorFreeType::REQUIRES_FREE) {
+		if (!arena) {
 			for (auto &str : map) {
 				DestroyString(str.first);
 			}
@@ -152,9 +148,9 @@ private:
 	}
 
 private:
-	Allocator &allocator;
+	Allocator *allocator = nullptr;
+	ArenaAllocator *arena = nullptr;
 	STRING_MAP_TYPE map;
-	AllocatorFreeType free_type;
 };
 
 template <class T>

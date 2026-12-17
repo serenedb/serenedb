@@ -53,12 +53,8 @@ struct SharedObjectCache::Slot {
 };
 
 struct SharedObjectCache::Registry {
-	explicit Registry(std::shared_ptr<BufferPool> buffer_pool_p) : buffer_pool(std::move(buffer_pool_p)) {
-	}
-
 	absl::Mutex lock;
 	irs::containers::NodeHashMap<FullKey, Slot, KeyHash, KeyEq> slots;
-	std::shared_ptr<BufferPool> buffer_pool;
 };
 
 //! Deleter of an interned entry: destroys the payload, releases its buffer pool reservation, and drops the
@@ -80,8 +76,7 @@ struct SharedObjectCache::Deleter {
 	}
 };
 
-SharedObjectCache::SharedObjectCache(std::shared_ptr<BufferPool> buffer_pool)
-    : registry(std::make_shared<Registry>(std::move(buffer_pool))) {
+SharedObjectCache::SharedObjectCache() : registry(std::make_shared<Registry>()) {
 }
 
 SharedObjectCache::~SharedObjectCache() = default;
@@ -132,9 +127,8 @@ SharedObjectCache::GetOrBuildInternal(std::string_view type, std::string_view ke
 		const auto estimated_memory = built->GetEstimatedCacheMemory();
 		const idx_t size = estimated_memory.IsValid() ? estimated_memory.GetIndex() : 0;
 		// Fully construct the deleter before releasing `built`: a throw here leaves the entry owned.
-		Deleter deleter {
-		    registry, FullKey {lookup},
-		    std::make_shared<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, *registry->buffer_pool, size)};
+		Deleter deleter {registry, FullKey {lookup},
+		                 std::make_shared<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, size)};
 		std::shared_ptr<ObjectCacheEntry> value(built.release(), std::move(deleter));
 		const absl::MutexLock guard(&registry->lock);
 		auto it = registry->slots.find(lookup);

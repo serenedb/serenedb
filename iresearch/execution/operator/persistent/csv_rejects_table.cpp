@@ -1,6 +1,7 @@
 #include "iresearch/main/appender.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/database.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
@@ -37,7 +38,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 	auto upper_scan = absl::AsciiStrToUpper(rejects_scan);
 	auto key = absl::StrCat("CSV_REJECTS_TABLE_CACHE_ENTRY_", upper_scan.size(), "_", upper_scan, "_",
 	                        absl::AsciiStrToUpper(rejects_error));
-	auto &cache = ObjectCache::GetObjectCache(context);
+	auto &objects = context.db->GetObjects();
 	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
 	auto rejects_scan_exist =
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_scan),
@@ -45,7 +46,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 	auto rejects_error_exist =
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
-	if ((rejects_scan_exist || rejects_error_exist) && !cache.Get<CSVRejectsTable>(key)) {
+	if ((rejects_scan_exist || rejects_error_exist) && !objects.Get<CSVRejectsTable>(key)) {
 		throw BinderException(absl::StrCat(
 		    rejects_scan_exist ? "Reject Scan Table name \"" : "",
 		    rejects_scan_exist ? rejects_scan : std::string_view {},
@@ -56,7 +57,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
 
-	return cache.GetOrCreate<CSVRejectsTable>(key, rejects_scan, rejects_error);
+	return objects.GetOrCreate<CSVRejectsTable>(key, rejects_scan, rejects_error);
 }
 
 idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count) {

@@ -69,8 +69,7 @@ class PinnedColBlock final : public duckdb::Block {
 }  // namespace
 
 ReadContext::ReadContext(duckdb::DatabaseInstance& db)
-  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0},
-    _cache{&db.GetObjectCache()} {}
+  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0} {}
 
 ReadContext::ReadContext(const SegmentReader& reader, bool random_access)
   : ReadContext{reader.Database()} {

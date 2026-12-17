@@ -13,6 +13,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include <memory>
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
 
 namespace duckdb {
 class Allocator;
@@ -21,35 +22,6 @@ class ClientContext;
 class DatabaseInstance;
 class ExecutionContext;
 class ThreadContext;
-
-struct AllocatorDebugInfo;
-
-enum class AllocatorFreeType { REQUIRES_FREE, DOES_NOT_REQUIRE_FREE };
-
-struct PrivateAllocatorData {
-	PrivateAllocatorData();
-	virtual ~PrivateAllocatorData();
-
-	AllocatorFreeType free_type = AllocatorFreeType::REQUIRES_FREE;
-	//! Debug info for tracking allocations. Only initialized when the Allocator is constructed in a DEBUG build.
-	std::unique_ptr<AllocatorDebugInfo> debug_info;
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
-typedef data_ptr_t (*allocate_function_ptr_t)(PrivateAllocatorData *private_data, idx_t size);
-typedef void (*free_function_ptr_t)(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size);
-typedef data_ptr_t (*reallocate_function_ptr_t)(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
-                                                idx_t size);
 
 class AllocatedData {
 public:
@@ -88,16 +60,20 @@ private:
 };
 
 class Allocator {
+public:
 	// 281TB ought to be enough for anybody
 	static constexpr const idx_t MAXIMUM_ALLOC_SIZE = 281474976710656ULL;
 
-public:
-	DUCKDB_API Allocator();
-	DUCKDB_API Allocator(allocate_function_ptr_t allocate_function_p, free_function_ptr_t free_function_p,
-	                     reallocate_function_ptr_t reallocate_function_p,
-	                     std::unique_ptr<PrivateAllocatorData> private_data);
-	Allocator &operator=(Allocator &&allocator) noexcept = delete;
-	DUCKDB_API ~Allocator();
+	Allocator() noexcept : budget(gUnlimitedBudget) {
+	}
+	explicit Allocator(BudgetRef budget_p) noexcept : budget(budget_p) {
+	}
+	Allocator(const Allocator &) = delete;
+	Allocator &operator=(const Allocator &) = delete;
+
+	BudgetRef Budget() const noexcept {
+		return budget;
+	}
 
 	DUCKDB_API data_ptr_t AllocateData(idx_t size);
 	DUCKDB_API void FreeData(data_ptr_t pointer, idx_t size);
@@ -109,19 +85,14 @@ public:
 	//! Allocate normally, requesting huge-page backing where supported. Advice failure is ignored.
 	DUCKDB_API AllocatedData TryAllocateHuge(idx_t size);
 
-	static data_ptr_t DefaultAllocate(PrivateAllocatorData *private_data, idx_t size);
-	static void DefaultFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size);
-	static data_ptr_t DefaultReallocate(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
-	                                    idx_t size);
-	static Allocator &Get(ClientContext &context);
-	static Allocator &Get(DatabaseInstance &db);
-
-	PrivateAllocatorData *GetPrivateData() {
-		return private_data.get();
+	static Allocator &Get(ClientContext &) {
+		return DefaultAllocator();
+	}
+	static Allocator &Get(DatabaseInstance &) {
+		return DefaultAllocator();
 	}
 
 	DUCKDB_API static Allocator &DefaultAllocator();
-	DUCKDB_API static std::shared_ptr<Allocator> &DefaultAllocatorReference();
 
 	static bool SupportsFlush();
 	static optional_idx DecayDelay();
@@ -136,15 +107,11 @@ private:
 	//! per 100ms. No-op on non-glibc platforms. Shared by the flush paths of both allocator backends.
 	static void MallocTrim(idx_t pad);
 
-	allocate_function_ptr_t allocate_function;
-	free_function_ptr_t free_function;
-	reallocate_function_ptr_t reallocate_function;
-	std::unique_ptr<PrivateAllocatorData> private_data;
-
-	bool ShouldUseDebugInfo() const {
-		return private_data && private_data->free_type != AllocatorFreeType::DOES_NOT_REQUIRE_FREE &&
-		       private_data->debug_info;
+	bool IsCounted() const noexcept {
+		return budget != BudgetRef(gUnlimitedBudget);
 	}
+
+	BudgetRef budget;
 };
 
 template <class T>
@@ -169,14 +136,18 @@ void DestroyObject(T *ptr) {
 	Allocator::DefaultAllocator().FreeData(data_ptr_cast(ptr), sizeof(T));
 }
 
-//! The BufferAllocator is a wrapper around the global allocator class that sends any allocations made through the
-//! buffer manager. This makes the buffer manager aware of the memory usage, allowing it to potentially free
-//! other blocks to make space in memory.
+//! The BufferAllocator charges its allocations to the buffer pool. This makes the pool aware of the memory usage,
+//! allowing it to potentially free other blocks to make space in memory.
 //! Note that there is a cost to doing so (several atomic operations will be performed on allocation/free).
 //! As such this class should be used primarily for larger allocations.
 struct BufferAllocator {
-	DUCKDB_API static Allocator &Get(ClientContext &context);
-	DUCKDB_API static Allocator &Get(DatabaseInstance &db);
+	DUCKDB_API static Allocator &Get();
+	static Allocator &Get(ClientContext &) {
+		return Get();
+	}
+	static Allocator &Get(DatabaseInstance &) {
+		return Get();
+	}
 };
 
 } // namespace duckdb

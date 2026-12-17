@@ -298,7 +298,8 @@ void TemporaryFileHandle::CreateFileIfNotExists(TemporaryFileLock &) {
 		return;
 	}
 	auto &fs = FileSystem::GetFileSystem(db);
-	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE;
+	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE |
+	                  FileFlags::FILE_FLAGS_DISABLE_LOGGING;
 	handle = fs.OpenFile(path, open_flags);
 }
 
@@ -824,7 +825,8 @@ void TemporaryDirectoryHandle::ClaimOwner() {
 		owner.instance = NextInstanceId();
 		auto marker_path = fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(name_prefix, owner));
 		try {
-			auto marker = fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+			auto marker = fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+			                                           FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 			marker->Close();
 			break;
 		} catch (std::exception &) {

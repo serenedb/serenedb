@@ -43,11 +43,11 @@ using duckdb::string_t;
 
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot) {
-  SDB_ASSERT(slot.touched && slot.cache);
+  SDB_ASSERT(slot.touched);
   if (!Touched(slot)) {
     return nullptr;
   }
-  return slot.cache->Get<DecodedDictionary>(
+  return duckdb::ObjectCache::Get().Get<DecodedDictionary>(
     SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset));
 }
 
@@ -66,10 +66,9 @@ std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
   return copy;
 }
 
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes) {
-  SDB_ASSERT(slot.cache);
-  return slot.cache->GetCurrentMemoryRacy() + bytes <=
-         slot.cache->GetMaxMemoryRacy();
+bool HasRoom(uint64_t bytes) {
+  const auto& cache = duckdb::ObjectCache::Get();
+  return cache.GetCurrentMemoryRacy() + bytes <= cache.GetMaxMemoryRacy();
 }
 
 Header SegmentHeader(duckdb::const_data_ptr_t base,

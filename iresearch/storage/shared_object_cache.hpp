@@ -20,8 +20,6 @@
 
 namespace duckdb {
 
-class BufferPool;
-
 //! SharedObjectCache interns heavy immutable ObjectCacheEntry objects by (type, key) at database-instance scope.
 //! Unlike ObjectCache it owns nothing: it keeps only weak references, so an entry lives exactly as long as some
 //! holder references it, every concurrent holder of a key gets the same object, and entries are never evicted or
@@ -31,7 +29,7 @@ class BufferPool;
 //! for its result; a throwing build hands the key over to the next waiter.
 class SharedObjectCache {
 public:
-	explicit SharedObjectCache(std::shared_ptr<BufferPool> buffer_pool);
+	SharedObjectCache();
 	~SharedObjectCache();
 
 	//! Return the live entry interned under T's (type, key), building it if absent. `build` returns unique_ptr<T>
@@ -80,7 +78,7 @@ private:
 
 private:
 	//! Held via shared_ptr by the cache and by every entry's deleter, so an entry released after the cache's
-	//! destruction still finds a live registry and buffer pool.
+	//! destruction still finds a live registry.
 	std::shared_ptr<Registry> registry;
 };
 

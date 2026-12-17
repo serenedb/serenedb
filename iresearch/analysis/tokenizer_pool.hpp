@@ -84,7 +84,7 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
   static void Release(const std::shared_ptr<TokenizerPool>& pool,
                       Tokenizer::ptr tokenizer) noexcept;
 
-  Idle Drain(bool buffer_pool_alive) noexcept;
+  Idle Drain() noexcept;
 
   std::weak_ptr<duckdb::DatabaseInstance> _db;
   BoundTokenizerOptions _config;

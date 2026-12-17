@@ -38,6 +38,8 @@ using irs::analysis::StopwordSet;
 using irs::analysis::TokenizerPool;
 
 struct SharedResourcesTest : ::testing::Test {
+  SharedResourcesTest() { object_cache.EvictToReduceMemory(size_t{1} << 40); }
+
   duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
   duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};

@@ -5,7 +5,8 @@ add_library_unity(
   block_handle.cpp
   block_manager.cpp
   buffer_pool.cpp
-  buffer_pool_reservation.cpp)
+  buffer_pool_reservation.cpp
+  memory_budget.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_storage_buffer>
     PARENT_SCOPE)

@@ -65,13 +65,13 @@ SELECT count(*) FROM divide_pruning WHERE i // -1000 = -5;
 # ranges and are pruned, while the middle row group's divisor range
 # [-952, 1095] contains zero, so no statistics can be derived and it is scanned.
 # Scanning it hits the division by zero, which raises by default.
-statement error
+statement error (22012)
 SELECT count(*) FROM divide_pruning WHERE 6144 // (i - 3000) = 123456;
 ----
 <REGEX>:.*Division by zero.*
 
 
-statement error
+statement error (22012)
 SELECT count(*) FROM divide_pruning WHERE i // 0 = 5;
 ----
 <REGEX>:.*Division by zero.*
@@ -85,7 +85,7 @@ CREATE TABLE divide_overflow AS
 SELECT CASE WHEN i = 0 THEN -2147483648 ELSE i END::INTEGER AS i
 FROM range(6144) r(i);
 
-statement error
+statement error (22003)
 SELECT count(*) FROM divide_overflow WHERE i // -1 = 42;
 ----
 <REGEX>:.*Overflow in division.*

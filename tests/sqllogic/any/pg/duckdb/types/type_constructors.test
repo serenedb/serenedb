@@ -3,7 +3,7 @@
 # a NULL modifier is rejected before the constructor runs
 
 # serened words this error as DuckDB does
-statement error
+statement error (42601)
 SELECT NULL::DECIMAL(NULL);
 ----
 <REGEX>:.*(type modifiers must be simple constants or identifiers|Type parameter "width" for type "decimal" cannot be NULL).*

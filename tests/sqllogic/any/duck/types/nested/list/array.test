@@ -36,11 +36,11 @@ SELECT ARRAY[i] FROM range(3) tbl(i) WHERE (ARRAY[i])[1] == 1
 {1}
 
 # conversion failure (mixed types)
-statement error Could not convert string
+statement error (22P02) Could not convert string
 SELECT ARRAY[i, 'hello'] FROM generate_series(0,2) tbl(i) WHERE (ARRAY[i])[1] == 1
 
 # conversion failure (nested mixed types)
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 SELECT ARRAY[ARRAY[1], ARRAY['hello']]
 
 # array casts
@@ -61,7 +61,7 @@ SELECT ARRAY[[1, 2], [3, 4]]::BIGINT[][]
 {{1,2},{3,4}}
 
 # this doesn't work: int[][] to bigint[]
-statement error
+statement error (42846)
 SELECT ARRAY[[1, 2], [3, 4]]::BIGINT[]
 
 # however, this does work
@@ -73,7 +73,7 @@ SELECT ARRAY[[1, 2], [3, 4]]::VARCHAR[]
 {"[1, 2]","[3, 4]"}
 
 # double unnest
-statement error not supported
+statement error (0A000) not supported
 SELECT UNNEST(UNNEST(ARRAY[[1, 2], [3, 4]]::VARCHAR[][]))
 
 query rowsort

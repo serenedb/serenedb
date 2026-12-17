@@ -35,7 +35,7 @@ SELECT typeof(NULL::STRUCT)
 STRUCT
 
 # STRUCT() (empty parameter list) is not legal syntax
-statement error
+statement error (42601)
 SELECT NULL::STRUCT()
 
 # bare STRUCT is a legal type for casts and DDL
@@ -132,20 +132,20 @@ SELECT struct_contains(row(), 'a'), struct_contains(row(), 5)
 f	f
 
 # struct_extract from an empty struct is a bind-time error
-statement error
+statement error (42703)
 SELECT struct_extract(row(), 'a')
 ----
 <REGEX>:.*empty struct.*
 
 
-statement error
+statement error (42703)
 SELECT row()[1]
 ----
 <REGEX>:.*empty struct.*
 
 
 # UNNEST of an empty struct is not supported
-statement error
+statement error (0A000)
 SELECT unnest(row())
 ----
 <REGEX>:.*empty struct.*

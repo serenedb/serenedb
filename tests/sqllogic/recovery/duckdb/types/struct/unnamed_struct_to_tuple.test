@@ -38,7 +38,7 @@ SELECT m::STRUCT(x VARCHAR, y INTEGER) FROM (SELECT m FROM '${TEST_RESOURCES}/du
 ----
 (a,)
 
-statement error
+statement error (42846)
 SELECT m::STRUCT(a INTEGER, b VARCHAR) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet'
 
 # a top-level column with an empty name
@@ -76,10 +76,10 @@ SELECT s::JSON, m::JSON FROM tbl ORDER BY ALL LIMIT 1
 [1]	{"":1,"x":"a"}
 
 # json_transform rejects empty keys in the structure
-statement error Empty key in object in JSON structure
+statement error (22023) Empty key in object in JSON structure
 SELECT json_transform('{"": "a"}', '{"": "VARCHAR"}')
 
-statement error Empty key in object in JSON structure
+statement error (22023) Empty key in object in JSON structure
 SELECT json_transform('{"": 1, "a": 2}', '{"a": "INTEGER", "": "INTEGER"}')
 
 # JSON auto-detection falls back to a MAP for objects with an empty key

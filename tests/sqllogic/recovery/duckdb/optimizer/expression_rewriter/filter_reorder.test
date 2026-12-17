@@ -251,13 +251,13 @@ EXPLAIN SELECT a FROM t WHERE s LIKE b::VARCHAR AND a + b <> length(s) AND a::TI
 ----
 logical_opt	<REGEX>:.*a != b.*TINYINT.*~~.*length.*reverse.*
 
-statement error
+statement error (22023)
 SET filter_reorder = 'sometimes'
 ----
 <REGEX>:.*unrecognized value.*
 
 
-statement error
+statement error (22023)
 SET filter_reorder = NULL
 ----
 <REGEX>:.*cannot be NULL.*
@@ -284,7 +284,7 @@ SELECT count(*) FROM t WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYI
 statement ok
 SET filter_reorder = 'safe'
 
-statement error
+statement error (22003)
 SELECT count(*) FROM range(1000) WHERE range < 100 AND range::TINYINT < range + 1
 ----
 <REGEX>:.*out of range.*
@@ -298,7 +298,7 @@ SELECT count(*) FROM t WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYI
 statement ok
 SET filter_reorder = 'always'
 
-statement error
+statement error (22003)
 SELECT count(*) FROM t WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d
 ----
 <REGEX>:.*out of range.*
@@ -349,19 +349,19 @@ endloop
 statement ok
 SET filter_reorder = 'always'
 
-statement error
+statement error (22003)
 SELECT count(*) FROM big WHERE b <> c AND c <> d AND length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d
 ----
 <REGEX>:.*out of range.*
 
 
-statement error
+statement error (22003)
 SELECT count(*) FROM big WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d AND a::TINYINT + b >= 0 AND b <> c
 ----
 <REGEX>:.*out of range.*
 
 
-statement error
+statement error (22003)
 SELECT count(*) FROM big WHERE length(s) >= 3 OR b = c OR c = d OR a::TINYINT <> d
 ----
 <REGEX>:.*out of range.*

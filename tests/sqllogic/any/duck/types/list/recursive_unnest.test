@@ -102,10 +102,10 @@ SELECT UNNEST(a), b FROM (SELECT UNNEST([[1, 2, 3], [4, 5]]) AS a, UNNEST([1, 2,
 4	2
 5	2
 
-statement error Nested UNNEST calls are not supported
+statement error (0A000) Nested UNNEST calls are not supported
 SELECT UNNEST(UNNEST([[1, 2, 3]]))
 
-statement error requires at least one argument
+statement error (42883) requires at least one argument
 SELECT UNNEST();
 
 # the second argument is a second unnest target (PostgreSQL), not DuckDB's `recursive` flag, so it is
@@ -120,14 +120,14 @@ SELECT UNNEST([1, 2, 3], 'hello');
 
 # DUCKDB_ERROR: <slt:ignore>UNNEST([1, 2, 3], 'hello');\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
 skipif duckdb
-statement error
+statement error (42883)
 SELECT UNNEST([1, 2, 3], 'hello');
 
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 SELECT UNNEST([1, 2, 3], recursive := 'hello');
 
-statement error Unsupported parameter "rec"
+statement error (42883) Unsupported parameter "rec"
 SELECT UNNEST([1, 2, 3], rec := true);
 
 # cannot mix parameters
@@ -146,5 +146,5 @@ SELECT UNNEST([1, 2, 3], max_depth := 9999, recursive := true);
 3
 
 # max-depth of 0 is not supported
-statement error cannot have a max depth of 0
+statement error (22023) cannot have a max depth of 0
 SELECT UNNEST([1, 2, 3], max_depth := 0);

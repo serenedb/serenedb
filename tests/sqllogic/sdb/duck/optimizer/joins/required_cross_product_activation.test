@@ -76,7 +76,7 @@ WHERE f1.dk = d1.k
 ----
 76
 
-statement error Query requires a cross-product, but 'force_no_cross_product'
+statement error (0A000) Query requires a cross-product, but 'force_no_cross_product'
 SELECT count(*) FROM d1, d2;
 
 statement ok

@@ -393,9 +393,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		rules->options.format = CopyFormat::TEXT;
 		rules->options.delimiter = options.dialect_options.state_machine_options.delimiter.GetValue()[0];
 		rules->options.null_str = options.null_str.empty() ? std::string() : options.null_str[0];
-		for (auto &name : source.names) {
-			rules->names.push_back(name);
-		}
+		rules->names = source.names;
 		rules->protocol = false;
 		text_rules = std::move(rules);
 		copy = text_rules.get();
@@ -404,6 +402,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	copy_end_marker = protocol && copy->Text() && !copy->end_marker_stripped;
 	copy_tail_fails = copy_end_marker && TaskScheduler::QueryThreads(context) > 1;
 
+	columns.reserve(source.projection.size());
 	for (idx_t i = 0; i < source.projection.size(); i++) {
 		CsvScanColumn column;
 		column.file_column = source.projection[i].first;
@@ -457,14 +456,15 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	for (auto &null_string : options.null_str) {
 		empty_is_null = empty_is_null || null_string.empty();
 	}
-	extra_nulls = CsvNullMatcher(options.null_str, options.allow_quoted_nulls);
+	null_strings = options.null_str;
+	extra_nulls = CsvNullMatcher(null_strings, options.allow_quoted_nulls);
 	for (auto &column : columns) {
 		if (!copy) {
-			column.nulls = CsvNullMatcher(options.null_str, column.quoted_null);
+			column.nulls = CsvNullMatcher(null_strings, column.quoted_null);
 		} else if (column.match_null) {
-			column.nulls = CsvNullMatcher(options.null_str, false);
+			column.nulls = CsvNullMatcher(null_strings, false);
 		} else {
-			column.nulls = CsvNullMatcher(std::vector<std::string>(), false);
+			column.nulls = CsvNullMatcher({}, false);
 		}
 	}
 	ignore_errors = options.IgnoreErrors();

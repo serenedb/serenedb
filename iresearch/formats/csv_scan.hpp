@@ -46,8 +46,8 @@ struct CsvSniffColumn {
 
 struct CsvNullMatcher {
 	CsvNullMatcher() = default;
-	CsvNullMatcher(std::vector<std::string> strings_p, bool quoted_p)
-	    : strings(std::move(strings_p)), quoted(quoted_p), empty_only(strings.size() == 1 && strings[0].empty()),
+	CsvNullMatcher(std::span<const std::string> strings_p, bool quoted_p)
+	    : strings(strings_p), quoted(quoted_p), empty_only(strings.size() == 1 && strings[0].empty()),
 	      empty_always(empty_only && quoted) {
 	}
 
@@ -69,7 +69,7 @@ struct CsvNullMatcher {
 		return false;
 	}
 
-	std::vector<std::string> strings;
+	std::span<const std::string> strings;
 	bool quoted = true;
 	bool empty_only = false;
 	bool empty_always = false;
@@ -192,6 +192,7 @@ public:
 	StrpTimeFormat date_format;
 	StrpTimeFormat timestamp_format;
 	char decimal_separator = '.';
+	std::vector<std::string> null_strings;
 	CsvNullMatcher extra_nulls;
 	bool empty_is_null = false;
 	bool ignore_errors = false;

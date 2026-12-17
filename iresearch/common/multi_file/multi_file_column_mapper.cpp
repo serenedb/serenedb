@@ -96,6 +96,7 @@ struct ColumnMapper {
 
 struct FieldIdMapper : public ColumnMapper {
 	explicit FieldIdMapper(const std::vector<MultiFileColumnDefinition> &columns) {
+		field_id_map.reserve(columns.size());
 		for (idx_t col_idx = 0; col_idx < columns.size(); col_idx++) {
 			auto &column = columns[col_idx];
 			if (column.identifier.IsNull()) {
@@ -153,6 +154,7 @@ private:
 
 struct NameMapper : public ColumnMapper {
 	NameMapper(MultiFileColumnMapper &mapper, const std::vector<MultiFileColumnDefinition> &columns) : mapper(mapper) {
+		name_map.reserve(columns.size());
 		for (idx_t col_idx = 0; col_idx < columns.size(); col_idx++) {
 			auto &column = columns[col_idx];
 			name_map.emplace(column.name, MultiFileLocalIndex(col_idx));
@@ -212,17 +214,18 @@ void MultiFileColumnMapper::ThrowColumnNotFoundError(const std::string &global_c
 
 //! Check if a column is trivially mappable (i.e. the column is effectively identical to the global column)
 static bool IsTriviallyMappable(const MultiFileColumnDefinition &global_column,
+                                const MultiFileColumnDefinition &local_column, const ColumnMapper &mapper);
+
+static bool IsTriviallyMappable(const MultiFileColumnDefinition &global_column,
                                 const std::vector<MultiFileColumnDefinition> &local_columns, const ColumnMapper &mapper,
-                                optional_idx expected_idx = optional_idx()) {
+                                idx_t expected_idx) {
 	auto entry = mapper.Find(global_column);
-	if (!entry.IsValid()) {
-		return false;
-	}
-	auto local_id = entry.GetIndex();
-	if (expected_idx.IsValid() && local_id != expected_idx.GetIndex()) {
-		return false;
-	}
-	auto &local_column = local_columns[local_id];
+	return entry.IsValid() && entry.GetIndex() == expected_idx &&
+	       IsTriviallyMappable(global_column, local_columns[expected_idx], mapper);
+}
+
+static bool IsTriviallyMappable(const MultiFileColumnDefinition &global_column,
+                                const MultiFileColumnDefinition &local_column, const ColumnMapper &mapper) {
 	if (local_column.type != global_column.type) {
 		return false;
 	}
@@ -230,11 +233,12 @@ static bool IsTriviallyMappable(const MultiFileColumnDefinition &global_column,
 		// child count difference - cannot map trivially
 		return false;
 	}
+	if (global_column.children.empty()) {
+		return true;
+	}
 	auto nested_mapper = mapper.Create(local_column.children);
 	for (idx_t i = 0; i < global_column.children.size(); i++) {
-		auto &global_child = global_column.children[i];
-		bool trivially_mappable = IsTriviallyMappable(global_child, local_column.children, *nested_mapper, i);
-		if (!trivially_mappable) {
+		if (!IsTriviallyMappable(global_column.children[i], local_column.children, *nested_mapper, i)) {
 			return false;
 		}
 	}
@@ -590,7 +594,9 @@ static ColumnMapResult MapColumn(ClientContext &context, const MultiFileColumnDe
 	auto mapping = std::make_unique<MultiFileIndexMapping>(mapping_idx);
 	if (global_column.children.empty() || !local_column.type.IsNested()) {
 		// Map directly when no child remapping is needed or the source requires a scalar cast.
-		result.column_map = Value(local_column.name);
+		if (!is_root || global_column.type.IsNested() || global_index.HasType()) {
+			result.column_map = Value(local_column.name);
+		}
 		result.column_index = std::make_unique<ColumnIndex>(global_index.RemapRootIndex(local_idx.GetIndex()));
 		result.mapping = std::move(mapping);
 		result.local_column = local_column;
@@ -656,9 +662,13 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(const Col
 	auto &local_columns = reader.GetColumns();
 
 	ResultColumnMapping result;
+	result.global_to_local.reserve(global_column_ids.size());
 
 	// loop through the schema definition
 	auto &expressions = reader_data.expressions;
+	expressions.reserve(expressions.size() + global_column_ids.size());
+	reader.column_ids.reserve(reader.column_ids.size() + global_column_ids.size());
+	reader.column_indexes.reserve(reader.column_indexes.size() + global_column_ids.size());
 	for (idx_t i = 0; i < global_column_ids.size(); i++) {
 		auto global_idx = MultiFileGlobalIndex(i);
 
@@ -791,7 +801,7 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(const Col
 			reader_data.expressions.push_back(std::move(column_map.default_value));
 			continue;
 		}
-		auto trivial_map = IsTriviallyMappable(global_column, local_columns, mapper);
+		auto trivial_map = IsTriviallyMappable(global_column, *column_map.local_column, mapper);
 		auto local_index = std::move(column_map.column_index);
 		auto local_id = local_index->GetPrimaryIndex();
 		auto &local_type = local_columns[local_id].type;

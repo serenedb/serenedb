@@ -96,7 +96,7 @@ public:
 	                                 const PrimitiveDictionary<SRC, TGT, OP> &dictionary_p,
 	                                 const uint32_t *dictionary_indices_p)
 	    : encoding(encoding_p), dictionary(dictionary_p), dictionary_indices(dictionary_indices_p),
-	      dict_written_value(false), dict_bit_width(RleBpDecoder::ComputeBitWidthFromValueCount(dictionary.GetSize())) {
+	      dict_bit_width(RleBpDecoder::ComputeBitWidthFromValueCount(dictionary.GetSize())) {
 		switch (encoding) {
 		case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
 			dbp_encoder = std::make_unique<DbpEncoder>(total_value_count);
@@ -116,19 +116,17 @@ public:
 		}
 	}
 	duckdb_parquet::Encoding::type encoding;
-
 	bool dbp_initialized = false;
-	std::unique_ptr<DbpEncoder> dbp_encoder;
-
 	bool dlba_initialized = false;
-	std::unique_ptr<DlbaEncoder> dlba_encoder;
-
 	bool bss_initialized = false;
+	bool dict_written_value = false;
+
+	std::unique_ptr<DbpEncoder> dbp_encoder;
+	std::unique_ptr<DlbaEncoder> dlba_encoder;
 	std::unique_ptr<BssEncoder> bss_encoder;
 
 	const PrimitiveDictionary<SRC, TGT, OP> &dictionary;
 	const uint32_t *dictionary_indices;
-	bool dict_written_value;
 	uint32_t dict_bit_width;
 	std::optional<RleBpEncoder> dict_encoder;
 };

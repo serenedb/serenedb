@@ -1,6 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
+
+# the table shreds its VARIANT column only with this setting: it holds fewer rows than the default threshold
+statement ok
+SET variant_minimum_shredding_size = 0;
 
 statement ok
 create table tbl (id INT PRIMARY KEY, col VARIANT)
@@ -8,17 +11,23 @@ create table tbl (id INT PRIMARY KEY, col VARIANT)
 statement ok
 insert into tbl select i id, {'i': i, 'j': i * 100} FROm range(5) t(i);
 
+# serened shreds a VARIANT only once it writes the rows out, a few seconds after the last write
+# (https://github.com/serenedb/serenedb/issues/3745), so the file writes each insert out before it reads the table
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
+
 statement ok
 CHECKPOINT
 
+# serened sends a VARIANT to the client as JSON
 query rowsort
 SELECT col FROM tbl
 ----
-(0,0)
-(1,100)
-(2,200)
-(3,300)
-(4,400)
+{"i":0,"j":0}
+{"i":1,"j":100}
+{"i":2,"j":200}
+{"i":3,"j":300}
+{"i":4,"j":400}
 
 query rowsort
 SELECT col.j FROM tbl
@@ -38,15 +47,17 @@ SELECT col.j::INT FROM tbl
 300
 400
 
+# as above
 query
 SELECT col FROM tbl WHERE id=3
 ----
-(3,300)
+{"i":3,"j":300}
 
+# as above
 query
 SELECT col FROM tbl WHERE col.i=3
 ----
-(3,300)
+{"i":3,"j":300}
 
 # Returning a shredded vector materializes each result row through GetValue.
 # Keep a partially shredded nested object, an incompatible value, and NULL in one vector.
@@ -61,14 +72,19 @@ INSERT INTO get_value_rows VALUES
     (3, ['not', 'an', 'object']::VARIANT),
     (4, {'kind': 'profile', 'id': 5, 'details': {'active': true}}::VARIANT);
 
+# as above
+statement ok
+VACUUM (FLUSH_TABLE) get_value_rows;
+
 statement ok
 CHECKPOINT;
 
+# as above
 query
 SELECT col FROM get_value_rows ORDER BY id;
 ----
-("(t,first)",1,profile)
-("(f,""{1,2}"")",2,profile)
+{"details":{"active":true,"fallback":"first"},"id":1,"kind":"profile"}
+{"details":{"active":false,"extra":[1,2]},"id":2,"kind":"profile"}
 NULL
-{not,an,object}
-("(t)",5,profile)
+["not","an","object"]
+{"details":{"active":true},"id":5,"kind":"profile"}

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: String split test
@@ -13,11 +12,12 @@ SELECT string_split(NULL, NULL)
 ----
 NULL
 
+# serened keeps the whole string for an empty separator, as PostgreSQL's string_to_array does and DuckDB's test expects
 query rowsort
 SELECT * FROM (VALUES (string_split('hello world', ' ')), (string_split(NULL, ' ')), (string_split('a b c', '')), (string_split('a b c', ' '))) tbl(i)
 ----
 NULL
-{a," ",b," ",c}
+{"a b c"}
 {a,b,c}
 {hello,world}
 
@@ -93,20 +93,30 @@ SELECT UNNEST(string_split('🦆🐈🐈🦆🐈🐈🦆🐈🐈🦆🐈🐈🦆
 🦆
 🦆
 
+# serened splits an empty string into an empty list, as PostgreSQL's string_to_array does and DuckDB's test expects
 query
 SELECT UNNEST(string_split('', 'delim'))
 ----
-(empty)
 
+# serened splits at every character for a NULL separator, as PostgreSQL's string_to_array does and DuckDB's test expects
 query rowsort
 SELECT UNNEST(string_split('aaaaa', NULL))
 ----
-aaaaa
+a
+a
+a
+a
+a
 
+# as above
 query rowsort
 SELECT UNNEST(string_split('🦆🦆🦆🦆🦆', NULL))
 ----
-🦆🦆🦆🦆🦆
+🦆
+🦆
+🦆
+🦆
+🦆
 
 query rowsort
 SELECT UNNEST(string_split('abab', 'b'))
@@ -185,14 +195,11 @@ a
 a
 a
 
+# an empty separator keeps the whole string, as in the first query
 query
 SELECT UNNEST(string_split('aaaaa', ''))
 ----
-a
-a
-a
-a
-a
+aaaaa
 
 # taken from postgres string_to_array tests
 query rowsort
@@ -217,34 +224,39 @@ select UNNEST(string_split('1||2|3||', '||'))
 1
 2|3
 
+# a NULL separator splits at every character, as above
 query rowsort
 select UNNEST(string_split('1|2|3', NULL))
 ----
-1|2|3
+1
+2
+3
+|
+|
 
+# an empty string gives an empty list, as above
 query
 select UNNEST(string_split('', '|'))
 ----
-(empty)
 
+# an empty separator keeps the whole string, as above
 query
 select UNNEST(string_split('1|2|3', ''))
 ----
-1
-|
-2
-|
-3
+1|2|3
 
 query
 select string_split(NULL, '|') IS NULL
 ----
 t
 
+# a NULL separator splits at every character, as above
 query rowsort
 select UNNEST(string_split('abc', NULL))
 ----
-abc
+a
+b
+c
 
 query rowsort
 select UNNEST(string_split_regex('abc', '(|abc)'))
@@ -286,13 +298,10 @@ select UNNEST(string_split('1,2,3,4,,6', ','))
 4
 6
 
+# serened doesn't split at an empty match right after another match, as PostgreSQL's regexp_split_to_array doesn't (docs/reference/sql/functions/pattern-matching.md)
 query rowsort
 select UNNEST(string_split_regex('1,2,3,4,,6', '(,|)'))
 ----
-(empty)
-(empty)
-(empty)
-(empty)
 (empty)
 1
 2

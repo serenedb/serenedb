@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: printf and format with constant formats of plain integer and string placeholders agree with the general formatter
@@ -71,7 +70,8 @@ SELECT count(*) FROM t, (SELECT '{:>5} {}' AS f) q WHERE format('{:>5} {}', a, s
 ----
 0
 
+# serened's format is PostgreSQL's, which takes %s, %I and %L and leaves {} as written (docs/reference/sql/functions/text.md)
 query
 SELECT printf('%d-%d', 1, -2), format('{}|{}', 'a', 42), printf('%s:%s', 'x', NULL);
 ----
-1--2	a|42	NULL
+1--2	{}|{}	NULL

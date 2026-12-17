@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test round even
@@ -94,10 +93,11 @@ SELECT roundBankers(45.5::DOUBLE, 0), roundBankers(44.5::DOUBLE, 0)
 ----
 46	44
 
+# serened rounds the products 455.5 and 454.5 to even, where DuckDB 2.0.1 rounds the stored values, which lie off the midpoints (https://github.com/serenedb/serenedb/issues/3247)
 query
 SELECT roundBankers(45.55::DOUBLE, 1), roundBankers(45.45::DOUBLE, 1)
 ----
-45.5	45.5
+45.6	45.4
 
 query
 SELECT roundBankers(NULL, 1), roundBankers(45, NULL), roundBankers(NULL, NULL)

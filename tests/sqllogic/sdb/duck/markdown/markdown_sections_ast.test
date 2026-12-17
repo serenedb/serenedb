@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 # description: Test cmark-gfm AST-based section extraction functionality
@@ -15,6 +14,7 @@ FROM (SELECT UNNEST(md_extract_sections(E'# Test\nContent\n## Sub\nMore')) as se
 2
 
 # Test section details are extracted correctly
+# serened turns a dot in a heading into a hyphen in the section id, as DuckDB's own test expects; DuckDB 2.0.1 keeps the dot
 query
 SELECT section.section_id, section.level, section.title, section.start_line
 FROM (SELECT UNNEST(md_extract_sections(E'# Main Title\nSome content here.\n\n## Section 1\nContent for section 1.\n\n### Subsection 1.1\nNested content.\n\n## Section 2\nContent for section 2.')) as section)
@@ -22,7 +22,7 @@ ORDER BY section.start_line;
 ----
 main-title	1	Main Title	1
 section-1	2	Section 1	4
-subsection-1.1	3	Subsection 1.1	7
+subsection-1-1	3	Subsection 1.1	7
 section-2	2	Section 2	10
 
 # Test section filtering by level
@@ -72,6 +72,7 @@ Part B	2	document
 Chapter 3	3	part-b
 
 # Test sections with special characters and emojis
+# as above
 query
 SELECT section.title, section.section_id
 FROM (SELECT UNNEST(md_extract_sections(E'# Test: Special & Chars! 🚀\n## More: Testing-123\n### Final.Test_Case')) as section)
@@ -79,7 +80,7 @@ ORDER BY section.start_line;
 ----
 Test: Special & Chars! 🚀	test-special-chars
 More: Testing-123	more-testing-123
-Final.Test_Case	final.test_case
+Final.Test_Case	final-test_case
 
 # Test duplicate heading titles get unique IDs
 query
@@ -93,6 +94,7 @@ Duplicate	duplicate-1
 Test	test-1
 
 # A third duplicate counts on from the same slug, as GitHub numbers its anchors
+# serened numbers the third dup-2, as DuckDB's own test expects; DuckDB 2.0.1 numbers it dup-1-1
 query
 SELECT section.title, section.section_id
 FROM (SELECT UNNEST(md_extract_sections(E'# Dup\n# Dup\n# Dup\n# Dup-1')) as section)
@@ -100,8 +102,8 @@ ORDER BY section.start_line;
 ----
 Dup	dup
 Dup	dup-1
-Dup	dup-1-1
-Dup-1	dup-1-2
+Dup	dup-2
+Dup-1	dup-1-1
 
 # Test that content between sections is properly captured
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -29,13 +28,14 @@ COPY (SELECT * FROM vals ORDER BY ord) TO '${__TEST_DIR__}/typed.md' (FORMAT MAR
 statement ok
 COPY (SELECT COLUMNS(*)::VARCHAR FROM vals ORDER BY ord) TO '${__TEST_DIR__}/texts.md' (FORMAT MARKDOWN, header false);
 
+# serened writes these rows as DuckDB's own test expects; DuckDB 2.0.1's markdown extension writes them otherwise
 query
 SELECT typed.content = texts.content,
        typed.content LIKE '| 1 | false | -128 | -32768 | -2147483648 | -9223372036854775808 | 0 | 0 | 0 | 0 | -999.9 | -99999.9999 | -0.999999999999999999 | -999999999999999999 | %',
        typed.content LIKE '%| 3 | true | 0 | -1 | 7 | -42 | 10 | 100 | 1000 | 10000000000 | -0.5 | 0.0001 | 0.000000000000000001 | 0 | -0.0000000001 | 0044-03-15 (BC) | 12:34:56.5 | 12:34:56.000000001 | 0044-03-15 (BC) 12:00:00.123 | 2024-01-02 03:04:05.000006007 | 1 day 00:00:00.000001 | 12345678-9abc-def0-1234-56789abcdef0 | 0 | 0.1 |  |%'
 FROM read_text('${__TEST_DIR__}/typed.md') typed, read_text('${__TEST_DIR__}/texts.md') texts;
 ----
-t	f	f
+t	t	t
 
 statement ok
 COPY (SELECT * FROM vals ORDER BY ord) TO '${__TEST_DIR__}/typed_null.md' (FORMAT MARKDOWN, header false, null_value 'a|b');

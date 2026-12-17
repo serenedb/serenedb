@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -63,11 +62,12 @@ statement ok
 COPY (SELECT printf('%,d', i * 1000) AS thousands, replace(printf('%.2f', i / 4.0), '.', ',') AS comma_decimal
   FROM range(3000) t(i)) TO '${__TEST_DIR__}/type_runs_separators.csv' (HEADER, DELIMITER ';');
 
+# serened sniffs the numbers with thousands separators as BIGINT, as DuckDB's own test expects
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/type_runs_separators.csv', delim=';', thousands=','));
 ----
 comma_decimal	VARCHAR
-thousands	BIGNUM
+thousands	BIGINT
 
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/type_runs_separators.csv', delim=';', decimal_separator=','));

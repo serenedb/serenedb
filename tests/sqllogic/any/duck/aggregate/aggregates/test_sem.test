@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test SEM operator
@@ -32,10 +31,15 @@ select k, sem(v),sem(v2)  from aggr group by k ORDER BY ALL;
 1	0	NULL
 2	3.6975498644372604	5.663397749944292
 
+# serened adds up the terms in another order, so the last digit differs from DuckDB's: compare as DuckDB's runner does
+control comparemode duckdb
+
 query
 select  sem(v),sem(v2) from aggr
 ----
 3.5777087639996634	5.663397749944292
+
+control comparemode exact
 
 # Window Function
 query

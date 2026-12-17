@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: Test invalidating the constraint with uncommitted changes.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test VALUES (1, 1);
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j);
+
+# serened checks the key at the INSERT, as PostgreSQL does
+statement error
+INSERT INTO test VALUES (2, 1);
+----
+db error: ERROR: duplicate key value violates unique constraint "test_pkey"
+DETAIL: Key (j)=(1) already exists.
+
+
+# Throw a constraint violation on the transaction-local storage.
+
+# the error aborted the transaction, so COMMIT rolls it back, as in PostgreSQL
+statement ok
+COMMIT
+
+# Inserting duplicate values must work after rolling back.
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 1), (2, NULL);
+
+# Invalidate the transaction with a constraint violation.
+
+statement ok
+CREATE TABLE other (i INTEGER, j INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO other VALUES (1, 1), (2, 1);
+
+# serened checks the rows at the ALTER TABLE, as PostgreSQL does
+statement error
+ALTER TABLE other ADD PRIMARY KEY (j);
+----
+db error: ERROR: could not create unique index "other_pkey"
+DETAIL: Key (j)=(1) is duplicated.
+
+
+# the error aborted the transaction, so COMMIT rolls it back, as in PostgreSQL
+statement ok
+COMMIT
+
+# Inserting duplicate values must work after rolling back.
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 1), (2, NULL);

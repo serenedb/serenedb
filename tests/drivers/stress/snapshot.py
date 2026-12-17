@@ -1,5 +1,6 @@
 import os
 import re
+import time
 
 import ops
 
@@ -135,10 +136,13 @@ def take(conn, run_tag, datadir=None, scan_artifacts=False):
         # Artifact reclamation is deferred to a background pool after the commit
         # that decided the drop, so mid-run a just-dropped index legitimately
         # still has its files. Boot's orphan sweep is the real contract, so
-        # this only runs where that contract applies: after a restart.
+        # this only runs where that contract applies: after a restart. Even
+        # then the server is still writing out the rows it replayed from the
+        # WAL, and a segment's files are on disk before its store owns them,
+        # so the scan waits for the counts to agree; an orphan never does.
         if scan_artifacts:
             try:
-                snap.orphan_files = scan_datadir(datadir, owned_files(conn))
+                snap.orphan_files = settled_scan(conn, datadir)
             except Exception as exc:
                 snap.errors.append(f"store scan failed: {exc}")
     return snap
@@ -165,6 +169,15 @@ def scan_datadir(datadir, owned):
     if files == owned:
         return []
     return [("segments", files - owned)]
+
+
+def settled_scan(conn, datadir, timeout=30.0, poll=0.2):
+    deadline = time.monotonic() + timeout
+    while True:
+        found = scan_datadir(datadir, owned_files(conn))
+        if not found or time.monotonic() >= deadline:
+            return found
+        time.sleep(poll)
 
 
 def observed_states(snap):

@@ -147,6 +147,19 @@ def test_mutant_orphan_artifact_on_disk():
     assert "orphan_artifact" in kinds(run([m], s))
 
 
+def test_files_a_store_does_not_own_yet_are_not_orphans(monkeypatch):
+    scans = iter([[("segments", 22)], [("segments", 4)], []])
+    monkeypatch.setattr(snap_mod, "owned_files", lambda conn: 0)
+    monkeypatch.setattr(snap_mod, "scan_datadir", lambda datadir, owned: next(scans))
+    assert snap_mod.settled_scan(None, "datadir", poll=0) == []
+
+
+def test_an_orphan_outlasts_the_wait(monkeypatch):
+    monkeypatch.setattr(snap_mod, "owned_files", lambda conn: 0)
+    monkeypatch.setattr(snap_mod, "scan_datadir", lambda datadir, owned: [("segments", 3)])
+    assert snap_mod.settled_scan(None, "datadir", timeout=0, poll=0) == [("segments", 3)]
+
+
 def test_mutant_reissued_oid_is_detected_across_snapshots():
     reg = oracle.OidRegistry()
     m, s = healthy()

@@ -202,6 +202,27 @@ AREAS = [
     ("trigger/trigger_multiple_per_event.test", "sdb",
      "serened's triggers on one event read their tables as they were before the statement "
      "(serenedb/serenedb#3636)"),
+    *((f"storage/rowid_gaps/{name}.test", "drop",
+       "DuckDB's rowids, which keep their gaps across checkpoints and vacuums: serened's rowid is a row's position "
+       "in the snapshot a statement reads (docs/reference/sql/select/index.md)")
+      for name in (
+        "alter_preserves_rowid_gaps",
+        "append_after_gap_checkpoint",
+        "bulk_append_after_gap_checkpoint",
+        "indexed_checkpoint_drop_row_group",
+        "indexed_geometry_legacy_no_remap",
+        "indexed_geometry_vacuum_remap",
+        "indexed_incremental_vacuum_remap",
+        "indexed_old_storage_keeps_deleted_row_group",
+        "indexed_remap_duplicate_key_across_tasks",
+        "indexed_remap_merges_across_gap",
+        "indexed_remap_partial_chunk",
+        "indexed_remap_same_key_rowid_collision",
+        "leading_gap_lookup",
+        "old_storage_dense_rewrite",
+        "wal_replay_after_gap_checkpoint",
+      )),
+    ("storage/serenedb_state_in_duckdb_file.test", "drop", "feature removed in #2983: DuckDB database files"),
     ("trigger/trigger_returning.test", "sdb", "serened's default schema is public, as in PostgreSQL"),
     ("trigger/trigger_update_from_multi_match.test", "sdb",
      "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),

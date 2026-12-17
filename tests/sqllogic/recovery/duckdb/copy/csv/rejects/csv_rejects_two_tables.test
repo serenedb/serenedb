@@ -1,5 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
+
+# this file runs on a server of its own: serened's cache of reject tables is shared by every session, so a
+# name another session used isn't refused (https://github.com/serenedb/serenedb/issues/3785)
 
 control substitution on
 
@@ -19,13 +21,14 @@ SELECT * EXCLUDE (scan_id) FROM reject_scans order by all;
 0	<slt:ignore>data/csv/error/mismatch/big_bad.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	sample_size=1, store_rejects=true
 1	<slt:ignore>data/csv/error/mismatch/big_bad2.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	sample_size=1, store_rejects=true
 
+# serened words the cast error as DuckDB's own test expects; DuckDB 2.0.1 writes "B" to 'BIGINT'
 query
 SELECT * EXCLUDE (scan_id) FROM reject_errors order by all;
 ----
-0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
-1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
+0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
+1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
 
 # Test giving the name of errors table
 statement error
@@ -55,13 +58,14 @@ SELECT * EXCLUDE (scan_id) FROM reject_scans order by all;
 0	<slt:ignore>data/csv/error/mismatch/big_bad.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	rejects_table='rejects_errors_2', sample_size=1
 1	<slt:ignore>data/csv/error/mismatch/big_bad2.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	rejects_table='rejects_errors_2', sample_size=1
 
+# the cast error's wording, as above
 query
 SELECT * EXCLUDE (scan_id) FROM rejects_errors_2 order by all;
 ----
-0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
-1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
+0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
+1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
 
 statement ok
 drop table reject_errors;
@@ -81,13 +85,14 @@ SELECT * EXCLUDE (scan_id) FROM rejects_scan_2 order by all;
 0	<slt:ignore>data/csv/error/mismatch/big_bad.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	rejects_scan='rejects_scan_2', sample_size=1
 1	<slt:ignore>data/csv/error/mismatch/big_bad2.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	rejects_scan='rejects_scan_2', sample_size=1
 
+# the cast error's wording, as above
 query
 SELECT * EXCLUDE (scan_id) FROM reject_errors order by all;
 ----
-0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
-1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
+0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
+1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
 
 # Test giving the name of both tables
 query
@@ -107,13 +112,14 @@ FROM rejects_scan_3 order by all;
 0	<slt:ignore>data/csv/error/mismatch/big_bad.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	rejects_scan='rejects_scan_3', rejects_table='rejects_errors_3', sample_size=1
 1	<slt:ignore>data/csv/error/mismatch/big_bad2.csv	,	(empty)	(empty)	\\n	0	f	{'column0': 'BIGINT','column1': 'VARCHAR'}	NULL	NULL	rejects_scan='rejects_scan_3', rejects_table='rejects_errors_3', sample_size=1
 
+# the cast error's wording, as above
 query
 SELECT * EXCLUDE (scan_id) FROM rejects_errors_3 order by all;
 ----
-0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
-1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string "B" to 'BIGINT'
-1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string "C" to 'BIGINT'
+0	2176	10876	10876	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+0	4176	20876	20876	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
+1	3680	18396	18396	1	column0	CAST	B, A	Error when converting column "column0". Could not convert string 'B' to BIGINT
+1	5680	28396	28396	1	column0	CAST	C, A	Error when converting column "column0". Could not convert string 'C' to BIGINT
 
 statement ok
 drop table reject_errors;

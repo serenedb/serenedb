@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -13,8 +12,9 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/issue_811.csv', SAMPLE_SIZE=1);
 
+# the header's names are quoted: serened folds an unquoted name to lower case and matches a quoted one exactly, as PostgreSQL does
 query
-SELECT typeof(TestInteger), typeof(TestDouble), typeof(TestDate), typeof(TestText) FROM test LIMIT 1
+SELECT typeof("TestInteger"), typeof("TestDouble"), typeof("TestDate"), typeof("TestText") FROM test LIMIT 1
 ----
 BIGINT	VARCHAR	DATE	VARCHAR
 
@@ -25,8 +25,9 @@ DROP TABLE test
 statement ok
 CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/issue_811.csv', SAMPLE_SIZE=-1);
 
+# as above
 query
-SELECT typeof(TestInteger), typeof(TestDouble), typeof(TestDate), typeof(TestText) FROM test LIMIT 1
+SELECT typeof("TestInteger"), typeof("TestDouble"), typeof("TestDate"), typeof("TestText") FROM test LIMIT 1
 ----
 BIGINT	DOUBLE	DATE	VARCHAR
 
@@ -37,13 +38,15 @@ DROP TABLE test
 statement ok
 CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/issue_811.csv', SAMPLE_SIZE = -1);
 
+# as above
 query
-SELECT TestInteger, TestDouble, TestDate, TestText FROM test WHERE TestDouble is not NULL ;
+SELECT "TestInteger", "TestDouble", "TestDate", "TestText" FROM test WHERE "TestDouble" is not NULL ;
 ----
 5	1.1	2015-05-01	fdf
 
+# as above
 query
-SELECT typeof(TestInteger), typeof(TestDouble), typeof(TestDate), typeof(TestText) FROM test LIMIT 1;
+SELECT typeof("TestInteger"), typeof("TestDouble"), typeof("TestDate"), typeof("TestText") FROM test LIMIT 1;
 ----
 BIGINT	DOUBLE	DATE	VARCHAR
 
@@ -54,13 +57,15 @@ drop table test;
 statement ok
 CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/issue_811.csv');
 
+# as above
 query
-SELECT TestInteger, TestDouble, TestDate, TestText FROM test WHERE TestDouble is not NULL ;
+SELECT "TestInteger", "TestDouble", "TestDate", "TestText" FROM test WHERE "TestDouble" is not NULL ;
 ----
 5	1.1	2015-05-01	fdf
 
+# as above
 query
-SELECT typeof(TestInteger), typeof(TestDouble), typeof(TestDate), typeof(TestText) FROM test LIMIT 1;
+SELECT typeof("TestInteger"), typeof("TestDouble"), typeof("TestDate"), typeof("TestText") FROM test LIMIT 1;
 ----
 BIGINT	DOUBLE	DATE	VARCHAR
 
@@ -71,13 +76,15 @@ drop table test;
 statement ok
 CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/issue_811.csv', SAMPLE_SIZE = -1);
 
+# as above
 query
-SELECT TestInteger, TestDouble, TestDate, TestText FROM test WHERE TestDouble is not NULL ;
+SELECT "TestInteger", "TestDouble", "TestDate", "TestText" FROM test WHERE "TestDouble" is not NULL ;
 ----
 5	1.1	2015-05-01	fdf
 
+# as above
 query
-SELECT typeof(TestInteger), typeof(TestDouble), typeof(TestDate), typeof(TestText) FROM test LIMIT 1;
+SELECT typeof("TestInteger"), typeof("TestDouble"), typeof("TestDate"), typeof("TestText") FROM test LIMIT 1;
 ----
 BIGINT	DOUBLE	DATE	VARCHAR
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Alter column type from String to ENUM
@@ -44,18 +43,21 @@ Pedro
 Pedro
 Pedro
 
+# serened's typeof names an enum by its type, as pg_typeof does in PostgreSQL
 query
 select typeof(name) from person limit 1
 ----
-ENUM('Pedro', 'Mark', 'Hannes')
+name_enum
 
 # FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
 # This should not be possible
+# serened keeps the column's dependency on its type and refuses the drop, as PostgreSQL does
 statement error
 DROP TYPE name_enum
 ----
-<REGEX>:.*Could not convert string.*
+db error: ERROR: cannot drop type name_enum because other objects depend on it
+DETAIL: column name of table person depends on type name_enum
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # We should be able to cast this back to string
@@ -78,7 +80,9 @@ select typeof(name) from person limit 1
 VARCHAR
 
 # Try to cast to bogus enum
+# DuckDB skips this record; serened reports that the type doesn't exist
 statement error
 ALTER TABLE person ALTER name TYPE bogus_name
 ----
-<REGEX>:.*Could not convert string.*
+db error: ERROR: Type with name bogus_name does not exist!
+Did you mean "bignum"?

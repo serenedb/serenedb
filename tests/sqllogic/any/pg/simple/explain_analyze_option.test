@@ -27,6 +27,10 @@ statement ok
 EXPLAIN (ANALYZE 'OFF') INSERT INTO explain_analyze_option VALUES (40);
 
 
+statement ok
+EXPLAIN (ANALYZE 'false') INSERT INTO explain_analyze_option VALUES (50);
+
+
 query
 SELECT count(*) AS n, sum(a) AS total FROM explain_analyze_option;
 ----
@@ -50,11 +54,15 @@ statement ok
 EXPLAIN (ANALYZE 'on') INSERT INTO explain_analyze_option VALUES (40);
 
 
+statement ok
+EXPLAIN (ANALYZE 'TRUE') INSERT INTO explain_analyze_option VALUES (50);
+
+
 query
 SELECT count(*) AS n, sum(a) AS total FROM explain_analyze_option;
 ----
 n	total
-6	103
+7	153
 
 
 statement error

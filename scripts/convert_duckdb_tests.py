@@ -208,6 +208,10 @@ AREAS = [
     ("show_select/test_summarize.test", "sdb",
      "serened writes a BLOB in hex and a whole DOUBLE without `.0`, as PostgreSQL does, and its TIMETZ quantiles "
      "are wrong (serenedb/serenedb#3577)"),
+    ("parquet/test_filename_column.test", "sdb",
+     "serened reads a bare name in a table function's arguments as a column"),
+    ("parquet/variant/variant_blob_roundtrip.test", "sdb",
+     "serened casts a BLOB to VARCHAR in hex, as PostgreSQL does"),
     ("parquet/*", "duck", "DuckDB's Parquet reader and writer"),
     ("geoparquet/*", "duck", "DuckDB's GeoParquet"),
     ("avro/*", "duck", "read_avro and COPY to Avro"),

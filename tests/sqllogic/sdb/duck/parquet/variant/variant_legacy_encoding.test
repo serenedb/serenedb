@@ -7,6 +7,12 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# serened's current_setting writes a boolean setting as off, as PostgreSQL's does and DuckDB's test expects
+query
+select current_setting('debug_delta_only_variant_encoding_enabled')
+----
+off
+
 statement ok
 create table tbl(col VARIANT)
 

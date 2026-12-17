@@ -4,7 +4,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
@@ -28,21 +27,24 @@ void ParseColumnsParameter(ClientContext &context, const Value &value, const std
                            std::vector<Identifier> &names, std::vector<LogicalType> &types) {
 	auto &type = value.type();
 	if (type.id() != LogicalTypeId::STRUCT) {
-		throw BinderException("%s \"columns\" requires a struct of column names and type names", function);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(function, " \"columns\" requires a struct of column names and type names"));
 	}
 	auto &children = StructValue::GetChildren(value);
 	for (idx_t i = 0; i < children.size(); i++) {
 		auto &name = StructType::GetChildName(type, i);
 		auto &child = children[i];
 		if (child.IsNull() || child.type().id() != LogicalTypeId::VARCHAR) {
-			throw BinderException("%s requires a type specification as string for column \"%s\"", function,
-			                      name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG(function, " requires a type specification as string for column \"",
+			                        name.GetIdentifierName(), "\""));
 		}
 		names.emplace_back(name);
 		types.push_back(TransformStringToLogicalType(StringValue::Get(child), context));
 	}
 	if (names.empty()) {
-		throw BinderException("%s \"columns\" needs at least one column", function);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(function, " \"columns\" needs at least one column"));
 	}
 }
 
@@ -51,7 +53,8 @@ std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value> &set, const std:
 	std::vector<idx_t> result;
 
 	if (set.empty()) {
-		throw BinderException("%s expects a column list or * as parameter", option_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(option_name), " expects a column list or * as parameter"));
 	}
 
 	// Maps option to bool indicating if its found and the index in the original set
@@ -59,7 +62,9 @@ std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value> &set, const std:
 	for (idx_t i = 0; i < set.size(); i++) {
 		const auto [it, inserted] = option_map.emplace(std::make_pair(set[i].ToString(), std::make_pair(false, i)));
 		if (!inserted) {
-			throw BinderException("%s does now allow duplicate columns (found: %s)", option_name, set[i].ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
+			                        " does now allow duplicate columns (found: ", set[i].ToString(), ")"));
 		}
 	}
 	result.resize(option_map.size());
@@ -73,8 +78,9 @@ std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value> &set, const std:
 	}
 	for (auto &entry : option_map) {
 		if (!entry.second.first) {
-			throw BinderException("%s expected to find %s, but it was not found in the table", option_name,
-			                      entry.first.c_str());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG(SQLQuotedIdentifier::ToString(option_name), " expected to find ", entry.first.c_str(),
+			                        ", but it was not found in the table"));
 		}
 	}
 	return result;
@@ -91,7 +97,8 @@ std::vector<idx_t> ParseColumnsOrdered(const Value &value, const std::vector<Ide
 			absl::c_iota(result, 0);
 			return result;
 		}
-		throw BinderException("%s expects a column list or * as parameter", option_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(option_name), " expects a column list or * as parameter"));
 	}
 	auto &children = ListValue::GetChildren(value);
 	// accept '*' as single argument

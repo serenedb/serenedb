@@ -84,13 +84,13 @@ SELECT mja_reduce([1, 2, 3], 10) AS t
 t
 26
 
-statement error
+statement error (42601)
 CREATE MACRO mja_arrow_shadow(v, l) AS list_transform(l, v -> v || 'q')
 ----
 db error: ERROR: Invalid lambda parameters<slt:ignore>! Parameters must be unqualified comma-separated names like x or (x, y).
 
 
-statement error
+statement error (42601)
 CREATE MACRO mja_arrow_shadow(v, l) AS (SELECT list_transform(l, v -> v || 'q'))
 ----
 db error: ERROR: Invalid lambda parameters<slt:ignore>! Parameters must be unqualified comma-separated names like x or (x, y).

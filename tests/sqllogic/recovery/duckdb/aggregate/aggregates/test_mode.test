@@ -7,7 +7,7 @@ statement ok
 SET default_null_order='nulls_first';
 
 #Corner cases
-statement error
+statement error (42883)
 select mode()
 
 query
@@ -20,7 +20,7 @@ select mode(1)
 ----
 1
 
-statement error
+statement error (42883)
 select mode(*)
 
 statement ok

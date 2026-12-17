@@ -158,12 +158,14 @@ void StripCatalog(TableRef& ref, const Identifier& catalog) {
   auto& table = ref.Cast<BaseTableRef>();
   const auto& name = table.GetQualifiedName();
   if (!name.Catalog().empty() && !(name.Catalog() == catalog)) {
-    throw BinderException(
-      "cannot create a ClickHouse view whose query references table \"%s\" in "
-      "a different catalog \"%s\": a ClickHouse view can only read tables in "
-      "its own server (\"%s\")",
-      name.Name().GetIdentifierName(), name.Catalog().GetIdentifierName(),
-      catalog.GetIdentifierName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot create a ClickHouse view whose query references table \"",
+              name.Name().GetIdentifierName(), "\" in a different catalog \"",
+              name.Catalog().GetIdentifierName(),
+              "\": a ClickHouse view can only read tables in its own server "
+              "(\"",
+              catalog.GetIdentifierName(), "\")"));
   }
   table.SetQualifiedName(Identifier{}, name.Schema(), name.Name());
 }
@@ -204,8 +206,9 @@ std::unique_ptr<ParsedExpression> ParseConstant(std::string_view text) {
 }
 
 [[noreturn]] void ReadOnly(std::string_view what) {
-  throw NotImplementedException(
-    "ClickHouse databases are read-only: cannot create %s", std::string{what});
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("ClickHouse databases are read-only: cannot create ", what));
 }
 
 }  // namespace
@@ -281,8 +284,9 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
   }
   if (info.columns.LogicalColumnCount() == 0) {
     _tables.erase(std::string{name});
-    throw CatalogException("ClickHouse table \"%s\".\"%s\" has no columns",
-                           _database, std::string{name});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                    ERR_MSG("ClickHouse table \"", _database, "\".\"", name,
+                            "\" has no columns"));
   }
   if (!keys.empty()) {
     info.constraints.push_back(
@@ -305,8 +309,9 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateTable(
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateView(
   CatalogTransaction transaction, CreateViewInfo& info) {
   if (!info.query) {
-    throw BinderException(
-      "Cannot create a ClickHouse view from an empty SQL statement");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Cannot create a ClickHouse view from an empty SQL statement"));
   }
   Run(transaction.context, CreateViewSql(catalog.GetName(), _database, info));
   const auto& name = info.GetViewName().GetIdentifierName();
@@ -357,7 +362,8 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateType(CatalogTransaction,
 void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction,
                                   AlterInfo& info) {
   if (info.type != AlterType::ALTER_TABLE) {
-    throw NotImplementedException("ClickHouse: only ALTER TABLE is supported");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("ClickHouse: only ALTER TABLE is supported"));
   }
   auto& alter = info.Cast<AlterTableInfo>();
   const auto& name = alter.GetQualifiedName().Name().GetIdentifierName();
@@ -395,8 +401,8 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction,
           alter.Cast<RemoveColumnInfo>().removed_column.GetIdentifierName()));
       break;
     default:
-      throw NotImplementedException(
-        "ClickHouse: unsupported ALTER TABLE operation");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("ClickHouse: unsupported ALTER TABLE operation"));
   }
   Run(transaction.context, sql);
   Retire(name);
@@ -430,21 +436,26 @@ void ClickHouseSchemaEntry::Scan(
   for (const auto& name : names) {
     try {
       callback(Table(context, name));
-    } catch (const CatalogException&) {
-    } catch (const NotImplementedException&) {
+    } catch (const irs::SqlException& ex) {
+      if (ex.Error().errcode != ERRCODE_UNDEFINED_TABLE &&
+          ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+        throw;
+      }
     }
   }
 }
 
 void ClickHouseSchemaEntry::Scan(CatalogType,
                                  const std::function<void(CatalogEntry&)>&) {
-  throw NotImplementedException("Scan without context not supported");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Scan without context not supported"));
 }
 
 void ClickHouseSchemaEntry::DropEntry(ClientContext& context, DropInfo& info) {
   if (info.type != CatalogType::TABLE_ENTRY &&
       info.type != CatalogType::VIEW_ENTRY) {
-    throw NotImplementedException("ClickHouse: cannot drop entry of this type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("ClickHouse: cannot drop entry of this type"));
   }
   const auto& name = info.GetQualifiedName().Name().GetIdentifierName();
   Run(&context,
@@ -462,7 +473,10 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::LookupEntry(
   }
   try {
     return &Table(*transaction.context, lookup_info.GetEntryName());
-  } catch (const CatalogException&) {
+  } catch (const irs::SqlException& ex) {
+    if (ex.Error().errcode != ERRCODE_UNDEFINED_TABLE) {
+      throw;
+    }
     return nullptr;
   }
 }

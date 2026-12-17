@@ -71,7 +71,8 @@ void BaseAppender::BeginRow() {
 void BaseAppender::EndRow() {
 	// Ensure that all columns have been appended to.
 	if (column != chunk.ColumnCount()) {
-		throw InvalidInputException("Call to EndRow before all columns have been appended to!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Call to EndRow before all columns have been appended to!"));
 	}
 	column = 0;
 	chunk.SetCardinalityUnsafe(chunk.size() + 1);
@@ -103,14 +104,14 @@ void BaseAppender::AppendDecimalValueInternal(Vector &col, SRC input) {
 		return;
 	}
 	default:
-		throw InternalException("Type not implemented for AppenderType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Type not implemented for AppenderType"));
 	}
 }
 
 template <class T>
 void BaseAppender::AppendValueInternal(T input) {
 	if (column >= GetActiveTypes().size()) {
-		throw InvalidInputException("Too many appends for chunk!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Too many appends for chunk!"));
 	}
 	auto &col = chunk.data[column];
 	switch (col.GetType().id()) {
@@ -168,7 +169,7 @@ void BaseAppender::AppendValueInternal(T input) {
 			AppendDecimalValueInternal<T, hugeint_t>(col, input);
 			break;
 		default:
-			throw InternalException("Internal type not recognized for Decimal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Internal type not recognized for Decimal"));
 		}
 		break;
 	case LogicalTypeId::DATE:
@@ -214,7 +215,7 @@ void BaseAppender::Append(string_t value) {
 template <>
 void BaseAppender::Append(Value value) { // NOLINT: template stuff
 	if (column >= chunk.ColumnCount()) {
-		throw InvalidInputException("Too many appends for chunk!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Too many appends for chunk!"));
 	}
 	AppendValue(value);
 }
@@ -239,7 +240,8 @@ void BaseAppender::FlushChunk() {
 void BaseAppender::Flush() {
 	// Check that all vectors have the same length before appending.
 	if (column != 0) {
-		throw InvalidInputException("Failed to Flush appender: incomplete append to row!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Failed to Flush appender: incomplete append to row!"));
 	}
 
 	FlushChunk();

@@ -214,7 +214,8 @@ void SubscriptionEngine::start() {
   SDB_INFO(REPLICATION, "subscription engine started (", _subs.size(),
            " enabled subscriber(s))");
   SDB_IF_FAILURE("subscriptions_start_throws") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
 }
 

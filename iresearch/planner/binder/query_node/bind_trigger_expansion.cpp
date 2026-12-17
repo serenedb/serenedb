@@ -68,9 +68,11 @@ std::unique_ptr<BoundStatement> Binder::TryExpandTriggers(QueryNode &node, Table
 	auto &expanded_tables = global_binder_state->trigger_expanded_tables;
 	if (expanded_tables.find(table) != expanded_tables.end()) {
 		if (global_binder_state->trigger_creation_table == &table) {
-			throw NotImplementedException("Recursive trigger chains are not yet supported (trigger cycle detected "
-			                              "through trigger %s on table %s)",
-			                              global_binder_state->trigger_creation_name, table.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Recursive trigger chains are not yet supported (trigger cycle detected through "
+			                        "trigger ",
+			                        SQLQuotedIdentifier::ToString(global_binder_state->trigger_creation_name),
+			                        " on table ", SQLQuotedIdentifier::ToString(table.name), ")"));
 		}
 		return nullptr;
 	}
@@ -107,8 +109,9 @@ std::unique_ptr<BoundStatement> Binder::TryExpandTriggers(QueryNode &node, Table
 			// Only AFTER triggers can carry REFERENCING NEW TABLE — BEFORE rejects it at CREATE time.
 			for (auto &trigger : after_triggers) {
 				if (!trigger.get().referencing_new_table.empty()) {
-					throw NotImplementedException(
-					    "ON CONFLICT DO UPDATE is not yet supported with REFERENCING NEW TABLE AS triggers");
+					THROW_SQL_ERROR(
+					    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					    ERR_MSG("ON CONFLICT DO UPDATE is not yet supported with REFERENCING NEW TABLE AS triggers"));
 				}
 			}
 		}
@@ -251,7 +254,7 @@ static std::vector<std::unique_ptr<ParsedExpression>> &GetDMLReturningList(Query
 	case QueryNodeType::DELETE_QUERY_NODE:
 		return node.Cast<DeleteQueryNode>().returning_list;
 	default:
-		throw InternalException("GetDMLReturningList: unexpected node type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetDMLReturningList: unexpected node type"));
 	}
 }
 
@@ -511,7 +514,7 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	std::vector<std::unique_ptr<ParsedExpression>> expanded_returning;
 	returning_binder_owner->ExpandStarExpressions(user_returning_list, expanded_returning);
 	if (expanded_returning.empty()) {
-		throw BinderException("RETURNING list is empty!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("RETURNING list is empty!"));
 	}
 	BoundStatement result;
 	std::vector<std::unique_ptr<Expression>> proj_exprs;
@@ -609,10 +612,12 @@ std::unique_ptr<BoundStatement> Binder::TryExpandRowTriggers(QueryNode &node,
 	if (node.type == QueryNodeType::INSERT_QUERY_NODE && node.Cast<InsertQueryNode>().on_conflict_info) {
 		// Updated rows via ON CONFLICT currently appear in the INSERT affected-row set. This would fire INSERT triggers
 		// for those rows. Therefore, the combination is currently rejected.
-		throw NotImplementedException("ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers"));
 	}
 	if (!returning_list.empty()) {
-		throw NotImplementedException("RETURNING is not yet supported on tables with FOR EACH ROW triggers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING is not yet supported on tables with FOR EACH ROW triggers"));
 	}
 	expanded_tables.insert(table);
 	auto bound = ExpandRowTriggers(node, returning_list, table, triggers, event_type);
@@ -700,21 +705,26 @@ BoundStatement Binder::ExpandRowTriggers(QueryNode &node, std::vector<std::uniqu
 
 		CorrelatedColumns corr_cols = std::move(child_binder->correlated_columns);
 		if (corr_cols.empty()) {
-			throw BinderException("FOR EACH ROW trigger %s on table %s must reference at least one NEW or OLD "
-			                      "column in the trigger body (use FOR EACH STATEMENT if row data is not needed)",
-			                      trigger.name, table.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("FOR EACH ROW trigger ", SQLQuotedIdentifier::ToString(trigger.name), " on table ",
+			                        SQLQuotedIdentifier::ToString(table.name),
+			                        " must reference at least one NEW or OLD column in the trigger body (use FOR "
+			                        "EACH STATEMENT if row data is not needed)"));
 		}
 
 		if (BoundBodyTargetsTable(*bound_body.plan, table)) {
-			throw BinderException("FOR EACH ROW trigger %s on table %s writes to the trigger table "
-			                      "(self-referential triggers are not supported)",
-			                      trigger.name, table.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("FOR EACH ROW trigger ", SQLQuotedIdentifier::ToString(trigger.name), " on table ",
+			                        SQLQuotedIdentifier::ToString(table.name),
+			                        " writes to the trigger table (self-referential triggers are not supported)"));
 		}
 
 		if (BoundBodyContainsTrigger(*bound_body.plan)) {
-			throw NotImplementedException("FOR EACH ROW trigger %s on table %s writes to a table that has its "
-			                              "own FOR EACH ROW trigger (cascading row triggers are not yet supported)",
-			                              trigger.name, table.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("FOR EACH ROW trigger ", SQLQuotedIdentifier::ToString(trigger.name), " on table ",
+			                        SQLQuotedIdentifier::ToString(table.name),
+			                        " writes to a table that has its own FOR EACH ROW trigger (cascading row triggers "
+			                        "are not yet supported)"));
 		}
 
 		auto logi_trig = std::make_unique<LogicalTrigger>(trigger.name.GetIdentifierName(), trigger.timing, trigger.event_type,

@@ -37,7 +37,7 @@ static std::vector<VariantPathComponent> GetVariantExtractPath(const ColumnIndex
 	std::reference_wrapper<const ColumnIndex> current(index.GetChildIndex(0));
 	while (true) {
 		if (current.get().HasPrimaryIndex()) {
-			throw InternalException("VARIANT pushdown extract expected a field name path");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VARIANT pushdown extract expected a field name path"));
 		}
 		result.emplace_back(current.get().GetFieldName());
 		if (!current.get().HasChildren()) {
@@ -72,7 +72,8 @@ VariantColumnReader::VariantColumnReader(ClientContext &context, const ParquetRe
 		metadata_reader_idx = 1;
 		value_reader_idx = 0;
 	} else {
-		throw InternalException("The Variant column must have 'metadata' and 'value' as the first two columns");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("The Variant column must have 'metadata' and 'value' as the first two columns"));
 	}
 }
 
@@ -127,7 +128,7 @@ void VariantColumnReader::PrepareChunk(DataChunk &chunk, idx_t &capacity, const 
 
 idx_t VariantColumnReader::Read(ColumnReaderInput &input, Vector &result) {
 	if (pending_skips > 0) {
-		throw InternalException("VariantColumnReader cannot have pending skips");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VariantColumnReader cannot have pending skips"));
 	}
 	optional_ptr<ColumnReader> typed_value_reader = child_readers.size() == 3 ? child_readers[2].get() : nullptr;
 
@@ -156,16 +157,17 @@ idx_t VariantColumnReader::Read(ColumnReaderInput &input, Vector &result) {
 	D_ASSERT(child_readers[value_reader_idx]->Schema().name == "value");
 
 	if (metadata_values != value_values) {
-		throw InvalidInputException(
-		    "The Variant column did not contain the same amount of values for 'metadata' and 'value'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("The Variant column did not contain the same amount of values for 'metadata' and 'value'"));
 	}
 
 	if (typed_value_reader) {
 		ColumnReaderInput child_input(num_values, define_out, repeat_out);
 		auto typed_values = typed_value_reader->Read(child_input, group_entries[1]);
 		if (typed_values != value_values) {
-			throw InvalidInputException(
-			    "The shredded Variant column did not contain the same amount of values for 'typed_value' and 'value'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("The shredded Variant column did not contain the same amount of values for "
+			                        "'typed_value' and 'value'"));
 		}
 	}
 	// convert the actual columns
@@ -216,7 +218,7 @@ idx_t VariantColumnReader::GroupRowsAvailable() {
 		}
 		return child->GroupRowsAvailable();
 	}
-	throw InternalException("No projected columns in struct?");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No projected columns in struct?"));
 }
 
 bool VariantColumnReader::TypedValueLayoutToType(const LogicalType &typed_value, LogicalType &output) {
@@ -288,8 +290,8 @@ bool VariantColumnReader::TypedValueLayoutToType(const LogicalType &typed_value,
 		output = LogicalType::LIST(child_type);
 		return true;
 	}
-	throw InvalidInputException("VARIANT typed value has to be a primitive/struct/list, not %s",
-	                            typed_value.ToString());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+	                ERR_MSG("VARIANT typed value has to be a primitive/struct/list, not ", typed_value.ToString()));
 }
 
 } // namespace duckdb

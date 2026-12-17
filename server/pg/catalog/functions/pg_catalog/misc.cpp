@@ -35,10 +35,14 @@
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/operator/add.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/operator/multiply.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/cast_helpers.hpp>
+#include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
@@ -385,6 +389,45 @@ void StatementTimestampFunction(duckdb::DataChunk& args,
                    duckdb::count_t(args.size()));
 }
 
+void MakeIntervalFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  duckdb::VariadicExecutor::Execute<duckdb::interval_t, int32_t, int32_t,
+                                    int32_t, int32_t, int32_t, int32_t, double>(
+    args, result,
+    [](int32_t years, int32_t months, int32_t weeks, int32_t days,
+       int32_t hours, int32_t mins, double secs) {
+      duckdb::interval_t interval;
+      if (!std::isfinite(secs) ||
+          !duckdb::TryMultiplyOperator::Operation(
+            years, duckdb::Interval::MONTHS_PER_YEAR, interval.months) ||
+          !duckdb::TryAddOperator::Operation(interval.months, months,
+                                             interval.months) ||
+          !duckdb::TryMultiplyOperator::Operation(
+            weeks, duckdb::Interval::DAYS_PER_WEEK, interval.days) ||
+          !duckdb::TryAddOperator::Operation(interval.days, days,
+                                             interval.days)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("interval out of range"));
+      }
+      const double usecs = secs * duckdb::Interval::MICROS_PER_SEC;
+      if (std::isinf(usecs)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("value out of range: overflow"));
+      }
+      int64_t secs_micros;
+      if (!duckdb::TryCast::Operation<double, int64_t>(std::nearbyint(usecs),
+                                                       secs_micros) ||
+          !duckdb::TryAddOperator::Operation(
+            hours * duckdb::Interval::MICROS_PER_HOUR +
+              mins * duckdb::Interval::MICROS_PER_MINUTE,
+            secs_micros, interval.micros)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("interval out of range"));
+      }
+      return interval;
+    });
+}
+
 void PgEncodingToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int32_t, duckdb::string_t>(
@@ -612,6 +655,7 @@ void PgReloadConfFunction(duckdb::DataChunk& args,
   for (const auto& error : errors) {
     SDB_WARN(GENERAL, error);
     conn_ctx.AddNotice(
+      irs::pg::NoticeLevel::Warning,
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(error)));
   }
   result.Reference(duckdb::Value::BOOLEAN(true), duckdb::count_t(args.size()));
@@ -647,6 +691,7 @@ void SignalBackendFunction(duckdb::DataChunk& args,
                : nullptr;
     if (!token) {
       conn_ctx.AddNotice(
+        irs::pg::NoticeLevel::Warning,
         SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
                        ERR_MSG("PID ", pid.GetValue(),
                                " is not a PostgreSQL backend process")));
@@ -1121,11 +1166,13 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
       }
       continue;
     }
-    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_WARNING),
-      ERR_MSG(oid.GetValue() == static_cast<int64_t>(kPgGlobalTablespace)
-                ? std::string{"global tablespace never has databases"}
-                : absl::StrCat(oid.GetValue(), " is not a tablespace OID"))));
+    ConnectionContext::Get(context).AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG(oid.GetValue() == static_cast<int64_t>(kPgGlobalTablespace)
+                  ? std::string{"global tablespace never has databases"}
+                  : absl::StrCat(oid.GetValue(), " is not a tablespace OID"))));
   }
   absl::c_sort(rows);
 }
@@ -1583,7 +1630,7 @@ duckdb::OperatorResultType ExtensionUpdatePathsInOut(
         name,
         "Extension names must not contain directory separator characters.");
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("extension \"", name, "\" is not available"),
                     ERR_HINT("The extension must first be installed on the "
                              "system where PostgreSQL is running."));
@@ -1739,6 +1786,21 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
     loader, pg_catalog, "statement_timestamp", CONSISTENT_WITHIN_QUERY, nullptr,
     {duckdb::ScalarFunction{
       {}, duckdb::LogicalType::TIMESTAMP_TZ, StatementTimestampFunction}});
+  {
+    duckdb::ScalarFunction function{
+      {}, duckdb::LogicalType::INTERVAL, MakeIntervalFunction};
+    function.GetSignature()
+      .AddParameter("years", int4, duckdb::Value::INTEGER(0))
+      .AddParameter("months", int4, duckdb::Value::INTEGER(0))
+      .AddParameter("weeks", int4, duckdb::Value::INTEGER(0))
+      .AddParameter("days", int4, duckdb::Value::INTEGER(0))
+      .AddParameter("hours", int4, duckdb::Value::INTEGER(0))
+      .AddParameter("mins", int4, duckdb::Value::INTEGER(0))
+      .AddParameter("secs", float8, duckdb::Value::DOUBLE(0));
+    function.SetFallible();
+    RegisterScalar(loader, pg_catalog, "make_interval", CONSISTENT, nullptr,
+                   {function});
+  }
   RegisterScalar(loader, pg_catalog, "pg_encoding_to_char",
                  CONSISTENT_WITHIN_QUERY, nullptr,
                  {duckdb::ScalarFunction{

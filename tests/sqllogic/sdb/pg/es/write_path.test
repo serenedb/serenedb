@@ -47,40 +47,40 @@ SELECT length(_id) AS len FROM es.slt_es_w WHERE _id NOT IN ('a', 'b');
 len
 20
 
-statement error duplicate key value violates unique constraint "slt_es_w_pkey"
+statement error (23505) duplicate key value violates unique constraint "slt_es_w_pkey"
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'a', '{"n":1}');
 
-statement error (?i)failed to parse field \[n\]
+statement error (22P02) (?i)failed to parse field \[n\]
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":"oops"}');
 
-statement error (?i)failed to parse field \[n\]
+statement error (22P02) (?i)failed to parse field \[n\]
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":18446744073709551615}');
 
-statement error (?i)failed to parse field \[n\]
+statement error (22P02) (?i)failed to parse field \[n\]
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":"9223372036854775808"}');
 
-statement error (?i)failed to parse field \[n\]
+statement error (22P02) (?i)failed to parse field \[n\]
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":1e300}');
 
 # Trailing content would store invalid JSON in _source.
-statement error (?i)has trailing content
+statement error (22P02) (?i)has trailing content
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'y', '{"n":1}{"n":2}');
 
-statement error (?i)expected one of \[create, index\] but found \[update\]
+statement error (22023) (?i)expected one of \[create, index\] but found \[update\]
 INSERT INTO es.slt_es_w SELECT * FROM es_bulk('slt_es_w', '{"update":{"_id":"a"}}
 {"doc":{}}
 ');
 
-statement error (?i)document is missing
+statement error (22023) (?i)document is missing
 INSERT INTO es.slt_es_w SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"z"}}');
 
-statement error (?i)no requests added
+statement error (22023) (?i)no requests added
 INSERT INTO es.slt_es_w SELECT * FROM es_bulk('slt_es_w', '');
 
-statement error (?i)no such index \[slt_es_missing\]
+statement error (42P01) (?i)no such index \[slt_es_missing\]
 CALL es_refresh('slt_es_missing');
 
-statement error (?i)no such index \[slt_es_missing\]
+statement error (42P01) (?i)no such index \[slt_es_missing\]
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_missing', 'a', '{}');
 
 query
@@ -96,7 +96,7 @@ SELECT count(*) FROM es.slt_es_w;
 count
 3
 
-statement error es_bulk_source can only be called by the Elasticsearch _bulk endpoint
+statement error (0A000) es_bulk_source can only be called by the Elasticsearch _bulk endpoint
 INSERT INTO es.slt_es_w SELECT * FROM es_bulk_source('slt_es_w');
 
 statement count 1
@@ -213,37 +213,37 @@ c	-9000000000000000000	2147483647
 d	-25	3
 
 
-statement error
+statement error (22P02)
 INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":100000000000000000000}');
 ----
 db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected a 64-bit integer
 
 
-statement error
+statement error (22P02)
 INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":-1e300}');
 ----
 db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected a 64-bit integer
 
 
-statement error
+statement error (22P02)
 INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":"1.5x"}');
 ----
 db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected a 64-bit integer
 
 
-statement error
+statement error (22P02)
 INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":true}');
 ----
 db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected an integer
 
 
-statement error
+statement error (22P02)
 INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"i":2147483648}');
 ----
 db error: ERROR: failed to parse field [i] for index [slt_es_coerce]: expected a 32-bit integer
 
 
-statement error
+statement error (22P02)
 INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"i":"-2.2e9"}');
 ----
 db error: ERROR: failed to parse field [i] for index [slt_es_coerce]: expected a 32-bit integer

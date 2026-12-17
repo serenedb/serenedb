@@ -7,7 +7,7 @@ settings
 NULL
 
 
-statement error
+statement error (42704)
 SHOW shared_buffers
 ----
 db error: ERROR: unrecognized configuration parameter "shared_buffers"<slt:ignore>
@@ -31,7 +31,7 @@ short_desc
 Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
 
 
-query error
+query error (42704)
 SHOW work_mem
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
@@ -43,13 +43,13 @@ SELECT setting, unit, boot_val, reset_val FROM pg_settings WHERE name = 'work_me
 setting	unit	boot_val	reset_val
 
 
-statement error
+statement error (42704)
 SET work_mem = 262144
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
 
 
-query error
+query error (42704)
 SHOW work_mem
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
@@ -61,31 +61,31 @@ SELECT setting, source FROM pg_settings WHERE name = 'work_mem'
 setting	source
 
 
-statement error
+statement error (42704)
 RESET work_mem
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
 
 
-statement error
+statement error (42704)
 SET work_mem = 'banana'
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
 
 
-statement error
+statement error (42704)
 SET work_mem = '1kB'
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
 
 
-statement error
+statement error (42704)
 SET synchronous_commit = 'banana'
 ----
 db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
 
 
-statement error
+statement error (22023)
 SET row_security = 'banana'
 ----
 db error: ERROR: Failed to cast value: Could not convert string 'banana' to BOOL

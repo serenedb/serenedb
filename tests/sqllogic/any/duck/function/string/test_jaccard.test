@@ -78,13 +78,13 @@ SELECT round(jaccard('ababababababba', 'aaaabbbccddeeffgabcccc'), 3)
 ----
 0.286
 
-statement error
+statement error (22023)
 SELECT jaccard('hello', '')
 
-statement error
+statement error (22023)
 SELECT jaccard('', 'hello')
 
-statement error
+statement error (22023)
 SELECT jaccard('', '')
 
 statement ok
@@ -133,8 +133,8 @@ NULL
 NULL
 NULL
 
-statement error
+statement error (22023)
 select round(jaccard('', t), 1) from strings
 
-statement error
+statement error (22023)
 select round(jaccard(s, ''), 1) from strings

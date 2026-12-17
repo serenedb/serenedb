@@ -29,7 +29,7 @@ with cte1 as MATERIALIZED (with b as MATERIALIZED (Select i as j from a) select 
 42	43
 
 # duplicate CTE alias
-statement error
+statement error (42712)
 with cte1 as MATERIALIZED (select 42), cte1 as MATERIALIZED (select 42) select * FROM cte1;
 ----
 <REGEX>:.*Duplicate CTE name.*
@@ -60,7 +60,7 @@ with cte as MATERIALIZED (Select i as j from a) select * from cte where j = (wit
 42
 
 # self-refer to non-existent cte
-statement error
+statement error (42P01)
 with cte as MATERIALIZED (select * from cte) select * from cte
 ----
 <REGEX>:.*Circular reference to CTE.*

@@ -343,7 +343,7 @@ tags	MAP(VARCHAR, VARCHAR)
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad');
 
-statement error
+statement error (0A000)
 COPY (SELECT 'happy'::mood AS feeling) TO '${__TEST_DIR__}/mood.avro';
 ----
 db error: ERROR: Can't convert logical type 'mood' to Avro type
@@ -366,7 +366,7 @@ COPY (SELECT 'happy'::mood::TEXT AS feeling) TO '${__TEST_DIR__}/mood.avro';
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY fruit TO '${__TEST_DIR__}/fruit_bzip2.avro' (COMPRESSION 'bzip2');
 ----
 db error: ERROR: Unsupported COMPRESSION 'bzip2' for Avro, expected one of: uncompressed, deflate, snappy, zstd, zstandard
@@ -379,7 +379,7 @@ db error: ERROR: Unsupported COMPRESSION 'bzip2' for Avro, expected one of: unco
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY (SELECT 12 AS "unit price") TO '${__TEST_DIR__}/prices.avro';
 ----
 db error: ERROR: Invalid Avro identifier "unit price": field names have to match the regex [A-Za-z_][A-Za-z0-9_]*, or set SANITIZE_FIELD_NAMES
@@ -437,7 +437,7 @@ schema
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (23502)
 COPY (SELECT NULL::INTEGER AS id)
     TO '${__TEST_DIR__}/ids_null.avro' (FIELD_IDS {id: {__duckdb_field_id: 1, __duckdb_nullable: false}});
 ----

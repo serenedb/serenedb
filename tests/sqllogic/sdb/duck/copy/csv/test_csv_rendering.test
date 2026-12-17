@@ -25,10 +25,10 @@ SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', columns = {'l': 'INTEGER
 {3}	f	2024-03-04
 
 # DUCKDB_ERROR: The postgres rendering needs PostgreSQL's input functions, which this database does not provide
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', columns = {'l': 'INTEGER[]', 'b': 'BOOLEAN', 'd': 'DATE'}, rendering = 'postgres')
 
-statement error rendering must be 'duckdb' or 'postgres', got 'sql'
+statement error (22023) rendering must be 'duckdb' or 'postgres', got 'sql'
 SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', rendering = 'sql')
 
 statement ok
@@ -43,7 +43,7 @@ SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'
 statement ok
 SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'}, rendering = 'postgres')
 
-statement error rendering must be 'duckdb' or 'postgres', got 'sql'
+statement error (22023) rendering must be 'duckdb' or 'postgres', got 'sql'
 SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'}, rendering = 'sql')
 
 statement ok

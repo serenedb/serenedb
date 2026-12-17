@@ -87,10 +87,10 @@ pk
 1498
 
 
-statement error db error: ERROR: invalid value for parameter "sdb_hnsw_ef_search": "0"
+statement error (22023) db error: ERROR: invalid value for parameter "sdb_hnsw_ef_search": "0"
 SET sdb_hnsw_ef_search = 0;
 
-statement error
+statement error (42704)
 SET sdb_nprobe = 3;
 ----
 db error: ERROR: unrecognized configuration parameter "sdb_nprobe"
@@ -107,7 +107,7 @@ count
 5
 
 
-statement error
+statement error (22023)
 SET sdb_hnsw_ef_search = -2;
 ----
 db error: ERROR: invalid value for parameter "sdb_hnsw_ef_search": "-2"

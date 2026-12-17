@@ -55,10 +55,10 @@ COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '
 statement ok
 COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '' ORDER BY i) || '25') || from_hex('FF')::BLOB || encode('00,text' || chr(10) || string_agg((i + 2501)::VARCHAR || ',text' || chr(10), '' ORDER BY i)) FROM range(2500) t(i)) TO '${__TEST_DIR__}/refine_utf8_number.csv' (FORMAT blob);
 
-statement error Original Line: 2500,te
+statement error (22021) Original Line: 2500,te
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/refine_utf8_text.csv');
 
-statement error
+statement error (22021)
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/refine_utf8_number.csv');
 ----
 <slt:ignore>Invalid unicode (byte sequence mismatch) detected<slt:ignore>

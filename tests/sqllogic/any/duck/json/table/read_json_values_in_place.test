@@ -34,7 +34,7 @@ second object string longer than twelve	2
 statement ok
 COPY (SELECT '{"k": 1} 2' AS line) TO '${__TEST_DIR__}/values_trailing.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT * FROM read_json('${__TEST_DIR__}/values_trailing.json', format='newline_delimited', records='false', columns={'json': 'STRUCT(k BIGINT)'})
 
 statement ok

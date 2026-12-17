@@ -269,7 +269,7 @@ std::unique_ptr<QueryResult> PhysicalResultSink::GetResult(GlobalSinkState &stat
 	D_ASSERT(CurrentLifetime(gstate) == ResultLifetime::RETAINED);
 	auto cc = gstate.context.lock();
 	if (!cc) {
-		throw ConnectionException("Connection has already been closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST), ERR_MSG("Connection has already been closed"));
 	}
 	auto &buffered_data = *gstate.buffered_data;
 	std::unique_ptr<RetainedResultCollection> collection;

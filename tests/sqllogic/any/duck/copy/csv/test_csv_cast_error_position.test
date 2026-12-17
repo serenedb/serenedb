@@ -11,5 +11,5 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT encode(chr(10) || '00000000-0000-0000-0000-000000000001' || chr(10))) TO '${__TEST_DIR__}/empty_first_uuid.csv' (FORMAT blob);
 
-statement error CSV Error on Line: 1
+statement error (22P02) CSV Error on Line: 1
 SELECT * FROM read_csv('${__TEST_DIR__}/empty_first_uuid.csv', columns = {'a': 'UUID'}, header = false, auto_detect = false, force_not_null = ['a']);

@@ -92,7 +92,7 @@ mrp_b	mrp_a	f
 mrp_c	mrp_b	f
 
 
-statement error
+statement error (2BP01)
 REVOKE mrp_g FROM mrp_b;
 ----
 db error: ERROR: dependent privileges exist

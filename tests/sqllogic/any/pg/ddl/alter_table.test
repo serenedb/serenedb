@@ -10,7 +10,7 @@ ALTER TABLE rubick DROP CONSTRAINT rubick_pos;
 statement ok
 INSERT INTO rubick VALUES (-1, 0);
 
-statement error (?i)constraint "rubick_pos" of (table|relation) "rubick" does not exist
+statement error (42704) (?i)constraint "rubick_pos" of (table|relation) "rubick" does not exist
 ALTER TABLE rubick DROP CONSTRAINT rubick_pos;
 
 
@@ -38,7 +38,7 @@ DROP TABLE rubick;
 statement ok
 ALTER TABLE IF EXISTS vedernikoff DROP CONSTRAINT foo;
 
-statement error
+statement error (42P01)
 ALTER TABLE vedernikoff DROP CONSTRAINT foo;
 
 
@@ -52,14 +52,14 @@ CREATE TABLE tinker(a integer, b text);
 statement ok
 CREATE VIEW tinker_view AS SELECT * FROM tinker;
 
-statement error
+statement error (42809)
 ALTER TABLE tinker_view DROP CONSTRAINT foo;
 ----
 db error: ERROR: ALTER action DROP CONSTRAINT cannot be performed on relation "tinker_view"
 DETAIL: This operation is not supported for views.
 
 
-statement error
+statement error (42809)
 ALTER TABLE tinker_view DROP CONSTRAINT IF EXISTS foo;
 ----
 db error: ERROR: ALTER action DROP CONSTRAINT cannot be performed on relation "tinker_view"
@@ -80,11 +80,11 @@ statement ok
 INSERT INTO invoker VALUES (10, 'babsky');
 
 onlyif serenedb # native CHECK error embeds the per-test store table name
-statement error
+statement error (23514)
 INSERT INTO invoker VALUES (-1, 'kostya');
 
 skipif serenedb # Postgres error
-statement error
+statement error (23514)
 INSERT INTO invoker VALUES (-1, 'kostya');
 ----
 db error: ERROR: new row for relation "invoker" violates check constraint "invoker_bound"
@@ -120,7 +120,7 @@ statement ok
 ALTER TABLE IF EXISTS vedernikoff ADD COLUMN u int UNIQUE;
 
 
-statement error (relation "vedernikoff" does not exist|Table with name vedernikoff does not exist)
+statement error (42P01) (relation "vedernikoff" does not exist|Table with name vedernikoff does not exist)
 ALTER TABLE vedernikoff ADD COLUMN r float8 DEFAULT random();
 
 
@@ -128,19 +128,19 @@ statement ok
 CREATE TABLE nullable(v int);
 
 
-statement error
+statement error (42601)
 ALTER TABLE nullable ADD COLUMN a int NOT NULL NULL;
 ----
 db error: ERROR: conflicting NULL/NOT NULL declarations for column "a" of table "nullable"
 
 
-statement error
+statement error (42601)
 ALTER TABLE nullable ADD COLUMN b int NULL NOT NULL;
 ----
 db error: ERROR: conflicting NULL/NOT NULL declarations for column "b" of table "nullable"
 
 
-statement error
+statement error (42601)
 ALTER TABLE nullable ADD COLUMN c int NULL PRIMARY KEY;
 ----
 db error: ERROR: conflicting NULL/NOT NULL declarations for column "c" of table "nullable"
@@ -188,7 +188,7 @@ statement ok
 DROP TABLE fkdrop_p;
 
 
-statement error (depend on it|main key table)
+statement error (2BP01) (depend on it|main key table)
 DROP TABLE fkdrop_q;
 
 
@@ -213,11 +213,11 @@ statement ok
 ALTER TABLE fkdrop_twice_c DROP CONSTRAINT fkdrop_twice_c_a_fkey;
 
 
-statement error (depend on it|main key table)
+statement error (2BP01) (depend on it|main key table)
 DROP TABLE fkdrop_twice_p;
 
 
-statement error (?i)violates foreign key constraint
+statement error (23503) (?i)violates foreign key constraint
 INSERT INTO fkdrop_twice_c VALUES (NULL, 7);
 
 
@@ -253,7 +253,7 @@ statement ok
 INSERT INTO fkcol_c VALUES (1, 3);
 
 
-statement error (?i)violates foreign key constraint
+statement error (23503) (?i)violates foreign key constraint
 INSERT INTO fkcol_c VALUES (2, 3);
 
 
@@ -292,7 +292,7 @@ statement ok
 CREATE TABLE selfref (id INTEGER PRIMARY KEY, up INTEGER REFERENCES selfref (id));
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE selfref DROP CONSTRAINT selfref_pkey;
 ----
 db error: ERROR: cannot drop constraint selfref_pkey on table selfref because other objects depend on it
@@ -333,7 +333,7 @@ ALTER TABLE tablespace_t SET TABLESPACE pg_default;
 
 
 skipif postgres
-statement error
+statement error (0A000)
 ALTER TABLE tablespace_t SET TABLESPACE pg_default;
 ----
 db error: ERROR: SET TABLESPACE is not supported
@@ -345,7 +345,7 @@ ALTER INDEX tablespace_t_id SET TABLESPACE pg_default;
 
 
 skipif postgres
-statement error
+statement error (0A000)
 ALTER INDEX tablespace_t_id SET TABLESPACE pg_default;
 ----
 db error: ERROR: SET TABLESPACE is not supported

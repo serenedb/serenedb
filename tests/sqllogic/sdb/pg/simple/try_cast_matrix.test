@@ -176,91 +176,91 @@ id	ts_ns	ms_ns	s_ns	tz_ns
 2	2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01 00:00:00
 3	NULL	NULL	NULL	NULL
 
-statement error
+statement error (22003)
 SELECT i8::UTINYINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type INT8 with value -128 can't be cast because the value is out of range for the destination type UINT8 when casting from source column i8
 
 
-statement error
+statement error (22003)
 SELECT i16::TINYINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type INT16 with value -32768 can't be cast because the value is out of range for the destination type INT8 when casting from source column i16
 
 
-statement error
+statement error (22003)
 SELECT i32::SMALLINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type INT32 with value -2147483648 can't be cast because the value is out of range for the destination type INT16 when casting from source column i32
 
 
-statement error
+statement error (22003)
 SELECT i64::INTEGER FROM try_cast_matrix;
 ----
 db error: ERROR: Type INT64 with value -9223372036854775808 can't be cast because the value is out of range for the destination type INT32 when casting from source column i64
 
 
-statement error
+statement error (22003)
 SELECT i128::BIGINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type INT128 with value -170141183460469231731687303715884105728 can't be cast because the value is out of range for the destination type INT64 when casting from source column i128
 
 
-statement error
+statement error (22003)
 SELECT u8::TINYINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type UINT8 with value 254 can't be cast because the value is out of range for the destination type INT8 when casting from source column u8
 
 
-statement error
+statement error (22003)
 SELECT u16::SMALLINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type UINT16 with value 65534 can't be cast because the value is out of range for the destination type INT16 when casting from source column u16
 
 
-statement error
+statement error (22003)
 SELECT u32::INTEGER FROM try_cast_matrix;
 ----
 db error: ERROR: Type UINT32 with value 4294967294 can't be cast because the value is out of range for the destination type INT32 when casting from source column u32
 
 
-statement error
+statement error (22003)
 SELECT u64::BIGINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type UINT64 with value 18446744073709551614 can't be cast because the value is out of range for the destination type INT64 when casting from source column u64
 
 
-statement error
+statement error (22003)
 SELECT u128::HUGEINT FROM try_cast_matrix;
 ----
 db error: ERROR: Type UINT128 with value 340282366920938463463374607431768211454 can't be cast because the value is out of range for the destination type INT128 when casting from source column u128
 
 
-statement error
+statement error (22003)
 SELECT f32::INTEGER FROM try_cast_matrix;
 ----
 db error: ERROR: Type FLOAT with value nan can't be cast because the value is out of range for the destination type INT32 when casting from source column f32
 
 
-statement error
+statement error (22003)
 SELECT f64::REAL FROM try_cast_matrix;
 ----
 db error: ERROR: Type DOUBLE with value 1e+39 can't be cast because the value is out of range for the destination type FLOAT when casting from source column f64
 
 
-statement error
+statement error (22P02)
 SELECT s::INTEGER FROM try_cast_matrix;
 ----
 db error: ERROR: Could not convert string 'x' to INT32 when casting from source column s
 
 
-statement error
+statement error (22008)
 SELECT d::TIMESTAMP FROM try_cast_matrix;
 ----
 db error: ERROR: Type INT32 with value 294300-01-01 can't be cast to the destination type INT64 when casting from source column d
 
 
-statement error
+statement error (22008)
 SELECT ts::TIMESTAMP_NS FROM try_cast_matrix;
 ----
 db error: ERROR: Could not convert Timestamp to higher precision. when casting from source column ts
@@ -292,19 +292,19 @@ id	uuid_fails	bit_fails	blob_fails
 2	t	t	t
 3	t	t	f
 
-statement error
+statement error (22P02)
 SELECT f64::BIGNUM::VARCHAR FROM try_cast_text_results;
 ----
 db error: ERROR: Type DOUBLE with value nan can't be cast to the destination type BIGNUM when casting from source column f64
 
 
-statement error
+statement error (22P02)
 SELECT s::BIGNUM::VARCHAR FROM try_cast_text_results;
 ----
 db error: ERROR: Could not convert string 'x' to BIGNUM when casting from source column s
 
 
-statement error
+statement error (22P02)
 SELECT s::UUID FROM try_cast_text_results;
 ----
 db error: ERROR: Could not convert string 'x' to UUID when casting from source column s
@@ -328,13 +328,13 @@ id	t	t_ns	tz_fails	ns_t	ns_t_ns	ns_tz_fails	ms_t	s_t
 2	NULL	NULL	t	NULL	NULL	t	NULL	NULL
 3	12:34:56	12:34:56	f	12:34:56	12:34:56	f	12:34:56	12:34:56
 
-statement error
+statement error (22008)
 SELECT ts::TIME FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME of infinite TIMESTAMP when casting from source column ts
 
 
-statement error
+statement error (22008)
 SELECT ts::TIMESTAMP_NS::TIME_NS FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
@@ -350,25 +350,25 @@ id	ms_t_ns	ms_tz_fails	s_t_ns	s_tz_fails
 2	NULL	t	NULL	t
 3	12:34:56	f	12:34:56	f
 
-statement error
+statement error (22008)
 SELECT ts::TIMESTAMP_MS::TIME_NS FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
 
 
-statement error
+statement error (22008)
 SELECT ts::TIMESTAMP_MS::TIMETZ FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME of infinite TIMESTAMP
 
 
-statement error
+statement error (22008)
 SELECT ts::TIMESTAMP_S::TIME_NS FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
 
 
-statement error
+statement error (22008)
 SELECT ts::TIMESTAMP_S::TIMETZ FROM try_cast_infinite;
 ----
 db error: ERROR: Can't get TIME of infinite TIMESTAMP
@@ -409,13 +409,13 @@ id	u32	u64
 2	NULL	NULL
 3	5	5
 
-statement error
+statement error (22003)
 SELECT b::UINTEGER FROM try_cast_bits;
 ----
 db error: ERROR: Bitstring doesn't fit inside of UINT32 when casting from source column b
 
 
-statement error
+statement error (22003)
 SELECT b::UBIGINT FROM try_cast_bits;
 ----
 db error: ERROR: Bitstring doesn't fit inside of UINT64 when casting from source column b

@@ -46,7 +46,7 @@ id	d
 2	2021-06-19
 
 # Out-of-range dates are rejected loudly instead of being stored as other dates.
-statement error
+statement error (22008)
 INSERT INTO chnd.default.nd_pudge VALUES (99, DATE '1099-01-01', TIMESTAMP '2021-06-19 12:00:00');
 ----
 db error: ERROR: DATE value 1099-01-01 is outside the range of the ClickHouse Date32 type

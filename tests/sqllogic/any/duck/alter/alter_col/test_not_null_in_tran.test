@@ -16,7 +16,7 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO t VALUES(9999, NULL)
 
-statement error
+statement error (23502)
 ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
 statement ok
@@ -26,7 +26,7 @@ statement ok
 INSERT INTO t VALUES(9999, NULL)
 
 # Has null, cannot alter after tran
-statement error
+statement error (23502)
 ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
 query
@@ -58,7 +58,7 @@ statement ok
 COMMIT
 
 # Cannot insert after tran
-statement error
+statement error (23502)
 INSERT INTO t VALUES(9999, NULL)
 
 # No null data
@@ -164,7 +164,7 @@ statement ok
 ROLLBACK
 
 # CANNOT insert null after rollback 
-statement error
+statement error (23502)
 INSERT INTO t VALUES(8888, NULL)
 
 # NO null values
@@ -193,7 +193,7 @@ INSERT INTO t SELECT 1 FROM RANGE(1024)
 statement ok
 COMMIT
 
-statement error
+statement error (23502)
 INSERT INTO t VALUES(NULL)
 
 # Drop in the same tran

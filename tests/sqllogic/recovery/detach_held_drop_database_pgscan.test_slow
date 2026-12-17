@@ -42,7 +42,7 @@ DETACH pgdd_${__DATABASE__};
 
 
 connection default
-statement error
+statement error (55006)
 CALL postgres_execute('pgdda_${__DATABASE__}', 'DROP DATABASE ddadb_${__DATABASE__}', use_transaction := false);
 ----
 db error: ERROR: Failed to execute query "DROP DATABASE ddadb_<slt:ignore>": ERROR:  database "ddadb_<slt:ignore>" is being accessed by other users<slt:ignore>

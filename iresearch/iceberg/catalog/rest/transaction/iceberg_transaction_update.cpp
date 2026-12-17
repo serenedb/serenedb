@@ -39,7 +39,7 @@ IcebergTable &IcebergTransactionAlterUpdate::CreateTable(const std::string &tabl
 	auto &created_table = state.GetInfo();
 	auto emplace_res = updated_tables.emplace(table_key, created_table);
 	if (!emplace_res.second) {
-		throw InternalException("Table %s was already created somehow?", table_key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table ", table_key, " was already created somehow?"));
 	}
 	transaction.VerifyAlterUpdateAtomicity(*this);
 	return created_table;

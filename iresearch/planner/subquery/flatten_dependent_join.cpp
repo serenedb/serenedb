@@ -5,7 +5,7 @@
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 #include "iresearch/common/operator/add.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
@@ -518,17 +518,19 @@ std::vector<optional_idx> FlattenDependentJoins::GetCTERefCorrelatedPositions(co
 	}
 	auto rec_cte = binder.recursive_ctes.find(cteref.cte_index);
 	if (rec_cte == binder.recursive_ctes.end()) {
-		throw InternalException(
-		    "Correlated CTE reference has no CTE metadata (CTE index: %llu, reference correlated columns: "
-		    "%llu, reference columns: %llu, required correlated columns: %llu)",
-		    cteref.cte_index.index, cteref.correlated_columns, cteref.chunk_types.size(), correlated_columns.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Correlated CTE reference has no CTE metadata (CTE index: ", cteref.cte_index.index,
+		                        ", reference correlated columns: ", cteref.correlated_columns,
+		                        ", reference columns: ", cteref.chunk_types.size(),
+		                        ", required correlated columns: ", correlated_columns.size(), ")"));
 	}
 	auto &cte_corr_cols = rec_cte->second->Cast<LogicalCTE>().correlated_columns;
 	if (cteref.correlated_columns > cte_corr_cols.size() || cteref.correlated_columns > cteref.chunk_types.size()) {
-		throw InternalException("Correlated CTE reference has inconsistent column counts (CTE index: %llu, reference "
-		                        "correlated columns: %llu, CTE correlated columns: %llu, reference columns: %llu)",
-		                        cteref.cte_index.index, cteref.correlated_columns, cte_corr_cols.size(),
-		                        cteref.chunk_types.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Correlated CTE reference has inconsistent column counts (CTE index: ",
+		                        cteref.cte_index.index, ", reference correlated columns: ", cteref.correlated_columns,
+		                        ", CTE correlated columns: ", cte_corr_cols.size(),
+		                        ", reference columns: ", cteref.chunk_types.size(), ")"));
 	}
 	// A nested dependent join can request a different order or subset of the CTE's correlated columns.
 	// Match their original bindings instead of assuming that both correlated column lists share positions.
@@ -668,19 +670,22 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::FinalizeDependentJo
 		auto in_left = left_output.positions.count(binding) > 0;
 		auto in_right = right_output.positions.count(binding) > 0;
 		if (in_left == in_right) {
-			throw InternalException("Dependent-join state binding %s must be owned by exactly one input",
-			                        binding.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Dependent-join state binding ", binding.ToString(),
+			                        " must be owned by exactly one input"));
 		}
 		if (in_left) {
 			if (op.join_type == JoinType::RIGHT_SEMI || op.join_type == JoinType::RIGHT_ANTI) {
-				throw InternalException("Dependent-join state is not emitted by the right-only join output");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Dependent-join state is not emitted by the right-only join output"));
 			}
 			if (!absl::c_linear_search(left_selected, binding)) {
 				left_selected.push_back(binding);
 			}
 		} else {
 			if (op.join_type == JoinType::SEMI || op.join_type == JoinType::ANTI || op.join_type == JoinType::MARK) {
-				throw InternalException("Dependent-join state is not emitted by the left-only join output");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Dependent-join state is not emitted by the left-only join output"));
 			}
 			if (!absl::c_linear_search(right_selected, binding)) {
 				right_selected.push_back(binding);
@@ -1132,7 +1137,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownJoin(std::u
 	}
 
 	if (join_type != JoinType::INNER && join_type != JoinType::LEFT && join_type != JoinType::RIGHT) {
-		throw NotImplementedException("Unsupported join type for flattening correlated subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported join type for flattening correlated subquery"));
 	}
 
 	auto left_state = PushDownChild(plan, propagate_null_values, state, false);
@@ -1162,18 +1168,21 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(std::
 	switch (limit.limit_val.Type()) {
 	case LimitNodeType::CONSTANT_PERCENTAGE:
 	case LimitNodeType::EXPRESSION_PERCENTAGE:
-		throw ParserException("Limit percent operator not supported in correlated subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Limit percent operator not supported in correlated subquery"));
 	case LimitNodeType::EXPRESSION_VALUE:
-		throw ParserException("Non-constant limit not supported in correlated subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Non-constant limit not supported in correlated subquery"));
 	default:
 		break;
 	}
 	switch (limit.offset_val.Type()) {
 	case LimitNodeType::EXPRESSION_VALUE:
-		throw ParserException("Non-constant offset not supported in correlated subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Non-constant offset not supported in correlated subquery"));
 	case LimitNodeType::CONSTANT_PERCENTAGE:
 	case LimitNodeType::EXPRESSION_PERCENTAGE:
-		throw InternalException("Percentage offset in FlattenDependentJoin");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Percentage offset in FlattenDependentJoin"));
 	default:
 		break;
 	}
@@ -1356,7 +1365,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(std::un
                                                                          std::vector<ColumnBinding> state) {
 	auto &get = plan->Cast<LogicalGet>();
 	if (get.children.size() != 1) {
-		throw InternalException("Flatten dependent joins - logical get encountered without children");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Flatten dependent joins - logical get encountered without children"));
 	}
 	auto old_child_bindings = plan->children[0]->GetColumnBindings();
 	auto result = PushDownCorrelatedNode(plan->children[0], true, std::move(state));
@@ -1366,7 +1376,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(std::un
 	for (idx_t i = 0; i < correlated_columns.size(); i++) {
 		auto it = absl::c_find(child_bindings, result.bindings[i]);
 		if (it == child_bindings.end()) {
-			throw InternalException("Flatten dependent joins - correlated binding not found in child output");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Flatten dependent joins - correlated binding not found in child output"));
 		}
 		get.projected_input.push_back(NumericCast<idx_t>(it - child_bindings.begin()));
 	}
@@ -1571,7 +1582,8 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(std::unique_ptr<LogicalOpe
 		return PushDownDML(plan, propagate_null_values, std::move(state));
 	}
 	case LogicalOperatorType::LOGICAL_PIVOT:
-		throw BinderException("PIVOT is not supported in correlated subqueries yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
 	case LogicalOperatorType::LOGICAL_ORDER_BY: {
 		return PushDownChild(plan, true, std::move(state));
 	}
@@ -1586,14 +1598,18 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(std::unique_ptr<LogicalOpe
 		return PushDownCTERef(plan);
 	}
 	case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-		throw BinderException("Nested lateral joins or lateral joins in correlated subqueries are not (yet) supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Nested lateral joins or lateral joins in correlated subqueries are not (yet) supported"));
 	}
 	case LogicalOperatorType::LOGICAL_SAMPLE:
-		throw BinderException("Sampling in correlated subqueries is not (yet) supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Sampling in correlated subqueries is not (yet) supported"));
 	case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
-		throw BinderException("Positional join in correlated subqueries is not (yet) supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Positional join in correlated subqueries is not (yet) supported"));
 	default:
-		throw InternalException("Logical operator type \"%s\" for dependent join", LogicalOperatorToString(plan->type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Logical operator type \"", LogicalOperatorToString(plan->type), "\" for dependent join"));
 	}
 }
 

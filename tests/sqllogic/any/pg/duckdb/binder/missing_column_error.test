@@ -6,7 +6,7 @@ create table customers (name varchar, age integer, something_easy_to_type_wrong 
 statement ok
 create table zipcodes (city varchar, zipcode varchar);
 
-statement error something_easy_to_type_wrong
+statement error (42703) something_easy_to_type_wrong
 with cte as (
   select *,
 	  rank() over (order by something_easy_to_typo_wrong) as rk

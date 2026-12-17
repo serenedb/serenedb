@@ -6,7 +6,7 @@ statement ok
 SET GLOBAL hba = 'host all srs_kuzya 0.0.0.0/0 reject';
 
 
-statement error
+statement error (55P02)
 SET SESSION hba = 'host all all 0.0.0.0/0 trust';
 ----
 db error: ERROR: parameter "hba" cannot be set locally
@@ -31,7 +31,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (55P02)
 SET LOCAL hba = 'host all all 0.0.0.0/0 trust';
 ----
 db error: ERROR: parameter "hba" cannot be set locally
@@ -48,7 +48,7 @@ reject_rules
 1
 
 
-statement error
+statement error (55P02)
 SELECT set_config('hba', 'host all all 0.0.0.0/0 trust', true);
 ----
 db error: ERROR: parameter "hba" cannot be set locally
@@ -69,13 +69,13 @@ db error: FATAL: pg_hba.conf rejects connection for host "127.0.0.1", user "srs_
 
 
 connection default
-statement error
+statement error (55P02)
 SET SESSION compaction_threads = 'abc';
 ----
 db error: ERROR: parameter "compaction_threads" cannot be set locally
 
 
-statement error
+statement error (55P02)
 SET SESSION memory_limit = '1GB';
 ----
 db error: ERROR: option "memory_limit" cannot be set locally
@@ -85,7 +85,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (55P02)
 SET LOCAL memory_limit = '1GB';
 ----
 db error: ERROR: option "memory_limit" cannot be set locally
@@ -95,7 +95,7 @@ statement ok
 ROLLBACK;
 
 
-statement error
+statement error (55P02)
 SET GLOBAL progress_bar_time = 100;
 ----
 db error: ERROR: option "progress_bar_time" cannot be set globally
@@ -105,7 +105,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (22023)
 SET GLOBAL hba = 'host all all 0.0.0.0/0 trust';
 ----
 db error: ERROR: parameter "hba" is global and cannot be set inside a transaction
@@ -119,7 +119,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (22023)
 RESET hba;
 ----
 db error: ERROR: parameter "hba" is global and cannot be reset inside a transaction
@@ -140,7 +140,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (22023)
 SET LOCAL sdb_faults = 'pause_set_role';
 ----
 db error: ERROR: parameter "sdb_faults" cannot be set locally

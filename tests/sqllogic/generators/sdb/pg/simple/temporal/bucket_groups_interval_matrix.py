@@ -50,12 +50,13 @@ SHAPES = (
     ("iv", "floor(epoch(tstz) / 900) * 900"),
 )
 ERRORS = (
-    ("time_bucket(INTERVAL '1 month 2 hours', ts)", "ivw", "Month intervals cannot have day or time component"),
-    ("time_bucket(INTERVAL '0 seconds', ts)", "iv", "Period must be greater than 0"),
-    ("time_bucket(INTERVAL '-5 minutes', ts)", "iv", "Period must be greater than 0"),
-    ("date_bin(INTERVAL '1 month', ts, TIMESTAMP '2025-01-01 00:00:00')", "iv",
+    ("time_bucket(INTERVAL '1 month 2 hours', ts)", "ivw", "0A000", "Month intervals cannot have day or time component"),
+    ("time_bucket(INTERVAL '0 seconds', ts)", "iv", "22023", "Period must be greater than 0"),
+    ("time_bucket(INTERVAL '-5 minutes', ts)", "iv", "22023", "Period must be greater than 0"),
+    ("date_bin(INTERVAL '1 month', ts, TIMESTAMP '2025-01-01 00:00:00')", "iv", "0A000",
      "timestamps cannot be binned into intervals containing months or years"),
-    ("date_bin(INTERVAL '0 seconds', ts, TIMESTAMP '2025-01-01 00:00:00')", "iv", "stride must be greater than zero"),
+    ("date_bin(INTERVAL '0 seconds', ts, TIMESTAMP '2025-01-01 00:00:00')", "iv", "22008",
+     "stride must be greater than zero"),
 )
 
 union = "\nUNION ALL ".join(named(table, expr, table) for table, expr in SHAPES)
@@ -75,8 +76,8 @@ t.query("SELECT count(*) AS ref_minus_got FROM (SELECT * FROM ref_iv EXCEPT ALL 
         ["ref_minus_got"])
 t.query("SELECT count(*) AS got_minus_ref FROM (SELECT * FROM got_iv EXCEPT ALL SELECT * FROM ref_iv);",
         ["got_minus_ref"])
-for expr, table, message in ERRORS:
-    t.error(f"SELECT {expr} AS b, count(*) AS c FROM {table} GROUP BY 1;", f"db error: ERROR: {message}")
+for expr, table, sqlstate, message in ERRORS:
+    t.error(f"SELECT {expr} AS b, count(*) AS c FROM {table} GROUP BY 1;", f"({sqlstate}) db error: ERROR: {message}")
 t.query("SELECT time_bucket(INTERVAL '90 minutes', TIMESTAMPTZ '2025-03-30 00:30:00+00')::VARCHAR AS spring, "
         "time_bucket(INTERVAL '90 minutes', TIMESTAMPTZ '2025-10-26 00:30:00+00')::VARCHAR AS fall, "
         "time_bucket(INTERVAL '7 minutes', TIMESTAMP '2025-03-29 12:03:00')::VARCHAR AS naive, "

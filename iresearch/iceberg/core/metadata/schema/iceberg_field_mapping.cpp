@@ -15,7 +15,8 @@ void IcebergFieldMapping::ParseFieldMappings(JSONValue obj, std::vector<IcebergF
 		auto &mapping = mappings.back();
 
 		if (!names.IsValid()) {
-			throw InvalidInputException("Corrupt metadata.json file, field-mapping is missing names!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Corrupt metadata.json file, field-mapping is missing names!"));
 		}
 		auto current_mapping_index = mapping_index;
 

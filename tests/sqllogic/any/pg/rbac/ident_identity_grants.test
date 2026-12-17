@@ -78,7 +78,7 @@ f	f
 
 onlyif postgres
 connection c_pavel user=ident_Pavel password=ident_Pavel_pw
-statement error
+statement error (42501)
 SELECT * FROM ident_shlepach;
 ----
 db error: ERROR: permission denied for table ident_shlepach<slt:ignore>
@@ -86,7 +86,7 @@ db error: ERROR: permission denied for table ident_shlepach<slt:ignore>
 
 skipif postgres
 connection c_pavel user=ident_Pavel password=ident_Pavel_pw
-statement error
+statement error (42P01)
 SELECT * FROM ident_shlepach;
 ----
 db error: ERROR: Table with name ident_shlepach does not exist!<slt:ignore>
@@ -128,7 +128,7 @@ id	salam
 
 
 connection c_pavel user=ident_Pavel password=ident_Pavel_pw
-statement error
+statement error (42501)
 INSERT INTO ident_shlepach VALUES (3, 'pudge');
 ----
 db error: ERROR: permission denied for table ident_shlepach<slt:ignore>
@@ -182,7 +182,7 @@ f	t
 
 
 connection c_pavel user=ident_Pavel password=ident_Pavel_pw
-statement error
+statement error (42501)
 SELECT * FROM ident_shlepach;
 ----
 db error: ERROR: permission denied for table ident_shlepach<slt:ignore>
@@ -241,7 +241,7 @@ f	f	f	f
 
 onlyif postgres
 connection c_pavel user=ident_Pavel password=ident_Pavel_pw
-statement error
+statement error (42501)
 INSERT INTO ident_shlepach VALUES (5, 'zhidky');
 ----
 db error: ERROR: permission denied for table ident_shlepach<slt:ignore>
@@ -249,7 +249,7 @@ db error: ERROR: permission denied for table ident_shlepach<slt:ignore>
 
 skipif postgres
 connection c_pavel user=ident_Pavel password=ident_Pavel_pw
-statement error
+statement error (42P01)
 INSERT INTO ident_shlepach VALUES (5, 'zhidky');
 ----
 db error: ERROR: Table with name ident_shlepach does not exist!<slt:ignore>

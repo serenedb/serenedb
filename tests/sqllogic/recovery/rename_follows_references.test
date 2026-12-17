@@ -32,7 +32,7 @@ statement ok
 INSERT INTO child VALUES (1, 1);
 
 
-statement error
+statement error (23503)
 INSERT INTO child VALUES (2, 5);
 ----
 db error: ERROR: insert or update on table "child" violates foreign key constraint "child_pid_fkey"
@@ -47,14 +47,14 @@ statement ok
 INSERT INTO child VALUES (3, 1);
 
 
-statement error
+statement error (23503)
 INSERT INTO child VALUES (4, 5);
 ----
 db error: ERROR: insert or update on table "child" violates foreign key constraint "child_pid_fkey"
 DETAIL: Key (pid)=(5) is not present in table "parent2".
 
 
-statement error
+statement error (23503)
 DELETE FROM moved.parent2;
 ----
 db error: ERROR: update or delete on table "parent2" violates foreign key constraint "child_pid_fkey" on table "child"
@@ -130,7 +130,7 @@ statement ok
 INSERT INTO tree2 VALUES (2, 1);
 
 
-statement error
+statement error (23503)
 INSERT INTO tree2 VALUES (3, 9);
 ----
 db error: ERROR: insert or update on table "tree2" violates foreign key constraint "tree_up_fkey"
@@ -149,7 +149,7 @@ statement ok
 INSERT INTO moved.tree2 VALUES (4, 2, 0);
 
 
-statement error
+statement error (23503)
 INSERT INTO moved.tree2 VALUES (5, 9, 0);
 ----
 db error: ERROR: insert or update on table "tree2" violates foreign key constraint "tree_up_fkey"
@@ -188,7 +188,7 @@ statement ok
 INSERT INTO after_rename.c VALUES (1, 1);
 
 
-statement error
+statement error (23503)
 INSERT INTO after_rename.c VALUES (2, 7);
 ----
 db error: ERROR: insert or update on table "c" violates foreign key constraint "c_pid_fkey"
@@ -257,7 +257,7 @@ INSERT INTO child VALUES (5, 1);
 
 
 connection after_crash
-statement error
+statement error (23503)
 INSERT INTO child VALUES (6, 5);
 ----
 db error: ERROR: insert or update on table "child" violates foreign key constraint "child_pid_fkey"
@@ -275,7 +275,7 @@ INSERT INTO moved.tree2 VALUES (6, 4, 0);
 
 
 connection after_crash
-statement error
+statement error (23503)
 INSERT INTO moved.tree2 VALUES (7, 9, 0);
 ----
 db error: ERROR: insert or update on table "tree2" violates foreign key constraint "tree_up_fkey"
@@ -288,7 +288,7 @@ INSERT INTO after_rename.c VALUES (3, 1);
 
 
 connection after_crash
-statement error
+statement error (23503)
 INSERT INTO after_rename.c VALUES (4, 7);
 ----
 db error: ERROR: insert or update on table "c" violates foreign key constraint "c_pid_fkey"

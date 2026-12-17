@@ -36,7 +36,7 @@ BEGIN
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.test FROM range(5, 10)
 
-statement error The same row was updated multiple times
+statement error (0A000) The same row was updated multiple times
 UPDATE my_datalake.default_${__DATABASE__}.test SET id=id+1000 FROM updated_rows WHERE id=updated_rows.update_id
 
 statement ok

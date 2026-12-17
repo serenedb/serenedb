@@ -70,7 +70,7 @@ statement ok
 UPDATE pmr SET body = 'green fox' WHERE id = 5;
 
 
-statement error
+statement error (23505)
 INSERT INTO pmr VALUES (2, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pmr_pkey"
@@ -136,7 +136,7 @@ id
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO pmr VALUES (4, 'again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pmr_pkey"

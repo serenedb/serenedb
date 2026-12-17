@@ -96,11 +96,12 @@ static void WriteTags(Vector &result, idx_t row, std::string_view content) {
 
 static void HandleUnreadableFile(ClientContext &context, const MarkdownReader::MarkdownReadOptions &options,
                                  const std::string &file_path, const std::exception &e) {
-	const auto reason = ErrorData(e).RawMessage();
+	const ErrorData error(e);
 	if (!options.ignore_errors) {
-		throw InvalidInputException("Error reading Markdown file %s: %s", file_path, reason);
+		THROW_SQL_ERROR(ERR_CODE(error.Code()),
+		                ERR_MSG("Error reading Markdown file ", file_path, ": ", error.RawMessage()));
 	}
-	context.WarnUser(absl::StrCat("Skipped ", file_path, ", it could not be read: ", reason));
+	context.WarnUser(absl::StrCat("Skipped ", file_path, ", it could not be read: ", error.RawMessage()));
 }
 
 static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
@@ -134,7 +135,7 @@ static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
 		} else if (key == "max_depth") {
 			options.max_depth = IntegerValue::Get(kv.second);
 			if (options.max_depth < 1 || options.max_depth > 6) {
-				throw InvalidInputException("max_depth must be between 1 and 6");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("max_depth must be between 1 and 6"));
 			}
 		} else if (key == "max_content_length") {
 			options.max_content_length = UBigIntValue::Get(kv.second);
@@ -163,14 +164,15 @@ static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
 					} else if (tok == "tags") {
 						options.extract_tags = true;
 					} else {
-						throw InvalidInputException("Unknown extract_extensions feature: '%s'. Known: 'obsidian' "
-						                            "(flavor expanding to wikilinks+tags), 'wikilinks', 'tags'.",
-						                            tok);
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+						                ERR_MSG("Unknown extract_extensions feature: '", tok,
+						                        "'. Known: 'obsidian' (flavor expanding to wikilinks+tags), 'wikilinks', "
+						                        "'tags'."));
 					}
 				}
 			}
 		} else {
-			throw InvalidInputException("Unknown parameter for read_markdown: %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("Unknown parameter for read_markdown: ", key));
 		}
 	}
 }
@@ -734,7 +736,7 @@ static TableFunction MarkdownFileFunction(MarkdownReadKind kind) {
 	case MarkdownReadKind::BLOCKS:
 		return MarkdownKindFunction<MarkdownReadKind::BLOCKS>("read_single_markdown_blocks_file", {});
 	}
-	throw InternalException("unknown Markdown read kind");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("unknown Markdown read kind"));
 }
 
 template <MarkdownReadKind KIND>
@@ -755,7 +757,8 @@ static void ParseMarkdownFilename(ClientContext &context, named_argument_map_t &
 	MultiFileOptions file_options;
 	MultiFileReader::CreateDefault("read_markdown")->ParseOption(it->first, it->second, file_options, context);
 	if (file_options.filename_column != MultiFileOptions::DEFAULT_FILENAME_COLUMN) {
-		throw BinderException("The Markdown readers name the file column \"filename\": FILENAME takes a boolean");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The Markdown readers name the file column \"filename\": FILENAME takes a boolean"));
 	}
 	named_parameters.erase(it);
 	named_parameters[Identifier("include_filepath")] = Value::BOOLEAN(file_options.filename);

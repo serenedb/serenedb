@@ -49,14 +49,14 @@ select metadata is not null, request_url like '%/views/vm_view' from iceberg_vie
 t	t
 
 # a non-existent view should raise a clear catalog error
-statement error
+statement error (42P01)
 select * from iceberg_view_metadata('my_datalake.default_${__DATABASE__}.this_view_does_not_exist_vm');
 ----
 <REGEX>:.*does not exist.*
 
 
 # a non-qualified name is rejected
-statement error
+statement error (42602)
 select * from iceberg_view_metadata('vm_view');
 ----
 <REGEX>:.*fully qualified view name.*

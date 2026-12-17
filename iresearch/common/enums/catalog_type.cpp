@@ -123,6 +123,100 @@ std::string_view CatalogTypeToNoun(CatalogType type) {
 	}
 }
 
+int CatalogTypeUndefinedCode(CatalogType type) {
+	switch (type) {
+	case CatalogType::TABLE_ENTRY:
+	case CatalogType::VIEW_ENTRY:
+	case CatalogType::SEQUENCE_ENTRY:
+		return ERRCODE_UNDEFINED_TABLE;
+	case CatalogType::INDEX_ENTRY:
+		return ERRCODE_UNDEFINED_OBJECT;
+	case CatalogType::SCHEMA_ENTRY:
+		return ERRCODE_UNDEFINED_SCHEMA;
+	case CatalogType::DATABASE_ENTRY:
+		return ERRCODE_UNDEFINED_DATABASE;
+	case CatalogType::COPY_FUNCTION_ENTRY:
+		return ERRCODE_INVALID_PARAMETER_VALUE;
+	case CatalogType::TABLE_FUNCTION_ENTRY:
+	case CatalogType::SCALAR_FUNCTION_ENTRY:
+	case CatalogType::AGGREGATE_FUNCTION_ENTRY:
+	case CatalogType::WINDOW_FUNCTION_ENTRY:
+	case CatalogType::PRAGMA_FUNCTION_ENTRY:
+	case CatalogType::MACRO_ENTRY:
+	case CatalogType::TABLE_MACRO_ENTRY:
+	case CatalogType::SECRET_FUNCTION_ENTRY:
+		return ERRCODE_UNDEFINED_FUNCTION;
+	case CatalogType::PREPARED_STATEMENT:
+		return ERRCODE_UNDEFINED_PSTATEMENT;
+	case CatalogType::COLLATION_ENTRY:
+	case CatalogType::TYPE_ENTRY:
+	case CatalogType::COORDINATE_SYSTEM_ENTRY:
+	case CatalogType::TRIGGER_ENTRY:
+	case CatalogType::TOKENIZER_ENTRY:
+	case CatalogType::ROLE_ENTRY:
+	case CatalogType::FOREIGN_SERVER_ENTRY:
+	case CatalogType::SUBSCRIPTION_ENTRY:
+	case CatalogType::REPLICATION_ORIGIN_ENTRY:
+	case CatalogType::JOB_ENTRY:
+	case CatalogType::TABLESPACE_ENTRY:
+	case CatalogType::FOREIGN_DATA_WRAPPER_ENTRY:
+	case CatalogType::SECRET_ENTRY:
+	case CatalogType::SECRET_TYPE_ENTRY:
+	case CatalogType::INVALID:
+	case CatalogType::DELETED_ENTRY:
+	case CatalogType::RENAMED_ENTRY:
+	case CatalogType::DEPENDENCY_ENTRY:
+		return ERRCODE_UNDEFINED_OBJECT;
+	}
+	return ERRCODE_UNDEFINED_OBJECT;
+}
+
+int CatalogTypeDuplicateCode(CatalogType type) {
+	switch (type) {
+	case CatalogType::TABLE_ENTRY:
+	case CatalogType::VIEW_ENTRY:
+	case CatalogType::INDEX_ENTRY:
+	case CatalogType::SEQUENCE_ENTRY:
+		return ERRCODE_DUPLICATE_TABLE;
+	case CatalogType::SCHEMA_ENTRY:
+		return ERRCODE_DUPLICATE_SCHEMA;
+	case CatalogType::DATABASE_ENTRY:
+		return ERRCODE_DUPLICATE_DATABASE;
+	case CatalogType::TABLE_FUNCTION_ENTRY:
+	case CatalogType::SCALAR_FUNCTION_ENTRY:
+	case CatalogType::AGGREGATE_FUNCTION_ENTRY:
+	case CatalogType::WINDOW_FUNCTION_ENTRY:
+	case CatalogType::COPY_FUNCTION_ENTRY:
+	case CatalogType::PRAGMA_FUNCTION_ENTRY:
+	case CatalogType::MACRO_ENTRY:
+	case CatalogType::TABLE_MACRO_ENTRY:
+	case CatalogType::SECRET_FUNCTION_ENTRY:
+		return ERRCODE_DUPLICATE_FUNCTION;
+	case CatalogType::PREPARED_STATEMENT:
+		return ERRCODE_DUPLICATE_PSTATEMENT;
+	case CatalogType::COLLATION_ENTRY:
+	case CatalogType::TYPE_ENTRY:
+	case CatalogType::COORDINATE_SYSTEM_ENTRY:
+	case CatalogType::TRIGGER_ENTRY:
+	case CatalogType::TOKENIZER_ENTRY:
+	case CatalogType::ROLE_ENTRY:
+	case CatalogType::FOREIGN_SERVER_ENTRY:
+	case CatalogType::SUBSCRIPTION_ENTRY:
+	case CatalogType::REPLICATION_ORIGIN_ENTRY:
+	case CatalogType::JOB_ENTRY:
+	case CatalogType::TABLESPACE_ENTRY:
+	case CatalogType::FOREIGN_DATA_WRAPPER_ENTRY:
+	case CatalogType::SECRET_ENTRY:
+	case CatalogType::SECRET_TYPE_ENTRY:
+	case CatalogType::INVALID:
+	case CatalogType::DELETED_ENTRY:
+	case CatalogType::RENAMED_ENTRY:
+	case CatalogType::DEPENDENCY_ENTRY:
+		return ERRCODE_DUPLICATE_OBJECT;
+	}
+	return ERRCODE_DUPLICATE_OBJECT;
+}
+
 // LCOV_EXCL_STOP
 
 } // namespace duckdb

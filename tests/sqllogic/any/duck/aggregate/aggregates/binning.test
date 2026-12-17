@@ -363,20 +363,20 @@ SELECT equi_width_bins(0.0, 5e-324, 1, true)
 ----
 {5e-324}
 
-statement error max value is smaller than min value
+statement error (22023) max value is smaller than min value
 SELECT equi_width_bins(-0.0, -1.0, 5, true);
 
-statement error does not support infinite or nan as min/max value
+statement error (22023) does not support infinite or nan as min/max value
 SELECT equi_width_bins(0.0, 'inf'::double, 5, true);
 
-statement error does not support infinite or nan as min/max value
+statement error (22023) does not support infinite or nan as min/max value
 SELECT equi_width_bins(0.0, 'nan'::double, 5, true);
 
-statement error there must be > 0 bins
+statement error (22023) there must be > 0 bins
 SELECT equi_width_bins(0.0, 1.0, -1, true);
 
-statement error max bin count
+statement error (54000) max bin count
 SELECT equi_width_bins(0.0, 1.0, 99999999, true);
 
-statement error Unsupported type "VARCHAR"
+statement error (42804) Unsupported type "VARCHAR"
 SELECT equi_width_bins('a'::VARCHAR, 'z'::VARCHAR, 2, true)

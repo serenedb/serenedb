@@ -26,7 +26,7 @@ struct ProjectionIndex {
 	}
 	idx_t GetIndex() const {
 		if (!IsValid()) {
-			throw InternalException("ProjectionIndex::GetIndex called on invalid index");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ProjectionIndex::GetIndex called on invalid index"));
 		}
 		return index;
 	}

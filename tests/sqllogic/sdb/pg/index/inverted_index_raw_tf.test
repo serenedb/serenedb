@@ -72,7 +72,7 @@ id
 
 
 # Calling raw_tf without an inverted-index scan should surface the stub error.
-statement error
+statement error (0A000)
 SELECT raw_tf(42::BIGINT);
 
 

@@ -251,7 +251,7 @@ CREATE TABLE build_nested_cast (k BIGINT);
 statement ok
 INSERT INTO build_nested_cast VALUES (1), (3);
 
-statement error
+statement error (22003)
 SELECT count(*)
 FROM probe_nested_cast p
 JOIN build_nested_cast b
@@ -261,7 +261,7 @@ JOIN build_nested_cast b
 
 
 # Cast paths discovered in separate projections must compose from storage to the join key.
-statement error
+statement error (22003)
 SELECT count(*)
 FROM (
   SELECT CAST(k AS BIGINT) AS k

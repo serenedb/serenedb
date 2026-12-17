@@ -59,7 +59,8 @@ public:
 
 	static int32_t TruncateWidth(int64_t width) {
 		if (width <= 0 || width > NumericLimits<int32_t>::Maximum()) {
-			throw InvalidInputException("iceberg_truncate: width must be a positive integer, got %d", width);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("iceberg_truncate: width must be a positive integer, got ", width));
 		}
 		return static_cast<int32_t>(width);
 	}
@@ -78,7 +79,8 @@ public:
 		const int64_t v = value;
 		int64_t result;
 		if (!TrySubtractOperator::Operation(v, ((v % w) + w) % w, result) || result < NumericLimits<T>::Minimum()) {
-			throw OutOfRangeException("iceberg_truncate: %d truncated to a multiple of %d is out of range", v, w);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("iceberg_truncate: ", v, " truncated to a multiple of ", w, " is out of range"));
 		}
 		return static_cast<T>(result);
 	}
@@ -87,8 +89,9 @@ public:
 		const hugeint_t w(TruncateWidth(width));
 		hugeint_t result;
 		if (!TrySubtractOperator::Operation(value, ((value % w) + w) % w, result)) {
-			throw OutOfRangeException("iceberg_truncate: %s truncated to a multiple of %d is out of range",
-			                          value.ToString(), width);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("iceberg_truncate: ", value.ToString(), " truncated to a multiple of ", width,
+			                        " is out of range"));
 		}
 		return result;
 	}

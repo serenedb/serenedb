@@ -35,7 +35,7 @@ SELECT current_user;
 current_user
 hbr_kuzya
 
-statement error
+statement error (22023)
 SET hba = 'host all';
 ----
 db error: ERROR: invalid hba ruleset: line 1: end-of-line before role specification

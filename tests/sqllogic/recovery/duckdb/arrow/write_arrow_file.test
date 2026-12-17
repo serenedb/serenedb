@@ -56,13 +56,13 @@ t	100000	0
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad');
 
-statement error Arrow IPC output does not support ENUM values in column "m"
+statement error (0A000) Arrow IPC output does not support ENUM values in column "m"
 COPY (SELECT 'happy'::mood AS m WHERE false) TO '${__TEST_DIR__}/enum.arrow';
 
-statement error column "nested"
+statement error (0A000) column "nested"
 COPY (SELECT [{'m': 'happy'::mood}] AS nested) TO '${__TEST_DIR__}/enum.arrow';
 
-statement error Arrow IPC output does not support ENUM values in column "m"
+statement error (0A000) Arrow IPC output does not support ENUM values in column "m"
 FROM to_arrow_ipc((SELECT 'happy'::mood AS m));
 
 # The bind error leaves the database usable
@@ -87,17 +87,17 @@ t	5000
 statement ok
 SET arrow_output_version='1.4';
 
-statement error Arrow IPC output does not support the Arrow view type "vz" in column "b"
+statement error (0A000) Arrow IPC output does not support the Arrow view type "vz" in column "b"
 COPY (SELECT 'a'::BLOB AS b) TO '${__TEST_DIR__}/view.arrow';
 
-statement error Arrow view type "vz" in column "b"
+statement error (0A000) Arrow view type "vz" in column "b"
 FROM to_arrow_ipc((SELECT 'a'::BLOB AS b));
 
 statement ok
 RESET arrow_output_version;
 
 # NUL bytes in metadata values are rejected
-statement error Metadata value for key "k" must not contain NUL bytes
+statement error (22021) Metadata value for key "k" must not contain NUL bytes
 COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/nul.arrow' (KV_METADATA {'k': from_hex('6162006364')::BLOB});
 
 # A column without NULLs has no validity bitmap, which would double these 10 KB

@@ -34,7 +34,8 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 	auto replacement_str = StringValue::Get(replacement_value);
 	for (const auto c : replacement_str) {
 		if (c == '\0') {
-			throw InternalException("NULL byte replacement string cannot contain NULL values");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("NULL byte replacement string cannot contain NULL values"));
 		}
 	}
 	has_null_byte_replacement = true;
@@ -53,7 +54,7 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 		case PostgresCopyFormat::TEXT:
 			return "TEXT)";
 		default:
-			throw InternalException("Unsupported type for postgres copy format");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for postgres copy format"));
 		}
 	}();
 	const auto query = absl::StrCat(
@@ -77,7 +78,8 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 	const bool ok = GetConn().StartCopyIn(query);
 	LogQuery(context, query, start);
 	if (!ok) {
-		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
+		THROW_SQL_ERROR(ERR_CODE(GetConn().Error().errcode),
+		                ERR_MSG("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
 	}
 }
 
@@ -98,9 +100,10 @@ void ReplaceNullBytes(const PostgresCopyState &state, Vector &vector, idx_t coun
 				continue;
 			}
 			if (!state.has_null_byte_replacement) {
-				throw InvalidInputException("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not "
-				                            "support NULL-bytes in VARCHAR values.\n* SET pg_null_byte_replacement='' "
-				                            "to remove NULL bytes or replace them with another character");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+				                ERR_MSG("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not "
+				                        "support NULL-bytes in VARCHAR values.\n* SET pg_null_byte_replacement='' "
+				                        "to remove NULL bytes or replace them with another character"));
 			}
 			std::string replaced;
 			for (const auto c : text) {
@@ -215,7 +218,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 	}
 	state.serializer->Write(conn.SendBuffer(), *state.context, *rows, 0, rows->size(), shape);
 	if (!conn.FlushBacklog()) {
-		throw InternalException("Error during COPY data: %s", conn.ErrorText());
+		THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode), ERR_MSG("Error during COPY data: ", conn.ErrorText()));
 	}
 }
 
@@ -230,13 +233,13 @@ void PostgresConnection::FinishCopyTo(PostgresCopyState &state) {
 		absl::big_endian::Store16(end, static_cast<uint16_t>(irs::pg::kPgCopyTrailer));
 		trailer.append(end, sizeof(end));
 		if (!conn.PutCopyData(trailer)) {
-			throw InternalException("Error during COPY data: %s", conn.ErrorText());
+			THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode), ERR_MSG("Error during COPY data: ", conn.ErrorText()));
 		}
 	}
 	state.serializer.reset();
 	state.context.reset();
 	if (!conn.EndCopyIn(nullptr)) {
-		throw std::runtime_error(absl::StrCat("Failed to copy data: ", conn.ErrorText()));
+		THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode), ERR_MSG("Failed to copy data: ", conn.ErrorText()));
 	}
 }
 

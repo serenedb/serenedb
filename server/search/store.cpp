@@ -322,7 +322,8 @@ bool Store::Absent() const {
 
 void Store::SyncSegments() const {
   SDB_IF_FAILURE("search_sync_segments_fails") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   if (_on_disk) {
     catalog::StorageFileSystem().SyncDirectory(_root);
@@ -1005,7 +1006,8 @@ std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
   std::vector<std::shared_ptr<StoreEntry>> added;
   std::vector<irs::DocMap> maps;
   SDB_IF_FAILURE("search_replacement_swap_fails") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   for (auto& [written, absorbed] : replacements) {
     SDB_ASSERT(written.segment);

@@ -117,7 +117,7 @@ CREATE OR REPLACE VIEW evl_flip WITH (security_invoker=true) AS SELECT id, av FR
 
 
 connection c_inv user=evl_vedernikoff password=evl_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evl_flip;
 ----
 db error: ERROR: permission denied for table evl_clickclack<slt:ignore>
@@ -230,7 +230,7 @@ f
 # mop reads through its own definer view; the base is checked against mop, who
 # lacks evl_iceberg -> DENIED.
 connection c_mop_deny user=evl_mop password=evl_mop_pw
-statement error
+statement error (42501)
 SELECT id, payload FROM evl_owner_deny_view ORDER BY id;
 ----
 db error: ERROR: permission denied for table evl_iceberg<slt:ignore>
@@ -238,7 +238,7 @@ db error: ERROR: permission denied for table evl_iceberg<slt:ignore>
 
 # vedernikoff, granted only the view, hits the same owner-attributed base-check.
 connection c_ved_deny user=evl_vedernikoff password=evl_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, payload FROM evl_owner_deny_view ORDER BY id;
 ----
 db error: ERROR: permission denied for table evl_iceberg<slt:ignore>
@@ -251,7 +251,7 @@ db error: ERROR: permission denied for table evl_iceberg<slt:ignore>
 # the non-super-owned and the postgres-owned definer view.
 onlyif postgres
 connection c_bys1 user=evl_babsky password=evl_babsky_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evl_owner_view ORDER BY id;
 ----
 db error: ERROR: permission denied for view evl_owner_view<slt:ignore>
@@ -259,7 +259,7 @@ db error: ERROR: permission denied for view evl_owner_view<slt:ignore>
 
 skipif postgres
 connection c_bys1 user=evl_babsky password=evl_babsky_pw
-statement error
+statement error (42P01)
 SELECT id, av FROM evl_owner_view ORDER BY id;
 ----
 db error: ERROR: Table with name evl_owner_view does not exist!<slt:ignore>
@@ -267,7 +267,7 @@ db error: ERROR: Table with name evl_owner_view does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_bys2 user=evl_babsky password=evl_babsky_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evl_flip ORDER BY id;
 ----
 db error: ERROR: permission denied for view evl_flip<slt:ignore>
@@ -275,7 +275,7 @@ db error: ERROR: permission denied for view evl_flip<slt:ignore>
 
 skipif postgres
 connection c_bys2 user=evl_babsky password=evl_babsky_pw
-statement error
+statement error (42P01)
 SELECT id, av FROM evl_flip ORDER BY id;
 ----
 db error: ERROR: Table with name evl_flip does not exist!<slt:ignore>
@@ -327,7 +327,7 @@ f
 # Has the base, lacks the view relation -> denied at the view.
 onlyif postgres
 connection c_inv_nogrant user=evl_vedernikoff password=evl_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evl_inv ORDER BY id;
 ----
 db error: ERROR: permission denied for view evl_inv<slt:ignore>
@@ -335,7 +335,7 @@ db error: ERROR: permission denied for view evl_inv<slt:ignore>
 
 skipif postgres
 connection c_inv_nogrant user=evl_vedernikoff password=evl_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id, av FROM evl_inv ORDER BY id;
 ----
 db error: ERROR: Table with name evl_inv does not exist!<slt:ignore>

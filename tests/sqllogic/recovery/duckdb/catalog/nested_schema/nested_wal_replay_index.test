@@ -56,7 +56,7 @@ SELECT schema_name, index_name FROM sdb_indexes();
 ----
 x	idx
 
-statement error
+statement error (23505)
 INSERT INTO s2.x.t VALUES (1);
 
 # dropping the index of one nested table must not discard the index of the other
@@ -89,5 +89,5 @@ SELECT schema_name, index_name FROM sdb_indexes();
 ----
 x	idx2
 
-statement error
+statement error (23505)
 INSERT INTO s1.x.t VALUES (1), (1);

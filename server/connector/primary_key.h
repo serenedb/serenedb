@@ -25,7 +25,6 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/index/field_meta.hpp>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -58,8 +57,5 @@ struct KeySlot {
 
 std::vector<KeySlot> KeySlots(const duckdb::TableCatalogEntry& entry,
                               const catalog::InvertedIndexConfig& config);
-
-void VerifyNotNull(duckdb::DataChunk& chunk, std::span<const KeySlot> slots,
-                   duckdb::idx_t count);
 
 }  // namespace sdb::connector::primary_key

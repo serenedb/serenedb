@@ -28,28 +28,28 @@ numeric	numeric	numeric	numeric
 
 # overflow on casting UP on scale
 # serened words this error as DuckDB does
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(4,2)::DECIMAL(4,3);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.00" to type DECIMAL\(4,3\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(4,2)::DECIMAL(9,8);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.00" to type DECIMAL\(9,8\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(4,2)::DECIMAL(18,17);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.00" to type DECIMAL\(18,17\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(4,2)::DECIMAL(38,37);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.00" to type DECIMAL\(38,37\) failed: value is out of range!).*
@@ -57,28 +57,28 @@ SELECT 10.00::DECIMAL(4,2)::DECIMAL(38,37);
 
 # overflow on casting DOWN on scale
 # as above
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(4,2)::DECIMAL(2,1);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.00" to type DECIMAL\(2,1\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(9,7)::DECIMAL(7,6);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.0000000" to type DECIMAL\(7,6\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(18,16)::DECIMAL(16,15);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.0000000000000000" to type DECIMAL\(16,15\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 10.00::DECIMAL(38,36)::DECIMAL(36,35);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "10\.000000000000000000000000000000000000" to type DECIMAL\(36,35\) failed: value is out of range!).*
@@ -118,28 +118,28 @@ numeric	numeric	numeric	numeric
 
 # overflow on same scale
 # as above
-statement error
+statement error (22003)
 SELECT 1.0::DECIMAL(3,1)::DECIMAL(1,1)
 ----
 <REGEX>:.*(numeric field overflow|Casting value "1\.0" to type DECIMAL\(1,1\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 1.0::DECIMAL(9,1)::DECIMAL(1,1)
 ----
 <REGEX>:.*(numeric field overflow|Casting value "1\.0" to type DECIMAL\(1,1\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 1.0::DECIMAL(18,1)::DECIMAL(1,1)
 ----
 <REGEX>:.*(numeric field overflow|Casting value "1\.0" to type DECIMAL\(1,1\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT 1.0::DECIMAL(38,1)::DECIMAL(1,1)
 ----
 <REGEX>:.*(numeric field overflow|Casting value "1\.0" to type DECIMAL\(1,1\) failed: value is out of range!).*

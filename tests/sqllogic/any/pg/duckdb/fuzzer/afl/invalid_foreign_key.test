@@ -1,7 +1,7 @@
 # description: Foreign key without primary/unique key counterpart
 
 # serened words this error as DuckDB does
-statement error
+statement error (42830)
 create table y(y int, foreign key (y) references y(y));
 ----
 <REGEX>:.*(there is no unique constraint matching given keys for referenced table "y"|there is no primary key or unique constraint for referenced table "y").*

@@ -57,6 +57,7 @@
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
 #include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
 #include <iresearch/icu/text/text_utf8.hpp>
 #include <iresearch/index/index_features.hpp>
@@ -889,7 +890,10 @@ irs::analysis::BoundTokenizerOptions BindAnyInput(
     try {
       return connector::BindOptions(context, irs::analysis::Clone(cfg), input,
                                     &schema);
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
       if (!text_refusal) {
         text_refusal = std::current_exception();
       }

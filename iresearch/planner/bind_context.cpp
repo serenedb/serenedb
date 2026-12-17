@@ -58,17 +58,18 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(const Identifier &column_n
 		}
 		if (binding.HasMatchingBinding(column_name)) {
 			if (result && (!result->GetBindingAlias().IsSet() || !binding.GetBindingAlias().IsSet())) {
-				throw BinderException(context, "Ambiguous reference to column name %s", column_name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
+				                ERR_MSG("Ambiguous reference to column name ", SQLQuotedIdentifier::ToString(column_name)),
+				                CURSOR_POS(context.query_location));
 			}
 			if (result) {
-				throw BinderException(context,
-				                      "Ambiguous reference to column name %s (use: '%s.%s' "
-				                      "or '%s.%s')",
-				                      column_name,
-				                      MinimumUniqueAlias(result->GetBindingAlias(), binding.GetBindingAlias()),
-				                      SQLIdentifier::ToString(column_name),
-				                      MinimumUniqueAlias(binding.GetBindingAlias(), result->GetBindingAlias()),
-				                      SQLIdentifier::ToString(column_name));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
+				                ERR_MSG("Ambiguous reference to column name ", SQLQuotedIdentifier::ToString(column_name),
+				                        " (use: '", MinimumUniqueAlias(result->GetBindingAlias(), binding.GetBindingAlias()),
+				                        ".", SQLIdentifier::ToString(column_name), "' or '",
+				                        MinimumUniqueAlias(binding.GetBindingAlias(), result->GetBindingAlias()), ".",
+				                        SQLIdentifier::ToString(column_name), "')"),
+				                CURSOR_POS(context.query_location));
 			}
 			result = &binding;
 		}
@@ -106,11 +107,11 @@ optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(const Identifier &colu
 	}
 	auto &using_bindings = entry->second;
 	if (using_bindings.empty()) {
-		throw InternalException("Using binding found but no entries");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Using binding found but no entries"));
 	}
 
 	if (using_bindings.size() > 1) {
-		throw BinderException(absl::StrCat(
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN), ERR_MSG(
 		    "Ambiguous column reference: column \"", column_name.GetIdentifierName(), "\" can refer to either:\n",
 		    absl::StrJoin(using_bindings, "", [&](std::string *out, const auto &using_set_ref) {
 			    auto &using_set = using_set_ref.get();
@@ -128,7 +129,7 @@ optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(const Identifier &colu
 
 optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(const Identifier &column_name, const BindingAlias &binding) {
 	if (!binding.IsSet()) {
-		throw InternalException("GetUsingBinding: expected non-empty binding_name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetUsingBinding: expected non-empty binding_name"));
 	}
 	auto entry = using_columns.find(column_name);
 	if (entry == using_columns.end()) {
@@ -150,7 +151,7 @@ optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(const Identifier &colu
 void BindContext::RemoveUsingBinding(const Identifier &column_name, UsingColumnSet &set) {
 	auto entry = using_columns.find(column_name);
 	if (entry == using_columns.end()) {
-		throw InternalException("Attempting to remove using binding that is not there");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempting to remove using binding that is not there"));
 	}
 	auto &bindings = entry->second;
 	if (bindings.find(set) != bindings.end()) {
@@ -172,8 +173,9 @@ void BindContext::TransferUsingBinding(BindContext &current_context, optional_pt
 std::string BindContext::GetActualColumnName(Binding &binding, const Identifier &column_name) {
 	column_t binding_index;
 	if (!binding.TryGetBindingIndex(column_name, binding_index)) { // LCOV_EXCL_START
-		throw InternalException("Binding with name %s does not have a column named %s", binding.GetAlias(),
-		                        column_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Binding with name ", SQLQuotedIdentifier::ToString(binding.GetAlias()),
+		                        " does not have a column named ", SQLQuotedIdentifier::ToString(column_name)));
 	} // LCOV_EXCL_STOP
 	return binding.GetColumnNames()[binding_index].GetIdentifierName();
 }
@@ -182,7 +184,9 @@ std::string BindContext::GetActualColumnName(const BindingAlias &binding_alias, 
 	ErrorData error;
 	auto binding = GetBinding(binding_alias, error);
 	if (!binding) {
-		throw InternalException("No binding with name %s: %s", binding_alias.GetAlias(), error.RawMessage());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No binding with name ", SQLQuotedIdentifier::ToString(binding_alias.GetAlias()), ": ",
+		                        error.RawMessage()));
 	}
 	return GetActualColumnName(*binding, column_name);
 }
@@ -273,7 +277,7 @@ std::string GetCandidateAlias(const BindingAlias &main_alias, const BindingAlias
 
 std::vector<std::reference_wrapper<Binding>> BindContext::GetBindings(const BindingAlias &alias, ErrorData &out_error) {
 	if (!alias.IsSet()) {
-		throw InternalException("BindingAlias is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("BindingAlias is not set"));
 	}
 	std::vector<std::reference_wrapper<Binding>> matching_bindings;
 	for (auto &binding : bindings_list) {
@@ -290,16 +294,19 @@ std::vector<std::reference_wrapper<Binding>> BindContext::GetBindings(const Bind
 		auto main_alias = GetCandidateAlias(alias, alias);
 		std::string candidate_str =
 		    StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, main_alias), "Candidate tables");
-		out_error = ErrorData(ExceptionType::BINDER,
-		                      absl::StrCat("Referenced table \"", main_alias, "\" not found!", candidate_str));
+		out_error = ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+		                       ERR_MSG("Referenced table \"", main_alias, "\" not found!", candidate_str));
 	}
 	return matching_bindings;
 }
 
-std::string BindContext::AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings) {
+irs::pg::SqlErrorData BindContext::AmbiguityError(const BindingAlias &alias,
+                                                  const std::vector<std::reference_wrapper<Binding>> &bindings,
+                                                  QueryLocation location) {
 	D_ASSERT(bindings.size() > 1);
 	// found multiple matching aliases
 	std::string result = "(use: ";
+	bool any_duplicate_alias = false;
 	for (idx_t i = 0; i < bindings.size(); i++) {
 		// find the minimum alias that uniquely describes this table reference
 		auto &current_alias = bindings[i].get().GetBindingAlias();
@@ -319,6 +326,7 @@ std::string BindContext::AmbiguityException(const BindingAlias &alias, const std
 			}
 		}
 		if (duplicate_alias) {
+			any_duplicate_alias = true;
 			result = absl::StrCat("(duplicate alias \"", alias.ToString(),
 			                      "\", explicitly alias one of the tables using \"AS my_alias\"");
 		} else {
@@ -330,11 +338,13 @@ std::string BindContext::AmbiguityException(const BindingAlias &alias, const std
 		}
 	}
 	result += ")";
-	return result;
+	return SQL_ERROR_DATA(ERR_CODE(any_duplicate_alias ? ERRCODE_DUPLICATE_ALIAS : ERRCODE_AMBIGUOUS_ALIAS),
+	                      ERR_MSG("Ambiguous reference to table \"", alias.ToString(), "\" ", result),
+	                      CURSOR_POS(location));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, const Identifier &column_name,
-                                              ErrorData &out_error) {
+                                              ErrorData &out_error, QueryLocation location) {
 	auto matching_bindings = GetBindings(alias, out_error);
 	if (matching_bindings.empty()) {
 		// no bindings found
@@ -350,8 +360,7 @@ optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, const I
 		}
 		if (result) {
 			// we found multiple bindings that this column name belongs to - ambiguity
-			std::string helper_message = AmbiguityException(alias, matching_bindings);
-			throw BinderException("Ambiguous reference to table \"%s\" %s", alias.ToString(), helper_message);
+			THROW_SQL_ERROR_FROM_DATA(AmbiguityError(alias, matching_bindings, location));
 		} else {
 			result = &binding;
 		}
@@ -363,27 +372,28 @@ optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, const I
 	return result;
 }
 
-optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, ErrorData &out_error) {
+optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, ErrorData &out_error,
+                                              QueryLocation location) {
 	auto matching_bindings = GetBindings(alias, out_error);
 	if (matching_bindings.empty()) {
 		return nullptr;
 	}
 	if (matching_bindings.size() > 1) {
-		std::string helper_message = AmbiguityException(alias, matching_bindings);
-		throw BinderException("Ambiguous reference to table \"%s\" %s", alias.ToString(), helper_message);
+		THROW_SQL_ERROR_FROM_DATA(AmbiguityError(alias, matching_bindings, location));
 	}
 	// found a single matching alias
 	return &matching_bindings[0].get();
 }
 
-optional_ptr<Binding> BindContext::GetBinding(const Identifier &name, ErrorData &out_error) {
-	return GetBinding(BindingAlias(name), out_error);
+optional_ptr<Binding> BindContext::GetBinding(const Identifier &name, ErrorData &out_error, QueryLocation location) {
+	return GetBinding(BindingAlias(name), out_error, location);
 }
 
 BindingAlias GetBindingAlias(ColumnRefExpression &colref) {
 	auto &names = colref.ColumnNames();
 	if (names.size() <= 1) {
-		throw InternalException("Cannot get binding alias from column ref unless it has 2 or more entries");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot get binding alias from column ref unless it has 2 or more entries"));
 	}
 	// the last entry is the column name, the second-to-last is the table name
 	// the remaining leading entries are the qualification: [catalog, schema path...] (a real table's reference always
@@ -419,7 +429,8 @@ Identifier BindContext::GetColumnDisplayName(ColumnRefExpression &colref) {
 
 BindResult BindContext::BindColumn(ColumnRefExpression &colref, idx_t depth) {
 	if (!colref.IsQualified()) {
-		throw InternalException("Could not bind alias %s!", colref.GetColumnName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Could not bind alias ", SQLQuotedIdentifier::ToString(colref.GetColumnName()), "!"));
 	}
 
 	ErrorData error;
@@ -465,7 +476,7 @@ std::unique_ptr<ColumnRefExpression> BindContext::PositionToColumn(PositionalRef
 
 	std::string error = BindColumn(ref, table_name, column_name);
 	if (!error.empty()) {
-		throw BinderException(error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG(error), CURSOR_POS(ref.GetQueryLocation()));
 	}
 	return std::make_unique<ColumnRefExpression>(column_name, table_name);
 }
@@ -526,7 +537,11 @@ std::string CandidateColumnMessage(const std::vector<Identifier> &candidate_colu
 void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
                                                std::vector<std::unique_ptr<ParsedExpression>> &new_select_list) {
 	if (bindings_list.empty()) {
-		throw BinderException("* expression without FROM clause!");
+		if (!expr.RelationName().empty()) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+			                ERR_MSG("missing FROM-clause entry for table \"", expr.RelationName().GetIdentifierName(), "\""));
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("* expression without FROM clause!"));
 	}
 	StarBindState star_state(new_select_list);
 	if (expr.RelationName().empty()) {
@@ -627,7 +642,7 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 		// SELECT tbl.* case
 		// SELECT struct.* case
 		ErrorData error;
-		auto binding = GetBinding(expr.RelationName(), error);
+		auto binding = GetBinding(expr.RelationName(), error, expr.GetQueryLocation());
 		bool is_struct_ref = false;
 		if (!binding) {
 			binding = GetMatchingBinding(expr.RelationName(), expr);
@@ -644,8 +659,10 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 			auto col_idx = binding->GetBindingIndex(expr.RelationName());
 			auto col_type = column_types[col_idx];
 			if (col_type.id() != LogicalTypeId::STRUCT) {
-				throw BinderException(absl::StrCat("Cannot extract field from expression \"", expr.ToString(),
-				                                   "\" because it is not a struct"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+				                ERR_MSG("Cannot extract field from expression \"", expr.ToString(),
+				                        "\" because it is not a struct"),
+				                CURSOR_POS(expr.GetQueryLocation()));
 			}
 			auto &struct_children = StructType::GetChildTypes(col_type);
 			std::vector<Identifier> column_names(3);
@@ -691,9 +708,11 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 	for (auto &excluded : expr.ExcludeList()) {
 		if (star_state.excluded_qualified_columns.find(excluded) == star_state.excluded_qualified_columns.end()) {
 			auto candidate_str = CandidateColumnMessage(star_state.candidate_columns, excluded.column);
-			throw BinderException("Column %s in EXCLUDE list not found in %s%s", excluded.ToDisplayString(),
-			                      expr.RelationName().empty() ? "FROM clause" : expr.RelationName().c_str(),
-			                      candidate_str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Column ", excluded.ToDisplayString(), " in EXCLUDE list not found in ",
+			                        expr.RelationName().empty() ? "FROM clause" : expr.RelationName().c_str(),
+			                        candidate_str),
+			                CURSOR_POS(expr.GetQueryLocation()));
 		}
 	}
 
@@ -701,10 +720,12 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 	for (auto &entry : expr.ReplaceList()) {
 		if (star_state.excluded_columns.find(entry.first) == star_state.excluded_columns.end()) {
 			auto candidate_str = CandidateColumnMessage(star_state.candidate_columns, entry.first);
-			throw BinderException("Column %s in REPLACE list not found in %s%s", entry.first,
-			                      expr.RelationName().empty() ? std::string_view("FROM clause")
-			                                                  : expr.RelationName().GetIdentifierName(),
-			                      candidate_str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(entry.first), " in REPLACE list not found in ",
+			                        expr.RelationName().empty() ? std::string_view("FROM clause")
+			                                                    : expr.RelationName().GetIdentifierName(),
+			                        candidate_str),
+			                CURSOR_POS(expr.GetQueryLocation()));
 		}
 	}
 }
@@ -771,8 +792,9 @@ void BindContext::AddTableFunction(TableIndex index, const Identifier &alias, co
 std::vector<Identifier> BindContext::AliasColumnNames(const Identifier &table_name, const std::vector<Identifier> &names,
                                                  const std::vector<Identifier> &column_aliases) {
 	if (column_aliases.size() > names.size()) {
-		throw BinderException("table %s has %lld columns available but %lld columns specified", table_name,
-		                      names.size(), column_aliases.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("table ", SQLQuotedIdentifier::ToString(table_name), " has ", names.size(),
+		                        " columns available but ", column_aliases.size(), " columns specified"));
 	}
 	auto result = column_aliases;
 	result.insert(result.end(), names.begin() + NumericCast<int64_t>(column_aliases.size()), names.end());
@@ -825,13 +847,14 @@ void BindContext::AddColumnAlias(TableIndex index, const Identifier &column_alia
 			return;
 		}
 	}
-	throw InternalException("AddColumnAlias - no binding found with the given table index");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AddColumnAlias - no binding found with the given table index"));
 }
 
 void BindContext::AddCTEBinding(std::unique_ptr<CTEBinding> binding) {
 	for (auto &cte_binding : cte_bindings) {
 		if (cte_binding->GetBindingAlias() == binding->GetBindingAlias()) {
-			throw BinderException("Duplicate CTE binding \"%s\" in query!", binding->GetBindingAlias().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
+			                ERR_MSG("Duplicate CTE binding \"", binding->GetBindingAlias().ToString(), "\" in query!"));
 		}
 	}
 	cte_bindings.push_back(std::move(binding));

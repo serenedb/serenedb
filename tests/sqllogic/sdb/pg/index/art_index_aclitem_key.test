@@ -10,7 +10,7 @@ statement ok
 INSERT INTO art_acl VALUES (1, 'postgres=r/postgres'), (2, '"postgres"=w/postgres')
 
 
-statement error
+statement error (42704)
 INSERT INTO art_acl VALUES (3, 'nobody_art_acl=r/postgres')
 ----
 db error: ERROR: role "nobody_art_acl" does not exist

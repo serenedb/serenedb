@@ -30,7 +30,8 @@ static std::unique_ptr<FunctionData> RegisterExternalResourceTypeBind(ClientCont
 
 	// Only `name` is positional; kind/create (required) and status/destroy/resolve (optional) are named.
 	if (input.inputs[0].IsNull() || StringValue::Get(input.inputs[0]).empty()) {
-		throw InvalidInputException("register_external_resource_type: name must not be NULL or empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("register_external_resource_type: name must not be NULL or empty"));
 	}
 	type.name = StringValue::Get(input.inputs[0]);
 	type.origin = "user";

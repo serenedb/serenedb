@@ -119,14 +119,14 @@ struct IntCastToBignum {
 struct HugeintCastToBignum {
 	template <class SRC>
 	static inline bignum_t Operation(SRC input, StringHeap &heap) {
-		throw InternalException("Unsupported type for cast to BIGNUM");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for cast to BIGNUM"));
 	}
 };
 
 struct TryCastToBignum {
 	template <class SRC, class DST>
 	static inline bool Operation(SRC input, DST &result, Vector &result_vector, CastParameters &parameters) {
-		throw InternalException("Unsupported type for try cast to BIGNUM");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for try cast to BIGNUM"));
 	}
 };
 

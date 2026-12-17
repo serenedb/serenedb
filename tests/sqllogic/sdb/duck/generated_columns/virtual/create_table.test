@@ -7,7 +7,7 @@ statement ok
 CREATE TEMP TABLE t0(c0 AS (1));
 
 # Function doesn't exist
-statement error
+statement error (42883)
 CREATE TABLE unit (
 	price INTEGER,
 	total_profit BOOLEAN GENERATED ALWAYS AS(non_existant_function() * price) VIRTUAL,
@@ -17,7 +17,7 @@ CREATE TABLE unit (
 
 
 # Column doesn't exist
-statement error
+statement error (42703)
 CREATE TABLE unit (
 	total_profit BOOLEAN GENERATED ALWAYS AS(price * 2) VIRTUAL,
 );
@@ -39,14 +39,14 @@ statement ok
 SELECT * FROM tbl
 
 # Cant convert 'string' to boolean
-statement error
+statement error (22P02)
 INSERT INTO tbl VALUES ('string', 5, 12);
 ----
 <REGEX>:.*Incorrect value for generated column.*
 
 
 # Expression contains a subquery
-statement error Expression of generated column "total_profit" contains a subquery, which isn't allowed
+statement error (0A000) Expression of generated column "total_profit" contains a subquery, which isn't allowed
 CREATE TABLE unit (
     total_profit BOOLEAN GENERATED ALWAYS AS((SELECT 1)) VIRTUAL,
     word VARCHAR,
@@ -60,7 +60,7 @@ CREATE MACRO my_macro() AS (
 );
 
 # Expression contains a subquery - through a macro
-statement error
+statement error (0A000)
 CREATE TABLE unit (
     total_profit INTEGER GENERATED ALWAYS AS(my_macro()) VIRTUAL,
     word VARCHAR,
@@ -72,7 +72,7 @@ CREATE TABLE unit (
 
 
 # Duplicate column definition
-statement error
+statement error (42701)
 CREATE TABLE unit (
     total_profit INTEGER GENERATED ALWAYS AS(price * amount_sold) VIRTUAL,
     total_profit INTEGER GENERATED ALWAYS AS(price * amount_sold) VIRTUAL,
@@ -103,7 +103,7 @@ statement ok
 ALTER TABLE unit DROP COLUMN total_profit;
 
 # We can now no longer select it
-statement error
+statement error (42703)
 SELECT total_profit FROM unit;
 ----
 <REGEX>:.*not found.*

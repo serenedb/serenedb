@@ -60,20 +60,20 @@ SELECT list_transform(generate_series(timestamp '2020-01-01', timestamp '2020-06
 NULL
 
 # mixed sign interval not supported
-statement error
+statement error (0A000)
 SELECT generate_series(timestamp '2020-01-01', timestamp '2020-06-01', interval '3' month - interval '3' day);
 
 # Infinities will overflow or cause infinite loops so we ban them
-statement error
+statement error (22023)
 SELECT generate_series('294247-01-10'::TIMESTAMP, 'infinity'::TIMESTAMP, INTERVAL '1 DAY');
 
-statement error
+statement error (22023)
 SELECT range('294247-01-10'::TIMESTAMP, 'infinity'::TIMESTAMP, INTERVAL '1 DAY');
 
-statement error
+statement error (22023)
 SELECT generate_series('-infinity'::TIMESTAMP, '290309-12-22 (BC) 00:00:00'::TIMESTAMP, INTERVAL '1 DAY');
 
-statement error
+statement error (22023)
 SELECT range('-infinity'::TIMESTAMP, '290309-12-22 (BC) 00:00:00'::TIMESTAMP, INTERVAL '1 DAY');
 
 # > vector size

@@ -93,8 +93,9 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, std::share
 		return_types = best_schema.GetTypes();
 	}
 	if (names.empty() && return_types.empty()) {
-		throw InvalidInputException("No columns found in CSV files. Provide the columns option or ensure at least one "
-		                            "file contains a header or data row.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("No columns found in CSV files. Provide the columns option or ensure at least one file "
+		                        "contains a header or data row."));
 	}
 	if (replace_null_with_varchar && only_header_or_empty_files == current_file && !options.columns_set) {
 		for (idx_t i = 0; i < return_types.size(); i++) {

@@ -6,47 +6,47 @@ statement ok
 CREATE ROLE arsv_r;
 
 
-statement error
+statement error (42704)
 ALTER ROLE arsv_r SET arsv_nosuch = 1;
 ----
 db error: ERROR: unrecognized configuration parameter "arsv_nosuch"<slt:ignore>
 
 
-statement error
+statement error (42704)
 ALTER ROLE arsv_r IN DATABASE postgres SET arsv_nosuch = 1;
 ----
 db error: ERROR: unrecognized configuration parameter "arsv_nosuch"<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (42704)
 ALTER ROLE ALL SET arsv_nosuch = 1;
 ----
 db error: ERROR: unrecognized configuration parameter "arsv_nosuch"<slt:ignore>
 
 
 skipif postgres
-statement error
+statement error (42601)
 ALTER ROLE ALL SET arsv_nosuch = 1;
 ----
 db error: ERROR: syntax error at or near "ALL"
 
 
-statement error
+statement error (42704)
 ALTER DATABASE postgres SET arsv_nosuch = 1;
 ----
 db error: ERROR: unrecognized configuration parameter "arsv_nosuch"<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (22023)
 ALTER ROLE arsv_r SET extra_float_digits = 'abc';
 ----
 db error: ERROR: invalid value for parameter "extra_float_digits": "abc"
 
 
 skipif postgres
-statement error
+statement error (22023)
 ALTER ROLE arsv_r SET extra_float_digits = 'abc';
 ----
 db error: ERROR: Failed to cast value: Could not convert string 'abc' to INT32

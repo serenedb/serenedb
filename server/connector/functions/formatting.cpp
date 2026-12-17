@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/hugeint.hpp>
@@ -4044,7 +4045,10 @@ std::unique_ptr<duckdb::FunctionData> BindExtract(
       try {
         kExtract(probe, text, DecodeDateUnit(text), T{});
         safe = true;
-      } catch (const irs::SqlException&) {
+      } catch (const irs::SqlException& ex) {
+        if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+          throw;
+        }
       }
     }
   }

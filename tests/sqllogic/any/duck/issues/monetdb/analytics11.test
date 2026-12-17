@@ -38,48 +38,48 @@ GROUP BY Product_Category
 0
 0
 
-statement error
+statement error (42803)
 SELECT
     1
 FROM tbl_ProductSales
 GROUP BY GROUPING(Product_Name)
 
-statement error
+statement error (42803)
 SELECT
     1
 FROM tbl_ProductSales
 WHERE GROUPING(Product_Category) > 1
 GROUP BY GROUPING SETS((Product_Category))
 
-statement error
+statement error (42803)
 SELECT
     AVG(GROUPING(Product_Category))
 FROM tbl_ProductSales
 GROUP BY GROUPING SETS((Product_Category))
 
-statement error
+statement error (42803)
 SELECT
     GROUPING(1)
 FROM tbl_ProductSales
 GROUP BY Product_Category
 
-statement error
+statement error (42803)
 SELECT
     col1 IN (SELECT ColID + col2 FROM tbl_ProductSales)
 FROM another_T
 GROUP BY ROLLUP(col1)
 
-statement error
+statement error (42803)
 SELECT
     (SELECT GROUPING(t1.col1) FROM tbl_ProductSales)
 FROM another_T t1
 
-statement error
+statement error (42803)
 SELECT
     GROUPING(Product_Name)
 FROM tbl_ProductSales
 
-statement error
+statement error (42803)
 SELECT
     GROUPING(Product_Name)
 FROM tbl_ProductSales GROUP BY ()
@@ -373,7 +373,7 @@ SELECT myalias, COUNT(*) FROM
 2	24
 3	9
 
-statement error
+statement error (42702)
 SELECT
     GROUPING(ColID, ColID)
 FROM tbl_ProductSales

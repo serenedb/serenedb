@@ -40,7 +40,7 @@ SELECT * FROM sdb_tables();
 statement maybe .*
 SELECT * FROM sdb_indexes();
 
-statement maybe .*
+statement maybe (42P01) .*
 SELECT * FROM scan_stress_tbl;
 
 endloop

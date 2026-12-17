@@ -23,18 +23,22 @@ void TableFunctionCatalogEntry::FinalizeFunction(TableFunction &function) const 
 
 std::unique_ptr<CatalogEntry> TableFunctionCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	if (info.type != AlterType::ALTER_TABLE_FUNCTION) {
-		throw InternalException("Attempting to alter TableFunctionCatalogEntry with unsupported alter type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempting to alter TableFunctionCatalogEntry with unsupported alter type"));
 	}
 	auto &function_info = info.Cast<AlterTableFunctionInfo>();
 	if (function_info.alter_table_function_type != AlterTableFunctionType::ADD_FUNCTION_OVERLOADS) {
-		throw InternalException(
-		    "Attempting to alter TableFunctionCatalogEntry with unsupported alter table function type");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Attempting to alter TableFunctionCatalogEntry with unsupported alter table function type"));
 	}
 	auto &add_overloads = function_info.Cast<AddTableFunctionOverloadInfo>();
 
 	TableFunctionSet new_set = functions;
 	if (!new_set.MergeFunctionSet(add_overloads.new_overloads)) {
-		throw BinderException("Failed to add new function overloads to function %s: function already exists", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
+		                ERR_MSG("Failed to add new function overloads to function ", SQLQuotedIdentifier::ToString(name),
+		                        ": function already exists"));
 	}
 	CreateTableFunctionInfo new_info(std::move(new_set));
 	new_info.internal = internal;

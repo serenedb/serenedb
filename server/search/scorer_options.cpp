@@ -58,7 +58,7 @@ std::optional<irs::ScorerOptions> ExtractScorer(
   S scorer;
   if (absl::c_any_of(args,
                      [](const duckdb::Value* v) { return v && v->IsNull(); })) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("scorer '", name, "' arguments must not be NULL"));
   }
 
@@ -235,7 +235,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       const auto& expr = arg.GetExpression();
       if (expr.GetExpressionClass() != ExpressionClass::CONSTANT) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
           ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"),
           ERR_HINT("Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'"));
       }
@@ -276,7 +276,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
   auto extracted = ExtractScorerFromBound(bound_fn, name);
   if (!extracted) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"));
   }
   return std::move(*extracted);

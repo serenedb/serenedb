@@ -14,7 +14,7 @@ statement count 1
 INSERT INTO fk_child VALUES (10, 1);
 
 # Inserting a child row referencing a missing parent key is rejected.
-statement error
+statement error (23503)
 INSERT INTO fk_child VALUES (11, 99);
 ----
 db error: ERROR: insert or update on table "fk_child" violates foreign key constraint "fk_child_p_fkey"
@@ -22,7 +22,7 @@ DETAIL: Key (p)=(99) is not present in table "fk_parent".
 
 
 # Deleting a still-referenced parent is rejected (default NO ACTION).
-statement error
+statement error (23503)
 DELETE FROM fk_parent WHERE id = 1;
 ----
 db error: ERROR: update or delete on table "fk_parent" violates foreign key constraint "fk_child_p_fkey" on table "fk_child"
@@ -30,7 +30,7 @@ DETAIL: Key (id)=(1) is still referenced from table "fk_child".
 
 
 # Changing a referenced key is rejected; changing another column is not.
-statement error
+statement error (23503)
 UPDATE fk_parent SET id = 5 WHERE id = 1;
 ----
 db error: ERROR: update or delete on table "fk_parent" violates foreign key constraint "fk_child_p_fkey" on table "fk_child"
@@ -40,7 +40,7 @@ DETAIL: Key (id)=(1) is still referenced from table "fk_child".
 statement count 1
 UPDATE fk_parent SET label = 'uno' WHERE id = 1;
 
-statement error
+statement error (0A000)
 TRUNCATE fk_parent;
 ----
 db error: ERROR: cannot truncate a table referenced in a foreign key constraint
@@ -59,7 +59,7 @@ INSERT INTO fk_parent VALUES (3, 'three')
 statement ok
 INSERT INTO fk_child VALUES (13, 3)
 
-statement error
+statement error (23503)
 DELETE FROM fk_parent WHERE id = 3
 ----
 db error: ERROR: update or delete on table "fk_parent" violates foreign key constraint "fk_child_p_fkey" on table "fk_child"
@@ -94,7 +94,7 @@ DROP TABLE fk_parent;
 statement ok
 CREATE TABLE fk_p2(id INTEGER PRIMARY KEY);
 
-statement error
+statement error (0A000)
 CREATE TABLE fk_c2(id INTEGER PRIMARY KEY, p INTEGER REFERENCES fk_p2(id) ON DELETE CASCADE);
 ----
 db error: ERROR: FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT
@@ -128,7 +128,7 @@ statement count 1
 INSERT INTO fk_child_i VALUES (10, 1, 'valid child row');
 
 # Rejected: missing parent key. The index must not have picked up the row.
-statement error
+statement error (23503)
 INSERT INTO fk_child_i VALUES (11, 77, 'orphan child row');
 ----
 db error: ERROR: insert or update on table "fk_child_i" violates foreign key constraint "fk_child_i_p_fkey"
@@ -164,7 +164,7 @@ INSERT INTO fk_self VALUES (1, NULL);
 statement ok
 INSERT INTO fk_self VALUES (2, 1);
 
-statement error
+statement error (23503)
 INSERT INTO fk_self VALUES (3, 99);
 ----
 db error: ERROR: insert or update on table "fk_self" violates foreign key constraint "fk_self_parent_fkey"
@@ -174,7 +174,7 @@ DETAIL: Key (parent)=(99) is not present in table "fk_self".
 statement ok
 INSERT INTO fk_self VALUES (5, 6), (6, 5);
 
-statement error
+statement error (23503)
 DELETE FROM fk_self WHERE id = 1;
 ----
 db error: ERROR: update or delete on table "fk_self" violates foreign key constraint "fk_self_parent_fkey" on table "fk_self"
@@ -205,7 +205,7 @@ INSERT INTO fk_u_parent VALUES (1, 'a');
 statement ok
 CREATE TABLE fk_u_child (id INTEGER PRIMARY KEY, pid INTEGER, FOREIGN KEY (pid) REFERENCES fk_u_parent (id));
 
-statement error
+statement error (23503)
 INSERT INTO fk_u_child VALUES (10, 999);
 ----
 db error: ERROR: insert or update on table "fk_u_child" violates foreign key constraint "fk_u_child_pid_fkey"
@@ -215,7 +215,7 @@ DETAIL: Key (pid)=(999) is not present in table "fk_u_parent".
 statement ok
 INSERT INTO fk_u_child VALUES (11, 1);
 
-statement error
+statement error (2BP01)
 ALTER TABLE fk_u_parent DROP CONSTRAINT fk_u_parent_id_key;
 ----
 db error: ERROR: cannot drop constraint fk_u_parent_id_key on table fk_u_parent because other objects depend on it
@@ -275,7 +275,7 @@ CREATE TABLE fk_a_c (id INTEGER, pa INTEGER);
 statement ok
 INSERT INTO fk_a_c VALUES (1, 1), (2, 7);
 
-statement error
+statement error (23503)
 ALTER TABLE fk_a_c ADD CONSTRAINT fk_a_c_pa FOREIGN KEY (pa) REFERENCES fk_a_p (a);
 ----
 db error: ERROR: insert or update on table "fk_a_c" violates foreign key constraint "fk_a_c_pa"
@@ -288,14 +288,14 @@ DELETE FROM fk_a_c WHERE id = 2;
 statement ok
 ALTER TABLE fk_a_c ADD CONSTRAINT fk_a_c_pa FOREIGN KEY (pa) REFERENCES fk_a_p (a);
 
-statement error
+statement error (23503)
 INSERT INTO fk_a_c VALUES (3, 8);
 ----
 db error: ERROR: insert or update on table "fk_a_c" violates foreign key constraint "fk_a_c_pa"
 DETAIL: Key (pa)=(8) is not present in table "fk_a_p".
 
 
-statement error
+statement error (23503)
 DELETE FROM fk_a_p WHERE a = 1;
 ----
 db error: ERROR: update or delete on table "fk_a_p" violates foreign key constraint "fk_a_c_pa" on table "fk_a_c"
@@ -332,7 +332,7 @@ RESET threads;
 statement count 1
 INSERT INTO fk_w_c VALUES (1, 2048);
 
-statement error
+statement error (23503)
 DELETE FROM fk_w_p WHERE id >= 0;
 ----
 db error: ERROR: update or delete on table "fk_w_p" violates foreign key constraint "fk_w_c_u_fkey" on table "fk_w_c"
@@ -440,14 +440,14 @@ statement ok
 INSERT INTO fk_coll_c VALUES ('abc'), ('ABC');
 
 
-statement error
+statement error (23503)
 INSERT INTO fk_coll_c VALUES ('xyz');
 ----
 db error: ERROR: insert or update on table "fk_coll_c" violates foreign key constraint "fk_coll_c_pid_fkey"
 DETAIL: Key (pid)=(xyz) is not present in table "fk_coll_p".
 
 
-statement error
+statement error (23503)
 DELETE FROM fk_coll_p WHERE id = 'ABC';
 ----
 db error: ERROR: update or delete on table "fk_coll_p" violates foreign key constraint "fk_coll_c_pid_fkey" on table "fk_coll_c"
@@ -504,7 +504,7 @@ DROP TABLE fk_gone_p CASCADE;
 
 
 connection fk_gone_writer
-statement error
+statement error (23503)
 COMMIT;
 ----
 db error: ERROR: insert or update on table "fk_gone_c" violates foreign key constraint "fk_gone_c_p_fkey"

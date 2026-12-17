@@ -50,7 +50,7 @@ SELECT even(NULL)
 ----
 NULL
 
-statement error
+statement error (22P02)
 SELECT even('abcd')
 
 # check bound

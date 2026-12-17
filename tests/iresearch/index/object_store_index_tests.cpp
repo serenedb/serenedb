@@ -667,10 +667,10 @@ TEST(ObjectStoreIndexTest, reads_past_the_end_are_refused) {
   const auto file = dir.Open("short", duckdb::MappedFileAccess::NORMAL);
   duckdb::InputFileReader in{*file};
   EXPECT_EQ(42, in.Read<int32_t>());
-  EXPECT_THROW(in.Read<irs::byte_type>(), duckdb::DataCorruptionException);
+  ASSERT_SQL_ERROR(in.Read<irs::byte_type>(), ERRCODE_DATA_CORRUPTED);
   in.Seek(2);
   irs::byte_type buf[8];
-  EXPECT_THROW(in.ReadData(buf, sizeof(buf)), duckdb::DataCorruptionException);
+  ASSERT_SQL_ERROR(in.ReadData(buf, sizeof(buf)), ERRCODE_DATA_CORRUPTED);
 }
 
 TEST(ObjectStoreIndexTest, a_listing_skips_nested_objects) {

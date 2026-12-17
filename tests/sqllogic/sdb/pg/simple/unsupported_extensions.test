@@ -2,87 +2,87 @@
 # loads or updates one, and each of DuckDB's fails before it runs.
 
 
-statement error
+statement error (42601)
 INSTALL inet;
 ----
 db error: ERROR: syntax error at or near "inet"
 
 
-statement error
+statement error (42601)
 FORCE INSTALL inet;
 ----
 db error: ERROR: syntax error at or near "INSTALL"
 
 
-statement error
+statement error (42601)
 INSTALL httpfs FROM community;
 ----
 db error: ERROR: syntax error at or near "httpfs"
 
 
-statement error
+statement error (42601)
 INSTALL AND LOAD tpch;
 ----
 db error: ERROR: syntax error at or near "tpch"
 
 
-statement error
+statement error (42601)
 LOAD inet;
 ----
 db error: ERROR: syntax error at or near "inet"
 
 
-statement error
+statement error (42601)
 LOAD inet AS inet_alias;
 ----
 db error: ERROR: syntax error at or near "inet"
 
 
-statement error
+statement error (42601)
 EXPLAIN LOAD inet;
 ----
 db error: ERROR: syntax error at or near "LOAD"
 
 
-statement error
+statement error (42704)
 LOAD 'spatial';
 ----
 db error: ERROR: Type with name load does not exist!
 Did you mean "<slt:ignore>"?
 
 
-statement error
+statement error (42P01)
 LOAD;
 ----
 db error: ERROR: Table with name load does not exist!
 Did you mean "<slt:ignore>"?
 
 
-statement error
+statement error (42601)
 UPDATE EXTENSIONS;
 ----
 db error: ERROR: syntax error at or near ";"
 
 
-statement error
+statement error (42601)
 UPDATE EXTENSIONS (json);
 ----
 db error: ERROR: syntax error at or near "("
 
 
-statement error
+statement error (42601)
 CREATE EXTENSION REPOSITORY my_repo PREFIX 'https://example.com';
 ----
 db error: ERROR: syntax error at or near "EXTENSION"
 
 
-statement error
+statement error (42601)
 DROP EXTENSION REPOSITORY my_repo;
 ----
 db error: ERROR: syntax error at or near "EXTENSION"
 
 
-statement error
+statement error (42704)
 SET autoload_known_extensions = false;
 ----
 db error: ERROR: unrecognized configuration parameter "autoload_known_extensions"
@@ -90,7 +90,7 @@ db error: ERROR: unrecognized configuration parameter "autoload_known_extensions
 Did you mean: "allowed_configs"
 
 
-query error
+query error (42883)
 SELECT * FROM sdb_extensions()
 ----
 db error: ERROR: Table Function with name sdb_extensions does not exist!

@@ -3,8 +3,8 @@ control comparemode duckdb
 
 # description: Test the sum_no_overflow aggregate function
 
-statement error internal use only
+statement error (0A000) internal use only
 SELECT sum_no_overflow(42)
 
-statement error internal use only
+statement error (0A000) internal use only
 SELECT sum_no_overflow(42.5)

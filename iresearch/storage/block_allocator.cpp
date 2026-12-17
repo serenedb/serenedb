@@ -46,7 +46,7 @@ static void FreeVirtualMemory(const data_ptr_t pointer, const idx_t size) {
 	success = munmap(pointer, size) == 0;
 #endif
 	if (!success) {
-		throw InternalException("FreeVirtualMemory failed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("FreeVirtualMemory failed"));
 	}
 }
 
@@ -63,7 +63,7 @@ static void OnFirstAllocation(const data_ptr_t pointer, const idx_t size) {
 	}
 #endif
 	if (!success) {
-		throw InternalException("OnFirstAllocation failed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OnFirstAllocation failed"));
 	}
 }
 
@@ -80,7 +80,7 @@ static void OnDeallocation(const data_ptr_t pointer, const idx_t size) {
 	success = madvise(pointer, size, MADV_DONTNEED) == 0;
 #endif
 	if (!success) {
-		throw InternalException("OnDeallocation failed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OnDeallocation failed"));
 	}
 }
 
@@ -258,13 +258,15 @@ void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
 	}
 
 	if (new_physical_memory_size < physical_memory_size) {
-		throw InvalidInputException("The \"block_allocator_size\" setting cannot be reduced (current: %llu)",
-		                            physical_memory_size.load());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The \"block_allocator_size\" setting cannot be reduced (current: ",
+		                        physical_memory_size.load(), ")"));
 	}
 	if (new_physical_memory_size > virtual_memory_size) {
-		throw InvalidInputException("The \"block_allocator_size\" setting cannot be greater than the virtual memory "
-		                            "size (virtual memory size: %llu)",
-		                            virtual_memory_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The \"block_allocator_size\" setting cannot be greater than the virtual memory size "
+		                        "(virtual memory size: ",
+		                        virtual_memory_size, ")"));
 	}
 
 	// Enqueue block IDs efficiently in batches

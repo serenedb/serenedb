@@ -36,7 +36,7 @@ using StringEntries = VectorIterator<string_t>;
 template <class T, class ENTRY>
 static T ReadRequiredField(const char *name, const ENTRY &entry) {
 	if (!entry.IsValid()) {
-		throw InvalidConfigurationException("required field '%s' is NULL!", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("required field '", name, "' is NULL!"));
 	}
 	return entry.GetValueUnsafe();
 }
@@ -79,7 +79,8 @@ static irs::containers::NodeHashMap<int32_t, int64_t> GetCounts(const char *name
 		auto value_entry = count_entry.template GetChildValue<1>();
 		auto key = key_entry.GetValueUnsafe();
 		if (!value_entry.IsValid()) {
-			throw InvalidConfigurationException("'%s' map's value for key '%d' is NULL", name, key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("'", name, "' map's value for key '", key, "' is NULL"));
 		}
 		parsed_counts[key] = value_entry.GetValueUnsafe();
 	}
@@ -95,7 +96,7 @@ static std::vector<T> GetListTemplated(const char *name,
 	}
 	for (const auto list_entry : entry.GetChildValues()) {
 		if (!list_entry.IsValid()) {
-			throw InvalidConfigurationException("'%s' list contains NULL", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("'", name, "' list contains NULL"));
 		}
 		result.push_back(list_entry.GetValueUnsafe());
 	}

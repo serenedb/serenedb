@@ -1014,7 +1014,7 @@ static Value MakeTemporalValue(LogicalTypeId type_id, int64_t result) {
 		return Value::DATE(date_t(static_cast<int32_t>(std::max<int64_t>(
 		    std::min<int64_t>(result, NumericLimits<int32_t>::Maximum()), NumericLimits<int32_t>::Minimum()))));
 	default:
-		throw InternalException("MakeTemporalValue: unsupported type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MakeTemporalValue: unsupported type"));
 	}
 }
 

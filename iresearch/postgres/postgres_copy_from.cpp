@@ -12,7 +12,8 @@ void PostgresConnection::BeginCopyFrom(ClientContext &context, const std::string
 	const bool ok = GetConn().StartCopyOut(query);
 	LogQuery(context, query, start);
 	if (!ok) {
-		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
+		THROW_SQL_ERROR(ERR_CODE(GetConn().Error().errcode),
+		                ERR_MSG("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
 	}
 }
 

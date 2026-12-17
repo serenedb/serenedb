@@ -110,7 +110,8 @@ private:
 	static std::optional<VariantNode> ResolvePath(VariantNode node, const std::vector<VariantPathComponent> &path) {
 		for (const auto &component : path) {
 			if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
-				throw InternalException("Path indexes are not supported for this function");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Path indexes are not supported for this function"));
 			}
 			if (node.IsNull() || node.IsMissing()) {
 				return {};

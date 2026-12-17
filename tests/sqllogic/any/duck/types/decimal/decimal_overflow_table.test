@@ -36,7 +36,7 @@ SELECT 1*d FROM decimals
 ----
 99000000000000000.0
 
-statement error
+statement error (22003)
 SELECT 2*d FROM decimals
 ----
 <REGEX>:.*Overflow in multiplication of DECIMAL.*

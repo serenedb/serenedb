@@ -112,10 +112,12 @@ void WriteFatalResponse(message::Buffer& out,
                         const irs::pg::SqlErrorData& error);
 
 void WriteErrorResponse(message::Buffer& out,
-                        const irs::pg::SqlErrorData& error);
+                        const irs::pg::SqlErrorData& error,
+                        std::string_view query = {});
 
 void WriteNoticeResponse(message::Buffer& out,
-                         const irs::pg::SqlErrorData& notice);
+                         const irs::pg::SqlErrorData& notice,
+                         irs::pg::NoticeLevel level);
 
 void WriteReadyForQuery(message::Buffer& out, char txn_status);
 

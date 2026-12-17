@@ -11,14 +11,14 @@ INSERT INTO t VALUES (1, 1), (2, 2)
 statement ok
 ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
-statement error
+statement error (23502)
 INSERT INTO t VALUES (3, NULL)
 
 # SET again
 statement ok
 ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
-statement error
+statement error (23502)
 INSERT INTO t VALUES (3, NULL)
 
 query rowsort
@@ -56,7 +56,7 @@ statement ok
 ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
 # Failed to insert before drop constraint
-statement error
+statement error (23502)
 INSERT INTO t VALUES (2, null)
 
 # Drop not null
@@ -79,9 +79,9 @@ statement ok
 DROP TABLE IF EXISTS t
 
 # Set not null
-statement error
+statement error (42P01)
 ALTER TABLE t ALTER COLUMN i SET NOT NULL
 
 # Failed to insert before drop constraint
-statement error
+statement error (42P01)
 INSERT INTO t VALUES (null)

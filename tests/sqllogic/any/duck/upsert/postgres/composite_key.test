@@ -19,6 +19,6 @@ statement ok
 insert into insertconflicttest values(0, 'Crowberry', 0) on conflict (fruit, key, fruit, key) do nothing;
 
 ## -- We explicitly don't support a subquery in the WHERE clause currently -- ##
-statement error DO UPDATE SET clause cannot contain a subquery
+statement error (0A000) DO UPDATE SET clause cannot contain a subquery
 insert into insertconflicttest
 values (0, 'Crowberry', 0) on conflict (key, fruit) do update set other = 1 where exists (select 1 from insertconflicttest ii where ii.key = excluded.key);

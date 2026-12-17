@@ -80,14 +80,14 @@ SET ROLE rtea_other;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT rtea_f();
 ----
 db error: ERROR: permission denied for function rtea_f
 
 
 skipif postgres
-statement error
+statement error (42883)
 SELECT rtea_f();
 ----
 db error: ERROR: Scalar Function with name rtea_f does not exist!<slt:ignore>

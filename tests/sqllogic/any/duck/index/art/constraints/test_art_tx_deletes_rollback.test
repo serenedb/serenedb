@@ -31,7 +31,7 @@ INSERT INTO tbl_rollback VALUES (1, ['con1 payload']);
 # DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
 skipif duckdb
 connection con1
-statement error
+statement error (23505)
 INSERT INTO tbl_rollback VALUES (1, ['con1 payload']);
 
 
@@ -46,7 +46,7 @@ TransactionContext Error: Current transaction is aborted (please ROLLBACK)
 # DUCKDB_ERROR: TransactionContext Error: Current transaction is aborted (please ROLLBACK)
 skipif duckdb
 connection con1
-statement error
+statement error (25P02)
 SELECT 42;
 
 

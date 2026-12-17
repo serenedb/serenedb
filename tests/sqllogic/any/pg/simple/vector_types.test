@@ -12,19 +12,19 @@ o	empty
 23 25	(empty)
 
 
-statement error
+statement error (22P02)
 SELECT '{1,2}'::int2vector;
 ----
 db error: ERROR: invalid input syntax for type smallint: "{1,2}"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT '1 x'::int2vector;
 ----
 db error: ERROR: invalid input syntax for type smallint: "x"<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '1 70000'::int2vector;
 ----
 db error: ERROR: value "70000" is out of range for type smallint<slt:ignore>
@@ -37,13 +37,13 @@ a	b
 -1 2	-32768 32767
 
 
-statement error
+statement error (22003)
 SELECT '-32769'::int2vector;
 ----
 db error: ERROR: value "-32769" is out of range for type smallint
 
 
-statement error
+statement error (22003)
 SELECT '99999999999999999999'::int2vector;
 ----
 db error: ERROR: value "99999999999999999999" is out of range for type smallint
@@ -56,13 +56,13 @@ a	b	d
 1 2	23 25	(empty)
 
 
-statement error
+statement error (22P02)
 SELECT '1	2'::int2vector;
 ----
 db error: ERROR: invalid input syntax for type smallint: "1	2"<slt:ignore>
 
 
-statement error invalid input syntax for type oid: "2?x"
+statement error (22P02) invalid input syntax for type oid: "2?x"
 SELECT '1 2x'::oidvector;
 
 

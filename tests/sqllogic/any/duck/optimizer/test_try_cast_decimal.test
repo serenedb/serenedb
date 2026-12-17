@@ -23,7 +23,7 @@ SELECT (true OR((TRY_CAST(t0.c0 AS DECIMAL(10,2)) > 0))) AS r FROM t0;
 ----
 t
 
-statement error
+statement error (22003)
 SELECT (((CAST(t0.c0 AS DECIMAL(10,2)) > 0))) AS r FROM t0;
 
 query

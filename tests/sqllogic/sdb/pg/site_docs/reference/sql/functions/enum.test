@@ -15,7 +15,7 @@ statuses
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42883)
 SELECT enum_range('paid');
 ----
 db error: ERROR: This function needs an ENUM as an argument
@@ -23,13 +23,13 @@ db error: ERROR: This function needs an ENUM as an argument
 
 # DOCS_TEST_END
 
-statement error
+statement error (42883)
 SELECT enum_range(NULL);
 ----
 db error: ERROR: This function needs an ENUM as an argument
 
 
-statement error
+statement error (22P02)
 SELECT enum_code('lost'::order_status);
 ----
 db error: ERROR: Could not convert string 'lost' to order_status
@@ -152,13 +152,13 @@ SELECT enum_range_boundary('shipped'::order_status, 'paid'::order_status) AS rev
 reversed
 {}
 
-statement error
+statement error (42883)
 SELECT enum_range_boundary('paid'::order_status, 'shipped');
 ----
 db error: ERROR: This function needs an ENUM as an argument
 
 
-statement error
+statement error (42883)
 SELECT enum_range_boundary(NULL, NULL);
 ----
 db error: ERROR: This function needs an ENUM as an argument
@@ -218,7 +218,7 @@ id	remaining
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22003)
 SELECT enum_code('new'::order_status) - 1;
 ----
 db error: ERROR: Overflow in subtraction of UINT8 (0 - 1)!

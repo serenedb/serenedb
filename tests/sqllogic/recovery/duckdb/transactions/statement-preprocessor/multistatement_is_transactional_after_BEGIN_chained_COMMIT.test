@@ -14,7 +14,7 @@ statement ok
 BEGIN TRANSACTION;
 
 # serened checks the default when the ALTER runs, as PostgreSQL does, where DuckDB fails the COMMIT
-statement error
+statement error (42883)
 ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT non_existent_function();
 ----
 db error: ERROR: Scalar Function with name non_existent_function does not exist!<slt:ignore>

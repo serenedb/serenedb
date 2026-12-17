@@ -49,31 +49,31 @@ statement_timeout
 2h
 
 
-statement error
+statement error (22023)
 SET statement_timeout = -1;
 ----
 db error: ERROR: -1 ms is outside the valid range for parameter "statement_timeout" (0 ms .. 2147483647 ms)
 
 
-statement error
+statement error (22023)
 SET statement_timeout = '5 parsecs';
 ----
 db error: ERROR: invalid value for parameter "statement_timeout": "5 parsecs"<slt:ignore>
 
 
-statement error
+statement error (22023)
 SET statement_timeout = 'nan';
 ----
 db error: ERROR: invalid value for parameter "statement_timeout": "nan"
 
 
-statement error
+statement error (22023)
 SET statement_timeout = 'inf';
 ----
 db error: ERROR: invalid value for parameter "statement_timeout": "inf"
 
 
-statement error
+statement error (22023)
 SET statement_timeout = '1e400';
 ----
 db error: ERROR: invalid value for parameter "statement_timeout": "1e400"
@@ -83,7 +83,7 @@ statement ok
 SET statement_timeout = '1s';
 
 
-statement error
+statement error (57014)
 SELECT pg_sleep(5);
 ----
 db error: ERROR: canceling statement due to statement timeout

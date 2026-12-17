@@ -99,7 +99,8 @@ ArrowFile::ArrowFile(ClientContext &context, const OpenFileInfo &file) : path(fi
 	names = arrow_table.GetNames();
 	types = arrow_table.GetTypes();
 	if (types.empty()) {
-		throw InvalidInputException("Provided table/dataframe must have at least one column");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Provided table/dataframe must have at least one column"));
 	}
 
 	// Scans move this reader away, so progress and estimates keep their own copies
@@ -414,7 +415,7 @@ void ArrowFile::PrepareScan(ClientContext &context, ArrowFileLocalState &lstate)
 		lstate.block_reader_open = false;
 		if (count_only) {
 			if (!factory->reader) {
-				throw InternalException("ArrowFile counted a file whose reader was moved");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowFile counted a file whose reader was moved"));
 			}
 			lstate.count_owned_reader = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
 			lstate.count_reader = lstate.count_owned_reader.get();

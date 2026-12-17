@@ -238,7 +238,7 @@ DROP FUNCTION efs_probe_mine();
 
 skipif postgres
 connection c_owner user=efs_owner password=efs_pw
-statement error
+statement error (42P01)
 CREATE FUNCTION efs_probe_mine() RETURNS int LANGUAGE sql AS 'SELECT max(v) FROM efs_mine';
 ----
 db error: ERROR: Table with name efs_mine does not exist!<slt:ignore>
@@ -315,7 +315,7 @@ GRANT SELECT ON efs_view, efs_definer_view TO efs_user;
 
 onlyif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT efs_invoker();
 ----
 db error: ERROR: permission denied for table efs_secret
@@ -323,7 +323,7 @@ db error: ERROR: permission denied for table efs_secret
 
 skipif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42P01)
 SELECT efs_invoker();
 ----
 db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
@@ -347,7 +347,7 @@ m
 
 onlyif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT efs_definer_arg((SELECT max(v) FROM efs_secret));
 ----
 db error: ERROR: permission denied for table efs_secret
@@ -355,7 +355,7 @@ db error: ERROR: permission denied for table efs_secret
 
 skipif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42P01)
 SELECT efs_definer_arg((SELECT max(v) FROM efs_secret));
 ----
 db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
@@ -403,7 +403,7 @@ m
 
 onlyif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT nextval('efs_seq');
 ----
 db error: ERROR: permission denied for sequence efs_seq
@@ -411,7 +411,7 @@ db error: ERROR: permission denied for sequence efs_seq
 
 skipif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42P01)
 SELECT nextval('efs_seq');
 ----
 db error: ERROR: Sequence with name efs_seq does not exist!<slt:ignore>
@@ -436,7 +436,7 @@ f	t
 
 skipif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42P01)
 SELECT has_table_privilege('efs_secret', 'SELECT');
 ----
 db error: ERROR: relation "efs_secret" does not exist
@@ -460,21 +460,21 @@ m
 
 
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT efs_definer_reads_mine();
 ----
 db error: ERROR: permission denied for table efs_mine
 
 
 connection c_owner user=efs_owner password=efs_pw
-statement error
+statement error (42501)
 SELECT efs_reads_mine();
 ----
 db error: ERROR: permission denied for table efs_mine
 
 
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 CALL efs_add_mine(1);
 ----
 db error: ERROR: permission denied for table efs_mine
@@ -532,7 +532,7 @@ v
 
 onlyif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT v FROM efs_definer_rows((SELECT max(v) FROM efs_secret));
 ----
 db error: ERROR: permission denied for table efs_secret
@@ -540,7 +540,7 @@ db error: ERROR: permission denied for table efs_secret
 
 skipif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42P01)
 SELECT v FROM efs_definer_rows((SELECT max(v) FROM efs_secret));
 ----
 db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
@@ -572,7 +572,7 @@ m
 
 onlyif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT efs_private();
 ----
 db error: ERROR: permission denied for function efs_private
@@ -580,7 +580,7 @@ db error: ERROR: permission denied for function efs_private
 
 skipif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42883)
 SELECT efs_private();
 ----
 db error: ERROR: Scalar Function with name efs_private does not exist!<slt:ignore>
@@ -588,7 +588,7 @@ db error: ERROR: Scalar Function with name efs_private does not exist!<slt:ignor
 
 onlyif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT m FROM efs_view;
 ----
 db error: ERROR: permission denied for table efs_secret
@@ -596,7 +596,7 @@ db error: ERROR: permission denied for table efs_secret
 
 skipif postgres
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42P01)
 SELECT m FROM efs_view;
 ----
 db error: ERROR: Table with name efs_secret does not exist!<slt:ignore>
@@ -641,7 +641,7 @@ REVOKE EXECUTE ON FUNCTION efs_definer() FROM PUBLIC;
 
 
 connection c_user user=efs_user password=efs_pw
-statement error
+statement error (42501)
 SELECT m FROM efs_definer_view;
 ----
 db error: ERROR: permission denied for function efs_definer

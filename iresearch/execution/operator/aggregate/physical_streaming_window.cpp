@@ -136,8 +136,7 @@ public:
 			} else if (wexpr.WindowFunction() && wexpr.WindowFunction()->HasStreamingStateCallback()) {
 				fstate = wexpr.WindowFunction()->GetStreamingState(client, input, wexpr);
 			} else {
-				throw NotImplementedException("GetStreamingState for %s",
-				                              ExpressionTypeToString(expr.GetExpressionType()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetStreamingState for ", ExpressionTypeToString(expr.GetExpressionType())));
 			}
 			const auto offset = fstate->offset;
 			if (offset < 0) {
@@ -326,7 +325,7 @@ void PhysicalStreamingWindow::ExecuteFunctions(ExecutionContext &context, DataCh
 		} else if (wexpr.WindowFunction() && wexpr.WindowFunction()->HasStreamingDataCallback()) {
 			wexpr.WindowFunction()->GetStreamingData(context, output, delayed, state.delayed_capacity, result, fstate);
 		} else {
-			throw NotImplementedException("GetStreamingData for %s", ExpressionTypeToString(expr.GetExpressionType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetStreamingData for ", ExpressionTypeToString(expr.GetExpressionType())));
 		}
 		FlatVector::SetSize(result, count_t(output.size()));
 	}

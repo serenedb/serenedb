@@ -134,7 +134,8 @@ struct VariantStatsVisitor {
 
 	static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantShreddingStats &stats,
 	                         idx_t stats_column_index) {
-		throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("VariantLogicalType(", magic_enum::enum_name(type_id), ") not handled"));
 	}
 };
 
@@ -210,7 +211,8 @@ static irs::containers::NodeHashSet<VariantLogicalType> GetVariantType(const Log
 	case LogicalTypeId::GEOMETRY:
 		return {VariantLogicalType::GEOMETRY};
 	default:
-		throw BinderException("Type '%s' can't be translated to a VARIANT type", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Type '", type.ToString(), "' can't be translated to a VARIANT type"));
 	}
 }
 
@@ -340,7 +342,7 @@ static LogicalType ProduceShreddedType(VariantLogicalType type_id) {
 	case VariantLogicalType::DOUBLE:
 		return LogicalTypeId::DOUBLE;
 	case VariantLogicalType::DECIMAL:
-		throw InternalException("Can't shred on DECIMAL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Can't shred on DECIMAL"));
 	case VariantLogicalType::VARCHAR:
 		return LogicalTypeId::VARCHAR;
 	case VariantLogicalType::BLOB:
@@ -377,10 +379,11 @@ static LogicalType ProduceShreddedType(VariantLogicalType type_id) {
 		return LogicalTypeId::GEOMETRY;
 	case VariantLogicalType::OBJECT:
 	case VariantLogicalType::ARRAY:
-		throw InternalException("Already handled above");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Already handled above"));
 	default:
-		throw NotImplementedException("Shredding on VariantLogicalType::%s not supported yet",
-		                              magic_enum::enum_name(type_id));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Shredding on VariantLogicalType::", magic_enum::enum_name(type_id),
+		                        " not supported yet"));
 	}
 }
 
@@ -408,7 +411,8 @@ static LogicalType SetShreddedType(const LogicalType &typed_value, bool fully_co
 bool VariantShreddingStats::GetShreddedTypeInternal(const VariantColumnStatsData &column, LogicalType &out_type,
                                                     optional_idx parent_count, bool force_partial) const {
 	if (parent_count.IsValid() && column.total_count > parent_count.GetIndex()) {
-		throw InternalException("Column count is larger than parent count - this should not be possible");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Column count is larger than parent count - this should not be possible"));
 	}
 	auto total_value_count = parent_count.IsValid() ? parent_count.GetIndex() : column.total_count;
 	const auto null_count = column.type_counts[0];
@@ -619,8 +623,8 @@ void DuckDBVariantShredding::AnalyzeVariantValues(UnifiedVariantVectorData &vari
 			} else {
 				//! Deal with partially shredded objects
 				if (!untyped_data) {
-					throw InvalidInputException(
-					    "Failed to shred variant value - untyped_value was not set but inconsistent values were found");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(
+					    "Failed to shred variant value - untyped_value was not set but inconsistent values were found"));
 				}
 				unshredded_values[row].emplace_back(value_index, untyped_data[result_index],
 				                                    std::move(unshredded_children));
@@ -636,8 +640,8 @@ void DuckDBVariantShredding::AnalyzeVariantValues(UnifiedVariantVectorData &vari
 			}
 		} else {
 			if (!untyped_data) {
-				throw InvalidInputException(
-				    "Failed to shred variant value - untyped_value was not set but inconsistent values were found");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(
+				    "Failed to shred variant value - untyped_value was not set but inconsistent values were found"));
 			}
 			unshredded_values[row].emplace_back(value_index, untyped_data[result_index]);
 		}
@@ -818,8 +822,9 @@ void VariantShredding::ShredVariantData(const Vector &input, Vector &output, idx
 		auto normalized_input_value = normalized_input.GetValue(0);
 		auto normalized_roundtrip_value = normalized_roundtrip.GetValue(0);
 		if (!ValueOperations::NotDistinctFrom(normalized_input_value, normalized_roundtrip_value)) {
-			throw InternalException("Shredding roundtrip verification failed for row: %d, expected: %s, actual: %s", i,
-			                        input_val.ToString(), roundtripped_val.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Shredding roundtrip verification failed for row: ", i,
+			                        ", expected: ", input_val.ToString(), ", actual: ", roundtripped_val.ToString()));
 		}
 	}
 

@@ -87,21 +87,21 @@ a	b	c
 152415787532388367551287915479957323663	9999999999999999999999999999999999999700000000000000000000000000000000000002	999999999999999999999999999999999999990
 
 skipif postgres
-statement error
+statement error (22003)
 SELECT lcm(12345678901234567891::numeric(38,0), 12345678901234567893::numeric(38,0));
 ----
 db error: ERROR: numeric field overflow
 
 
 skipif postgres
-statement error
+statement error (22003)
 SELECT lcm(99999999999999999999999999999999999999::numeric(38,0), 99999999999999999999999999999999999998::numeric(38,0));
 ----
 db error: ERROR: numeric field overflow
 
 
 skipif postgres
-statement error
+statement error (22003)
 SELECT numeric_div_trunc(99999999999999999999999999999999999999::numeric(38,0), 0.1::numeric(38,1));
 ----
 db error: ERROR: value overflows numeric format

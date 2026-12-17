@@ -76,7 +76,7 @@ seq
 public.acss2_id_seq
 
 
-statement error
+statement error (42804)
 ALTER TABLE acss2 ADD COLUMN id2 serial COLLATE "C"
 ----
 db error: ERROR: Only VARCHAR columns can have collations!

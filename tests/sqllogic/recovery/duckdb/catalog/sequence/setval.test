@@ -68,7 +68,7 @@ statement ok
 CREATE SEQUENCE myseq;
 
 # currval is not defined until nextval/setval(is_called=true) has been called in this session
-statement error
+statement error (55000)
 SELECT currval('myseq');
 ----
 <REGEX>:.*sequence is not yet defined in this session.*
@@ -97,7 +97,7 @@ SELECT setval('myseq', 42, false);
 ----
 42
 
-statement error
+statement error (55000)
 SELECT currval('myseq');
 ----
 <REGEX>:.*sequence is not yet defined in this session.*
@@ -157,13 +157,13 @@ SELECT setval('myseq', 20, false);
 20
 
 # one below MINVALUE / one above MAXVALUE error
-statement error
+statement error (22003)
 SELECT setval('myseq', 9, false);
 ----
 <REGEX>:.*setval: value 9 is out of bounds for sequence.*\(10\.\.20\).*
 
 
-statement error
+statement error (22003)
 SELECT setval('myseq', 21, false);
 ----
 <REGEX>:.*setval: value 21 is out of bounds for sequence.*\(10\.\.20\).*
@@ -177,17 +177,17 @@ DROP SEQUENCE myseq;
 #
 
 # wrong number of arguments
-statement error
+statement error (42883)
 SELECT setval('myseq');
 
-statement error
+statement error (42883)
 SELECT setval();
 
-statement error
+statement error (42883)
 SELECT setval('myseq', 1, true, true);
 
 # non-existent sequence
-statement error
+statement error (42P01)
 SELECT setval('nonexistent_seq', 1);
 ----
 <REGEX>:.*nonexistent_seq.*does not exist.*
@@ -268,13 +268,13 @@ DROP SEQUENCE myseq;
 statement ok
 CREATE SEQUENCE myseq;
 
-statement error
+statement error (22P02)
 SELECT setval('myseq', 'abc');
 
-statement error
+statement error (22P02)
 SELECT setval('myseq', 42, 'not_a_bool');
 
-statement error
+statement error (42883)
 SELECT setval('myseq', [1, 2, 3]);
 ----
 <REGEX>:.*No function matches.*
@@ -333,7 +333,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # currval belongs to the session in serened, as in PostgreSQL (docs/reference/sql/statements/create-sequence.md): the session after the restart has called no nextval
-statement error
+statement error (55000)
 SELECT currval('persisted_seq');
 ----
 db error: ERROR: currval: sequence is not yet defined in this session

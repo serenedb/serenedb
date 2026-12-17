@@ -56,11 +56,11 @@ create type new_type as enum ('294247-01-10 04:00:54.775806', '83 years 3 months
 # in types.hpp logical type of timestamp_tz, time_tz, interval, and blob are all higher 
 # than varchar, causing a direct cast from varchar to the type to happen. 
 
-statement error
+statement error (42P01)
 select count(*) from t1, t2 where t1.time_tz = t2.b;
 
-statement error
+statement error (42P01)
 select count(*) from t1, t2 where t1.timestamp_tz = t2.b;
 
-statement error
+statement error (42P01)
 select count(*) from t1, t2 where t1.interval = t2.b;

@@ -146,7 +146,7 @@ Home	start
 
 
 onlyif postgres
-statement error
+statement error (42702)
 SELECT * FROM (SELECT 1 AS a, 2 AS a) s ORDER BY a;
 ----
 db error: ERROR: ORDER BY "a" is ambiguous

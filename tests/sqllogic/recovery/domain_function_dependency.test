@@ -55,11 +55,11 @@ n
 
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfr_check(int4);
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfr_default();
 
 connection after_crash
@@ -88,7 +88,7 @@ SELECT 1;
 
 
 connection after_checkpoint
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfr_check(int4);
 
 connection after_checkpoint

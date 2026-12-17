@@ -119,16 +119,18 @@ void MapVector::EvalMapInvalidReason(MapInvalidReason reason) {
 	case MapInvalidReason::VALID:
 		return;
 	case MapInvalidReason::DUPLICATE_KEY:
-		throw InvalidInputException("Map keys must be unique.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Map keys must be unique."));
 	case MapInvalidReason::NULL_KEY:
-		throw InvalidInputException("Map keys can not be NULL.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Map keys can not be NULL."));
 	case MapInvalidReason::NOT_ALIGNED:
-		throw InvalidInputException("The map key list does not align with the map value list.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The map key list does not align with the map value list."));
 	case MapInvalidReason::INVALID_PARAMS:
-		throw InvalidInputException("Invalid map argument(s). Valid map arguments are a list of key-value pairs (MAP "
-		                            "{'key1': 'val1', ...}), two lists (MAP ([1, 2], [10, 11])), or no arguments.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Invalid map argument(s). Valid map arguments are a list of key-value pairs (MAP "
+		                        "{'key1': 'val1', ...}), two lists (MAP ([1, 2], [10, 11])), or no arguments."));
 	default:
-		throw InternalException("MapInvalidReason not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MapInvalidReason not implemented"));
 	}
 }
 

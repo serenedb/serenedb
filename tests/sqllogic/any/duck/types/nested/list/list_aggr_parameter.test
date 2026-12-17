@@ -18,14 +18,14 @@ SELECT list_aggr(list(i)::varchar[], 'string_agg', '|') FROM range(1, 4) tbl(i);
 1|2|3
 
 # non-constant argument (not supported right now)
-statement error
+statement error (42P10)
 SELECT list_aggr([0, 1, 2, 3], 'arg_min', i) FROM range(1, 4) tbl(i);
 ----
 <REGEX>:.*extra arguments must be constant.*
 
 
 # not enough arguments
-statement error
+statement error (42883)
 SELECT list_aggr(list(i), 'quantile') FROM range(10) tbl(i);
 ----
 <REGEX>:.*requires a range argument.*
@@ -37,14 +37,14 @@ SELECT list_aggr(list(i), 'min', 1) FROM range(10) tbl(i);
 ----
 {0}
 
-statement error
+statement error (42883)
 SELECT list_aggr(list(i), 'quantile', 0.5, 0.3, 0.5) FROM range(10) tbl(i);
 ----
 <REGEX>:.*No matching aggregate function.*
 
 
 # non-constant argument
-statement error
+statement error (42P10)
 SELECT list_aggr(list(i), 'quantile', i) FROM range(10) tbl(i);
 ----
 <REGEX>:.*must be a constant expression.*

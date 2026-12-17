@@ -242,6 +242,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      });
     if (!ok) {
       THROW_SQL_ERROR(
+        ERR_CODE(doc.ErrorCode()),
         ERR_MSG("could not index the text to highlight: ", doc.Error()));
     }
   });
@@ -273,7 +274,7 @@ bool EvalFoldableVarchar(const duckdb::BindScalarFunctionInput& input,
                          std::string& out) {
   if (!input.GetArguments()[index]->IsFoldable()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("ts_offsets(): ", arg_name, " must be a constant expression"));
   }
   auto val = input.GetConstant(index);
@@ -288,7 +289,7 @@ int64_t EvalOptionalLimit(const duckdb::BindScalarFunctionInput& input,
                           duckdb::idx_t index) {
   if (!input.GetArguments()[index]->IsFoldable()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("ts_offsets(): limit must be a constant integer expression"));
   }
   auto val = input.GetConstant(index);

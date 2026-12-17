@@ -84,7 +84,8 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
       EnsureSegmentQuery(g, &l, seg);
       SDB_IF_FAILURE("scan_prepare_fails_last_segment") {
         if (seg + 1 == g.total_segments) {
-          THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("intentional debug error"));
         }
       }
       if (g.stats_barrier.Arrive()) {

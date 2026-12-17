@@ -119,17 +119,17 @@ SELECT id FROM iceberg_scan('${__TEST_DIR__}/copy_meta_v3') ORDER BY id
 2
 
 # Versions that COPY can't write are rejected instead of silently writing a v2 table
-statement error Writing Iceberg tables with format-version 1 is not supported
+statement error (0A000) Writing Iceberg tables with format-version 1 is not supported
 COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/copy_meta_v1' (FORMAT ICEBERG, "format-version" 1);
 
-statement error "format-version" must be 2 or 3, got 4
+statement error (22023) "format-version" must be 2 or 3, got 4
 COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/copy_meta_v4' (FORMAT ICEBERG, "format-version" 4);
 
-statement error Can't cast COPY option "format-version"
+statement error (42601) Can't cast COPY option "format-version"
 COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/copy_meta_vx' (FORMAT ICEBERG, "format-version" 'two');
 
 # types added in v3 need a v3 table
-statement error
+statement error (0A000)
 COPY (SELECT '2024-01-01 00:00:00'::TIMESTAMP_NS AS ts) TO '${__TEST_DIR__}/copy_meta_ns_v2' (FORMAT ICEBERG);
 ----
 <REGEX>:.*Column 'ts' of type TIMESTAMP_NS requires Iceberg format-version 3, the table uses 2.*

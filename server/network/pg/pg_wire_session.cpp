@@ -454,7 +454,8 @@ std::string_view PgWireSession::UserName() const {
 
 bool PgWireSession::SetupConnection() {
   SDB_IF_FAILURE("setup_connection_throw") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   if (lifecycle::IsStopping()) {
     WriteFatalResponse(
@@ -538,6 +539,7 @@ bool PgWireSession::SetupConnection() {
     } catch (const std::exception& exception) {
       if (name == "client_encoding") {
         _connection_ctx->AddNotice(
+          irs::pg::NoticeLevel::Warning,
           SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
                          ERR_MSG("client_encoding \"", value,
                                  "\" is not supported; using \"UTF8\"")));
@@ -770,7 +772,9 @@ auto PgWireSession::FunnelError(const std::exception& exception, char type)
   // Notices accumulated before the failure go out ahead of the error, as PG
   // orders them (the post-dispatch drain would otherwise emit them after).
   DrainNotices();
-  WriteErrorResponse(this->_send, irs::pg::ToSqlError(exception));
+  WriteErrorResponse(
+    this->_send, irs::pg::ToSqlError(exception),
+    _error_statement ? _error_statement->Text() : _error_query);
   if (_txn_state->RollbackOrAbort()) {
     _proto.DropTxnPortals();
   }
@@ -781,9 +785,12 @@ void PgWireSession::DrainNotices() {
   if (!_connection_ctx->HasNotices()) {
     return;
   }
-  _connection_ctx->ConsumeNotices([this](const irs::pg::SqlErrorData& notice) {
-    WriteNoticeResponse(this->_send, notice);
-  });
+  _connection_ctx->ConsumeNotices(
+    [this](const irs::pg::SqlErrorData& notice, irs::pg::NoticeLevel level) {
+      if (_connection_ctx->SendsNotice(level)) {
+        WriteNoticeResponse(this->_send, notice, level);
+      }
+    });
 }
 
 // A command may change a reportable GUC (e.g. SET TimeZone, SET search_path,
@@ -892,7 +899,8 @@ void PgWireSession::WriteCommandTag(const sdb::pg::CommandTag& tag,
 
 yaclib::Task<bool> PgWireSession::Authenticate() {
   SDB_IF_FAILURE("authenticate_throw") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
 
   const auto peer = this->Peer();
@@ -1191,6 +1199,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
   }
+  _error_query = query;
   SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state};
   const auto refusable = [&](auto&& step) {
     try {
@@ -1435,7 +1444,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
   if (!binary) {
-    formats = sdb::connector::CopyFieldFormats(options, prepared->GetNames());
+    formats = sdb::connector::CopyFieldFormats(options, *copy.info,
+                                               prepared->GetNames());
   }
 
   // CopyOutResponse before arming/PendingQuery (see comment above).
@@ -1583,7 +1593,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
         this->ExpectMessageEnd(this->_recv.TotalConsumed() + body);
       }
       SDB_IF_FAILURE("copy_feeder_throw") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
       while (body > 0) {
         while (!this->_recv.Readable()) {
@@ -1698,6 +1709,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
   const std::string_view statement_name = payload.substr(0, name_end);
   const std::string_view query =
     payload.substr(name_end + 1, query_end - name_end - 1);
+  _error_query = query;
   payload.remove_prefix(query_end + 1);
   const auto num_params = absl::big_endian::Load16(payload.data());
   payload.remove_prefix(sizeof(uint16_t));
@@ -1917,7 +1929,7 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
           if (IsDeclaredNumeric(stmt, i) &&
               !irs::pg::DeclaredNumericType(
                 field, format, stmt.ParamOids()[i] == irs::pg::kNumericArray,
-                type)) {
+                type, dctx.failure)) {
             return false;
           }
           irs::pg::ValueSink sink{type, out};
@@ -1929,8 +1941,8 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
     if (!decoded && !error) {
       error =
         format == irs::pg::VarFormat::Binary
-          ? irs::pg::SqlError(
-              ERRCODE_INVALID_BINARY_REPRESENTATION,
+          ? irs::pg::BinaryInputError(
+              dctx.failure,
               absl::StrCat("incorrect binary data format in bind parameter ",
                            i + 1))
           : irs::pg::InputError(*_connection_ctx, type, field, dctx.failure);
@@ -2293,6 +2305,7 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CURSOR_NAME),
                     ERR_MSG("portal \"", portal_name, "\" does not exist"));
   }
+  _error_statement = portal.stmt.get();
   const auto kind = portal.stmt->GetKind();
   if (_txn_state->StatusByte() == 'E' && kind != Statement::Kind::Empty &&
       !portal.bound_after_abort) {
@@ -2568,7 +2581,8 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
   absl::Cleanup deadline_guard = [this] { this->ClearDeadline(); };
   try {
     SDB_IF_FAILURE("negotiate_throw") {
-      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("intentional debug error"));
     }
     if (_auth_timeout.count() > 0) {
       this->SetDeadline(Clock::now() + _auth_timeout);
@@ -2827,7 +2841,8 @@ yaclib::Task<> PgWireSession::Serve() {
     _txn_state->Rollback();
   }
   if (_connection_ctx) {
-    _connection_ctx->ConsumeNotices([](const irs::pg::SqlErrorData&) {});
+    _connection_ctx->ConsumeNotices(
+      [](const irs::pg::SqlErrorData&, irs::pg::NoticeLevel) {});
   }
   co_await this->DrainSendOnTask();
   co_return {};
@@ -2889,6 +2904,8 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
     }
 
     _dispatch_consume = frame.recv_consume;
+    _error_query = {};
+    _error_statement = nullptr;
     this->WatchInput();
     _connection_ctx->SetInTransactionBlock(
       !this->_conn->context->transaction.IsAutoCommit());

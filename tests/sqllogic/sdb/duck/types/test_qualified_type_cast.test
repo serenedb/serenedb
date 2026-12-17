@@ -6,7 +6,7 @@ statement ok
 select 'abc'::text;
 
 # serened has no schema main: its types are in pg_catalog, as PostgreSQL's are
-statement error
+statement error (42704)
 select 'abc'::main.text;
 ----
 db error: ERROR: Type with name text does not exist!
@@ -22,7 +22,7 @@ statement ok
 select 'abc'::pg_catalog.char;
 
 # a deeper qualification is read as a nested schema path
-statement error
+statement error (42704)
 select cast(1 as ${__DATABASE__}.public.bla.text);
 ----
 <REGEX>:.*does not exist.*

@@ -5,16 +5,16 @@ show-column-names false
 statement ok
 CREATE TABLE tbl(i INT)
 
-statement error cannot contain DEFAULT
+statement error (42601) cannot contain DEFAULT
 SELECT * FROM tbl GROUP BY DEFAULT
 
-statement error cannot contain aggregates
+statement error (42803) cannot contain aggregates
 SELECT * FROM tbl GROUP BY SUM(41)
 
 statement ok
 CREATE TABLE v3 (v4 DOUBLE, v5 INTEGER);
 
-statement error must appear in the GROUP BY clause
+statement error (42803) must appear in the GROUP BY clause
 SELECT
     v4,
     TRY(v5 / v5) AS result

@@ -55,7 +55,7 @@ SELECT u.a1 FROM tbl1;
 NULL
 
 # Too big
-statement error
+statement error (42601)
 CREATE TABLE tbl1 (u UNION(
     a1 INT, a2 INT, a3 INT, a4 INT, a5 INT, a6 INT, a7 INT, a8 INT,
     a9 INT, a10 INT, a11 INT, a12 INT, a13 INT, a14 INT, a15 INT, a16 INT,
@@ -95,7 +95,7 @@ CREATE TABLE tbl1 (u UNION(
 
 
 # Need at least one column
-statement error
+statement error (42601)
 CREATE TABLE tbl1 (u UNION())
 ----
 <REGEX>:.*syntax error.*

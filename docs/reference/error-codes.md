@@ -60,7 +60,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | --- | --- | --- |
 | `08000` | `connection_exception` | A read of a file over HTTP gets an error status, as in `HTTP GET error on 'http://host/x.csv' (HTTP 401 Unauthorized)` |
 | `08006` | `connection_failure` | A subscription cannot reach its publisher or loses the connection: `subscription "s" could not connect to the publisher` |
-| `08P01` | `protocol_violation` | A client sends a message the protocol does not allow, such as `bind message supplies 0 parameters, but prepared statement "s1" requires 1` |
+| `08P01` | `protocol_violation` | A client sends a message the protocol does not allow, such as `bind message supplies 0 parameters, but prepared statement "s1" requires 1`. Also a remote server, such as an Iceberg catalog or object storage, whose response is malformed: `Could not get token from <uri>: server returned invalid JSON` |
 
 ### Class 0A: Feature not supported
 
@@ -107,10 +107,12 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `2201B` | `invalid_regular_expression` | A regular expression has a mistake: `invalid regular expression: missing ): (` |
 | `2201E` | `invalid_argument_for_logarithm` | `log(b, x)` gets zero or a negative number: `cannot take logarithm of zero` |
 | `2201G` | `invalid_argument_for_width_bucket_function` | `width_bucket` gets a count below 1 or bounds it cannot use: `count must be greater than zero` |
+| `2201W` | `invalid_row_count_in_limit_clause` | `LIMIT` gets a negative row count or a percentage outside 0 to 100: `LIMIT/OFFSET cannot be negative` |
+| `2201X` | `invalid_row_count_in_result_offset_clause` | `OFFSET` gets a negative row count: `LIMIT/OFFSET cannot be negative` |
 | `22021` | `character_not_in_repertoire` | Bytes are not valid UTF-8: `invalid byte sequence for encoding "UTF8": 0xff` |
 | `22023` | `invalid_parameter_value` | An argument or a setting gets a value it does not take: `SETSEED accepts seed values between -1.0 and 1.0, inclusive` |
 | `22025` | `invalid_escape_sequence` | An `ESCAPE` has more than one character: `invalid escape string`. Also a `LIKE` pattern that ends in its escape character |
-| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object` |
+| `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object`. Also a list cast to a fixed-size array of another length: `Cannot cast list with length 2 to array with length 3` |
 | `22P02` | `invalid_text_representation` | A value does not convert to the type: `Could not convert string 'abc' to INT32` |
 | `22P03` | `invalid_binary_representation` | A parameter sent in binary format does not decode: `incorrect binary data format in bind parameter 1` |
 | `22P04` | `bad_copy_file_format` | A row of `COPY ... FROM` does not fit the table or the format: `extra data after last expected column` |
@@ -145,7 +147,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `28000` | `invalid_authorization_specification` | A login that the rules refuse, or a role that may not log in: `role "r" is not permitted to log in`. Also an AI provider that rejects its key |
+| `28000` | `invalid_authorization_specification` | A login that the rules refuse, or a role that may not log in: `role "r" is not permitted to log in`. Also an AI provider that rejects its key, and object storage or an Iceberg catalog that finds no credentials or refuses them: `No valid Azure credentials found!` |
 | `28P01` | `invalid_password` | A login with a wrong password, or as a role that does not exist: `password authentication failed for user "alice"` |
 
 ### Class 2B: Dependent privilege descriptors still exist
@@ -205,7 +207,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(UNKNOWN) already exists in schema "s"` |
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
 | `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.` |
-| `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed` |
+| `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed`. Also `LIMIT` or `OFFSET` of a type that does not convert to `bigint`: `argument of LIMIT must be type bigint, not type date` |
 | `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
 | `42883` | `undefined_function` | A function does not exist: `Scalar Function with name f does not exist!` |
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
@@ -216,10 +218,10 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42P05` | `duplicate_prepared_statement` | A prepared statement gets a name in use: `prepared statement "p" already exists` |
 | `42P06` | `duplicate_schema` | `CREATE SCHEMA` names a schema that exists: `schema "public" already exists` |
 | `42P07` | `duplicate_table` | `CREATE TABLE` names a table that exists: `relation "t" already exists` |
-| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
+| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. Also `LIMIT` or `OFFSET` that refers to a column of its query: `argument of LIMIT must not contain variables` |
 | `42P16` | `invalid_table_definition` | A change would break a table's definition, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |
-| `42P18` | `indeterminate_datatype` | `list_reduce` gets an empty list: `Cannot perform list_reduce on an empty input list` |
+| `42P18` | `indeterminate_datatype` | The type of a parameter cannot be told from the statement, as in `PREPARE p AS SELECT $2::int`: `could not determine data type of parameter $1` |
 
 ### Class 53: Insufficient resources
 
@@ -290,18 +292,13 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 
 | Error | SereneDB | PostgreSQL |
 | --- | --- | --- |
-| A text that is not a date, such as `'abc'::DATE` | `22P02` | `22007` |
-| A date that does not exist, such as `'2024-02-30'::DATE` | `22P02` | `22008` |
-| A cast of a value out of the target type's range, such as `99999999999::INTEGER` | `22P02` | `22003` |
-| `ln(0)` and `log10(0)` | `22003` | `2201E` |
-| A scalar subquery that returns more than one row | `22023` | `21000` |
-| `ADD COLUMN` of a column that exists, or a column named twice in `CREATE TABLE` | `42P01` | `42701` |
-| `CREATE FUNCTION` or `CREATE MACRO` of a function that exists | `42P01` | `42723` |
-| A second primary key in `CREATE TABLE` | `42601` | `42P16` |
-| A second primary key added with `ALTER TABLE` | `42P01` | `42P16` |
-| A foreign key to columns without a unique constraint | `42703` | `42830` |
-| A table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | `42P01`, as for a table that does not exist | `42501` |
+| A table, sequence, function or schema the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | The code of one that does not exist: `42P01` for a table or sequence, `42883` for a function, `3F000` for a schema | `42501` |
+| `COPY ... FROM` a file that does not exist, which SereneDB reads as a file pattern | `58030`, as for a pattern that matches no file | `58P01` |
+| An `INTERVAL` literal with a unit whose number is out of range, such as `INTERVAL '2147483648' MONTH` | `22003` | `22015` |
+| An `INTERVAL` literal with a unit whose text is not a number, such as `INTERVAL 'abc' DAY` | `22P02` | `22007` |
+| An interval whose fields overflow only together, such as `'1 decade 2147483647 years'::interval` | `22008` | `22015` |
+| A `LATERAL` subquery in `UPDATE ... FROM` that refers to the table being updated | `42P01` | `42P10` |
 
-`DROP ... IF EXISTS` of an object that does not exist sends no notice, where PostgreSQL sends one with `00000`. A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
+A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
 
 The [compatibility overview](./postgresql-compatibility/index.md) and the pages it links describe the other differences from PostgreSQL.

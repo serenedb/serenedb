@@ -16,9 +16,10 @@ DuckLakeDataFile::DuckLakeDataFile(const IcebergManifestEntry &manifest_entry_p,
 	auto &data_file = manifest_entry.data_file;
 	path = data_file.file_path;
 	if (!absl::EqualsIgnoreCase(data_file.file_format, "parquet")) {
-		throw InvalidInputException("Can't convert Iceberg table (name: %s) to DuckLake, because it contains a "
-		                            "data file with file_format '%s'",
-		                            table_name, data_file.file_format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't convert Iceberg table (name: ", table_name,
+		                        ") to DuckLake, because it contains a data file with file_format '",
+		                        data_file.file_format, "'"));
 	}
 	record_count = data_file.record_count;
 	file_size_bytes = data_file.file_size_in_bytes;

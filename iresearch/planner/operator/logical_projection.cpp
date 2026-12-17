@@ -62,7 +62,7 @@ std::string LogicalProjection::GetName() const {
 
 const Expression &LogicalProjection::GetExpression(ColumnBinding binding) const {
 	if (binding.table_index != table_index) {
-		throw InternalException("LogicalProjection::GetExpression - table index mismatch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LogicalProjection::GetExpression - table index mismatch"));
 	}
 	return *expressions[binding.column_index];
 }

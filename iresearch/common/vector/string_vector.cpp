@@ -99,8 +99,8 @@ void VectorStringBuffer::VerifyInternal(const LogicalType &type, const Selection
 		case LogicalTypeId::BIT: {
 			auto buf = str.GetData();
 			if (idx_t(*buf) >= 8) {
-				throw InternalException("Internal bit type inconsistency - padding bits should be < 8 but got %d",
-				                        idx_t(*buf));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Internal bit type inconsistency - padding bits should be < 8 but got ", idx_t(*buf)));
 			}
 			Bit::Verify(str);
 			break;
@@ -178,16 +178,18 @@ string_t StringVector::AddString(Vector &vector, const std::string &data) {
 
 VectorStringBuffer &StringVector::GetStringBuffer(Vector &vector) {
 	if (vector.GetType().InternalType() != PhysicalType::VARCHAR) {
-		throw InternalException("StringVector::GetStringBuffer - vector is not of internal type VARCHAR but of type %s",
-		                        vector.GetType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("StringVector::GetStringBuffer - vector is not of internal type VARCHAR but of type ",
+		                        vector.GetType().ToString()));
 	}
 	// check if the main buffer is a VectorStringBuffer
 	if (!vector.GetBufferRef()) {
 		vector.SetBuffer(make_buffer<VectorStringBuffer>(nullptr, count_t(0)));
 	}
 	if (vector.Buffer().GetBufferType() != VectorBufferType::STRING_BUFFER) {
-		throw InternalException(
-		    "StringVector::GetStringBuffer called on a vector - but that vector does NOT have a string buffer");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("StringVector::GetStringBuffer called on a vector - but that vector does NOT have a string buffer"));
 	}
 	return vector.BufferMutable().Cast<VectorStringBuffer>();
 }

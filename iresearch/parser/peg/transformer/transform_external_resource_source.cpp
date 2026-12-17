@@ -55,9 +55,10 @@ PEGTransformerFactory::TransformConnectToExternalResource(PEGTransformer &transf
 	auto result = std::make_unique<ConnectStatement>();
 	auto info = std::make_unique<ConnectInfo>();
 	if (attach_options && external_resource_source->reference_name.empty()) {
-		throw ParserException("CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE: the option list belongs to the resource, so "
-		                      "the connection cannot take one of its own. Use `ATTACH TO NEW TEMPORARY EXTERNAL "
-		                      "RESOURCE ... AS <name> (options); CONNECT <name>;` instead");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE: the option list belongs to the resource, so "
+		                        "the connection cannot take one of its own. Use `ATTACH TO NEW TEMPORARY EXTERNAL "
+		                        "RESOURCE ... AS <name> (options); CONNECT <name>;` instead"));
 	}
 	info->external_resource = std::move(external_resource_source);
 	if (attach_options) {

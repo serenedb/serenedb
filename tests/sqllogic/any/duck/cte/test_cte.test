@@ -40,7 +40,7 @@ with cte1 as (select i as j from a), cte2 as (select ref.j as k from cte1 as ref
 43
 
 # duplicate CTE alias
-statement error
+statement error (42712)
 with cte1 as (select 42), cte1 as (select 42) select * FROM cte1;
 
 # multiple uses of same CTE
@@ -204,15 +204,15 @@ SELECT * FROM t ORDER BY b;
 7
 
 # reference to CTE before its actually defined, can't with ALTERNATIVE_VERIFY because everything gets materialized
-statement error Table with name cte1 does not exist!
+statement error (42P01) Table with name cte1 does not exist!
 with cte3 as (select ref2.j as i from cte1 as ref2), cte1 as (Select i as j from a), cte2 as (select ref.j+1 as k from cte1 as ref) select * from cte2 union all select * FROM cte3;
 
-statement error
+statement error (42703)
 WITH t(x) AS (SELECT x)
 SELECT *
 FROM  range(10) AS _(x), LATERAL (SELECT * FROM t);
 
-statement error
+statement error (42703)
 WITH cte AS (SELECT x)
 SELECT b.x
 FROM (SELECT 1) _(x), LATERAL (SELECT * FROM cte) b(x)

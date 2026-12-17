@@ -79,37 +79,37 @@ SELECT i,
        (CASE WHEN i = 1000 THEN 1 ELSE 0 END)::UINTEGER AS u
 FROM generate_series(0, 4999) g(i);
 
-statement error
+statement error (22003)
 SELECT sum(-t) FROM unary_minus_min;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT sum(-s) FROM unary_minus_min;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT sum(-n) FROM unary_minus_min;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-b) FROM unary_minus_min;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-h) FROM unary_minus_min;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-u) FROM unary_minus_min;
 ----
 db error: ERROR: Overflow in negation of numeric value!
@@ -151,7 +151,7 @@ SELECT sum(x) AS after FROM (SELECT -n AS x FROM unary_minus_min WHERE i > 1000)
 after
 -198000
 
-statement error
+statement error (22003)
 SELECT sum(x) FROM (SELECT -n AS x FROM unary_minus_min WHERE i >= 1000) q;
 ----
 db error: ERROR: Overflow in negation of numeric value!
@@ -195,13 +195,13 @@ SELECT -(-128)::TINYINT AS t, -(-32768)::SMALLINT AS s, -(-2147483648)::INTEGER 
 t	s	n	b
 128	32768	2147483648	9223372036854775808
 
-statement error
+statement error (22003)
 SELECT -x FROM (VALUES ((-128)::TINYINT)) v(x);
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT -x FROM (VALUES (5::UINTEGER)) v(x);
 ----
 db error: ERROR: Overflow in negation of numeric value!
@@ -253,37 +253,37 @@ FROM unary_minus_unsigned WHERE u8 = 0;
 u8	u16	u32	u64	u128
 0	0	0	0	0
 
-statement error
+statement error (22003)
 SELECT -(5::UTINYINT);
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-u8) FROM unary_minus_unsigned;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-u16) FROM unary_minus_unsigned;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-u32) FROM unary_minus_unsigned;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-u64) FROM unary_minus_unsigned;
 ----
 db error: ERROR: Overflow in negation of numeric value!
 
 
-statement error
+statement error (22003)
 SELECT max(-u128) FROM unary_minus_unsigned;
 ----
 db error: ERROR: Overflow in negation of numeric value!

@@ -9,35 +9,35 @@ statement ok
 INSERT INTO issue10855 VALUES (0, 1), (1, 2), (2, 3),;
 
 # Ascending
-statement error Invalid RANGE FOLLOWING value
+statement error (22013) Invalid RANGE FOLLOWING value
 SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN 1 PRECEDING AND -1 FOLLOWING) 
 FROM issue10855
 
-statement error Invalid RANGE FOLLOWING value
+statement error (22013) Invalid RANGE FOLLOWING value
 SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN -1 FOLLOWING AND 1 FOLLOWING) 
 FROM issue10855
 
-statement error Invalid RANGE PRECEDING value
+statement error (22013) Invalid RANGE PRECEDING value
 SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN -1 PRECEDING AND 1 FOLLOWING) 
 FROM issue10855
 
-statement error Invalid RANGE PRECEDING value
+statement error (22013) Invalid RANGE PRECEDING value
 SELECT i, v, sum(v) OVER (ORDER BY i RANGE BETWEEN 1 PRECEDING AND -1 PRECEDING) 
 FROM issue10855
 
 # Descending
-statement error Invalid RANGE FOLLOWING value
+statement error (22013) Invalid RANGE FOLLOWING value
 SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN 1 PRECEDING AND -1 FOLLOWING) 
 FROM issue10855
 
-statement error Invalid RANGE FOLLOWING value
+statement error (22013) Invalid RANGE FOLLOWING value
 SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN -1 FOLLOWING AND 1 FOLLOWING) 
 FROM issue10855
 
-statement error Invalid RANGE PRECEDING value
+statement error (22013) Invalid RANGE PRECEDING value
 SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN -1 PRECEDING AND 1 FOLLOWING) 
 FROM issue10855
 
-statement error Invalid RANGE PRECEDING value
+statement error (22013) Invalid RANGE PRECEDING value
 SELECT i, v, sum(v) OVER (ORDER BY i DESC RANGE BETWEEN 1 PRECEDING AND -1 PRECEDING) 
 FROM issue10855

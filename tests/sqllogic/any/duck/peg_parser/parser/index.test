@@ -20,13 +20,13 @@ CALL check_peg_parser($TEST_PEG_PARSER$DROP INDEX s.i_index;$TEST_PEG_PARSER$);
 statement ok
 CREATE TABLE create_index_syntax(a INTEGER, b INTEGER);
 
-statement error
+statement error (42601)
 CREATE INDEX duplicate_index_list ON create_index_syntax(a) (b);
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (42601)
 CREATE INDEX missing_index_list ON create_index_syntax;
 ----
 <REGEX>:.*syntax error.*

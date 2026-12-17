@@ -175,7 +175,8 @@ public:
 		case JSONValueType::RAW:
 			return LogicalTypeId::DOUBLE;
 		default:
-			throw InternalException("Unexpected JSON value type in ValTypeToLogicalTypeId");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unexpected JSON value type in ValTypeToLogicalTypeId"));
 		}
 	}
 
@@ -216,7 +217,8 @@ public:
 	}
 	static void ThrowParseError(const char *data, idx_t length, const JSONParseError &error,
 	                            std::string_view extra = {}) {
-		throw InvalidInputException(FormatParseError(data, length, error, extra));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG(FormatParseError(data, length, error, extra)));
 	}
 	static inline string_t WriteDocument(JSONTreeParser &parser, const string_t &input, JSONStringWriter &writer,
 	                                     Vector &vector) {

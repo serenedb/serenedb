@@ -28,7 +28,8 @@ static void TransformServerOptionsInto(PEGTransformer &transformer, ListParseRes
 		auto opt_value = transformer.Transform<std::string>(elem_pr.GetChild(1));
 		auto [_, inserted] = options.emplace(opt_name, std::move(opt_value));
 		if (!inserted) {
-			throw InvalidInputException("conflicting or redundant options: \"%s\" specified more than once", opt_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("conflicting or redundant options: \"", opt_name, "\" specified more than once"));
 		}
 	}
 }

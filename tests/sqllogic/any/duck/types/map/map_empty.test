@@ -11,5 +11,10 @@ Binder Error: STAR expression is only allowed as the root element of an expressi
 
 # DUCKDB_ERROR: Binder Error: STAR expression is only allowed as the root element of an expression. Use COLUMNS(*) instead.
 skipif duckdb
-statement error
+skipif pg-wire-extended
+statement error (42P02)
+SELECT DISTINCT MAP { * : ? IN ( SELECT TRUE ) } ;
+
+onlyif pg-wire-extended
+statement error (0A000)
 SELECT DISTINCT MAP { * : ? IN ( SELECT TRUE ) } ;

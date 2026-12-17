@@ -49,7 +49,7 @@ commit
 # Re-applying con1 would leave (1, 'a2') behind — a row its predicate covers —
 # so under serializable it must abort rather than retry.
 connection con1
-statement error conflicts with a concurrent commit
+statement error (40001) conflicts with a concurrent commit
 commit
 
 # Nothing from con1 landed; con2's append is intact.

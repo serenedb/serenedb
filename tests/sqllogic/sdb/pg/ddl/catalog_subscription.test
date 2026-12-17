@@ -1,10 +1,10 @@
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION;
 ----
 db error: ERROR: syntax error at or near ";"
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_sub CONNECTION 'host=localhost dbname=mydb';
 ----
 db error: ERROR: syntax error at or near ";"
@@ -27,7 +27,7 @@ subname	subenabled	subslotname	subpublications
 cs_sub	f	cs_sub	{cs_pub}
 
 
-statement error
+statement error (42710)
 CREATE SUBSCRIPTION cs_sub CONNECTION 'host=localhost dbname=mydb' PUBLICATION cs_pub WITH (connect = false);
 ----
 db error: ERROR: subscription "cs_sub" already exists
@@ -44,67 +44,67 @@ subname	subenabled	subslotname	subpublications
 cs_multi	f	cs_slot	{pub1,pub2}
 
 
-statement error
+statement error (42710)
 CREATE SUBSCRIPTION cs_dup CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1, pub1 WITH (connect = false);
 ----
 db error: ERROR: publication name "pub1" used more than once
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (bogus = true);
 ----
 db error: ERROR: unrecognized subscription parameter: "bogus"
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (binary = maybe);
 ----
 db error: ERROR: binary requires a Boolean value
 
 
-statement error
+statement error (22023)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (origin = 'bogus');
 ----
 db error: ERROR: unrecognized origin value: "bogus"
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, enabled = true);
 ----
 db error: ERROR: connect = false and enabled = true are mutually exclusive options
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, copy_data = true);
 ----
 db error: ERROR: connect = false and copy_data = true are mutually exclusive options
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (slot_name = NONE);
 ----
 db error: ERROR: subscription with slot_name = NONE must also set enabled = false
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (slot_name = NONE, enabled = false);
 ----
 db error: ERROR: subscription with slot_name = NONE must also set create_slot = false
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, streaming = sometimes);
 ----
 db error: ERROR: streaming requires a Boolean value or "parallel"
 
 
-statement error
+statement error (0A000)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, two_phase = true);
 ----
 db error: ERROR: two_phase = true is not supported
 
 
-statement error
+statement error (22023)
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, synchronous_commit = 'sometimes');
 ----
 db error: ERROR: invalid value for parameter "synchronous_commit": "sometimes"
@@ -128,7 +128,7 @@ no_slot	subenabled
 t	f
 
 
-statement error
+statement error (55000)
 ALTER SUBSCRIPTION cs_none ENABLE;
 ----
 db error: ERROR: cannot enable subscription that does not have a slot name
@@ -145,7 +145,7 @@ subbinary	suborigin	subdisableonerr	subsynccommit	subrunasowner	subfailover	subp
 t	none	t	remote_apply	t	t	t	p	d
 
 
-statement error
+statement error (22023)
 CREATE SUBSCRIPTION cs_hidden CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, slot_name = NONE, synchronous_commit = 'YES');
 ----
 db error: ERROR: invalid value for parameter "synchronous_commit": "yes"
@@ -157,7 +157,7 @@ SELECT subsynccommit FROM pg_subscription WHERE subname = 'cs_hidden';
 subsynccommit
 
 
-statement error
+statement error (42704)
 DROP SUBSCRIPTION cs_hidden;
 ----
 db error: ERROR: subscription "cs_hidden" does not exist
@@ -251,19 +251,19 @@ subsynccommit	subrunasowner	subfailover	subbinary	substream
 on	t	f	f	f
 
 
-statement error
+statement error (08006)
 ALTER SUBSCRIPTION cs_defaults SET (failover = true);
 ----
 db error: ERROR: subscription "cs_defaults" could not connect to the publisher: <slt:ignore>
 
 
-statement error
+statement error (55000)
 ALTER SUBSCRIPTION cs_none SET (failover = true);
 ----
 db error: ERROR: cannot set option "failover" for a subscription that does not have a slot name
 
 
-statement error
+statement error (42601)
 ALTER SUBSCRIPTION cs_defaults SET (copy_data = true);
 ----
 db error: ERROR: unrecognized subscription parameter: "copy_data"
@@ -302,13 +302,13 @@ subpublications
 {pub1,extra_pub}
 
 
-statement error
+statement error (42710)
 ALTER SUBSCRIPTION cs_defaults ADD PUBLICATION extra_pub WITH (refresh = false);
 ----
 db error: ERROR: publication "extra_pub" is already in subscription "cs_defaults"
 
 
-statement error
+statement error (55000)
 ALTER SUBSCRIPTION cs_defaults ADD PUBLICATION another_pub;
 ----
 db error: ERROR: ALTER SUBSCRIPTION with refresh is not allowed for disabled subscriptions
@@ -326,13 +326,13 @@ subpublications
 {extra_pub}
 
 
-statement error
+statement error (42P17)
 ALTER SUBSCRIPTION cs_defaults DROP PUBLICATION missing_pub WITH (refresh = false);
 ----
 db error: ERROR: publication "missing_pub" is not in subscription "cs_defaults"
 
 
-statement error
+statement error (42P17)
 ALTER SUBSCRIPTION cs_defaults DROP PUBLICATION extra_pub WITH (refresh = false);
 ----
 db error: ERROR: cannot drop all the publications from a subscription
@@ -349,7 +349,7 @@ subpublications
 {only_pub,second_pub}
 
 
-statement error
+statement error (55000)
 ALTER SUBSCRIPTION cs_defaults REFRESH PUBLICATION;
 ----
 db error: ERROR: ALTER SUBSCRIPTION ... REFRESH is not allowed for disabled subscriptions
@@ -373,7 +373,7 @@ same	later
 t	t
 
 
-statement error
+statement error (22P02)
 SELECT subskiplsn = 'not-an-lsn' FROM pg_subscription;
 ----
 db error: ERROR: invalid input syntax for type pg_lsn: "not-an-lsn"
@@ -390,7 +390,7 @@ subskiplsn
 0/0
 
 
-statement error
+statement error (22P02)
 ALTER SUBSCRIPTION cs_defaults SKIP (lsn = 'not-an-lsn');
 ----
 db error: ERROR: invalid input syntax for type pg_lsn: "not-an-lsn"
@@ -407,7 +407,7 @@ subname
 cs_renamed
 
 
-statement error
+statement error (42710)
 ALTER SUBSCRIPTION cs_renamed RENAME TO cs_sub;
 ----
 db error: ERROR: subscription "cs_sub" already exists
@@ -466,7 +466,7 @@ statement ok
 DROP ROLE cs_owner;
 
 
-statement error
+statement error (42704)
 ALTER SUBSCRIPTION cs_missing ENABLE;
 ----
 db error: ERROR: subscription "cs_missing" does not exist
@@ -495,7 +495,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (25001)
 DROP SUBSCRIPTION cs_renamed;
 ----
 db error: ERROR: DROP SUBSCRIPTION cannot run inside a transaction block
@@ -509,7 +509,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (25001)
 CREATE SUBSCRIPTION cs_txn CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1;
 ----
 db error: ERROR: CREATE SUBSCRIPTION ... WITH (create_slot = true) cannot run inside a transaction block
@@ -546,13 +546,13 @@ statement ok
 DROP SUBSCRIPTION IF EXISTS cs_none;
 
 
-statement error
+statement error (42704)
 DROP SUBSCRIPTION cs_none;
 ----
 db error: ERROR: subscription "cs_none" does not exist
 
 
-statement error
+statement error (08006)
 DROP SUBSCRIPTION cs_sub;
 ----
 db error: ERROR: could not connect to publisher when attempting to drop replication slot "cs_sub": <slt:ignore>

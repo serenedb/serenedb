@@ -114,7 +114,9 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 	auto result = std::make_unique<InsertQueryNode>();
 	result->qualified_name = qualified_name;
+	result->table_location = table_location;
 	result->columns = columns;
+	result->column_locations = column_locations;
 	result->default_values = default_values;
 	result->column_order = column_order;
 	if (select_statement) {

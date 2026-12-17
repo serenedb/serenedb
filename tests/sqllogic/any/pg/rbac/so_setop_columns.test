@@ -68,7 +68,7 @@ av
 
 # Left leg projects so_alpha.secret (ungranted) -> refused.
 connection c_union2 user=so_vedernikoff password=so_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT secret FROM so_alpha UNION SELECT bv FROM so_beta;
 ----
 db error: ERROR: permission denied for table so_alpha<slt:ignore>
@@ -76,7 +76,7 @@ db error: ERROR: permission denied for table so_alpha<slt:ignore>
 
 # Right leg projects so_beta.hidden (ungranted) -> refused.
 connection c_union3 user=so_vedernikoff password=so_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT av FROM so_alpha UNION SELECT hidden FROM so_beta;
 ----
 db error: ERROR: permission denied for table so_beta<slt:ignore>
@@ -94,7 +94,7 @@ av
 
 # Left leg projects the ungranted secret -> refused.
 connection c_int2 user=so_vedernikoff password=so_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT secret FROM so_alpha INTERSECT SELECT bv FROM so_beta;
 ----
 db error: ERROR: permission denied for table so_alpha<slt:ignore>
@@ -114,7 +114,7 @@ av
 
 # Right leg projects the ungranted hidden -> refused.
 connection c_exc2 user=so_vedernikoff password=so_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT av FROM so_alpha EXCEPT SELECT hidden FROM so_beta;
 ----
 db error: ERROR: permission denied for table so_beta<slt:ignore>
@@ -136,7 +136,7 @@ av
 
 # ALL does not relax the column check: ungranted left leg -> refused.
 connection c_uall2 user=so_vedernikoff password=so_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT secret FROM so_alpha UNION ALL SELECT bv FROM so_beta;
 ----
 db error: ERROR: permission denied for table so_alpha<slt:ignore>
@@ -147,7 +147,7 @@ db error: ERROR: permission denied for table so_alpha<slt:ignore>
 # (A UNION B) INTERSECT C where C projects the ungranted secret -> refused,
 # even though the inner UNION is entirely granted.
 connection c_nest user=so_vedernikoff password=so_vedernikoff_pw
-statement error
+statement error (42501)
 (SELECT av FROM so_alpha UNION SELECT bv FROM so_beta) INTERSECT SELECT secret FROM so_alpha;
 ----
 db error: ERROR: permission denied for table so_alpha<slt:ignore>

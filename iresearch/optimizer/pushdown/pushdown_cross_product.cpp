@@ -19,7 +19,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(std::uniqu
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
 		break;
 	default:
-		throw InternalException("Unsupported join type for cross product push down");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported join type for cross product push down"));
 	}
 	irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
 	if (!filters.empty()) {

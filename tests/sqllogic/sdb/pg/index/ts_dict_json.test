@@ -69,7 +69,7 @@ statement ok
 CREATE INDEX tdj_view_idx ON tdj_view USING inverted(id, j tdj_kw)
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(j) FROM tdj_view_idx WHERE length(j) > 3
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms

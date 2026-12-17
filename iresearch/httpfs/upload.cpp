@@ -22,6 +22,7 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 
 #include <cstring>
 #include <iresearch/common/exception.hpp>
@@ -70,33 +71,37 @@ UploadConfig UploadConfig::Create(const UploadPolicy& policy,
                                   uint64_t max_file_size, uint64_t max_parts) {
   if (policy.min_part == 0 || policy.max_part < policy.min_part ||
       policy.max_parts == 0) {
-    throw duckdb::InvalidConfigurationException(
-      "Invalid multipart upload policy");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid multipart upload policy"));
   }
   if (policy.adaptive &&
       (policy.min_part % kBlock != 0 || policy.max_part % kBlock != 0)) {
-    throw duckdb::InvalidConfigurationException(
-      "Adaptive multipart upload part sizes must be block aligned");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Adaptive multipart upload part sizes must be block aligned"));
   }
   if (max_file_size == 0) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize must be greater than zero");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("s3_uploader_max_filesize must be greater than zero"));
   }
   if (max_parts == 0 || max_parts > policy.max_parts) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_parts_per_file must be between 1 and %llu",
-      static_cast<unsigned long long>(policy.max_parts));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("s3_uploader_max_parts_per_file must be between 1 and ",
+              policy.max_parts));
   }
   const auto required =
     max_file_size / max_parts + (max_file_size % max_parts != 0);
   if (required > policy.max_part) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize exceeds the size supported by "
-      "s3_uploader_max_parts_per_file");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("s3_uploader_max_filesize exceeds the size "
+                            "supported by s3_uploader_max_parts_per_file"));
   }
   if (policy.max_object != 0 && max_file_size > policy.max_object) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize exceeds the provider's maximum object size");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("s3_uploader_max_filesize exceeds the provider's "
+                            "maximum object size"));
   }
   UploadConfig result{
     .max_file_size = max_file_size,
@@ -209,9 +214,15 @@ void Upload::Throw(const Failure& failure) {
   if (!failure.abort) {
     failure.primary->Throw();
   }
+  auto message =
+    absl::StrCat(failure.primary->RawMessage(), "\n\nAdditionally, ",
+                 failure.abort->RawMessage());
+  if (failure.primary->Type() == duckdb::ExceptionType::INVALID) {
+    THROW_SQL_ERROR(ERR_CODE(failure.primary->Code()),
+                    ERR_MSG(std::move(message)));
+  }
   throw duckdb::Exception(failure.primary->ExtraInfo(), failure.primary->Type(),
-                          failure.primary->RawMessage() + "\n\nAdditionally, " +
-                            failure.abort->RawMessage());
+                          message);
 }
 
 void Upload::AwaitFailed() noexcept {
@@ -384,7 +395,8 @@ void Upload::Release() {
 void Upload::Fail(duckdb::ErrorData error, bool ambiguous) {
   Latch(std::move(error), ambiguous);
   Release();
-  throw duckdb::InternalException("A failed upload did not rethrow its error");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("A failed upload did not rethrow its error"));
 }
 
 void Upload::ThrowIfFailed() {

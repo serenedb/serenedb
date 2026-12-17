@@ -30,16 +30,16 @@ SELECT * FROM tbl WHERE COLUMNS(['col1', 'col2']) >= 2 AND COLUMNS(['col1', 'col
 ----
 3	200	0
 
-statement error nonexistent
+statement error (42703) nonexistent
 SELECT * FROM tbl WHERE COLUMNS(['nonexistent']) >= 2 ORDER BY ALL
 
-statement error empty set of columns
+statement error (42703) empty set of columns
 SELECT * FROM tbl WHERE COLUMNS(* EXCLUDE (col1, col2, col3)) >= 2 ORDER BY ALL
 
-statement error STAR expression is not allowed in the WHERE clause
+statement error (42601) STAR expression is not allowed in the WHERE clause
 SELECT * FROM tbl WHERE * ORDER BY ALL
 
-statement error
+statement error (0A000)
 SELECT * FROM tbl WHERE * >= 2 ORDER BY ALL
 ----
 <slt:ignore>Use COLUMNS(*) instead<slt:ignore>

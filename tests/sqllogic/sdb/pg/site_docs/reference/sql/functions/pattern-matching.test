@@ -480,13 +480,13 @@ SELECT
 options_third	options_fourth	no_such_group	unused_group
 ORD-1042	1042	(empty)	(empty)
 
-statement error
+statement error (22023)
 SELECT regexp_extract('ORD-1042', '(\d+)', 10);
 ----
 db error: ERROR: Group index must be between 0 and 9!
 
 
-statement error
+statement error (42P10)
 SELECT regexp_extract(body, '(\d+)', id)
 FROM messages;
 ----
@@ -527,7 +527,7 @@ ip	method	path	status
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SELECT regexp_extract('2024-03-15', '(\d+)-(\d+)', ['year', 'month', 'day']);
 ----
 db error: ERROR: Not enough capturing groups (2) for provided names (3)
@@ -545,7 +545,7 @@ SELECT
 fewer_names	no_match	null_text	with_options
 (2024,03)	("","","")	NULL	(ORD,1)
 
-statement error
+statement error (42P10)
 SELECT regexp_extract('2024-03-15', body, ['year'])
 FROM messages;
 ----
@@ -597,7 +597,7 @@ SELECT
 with_options	unused_group	no_match
 {ORD-1,ord-2}	{ORD,NULL}	{}
 
-statement error
+statement error (22023)
 SELECT regexp_extract_all('ORD-1', '(ORD)', 2);
 ----
 db error: ERROR: Pattern has 1 groups. Cannot access group 2
@@ -713,7 +713,7 @@ SELECT regexp_replace('abcdefghijkl', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)', '\10'
 one_digit
 a0l
 
-statement error
+statement error (42883)
 SELECT regexp_replace('abcabc', 'b', 'x', 1, 2);
 ----
 db error: ERROR: No function matches the given name and argument types 'regexp_replace(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL, INTEGER_LITERAL, INTEGER_LITERAL)'. You might need to add explicit type casts.
@@ -790,7 +790,7 @@ WHERE m.body IS NULL;
 parts
 0
 
-statement error
+statement error (42883)
 SELECT *
 FROM regexp_split_to_table('1a2A3', 'a', 'i');
 ----
@@ -882,25 +882,25 @@ SELECT
 whole_pattern	rest_of_pattern	one_group	ungreedy
 t	t	f	<b>
 
-statement error
+statement error (22023)
 SELECT regexp_like('ORD', 'ord', 'x');
 ----
 db error: ERROR: Unrecognized Regex option x
 
 
-statement error
+statement error (22023)
 SELECT regexp_like('ORD', 'ord', 'g');
 ----
 db error: ERROR: Option 'g' (global replace) is only valid for regexp_replace
 
 
-statement error
+statement error (22004)
 SELECT regexp_like('ORD', 'ord', NULL);
 ----
 db error: ERROR: Regex options field must not be NULL
 
 
-statement error
+statement error (42P10)
 SELECT regexp_like('ORD', 'ord', body)
 FROM messages;
 ----
@@ -990,7 +990,7 @@ plain_constant	escape_constant
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (2201B)
 SELECT 'ORD-1042' ~ 'ORD-(\d+';
 ----
 db error: ERROR: invalid regular expression: missing ): ORD-(\d+
@@ -1013,7 +1013,7 @@ rule_id	matches
 
 # DOCS_TEST_END
 
-statement error
+statement error (2201B)
 SELECT
     rule_id,
     'ORD-1042' ~ pattern AS matches
@@ -1022,13 +1022,13 @@ FROM (VALUES (1, 'ORD-\d+'), (2, 'ORD-(\d+')) AS rules(rule_id, pattern);
 db error: ERROR: invalid regular expression: missing ): ORD-(\d+
 
 
-statement error
+statement error (2201B)
 SELECT 'a' ~ ('(' || repeat('\pL{500}|', 400) || 'a)');
 ----
 db error: ERROR: invalid regular expression: pattern too large - compile failed
 
 
-statement error
+statement error (42883)
 SELECT 1042 ~ '\d+';
 ----
 db error: ERROR: No function matches the given name and argument types 'regexp_matches(INTEGER_LITERAL, STRING_LITERAL)'. You might need to add explicit type casts.
@@ -1047,7 +1047,7 @@ t
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (2201B)
 SELECT 'hello' ~ '(\w)\1';
 ----
 db error: ERROR: invalid regular expression: invalid escape sequence: \1
@@ -1057,7 +1057,7 @@ db error: ERROR: invalid regular expression: invalid escape sequence: \1
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (2201B)
 SELECT regexp_extract('40 EUR', '\d+(?= EUR)');
 ----
 db error: ERROR: invalid regular expression: invalid perl operator: (?=
@@ -1071,43 +1071,43 @@ amount
 
 # DOCS_TEST_END
 
-statement error
+statement error (2201B)
 SELECT '40 EUR' ~ '\d+ (?!EUR)';
 ----
 db error: ERROR: invalid regular expression: invalid perl operator: (?!
 
 
-statement error
+statement error (2201B)
 SELECT '40 EUR' ~ '(?<=40 )EUR';
 ----
 db error: ERROR: invalid regular expression: invalid perl operator: (?<=
 
 
-statement error
+statement error (2201B)
 SELECT '40 EUR' ~ '(?<!40 )EUR';
 ----
 db error: ERROR: invalid regular expression: invalid perl operator: (?<!
 
 
-statement error
+statement error (2201B)
 SELECT 'one two' ~ '\mtwo\M';
 ----
 db error: ERROR: invalid regular expression: invalid escape sequence: \m
 
 
-statement error
+statement error (2201B)
 SELECT 'one two' ~ '\ytwo\y';
 ----
 db error: ERROR: invalid regular expression: invalid escape sequence: \y
 
 
-statement error
+statement error (2201B)
 SELECT 'one two' ~ 'two\Z';
 ----
 db error: ERROR: invalid regular expression: invalid escape sequence: \Z
 
 
-statement error
+statement error (2201B)
 SELECT 'a' ~ 'a{1001}';
 ----
 db error: ERROR: invalid regular expression: invalid repetition size: {1001}

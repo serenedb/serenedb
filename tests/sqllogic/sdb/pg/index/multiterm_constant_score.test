@@ -764,7 +764,7 @@ id	score
 2	2
 
 
-statement error
+statement error (0A000)
 SELECT id FROM mcs_nums_idx
 WHERE nums @@ ts_between(1, 100, true, true)::score('bm25(1.2, 0.75)');
 ----
@@ -783,7 +783,7 @@ id	score
 2	1
 
 
-statement error
+statement error (0A000)
 SELECT id FROM mcs_nums_idx
 WHERE nums @@ ts_between(1, 100, true, true)::merge('sum');
 ----

@@ -23,8 +23,9 @@ IcebergAuthorizationType IcebergAuthorization::TypeFromString(const std::string 
 	for (const auto &it : mapping) {
 		accepted_options.insert(it.first);
 	}
-	throw InvalidConfigurationException("'authorization_type' '%s' is not supported, valid options are: %s", type,
-	                                    absl::StrJoin(accepted_options, ", "));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("'authorization_type' '", type,
+	                        "' is not supported, valid options are: ", absl::StrJoin(accepted_options, ", ")));
 }
 
 void IcebergAuthorization::ParseExtraHttpHeaders(const Value &headers_value,

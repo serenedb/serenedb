@@ -10,11 +10,6 @@ else is flattened through a lossy per-type mapping. Server code must not
 Sanctioned exceptions:
   - `throw;`                            -- a bare rethrow keeps the original
   - `throw irs::SqlException{...}`      -- the typed wire exception itself
-  - `throw duckdb::NotImplementedException` -- DuckDB catches this exact type
-    to decide a plan is not serializable (logical_operator.cpp,
-    LogicalOperator::Serialize and ToString), so our table function's
-    serialize / deserialize callbacks must raise it for the fallback to run;
-    anything else aborts the query instead
   - `throw duckdb::ParameterNotResolvedException` -- DuckDB's planner catches
     this exact type (planner.cpp, Planner::CreatePlan) and binds the prepared
     statement again once the parameter values are known, so a bind callback
@@ -44,7 +39,6 @@ COMMENT_RE = re.compile(r"//.*$|/\*.*?\*/")
 THROW_RE = re.compile(r"\bthrow\b\s*(?P<rest>[^\s;]*)")
 ALLOWED_EXPRS = (
     "irs::SqlException",
-    "duckdb::NotImplementedException",
     "duckdb::ParameterNotResolvedException",
 )
 
@@ -97,7 +91,6 @@ def main() -> int:
             "sqlstate survives to the client "
             "(iresearch/utils/pg/sql_exception_macro.hpp). Sanctioned: bare `throw;`, "
             "`throw irs::SqlException{...}`, "
-            "`throw duckdb::NotImplementedException`, "
             "`throw duckdb::ParameterNotResolvedException`, and the allowlisted "
             "subsystems in scripts/check_no_raw_throw.py.",
             file=sys.stderr,

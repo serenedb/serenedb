@@ -52,14 +52,14 @@ wal_retrieve_retry_interval
 
 
 skipif pg-wire-extended
-statement error
+statement error (22023)
 SET wal_receiver_timeout = 'soon';
 ----
 db error: ERROR: invalid value for parameter "wal_receiver_timeout": "soon"
 
 
 skipif pg-wire-extended
-statement error
+statement error (22023)
 SET wal_receiver_status_interval = '1 fortnight';
 ----
 db error: ERROR: invalid value for parameter "wal_receiver_status_interval": "1 fortnight"
@@ -91,7 +91,7 @@ CREATE ROLE subset_plain LOGIN PASSWORD 'subset_pw';
 
 connection plain user=subset_plain password=subset_pw
 skipif pg-wire-extended
-statement error
+statement error (42501)
 SET wal_receiver_timeout = '30s';
 ----
 db error: ERROR: permission denied to set parameter "wal_receiver_timeout"
@@ -100,7 +100,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value
 
 connection plain user=subset_plain password=subset_pw
 skipif pg-wire-extended
-statement error
+statement error (42501)
 SET max_sync_workers_per_subscription = 4;
 ----
 db error: ERROR: permission denied to set parameter "max_sync_workers_per_subscription"

@@ -6,7 +6,7 @@ control substitution on
 # description: Exhaustive setting tests
 
 # debug_window_mode
-statement error
+statement error (22023)
 SET debug_window_mode='unknown';
 ----
 <REGEX>:.*unrecognized value.*
@@ -23,14 +23,14 @@ SELECT * FROM sdb_settings();
 
 endloop
 
-statement error
+statement error (22023)
 SET default_order='unknown';
 ----
 <REGEX>:.*Expected ASC or DESC.*
 
 
 # enable_external_access
-statement error
+statement error (55P02)
 SET enable_external_access=true
 ----
 <REGEX>:.*Cannot enable external access while database is running.*
@@ -50,7 +50,7 @@ SELECT * FROM sdb_settings();
 
 endloop
 
-statement error
+statement error (22023)
 SET enable_profiling='unknown';
 ----
 <REGEX>:.*is not a valid FORMAT argument.*
@@ -63,7 +63,7 @@ PRAGMA disable_print_progress_bar
 statement ok
 SET enable_progress_bar=true;
 
-statement error
+statement error (55P02)
 SET GLOBAL enable_progress_bar=true;
 ----
 <REGEX>:.*cannot be set globally.*
@@ -80,7 +80,7 @@ SELECT * FROM sdb_settings();
 
 endloop
 
-statement error
+statement error (22023)
 SET explain_output='unknown';
 ----
 <REGEX>:.*unrecognized value.*

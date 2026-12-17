@@ -7,7 +7,7 @@ SELECT COUNT(), COUNT(1), COUNT(*), COUNT(NULL), COUNT('hello'), COUNT(DATE '199
 ----
 1	1	1	0	1	1
 
-statement error
+statement error (42883)
 SELECT COUNT(1, 2)
 
 query
@@ -20,16 +20,16 @@ SELECT SUM(True)
 ----
 1
 
-statement error
+statement error (42725)
 SELECT SUM('hello')
 
-statement error
+statement error (42883)
 SELECT SUM(DATE '1992-02-02')
 
-statement error
+statement error (42883)
 SELECT SUM()
 
-statement error
+statement error (42883)
 SELECT SUM(1, 2)
 
 query
@@ -37,7 +37,7 @@ SELECT MIN(1), MIN(NULL), MIN(33.3), MIN('hello'), MIN(True), MIN(DATE '1992-02-
 ----
 1	NULL	33.3	hello	t	1992-02-02	2008-01-01 00:00:01
 
-statement error
+statement error (42883)
 SELECT MIN()
 
 query
@@ -50,7 +50,7 @@ SELECT MAX(1), MAX(NULL), MAX(33.3), MAX('hello'), MAX(True), MAX(DATE '1992-02-
 ----
 1	NULL	33.3	hello	t	1992-02-02	2008-01-01 00:00:01
 
-statement error
+statement error (42883)
 SELECT MAX()
 
 query
@@ -63,10 +63,10 @@ SELECT FIRST(1), FIRST(NULL), FIRST(33.3), FIRST('hello'), FIRST(True), FIRST(DA
 ----
 1	NULL	33.3	hello	t	1992-02-02	2008-01-01 00:00:01
 
-statement error
+statement error (42883)
 SELECT FIRST()
 
-statement error
+statement error (42883)
 SELECT FIRST(1, 2)
 
 query
@@ -74,10 +74,10 @@ SELECT LAST(1), LAST(NULL), LAST(33.3), LAST('hello'), LAST(True), LAST(DATE '19
 ----
 1	NULL	33.3	hello	t	1992-02-02	2008-01-01 00:00:01
 
-statement error
+statement error (42883)
 SELECT LAST()
 
-statement error
+statement error (42883)
 SELECT LAST(1, 2)
 
 query
@@ -85,10 +85,10 @@ SELECT AVG(1), AVG(NULL), AVG(33.3)
 ----
 1	NULL	33.3
 
-statement error
+statement error (42883)
 SELECT AVG(True)
 
-statement error
+statement error (42725)
 SELECT AVG('hello')
 
 query
@@ -96,10 +96,10 @@ SELECT AVG(DATE '1992-02-02')
 ----
 1992-02-02 00:00:00
 
-statement error
+statement error (42883)
 SELECT AVG()
 
-statement error
+statement error (42883)
 SELECT AVG(1, 2)
 
 query
@@ -112,10 +112,10 @@ SELECT STRING_AGG('hello', ' '), STRING_AGG('hello', NULL), STRING_AGG(NULL, ' '
 ----
 hello	NULL	NULL	NULL	(empty)
 
-statement error
+statement error (42883)
 SELECT STRING_AGG()
 
-statement error
+statement error (42883)
 SELECT STRING_AGG(1, 2, 3)
 
 statement ok

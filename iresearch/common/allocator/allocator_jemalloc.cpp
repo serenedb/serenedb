@@ -27,7 +27,7 @@ static std::string PurgeArenaString(idx_t arena_idx) {
 static void JemallocCTL(const char *name, void *old_ptr, size_t *old_len, void *new_ptr, size_t new_len) {
 	if (mallctl(name, old_ptr, old_len, new_ptr, new_len) != 0) {
 #ifdef DEBUG
-		throw InternalException("mallctl failed for setting \"%s\"", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("mallctl failed for setting \"", name, "\""));
 #endif
 	}
 }

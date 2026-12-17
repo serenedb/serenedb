@@ -63,10 +63,10 @@ COPY (SELECT substring(content, 1, 172) || '\xFB'::BLOB || substring(content, 17
 statement ok
 COPY (SELECT content FROM read_blob('${__TEST_DIR__}/ivpgb_bad.bin')) TO '${__TEST_DIR__}/ivpgb.bin' (FORMAT blob);
 
-statement error invalid field size
+statement error (22P04) invalid field size
 SELECT id, d FROM ivpgb_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
 
-statement error invalid field size
+statement error (22P04) invalid field size
 SELECT id, d FROM ivpgb_v ORDER BY id;
 
 statement ok

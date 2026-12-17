@@ -8,11 +8,11 @@ statement ok
 INSERT INTO amsr_t VALUES (1);
 
 
-statement error
+statement error (0A000)
 ATTACH ':memory:' AS amsr_mem (TYPE serenedb);
 
 
-statement error
+statement error (0A000)
 ATTACH '' AS amsr_nowal (TYPE serenedb);
 ----
 db error: ERROR: cannot attach "" as a SereneDB database: a SereneDB database is created with CREATE DATABASE

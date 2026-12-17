@@ -10,11 +10,24 @@ ROWS = "<recorded rows>"
 PART = "<part>"
 KEY_WIDTH = 16
 NEW_ERRORS = "SDB_RECORD_NEW_ERRORS"
+SQLSTATE = r"(?: \(([0-9A-Z]{5})\))?"
+ERROR_HEADER = re.compile(rf"(?:query|statement) error{SQLSTATE}")
+QUERY_ERROR = re.compile(rf"query error{SQLSTATE}(?: (.*))?")
+RECORDED_ERROR = re.compile(rf"error{SQLSTATE}\t")
 
 
 def multiline_error(block):
     start = head(block)
-    return block[start] in ("query error", "statement error") and "----" in block[start:]
+    return ERROR_HEADER.fullmatch(block[start]) is not None and "----" in block[start:]
+
+
+def error_header(sqlstate):
+    return f"error ({sqlstate})" if sqlstate else "error"
+
+
+def error_text(error):
+    sqlstate, message = error
+    return f"({sqlstate}) {message}" if sqlstate else message
 
 
 def blocks(text):
@@ -39,7 +52,8 @@ def blocks(text):
 
 
 def join(parts):
-    return "\n\n".join("\n".join(block) for block in parts) + "\n"
+    return "\n\n".join("\n".join([*block, ""] if multiline_error(block) else block)
+                       for block in parts) + "\n"
 
 
 def spots(block):
@@ -133,10 +147,11 @@ def parse(text):
         if not line:
             continue
         key, tab, rest = line.partition("\t")
+        error = RECORDED_ERROR.match(rest)
         if not tab:
             records[key] = ("rows", [])
-        elif rest.startswith("error\t"):
-            records[key] = ("error", unescape(rest[len("error\t"):]))
+        elif error:
+            records[key] = ("error", (error[1], unescape(rest[error.end():])))
         else:
             records[key] = ("values", rest.split("\t"))
     return records
@@ -156,7 +171,8 @@ def dump(records):
         if kind == "rows":
             lines.append("\n\t".join([key, *value]))
         elif kind == "error":
-            lines.append(f"{key}\terror\t{escape(value)}")
+            sqlstate, message = value
+            lines.append(f"{key}\t{error_header(sqlstate)}\t{escape(message)}")
         else:
             lines.append("\t".join([key, *value]))
     return "\n".join(lines) + "\n"
@@ -178,9 +194,11 @@ def fill(text, records):
             continue
         kind, values = found
         if kind == "error":
+            sqlstate, message = values
             start = head(block)
             sql = block[start + 1:block.index("----")]
-            out.append([*block[:start], "query error", *sql, "----", *values.split("\n"), ""])
+            out.append([*block[:start], f"query {error_header(sqlstate)}", *sql, "----",
+                        *message.split("\n")])
             continue
         if kind == "rows":
             line = table(block)
@@ -197,11 +215,19 @@ def fill(text, records):
 
 def error_of(block):
     start = head(block)
-    if block[start] == "query error":
-        return "\n".join(block[block.index("----") + 1:])
-    if block[start].startswith("query error "):
-        return unescape(block[start][len("query error "):])
-    return None
+    found = QUERY_ERROR.fullmatch(block[start])
+    if not found:
+        return None
+    if found[2] is not None:
+        return found[1], unescape(found[2])
+    return found[1], "\n".join(block[block.index("----") + 1:])
+
+
+def known(previous, error):
+    if previous is None or previous[0] != "error":
+        return False
+    sqlstate, message = previous[1]
+    return message == error[1] and sqlstate in (None, error[0])
 
 
 def record(text, overridden, target, previous, engine, shared):
@@ -274,7 +300,7 @@ def show(generator, keys):
             continue
         kind, value = records.get(key, ("missing", None))
         answer = ("not recorded" if kind == "missing" else
-                  f"error: {value}" if kind == "error" else
+                  f"error: {error_text(value)}" if kind == "error" else
                   "\n".join(value) if kind == "rows" else "\t".join(value))
         print(f"{key}\t{answer}\n{sql}\n")
 
@@ -307,9 +333,9 @@ def main(command, generator, target, engine="serenedb"):
               file=sys.stderr)
         return
     queries = dict(recorded(text))
-    fresh = [f"{key}\t{queries[key]}\n  {value}"
+    fresh = [f"{key}\t{queries[key]}\n  {error_text(value)}"
              for key, (kind, value) in records.items()
-             if kind == "error" and previous.get(key) != (kind, value)]
+             if kind == "error" and not known(previous.get(key), value)]
     if fresh and os.environ.get(NEW_ERRORS) != "1":
         sys.exit(f"{target} has queries that fail where {path} recorded "
                  f"something else; check them and record with "

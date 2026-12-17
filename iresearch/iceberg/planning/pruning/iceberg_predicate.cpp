@@ -139,7 +139,8 @@ static bool MatchBoundsConstant(const Value &constant, ExpressionType comparison
 	case IcebergTransformType::VOID:
 		return true;
 	default:
-		throw InvalidConfigurationException("Transform '%s' not implemented", transform.RawType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Transform '", transform.RawType(), "' not implemented"));
 	}
 }
 

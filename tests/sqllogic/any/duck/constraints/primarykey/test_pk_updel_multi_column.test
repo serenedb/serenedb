@@ -37,7 +37,7 @@ UPDATE test SET a = 15 WHERE a = 14;
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
 skipif duckdb
-statement error
+statement error (23505)
 UPDATE test SET a = 15 WHERE a = 14;
 
 
@@ -50,7 +50,7 @@ UPDATE test SET a = 4;
 
 # DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
 skipif duckdb
-statement error
+statement error (23505)
 UPDATE test SET a = 4;
 
 
@@ -99,7 +99,7 @@ INSERT INTO test VALUES (12, 'pandas');
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
 skipif duckdb
-statement error
+statement error (23505)
 INSERT INTO test VALUES (12, 'pandas');
 
 
@@ -128,7 +128,7 @@ SELECT * FROM test ORDER BY a;
 11	pandas
 13	pandas
 
-statement error
+statement error (23502)
 UPDATE test SET b = NULL WHERE a = 13;
 ----
 <REGEX>:.*NOT NULL constraint failed.*

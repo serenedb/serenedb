@@ -211,7 +211,8 @@ class Acceptor final
         break;
       }
       SDB_IF_FAILURE("acceptor_throw") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
       if constexpr (!kUnix) {
         // Sessions batch writes themselves (message::Buffer); Nagle on top only

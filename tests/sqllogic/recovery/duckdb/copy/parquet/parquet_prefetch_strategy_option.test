@@ -63,7 +63,7 @@ WHERE file_path LIKE '%force.parquet'
 statement ok
 CALL truncate_sdb_logs()
 
-statement error
+statement error (22023)
 SELECT * FROM read_parquet('${__TEST_DIR__}/force.parquet', prefetch_strategy='garbage')
 ----
 <REGEX>:.*Unrecognized prefetch_strategy.*

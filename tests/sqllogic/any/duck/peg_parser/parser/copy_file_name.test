@@ -86,13 +86,13 @@ SELECT count(*) FROM copy_file_name_result;
 # Every dot must be followed by a filename component.
 foreach direction TO FROM
 
-statement error
+statement error (42601)
 COPY copy_file_name ${direction} parity.csv. (FORMAT CSV);
 ----
 <slt:ignore>syntax error at or near "("<slt:ignore>
 
 
-statement error
+statement error (42601)
 COPY copy_file_name ${direction} parity. (FORMAT CSV);
 ----
 <slt:ignore>syntax error at or near "("<slt:ignore>

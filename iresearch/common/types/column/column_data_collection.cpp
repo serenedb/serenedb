@@ -938,8 +938,9 @@ ColumnDataCopyFunction ColumnDataCollection::GetCopyFunction(const LogicalType &
 		break;
 	}
 	default:
-		throw InternalException("Unsupported type %s for ColumnDataCollection::GetCopyFunction",
-		                        magic_enum::enum_name(type.InternalType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported type ", magic_enum::enum_name(type.InternalType()),
+		                        " for ColumnDataCollection::GetCopyFunction"));
 	}
 	result.function = function;
 	return result;
@@ -1208,7 +1209,8 @@ Value ColumnDataCollection::GetValue(idx_t column, idx_t index) const {
 	DataChunk chunk;
 	InitializeScanChunk(state, chunk);
 	if (!Seek(index, state, chunk)) {
-		throw InternalException("ColumnDataCollection::GetValue - row %llu is out of range", index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ColumnDataCollection::GetValue - row ", index, " is out of range"));
 	}
 	return chunk.GetValue(0, index - state.current_row_index);
 }
@@ -1221,7 +1223,8 @@ void ColumnDataCollection::Combine(ColumnDataCollection &other) {
 		return;
 	}
 	if (types != other.types) {
-		throw InternalException("Attempting to combine ColumnDataCollections with mismatching types");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempting to combine ColumnDataCollections with mismatching types"));
 	}
 	this->count += other.count;
 	this->segments.reserve(segments.size() + other.segments.size());
@@ -1234,7 +1237,8 @@ void ColumnDataCollection::Combine(ColumnDataCollection &other) {
 
 void ColumnDataCollection::Swap(ColumnDataCollection &other) {
 	if (types != other.types) {
-		throw InternalException("Attempting to swap ColumnDataCollections with mismatching types");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempting to swap ColumnDataCollections with mismatching types"));
 	}
 	std::swap(allocator, other.allocator);
 	std::swap(types, other.types);
@@ -1267,7 +1271,7 @@ void ColumnDataCollection::FetchChunk(idx_t chunk_idx, DataChunk &result) const 
 			return;
 		}
 	}
-	throw InternalException("Failed to find chunk in ColumnDataCollection");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to find chunk in ColumnDataCollection"));
 }
 
 //===--------------------------------------------------------------------===//

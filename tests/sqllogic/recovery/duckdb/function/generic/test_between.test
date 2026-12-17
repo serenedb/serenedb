@@ -251,7 +251,7 @@ FROM issue3588
 WHERE (SELECT 0) BETWEEN 0 AND issue3588.c0;
 
 # internal between function cannot be called by the user
-statement error cannot be called directly
+statement error (0A000) cannot be called directly
 SELECT "__between"(2,0,10)
 
 statement ok

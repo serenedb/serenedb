@@ -10,7 +10,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/query_location.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/expression/lambdaref_expression.hpp"
@@ -76,8 +76,6 @@ struct BindResult {
 	}
 	explicit BindResult(const Exception &ex) : error(ex) {
 	}
-	explicit BindResult(const std::string &error_msg) : error(ExceptionType::BINDER, error_msg) {
-	}
 	explicit BindResult(ErrorData error) : error(std::move(error)) {
 	}
 	explicit BindResult(std::unique_ptr<Expression> expr) : expression(std::move(expr)) {
@@ -85,9 +83,6 @@ struct BindResult {
 
 	bool HasError() const {
 		return error.HasError();
-	}
-	void SetError(const std::string &error_message) {
-		error = ErrorData(ExceptionType::BINDER, error_message);
 	}
 
 	std::unique_ptr<Expression> expression;
@@ -312,7 +307,7 @@ protected:
 	LogicalType ResolveCoalesceType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children);
 	LogicalType ResolveNotType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children);
 
-	BindResult BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message);
+	BindResult BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, int sqlstate, const std::string &message);
 
 	CatalogEntryLookup BindFunction(FunctionExpression &function);
 

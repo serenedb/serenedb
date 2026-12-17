@@ -108,7 +108,7 @@ ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_ro_$
 
 # DOCS_TEST_END
 
-statement error
+statement error (25006)
 INSERT INTO pg_ro_${__DATABASE__}.s${__DATABASE__}_shop.products VALUES (9, 'nine', 9.00);
 ----
 db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "pg_ro_<slt:ignore>" which is attached in read-only mode!

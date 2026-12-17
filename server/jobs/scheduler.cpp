@@ -180,25 +180,24 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
   const uint32_t max_depth =
     caller ? irs::GetIntSetting(*caller, "sdb_job_max_depth") : depth;
   if (depth > max_depth) {
-    return duckdb::ErrorData{
-      duckdb::ExceptionType::INVALID_INPUT,
-      absl::StrCat("Max job depth limit of ", max_depth,
-                   " exceeded. Use \"SET sdb_job_max_depth TO x\" to "
-                   "increase the maximum job depth.")};
+    return ERROR_DATA(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Max job depth limit of ", max_depth,
+              " exceeded. Use \"SET sdb_job_max_depth TO x\" to "
+              "increase the maximum job depth."));
   }
   const auto roles = catalog::RolesOf(nullptr);
   const auto user = roles->NameOf(job.owner);
   if (user.empty()) {
-    return duckdb::ErrorData{
-      duckdb::ExceptionType::CATALOG,
-      absl::StrCat("role with OID ", job.owner, " does not exist")};
+    return ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("role with OID ", job.owner, " does not exist"));
   }
   std::shared_ptr<duckdb::AttachedDatabase> temporary;
   {
     absl::MutexLock lock{&state.mutex};
     if (state.dropped) {
-      return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                               "Interrupted!"};
+      return ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                        ERR_MSG("canceling statement due to user request"));
     }
     temporary = state.temporary;
   }
@@ -206,7 +205,8 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     DatabaseOf(temporary ? state.session_database : job.database_oid);
   if (!database ||
       database->GetCatalog().Cast<catalog::SereneDBCatalog>().IsDropped()) {
-    return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT, "Interrupted!"};
+    return ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG("canceling statement due to user request"));
   }
   const auto& database_name = database->GetName().GetIdentifierName();
   if (!temporary) {
@@ -221,15 +221,14 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
           owner && duckdb::Check<duckdb::AclMode::Connect>(*owner, entry);
       });
     if (!accepting) {
-      return duckdb::ErrorData{
-        duckdb::ExceptionType::PERMISSION,
-        absl::StrCat("database \"", database_name,
-                     "\" is not currently accepting connections")};
+      return ERROR_DATA(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                        ERR_MSG("database \"", database_name,
+                                "\" is not currently accepting connections"));
     }
     if (!connect) {
-      return duckdb::ErrorData{
-        duckdb::ExceptionType::PERMISSION,
-        absl::StrCat("permission denied for database \"", database_name, "\"")};
+      return ERROR_DATA(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("permission denied for database \"", database_name, "\""));
     }
   }
   SystemConnection connection{
@@ -266,7 +265,9 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     }
     body = std::move(parser.statements);
   }
+  size_t statement_number = 0;
   for (auto& peel : body) {
+    ++statement_number;
     std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
     statements.push_back(std::move(peel));
     try {
@@ -276,12 +277,15 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     }
     for (auto& statement : statements) {
       if (Dropped(state)) {
-        return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                                 "Interrupted!"};
+        return ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                          ERR_MSG("canceling statement due to user request"));
       }
       auto result = context->Query(std::move(statement), parameters);
       if (result->HasError()) {
-        return result->GetErrorObject();
+        auto error = result->GetErrorObject();
+        error.AddContext(absl::StrCat("job \"", job.name.GetIdentifierName(),
+                                      "\" statement ", statement_number));
+        return error;
       }
       if (Dropped(state)) {
         return {};
@@ -349,7 +353,8 @@ JobScheduler::~JobScheduler() { Stop(); }
 void JobScheduler::Start() {
   ForAllJobs([&](catalog::JobCatalogEntry& job) { Schedule(job); });
   SDB_IF_FAILURE("jobs_start_throws") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
 }
 

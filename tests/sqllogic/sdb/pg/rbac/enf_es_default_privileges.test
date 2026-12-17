@@ -54,7 +54,7 @@ mappings
 
 
 connection c_reader user=eed_reader password=eed_pw
-statement error
+statement error (42501)
 INSERT INTO es.eed_docs (_id, title, _source) VALUES ('1', 't', '{}');
 ----
 db error: ERROR: permission denied for table eed_docs

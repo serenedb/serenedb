@@ -196,7 +196,7 @@ public:
 		case duckdb_parquet::Encoding::PLAIN:
 			break;
 		default:
-			throw InternalException("Unknown encoding");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown encoding"));
 		}
 	}
 
@@ -495,7 +495,7 @@ private:
 			break;
 		}
 		default:
-			throw InternalException("Unknown encoding");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown encoding"));
 		}
 	}
 };

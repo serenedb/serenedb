@@ -4110,7 +4110,7 @@ f4d7fe66f42d0cec
 46f3f312eb30658e
 	english
 	english
-30e162c8c7b77d85	error	db error: ERROR: text search configuration "english" does not exist
+30e162c8c7b77d85	error (42704)	db error: ERROR: text search configuration "english" does not exist
 21300587e7fd2e7c
 	typid	typmod	formatted
 	23	-1	integer
@@ -4743,7 +4743,7 @@ d1b39136327906b8
 	referenced_schema	referenced_name	dependent_schema	dependent_name
 	app	order_totals	public	orders
 	public	active_customers	public	customers
-f457f9de35bce6b8	error	db error: ERROR: column "name" must appear in the GROUP BY clause or must be part of an aggregate function.\nEither add it to the GROUP BY list, or use ANY_VALUE("name") if the exact value of "name" is not important.
+f457f9de35bce6b8	error (42803)	db error: ERROR: column "name" must appear in the GROUP BY clause or must be part of an aggregate function.\nEither add it to the GROUP BY list, or use ANY_VALUE("name") if the exact value of "name" is not important.
 134b11eae6a43920
 	conname	array	contype	?column?	reloptions
 	order_items_line_not_null	{line}	n	NULL	NULL
@@ -7019,15 +7019,15 @@ ec9a6bc39c705602
 bd83596f0add5e47
 	cascade_fk
 	FOREIGN KEY (parent_id) REFERENCES pgonly.parent(id) ON DELETE CASCADE
-7cb1fbe7d2c703ba	error	db error: ERROR: relation "pgonly.cascade_child" does not exist
+7cb1fbe7d2c703ba	error (42P01)	db error: ERROR: relation "pgonly.cascade_child" does not exist
 8f52345b5a35d690
 	identity_sequence
 	pgonly.identity_tab_id_seq
-217440443bc786e8	error	db error: ERROR: relation "pgonly.identity_tab" does not exist
+217440443bc786e8	error (42P01)	db error: ERROR: relation "pgonly.identity_tab" does not exist
 dce82cc0d17d7dd5
 	identity_column
 	a
-09501b18912d62d4	error	db error: ERROR: relation "pgonly.identity_tab" does not exist
+09501b18912d62d4	error (42P01)	db error: ERROR: relation "pgonly.identity_tab" does not exist
 bb41b80e4c21972f
 	constraint_description
 	Allowed quantities
@@ -7037,11 +7037,11 @@ d53e38bc8de70bf9
 3152e687c0c67e81
 	functiondef
 	CREATE OR REPLACE FUNCTION pgonly.touch() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN RETURN NEW; END $function$
-77d3808201aa6f3e	error	db error: ERROR: function "pgonly.touch()" does not exist
+77d3808201aa6f3e	error (42883)	db error: ERROR: function "pgonly.touch()" does not exist
 8e18d7071aa7ea14
 	function_description
 	Trigger function
-ffba9fe1b08930fe	error	db error: ERROR: function "pgonly.touch()" does not exist
+ffba9fe1b08930fe	error (42883)	db error: ERROR: function "pgonly.touch()" does not exist
 30500f23a9840570
 	name	format_type	default	not_null	table_name	comment	generated	identity_options
 	code	character varying(10)	NULL	f	identity_tab	NULL	(empty)	NULL

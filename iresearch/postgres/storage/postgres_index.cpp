@@ -36,8 +36,9 @@ SourceResultType PostgresCreateIndex::GetDataInternal(ExecutionContext &context,
 		case OnCreateConflict::IGNORE_ON_CONFLICT:
 			return SourceResultType::FINISHED;
 		case OnCreateConflict::ERROR_ON_CONFLICT:
-			throw BinderException("Index with name %s already exists in schema %s", info->GetIndexName(),
-			                      table.ParentSchemaName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
+			                ERR_MSG("Index with name ", SQLQuotedIdentifier::ToString(info->GetIndexName()),
+			                        " already exists in schema ", SQLQuotedIdentifier::ToString(table.ParentSchemaName())));
 		case OnCreateConflict::REPLACE_ON_CONFLICT: {
 			DropInfo drop_info;
 			drop_info.type = CatalogType::INDEX_ENTRY;
@@ -49,7 +50,7 @@ SourceResultType PostgresCreateIndex::GetDataInternal(ExecutionContext &context,
 			break;
 		}
 		default:
-			throw InternalException("Unsupported on create conflict");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported on create conflict"));
 		}
 	}
 	schema.CreateIndex(transaction, *info, table);
@@ -74,7 +75,7 @@ public:
 	}
 
 	void Serialize(Serializer &serializer) const override {
-		throw NotImplementedException("Cannot serialize Postgres Create index");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot serialize Postgres Create index"));
 	}
 
 	void ResolveTypes() override {

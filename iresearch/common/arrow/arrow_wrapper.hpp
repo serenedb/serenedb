@@ -8,6 +8,7 @@
 
 #pragma once
 #include "iresearch/common/arrow/arrow.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/helper.hpp"
 
 //! Here we have the internal duckdb classes that interact with Arrow's Internal Header (i.e., duckdb/commons/arrow.hpp)
@@ -100,6 +101,12 @@ public:
 		return *this;
 	}
 	~ArrowArrayWrapper();
+};
+
+struct ArrowStreamError {
+	ErrorData error;
+
+	static const char *GetLastError(ArrowArrayStream *stream);
 };
 
 class ArrowArrayStreamWrapper {

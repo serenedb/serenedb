@@ -30,7 +30,7 @@ CREATE ROLE pub_vedernikoff LOGIN PASSWORD 'pub_vedernikoff_pw';
 # Before the PUBLIC grant the fresh role cannot even read.
 onlyif postgres
 connection c_pub user=pub_vedernikoff password=pub_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT * FROM pub_kostya;
 ----
 db error: ERROR: permission denied for table pub_kostya<slt:ignore>
@@ -38,7 +38,7 @@ db error: ERROR: permission denied for table pub_kostya<slt:ignore>
 
 skipif postgres
 connection c_pub user=pub_vedernikoff password=pub_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT * FROM pub_kostya;
 ----
 db error: ERROR: Table with name pub_kostya does not exist!<slt:ignore>
@@ -78,7 +78,7 @@ n
 
 # ...but is still denied INSERT, since INSERT was never granted to PUBLIC.
 connection c_pub user=pub_vedernikoff password=pub_vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO pub_kostya VALUES (3, 'deadinside denied');
 ----
 db error: ERROR: permission denied for table pub_kostya<slt:ignore>
@@ -98,7 +98,7 @@ f
 
 onlyif postgres
 connection c_pub user=pub_vedernikoff password=pub_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT * FROM pub_kostya;
 ----
 db error: ERROR: permission denied for table pub_kostya<slt:ignore>
@@ -106,7 +106,7 @@ db error: ERROR: permission denied for table pub_kostya<slt:ignore>
 
 skipif postgres
 connection c_pub user=pub_vedernikoff password=pub_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT * FROM pub_kostya;
 ----
 db error: ERROR: Table with name pub_kostya does not exist!<slt:ignore>

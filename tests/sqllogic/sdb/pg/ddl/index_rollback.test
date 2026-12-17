@@ -89,7 +89,7 @@ n
 1
 
 
-statement error
+statement error (23505)
 INSERT INTO ixrb_t VALUES (4, 30, 'delta');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ixrb_rank_idx"
@@ -133,7 +133,7 @@ kept
 
 
 # The ART is still on the relation: the key is still enforced.
-statement error
+statement error (23505)
 INSERT INTO ixrb_t VALUES (5, 30, 'echo');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ixrb_rank_idx"
@@ -165,7 +165,7 @@ comment
 committed
 
 
-statement error
+statement error (23505)
 INSERT INTO ixrb_t VALUES (6, 50, 'foxtrot');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ixrb_rank_idx"
@@ -204,7 +204,7 @@ relname
 ixrb_rank_idx
 
 
-statement error
+statement error (23505)
 INSERT INTO ixrb_t VALUES (7, 50, 'golf');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ixrb_rank_idx"
@@ -282,7 +282,7 @@ ixrb_at_rank_idx
 
 
 # ... and the UNIQUE one is still physically attached.
-statement error
+statement error (23505)
 INSERT INTO ixrb_at VALUES (3, 10, 300, 'charlie');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ixrb_at_rank_idx"
@@ -315,7 +315,7 @@ data_type
 bigint
 
 
-statement error
+statement error (23505)
 INSERT INTO ixrb_at VALUES (4, 30, 400, 'delta');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ixrb_at_rank_idx"

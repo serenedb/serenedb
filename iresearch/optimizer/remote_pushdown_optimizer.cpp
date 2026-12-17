@@ -261,8 +261,9 @@ void RemotePushdownOptimizer::Rewrite(std::unique_ptr<SQLStatement> &statement) 
 CatalogPushdownResult RemotePushdownOptimizer::Rewrite(QueryNode &node) {
 	StackDepth::Check();
 	if (!cte_results.empty()) {
-		throw InternalException(
-		    "RemotePushdownOptimizer already has CTEs defined - this means no child was created correctly");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("RemotePushdownOptimizer already has CTEs defined - this means no child was created correctly"));
 	}
 	for (auto &cte_pair : node.cte_map.map) {
 		const Identifier &cte_name = cte_pair.first;
@@ -872,7 +873,8 @@ CatalogPushdownResult RemotePushdownOptimizer::Rewrite(SubqueryRef &ref) {
 
 CatalogPushdownResult RemotePushdownOptimizer::RewriteTableFunctionOnly(TableFunctionRef &ref) {
 	if (ref.function->GetExpressionClass() != ExpressionClass::FUNCTION) {
-		throw InternalException("RemotePushdownOptimizer: TableFunctionRef does not hold a function expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("RemotePushdownOptimizer: TableFunctionRef does not hold a function expression"));
 	}
 	auto &func_expr = ref.function->Cast<FunctionExpression>();
 
@@ -1206,7 +1208,10 @@ RemotePushdownOptimizer::TryConstantFold(std::unique_ptr<ParsedExpression> &expr
 	std::unique_ptr<ParsedExpression> folded;
 	try {
 		folded = ConstantExpression::FromValue(fold_result);
-	} catch (const NotImplementedException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 		return ConstantFoldResult::NOT_FOLDABLE;
 	}
 	// preserve the result column name of the original expression (GetColumnName,

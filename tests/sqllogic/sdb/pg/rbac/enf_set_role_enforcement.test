@@ -47,19 +47,19 @@ current_user
 sre_intern
 
 
-statement error
+statement error (42P01)
 SELECT * FROM sre_mop;
 ----
 db error: ERROR: Table with name sre_mop does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 INSERT INTO sre_mop VALUES (2, 'sneaked');
 ----
 db error: ERROR: Table with name sre_mop does not exist!<slt:ignore>
 
 
-statement error
+statement error (42501)
 CREATE TABLE sre_intern_tbl (x int);
 ----
 db error: ERROR: permission denied for schema public<slt:ignore>
@@ -94,7 +94,7 @@ id	note
 1	clickclack
 
 
-statement error
+statement error (42501)
 INSERT INTO sre_mop VALUES (3, 'still no');
 ----
 db error: ERROR: permission denied for table sre_mop<slt:ignore>
@@ -120,7 +120,7 @@ sre_intern	sre_intern
 
 
 connection c_sess user=postgres
-statement error
+statement error (42501)
 INSERT INTO sre_mop VALUES (4, 'nope');
 ----
 db error: ERROR: permission denied for table sre_mop<slt:ignore>

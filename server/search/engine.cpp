@@ -98,7 +98,8 @@ void SearchEngine::Start() {
   StartSearchStorageTasks();
   catalog::Transactions::Get().SettleLog();
   SDB_IF_FAILURE("search_start_throws") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
 }
 

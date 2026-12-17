@@ -309,7 +309,7 @@ static idx_t ValidateAsOfConditions(LogicalComparisonJoin &op, std::vector<idx_t
 			asof_idx = c;
 			break;
 		default:
-			throw InternalException("Invalid ASOF JOIN comparison");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid ASOF JOIN comparison"));
 		}
 	}
 	D_ASSERT(asof_idx < op.conditions.size());
@@ -428,7 +428,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(Log
 		children.emplace_back(std::make_unique<BoundConstantExpression>(Value::NegativeInfinity(asof_type)));
 		break;
 	default:
-		throw InternalException("Invalid ASOF JOIN ordering for WINDOW");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid ASOF JOIN ordering for WINDOW"));
 	}
 
 	auto asof_end = LeadFun::GetTypedFunction(asof_type, 3).Bind(context, std::move(children));
@@ -464,7 +464,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(Log
 		case ExpressionType::COMPARE_LESSTHAN:
 			return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 		default:
-			throw InternalException("Invalid ASOF JOIN comparison for IEJoin");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid ASOF JOIN comparison for IEJoin"));
 		}
 	}();
 	JoinCondition asof_upper(std::move(left_expr), std::move(right_expr), comparison);

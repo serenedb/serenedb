@@ -72,7 +72,7 @@ CREATE UNIQUE INDEX i_leak ON t_leak (c1);
 
 # DUCKDB_ERROR: <slt:ignore>Data contains duplicates on indexed column(s)<slt:ignore>
 skipif duckdb
-statement error
+statement error (23505)
 CREATE UNIQUE INDEX i_leak ON t_leak (c1);
 
 
@@ -81,7 +81,7 @@ statement ok
 CREATE TABLE t21 (c1 INT);
 
 # serened refuses an indexed expression that reads no column, as its test sdb/pg/index/inverted_index_expressions.test pins
-statement error
+statement error (42P16)
 CREATE INDEX i21 ON t21 (c1, "decode"(from_hex('00')::BLOB));
 ----
 db error: ERROR: indexed expression must reference at least one base table column

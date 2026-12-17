@@ -31,20 +31,20 @@ SELECT i FROM v1
 ----
 42
 
-statement error already exists
+statement error (42P07) already exists
 CREATE VIEW v1 AS SELECT 84;
 
-statement error cannot copy to view
+statement error (42809) cannot copy to view
 INSERT INTO v1 VALUES (42);
 
 # FIXME - error message here is not very descriptive
-statement error
+statement error (42703)
 UPDATE v1 SET i=84
 
-statement error
+statement error (42703)
 DELETE FROM v1
 
-statement error has 1 columns but 2 values were supplied
+statement error (42601) has 1 columns but 2 values were supplied
 INSERT INTO v1 VALUES (1, 1);
 
 statement ok
@@ -58,16 +58,16 @@ SELECT * FROM v1
 ----
 84
 
-statement error not a table
+statement error (42809) not a table
 DROP TABLE v1
 
 statement ok
 DROP VIEW v1
 
-statement error Table with name v1 does not exist
+statement error (42P01) Table with name v1 does not exist
 SELECT * FROM v1
 
-statement error View with name v1 does not exist
+statement error (42P01) View with name v1 does not exist
 DROP VIEW v1
 
 statement ok

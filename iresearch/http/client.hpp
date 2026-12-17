@@ -337,7 +337,7 @@ struct Response {
   }
 };
 
-//! Throws InterruptException when the running query is cancelled meanwhile
+//! Throws query_canceled when the running query is cancelled meanwhile
 Response Fetch(const Request& request, const Options& options);
 
 void SetPoolCapacity(size_t capacity);

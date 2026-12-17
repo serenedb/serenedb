@@ -40,7 +40,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/decimal_overflow.ndjson", in line 1: Failed to cast value to decimal: 12345\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT d FROM read_json('${__TEST_DIR__}/decimal_overflow.ndjson', columns={'d': 'DECIMAL(4,1)'});
 
 

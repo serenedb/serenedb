@@ -22,7 +22,7 @@ SELECT * FROM v1
 
 # now drop the table and create a table that has a different schema
 # serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
-statement error
+statement error (2BP01)
 DROP TABLE t1
 ----
 db error: ERROR: cannot drop table t1 because other objects depend on it
@@ -31,7 +31,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # t1 is still there: DROP TABLE failed above
-statement error
+statement error (42P07)
 CREATE TABLE t1(i DATE)
 ----
 db error: ERROR: relation "t1" already exists
@@ -47,7 +47,7 @@ SELECT * FROM v1
 
 # now drop the table and create one that has extra columns
 # serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
-statement error
+statement error (2BP01)
 DROP TABLE t1
 ----
 db error: ERROR: cannot drop table t1 because other objects depend on it
@@ -56,7 +56,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # t1 is still there: DROP TABLE failed above
-statement error
+statement error (42P07)
 CREATE TABLE t1(i INTEGER, j INTEGER)
 ----
 db error: ERROR: relation "t1" already exists
@@ -73,7 +73,7 @@ SELECT * FROM v1
 
 # now drop the table and create one that has differently named columns
 # serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
-statement error
+statement error (2BP01)
 DROP TABLE t1
 ----
 db error: ERROR: cannot drop table t1 because other objects depend on it
@@ -82,7 +82,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # t1 is still there: DROP TABLE failed above
-statement error
+statement error (42P07)
 CREATE TABLE t1(k INTEGER)
 ----
 db error: ERROR: relation "t1" already exists
@@ -98,7 +98,7 @@ SELECT * FROM v1
 43
 
 # serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
-statement error
+statement error (2BP01)
 DROP TABLE t1
 ----
 db error: ERROR: cannot drop table t1 because other objects depend on it
@@ -107,7 +107,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # t1 is still there: DROP TABLE failed above
-statement error
+statement error (42P07)
 CREATE TABLE t1(i INTEGER)
 ----
 db error: ERROR: relation "t1" already exists

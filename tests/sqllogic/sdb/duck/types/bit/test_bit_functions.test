@@ -10,7 +10,7 @@ statement ok
 INSERT INTO bits VALUES('101001111'), ('00111'),  ('100101010110000000000001'), ('111111010100')
 
 # # insert invalid bit string
-statement error Invalid character encountered in string -> bit conversion: '8'
+statement error (22P02) Invalid character encountered in string -> bit conversion: '8'
 INSERT INTO bits VALUES('0110108');
 
 # # **** BIT_LENGTH ****
@@ -75,13 +75,13 @@ SELECT get_bit(b, 4) FROM bits;
 1
 1
 
-statement error
+statement error (2202E)
 SELECT get_bit('10101'::BIT, 6)
 ----
 <slt:ignore>bit index 6 out of valid range (0..4)<slt:ignore>
 
 
-statement error
+statement error (2202E)
 SELECT get_bit('001'::BIT, -1)
 ----
 <slt:ignore>bit index -1 out of valid range (0..2)<slt:ignore>
@@ -111,13 +111,13 @@ SELECT set_bit(b, 3, 0) FROM bits
 101001111
 111011010100
 
-statement error The new bit must be 1 or 0
+statement error (22023) The new bit must be 1 or 0
 SELECT set_bit('11111'::BIT, 2, 7)
 
-statement error bit index 6 out of valid range
+statement error (2202E) bit index 6 out of valid range
 SELECT set_bit('10101'::BIT, 6, 1)
 
-statement error bit index -1 out of valid range
+statement error (2202E) bit index -1 out of valid range
 SELECT set_bit('011'::BIT, -1, 0)
 
 # **** BIT_COUNT ****

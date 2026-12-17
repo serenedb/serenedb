@@ -18,7 +18,7 @@ statement ok
 INSERT INTO integers2 SELECT i FROM integers;
 
 # DUCKDB_ERROR: violates primary key constraint
-statement error
+statement error (23505)
 INSERT INTO integers2 VALUES (42);
 
 query
@@ -50,7 +50,7 @@ statement ok
 INSERT INTO integers2 VALUES (999999)
 
 # DUCKDB_ERROR: violates primary key constraint
-statement error
+statement error (23505)
 INSERT INTO integers2 SELECT i FROM integers;
 
 query
@@ -74,7 +74,7 @@ statement ok
 INSERT INTO integers2 SELECT i FROM integers;
 
 # DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
-statement error
+statement error (23505)
 INSERT INTO integers2 VALUES (42);
 
 
@@ -102,7 +102,7 @@ statement ok
 INSERT INTO integers2 VALUES (999999)
 
 # DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
-statement error
+statement error (23505)
 INSERT INTO integers2 SELECT i FROM integers;
 
 

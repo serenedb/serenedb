@@ -29,10 +29,19 @@ ArrowArrayStreamWrapper::~ArrowArrayStreamWrapper() {
 std::shared_ptr<ArrowArrayWrapper> ArrowArrayStreamWrapper::GetNextChunk() {
 	auto current_chunk = std::make_shared<ArrowArrayWrapper>();
 	if (arrow_array_stream.get_next(&arrow_array_stream, &current_chunk->arrow_array)) { // LCOV_EXCL_START
-		throw InvalidInputException("arrow_scan: get_next failed(): %s", GetError());
+		if (arrow_array_stream.get_last_error == &ArrowStreamError::GetLastError) {
+			static_cast<ArrowStreamError *>(arrow_array_stream.private_data)
+			    ->error.Throw("arrow_scan: get_next failed(): ");
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION),
+		                ERR_MSG("arrow_scan: get_next failed(): ", GetError()));
 	} // LCOV_EXCL_STOP
 
 	return current_chunk;
+}
+
+const char *ArrowStreamError::GetLastError(ArrowArrayStream *stream) {
+	return static_cast<ArrowStreamError *>(stream->private_data)->error.RawMessage().c_str();
 }
 
 const char *ArrowArrayStreamWrapper::GetError() { // LCOV_EXCL_START

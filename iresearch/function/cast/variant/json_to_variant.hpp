@@ -215,7 +215,7 @@ static bool ConvertJSONPrimitive(const JSONNode &val, ToVariantGlobalResultData 
 		break;
 	}
 	default:
-		throw InternalException("Unknown JSON value type in ConvertJSON");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown JSON value type in ConvertJSON"));
 	}
 	return true;
 }

@@ -40,7 +40,8 @@ struct DecimalAvgOperation {
 	template <class INPUT, class STATE, class OP>
 	static void Operation(STATE &state, const INPUT &input, AggregateUnaryInput &) {
 		if (!Hugeint::TryAddInPlace(state.sum, hugeint_t(input))) {
-			throw OutOfRangeException("decimal_average: intermediate sum overflowed HUGEINT range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("decimal_average: intermediate sum overflowed HUGEINT range"));
 		}
 		state.count++;
 	}
@@ -55,7 +56,8 @@ struct DecimalAvgOperation {
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
 		if (!Hugeint::TryAddInPlace(target.sum, source.sum)) {
-			throw OutOfRangeException("decimal_average: intermediate sum overflowed HUGEINT range during combine");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("decimal_average: intermediate sum overflowed HUGEINT range during combine"));
 		}
 		target.count += source.count;
 	}
@@ -124,9 +126,9 @@ static std::unique_ptr<FunctionData> BindDecimalAverage(BindAggregateFunctionInp
 		return nullptr;
 	}
 	if (input_type.id() != LogicalTypeId::DECIMAL) {
-		throw InvalidInputException("decimal_average requires a DECIMAL argument, got %s — "
-		                            "cast the input explicitly, e.g. col::DECIMAL(18,2)",
-		                            input_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("decimal_average requires a DECIMAL argument, got ", input_type.ToString(),
+		                        " — cast the input explicitly, e.g. col::DECIMAL(18,2)"));
 	}
 
 	uint8_t width = DecimalType::GetWidth(input_type);
@@ -152,7 +154,7 @@ static std::unique_ptr<FunctionData> BindDecimalAverage(BindAggregateFunctionInp
 		    MakeDecimalAvgFunction<hugeint_t>(LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL, scale), return_type));
 		break;
 	default:
-		throw InternalException("decimal_average: unexpected physical type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("decimal_average: unexpected physical type"));
 	}
 	function.SetName(std::move(name));
 	function.GetArguments()[0] = input_type;

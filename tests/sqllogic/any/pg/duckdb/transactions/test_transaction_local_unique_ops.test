@@ -18,7 +18,7 @@ i	j
 2	3
 
 # appending the same value again fails
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 2)
 
 statement ok
@@ -41,7 +41,7 @@ i	j
 2	3
 
 # updating also fails if there is a conflict
-statement error
+statement error (23505)
 UPDATE integers SET i=1 WHERE i=2
 
 statement ok

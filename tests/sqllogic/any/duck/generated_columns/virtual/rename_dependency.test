@@ -23,7 +23,7 @@ statement ok
 ALTER TABLE unit RENAME COLUMN price TO value
 
 # No CASCADE provided
-statement error
+statement error (2BP01)
 ALTER TABLE unit DROP COLUMN value;
 
 query

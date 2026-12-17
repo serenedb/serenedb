@@ -951,7 +951,7 @@ DROP TABLE IF EXISTS t;
 statement ok
 CREATE TABLE t (x INTEGER);
 
-query error
+query error (42712)
 SELECT * FROM t JOIN t USING(x);
 ----
 db error: ERROR: Ambiguous reference to table "<slt:ignore>.public.t" (duplicate alias "<slt:ignore>.public.t", explicitly alias one of the tables using "AS my_alias")

@@ -41,7 +41,7 @@ statement ok
 SET sdb_faults = 'irs::IvfReadsColumns';
 
 
-statement error
+statement error (XX000)
 SELECT id FROM ivf_route WHERE n BETWEEN 0 AND 49999
   ORDER BY emb <-> ivf_route_vec(123456) LIMIT 5;
 ----

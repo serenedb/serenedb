@@ -86,27 +86,27 @@ integer	text	integer
 
 # ── Refused view replaces: the column list may only grow at the end ──
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, b, c, a + c AS s FROM corpg_t;
 ----
 db error: ERROR: cannot drop columns from view
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a FROM corpg_t;
 ----
 db error: ERROR: cannot drop columns from view
 
 
 skipif postgres
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, b AS bb, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "b" to "bb"
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, b AS bb, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "b" to "bb"
@@ -115,14 +115,14 @@ HINT: Use ALTER VIEW ... RENAME COLUMN ... to change name of view column instead
 
 # Reordering is a rename of the first column that moved.
 skipif postgres
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT b, a, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "a" to "b"
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT b, a, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "a" to "b"
@@ -130,70 +130,70 @@ HINT: Use ALTER VIEW ... RENAME COLUMN ... to change name of view column instead
 
 
 skipif postgres
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, c AS b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change data type of view column "b" from VARCHAR to INTEGER
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, c AS b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change data type of view column "b" from text to integer
 
 
 skipif postgres
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a::BIGINT AS a, b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change data type of view column "a" from INTEGER to BIGINT
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_v AS SELECT a::BIGINT AS a, b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: cannot change data type of view column "a" from integer to bigint
 
 
 skipif postgres
-statement error
+statement error (42601)
 CREATE OR REPLACE VIEW corpg_v (a, b, c, s, k, extra) AS SELECT a, b, c, a + c, 'k' FROM corpg_t;
 ----
 db error: ERROR: More VIEW aliases than columns in query result
 
 
 skipif serenedb
-statement error
+statement error (42601)
 CREATE OR REPLACE VIEW corpg_v (a, b, c, s, k, extra) AS SELECT a, b, c, a + c, 'k' FROM corpg_t;
 ----
 db error: ERROR: CREATE VIEW specifies more column names than columns
 
 
 # A new body that does not bind or does not parse is refused.
-statement error (?i)corpg_missing.* does not exist
+statement error (42P01) (?i)corpg_missing.* does not exist
 CREATE OR REPLACE VIEW corpg_v AS SELECT a, b, c, a + c AS s, 'k' AS k, x FROM corpg_missing;
 
 
-statement error syntax error at or near "SELEC"
+statement error (42601) syntax error at or near "SELEC"
 CREATE OR REPLACE VIEW corpg_v AS SELEC a, b, c, a + c AS s, 'k' AS k FROM corpg_t;
 
 
-statement error (?i)schema.*corpg_nosuch.* does not exist
+statement error (3F000) (?i)schema.*corpg_nosuch.* does not exist
 CREATE OR REPLACE VIEW corpg_nosuch.corpg_v AS SELECT 1 AS n;
 
 
 # OR REPLACE and IF NOT EXISTS do not combine.
 skipif postgres
-statement error
+statement error (42601)
 CREATE OR REPLACE VIEW IF NOT EXISTS corpg_v AS SELECT a, b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
 skipif serenedb
-statement error
+statement error (42601)
 CREATE OR REPLACE VIEW IF NOT EXISTS corpg_v AS SELECT a, b, c, a + c AS s, 'k' AS k FROM corpg_t;
 ----
 db error: ERROR: syntax error at or near "NOT"
@@ -211,14 +211,14 @@ a	b	c	s	k
 # ── OR REPLACE VIEW over a relation that is not a view ──
 
 skipif postgres
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_t AS SELECT 1 AS a;
 ----
 db error: ERROR: Existing object "corpg_t" is of type Table, trying to replace with type View
 
 
 skipif serenedb
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_t AS SELECT 1 AS a;
 ----
 db error: ERROR: "corpg_t" is not a view
@@ -236,14 +236,14 @@ CREATE SEQUENCE corpg_seq;
 
 
 skipif postgres
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_seq AS SELECT 1 AS one;
 ----
 db error: ERROR: Existing object "corpg_seq" is of type Sequence, trying to replace with type View
 
 
 skipif serenedb
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_seq AS SELECT 1 AS one;
 ----
 db error: ERROR: "corpg_seq" is not a view
@@ -265,14 +265,14 @@ CREATE INDEX corpg_t_a_idx ON corpg_t (a);
 
 
 skipif postgres
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_t_a_idx AS SELECT 1 AS one;
 ----
 db error: ERROR: Existing object "corpg_t_a_idx" is of type Index, trying to replace with type View
 
 
 skipif serenedb
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corpg_t_a_idx AS SELECT 1 AS one;
 ----
 db error: ERROR: "corpg_t_a_idx" is not a view
@@ -328,14 +328,14 @@ x	y	z	w
 
 # A short column list leaves the remaining columns named by the query.
 skipif postgres
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_cl (x) AS SELECT a, b, c, c * 2 FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "y" to "b"
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_cl (x) AS SELECT a, b, c, c * 2 FROM corpg_t;
 ----
 db error: ERROR: cannot change name of view column "y" to "b"
@@ -351,14 +351,14 @@ CREATE OR REPLACE VIEW corpg_num AS SELECT 2.5::NUMERIC(4,1) AS n;
 
 
 skipif postgres
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_num AS SELECT 2.5::NUMERIC(5,1) AS n;
 ----
 db error: ERROR: cannot change data type of view column "n" from DECIMAL(4,1) to DECIMAL(5,1)
 
 
 skipif serenedb
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_num AS SELECT 2.5::NUMERIC(5,1) AS n;
 ----
 db error: ERROR: cannot change data type of view column "n" from numeric(4,1) to numeric(5,1)
@@ -470,7 +470,7 @@ CREATE OR REPLACE VIEW corpg_v WITH (security_invoker = true) AS SELECT a, b, c,
 
 
 connection reader user=corpg_reader password=corpg_reader_pw
-statement error
+statement error (42501)
 SELECT a, k FROM corpg_v;
 ----
 db error: ERROR: permission denied for table corpg_t
@@ -609,7 +609,7 @@ statement ok
 CREATE OR REPLACE VIEW corpg_self AS SELECT n + 1 AS n FROM corpg_self;
 
 
-statement error infinite recursion detected
+statement error (42P17) infinite recursion detected
 SELECT * FROM corpg_self;
 
 
@@ -711,7 +711,7 @@ GRANT USAGE, CREATE ON SCHEMA corpg_s TO corpg_reader;
 
 
 connection reader user=corpg_reader password=corpg_reader_pw
-statement error
+statement error (42501)
 CREATE OR REPLACE VIEW corpg_s.corpg_sv AS SELECT 'intruder' AS src;
 ----
 db error: ERROR: must be owner of view corpg_sv
@@ -759,7 +759,7 @@ GRANT USAGE, CREATE ON SCHEMA corpg_s TO corpg_member;
 
 
 connection member user=corpg_member password=corpg_member_pw
-statement error
+statement error (42501)
 CREATE OR REPLACE VIEW corpg_s.corpg_mine AS SELECT 'member_before' AS src;
 ----
 db error: ERROR: must be owner of view corpg_mine
@@ -854,7 +854,7 @@ n	mb
 2	z
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_dep1 AS SELECT a, b FROM corpg_t;
 ----
 db error: ERROR: cannot drop columns from view
@@ -862,7 +862,7 @@ db error: ERROR: cannot drop columns from view
 
 # The replaced views are still dependencies of their dependents.
 skipif postgres
-statement error
+statement error (2BP01)
 DROP VIEW corpg_dep2;
 ----
 db error: ERROR: cannot drop view corpg_dep2 because other objects depend on it
@@ -871,7 +871,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP VIEW corpg_dep2;
 ----
 db error: ERROR: cannot drop view corpg_dep2 because other objects depend on it
@@ -950,7 +950,7 @@ a
 
 # After the rollback the view still depends on corpg_e1.
 skipif postgres
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e1;
 ----
 db error: ERROR: cannot drop table corpg_e1 because other objects depend on it
@@ -959,7 +959,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e1;
 ----
 db error: ERROR: cannot drop table corpg_e1 because other objects depend on it
@@ -976,7 +976,7 @@ DROP TABLE corpg_e1;
 
 
 skipif postgres
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e2;
 ----
 db error: ERROR: cannot drop table corpg_e2 because other objects depend on it
@@ -985,7 +985,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e2;
 ----
 db error: ERROR: cannot drop table corpg_e2 because other objects depend on it
@@ -1072,7 +1072,7 @@ COMMIT;
 
 
 skipif postgres
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e3;
 ----
 db error: ERROR: cannot drop table corpg_e3 because other objects depend on it
@@ -1081,7 +1081,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP TABLE corpg_e3;
 ----
 db error: ERROR: cannot drop table corpg_e3 because other objects depend on it
@@ -1190,31 +1190,31 @@ i	n
 
 # A new body that does not bind or does not parse is refused and the old
 # body stays.
-statement error (?i)corpg_missing.* does not exist
+statement error (42P01) (?i)corpg_missing.* does not exist
 CREATE OR REPLACE FUNCTION corpg_f(x INT) RETURNS INT AS $$ SELECT count(*)::INT FROM corpg_missing $$ LANGUAGE sql;
 
 
-statement error (?i)corpg_missing.* does not exist
+statement error (42P01) (?i)corpg_missing.* does not exist
 CREATE OR REPLACE FUNCTION corpg_f(x INT) RETURNS INT LANGUAGE sql BEGIN ATOMIC SELECT count(*)::INT FROM corpg_missing; END;
 
 
-statement error syntax error at or near
+statement error (42601) syntax error at or near
 CREATE OR REPLACE FUNCTION corpg_f(x INT) RETURNS INT AS $$ SELEC x $$ LANGUAGE sql;
 
 
-statement error (?i)schema.*corpg_nosuch.* does not exist
+statement error (3F000) (?i)schema.*corpg_nosuch.* does not exist
 CREATE OR REPLACE FUNCTION corpg_nosuch.corpg_f(x INT) RETURNS INT AS $$ SELECT x $$ LANGUAGE sql;
 
 
 skipif postgres
-statement error
+statement error (42601)
 CREATE OR REPLACE FUNCTION IF NOT EXISTS corpg_f(x INT) RETURNS INT AS $$ SELECT x $$ LANGUAGE sql;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
 skipif serenedb
-statement error
+statement error (42601)
 CREATE OR REPLACE FUNCTION IF NOT EXISTS corpg_f(x INT) RETURNS INT AS $$ SELECT x $$ LANGUAGE sql;
 ----
 db error: ERROR: syntax error at or near "NOT"
@@ -1302,7 +1302,7 @@ CREATE OR REPLACE FUNCTION corpg_acl() RETURNS TEXT AS $$ SELECT 'acl1' $$ LANGU
 
 onlyif postgres
 connection reader user=corpg_reader password=corpg_reader_pw
-statement error
+statement error (42501)
 SELECT corpg_acl();
 ----
 db error: ERROR: permission denied for function corpg_acl
@@ -1310,7 +1310,7 @@ db error: ERROR: permission denied for function corpg_acl
 
 skipif postgres
 connection reader user=corpg_reader password=corpg_reader_pw
-statement error
+statement error (42883)
 SELECT corpg_acl();
 ----
 db error: ERROR: Scalar Function with name corpg_acl does not exist!<slt:ignore>
@@ -1410,7 +1410,7 @@ r
 
 
 skipif postgres
-statement error
+statement error (2BP01)
 DROP FUNCTION corpg_callee(INT);
 ----
 db error: ERROR: cannot drop function corpg_callee(integer) because other objects depend on it
@@ -1419,7 +1419,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP FUNCTION corpg_callee(INT);
 ----
 db error: ERROR: cannot drop function corpg_callee(integer) because other objects depend on it
@@ -1465,7 +1465,7 @@ n
 
 
 skipif postgres
-statement error
+statement error (2BP01)
 DROP VIEW corpg_atv;
 ----
 db error: ERROR: cannot drop view corpg_atv because other objects depend on it
@@ -1474,7 +1474,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP VIEW corpg_atv;
 ----
 db error: ERROR: cannot drop view corpg_atv because other objects depend on it
@@ -1573,7 +1573,7 @@ s3	p1
 
 
 connection reader user=corpg_reader password=corpg_reader_pw
-statement error
+statement error (42501)
 CREATE OR REPLACE FUNCTION corpg_s.corpg_sf() RETURNS TEXT AS $$ SELECT 'intruder' $$ LANGUAGE sql;
 ----
 db error: ERROR: must be owner of function corpg_sf
@@ -1812,13 +1812,13 @@ statement ok
 CREATE OR REPLACE VIEW corpg_tx_v AS SELECT a, 'v3' AS tag, c FROM corpg_t WHERE a = 1;
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_tx_v AS SELECT a FROM corpg_t;
 ----
 db error: ERROR: cannot drop columns from view
 
 
-statement error
+statement error (25P02)
 SELECT * FROM corpg_tx_v;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -2083,11 +2083,11 @@ statement ok
 CREATE OR REPLACE FUNCTION corpg_txf(x INT) RETURNS TEXT AS $$ SELECT 'v9:' || x $$ LANGUAGE sql;
 
 
-statement error (?i)corpg_missing.* does not exist
+statement error (42P01) (?i)corpg_missing.* does not exist
 CREATE OR REPLACE FUNCTION corpg_txf(x INT) RETURNS TEXT AS $$ SELECT max(s) FROM corpg_missing $$ LANGUAGE sql;
 
 
-statement error
+statement error (25P02)
 SELECT corpg_txf(1);
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -2186,7 +2186,7 @@ n
 
 
 connection c2
-statement error (?i)corpg_mc_new.* does not exist
+statement error (42P01) (?i)corpg_mc_new.* does not exist
 SELECT * FROM corpg_mc_new;
 
 
@@ -2831,7 +2831,7 @@ n	who	z	dep
 
 
 connection c2
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW corpg_dc1 AS SELECT a, 'c2' AS who FROM corpg_cx_t;
 ----
 db error: ERROR: cannot drop columns from view
@@ -2855,7 +2855,7 @@ CREATE OR REPLACE TEMPORARY VIEW corpg_tmp AS SELECT 'c1b' AS who;
 
 
 connection c2
-statement error (?i)corpg_tmp.* does not exist
+statement error (42P01) (?i)corpg_tmp.* does not exist
 SELECT * FROM corpg_tmp;
 
 

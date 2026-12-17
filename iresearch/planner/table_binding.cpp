@@ -118,7 +118,8 @@ bool Binding::TryGetBindingIndex(const Identifier &column_name, column_t &result
 column_t Binding::GetBindingIndex(const Identifier &column_name) {
 	column_t result;
 	if (!TryGetBindingIndex(column_name, result)) {
-		throw InternalException("Binding index for column %s not found", column_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Binding index for column ", SQLQuotedIdentifier::ToString(column_name), " not found"));
 	}
 	return result;
 }
@@ -150,9 +151,9 @@ void Binding::SetBoundColumnAlias(ColumnRefExpression &colref) {
 }
 
 ErrorData Binding::ColumnNotFoundError(const Identifier &column_name) const {
-	return ErrorData(ExceptionType::BINDER,
-	                 absl::StrCat("Values list ", SQLQuotedIdentifier::ToString(GetAlias()),
-	                              " does not have a column named ", SQLQuotedIdentifier::ToString(column_name)));
+	return ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                  ERR_MSG("Values list ", SQLQuotedIdentifier::ToString(GetAlias()),
+	                          " does not have a column named ", SQLQuotedIdentifier::ToString(column_name)));
 }
 
 BindResult Binding::Bind(ColumnRefExpression &colref, idx_t depth) {
@@ -179,7 +180,8 @@ BindingAlias Binding::GetAlias(const Identifier &explicit_alias, optional_ptr<St
 		return BindingAlias(explicit_alias);
 	}
 	if (!entry) {
-		throw InternalException("Binding::GetAlias called - but neither an alias nor an entry was provided");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Binding::GetAlias called - but neither an alias nor an entry was provided"));
 	}
 	// no explicit alias provided - generate from entry
 	return BindingAlias(*entry);
@@ -206,8 +208,8 @@ TableBinding::TableBinding(BindingAlias alias, std::vector<LogicalType> types_p,
 		auto idx = ventry.first;
 		auto &name = ventry.second.name;
 		if (idx < VIRTUAL_COLUMN_START) {
-			throw BinderException(
-			    "Virtual column index must be larger than VIRTUAL_COLUMN_START - found %d for column %s", idx, name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Virtual column index must be larger than VIRTUAL_COLUMN_START - found ", idx,
+			                        " for column ", SQLQuotedIdentifier::ToString(name)));
 		}
 		if (idx == COLUMN_IDENTIFIER_EMPTY) {
 			// the empty column cannot be queried by the user
@@ -390,10 +392,10 @@ optional_idx TableBinding::RowIdColumn() const {
 ErrorData TableBinding::ColumnNotFoundError(const Identifier &column_name) const {
 	auto candidate_message = StringUtil::CandidatesErrorMessage(IdentifiersToStrings(names),
 	                                                            column_name.GetIdentifierName(), "Candidate bindings");
-	return ErrorData(ExceptionType::BINDER,
-	                 absl::StrCat("Table ", SQLQuotedIdentifier::ToString(alias.GetAlias()),
-	                              " does not have a column named ", SQLQuotedIdentifier::ToString(column_name),
-	                              candidate_message));
+	return ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                  ERR_MSG("Table ", SQLQuotedIdentifier::ToString(alias.GetAlias()),
+	                          " does not have a column named ", SQLQuotedIdentifier::ToString(column_name),
+	                          candidate_message));
 }
 
 DummyBinding::DummyBinding(std::vector<LogicalType> types, std::vector<Identifier> names, std::string dummy_name)
@@ -405,7 +407,8 @@ DummyBinding::DummyBinding(std::vector<LogicalType> types, std::vector<Identifie
 BindResult DummyBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 	column_t column_index;
 	if (!TryGetBindingIndex(colref.GetColumnName(), column_index)) {
-		throw InternalException("Column %s not found in bindings", colref.GetColumnName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(colref.GetColumnName()), " not found in bindings"));
 	}
 	ColumnBinding binding(index, ProjectionIndex(column_index));
 
@@ -417,7 +420,8 @@ BindResult DummyBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 BindResult DummyBinding::Bind(LambdaRefExpression &lambdaref, idx_t depth) {
 	column_t column_index;
 	if (!TryGetBindingIndex(Identifier(lambdaref.GetName()), column_index)) {
-		throw InternalException("Column %s not found in bindings", lambdaref.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(lambdaref.GetName()), " not found in bindings"));
 	}
 	ColumnBinding binding(index, ProjectionIndex(column_index));
 	return BindResult(std::make_unique<BoundLambdaRefExpression>(lambdaref.GetName(), types[column_index], binding,
@@ -427,7 +431,8 @@ BindResult DummyBinding::Bind(LambdaRefExpression &lambdaref, idx_t depth) {
 std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(ColumnRefExpression &colref) {
 	column_t column_index;
 	if (!TryGetBindingIndex(colref.GetColumnName(), column_index)) {
-		throw InternalException("Column %s not found in macro", colref.GetColumnName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(colref.GetColumnName()), " not found in macro"));
 	}
 	auto arg = (*arguments)[column_index]->Copy();
 	arg->SetAlias(colref.GetAlias());
@@ -456,7 +461,7 @@ bool CTEBinding::IsReferenced() const {
 
 void CTEBinding::Reference() {
 	if (!CanBeReferenced()) {
-		throw InternalException("CTE cannot be referenced!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CTE cannot be referenced!"));
 	}
 	if (bind_state) {
 		// we have not bound the CTE yet - bind it

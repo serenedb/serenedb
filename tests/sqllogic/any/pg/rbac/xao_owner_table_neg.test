@@ -75,7 +75,7 @@ xao_otn_vedernikoff
 # (a) non-owner (babsky) cannot transfer
 onlyif postgres
 connection cbabsky user=xao_otn_babsky password=xao_otn_babsky_pw
-statement error
+statement error (42501)
 ALTER TABLE xao_otn_clickclack OWNER TO xao_otn_babsky;
 ----
 db error: ERROR: must be owner of table xao_otn_clickclack<slt:ignore>
@@ -83,7 +83,7 @@ db error: ERROR: must be owner of table xao_otn_clickclack<slt:ignore>
 
 skipif postgres
 connection cbabsky user=xao_otn_babsky password=xao_otn_babsky_pw
-statement error
+statement error (42P01)
 ALTER TABLE xao_otn_clickclack OWNER TO xao_otn_babsky;
 ----
 db error: ERROR: Table with name xao_otn_clickclack does not exist!<slt:ignore>
@@ -91,7 +91,7 @@ db error: ERROR: Table with name xao_otn_clickclack does not exist!<slt:ignore>
 
 # (b) owner cannot transfer to a role it cannot SET ROLE to (iceberg)
 connection cowner user=xao_otn_vedernikoff password=xao_otn_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER TABLE xao_otn_clickclack OWNER TO xao_otn_iceberg;
 ----
 db error: ERROR: must be able to SET ROLE "xao_otn_iceberg"<slt:ignore>
@@ -99,7 +99,7 @@ db error: ERROR: must be able to SET ROLE "xao_otn_iceberg"<slt:ignore>
 
 # (c) owner cannot transfer to a nonexistent role
 connection cowner2 user=xao_otn_vedernikoff password=xao_otn_vedernikoff_pw
-statement error
+statement error (42704)
 ALTER TABLE xao_otn_clickclack OWNER TO xao_otn_ghost;
 ----
 db error: ERROR: role "xao_otn_ghost" does not exist<slt:ignore>

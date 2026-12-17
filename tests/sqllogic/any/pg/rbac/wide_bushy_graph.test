@@ -302,7 +302,7 @@ t	t	t
 # apex is denied a real read (it lost SELECT when the s2 -> s3 edge was severed).
 
 connection c_apex user=wide_bg_apex password=wide_bg_apex_pw
-statement error
+statement error (42501)
 SELECT * FROM wide_bg_iceberg;
 ----
 db error: ERROR: permission denied for table wide_bg_iceberg<slt:ignore>

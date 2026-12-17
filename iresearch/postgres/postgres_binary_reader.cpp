@@ -148,7 +148,7 @@ void PostgresRowDecoder::DecodeColumn(idx_t column, idx_t count, Vector &output,
 		std::rethrow_exception(
 		    irs::pg::InputError(*context.client, output.GetType(), fields[failed_row], context.column_failure));
 	}
-	std::rethrow_exception(irs::pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION, "incorrect binary data format"));
+	std::rethrow_exception(irs::pg::BinaryInputError(context.column_failure, "incorrect binary data format"));
 }
 
 PostgresBinaryReader::PostgresBinaryReader(ClientContext &context, PostgresConnection &con_p,

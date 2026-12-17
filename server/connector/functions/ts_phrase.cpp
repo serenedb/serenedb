@@ -372,7 +372,7 @@ void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
     const auto& child = *func.GetChildren()[i];
     const auto* const_val = TryGetConstant(child);
     if (!const_val) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                       ERR_MSG("ts_phrase argument ", i, " must be a constant"),
                       ERR_HINT(hint));
     }
@@ -525,7 +525,7 @@ PhraseGap ParsePhraseSeqGap(const duckdb::Expression& expr) {
   const auto& unwrapped = UnwrapTSQueryCast(expr);
   const auto* val = TryGetConstant(unwrapped);
   if (!val) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("## gap must be a constant"), ERR_HINT(kHint));
   }
   return ParsePhraseGap(*val, "##", kHint);
@@ -540,7 +540,7 @@ PhraseGap ParseTsqueryPhraseDistance(const duckdb::Expression& expr) {
   const auto& unwrapped = UnwrapTSQueryCast(expr);
   const auto* val = TryGetConstant(unwrapped);
   if (!val) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("tsquery_phrase distance must be a constant"),
                     ERR_HINT(kHint));
   }

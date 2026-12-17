@@ -12,14 +12,14 @@ statement ok
 SET max_execution_time=200
 
 # serened words a timeout as PostgreSQL's statement_timeout does
-statement error
+statement error (57014)
 SELECT levenshtein(repeat('a', 300000), repeat('b', 300000))
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 # as above
-statement error
+statement error (57014)
 SELECT damerau_levenshtein(repeat('a', 16000), repeat('b', 16000))
 ----
 db error: ERROR: canceling statement due to statement timeout
@@ -31,5 +31,5 @@ RESET max_execution_time
 statement ok
 SET memory_limit='256MB'
 
-statement error
+statement error (53200)
 SELECT damerau_levenshtein(repeat('a', 30000), repeat('b', 30000))

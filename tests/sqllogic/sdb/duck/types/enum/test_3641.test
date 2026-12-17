@@ -43,7 +43,7 @@ SELECT * FROM m WHERE m=m_2
 
 # explicit cast
 # serened names an enum type by its name, as PostgreSQL does
-statement error
+statement error (22P02)
 SELECT * FROM m WHERE m::mood_2=m_2
 ----
 db error: ERROR: Type mood with value sad can't be cast to the destination type mood_2 when casting from source column m

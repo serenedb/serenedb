@@ -55,5 +55,5 @@ SELECT CASE WHEN false THEN ST_DWithin(ST_Point(0, 0), ST_Point(0, 0), ('x' || '
 ----
 t
 
-statement error Could not convert string 'x' to DOUBLE
+statement error (22P02) Could not convert string 'x' to DOUBLE
 SELECT ST_DWithin(ST_Point(0, 0), ST_Point(0, 0), ('x' || '')::DOUBLE);

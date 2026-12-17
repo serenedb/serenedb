@@ -105,7 +105,7 @@ t	f	t	f	t
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 SELECT 'o'::BOOLEAN;
 ----
 db error: ERROR: Could not convert string 'o' to BOOL

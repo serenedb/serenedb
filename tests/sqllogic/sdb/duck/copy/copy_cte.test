@@ -139,7 +139,7 @@ EXECUTE copy_cte_prepared('${__TEST_DIR__}/copy_cte_prepared.parquet');
 3
 
 # COPY FROM is an ingestion statement and is not accepted as a CTE body.
-statement error
+statement error (42601)
 WITH copied AS (
     COPY copy_cte_source FROM '${__TEST_DIR__}/copy_cte_table.csv' (FORMAT CSV, HEADER)
 )
@@ -148,7 +148,7 @@ SELECT * FROM copied;
 <REGEX>:.*COPY FROM cannot be used as a CTE body.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE copied AS (
     COPY copy_cte_source TO '${__TEST_DIR__}/copy_cte_recursive.csv' (FORMAT CSV)
 )
@@ -158,7 +158,7 @@ SELECT * FROM copied;
 
 
 # Like DML CTEs, COPY CTEs must be at the top-level query scope.
-statement error
+statement error (0A000)
 SELECT * FROM (
     WITH copied AS (
         COPY copy_cte_source TO '${__TEST_DIR__}/copy_cte_nested.csv' (FORMAT CSV)
@@ -169,7 +169,7 @@ SELECT * FROM (
 <REGEX>:.*WITH clause containing a COPY statement must be at the top level.*
 
 
-statement error
+statement error (0A000)
 CREATE VIEW copy_cte_view AS
 WITH copied AS (
     COPY copy_cte_source TO '${__TEST_DIR__}/copy_cte_view.csv' (FORMAT CSV)

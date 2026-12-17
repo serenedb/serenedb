@@ -6,7 +6,7 @@ statement ok
 INSERT INTO ck_nocase VALUES ('a');
 
 
-statement error
+statement error (23505)
 INSERT INTO ck_nocase VALUES ('A');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ck_nocase_pkey"
@@ -28,7 +28,7 @@ statement ok
 INSERT INTO ck_noaccent VALUES ('é');
 
 
-statement error
+statement error (23505)
 INSERT INTO ck_noaccent VALUES ('e');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ck_noaccent_s_key"
@@ -43,14 +43,14 @@ statement ok
 INSERT INTO ck_child VALUES (1, 'A');
 
 
-statement error
+statement error (23503)
 INSERT INTO ck_child VALUES (2, 'b');
 ----
 db error: ERROR: insert or update on table "ck_child" violates foreign key constraint "ck_child_s_fkey"
 DETAIL: Key (s)=(b) is not present in table "ck_nocase".
 
 
-statement error
+statement error (23503)
 DELETE FROM ck_nocase WHERE s = 'a';
 ----
 db error: ERROR: update or delete on table "ck_nocase" violates foreign key constraint "ck_child_s_fkey" on table "ck_child"

@@ -12,7 +12,7 @@ CREATE TABLE nums AS FROM range(5) tbl(i);
 statement ok
 CREATE TABLE null_test AS FROM VALUES (1), (NULL), (2) i(val);
 
-statement error
+statement error (22004)
 SELECT switch(val, MAP { 1 : 'one', NULL : 'is_null'}, 'other') FROM null_test ORDER BY val;
 ----
 <slt:ignore>Map keys can not be NULL.<slt:ignore>
@@ -32,10 +32,10 @@ one
 other
 other
 
-statement error Only constant expressions are supported for keys inside SWITCH
+statement error (0A000) Only constant expressions are supported for keys inside SWITCH
 SELECT switch(val, MAP { 1+1 : 'one', 1: 'is_null'}, 'other') FROM null_test ORDER BY val;
 
-statement error No values provided for SWITCH expression
+statement error (22023) No values provided for SWITCH expression
 SELECT switch(val, MAP {}, 'other') FROM null_test ORDER BY val;
 
 statement ok
@@ -47,7 +47,7 @@ INSERT INTO map_expr VALUES (MAP {1 : 2});
 # which argument holds the cases map comes from the resolved overload, not from scanning for the
 # first MAP-typed argument - a MAP-typed key argument makes the types ambiguous (issue #25379)
 
-statement error
+statement error (0A000)
 SELECT switch(map([false],[10]), map([map([false],[10])],[999]), 777);
 ----
 <REGEX>:.*Only constant expressions are supported for keys inside SWITCH.*

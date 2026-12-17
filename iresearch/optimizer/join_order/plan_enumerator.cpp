@@ -196,7 +196,7 @@ optional_ptr<DPJoinNode> PlanEnumerator::EmitPair(JoinRelationSet &left, JoinRel
 	auto left_plan = plans.find(left);
 	auto right_plan = plans.find(right);
 	if (left_plan == plans.end() || right_plan == plans.end()) {
-		throw InternalException("No left or right plan: internal error in join order optimizer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No left or right plan: internal error in join order optimizer"));
 	}
 	auto &new_set = query_graph_manager.set_manager.Union(left, right);
 	// create the join tree based on combining the two plans
@@ -616,20 +616,21 @@ bool PlanEnumerator::SolveJoinOrder() {
 	auto final_plan = plans.find(total_relation);
 	if (!solved) {
 		if (force_no_cross_product && query_graph_manager.RequiresCrossProduct()) {
-			throw InvalidInputException(
-			    "Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled"));
 		}
 		return false;
 	}
 	if (final_plan == plans.end()) {
 		if (force_no_cross_product) {
-			throw InvalidInputException(
-			    "Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled"));
 		}
 		return false;
 	}
 	if (force_no_cross_product && PlanUsesCrossProduct(*final_plan->second)) {
-		throw InvalidInputException("Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled"));
 	}
 	return true;
 }

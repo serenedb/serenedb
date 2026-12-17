@@ -15,5 +15,5 @@ CALL register_external_resource_type('stuck_timeout@local', kind := 'catalog', c
 
 # The readiness timeout is configurable via timeout_seconds; a never-ready resource errors after it elapses.
 # DUCKDB_ERROR: <REGEX>:.*timed out awaiting readiness.*
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('stuck_timeout@local', timeout_seconds := 1, poll_interval_seconds := 1);

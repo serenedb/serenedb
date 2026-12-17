@@ -62,5 +62,5 @@ select array_slice(NULL::BLOB, 4, 6)
 ----
 NULL
 
-statement error Slice with steps has not been implemented for string types
+statement error (0A000) Slice with steps has not been implemented for string types
 select array_slice('hello world', 1, 8, 2);

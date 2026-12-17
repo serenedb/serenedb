@@ -43,28 +43,28 @@ UNPIVOT (c1 FOR 'v' IN ((c1, 40 + 2)));
 c1	(42,42)
 
 # subqueries
-statement error
+statement error (0A000)
 unpivot (select 42 as col1, 'woot' as col2)
     on (col1 + (SELECT col1))::VARCHAR, col2;
 ----
 <REGEX>:.*UNPIVOT list cannot contain subqueries.*
 
 
-statement error
+statement error (42601)
 unpivot (select 42 as col1, 'woot' as col2)
     on random(), col2;
 ----
 <REGEX>:.*UNPIVOT clause must contain exactly one column.*
 
 
-statement error
+statement error (42601)
 unpivot (select 42 as col1, 'woot' as col2)
     on col1 + col2;
 ----
 <REGEX>:.*UNPIVOT clause must contain exactly one column.*
 
 
-statement error
+statement error (42P01)
 unpivot (select 42 as col1, 'woot' as col2)
     on t.col1::VARCHAR, col2;
 ----

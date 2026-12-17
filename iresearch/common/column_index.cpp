@@ -81,9 +81,9 @@ void ColumnIndex::VerifySinglePath() const {
 		return;
 	}
 	if (child_indexes.size() != 1) {
-		throw InternalException(
-		    "We were expecting to find a single path in the index, meaning 0 or 1 children, found: %d",
-		    child_indexes.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("We were expecting to find a single path in the index, meaning 0 or 1 children, found: ",
+		                        child_indexes.size()));
 	}
 	child_indexes[0].VerifySinglePath();
 }

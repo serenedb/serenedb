@@ -54,7 +54,7 @@ NULL
 
 # an aggregate owned by the outer query makes the outer query an aggregate query,
 # which retroactively invalidates a plain column bound earlier
-statement error
+statement error (42803)
 SELECT i, (SELECT SUM(i1.i)) FROM integers i1
 ----
 <REGEX>:.*must appear in the GROUP BY clause.*
@@ -67,14 +67,14 @@ SELECT MIN(i), (SELECT SUM(i1.i)) FROM integers i1
 1	6
 
 # an aggregate cannot be hoisted into an enclosing aggregate
-statement error
+statement error (42803)
 SELECT SUM((SELECT SUM(i))) FROM integers
 ----
 <REGEX>:.*aggregate function calls cannot be nested.*
 
 
 # a constant-only aggregate belongs to the level it appears in, so that level reports it
-statement error
+statement error (42803)
 SELECT (WITH t3 AS (SELECT 3 WHERE count(*)) SELECT 0 FROM t3)
 ----
 <REGEX>:.*WHERE clause cannot contain aggregates.*
@@ -82,31 +82,31 @@ SELECT (WITH t3 AS (SELECT 3 WHERE count(*)) SELECT 0 FROM t3)
 
 # the clause that ends up owning the aggregate determines the error message
 
-statement error
+statement error (42803)
 SELECT * FROM integers i1 WHERE (SELECT SUM(i1.i) > 0)
 ----
 <REGEX>:.*WHERE clause cannot contain aggregates.*
 
 
-statement error
+statement error (42803)
 SELECT 1 FROM integers i1 GROUP BY (SELECT SUM(i1.i))
 ----
 <REGEX>:.*GROUP BY clause cannot contain aggregates.*
 
 
-statement error
+statement error (42803)
 SELECT * FROM integers i1, (SELECT SUM(i1.i)) t(s)
 ----
 <REGEX>:.*LATERAL join cannot contain aggregates.*
 
 
-statement error
+statement error (0A000)
 SELECT sum(c2) c0 FROM (SELECT 1) t1(c2) HAVING (SELECT c0)
 ----
 <REGEX>:.*Having clause cannot reference alias.*in correlated subquery.*
 
 
-statement error
+statement error (42803)
 SELECT i FROM integers i1 QUALIFY (SELECT SUM(i1.i)) > 0
 ----
 <REGEX>:.*must appear in the GROUP BY clause.*
@@ -114,7 +114,7 @@ SELECT i FROM integers i1 QUALIFY (SELECT SUM(i1.i)) > 0
 
 # a missing column is reported in preference to the unsupported-aggregate error,
 # and candidate bindings are collected while looking outward
-statement error
+statement error (42703)
 SELECT * FROM integers i1 WHERE (SELECT SUM(nonexistent_col) > 0)
 ----
 <REGEX>:.*Referenced column "nonexistent_col" not found.*Candidate bindings: "i".*
@@ -146,7 +146,7 @@ NULL	1	0	0
 NULL	1	0	0
 NULL	1	1	1
 
-statement error
+statement error (42803)
 SELECT (SELECT GROUPING(t1.col1) FROM integers) FROM another_T t1
 ----
 <REGEX>:.*GROUPING statement cannot be used without groups.*
@@ -233,12 +233,12 @@ SELECT * FROM files, read_csv(data.csv);
 
 # DUCKDB_ERROR: <REGEX>:.*No files found that match the pattern.*
 skipif duckdb
-statement error
+statement error (42703)
 SELECT * FROM files, read_csv(data.csv);
 
 
 # a reference that the enclosing scope really does bind is still rejected
-statement error
+statement error (0A000)
 SELECT * FROM files, read_csv(files.data);
 ----
 <REGEX>:.*does not support lateral join column parameters.*

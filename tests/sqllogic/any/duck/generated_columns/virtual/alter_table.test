@@ -6,33 +6,33 @@ statement ok
 CREATE TABLE unit (price INTEGER, amount_sold INTEGER);
 
 # Cant create a column with a duplicate name
-statement error
+statement error (42P07)
 CREATE TABLE unit (price INTEGER, amount_sold INTEGER);
 
 statement ok
 INSERT INTO unit VALUES (5,4)
 
 # Function doesnt exist
-statement error
+statement error (0A000)
 ALTER TABLE unit ADD COLUMN profit_total BOOLEAN GENERATED ALWAYS AS(non_existant_function() * price) VIRTUAL;
 
 # Adding a generated column after table creation is not supported yet
-statement error
+statement error (0A000)
 ALTER TABLE unit ADD COLUMN profit_total BOOLEAN GENERATED ALWAYS AS(price) VIRTUAL;
 
 # Expression contains a subquery
-statement error
+statement error (0A000)
 ALTER TABLE unit ADD COLUMN total_profit BOOLEAN GENERATED ALWAYS AS((SELECT 1)) VIRTUAL;
 
-statement error
+statement error (0A000)
 ALTER TABLE unit ADD COLUMN total_profit INTEGER GENERATED ALWAYS AS (price * amount_sold) VIRTUAL;
 
 # Cant add to a generated column
-statement error
+statement error (42703)
 INSERT INTO unit (total_profit) VALUES (1)
 
 # Only 2 real columns exist in the table
-statement error
+statement error (42601)
 INSERT INTO unit VALUES (1,1,1)
 
 statement ok

@@ -171,7 +171,7 @@ id	av	sweep
 # denied and wildcard the table name. The targeted SOME-but-not-all case below
 # pins the specific un-granted base deterministically.
 connection c_inv0 user=evj_vedernikoff password=evj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av, sweep FROM evj_inv_join;
 ----
 db error: ERROR: permission denied for table <slt:ignore>
@@ -185,7 +185,7 @@ GRANT SELECT ON evj_iceberg TO evj_vedernikoff;
 
 
 connection c_inv1 user=evj_vedernikoff password=evj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av, sweep FROM evj_inv_join;
 ----
 db error: ERROR: permission denied for table evj_mop<slt:ignore>
@@ -209,7 +209,7 @@ id	av	sweep
 # === Control: the partial base grants do NOT leak the un-granted glacier ===
 onlyif postgres
 connection c_base user=evj_vedernikoff password=evj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, drift FROM evj_glacier;
 ----
 db error: ERROR: permission denied for table evj_glacier<slt:ignore>
@@ -217,7 +217,7 @@ db error: ERROR: permission denied for table evj_glacier<slt:ignore>
 
 skipif postgres
 connection c_base user=evj_vedernikoff password=evj_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id, drift FROM evj_glacier;
 ----
 db error: ERROR: Table with name evj_glacier does not exist!<slt:ignore>

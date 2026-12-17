@@ -41,7 +41,7 @@ S2Point S2MultiPolylineRegion::GetCentroid() const noexcept {
 }
 
 S2Region* S2MultiPolylineRegion::Clone() const {
-  THROW_SQL_ERROR(ERR_MSG("not implemented"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("not implemented"));
 }
 
 S2Cap S2MultiPolylineRegion::GetCapBound() const {

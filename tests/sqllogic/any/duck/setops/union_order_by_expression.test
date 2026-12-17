@@ -78,5 +78,5 @@ SELECT i, s FROM t1 EXCEPT SELECT i, s FROM t2 ORDER BY ALL
 NULL	b
 
 # an ORDER BY expression over a column that is not part of the result is still an error
-statement error
+statement error (42703)
 SELECT i FROM t1 UNION ALL SELECT i FROM t2 ORDER BY s IS NULL

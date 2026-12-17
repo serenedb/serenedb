@@ -49,7 +49,7 @@ SELECT ASCII(NULL)
 ascii
 NULL
 
-statement error
+statement error (42883)
 SELECT ASCII()
 ----
 <REGEX>:.*No function matches.*
@@ -80,20 +80,20 @@ chr
 NULL
 
 # serened words this error as DuckDB does
-statement error
+statement error (22023)
 SELECT CHR(-10)
 ----
 <REGEX>:.*(character number must be positive|Invalid UTF8 Codepoint -10).*
 
 
 # as above
-statement error
+statement error (54000)
 SELECT CHR(1073741824)
 ----
 <REGEX>:.*(requested character too large for encoding: 1073741824|Invalid UTF8 Codepoint 1073741824).*
 
 
-statement error
+statement error (42883)
 SELECT CHR()
 ----
 <REGEX>:.*No function matches.*

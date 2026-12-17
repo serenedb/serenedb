@@ -4,11 +4,11 @@ control comparemode duckdb
 statement ok
 CREATE TABLE integers AS SELECT 42 AS i, '5' AS v;
 
-statement error an explicit cast is required
+statement error (42883) an explicit cast is required
 SELECT i >= v FROM integers
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT i[1] FROM integers
 
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 SELECT [i, v] FROM integers

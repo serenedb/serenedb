@@ -96,14 +96,14 @@ SELECT struct_extract(row(1, 'a'), 1), struct_extract(row(1, 'a'), 2);
 1	a
 
 # name-based extraction does NOT work on a TUPLE
-statement error
+statement error (42804)
 SELECT struct_extract(row(1, 'a'), 'x');
 ----
 <REGEX>:.*unnamed struct.*
 
 
 # struct_keys errors on a TUPLE (it requires a named STRUCT)
-statement error
+statement error (42804)
 SELECT struct_keys(row(1, 'a'));
 ----
 <REGEX>:.*expects a STRUCT argument.*

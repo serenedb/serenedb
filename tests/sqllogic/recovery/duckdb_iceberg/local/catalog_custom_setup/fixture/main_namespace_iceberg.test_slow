@@ -58,13 +58,13 @@ ATTACH '' AS my_datalake (
 );
 
 # before: neither name resolves to a table
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
 ----
 <REGEX>:.*does not exist.*
 
 
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.main_${__DATABASE__}.T;
 ----
 <REGEX>:.*does not exist.*
@@ -81,7 +81,7 @@ SELECT * FROM my_datalake.main_${__DATABASE__}.T;
 
 # and ONLY there. Without the fix 'main' aliased to the catalog's default namespace, so both
 # names resolved to the same table and this query returned 42.
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
 ----
 <REGEX>:.*does not exist.*

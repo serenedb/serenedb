@@ -7,7 +7,9 @@ namespace duckdb {
 SourceResultType PhysicalCreateForeignServer::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                               OperatorSourceInput &input) const {
 	auto &catalog = Catalog::GetCatalog(context.client, info->GetQualifiedName().Catalog());
-	catalog.CreateForeignServer(catalog.GetCatalogTransaction(context.client), *info);
+	Catalog::NoticeSkippedCreate(context.client, *info,
+	                             catalog.CreateForeignServer(catalog.GetCatalogTransaction(context.client), *info),
+	                             info->GetQualifiedName().Name());
 	return SourceResultType::FINISHED;
 }
 

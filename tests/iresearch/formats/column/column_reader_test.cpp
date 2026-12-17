@@ -5526,9 +5526,9 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
     irs::tests::OpenColReader(dir, "fseg");
     ADD_FAILURE() << "a footer with " << error << " was accepted";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
-    EXPECT_NE(std::string_view{e.message()}.find(error), std::string_view::npos)
-      << e.message();
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED);
+    EXPECT_NE(std::string_view{e.Message()}.find(error), std::string_view::npos)
+      << e.Message();
   }
 }
 
@@ -5584,8 +5584,8 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
     cursor.FetchRow(row, out, 0);
     ADD_FAILURE() << "the point read accepted a corrupted footer";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), error);
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), error);
   }
 }
 
@@ -5725,9 +5725,9 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     dir.OpenIndex("nseg");
     ADD_FAILURE() << "a footer with " << error << " was accepted";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
-    EXPECT_NE(std::string_view{e.message()}.find(error), std::string_view::npos)
-      << e.message();
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED);
+    EXPECT_NE(std::string_view{e.Message()}.find(error), std::string_view::npos)
+      << e.Message();
   }
 }
 
@@ -7784,15 +7784,51 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
     try {
       irs::DeserializeColumnMeta(deserializer);
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+      EXPECT_EQ(e.Error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
       message = e.what();
     }
     EXPECT_NE(std::string::npos,
               message.find(absl::StrCat("compression ", id, ",")))
       << message;
-    EXPECT_NE(std::string::npos, message.find("written by a newer release"))
+    EXPECT_NE(std::string::npos,
+              message.find("which this release of SereneDB does not have"))
       << message;
   }
+}
+
+TEST_F(ColumnReaderTest, StringStatsLongerThanTheirInlineBytesAreRefused) {
+  const auto read = [](uint32_t packed_field, int code) {
+    duckdb::MemoryStream stream;
+    duckdb::BinarySerializer serializer{stream};
+    serializer.Begin();
+    serializer.WriteProperty(100, "has_null", false);
+    serializer.WriteProperty(101, "has_no_null", true);
+    serializer.WriteProperty<duckdb::idx_t>(102, "distinct_count", 0);
+    serializer.WriteObject(103, "type_stats", [&](duckdb::Serializer& stats) {
+      const std::array<duckdb::data_t, 24> min_max{};
+      stats.WriteProperty(205, "min_max", min_max.data(), min_max.size());
+      stats.WriteProperty(206, "packed_field", packed_field);
+    });
+    serializer.End();
+
+    stream.Rewind();
+    const duckdb::LogicalType varchar{duckdb::LogicalType::VARCHAR};
+    duckdb::BinaryDeserializer deserializer{stream, code};
+    deserializer.Set<const duckdb::LogicalType&>(varchar);
+    deserializer.Begin();
+    std::string message;
+    try {
+      duckdb::BaseStatistics::Deserialize(deserializer);
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(e.Error().errcode, code);
+      message = e.what();
+    }
+    return message;
+  };
+  EXPECT_EQ("Invalid string stats - min length cannot be more than 12",
+            read(13U << 3, ERRCODE_DATA_CORRUPTED));
+  EXPECT_EQ("Invalid string stats - max length cannot be more than 12",
+            read(13U << 7, ERRCODE_FEATURE_NOT_SUPPORTED));
 }
 
 TEST_F(ColumnReaderTest, PointReadersReportWhichRowsHoldValues) {
@@ -8744,8 +8780,8 @@ std::string ReadWithCorruptedFooter(
   try {
     read(r, *col);
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    return std::string{e.message()};
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    return std::string{e.Message()};
   }
   return {};
 }

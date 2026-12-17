@@ -17,7 +17,7 @@ endloop
 # these values are converted to INT64 - if the values are too big this conversion fails
 foreach unsupported_type ubigint uhugeint hugeint
 
-statement error value is out of range
+statement error (22003) value is out of range
 copy (select '18446744073709551615'::${unsupported_type}::VARIANT) to '${__TEST_DIR__}/out_of_range_variant.parquet';
 
 endloop

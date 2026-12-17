@@ -31,7 +31,7 @@ SELECT 1::TINYINT + 1::DOUBLE
 ----
 2
 
-statement error
+statement error (42883)
 SELECT 1::TINYINT + 1::VARCHAR
 ----
 <REGEX>:.*No function matches.*
@@ -67,7 +67,7 @@ SELECT 1::SMALLINT + 1::DOUBLE
 ----
 2
 
-statement error
+statement error (42883)
 SELECT 1::SMALLINT + 1::VARCHAR
 ----
 <REGEX>:.*No function matches.*
@@ -103,7 +103,7 @@ SELECT 1::INTEGER + 1::DOUBLE
 ----
 2
 
-statement error
+statement error (42883)
 SELECT 1::INTEGER + 1::VARCHAR
 ----
 <REGEX>:.*No function matches.*
@@ -139,7 +139,7 @@ SELECT 1::BIGINT + 1::DOUBLE
 ----
 2
 
-statement error
+statement error (42883)
 SELECT 1::BIGINT + 1::VARCHAR
 ----
 <REGEX>:.*No function matches.*
@@ -175,7 +175,7 @@ SELECT 1::REAL + 1::DOUBLE
 ----
 2
 
-statement error
+statement error (42883)
 SELECT 1::REAL + 1::VARCHAR
 ----
 <REGEX>:.*No function matches.*
@@ -211,7 +211,7 @@ SELECT 1::DOUBLE + 1::DOUBLE
 ----
 2
 
-statement error
+statement error (42883)
 SELECT 1::DOUBLE + 1::VARCHAR
 ----
 <REGEX>:.*No function matches.*

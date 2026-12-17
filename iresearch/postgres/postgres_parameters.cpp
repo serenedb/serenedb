@@ -175,7 +175,8 @@ static void EncodeArrayElem(std::vector<char> &buf, Oid elem_oid, const Value &v
 		if (v.type().id() == LogicalTypeId::STRUCT) {
 			auto &children = StructValue::GetChildren(v);
 			if (children.size() != 2) {
-				throw BinderException("A tid struct value must have exactly two children");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("A tid struct value must have exactly two children"));
 			}
 			block = static_cast<uint32_t>(BigIntValue::Get(children[0].DefaultCastAs(LogicalType::BIGINT)));
 			offset = static_cast<uint16_t>(BigIntValue::Get(children[1].DefaultCastAs(LogicalType::BIGINT)));
@@ -185,7 +186,7 @@ static void EncodeArrayElem(std::vector<char> &buf, Oid elem_oid, const Value &v
 			int64_t parsed_block = 0;
 			int64_t parsed_offset = 0;
 			if (!ParseTidText(s, parsed_block, parsed_offset)) {
-				throw BinderException("Invalid tid array element: %s", s.c_str());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Invalid tid array element: ", s));
 			}
 			block = static_cast<uint32_t>(parsed_block);
 			offset = static_cast<uint16_t>(parsed_offset);
@@ -196,7 +197,7 @@ static void EncodeArrayElem(std::vector<char> &buf, Oid elem_oid, const Value &v
 		return;
 	}
 	default:
-		throw BinderException("Unsupported array element oid: %u", elem_oid);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported array element oid: ", elem_oid));
 	}
 }
 
@@ -549,7 +550,8 @@ PostgresParameters::PostgresParameters(std::vector<Oid> types_p, std::vector<Val
     : types(std::move(types_p)), values(std::move(values_p)) {
 	idx_t count = types.size();
 	if (values.size() != count) {
-		throw BinderException("Parameters count mismatch, types count: %zu, values count: %zu", count, values.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Parameters count mismatch, types count: ", count, ", values count: ", values.size()));
 	}
 
 	copied_values.resize(count);

@@ -2,10 +2,10 @@ show-column-names false
 
 # description: Most basic window function
 
-statement error window "none" does not exist
+statement error (42704) window "none" does not exist
 SELECT x, MAX(x) OVER none FROM (VALUES (1)) t(x);
 
-statement error window "has""quote" does not exist
+statement error (42704) window "has""quote" does not exist
 SELECT x, MAX(x) OVER "has""quote" FROM (VALUES (1)) t(x);
 
 statement ok

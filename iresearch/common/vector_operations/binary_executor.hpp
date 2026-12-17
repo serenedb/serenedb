@@ -175,9 +175,9 @@ private:
 
 	static idx_t CheckExecuteCount(const Vector &left, const Vector &right) {
 		if (left.size() != right.size()) {
-			throw InternalException(
-			    "Mismatch in input vector sizes for BinaryExecutor - left has %d rows but right has %d", left.size(),
-			    right.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Mismatch in input vector sizes for BinaryExecutor - left has ", left.size(),
+			                        " rows but right has ", right.size()));
 		}
 		return left.size();
 	}

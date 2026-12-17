@@ -2,5 +2,5 @@ show-column-names false
 
 # description: PEG parser throws internal exception here for create secret
 
-statement error Failed to create secret - secret must have a type defined
+statement error (42601) Failed to create secret - secret must have a type defined
 CREATE SECRET ( x '\r' );

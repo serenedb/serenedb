@@ -13,7 +13,7 @@ i	j
 3	hello
 3	world
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (6, 'bla'), (3, 'hello');
 
 statement ok

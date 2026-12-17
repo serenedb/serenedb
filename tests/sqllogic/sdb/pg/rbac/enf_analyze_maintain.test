@@ -37,21 +37,21 @@ VACUUM ANALYZE eam_ledger (a);
 
 
 connection c_keeper user=eam_keeper password=eam_pw
-statement error
+statement error (42501)
 SELECT a FROM eam_ledger;
 ----
 db error: ERROR: permission denied for table eam_ledger
 
 
 connection c_stranger user=eam_stranger password=eam_pw
-statement error
+statement error (42P01)
 ANALYZE eam_ledger;
 ----
 db error: ERROR: Table with name eam_ledger does not exist!<slt:ignore>
 
 
 connection c_stranger user=eam_stranger password=eam_pw
-statement error
+statement error (42P01)
 VACUUM eam_ledger;
 ----
 db error: ERROR: Table with name eam_ledger does not exist!<slt:ignore>

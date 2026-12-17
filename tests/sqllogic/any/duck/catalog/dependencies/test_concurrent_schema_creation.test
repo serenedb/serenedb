@@ -16,7 +16,7 @@ create table schema${i}.tbl${i} (a integer);
 
 # Drop the schema for the thread - should fail
 # serened words the error as PostgreSQL does
-statement error
+statement error (2BP01)
 drop schema schema${i};
 ----
 <REGEX>:.*(because there are entries that depend on it|because other objects depend on it).*

@@ -12,7 +12,7 @@ SET default_null_order='nulls_first';
 statement ok
 create table quantile as select range r, random() from range(0,1000000,100) union all values (NULL, 0.1), (NULL, 0.5), (NULL, 0.9) order by 2;
 
-statement error must not be NULL
+statement error (22004) must not be NULL
 SELECT quantile_cont(r, NULL) FROM quantile
 
 query
@@ -103,7 +103,7 @@ SELECT quantile_cont('00:00:00'::TIME + interval (r/100) second, 0.5) FROM quant
 ----
 01:23:19.5
 
-statement error
+statement error (42883)
 SELECT quantile_cont(interval (r/100) second, 0.5) FROM quantile
 ----
 <REGEX>:.*No function matches.*'quantile_cont.*
@@ -153,37 +153,37 @@ SELECT quantile_cont(r, 0.1) FROM quantile WHERE 1=0
 ----
 NULL
 
-statement error
+statement error (22003)
 SELECT quantile_cont(r, -1.1) FROM quantile
 ----
 <slt:ignore>QUANTILE can only take parameters in the range [-1, 1]<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT quantile_cont(r, 1.1) FROM quantile
 ----
 <slt:ignore>QUANTILE can only take parameters in the range [-1, 1]<slt:ignore>
 
 
-statement error Referenced column "string" not found in FROM clause
+statement error (42703) Referenced column "string" not found in FROM clause
 SELECT quantile_cont(r, "string") FROM quantile
 
-statement error must not be NULL
+statement error (22004) must not be NULL
 SELECT quantile_cont(r, NULL) FROM quantile
 
-statement error
+statement error (42883)
 SELECT quantile_cont(r::string, 0.5) FROM quantile
 ----
 <REGEX>:.*No function matches.*'quantile_cont.*
 
 
-statement error
+statement error (42883)
 SELECT quantile_cont(r) FROM quantile
 ----
 <REGEX>:.*No function matches.*'quantile_cont.*
 
 
-statement error
+statement error (42883)
 SELECT quantile_cont(r, 0.1, 50) FROM quantile
 ----
 <REGEX>:.*No function matches.*'quantile_cont.*
@@ -326,7 +326,7 @@ SELECT quantile_cont(t, 0.5) FROM bigints;
 ----
 9.223372036854776e+18
 
-statement error must be a constant expression
+statement error (42P10) must be a constant expression
 SELECT quantile_cont(r, random()) FROM quantile
 
 #HUGEINT Precision loss test

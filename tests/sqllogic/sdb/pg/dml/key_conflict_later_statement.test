@@ -18,7 +18,7 @@ statement ok
 INSERT INTO kcls VALUES (2, 2)
 
 connection a
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "kcls_pkey"
@@ -42,7 +42,7 @@ statement ok
 DELETE FROM kcls WHERE id = 99
 
 connection a
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "kcls_pkey"
@@ -66,7 +66,7 @@ statement ok
 UPDATE kcls SET id = id WHERE id = 1000
 
 connection a
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "kcls_u_key"

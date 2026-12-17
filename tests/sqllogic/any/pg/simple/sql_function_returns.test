@@ -82,12 +82,12 @@ a
 t
 
 
-statement error out of range
+statement error (22003) out of range
 SELECT fnr.too_big();
 
 
 skipif serenedb
-statement error return type mismatch in function declared to return integer
+statement error (42P13) return type mismatch in function declared to return integer
 CREATE FUNCTION fnr.from_text() RETURNS integer LANGUAGE sql RETURN '12'::text;
 
 
@@ -105,7 +105,7 @@ v
 
 
 skipif serenedb
-statement error return type mismatch in function declared to return boolean
+statement error (42P13) return type mismatch in function declared to return boolean
 CREATE FUNCTION fnr.to_bool() RETURNS boolean LANGUAGE sql RETURN 1;
 
 

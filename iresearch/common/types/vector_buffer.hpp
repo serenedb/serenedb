@@ -109,16 +109,16 @@ public:
 		return nullptr;
 	}
 	virtual idx_t Capacity() const {
-		throw InternalException("VectorBuffer does not have a capacity");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VectorBuffer does not have a capacity"));
 	}
 	virtual void ResetCapacity(idx_t capacity) {
-		throw InternalException("VectorBuffer does not have a capacity");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VectorBuffer does not have a capacity"));
 	}
 	virtual ValidityMask &GetValidityMask() {
-		throw InternalException("VectorBuffer does not have a ValidityMask");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VectorBuffer does not have a ValidityMask"));
 	}
 	virtual const ValidityMask &GetValidityMask() const {
-		throw InternalException("VectorBuffer does not have a ValidityMask");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VectorBuffer does not have a ValidityMask"));
 	}
 	idx_t Size() const {
 		return v_size;

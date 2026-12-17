@@ -22,7 +22,7 @@ endloop
 
 foreach capacity 0 -1 NULL
 
-statement error positive integer
+statement error (22023) positive integer
 SET http_client_pool_capacity = ${capacity}
 
 endloop

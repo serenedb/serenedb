@@ -22,7 +22,7 @@ SELECT MAP([[1, 2, 3], [0], [123]], [1.0, 2.1, 4.9])::MAP(VARCHAR[], TINYINT)
 ----
 {"(\\"{1,2,3}\\",1)","({0},2)","({123},5)"}
 
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 SELECT MAP([1, 2, 'hi'::VARCHAR], [1.0, 2.1, 4.9])::MAP(VARCHAR, TINYINT)
 
 query
@@ -30,7 +30,7 @@ SELECT MAP([1, 2, 3], ['A', 'B', 'C'])::MAP(TINYINT, VARCHAR)
 ----
 {"(1,A)","(2,B)","(3,C)"}
 
-statement error
+statement error (22023)
 SELECT MAP(['1', '01'], [10, 20])::MAP(INTEGER, INTEGER)
 ----
 <slt:ignore>Map keys must be unique.<slt:ignore>

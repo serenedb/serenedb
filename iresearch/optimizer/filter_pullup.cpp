@@ -98,7 +98,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(std::unique_ptr<L
 		break;
 	}
 	default:
-		throw NotImplementedException("PullupInnerJoin for LogicalOperatorType::%s", magic_enum::enum_name(op->type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PullupInnerJoin for LogicalOperatorType::", magic_enum::enum_name(op->type)));
 	}
 
 	// Convert to cross product

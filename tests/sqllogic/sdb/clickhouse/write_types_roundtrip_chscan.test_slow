@@ -253,7 +253,7 @@ DECIMAL(4,1)	DECIMAL(9,2)
 # be mapped to a ClickHouse column, so CREATE TABLE rejects it (no INSERT is
 # attempted).
 # ---------------------------------------------------------------------
-statement error
+statement error (0A000)
 CREATE TABLE chwt.default.wt_complex (id BIGINT PRIMARY KEY, t TIME);
 
 # ---------------------------------------------------------------------

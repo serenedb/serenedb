@@ -5,7 +5,7 @@ control substitution on
 # description: Test the list_last aggregate function
 
 # incorrect usage
-statement error
+statement error (42883)
 SELECT list_last()
 
 # different types

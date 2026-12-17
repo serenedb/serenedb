@@ -34,7 +34,7 @@ Did you mean: "b"
 
 # DUCKDB_ERROR: Binder Error: No matching columns found that match regex "^(?:a)$"\n\nDid you mean: "b"
 skipif duckdb
-statement error
+statement error (42703)
 SELECT * similar to 'a' FROM (select * not similar to '(a|c)' from foo);
 
 

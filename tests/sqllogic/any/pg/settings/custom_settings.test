@@ -5,13 +5,13 @@ unset
 t
 
 
-statement error
+statement error (42704)
 SELECT current_setting('cst.never');
 ----
 db error: ERROR: unrecognized configuration parameter "cst.never"
 
 
-statement error
+statement error (42704)
 SHOW cst.never;
 ----
 db error: ERROR: unrecognized configuration parameter "cst.never"
@@ -60,7 +60,7 @@ cst.app
 two words
 
 
-statement error
+statement error (22023)
 SET cst.app = 1, 2;
 ----
 db error: ERROR: SET cst.app takes only one argument
@@ -89,14 +89,14 @@ three parts
 
 
 onlyif postgres
-statement error
+statement error (42704)
 SHOW cst."not simple";
 ----
 db error: ERROR: unrecognized configuration parameter "cst.not simple"
 
 
 skipif postgres
-statement error
+statement error (42704)
 SHOW cst."not simple";
 ----
 db error: ERROR: unrecognized configuration parameter "cst.not simple"
@@ -104,14 +104,14 @@ db error: ERROR: unrecognized configuration parameter "cst.not simple"
 Did you mean: <slt:ignore>
 
 
-statement error
+statement error (42602)
 SELECT set_config('cst..empty', 'x', false);
 ----
 db error: ERROR: invalid configuration parameter name "cst..empty"
 DETAIL: Custom parameter names must be two or more simple identifiers separated by dots.
 
 
-statement error
+statement error (42602)
 SELECT set_config('cst.1digit', 'x', false);
 ----
 db error: ERROR: invalid configuration parameter name "cst.1digit"
@@ -119,14 +119,14 @@ DETAIL: Custom parameter names must be two or more simple identifiers separated 
 
 
 onlyif postgres
-statement error
+statement error (42704)
 SELECT set_config('nodot_setting_cst', 'x', false);
 ----
 db error: ERROR: unrecognized configuration parameter "nodot_setting_cst"
 
 
 skipif postgres
-statement error
+statement error (42704)
 SELECT set_config('nodot_setting_cst', 'x', false);
 ----
 db error: ERROR: unrecognized configuration parameter "nodot_setting_cst"
@@ -315,7 +315,7 @@ by a plain role
 
 onlyif postgres
 connection c_role user=cst_role password=cst_pw
-statement error
+statement error (42501)
 ALTER ROLE cst_role SET cst.self = 'x';
 ----
 db error: ERROR: permission denied to set parameter "cst.self"
@@ -323,14 +323,14 @@ db error: ERROR: permission denied to set parameter "cst.self"
 
 skipif postgres
 connection c_role user=cst_role password=cst_pw
-statement error
+statement error (42501)
 ALTER ROLE cst_role SET cst.self = 'x';
 ----
 db error: ERROR: permission denied to set parameter "cst.self"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
-statement error
+statement error (42602)
 ALTER ROLE cst_role SET "cst..bad" = 'x';
 ----
 db error: ERROR: invalid configuration parameter name "cst..bad"

@@ -36,7 +36,7 @@ statement ok
 CREATE VIEW v1(i) AS SELECT SUM(i) FROM integers UNION ALL SELECT AVG(i) FROM integers UNION ALL SELECT MIN(i) FROM integers UNION ALL SELECT MAX(i) FROM integers;
 
 # errors in separate pipelines
-statement error
+statement error (42846)
 SELECT SUM(i) FROM integers UNION ALL SELECT AVG(i) FROM integers UNION ALL SELECT MIN(i::DATE) FROM integers UNION ALL SELECT MAX(i::DATE) FROM integers;
 ----
 <REGEX>:.*Unimplemented type for cast.*

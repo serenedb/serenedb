@@ -69,8 +69,9 @@ data_ptr_t MemoryMappedFile::GetDataMutable(idx_t location, idx_t nr_bytes) {
 std::unique_ptr<MemoryMappedFile> FileSystem::MemoryMapFile(const OpenFileInfo &path,
                                                        FileOpenFlags flags, // NOLINT: signature fixed by virtual API
                                                        const MMapOptions &options, optional_ptr<FileOpener> opener) {
-	throw NotImplementedException("Memory-mapped file access is not supported by this file system (%s) for path \"%s\"",
-	                              GetName(), path.path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Memory-mapped file access is not supported by this file system (", GetName(),
+	                        ") for path \"", path.path, "\""));
 }
 
 } // namespace duckdb

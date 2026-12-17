@@ -273,7 +273,8 @@ void MemoryFileSystem::AddFile(const std::string &path, data_ptr_t data, idx_t s
 std::unique_ptr<FileHandle> MemoryFileSystem::OpenFile(const std::string &path, FileOpenFlags flags,
                                                   optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
-		throw NotImplementedException("Files under %s are written through OpenFileWriter: \"%s\"", PREFIX, path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Files under ", PREFIX, " are written through OpenFileWriter: \"", path, "\""));
 	}
 	auto file = FindExisting(path, "open", flags.ReturnNullIfNotExists());
 	if (!file) {
@@ -286,15 +287,17 @@ std::unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(const OpenFile
                                                              const MMapOptions &options,
                                                              optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
-		throw NotImplementedException("Files under %s are mapped read-only", PREFIX);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Files under ", PREFIX, " are mapped read-only"));
 	}
 	auto file = FindExisting(path.path, "open", flags.ReturnNullIfNotExists());
 	if (!file) {
 		return nullptr;
 	}
 	if (file->blocks) {
-		throw NotImplementedException("\"%s\" is held in external file cache blocks, which are read with OpenBlockFile",
-		                              path.path);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("\"", path.path, "\" is held in external file cache blocks, which are read with OpenBlockFile"));
 	}
 	RequireClosed(*file, "map");
 	const auto size = file->size.load(std::memory_order_relaxed);

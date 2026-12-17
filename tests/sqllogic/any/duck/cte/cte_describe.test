@@ -35,7 +35,7 @@ with cte as (select 42 AS a) (DESCRIBE TABLE cte)
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with CTE not allowed - wrap the statement in a subquery instead.*)
 skipif duckdb
-statement error
+statement error (42601)
 with cte as (select 42 AS a) (DESCRIBE TABLE cte)
 
 
@@ -48,5 +48,5 @@ statement error
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with ORDER BY not allowed - wrap the statement in a subquery instead.*)
 skipif duckdb
-statement error
+statement error (42601)
 (DESCRIBE TABLE cte) ORDER BY 1

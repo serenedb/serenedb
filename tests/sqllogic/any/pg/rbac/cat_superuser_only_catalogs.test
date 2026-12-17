@@ -32,7 +32,7 @@ f
 
 # pg_largeobject: superuser-only (large-object data).
 connection c_su_intern user=cat_su_intern password=cat_su_intern_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_largeobject;
 ----
 db error: ERROR: permission denied for table pg_largeobject<slt:ignore>
@@ -40,7 +40,7 @@ db error: ERROR: permission denied for table pg_largeobject<slt:ignore>
 
 # pg_statistic: superuser-only (statistics can expose stored column values).
 connection c_su_intern user=cat_su_intern password=cat_su_intern_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_statistic;
 ----
 db error: ERROR: permission denied for table pg_statistic<slt:ignore>
@@ -48,7 +48,7 @@ db error: ERROR: permission denied for table pg_statistic<slt:ignore>
 
 # pg_statistic_ext_data: superuser-only (extended statistics data).
 connection c_su_intern user=cat_su_intern password=cat_su_intern_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_statistic_ext_data;
 ----
 db error: ERROR: permission denied for table pg_statistic_ext_data<slt:ignore>
@@ -56,7 +56,7 @@ db error: ERROR: permission denied for table pg_statistic_ext_data<slt:ignore>
 
 # pg_user_mapping: superuser-only (holds foreign-server passwords).
 connection c_su_intern user=cat_su_intern password=cat_su_intern_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_user_mapping;
 ----
 db error: ERROR: permission denied for table pg_user_mapping<slt:ignore>

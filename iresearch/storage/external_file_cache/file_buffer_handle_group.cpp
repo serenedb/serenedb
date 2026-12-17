@@ -31,8 +31,9 @@ void FileBufferHandleGroup::CopyTo(data_ptr_t dest, idx_t nr_bytes) const {
 		copied += to_copy;
 	}
 	if (copied != nr_bytes) {
-		throw InternalException("FileBufferHandleGroup::CopyTo: handles contain %llu bytes but %llu were requested",
-		                        copied, nr_bytes);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("FileBufferHandleGroup::CopyTo: handles contain ", copied, " bytes but ", nr_bytes,
+		                        " were requested"));
 	}
 }
 

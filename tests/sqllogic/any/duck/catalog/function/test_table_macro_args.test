@@ -63,7 +63,7 @@ CREATE MACRO card_select_args(_val_min, _val_max,  _name:='%', _suit:='%')
 as TABLE SELECT * FROM  cards_tbl WHERE val>=_val_min AND val<=_val_max AND name like  _name AND suit like _suit;
 
 # default args before positional args
-statement error
+statement error (42601)
 SELECT * FROM  card_select_args(_name:='king',1, 13);
 
 # correct arg order
@@ -126,14 +126,14 @@ hearts
 spades
 
 # create macro with non existing table
-statement error
+statement error (42P01)
 CREATE MACRO card_no_tbl() as TABLE SELECT * FROM suit_tbl;
 
 # wrong arg order
-statement error
+statement error (42P13)
 CREATE MACRO card_select_args(_val_min, _name:='%', _suit:='%', _val_max)
 as TABLE SELECT * FROM  cards_tbl WHERE val>=_val_min AND val<=_val_max AND name like  _name AND suit like _suit;
 
 # positional parameter repeated
-statement error Duplicate parameter
+statement error (42P13) Duplicate parameter
 CREATE MACRO card_select_val(_val_min, _val_min) as TABLE SELECT * FROM cards_tbl WHERE val>=_val_min AND val<=_val_max;

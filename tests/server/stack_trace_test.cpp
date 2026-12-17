@@ -646,7 +646,7 @@ TEST(StackTrace, AQueryWaitingForAnotherCollectionStopsWhenInterrupted) {
   }
   std::thread waiting{[&] {
     EXPECT_THROW(std::ignore = CollectStacks(*waiter.context, kTimeout),
-                 duckdb::InterruptException);
+                 irs::SqlException);
   }};
   waiter.context->Interrupt();
   waiting.join();

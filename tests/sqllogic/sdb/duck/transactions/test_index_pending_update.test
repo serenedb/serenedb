@@ -29,7 +29,7 @@ CREATE INDEX i_index ON integers(i)
 # now we commit
 # an UPDATE of an indexed column from before the index existed fails at COMMIT, as documented
 connection con2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -38,7 +38,7 @@ db error: ERROR: could not serialize access due to concurrent update
 # no more pending updates: creating the index works now
 # the index already exists
 connection con1
-statement error
+statement error (42P07)
 CREATE INDEX i_index ON integers(i)
 ----
 db error: ERROR: relation "i_index" already exists

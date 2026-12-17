@@ -366,7 +366,8 @@ def generate_subclass_copy(entry):
     if class_name == 'LambdaRefExpression':
         return [
             'std::unique_ptr<ParsedExpression> LambdaRefExpression::Copy() const {',
-            '\tthrow InternalException("lambda reference expressions are transient, Copy should never be called");',
+            '\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),',
+            '\t                ERR_MSG("lambda reference expressions are transient, Copy should never be called"));',
             '}',
         ]
 
@@ -772,8 +773,8 @@ def _pattern_children_case(deref):
         '\t\t\t// an anchor takes no row and has nothing under it',
         '\t\t\tbreak;',
         '\t\tdefault:',
-        '\t\t\tthrow NotImplementedException("Unimplemented pattern expression type %s",',
-        '\t\t\t                              ExpressionTypeToString(GetExpressionType()));',
+        '\t\t\tTHROW_SQL_ERROR(ERR_MSG("Unimplemented pattern expression type ",',
+        '\t\t\t                        ExpressionTypeToString(GetExpressionType())));',
         '\t\t}',
         '\t\tbreak;',
         '\t}',
@@ -808,7 +809,7 @@ def _generate_base_children_switch(entries, base_functions, sig, result_type, me
     lines.append('\t\t// these node types have no children')
     lines.append('\t\tbreak;')
     lines.append('\tdefault:')
-    lines.append('\t\tthrow NotImplementedException("Unimplemented expression class");')
+    lines.append('\t\tTHROW_SQL_ERROR(ERR_MSG("Unimplemented expression class"));')
     lines.append('\t}')
     lines.append('\treturn result;')
     lines.append('}')

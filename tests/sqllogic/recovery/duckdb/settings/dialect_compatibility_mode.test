@@ -18,7 +18,7 @@ SELECT current_setting('dialect_compatibility_mode')
 spark
 
 # invalid dialects are rejected at SET time
-statement error
+statement error (22023)
 SET dialect_compatibility_mode='some_random_non_existing_thing'
 ----
 <REGEX>:.*unrecognized value.*

@@ -92,7 +92,7 @@ order_date	order_time	ordered_at	shipped_at
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT '05/03/2024'::DATE;
 ----
 db error: ERROR: invalid date field format: "05/03/2024", expected format is (YYYY-MM-DD)
@@ -111,7 +111,7 @@ SELECT
 order_date	ordered_at
 2024-03-05	2024-03-05 14:07:09
 
-statement error
+statement error (22007)
 SELECT '05.03.2024'::DATE;
 ----
 db error: ERROR: invalid date field format: "05.03.2024", expected format is (YYYY-MM-DD)
@@ -176,7 +176,7 @@ day
 05/03/2024
 2024-03-05
 
-statement error
+statement error (42725)
 SELECT to_char('2024-03-05', 'DD.MM.YYYY');
 ----
 db error: ERROR: Could not choose a best candidate function for the function call "to_char(STRING_LITERAL, STRING_LITERAL)". In order to select one, please add explicit type casts.
@@ -265,7 +265,7 @@ all_hours	days_and_hours	time_of_day
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT to_char(INTERVAL '3 days', 'Day');
 ----
 db error: ERROR: invalid format specification for an interval value
@@ -282,21 +282,21 @@ SELECT
 parts	twelve_hour_clock
 0001-02-03	12
 
-statement error
+statement error (22007)
 SELECT to_char(INTERVAL '3 days', 'Month');
 ----
 db error: ERROR: invalid format specification for an interval value
 HINT: Intervals are not tied to specific calendar dates.
 
 
-statement error
+statement error (22007)
 SELECT to_char(INTERVAL '3 days', 'D');
 ----
 db error: ERROR: invalid format specification for an interval value
 HINT: Intervals are not tied to specific calendar dates.
 
 
-statement error
+statement error (22007)
 SELECT to_char(INTERVAL '3 days', 'TZ');
 ----
 db error: ERROR: invalid format specification for an interval value
@@ -321,7 +321,7 @@ day_first	month_first	only_digits	month_name
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22008)
 SELECT to_date('05/13/2024', 'DD/MM/YYYY');
 ----
 db error: ERROR: date/time field value out of range: "05/13/2024"
@@ -331,7 +331,7 @@ db error: ERROR: date/time field value out of range: "05/13/2024"
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT to_date('March 5, 2024', 'DD Month YYYY');
 ----
 db error: ERROR: invalid value "Ma" for "DD"
@@ -355,7 +355,7 @@ session_zone	with_offset	no_zone
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT to_timestamp('2024-03-05 14:07', 'YYYY-MM-DD HH:MI');
 ----
 db error: ERROR: hour "14" is invalid for the 12-hour clock
@@ -392,7 +392,7 @@ SELECT
 gmt	ut	uct	z	zulu	tz_offset	of_offset	tzh_tzm
 14:07:00	14:07:00	14:07:00	14:07:00	14:07:00	08:37:00	08:37:00	16:37:00
 
-statement error
+statement error (22007)
 SELECT to_timestamp('2024-03-05 14:07 PST', 'YYYY-MM-DD HH24:MI TZ');
 ----
 db error: ERROR: invalid value "PST" for "TZ"
@@ -441,14 +441,14 @@ SELECT
 iso_week	iso_week_monday	day_of_year	julian	fraction
 2024-03-05	2024-03-04	2024-03-05	2024-03-05	00:00:09.5
 
-statement error
+statement error (22007)
 SELECT to_date('2024-W10-05', 'IYYY-"W"IW-DD');
 ----
 db error: ERROR: invalid combination of date conventions
 HINT: Do not mix Gregorian and ISO week date conventions in a formatting template.
 
 
-statement error
+statement error (22007)
 SELECT to_date('5  March 2024', 'FXDD Month YYYY');
 ----
 db error: ERROR: invalid value "" for "Month"
@@ -573,7 +573,7 @@ date_only	with_time	with_offset
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT strptime('05/13/2024', '%d/%m/%Y');
 ----
 db error: ERROR: Could not parse string "05/13/2024" according to format specifier "%d/%m/%Y"
@@ -635,7 +635,7 @@ SELECT
 hours	hours_minutes	with_colon	utc	zone_name
 2024-03-05 09:07:00+00	2024-03-05 08:37:00+00	2024-03-05 08:37:00+00	2024-03-05 14:07:00+00	2024-03-05 13:07:00+00
 
-statement error
+statement error (22007)
 SELECT strptime('05/03/2024 14:07', '%d/%m/%Y');
 ----
 db error: ERROR: Could not parse string "05/03/2024 14:07" according to format specifier "%d/%m/%Y"
@@ -644,7 +644,7 @@ db error: ERROR: Could not parse string "05/03/2024 14:07" according to format s
 Error: Full specifier did not match: trailing characters
 
 
-statement error
+statement error (22008)
 SELECT strptime('2024-02-30', '%Y-%m-%d');
 ----
 db error: ERROR: Date out of range: 2024-2-30
@@ -660,21 +660,21 @@ SELECT
 format_first	date_at_midnight	null_date	infinite
 05/03/2024	2024-03-05 00:00	NULL	infinity
 
-statement error
+statement error (22007)
 SELECT strftime(ordered_at, '%k')
 FROM orders;
 ----
 db error: ERROR: Failed to parse format specifier %k: Unrecognized format for strftime/strptime: %k
 
 
-statement error
+statement error (22007)
 SELECT strftime(ordered_at, '')
 FROM orders;
 ----
 db error: ERROR: Failed to parse format specifier : Empty format string
 
 
-statement error
+statement error (42P10)
 SELECT strftime(DATE '2024-03-05', format)
 FROM (VALUES ('%Y')) AS formats(format);
 ----

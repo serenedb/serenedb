@@ -36,7 +36,8 @@ bool DuckLakeColumn::IsNested() const {
 
 bool DuckLakeColumn::operator==(const DuckLakeColumn &other) {
 	if (column_id != other.column_id) {
-		throw InternalException("Comparison between two columns that don't share the same id is not defined");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Comparison between two columns that don't share the same id is not defined"));
 	}
 	if (column_id != other.column_order) {
 		return false;

@@ -52,7 +52,7 @@ a	b	c
 
 
 connection after_crash
-statement error
+statement error (0A000)
 CREATE TABLE gcos_new (a INT, b INT GENERATED ALWAYS AS (gcos_fg(a)) VIRTUAL);
 ----
 db error: ERROR: generation expression uses user-defined function

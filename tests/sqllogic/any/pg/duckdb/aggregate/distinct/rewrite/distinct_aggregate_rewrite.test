@@ -148,7 +148,14 @@ statement ok
 INSERT INTO distinct_rewrite_filter_errors VALUES (1, 'bad', false), (1, '1', true);
 
 # FILTER also does not suppress evaluation errors in a derived aggregate order
-statement error
+onlyif postgres
+statement error (42P10)
+SELECT string_agg(DISTINCT value, ',' ORDER BY value::INTEGER) FILTER (WHERE keep)
+FROM distinct_rewrite_filter_errors;
+
+# serened, as DuckDB, takes an ORDER BY outside the DISTINCT arguments and fails on the cast when it runs
+skipif postgres
+statement error (22P02)
 SELECT string_agg(DISTINCT value, ',' ORDER BY value::INTEGER) FILTER (WHERE keep)
 FROM distinct_rewrite_filter_errors;
 

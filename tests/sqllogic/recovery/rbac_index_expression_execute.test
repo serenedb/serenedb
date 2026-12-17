@@ -55,14 +55,14 @@ SET ROLE riee_vedernikoff;
 
 
 connection after_crash
-statement error
+statement error (42501)
 INSERT INTO riee_items VALUES (2, 2);
 ----
 db error: ERROR: permission denied for function riee_double
 
 
 connection after_crash
-statement error
+statement error (42501)
 UPDATE riee_items SET a = 3;
 ----
 db error: ERROR: permission denied for function riee_double

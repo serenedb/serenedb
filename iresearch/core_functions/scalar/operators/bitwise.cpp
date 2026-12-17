@@ -28,7 +28,7 @@ static scalar_function_t GetScalarIntegerUnaryFunction(const LogicalType &type) 
 	case LogicalTypeId::UHUGEINT:
 		return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetScalarIntegerUnaryFunction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for GetScalarIntegerUnaryFunction"));
 	}
 }
 
@@ -56,7 +56,7 @@ static scalar_function_t GetScalarIntegerBinaryFunction(const LogicalType &type)
 	case LogicalTypeId::UHUGEINT:
 		return &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetScalarIntegerBinaryFunction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for GetScalarIntegerBinaryFunction"));
 	}
 }
 
@@ -254,16 +254,20 @@ struct BitwiseShiftLeftOperator {
 	template <class TA, class TB>
 	[[noreturn, gnu::noinline]] static void ThrowOutOfRange(TA input, TB shift) {
 		if (input < 0) {
-			throw OutOfRangeException("Cannot left-shift negative number %s", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Cannot left-shift negative number ", NumericHelper::ToString(input)));
 		}
 		if (shift < 0) {
-			throw OutOfRangeException("Cannot left-shift by negative number %s", NumericHelper::ToString(shift));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Cannot left-shift by negative number ", NumericHelper::ToString(shift)));
 		}
 		if (shift >= MaxShift<TA>()) {
-			throw OutOfRangeException("Left-shift value %s is out of range", NumericHelper::ToString(shift));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Left-shift value ", NumericHelper::ToString(shift), " is out of range"));
 		}
-		throw OutOfRangeException("Overflow in left shift (%s << %s)", NumericHelper::ToString(input),
-		                          NumericHelper::ToString(shift));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Overflow in left shift (", NumericHelper::ToString(input), " << ",
+		                        NumericHelper::ToString(shift), ")"));
 	}
 };
 
@@ -275,7 +279,8 @@ void BitwiseShiftLeftOperation(DataChunk &args, ExpressionState &state, Vector &
 			    return input;
 		    }
 		    if (shift < 0) {
-			    throw OutOfRangeException("Cannot left-shift by negative number %s", NumericHelper::ToString(shift));
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                    ERR_MSG("Cannot left-shift by negative number ", NumericHelper::ToString(shift)));
 		    }
 		    string_t target = StringVector::EmptyString(result, input.GetSize());
 

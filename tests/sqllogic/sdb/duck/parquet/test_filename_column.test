@@ -52,7 +52,7 @@ SELECT my_cool_filename FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet
 <slt:ignore>data/parquet-testing/enum.parquet
 
 # a bare name in a table function's arguments is a column in serened, which dropped DuckDB's deprecated conversion to a string
-statement error
+statement error (42703)
 SELECT my_cool_filename FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/enum.parquet', filename=my_cool_filename) LIMIT 1
 ----
 db error: ERROR: Referenced column "my_cool_filename" not found in FROM clause!

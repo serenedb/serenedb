@@ -118,7 +118,7 @@ n
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42883)
 SELECT eho.ov(true);
 ----
 db error: ERROR: Macro ov() does not support the supplied arguments. You might need to add explicit type casts.
@@ -127,21 +127,21 @@ Candidate macros:
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42883)
 DROP FUNCTION eho.ov(text);
 ----
 db error: ERROR: function ov(VARCHAR) does not exist
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42883)
 COMMENT ON FUNCTION eho.ov(text) IS 'probe';
 ----
 db error: ERROR: function ov(VARCHAR) does not exist
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42883)
 GRANT EXECUTE ON FUNCTION eho.ov(text) TO eho_grantee;
 ----
 db error: ERROR: function ov(VARCHAR) does not exist
@@ -162,7 +162,7 @@ args	executes
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42725)
 DROP FUNCTION eho.ov;
 ----
 db error: ERROR: function name "ov" is not unique
@@ -170,7 +170,7 @@ HINT: Specify the argument list to select the function unambiguously.
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42725)
 DROP FUNCTION eho.ov CASCADE;
 ----
 db error: ERROR: function name "ov" is not unique
@@ -178,7 +178,7 @@ HINT: Specify the argument list to select the function unambiguously.
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42725)
 DROP ROUTINE eho.ov;
 ----
 db error: ERROR: routine name "ov" is not unique
@@ -193,7 +193,7 @@ n
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42501)
 SELECT eho.ov(1.5::double);
 ----
 db error: ERROR: permission denied for function ov
@@ -232,14 +232,14 @@ CREATE TRIGGER eho_orders_audit AFTER INSERT ON eho.orders FOR EACH ROW INSERT I
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42501)
 SELECT eho.tag(2);
 ----
 db error: ERROR: permission denied for function tag
 
 
 connection c_eho user=eho_probe password=eho_pw
-statement error
+statement error (42501)
 INSERT INTO eho.orders VALUES (2);
 ----
 db error: ERROR: permission denied for function tag

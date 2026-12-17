@@ -691,24 +691,26 @@ static void ValidateTPCHTableSchema(const TableCatalogEntry &table, const std::s
 	const auto &columns = table.GetColumns();
 
 	if (columns.LogicalColumnCount() != T::ColumnCount) {
-		throw InvalidInputException(
-		    "TPC-H table \"%s\" has an incompatible schema: expected %llu columns but found %llu", table_name,
-		    (unsigned long long)T::ColumnCount, (unsigned long long)columns.LogicalColumnCount());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+		                ERR_MSG("TPC-H table \"", table_name, "\" has an incompatible schema: expected ",
+		                        T::ColumnCount, " columns but found ", columns.LogicalColumnCount()));
 	}
 
 	for (idx_t i = 0; i < T::ColumnCount; i++) {
 		const auto &column = columns.GetColumn(LogicalIndex(i));
 
 		if (column.Name() != Identifier(T::Columns[i])) {
-			throw InvalidInputException(
-			    "TPC-H table \"%s\" has an incompatible schema: expected column \"%s\" at position %llu but found %s",
-			    table_name, T::Columns[i], (unsigned long long)i, column.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+			                ERR_MSG("TPC-H table \"", table_name, "\" has an incompatible schema: expected column \"",
+			                        T::Columns[i], "\" at position ", i, " but found ",
+			                        SQLQuotedIdentifier::ToString(column.Name())));
 		}
 
 		if (column.Type() != T::Types[i]) {
-			throw InvalidInputException(
-			    "TPC-H table \"%s\" has an incompatible schema: column \"%s\" has type %s but expected %s",
-			    table_name, T::Columns[i], column.Type().ToString(), T::Types[i].ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+			                ERR_MSG("TPC-H table \"", table_name, "\" has an incompatible schema: column \"",
+			                        T::Columns[i], "\" has type ", column.Type().ToString(), " but expected ",
+			                        T::Types[i].ToString()));
 		}
 	}
 }
@@ -876,7 +878,7 @@ static idx_t GetDBGenTableOrder(int table_index) {
 			return i;
 		}
 	}
-	throw InternalException("Unexpected TPC-H dbgen table index");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-H dbgen table index"));
 }
 
 static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_index, idx_t thread_count) {
@@ -1024,7 +1026,7 @@ public:
 	    : context(context), flt_scale(flt_scale), children(children), current_step(current_step) {
 		// NaN compares false against every scale factor check, and reaches an out-of-range cast below
 		if (Value::IsNan(flt_scale)) {
-			throw InvalidInputException("DBGen requires a valid scale factor.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("DBGen requires a valid scale factor."));
 		}
 
 		if (flt_scale <= 0) {
@@ -1033,8 +1035,8 @@ public:
 		}
 
 		if (flt_scale > MAX_SCALE) {
-			throw InvalidInputException("DBGen does not support a scale factor exceeding %d.",
-			                            static_cast<int>(MAX_SCALE));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("DBGen does not support a scale factor exceeding ", static_cast<int>(MAX_SCALE), "."));
 		}
 
 		InitializeBaseContext();
@@ -1086,7 +1088,7 @@ public:
 		case DBGenMode::SEQUENTIAL:
 			return GenerateSequential();
 		default:
-			throw InternalException("Unexpected TPC-H dbgen mode");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-H dbgen mode"));
 		}
 	}
 
@@ -1216,7 +1218,8 @@ private:
 		while (FlushNextFinishedAppender()) {
 		}
 		if (!finished_appenders.empty()) {
-			throw InternalException("Failed to flush TPC-H dbgen appenders in deterministic order");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to flush TPC-H dbgen appenders in deterministic order"));
 		}
 	}
 
@@ -1358,7 +1361,7 @@ std::unique_ptr<DBGenGenerator> CreateDBGenGenerator(ClientContext &context, dou
 
 std::string DBGenWrapper::GetQuery(int query) {
 	if (query <= 0 || query > TPCH_QUERIES_COUNT) {
-		throw SyntaxException("Out of range TPC-H query number %d", query);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Out of range TPC-H query number ", query));
 	}
 	return TPCH_QUERIES[query - 1];
 }
@@ -1368,8 +1371,8 @@ static constexpr const char *TPCH_Q11_SF1_FRACTION = "0.0001000000";
 
 std::string DBGenWrapper::GetQuery(int query, double sf) {
 	if (Value::IsNan(sf) || sf <= 0 || sf > MAX_SCALE) {
-		throw InvalidInputException("TPC-H queries require a scale factor between 0 and %d",
-		                            static_cast<int>(MAX_SCALE));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("TPC-H queries require a scale factor between 0 and ", static_cast<int>(MAX_SCALE)));
 	}
 	auto result = GetQuery(query);
 	if (query != 11) {
@@ -1384,7 +1387,7 @@ std::string DBGenWrapper::GetQuery(int query, double sf) {
 
 std::string DBGenWrapper::GetAnswer(double sf, int query) {
 	if (query <= 0 || query > TPCH_QUERIES_COUNT) {
-		throw SyntaxException("Out of range TPC-H query number %d", query);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Out of range TPC-H query number ", query));
 	}
 	const char *answer;
 	if (sf == 0.01) {
@@ -1394,7 +1397,7 @@ std::string DBGenWrapper::GetAnswer(double sf, int query) {
 	} else if (sf == 1) {
 		answer = TPCH_ANSWERS_SF1[query - 1];
 	} else {
-		throw NotImplementedException("Don't have TPC-H answers for SF %llf!", sf);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Don't have TPC-H answers for SF ", sf, "!"));
 	}
 	return answer;
 }

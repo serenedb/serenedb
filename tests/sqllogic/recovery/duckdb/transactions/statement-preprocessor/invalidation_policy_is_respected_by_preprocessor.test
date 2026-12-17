@@ -20,12 +20,12 @@ statement ok
 ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
 
 # would invalidate with ALL_ERRORS_INVALIDATE_TRANSACTION but not with STANDARD_POLICY
-statement error Referenced column "nonexistent_column" not found in FROM clause!
+statement error (42703) Referenced column "nonexistent_column" not found in FROM clause!
 SELECT nonexistent_column FROM t;
 
 # does not result in invalid transaction
 # the binder error aborts the transaction all the same (https://github.com/serenedb/serenedb/issues/3574)
-statement error
+statement error (25P02)
 from t;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block

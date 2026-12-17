@@ -58,8 +58,10 @@ std::unique_ptr<BaseSecret> CreateSecret(ClientContext&,
     const auto* option = absl::c_find_if(
       kOptions, [&](const Option& entry) { return entry.name == lower; });
     if (option == std::end(kOptions)) {
-      throw InvalidInputException(
-        "Unknown named parameter for a ClickHouse secret: '%s'", name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unknown named parameter for a ClickHouse secret: '", name,
+                "'"));
     }
     result->secret_map[Identifier{std::string{option->option}}] =
       value.ToString();

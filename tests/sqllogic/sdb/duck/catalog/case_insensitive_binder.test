@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE "MyTable"(i integer);
 
 # serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42P01)
 SELECT * FROM mytable;
 ----
 db error: ERROR: Table with name mytable does not exist!
@@ -14,7 +14,7 @@ Did you mean "MyTable"?
 
 
 # as above
-statement error
+statement error (42P01)
 SELECT * FROM MyTable;
 ----
 db error: ERROR: Table with name mytable does not exist!
@@ -25,7 +25,7 @@ statement ok
 SELECT * FROM "MyTable";
 
 # as above
-statement error
+statement error (42P01)
 ALTER TABLE MyTable ADD COLUMN j INTEGER;
 ----
 db error: ERROR: Table with name mytable does not exist!
@@ -33,7 +33,7 @@ Did you mean "MyTable"?
 
 
 # as above
-statement error
+statement error (42P01)
 ALTER TABLE MyTable RENAME TO "MyOtherTable"
 ----
 db error: ERROR: Table with name mytable does not exist!
@@ -41,7 +41,7 @@ Did you mean "MyTable"?
 
 
 # the rename above failed, and serened folds the unquoted name to lowercase
-statement error
+statement error (42P01)
 DROP TABLE MyOtherTable;
 ----
 db error: ERROR: Table with name myothertable does not exist!
@@ -59,7 +59,7 @@ statement ok
 SELECT * FROM "ABC";
 
 # serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42P01)
 SELECT * FROM abc; -- error: which table did I mean?
 ----
 db error: ERROR: Table with name abc does not exist!
@@ -67,7 +67,7 @@ Did you mean "<slt:ignore>"?
 
 
 # as above
-statement error
+statement error (42P01)
 ALTER TABLE abc ADD COLUMN j INTEGER;
 ----
 db error: ERROR: Table with name abc does not exist!
@@ -79,7 +79,7 @@ statement ok
 ALTER TABLE "ABC" ADD COLUMN "J" INTEGER;
 
 # serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42P01)
 DROP TABLE abc
 ----
 db error: ERROR: Table with name abc does not exist!

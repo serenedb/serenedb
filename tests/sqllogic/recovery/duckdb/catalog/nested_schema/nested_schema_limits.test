@@ -17,7 +17,7 @@ INSERT INTO s1.s2.t VALUES (1);
 
 # nested schemas cannot be used in the search path - the error says so explicitly
 
-statement error
+statement error (0A000)
 USE s1.s2;
 ----
 <REGEX>:.*nested schema.*cannot be used in the search path.*
@@ -31,7 +31,7 @@ RESET search_path;
 
 # a path that is neither a catalog+schema nor a nested schema still reports "not found"
 
-statement error
+statement error (3F000)
 USE s1.nope;
 ----
 <REGEX>:.*No catalog \+ schema named.*
@@ -100,7 +100,7 @@ CREATE TABLE amb.inner_schema.tbl(i INTEGER);
 statement ok
 CREATE DATABASE amb;
 
-statement error
+statement error (42P09)
 SELECT * FROM amb.inner_schema.tbl;
 ----
 <REGEX>:.*Ambiguous reference to catalog or schema "amb".*
@@ -119,13 +119,13 @@ SELECT count(*) FROM amb.inner_schema.tbl;
 statement ok
 CREATE TYPE fallback_ty AS ENUM ('q');
 
-statement error
+statement error (42704)
 SELECT 'q'::s1.fallback_ty;
 ----
 <REGEX>:.*Type with name fallback_ty does not exist.*
 
 
-statement error
+statement error (42704)
 SELECT 'q'::s1.s2.fallback_ty;
 ----
 <REGEX>:.*Type with name fallback_ty does not exist.*
@@ -144,7 +144,7 @@ SHOW TABLES FROM s1.s2;
 ----
 t
 
-statement error
+statement error (3F000)
 SHOW TABLES FROM s1.nope;
 ----
 <REGEX>:.*No catalog \+ schema named.*

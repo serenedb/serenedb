@@ -427,7 +427,10 @@ public:
 		}
 		auto error = lifecycle.GetError();
 		if (!error) {
-			error = std::make_exception_ptr(InternalException("COPY file task was cancelled before it could run"));
+			auto data = SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                           ERR_MSG("COPY file task was cancelled before it could run"));
+			irs::CompleteSqlError(data);
+			error = std::make_exception_ptr(irs::SqlException {std::move(data), std::source_location::current()});
 		}
 		job->CompleteException(error);
 	}
@@ -857,7 +860,7 @@ public:
 
 	const std::vector<Value> &Values() const {
 		if (!values) {
-			throw InternalException("Partitioned copy batch has no partition values");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Partitioned copy batch has no partition values"));
 		}
 		return *values;
 	}
@@ -1569,8 +1572,8 @@ static std::string EvaluatePartitionPath(ClientContext &context, const PhysicalC
 	executor.ExecuteExpression(partition_values, result);
 	auto path = result.GetValue(0);
 	if (path.IsNull()) {
-		throw InvalidInputException("PARTITION_PATH evaluated to NULL for partition %s",
-		                            PartitionValuesToString(op, values));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("PARTITION_PATH evaluated to NULL for partition ", PartitionValuesToString(op, values)));
 	}
 	return StringValue::Get(path);
 }
@@ -1636,10 +1639,10 @@ CreateColumnStatistics(const case_insensitive_map_t<case_insensitive_map_t<Value
 static void FinalizeLifecycleFileState(ClientContext &context, const CopyFunction &function, FunctionData &bind_data,
                                        std::unique_ptr<GlobalFileState> state) {
 	if (!function.copy_to_finalize) {
-		throw InternalException("COPY file lifecycle finalize requires a finalize callback");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("COPY file lifecycle finalize requires a finalize callback"));
 	}
 	if (!state || !state->data) {
-		throw InternalException("COPY file lifecycle finalize reached an empty file state");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("COPY file lifecycle finalize reached an empty file state"));
 	}
 	std::unique_ptr<LocalFunctionData> legacy_local;
 	{
@@ -1909,9 +1912,9 @@ void PartitionWriteManager::ClaimDirectory(ReservationLock &reservation_lock, co
 	}
 	auto owner = directory_partitions.find(directory);
 	if (owner != directory_partitions.end()) {
-		throw InvalidInputException("PARTITION_PATH puts partitions (%s) and (%s) in the same directory \"%s\"",
-		                            PartitionValuesToString(op, owner->second), PartitionValuesToString(op, values),
-		                            directory);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("PARTITION_PATH puts partitions (", PartitionValuesToString(op, owner->second), ") and (",
+		                        PartitionValuesToString(op, values), ") in the same directory \"", directory, "\""));
 	}
 	directory_partitions.emplace(directory, values);
 	partition_directories[values] = directory;
@@ -2586,8 +2589,9 @@ void PartitionedCopyState::CreateTaskList() {
 	const auto aligned_count = PartitionedCopyHashGroup::BinValue(max_block.first, aligned_scale);
 	const auto per_thread = aligned_scale * PartitionedCopyHashGroup::BinValue(aligned_count, threads);
 	if (!per_thread) {
-		throw InternalException("No blocks per thread! %ld threads, %ld groups, %ld blocks, %ld hash group", threads,
-		                        partition_blocks.size(), max_block.first, max_block.second);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No blocks per thread! ", threads, " threads, ", partition_blocks.size(), " groups, ",
+		                        max_block.first, " blocks, ", max_block.second, " hash group"));
 	}
 
 	for (const auto &b : partition_blocks) {
@@ -2653,7 +2657,8 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext &execution_context, cons
 		hash_group.Flush(execution_context, interrupt, task);
 		break;
 	default:
-		throw InternalException("Invalid PartitionedCopyStage in PartitionedCopyState::ExecuteTask");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid PartitionedCopyStage in PartitionedCopyState::ExecuteTask"));
 	}
 	auto partitions_to_finalize = FinishTask(task);
 	partitioned_copy.NotifyFlushProgress();
@@ -2752,7 +2757,8 @@ void PartitionedCopy::FinalizeState(PartitionedCopyState &state, InterruptState 
 	auto finalize_result = sort_strategy->Finalize(context, sort_strategy_finalize_input);
 	if (finalize_result == SinkFinalizeType::BLOCKED) {
 		// the flush runs the strategy's tasks itself, so there is nothing that could resume it
-		throw InternalException("PartitionedCopy cannot resume a blocked sort strategy finalize");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PartitionedCopy cannot resume a blocked sort strategy finalize"));
 	}
 	state.CreateTaskList();
 }
@@ -3154,12 +3160,12 @@ std::unique_ptr<ColumnDataCollection> PartitionedCopy::SortPartitionCollection(E
 
 		auto result = sort_strategy->GetColumnData(group_idx, source_input);
 		if (!result || result->Count() != collection->Count()) {
-			throw InternalException("Failed to materialize delayed partition data");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to materialize delayed partition data"));
 		}
 		return result;
 	}
 
-	throw InternalException("Failed to find delayed partition data after sorting");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to find delayed partition data after sorting"));
 }
 
 PartitionedCopyCollectionSchema PartitionedCopy::GetPartitionCollectionSchema() const {
@@ -3250,8 +3256,8 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(std::string path)
 	// would require the local filesystem even when the COPY target is remote.
 	auto parsed_path = Path::FromString(partition_path);
 	if (parsed_path.IsAbsolute() || FileSystem::IsRemoteFile(partition_path)) {
-		throw InvalidInputException("PARTITION_PATH must be relative to the COPY target, but got \"%s\"",
-		                            partition_path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("PARTITION_PATH must be relative to the COPY target, but got \"", partition_path, "\""));
 	}
 	auto separator = fs.PathSeparator(result.path);
 	if (!FileSystem::IsRemoteFile(result.path)) {
@@ -3263,7 +3269,8 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(std::string path)
 			continue;
 		}
 		if (component == "..") {
-			throw InvalidInputException("PARTITION_PATH cannot contain \"..\", but got \"%s\"", partition_path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("PARTITION_PATH cannot contain \"..\", but got \"", partition_path, "\""));
 		}
 		components.push_back(component);
 		result.path = fs.JoinPath(result.path, component);
@@ -3271,8 +3278,9 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(std::string path)
 	}
 	if (components.empty()) {
 		// every partition needs a directory of its own
-		throw InvalidInputException("PARTITION_PATH evaluated to an empty path for partition %s",
-		                            PartitionValuesToString(partitioned_copy.op, values));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("PARTITION_PATH evaluated to an empty path for partition ",
+		                        PartitionValuesToString(partitioned_copy.op, values)));
 	}
 	result.relative_path = absl::StrJoin(components, "/");
 	return result;
@@ -3300,7 +3308,8 @@ void PartitionedCopy::FlushPreparedPartitionRun(const std::vector<Value> &values
 		EnsureFreshPartitionFileForSortedRun(write_info, values);
 		for (auto &batch : batches) {
 			if (!batch) {
-				throw InternalException("Partitioned COPY reached FLUSH with a missing prepared batch");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Partitioned COPY reached FLUSH with a missing prepared batch"));
 			}
 			EnsureFreshPartitionFileForRotation(write_info, values);
 			FlushPreparedPartitionBatch(values, write_info, std::move(batch));
@@ -3703,7 +3712,8 @@ void PartitionFileOpenRequest::Run(CopyToFileGlobalState &copy_gstate) {
 	if (copy_gstate.op.overwrite_mode == CopyOverwriteMode::COPY_APPEND) {
 		while (fs.FileExists(output_path)) {
 			if (!copy_gstate.op.filename_pattern.HasUUID()) {
-				throw InternalException("CopyOverwriteMode::COPY_APPEND without {uuid} - and file exists");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("CopyOverwriteMode::COPY_APPEND without {uuid} - and file exists"));
 			}
 			output_path = copy_gstate.op.filename_pattern.CreateFilename(fs, directory.path,
 			                                                             copy_gstate.op.file_extension, offset);
@@ -4233,7 +4243,7 @@ static bool UsesLegacyCopyBatchAPI(const CopyFunction &function) {
 		return true;
 	}
 	if (!function.prepare_batch || !function.flush_batch) {
-		throw InternalException("Copy function must implement both prepare_batch and flush_batch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Copy function must implement both prepare_batch and flush_batch"));
 	}
 	return false;
 }
@@ -4246,7 +4256,8 @@ static void FlushLegacyCopyBatch(ClientContext &context, const CopyFunction &fun
                                  GlobalFileState &file_state, PreparedBatchData &prepared_batch)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(file_state.lock) {
 	if (!function.copy_to_initialize_local || !function.copy_to_sink || !function.copy_to_combine) {
-		throw InternalException("Legacy copy function is missing required sink/combine callbacks");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Legacy copy function is missing required sink/combine callbacks"));
 	}
 
 	auto &legacy_batch = prepared_batch.Cast<LegacyCopyPreparedBatch>();
@@ -4396,7 +4407,7 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(ExecutionContext &context, 
 		break;
 	}
 	default:
-		throw NotImplementedException("Unknown CopyFunctionReturnType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown CopyFunctionReturnType"));
 	}
 
 	return SourceResultType::FINISHED;

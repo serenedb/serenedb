@@ -17,7 +17,7 @@ statement ok
 CREATE TABLE ikod_items (a INTEGER);
 
 
-statement error
+statement error (0A000)
 CREATE INDEX ikod_items_double ON ikod_items (ikod_other_${__DATABASE__}.public.ikod_double(a));
 ----
 db error: ERROR: cross-database references are not implemented: "ikod_other_<slt:ignore>.public.ikod_double"

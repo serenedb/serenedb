@@ -13,13 +13,13 @@ select regr_avgx(1,1)
 1
 
 #Corner cases
-statement error
+statement error (42883)
 select regr_avgx()
 
-statement error
+statement error (42883)
 select regr_avgx(*)
 
-statement error
+statement error (42883)
 select regr_avgy()
 
 query
@@ -32,10 +32,10 @@ select regr_avgy(1,1)
 ----
 1
 
-statement error
+statement error (42883)
 select regr_avgy(*)
 
-statement error
+statement error (42883)
 select regr_count()
 
 query
@@ -48,10 +48,10 @@ select regr_count(1,1)
 ----
 1
 
-statement error
+statement error (42883)
 select regr_count(*)
 
-statement error
+statement error (42883)
 select regr_slope()
 
 query
@@ -65,10 +65,10 @@ select regr_slope(1,1)
 ----
 NULL
 
-statement error
+statement error (42883)
 select regr_slope(*)
 
-statement error
+statement error (42883)
 select regr_r2()
 
 query
@@ -102,10 +102,10 @@ select regr_r2(0, i) from range(5) tbl(i);
 ----
 1
 
-statement error
+statement error (42883)
 select regr_r2(*)
 
-statement error
+statement error (42883)
 select regr_sxx()
 
 query
@@ -128,7 +128,7 @@ select regr_sxx(1,1)
 ----
 0
 
-statement error
+statement error (42883)
 select regr_syy()
 
 query
@@ -141,10 +141,10 @@ select regr_syy(1,1)
 ----
 0
 
-statement error
+statement error (42883)
 select regr_sxy(*)
 
-statement error
+statement error (42883)
 select regr_sxy()
 
 query
@@ -157,10 +157,10 @@ select regr_sxy(1,1)
 ----
 0
 
-statement error
+statement error (42883)
 select regr_syy(*)
 
-statement error
+statement error (42883)
 select regr_intercept()
 
 query
@@ -173,7 +173,7 @@ select regr_intercept(1,1)
 ----
 NULL
 
-statement error
+statement error (42883)
 select regr_intercept(*)
 
 statement ok

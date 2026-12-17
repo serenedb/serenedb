@@ -71,7 +71,8 @@ struct DuckLakeUtils {
 				return it.first;
 			}
 		}
-		throw InvalidInputException("Can't convert type string (%s) to DuckLake type", type_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't convert type string (", type_string, ") to DuckLake type"));
 	}
 
 	static std::string ToStringBaseType(const LogicalType &type) {
@@ -79,7 +80,8 @@ struct DuckLakeUtils {
 
 		auto it = type_map.find(type.id());
 		if (it == type_map.end()) {
-			throw InvalidInputException("Failed to convert SereneDB type to DuckLake - unsupported type %s", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Failed to convert SereneDB type to DuckLake - unsupported type ", type.ToString()));
 		}
 		return it->second;
 	}
@@ -89,7 +91,7 @@ struct DuckLakeUtils {
 			if (type.IsJSONType()) {
 				return "json";
 			}
-			throw InvalidInputException("Unsupported user-defined type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported user-defined type"));
 		}
 		switch (type.id()) {
 		case LogicalTypeId::STRUCT:
@@ -102,7 +104,8 @@ struct DuckLakeUtils {
 			return absl::StrCat("decimal(", DecimalType::GetWidth(type), ",", DecimalType::GetScale(type), ")");
 		case LogicalTypeId::VARCHAR:
 			if (!StringType::GetCollation(type).empty()) {
-				throw InvalidInputException("Collations are not supported in DuckLake storage");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Collations are not supported in DuckLake storage"));
 			}
 			return ToStringBaseType(type);
 		default:

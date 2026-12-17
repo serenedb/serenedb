@@ -77,25 +77,25 @@ statement ok
 CREATE PROCEDURE core.housekeeping() LANGUAGE SQL AS $$ INSERT INTO core.accounts VALUES ('captured') $$;
 
 
-statement error
+statement error (42P09)
 SELECT secret FROM endn_app.core.accounts;
 ----
 db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'
 
 
-statement error
+statement error (42P09)
 SELECT endn_app.core.origin() AS origin;
 ----
 db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'
 
 
-statement error
+statement error (42P09)
 INSERT INTO endn_app.core.accounts VALUES ('written');
 ----
 db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'
 
 
-statement error
+statement error (42P09)
 CALL endn_app.core.housekeeping();
 ----
 db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'

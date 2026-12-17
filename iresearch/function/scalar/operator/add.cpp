@@ -24,17 +24,24 @@ double AddOperator::Operation(double left, double right) {
 
 template <>
 interval_t AddOperator::Operation(interval_t left, interval_t right) {
-	left.months = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.months, right.months);
-	left.days = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.days, right.days);
-	left.micros = AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(left.micros, right.micros);
-	return left;
+	interval_t result;
+	if (!TryAddOperator::Operation(left.months, right.months, result.months)) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval months addition out of range"));
+	}
+	if (!TryAddOperator::Operation(left.days, right.days, result.days)) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval days addition out of range"));
+	}
+	if (!TryAddOperator::Operation(left.micros, right.micros, result.micros)) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval micros addition out of range"));
+	}
+	return result;
 }
 
 template <>
 date_t AddOperator::Operation(date_t left, int32_t right) {
 	date_t result;
 	if (!TryAddOperator::Operation(left, right, result)) {
-		throw OutOfRangeException("Date out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 	}
 	return result;
 }
@@ -53,7 +60,7 @@ timestamp_t AddOperator::Operation(date_t left, dtime_t right) {
 	}
 	timestamp_t result;
 	if (!Timestamp::TryFromDatetime(left, right, result)) {
-		throw OutOfRangeException("Timestamp out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Timestamp out of range"));
 	}
 	return result;
 }
@@ -67,7 +74,7 @@ timestamp_t AddOperator::Operation(date_t left, dtime_tz_t right) {
 	}
 	timestamp_t result;
 	if (!Timestamp::TryFromDatetime(left, right, result)) {
-		throw OutOfRangeException("Timestamp with time zone out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Timestamp with time zone out of range"));
 	}
 	return result;
 }
@@ -112,7 +119,7 @@ template <>
 timestamp_t AddOperator::Operation(timestamp_t left, double right) {
 	timestamp_t result;
 	if (!TryAddOperator::Operation(left.value, int64_t(right), result.value)) {
-		throw OutOfRangeException("Overflow in timestamp addition");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in timestamp addition"));
 	}
 	return result;
 }
@@ -183,7 +190,8 @@ template <>
 hugeint_t DecimalAddOverflowCheck::Operation(hugeint_t left, hugeint_t right) {
 	hugeint_t result;
 	if (!TryDecimalAdd::Operation(left, right, result)) {
-		throw OutOfRangeException("Overflow in addition of DECIMAL(38) (%s + %s);", left.ToString(), right.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Overflow in addition of DECIMAL(38) (", left.ToString(), " + ", right.ToString(), ");"));
 	}
 	return result;
 }

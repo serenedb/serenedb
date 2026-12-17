@@ -87,7 +87,7 @@ a	b
 1	555
 2	20
 
-statement error
+statement error (23505)
 INSERT INTO u_idx VALUES (3, 555);
 ----
 db error: ERROR: duplicate key value violates unique constraint "u_idx_b_key"

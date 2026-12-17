@@ -25,7 +25,7 @@ statement ok
 INSERT INTO without_duplicates VALUES (2);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
@@ -68,7 +68,7 @@ statement ok
 INSERT INTO local_duplicates VALUES (1), (1);
 
 # serened checks the rows already in the table when a constraint is added, DEFERRED or not, as PostgreSQL does
-statement error
+statement error (23505)
 ALTER TABLE local_duplicates ADD UNIQUE(i) DEFERRED;
 ----
 db error: ERROR: could not create unique index "local_duplicates_i_key"
@@ -90,7 +90,7 @@ statement ok
 INSERT INTO local_duplicates VALUES (1);
 
 # as above
-statement error
+statement error (23505)
 ALTER TABLE local_duplicates ADD UNIQUE(i) DEFERRED;
 ----
 db error: ERROR: could not create unique index "local_duplicates_i_key"
@@ -115,7 +115,7 @@ statement ok
 INSERT INTO local_duplicates VALUES (2), (2);
 
 # as above
-statement error
+statement error (23505)
 ALTER TABLE local_duplicates ADD UNIQUE(i) DEFERRED;
 ----
 db error: ERROR: could not create unique index "local_duplicates_i_key"
@@ -123,7 +123,7 @@ DETAIL: Key (i)=(2) is duplicated.
 
 
 # the failed ALTER aborted the transaction
-statement error
+statement error (25P02)
 DELETE FROM local_duplicates WHERE rowid = (SELECT max(rowid) FROM local_duplicates);
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -149,7 +149,7 @@ statement ok
 INSERT INTO local_nulls VALUES (NULL);
 
 # serened words this error as PostgreSQL does
-statement error
+statement error (23502)
 ALTER TABLE local_nulls ADD PRIMARY KEY(i) DEFERRED;
 ----
 db error: ERROR: column "i" of relation "local_nulls" contains null values
@@ -211,7 +211,7 @@ statement ok
 ALTER TABLE add_column ADD COLUMN k INTEGER;
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
@@ -239,7 +239,7 @@ statement ok
 ALTER TABLE alter_type ALTER j TYPE BIGINT;
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
@@ -267,7 +267,7 @@ statement ok
 ALTER TABLE drop_column DROP COLUMN j;
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok

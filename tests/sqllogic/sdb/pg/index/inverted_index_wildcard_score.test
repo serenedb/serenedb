@@ -65,7 +65,7 @@ distinct_scores	total_matches
 # kind resolves its scorer from the node it was collected for, but this one
 # returns Constant(kNoBoost) and ignores the context entirely, so an override
 # would be accepted and then do nothing.
-query error
+query error (0A000)
 SELECT id FROM wc_score_idx WHERE (body @@ ts_like('%analy%'))::score('raw_tf()')
 ----
 db error: ERROR: ::score('raw_tf()') cannot apply to a match that carries no term statistics

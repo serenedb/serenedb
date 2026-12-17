@@ -32,7 +32,7 @@ UPDATE cum_rink SET goals = 5 WHERE id = 2;
 
 
 connection cum_b user=cum_zamboni password=cum_zamboni_pw
-statement error
+statement error (42501)
 UPDATE cum_rink SET saves = 0 WHERE id = 2;
 ----
 db error: ERROR: permission denied for table cum_rink
@@ -45,7 +45,7 @@ WHEN MATCHED THEN UPDATE SET goals = s.goals;
 
 
 connection cum_d user=cum_zamboni password=cum_zamboni_pw
-statement error
+statement error (42501)
 MERGE INTO cum_rink r USING (VALUES (1, 7)) s(id, saves) ON r.id = s.id
 WHEN MATCHED THEN UPDATE SET saves = s.saves;
 ----

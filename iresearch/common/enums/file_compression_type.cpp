@@ -58,7 +58,8 @@ std::string CompressionExtensionFromType(const FileCompressionType &type) {
 	if (type == FileCompressionType::ZSTD) {
 		return ".zst";
 	}
-	throw NotImplementedException("Compression Extension of file compression type is not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Compression Extension of file compression type is not implemented"));
 }
 
 bool IsFileCompressed(std::string path, const FileCompressionType &type) {

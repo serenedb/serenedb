@@ -7,7 +7,7 @@ statement ok
 CREATE TABLE usmallints AS SELECT i::USMALLINT i FROM (VALUES (0), (65535)) tbl(i)
 
 # unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM usmallints ORDER BY i
 
 query
@@ -29,7 +29,7 @@ SELECT i::UBIGINT FROM usmallints ORDER BY i
 65535
 
 # signed
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM usmallints ORDER BY i
 
 query
@@ -38,7 +38,7 @@ SELECT TRY_CAST(i AS TINYINT) FROM usmallints ORDER BY i
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::SMALLINT FROM usmallints ORDER BY i
 
 query
@@ -96,7 +96,7 @@ SELECT i::VARCHAR FROM usmallints ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000'), ('-1'), ('-0'), ('0'), ('65535'), ('100000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::USMALLINT FROM strings
 
 query rowsort
@@ -112,7 +112,7 @@ NULL
 NULL
 
 # -> decimal casts
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::USMALLINT FROM usmallints ORDER BY i
 
 query
@@ -133,13 +133,13 @@ SELECT i::DECIMAL(38,0)::USMALLINT FROM usmallints ORDER BY i
 0
 65535
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,5)::USMALLINT FROM usmallints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,14)::USMALLINT FROM usmallints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,34)::USMALLINT FROM usmallints ORDER BY i
 
 query

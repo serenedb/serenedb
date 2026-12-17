@@ -1,5 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 
 namespace duckdb {
@@ -10,7 +10,8 @@ UnsupportedIcebergViewEntry::UnsupportedIcebergViewEntry(Catalog &catalog, Schem
 }
 
 const SelectStatement &UnsupportedIcebergViewEntry::GetQuery() {
-	throw BinderException("Cannot query Iceberg view %s: %s", name, reason);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Cannot query Iceberg view ", SQLQuotedIdentifier::ToString(name), ": ", reason));
 }
 
 void UnsupportedIcebergViewEntry::BindView(ClientContext &context) {

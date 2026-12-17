@@ -1385,7 +1385,7 @@ std::optional<Signature> ParseSignature(const Session& session,
     }
     if (args.size() >= kMaxFunctionArgs) {
       return Miss(soft_error,
-                  SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  SQL_ERROR_DATA(ERR_CODE(ERRCODE_TOO_MANY_ARGUMENTS),
                                  ERR_MSG("too many arguments")));
     }
     if (allow_none && absl::EqualsIgnoreCase(type_name, "none")) {

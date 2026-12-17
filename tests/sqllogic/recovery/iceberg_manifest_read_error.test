@@ -18,7 +18,7 @@ SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/imre_good', allow_moved_paths
 count
 3
 
-statement error Avro container file
+statement error (22P04) Avro container file
 SELECT * FROM iceberg_scan('${__TEST_DIR__}/imre_bad', allow_moved_paths=true);
 
 query

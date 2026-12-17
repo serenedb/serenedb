@@ -55,7 +55,7 @@ void PopulateChildFallback(DataChunk &args, Vector &result) {
 			Vector cast(child_type, row_count);
 			std::string error;
 			if (!VectorOperations::DefaultTryCast(column, cast, row_count, &error)) {
-				throw InvalidInputException("Failed to cast value: %s", error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Failed to cast value: ", error));
 			}
 			staged.Append(cast, row_count, VectorAppendMode::ALLOW_RESIZE);
 		}
@@ -129,8 +129,9 @@ bool PopulateChild(DataChunk &args, Vector &result) {
 		return StructFunction(args, result);
 	case PhysicalType::UNKNOWN:
 	case PhysicalType::INVALID:
-		throw InternalException("Cannot create a list of types %s - an explicit cast is required",
-		                        result.GetType().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot create a list of types ", result.GetType().ToString(),
+		                        " - an explicit cast is required"));
 	default:
 		// execute the fallback instead, which requires the parent result
 		return false;
@@ -301,8 +302,9 @@ std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput &input) {
 			}
 			auto error = absl::StrCat("Cannot unpivot columns of types ", child_type.ToString(), " and ",
 			                          arg_type.ToString(), " - an explicit cast is required");
-			throw BinderException(arguments[i]->GetQueryLocation(),
-			                      QueryErrorContext::Format(list_arguments, error, error_index, false));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG(QueryErrorContext::Format(list_arguments, error, error_index, false)),
+			                CURSOR_POS(arguments[i]->GetQueryLocation()));
 		}
 	}
 	child_type = LogicalType::NormalizeType(child_type);

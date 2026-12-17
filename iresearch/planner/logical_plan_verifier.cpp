@@ -27,7 +27,8 @@ struct LogicalPlanVerificationState {
 	const LogicalPlanVerificationPath &GetPath(LogicalOperator &op) const {
 		auto entry = operator_paths.find(std::reference_wrapper<LogicalOperator>(op));
 		if (entry == operator_paths.end()) {
-			throw InternalException("Logical operator is missing from the logical plan verification path index");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Logical operator is missing from the logical plan verification path index"));
 		}
 		return entry->second;
 	}
@@ -35,7 +36,8 @@ struct LogicalPlanVerificationState {
 	const LogicalPlanVerificationPath &GetPath(Expression &expr) const {
 		auto entry = expression_paths.find(std::reference_wrapper<Expression>(expr));
 		if (entry == expression_paths.end()) {
-			throw InternalException("Expression is missing from the logical plan verification path index");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Expression is missing from the logical plan verification path index"));
 		}
 		return entry->second;
 	}
@@ -325,7 +327,7 @@ void LogicalPlanVerifier::Verify(ClientContext &context, LogicalOperator &op) {
 	std::string first_error;
 	auto result = VerifyAlwaysInternal(op, first_error);
 	if (result.HasError()) {
-		throw InternalException("%s", first_error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(first_error));
 	}
 }
 

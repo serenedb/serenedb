@@ -29,28 +29,28 @@ SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ), 1) );
 # Checks for input validity
 #
 
-statement error
+statement error (22023)
 SELECT ST_TileEnvelope(-1, 0, 0);
 ----
 <slt:ignore>ST_TileEnvelope: tile_zoom must be in the range [0,30]<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT ST_TileEnvelope(31, 0, 0);
 ----
 <slt:ignore>ST_TileEnvelope: tile_zoom must be in the range [0,30]<slt:ignore>
 
 
-statement error ST_TileEnvelope: tile_x is out of range for specified tile_zoom
+statement error (22023) ST_TileEnvelope: tile_x is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(2, 4, 0);
 
-statement error ST_TileEnvelope: tile_x is out of range for specified tile_zoom
+statement error (22023) ST_TileEnvelope: tile_x is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(2, -1, 0);
 
-statement error ST_TileEnvelope: tile_y is out of range for specified tile_zoom
+statement error (22023) ST_TileEnvelope: tile_y is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(3, 0, 8);
 
-statement error ST_TileEnvelope: tile_y is out of range for specified tile_zoom
+statement error (22023) ST_TileEnvelope: tile_y is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(3, 0, -1);
 
 #

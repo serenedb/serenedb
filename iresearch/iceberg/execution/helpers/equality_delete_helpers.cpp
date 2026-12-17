@@ -386,9 +386,10 @@ static int32_t GlobalEqualityDeleteSpecId(const IcebergTableMetadata &metadata) 
 		}
 	}
 	if (!found) {
-		throw NotImplementedException(
-		    "Cannot write an equality delete for this table: none of its partition specs are unpartitioned, and "
-		    "writing partition-scoped equality deletes is not supported");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("Cannot write an equality delete for this table: none of its partition specs are unpartitioned, "
+		            "and writing partition-scoped equality deletes is not supported"));
 	}
 	return result;
 }
@@ -525,13 +526,13 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 		}
 		auto lower = IcebergValue::SerializeValue(*min_value, predicate.type, SerializeBound::LOWER_BOUND);
 		if (lower.HasError()) {
-			throw InvalidConfigurationException(lower.GetError());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(lower.GetError()));
 		} else if (lower.HasValue()) {
 			delete_file.lower_bounds[predicate.field_id] = lower.GetValue();
 		}
 		auto upper = IcebergValue::SerializeValue(*max_value, predicate.type, SerializeBound::UPPER_BOUND);
 		if (upper.HasError()) {
-			throw InvalidConfigurationException(upper.GetError());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(upper.GetError()));
 		} else if (upper.HasValue()) {
 			delete_file.upper_bounds[predicate.field_id] = upper.GetValue();
 		}

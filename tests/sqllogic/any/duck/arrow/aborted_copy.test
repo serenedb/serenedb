@@ -12,7 +12,7 @@ onlyif duckdb
 statement ok
 LOAD arrow
 
-statement error boom
+statement error (P0001) boom
 COPY (SELECT CASE WHEN i = 4096 THEN error('boom') ELSE i END AS i FROM range(8192) t(i)) TO '${__TEST_DIR__}/aborted.arrow';
 
 query
@@ -23,7 +23,7 @@ SELECT count(*) FROM glob('${__TEST_DIR__}/aborted.*');
 statement ok
 COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/kept.arrows';
 
-statement error boom
+statement error (P0001) boom
 COPY (SELECT CASE WHEN i = 4096 THEN error('boom') ELSE i END AS i FROM range(8192) t(i)) TO '${__TEST_DIR__}/kept.arrows';
 
 # The file that was there before the failure survives and no temporary file is left
@@ -35,7 +35,7 @@ SELECT (SELECT count(*) FROM read_arrow('${__TEST_DIR__}/kept.arrows')), (SELECT
 statement ok
 COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/inplace.arrows';
 
-statement error boom
+statement error (P0001) boom
 COPY (SELECT CASE WHEN i = 4096 THEN error('boom') ELSE i END AS i FROM range(8192) t(i)) TO '${__TEST_DIR__}/inplace.arrows' (USE_TMP_FILE false);
 
 # Only a path this COPY creates is removed, so an overwrite in place keeps its bytes

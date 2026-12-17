@@ -39,7 +39,7 @@ inline idx_t ArrowMetadataReadLength(const char *&metadata) {
 	memcpy(&value, metadata, sizeof(value));
 	metadata += sizeof(value);
 	if (value < 0) {
-		throw InvalidInputException("Arrow metadata has a negative length");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Arrow metadata has a negative length"));
 	}
 	return static_cast<idx_t>(value);
 }

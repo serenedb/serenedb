@@ -173,7 +173,7 @@ statement ok
 CREATE JOB jsb_failing AFTER 1 HOUR AS $$INSERT INTO jsb_log VALUES (1, 'kept'); INSERT INTO jsb_missing VALUES (2); INSERT INTO jsb_log VALUES (3, 'not run');$$;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jsb_failing;
 ----
 db error: ERROR: Table with name jsb_missing does not exist!
@@ -202,7 +202,7 @@ statement ok
 CREATE JOB jsb_atomic AFTER 1 HOUR AS $$BEGIN; INSERT INTO jsb_log VALUES (1, 'rolled back'); INSERT INTO jsb_missing VALUES (2); COMMIT;$$;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jsb_atomic;
 ----
 db error: ERROR: Table with name jsb_missing does not exist!
@@ -262,7 +262,7 @@ statement ok
 DROP TABLE jsb_d;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jsb_truncate_gone;
 ----
 db error: ERROR: Table with name jsb_d does not exist!<slt:ignore>
@@ -291,7 +291,7 @@ statement ok
 DROP TABLE jsb_c;
 
 
-statement error
+statement error (42601)
 CREATE JOB jsb_bare AFTER 1 HOUR AS TRUNCATE jsb_a, jsb_b;
 ----
 db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
@@ -308,25 +308,25 @@ body	sql
 SELECT 1	CREATE JOB public.jsb_single AFTER INTERVAL '01:00:00' AS SELECT 1;
 
 
-statement error
+statement error (42601)
 CREATE JOB jsb_empty AFTER 1 HOUR AS $$ ; $$;
 ----
 db error: ERROR: CREATE JOB body cannot be empty
 
 
-statement error
+statement error (42P02)
 CREATE JOB jsb_param AFTER 1 HOUR AS $$INSERT INTO jsb_log VALUES ($1, 'p')$$;
 ----
 db error: ERROR: CREATE JOB cannot have parameters
 
 
-statement error
+statement error (42601)
 CREATE JOB jsb_typo AFTER 1 HOUR AS $$INSERT INTO jsb_log VALUES (1, 'a'); SELEC 2;$$;
 ----
 db error: ERROR: syntax error at or near "2"
 
 
-statement error
+statement error (0A000)
 CREATE JOB jsb_commit AFTER 1 HOUR AS $$COMMIT$$;
 ----
 db error: ERROR: CREATE JOB body cannot be a transaction statement
@@ -613,7 +613,7 @@ statement ok
 RESET ROLE;
 
 
-statement error
+statement error (42501)
 EXECUTE JOB jsb_worker_job;
 ----
 db error: ERROR: permission denied for table jsb_log
@@ -630,7 +630,7 @@ statement ok
 CREATE JOB jsb_boom AFTER 1 HOUR AS $$SELECT error('boom'); INSERT INTO jsb_log VALUES (80, 'never');$$;
 
 
-statement error
+statement error (P0001)
 EXECUTE JOB jsb_boom;
 ----
 db error: ERROR: boom
@@ -664,25 +664,25 @@ step	note
 92	caller again
 
 
-statement error
+statement error (42P02)
 CREATE JOB jsb_named AFTER 1 HOUR AS $$SELECT $name$$;
 ----
 db error: ERROR: CREATE JOB cannot have parameters
 
 
-statement error
+statement error (42P02)
 CREATE JOB jsb_question AFTER 1 HOUR AS $$SELECT ?$$;
 ----
 db error: ERROR: CREATE JOB cannot have parameters
 
 
-statement error
+statement error (42601)
 CREATE JOB jsb_comment_only AFTER 1 HOUR AS $$-- nothing to run$$;
 ----
 db error: ERROR: CREATE JOB body cannot be empty
 
 
-statement error
+statement error (42601)
 CREATE JOB jsb_empty_string AFTER 1 HOUR AS '';
 ----
 db error: ERROR: CREATE JOB body cannot be empty

@@ -24,7 +24,7 @@ INSERT INTO cff_rows VALUES (1);
 
 
 connection victim
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT;
 
 

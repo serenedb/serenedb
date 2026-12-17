@@ -73,7 +73,7 @@ public:
 
 	void available(const uint64_t req_len) const {
 		if (!check_available(req_len)) {
-			throw std::runtime_error("Out of buffer");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Out of buffer"));
 		}
 	}
 

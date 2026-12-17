@@ -54,14 +54,14 @@ xcat_dg_vedernikoff=r/postgres
 
 # DROP ROLE is refused while the relacl element exists.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE xcat_dg_vedernikoff;
 ----
 db error: ERROR: role "xcat_dg_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE xcat_dg_vedernikoff;
 ----
 db error: ERROR: role "xcat_dg_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -112,7 +112,7 @@ statement ok
 CREATE ROLE xcat_dg_babsky;
 
 
-statement error
+statement error (0LP01)
 GRANT xcat_dg_babsky TO xcat_dg_babsky;
 ----
 db error: ERROR: role "xcat_dg_babsky" is a member of role "xcat_dg_babsky"

@@ -15,7 +15,7 @@ SET statement_timeout = 30000 * ${SDB_SLOWDOWN};
 
 
 connection busy
-statement async error
+statement async error (57014)
 SELECT count(*) FROM saturate a, (SELECT i FROM range(1000000) t(i)) b WHERE (a.i + b.i) % 1000003 = 7;
 ----
 db error: ERROR: canceling statement due to user request

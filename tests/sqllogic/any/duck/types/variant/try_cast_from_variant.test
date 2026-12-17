@@ -91,5 +91,5 @@ select try_cast(json('["1","x"]')::VARIANT as INTEGER[2]);
 ----
 NULL
 
-statement error
+statement error (22P02)
 select cast(json('["1","x"]')::VARIANT as INTEGER[2]);

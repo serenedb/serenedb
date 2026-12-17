@@ -72,7 +72,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreate &op) {
 		return create;
 	}
 	default:
-		throw NotImplementedException("Unimplemented type for logical simple create");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for logical simple create"));
 	}
 }
 

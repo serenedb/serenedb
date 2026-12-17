@@ -24,7 +24,7 @@ nextval
 
 # node two can't see it
 connection con2
-statement error
+statement error (42P01)
 SELECT nextval('seq');
 
 # we commit the sequence
@@ -34,7 +34,7 @@ COMMIT
 
 # node two still can't see it
 connection con2
-statement error
+statement error (25P02)
 SELECT nextval('seq');
 
 # now commit node two
@@ -61,7 +61,7 @@ DROP SEQUENCE seq;
 
 # node one can't use it anymore
 connection con1
-statement error
+statement error (42P01)
 SELECT nextval('seq');
 
 # node two can still use it
@@ -92,9 +92,9 @@ DROP SEQUENCE seq;
 
 # we can't use it anymore
 connection con1
-statement error
+statement error (42P01)
 SELECT nextval('seq');
 
 connection con2
-statement error
+statement error (42P01)
 SELECT nextval('seq');

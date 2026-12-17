@@ -124,7 +124,7 @@ UPDATE pr SET v = 8 WHERE id = 7;
 
 
 connection stale
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update

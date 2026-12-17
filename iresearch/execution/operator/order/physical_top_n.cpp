@@ -269,7 +269,7 @@ static std::unique_ptr<TopNHeap> CreateTopNHeap(ClientContext &context, const Ph
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("Top-N heap for %s", magic_enum::enum_name(op.sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Top-N heap for ", magic_enum::enum_name(op.sort_key_type)));
 	}
 }
 
@@ -661,7 +661,8 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(ExecutionContext &context, 
                                                      GlobalSourceState &gstate_p, LocalSourceState &lstate_p,
                                                      const OperatorPartitionInfo &partition_info) const {
 	if (partition_info.RequiresPartitionColumns()) {
-		throw InternalException("PhysicalOrder::GetPartitionData: partition columns not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PhysicalOrder::GetPartitionData: partition columns not supported"));
 	}
 	auto &lstate = lstate_p.Cast<TopNLocalSourceState>();
 	return OperatorPartitionData(lstate.batch_index);

@@ -25,15 +25,15 @@ gap	overlap
 02:30:00+01	02:30:00+01
 
 
-statement error (invalid input syntax for type time with time zone|time field value out of range)
+statement error (22007) (invalid input syntax for type time with time zone|time field value out of range)
 SELECT '10:30 Europe/Berlin'::timetz
 
 
-statement error (invalid input syntax for type time with time zone|time field value out of range)
+statement error (22007) (invalid input syntax for type time with time zone|time field value out of range)
 SELECT '10:30 PN'::timetz
 
 
-statement error (invalid input syntax for type time with time zone|time field value out of range)
+statement error (22007) (invalid input syntax for type time with time zone|time field value out of range)
 SELECT '2024-07-01 10:30 PN'::timetz
 
 

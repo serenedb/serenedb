@@ -93,7 +93,7 @@ own_schema	builtin
 
 
 connection after_crash
-statement error
+statement error (42P01)
 SELECT a FROM public.vnbo_mop;
 ----
 db error: ERROR: Table with name vnbo_elsewhere does not exist!

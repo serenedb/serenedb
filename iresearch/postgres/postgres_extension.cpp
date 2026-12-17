@@ -32,7 +32,8 @@ void PgNullByteReplacementSetting::OnSet(SettingCallbackInfo &info, Value &param
 	}
 	for (const auto c : StringValue::Get(parameter)) {
 		if (c == '\0') {
-			throw BinderException("NULL byte replacement string cannot contain NULL values");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("NULL byte replacement string cannot contain NULL values"));
 		}
 	}
 }
@@ -41,7 +42,8 @@ void PgStalenessQuerySetting::OnSet(SettingCallbackInfo &info, Value &parameter)
 	if (!parameter.IsNull()) {
 		const auto &query = StringValue::Get(parameter);
 		if (!query.empty() && query.find("${SCHEMA}") == std::string::npos) {
-			throw InvalidInputException("pg_staleness_query must contain a ${SCHEMA} placeholder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("pg_staleness_query must contain a ${SCHEMA} placeholder"));
 		}
 	}
 	PostgresClearCacheFunction::ClearCacheOnSetting(info);

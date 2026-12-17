@@ -147,3 +147,23 @@ SELECT x FROM setop_words INTERSECT SELECT x FROM setop_nums WHERE x::INT > 0
 ----
 x
 2
+
+statement ok
+CREATE TABLE setop_order (a INT, b INT)
+
+onlyif postgres
+statement error (42703)
+SELECT a FROM setop_order UNION SELECT a FROM setop_order ORDER BY b
+----
+db error: ERROR: column "b" does not exist
+
+
+skipif postgres
+statement error (42703)
+SELECT a FROM setop_order UNION SELECT a FROM setop_order ORDER BY b
+----
+<REGEX>:.*Could not ORDER BY column ".*setop_order\.b": add the expression/function to every SELECT, or move the UNION into a FROM clause\..*
+
+
+statement ok
+DROP TABLE setop_order

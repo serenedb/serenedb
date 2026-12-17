@@ -789,7 +789,7 @@ std::string Refusal(absl::FunctionRef<void()> open, int code) {
   try {
     open();
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(code, e.error().errcode) << e.what();
+    EXPECT_EQ(code, e.Error().errcode) << e.what();
     return e.what();
   }
   ADD_FAILURE() << "expected irs::SqlException";
@@ -836,14 +836,16 @@ TEST(HnswGraphFormatTest, AnUnknownMetricOrQuantizationIsRefused) {
   constexpr auto kL2 = static_cast<uint8_t>(irs::VectorMetric::L2Sqr);
   constexpr auto kNone = static_cast<uint8_t>(irs::VectorQuantization::None);
   const auto metric = OpenRefusal(0, 200, kNone, ERRCODE_FEATURE_NOT_SUPPORTED);
-  EXPECT_NE(std::string::npos,
-            metric.find("HNSW index of field 1 has metric 200, which this "
-                        "release of SereneDB does not have"))
+  EXPECT_TRUE(metric.starts_with("segment file '")) << metric;
+  EXPECT_TRUE(metric.ends_with(
+    " cannot be read: HNSW index of field 1 has metric 200, which this release "
+    "of SereneDB does not have; it was written by a newer release of SereneDB"))
     << metric;
   const auto quant = OpenRefusal(0, kL2, 200, ERRCODE_FEATURE_NOT_SUPPORTED);
-  EXPECT_NE(std::string::npos,
-            quant.find("HNSW index of field 1 has quant 200, which this "
-                       "release of SereneDB does not have"))
+  EXPECT_TRUE(quant.starts_with("segment file '")) << quant;
+  EXPECT_TRUE(quant.ends_with(
+    " cannot be read: HNSW index of field 1 has quant 200, which this release "
+    "of SereneDB does not have; it was written by a newer release of SereneDB"))
     << quant;
 }
 

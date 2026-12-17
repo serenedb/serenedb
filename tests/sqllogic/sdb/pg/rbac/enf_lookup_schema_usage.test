@@ -26,14 +26,14 @@ lexemes
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42704)
 SELECT ts_lexize('elu_private.elu_kw', 'Word');
 ----
 db error: ERROR: text search dictionary "elu_private.elu_kw" does not exist<slt:ignore>
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42704)
 SELECT ts_lexize(d, 'Word') FROM (VALUES ('elu_private.elu_kw')) AS t(d);
 ----
 db error: ERROR: text search dictionary "elu_private.elu_kw" does not exist<slt:ignore>
@@ -45,14 +45,14 @@ SET search_path = elu_private, public;
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42704)
 SELECT ts_lexize('elu_kw', 'Word');
 ----
 db error: ERROR: text search dictionary "elu_kw" does not exist
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42704)
 SELECT ts_lexize(d, 'Word') FROM (VALUES ('elu_kw')) AS t(d);
 ----
 db error: ERROR: text search dictionary "elu_kw" does not exist
@@ -94,7 +94,7 @@ t
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42P01)
 CALL es_mapping('elu_secret');
 ----
 db error: ERROR: no such index [elu_secret]
@@ -105,14 +105,14 @@ GRANT USAGE ON SCHEMA es TO elu_reader;
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42P01)
 CALL es_mapping('elu_secret');
 ----
 db error: ERROR: no such index [elu_secret]
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42P01)
 SELECT * FROM es_doc('elu_secret', '1', '{"ssn":"1"}');
 ----
 db error: ERROR: no such index [elu_secret]
@@ -196,7 +196,7 @@ elu_victim_fn
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42P01)
 DROP TABLE elu_victim;
 ----
 db error: ERROR: Table with name elu_victim does not exist!<slt:ignore>
@@ -344,7 +344,7 @@ CREATE TABLE elu_usable.elu_audited (a INTEGER);
 
 
 connection c_elu user=elu_reader password=elu_pw
-statement error
+statement error (42704)
 DROP TRIGGER elu_audit_tr ON elu_audited;
 ----
 db error: ERROR: Trigger with name "elu_audit_tr" does not exist on table "elu_audited"

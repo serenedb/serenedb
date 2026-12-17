@@ -23,10 +23,10 @@ SELECT (SELECT max(i) FROM range(10) t(i)) AS m, m + 1, m * 2
 ----
 9	10	18
 
-statement error but the expression has a subquery
+statement error (0A000) but the expression has a subquery
 SELECT (SELECT 1) AS x, sum(x)
 
-statement error expression has side effects
+statement error (0A000) expression has side effects
 SELECT random() AS r, sum(r) OVER ()
 
 query
@@ -58,7 +58,7 @@ SELECT count(*) AS c, c + 1 FROM range(10) GROUP BY ALL
 ----
 10	11
 
-statement error expression has side effects
+statement error (0A000) expression has side effects
 SELECT random() < 2 AS r, r AND x > 0 AS b, count(*) FROM range(3) t(x) GROUP BY ALL
 
 query

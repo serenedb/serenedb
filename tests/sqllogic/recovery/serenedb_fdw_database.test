@@ -183,13 +183,13 @@ statement ok
 CREATE SERVER sfd_torn FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sfd_torn', database 'sfd_shop');
 
-statement error
+statement error (58P01)
 SELECT count(*), max(body) FROM sfd_torn.public.notes;
 ----
 db error: ERROR: <slt:ignore>No such file or directory
 
 
-statement error
+statement error (58P01)
 SELECT id FROM sfd_torn.public.notes WHERE body @@ 'note1';
 ----
 db error: ERROR: <slt:ignore>No such file or directory

@@ -7,5 +7,5 @@ SELECT ST_CRS('POINT(0 1)'::GEOMETRY('{"type": "GeographicCRS", "name": "big", "
 ----
 {"type":"GeographicCRS","name":"big","id":{"authority":"X","code":18446744073709552000.0}}
 
-statement error Encountered unrecognized coordinate system
+statement error (22023) Encountered unrecognized coordinate system
 SELECT 'POINT(0 1)'::GEOMETRY('{"type": "GeographicCRS", "name": "inf", "id": {"authority": "X", "code": 1e400}}');

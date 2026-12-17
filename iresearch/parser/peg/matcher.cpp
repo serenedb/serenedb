@@ -17,7 +17,7 @@
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
@@ -420,7 +420,8 @@ void MatcherAllocator::ComputeAfterWordSets(const std::vector<idx_t> &parent_beg
 
 data_ptr_t MatchProcessArena::AllocateInNewChunk(idx_t size) {
 	if (size > CHUNK_SIZE) {
-		throw InternalException("A match process of %llu bytes does not fit a process arena chunk", size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("A match process of ", size, " bytes does not fit a process arena chunk"));
 	}
 	if (position + size > CHUNK_SIZE) {
 		chunk_index++;

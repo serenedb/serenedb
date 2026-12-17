@@ -36,7 +36,7 @@ pk
 1
 4
 
-statement error
+statement error (22023)
 SELECT pk FROM tbmw_idx WHERE b @@ ts_between(0, 'x', true, true);
 ----
 db error: ERROR: ts_between bounds have mismatched types: INTEGER vs VARCHAR

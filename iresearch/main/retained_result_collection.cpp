@@ -38,7 +38,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const s
 		}
 		break;
 	default:
-		throw NotImplementedException("ChunkRetainedCollection for %s", magic_enum::enum_name(memory_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ChunkRetainedCollection for ", magic_enum::enum_name(memory_type)));
 	}
 }
 

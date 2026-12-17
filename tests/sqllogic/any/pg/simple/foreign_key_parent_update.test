@@ -38,7 +38,7 @@ id	flag	code
 2	2	c
 
 
-statement error
+statement error (23503)
 UPDATE fkpu_parent SET id = 3 WHERE id = 1;
 ----
 db error: ERROR: update or delete on table "fkpu_parent" violates foreign key constraint "fkpu_child_pid_fkey" on table "fkpu_child"

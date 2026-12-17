@@ -140,14 +140,14 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers3
 
 # invalid row group size parameters
 # serened words this error as PostgreSQL words an invalid parameter value (recovery/create_database_options.test)
-statement error
+statement error (22023)
 CREATE DATABASE custom_row_group_size_x1 WITH (ROW_GROUP_SIZE = 0);
 ----
 db error: ERROR: invalid value for parameter "row_group_size": "0" (must be a positive multiple of the vector size 2048)
 
 
 # as above
-statement error
+statement error (22023)
 CREATE DATABASE custom_row_group_size_x2 WITH (ROW_GROUP_SIZE = 77);
 ----
 db error: ERROR: invalid value for parameter "row_group_size": "77" (must be a positive multiple of the vector size 2048)

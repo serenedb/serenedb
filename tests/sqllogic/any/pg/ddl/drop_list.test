@@ -22,14 +22,14 @@ CREATE TABLE dropl_c (x INT);
 
 
 skipif serenedb
-statement error
+statement error (42P01)
 DROP TABLE dropl_c, dropl_missing;
 ----
 db error: ERROR: table "dropl_missing" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P01)
 DROP TABLE dropl_c, dropl_missing;
 ----
 db error: ERROR: Table with name dropl_missing does not exist!
@@ -74,7 +74,7 @@ statement ok
 CREATE VIEW dropl_kv AS SELECT 1 AS x;
 
 
-statement error
+statement error (42809)
 DROP TABLE dropl_k, dropl_kv;
 ----
 db error: ERROR: "dropl_kv" is not a table
@@ -137,7 +137,7 @@ statement ok
 CREATE VIEW dropl_v3 AS SELECT x FROM dropl_v2;
 
 
-statement error
+statement error (2BP01)
 DROP VIEW dropl_v1, dropl_v2;
 ----
 db error: ERROR: cannot drop desired object(s) because other objects depend on them
@@ -173,7 +173,7 @@ statement ok
 CREATE TABLE dropl_t2 (x INT);
 
 
-statement error
+statement error (2BP01)
 DROP TABLE dropl_t2, dropl_t;
 ----
 db error: ERROR: cannot drop desired object(s) because other objects depend on them
@@ -418,7 +418,7 @@ statement ok
 CREATE TABLE dropl_sc.t (x INT);
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA dropl_sd, dropl_sc;
 ----
 db error: ERROR: cannot drop desired object(s) because other objects depend on them
@@ -465,7 +465,7 @@ statement ok
 DROP ROLE dropl_ra, dropl_rb;
 
 
-statement error
+statement error (42704)
 DROP ROLE dropl_ra;
 ----
 db error: ERROR: role "dropl_ra" does not exist
@@ -504,14 +504,14 @@ SET ROLE dropl_u1;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 DROP VIEW dropl_va, dropl_vb CASCADE;
 ----
 db error: ERROR: must be owner of view dropl_vb
 
 
 skipif postgres
-statement error
+statement error (42P01)
 DROP VIEW dropl_va, dropl_vb CASCADE;
 ----
 db error: ERROR: View with name dropl_vb does not exist!<slt:ignore>

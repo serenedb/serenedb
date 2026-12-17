@@ -26,19 +26,22 @@ std::shared_ptr<const ScalarFunction> ScalarFunctionCatalogEntry::FinalizeFuncti
 
 std::unique_ptr<CatalogEntry> ScalarFunctionCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	if (info.type != AlterType::ALTER_SCALAR_FUNCTION) {
-		throw InternalException("Attempting to alter ScalarFunctionCatalogEntry with unsupported alter type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempting to alter ScalarFunctionCatalogEntry with unsupported alter type"));
 	}
 	auto &function_info = info.Cast<AlterScalarFunctionInfo>();
 	if (function_info.alter_scalar_function_type != AlterScalarFunctionType::ADD_FUNCTION_OVERLOADS) {
-		throw InternalException(
-		    "Attempting to alter ScalarFunctionCatalogEntry with unsupported alter scalar function type");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Attempting to alter ScalarFunctionCatalogEntry with unsupported alter scalar function type"));
 	}
 	auto &add_overloads = function_info.Cast<AddScalarFunctionOverloadInfo>();
 
 	ScalarFunctionSet new_set = functions;
 	if (!new_set.MergeFunctionSet(add_overloads.new_overloads->functions, true)) {
-		throw BinderException("Failed to add new function overloads to function %s: function overload already exists",
-		                      name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
+		                ERR_MSG("Failed to add new function overloads to function ", SQLQuotedIdentifier::ToString(name),
+		                        ": function overload already exists"));
 	}
 	CreateScalarFunctionInfo new_info(std::move(new_set));
 	new_info.internal = internal;

@@ -15,7 +15,8 @@ BoundStatement Binder::Bind(CheckpointStatement &stmt) {
 	const auto name = stmt.database.empty() ? DatabaseManager::GetDefaultDatabase(context) : stmt.database;
 	auto database = db_manager.GetDatabase(context, name);
 	if (!database) {
-		throw BinderException("Database \"%s\" not found", name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Database \"", name.GetIdentifierName(), "\" not found"));
 	}
 
 	BoundStatement result;

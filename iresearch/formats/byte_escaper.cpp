@@ -39,7 +39,8 @@ void ByteSet::Build(const Members &next) {
 		}
 		if (group == count) {
 			if (count == 8) {
-				throw InternalException("ByteSet holds at most eight different low-nibble patterns");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("ByteSet holds at most eight different low-nibble patterns"));
 			}
 			groups[count++] = lows;
 			for (idx_t value = 0; value < 16; value++) {

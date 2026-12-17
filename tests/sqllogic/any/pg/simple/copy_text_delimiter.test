@@ -322,38 +322,38 @@ line
 statement ok
 RESET bytea_output;
 
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.txt' (FORMAT text, DELIMITER 'a');
 ----
 db error: ERROR: COPY delimiter cannot be "a"
 
 
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.txt' (FORMAT text, DELIMITER '7');
 ----
 db error: ERROR: COPY delimiter cannot be "7"
 
 
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.txt' (FORMAT text, DELIMITER '.');
 ----
 db error: ERROR: COPY delimiter cannot be "."
 
 
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.txt' (FORMAT text, DELIMITER E'\\');
 ----
 db error: ERROR: COPY delimiter cannot be "\"
 
 
-statement error
+statement error (22023)
 COPY ctd_in FROM '${__TEST_DIR__}/ctd_colon.txt' (FORMAT text, DELIMITER E'\n');
 ----
 db error: ERROR: COPY delimiter cannot be newline or carriage return
 
 
 onlyif postgres
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.csv' (FORMAT csv, DELIMITER E'\r');
 ----
 db error: ERROR: COPY delimiter cannot be newline or carriage return
@@ -364,19 +364,19 @@ statement ok
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.csv' (FORMAT csv, DELIMITER E'\r');
 
 
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.txt' (FORMAT text, NULL E'n\rl');
 ----
 db error: ERROR: COPY null representation cannot use newline or carriage return
 
 
-statement error
+statement error (22023)
 COPY ctd TO '${__TEST_DIR__}/ctd_bad.txt' (FORMAT text, DELIMITER 'N');
 ----
 db error: ERROR: COPY delimiter character must not appear in the NULL specification
 
 
-statement error
+statement error (22023)
 COPY ctd_in FROM '${__TEST_DIR__}/ctd_colon.txt' (FORMAT text, DELIMITER ':', NULL 'x:y');
 ----
 db error: ERROR: COPY delimiter character must not appear in the NULL specification
@@ -464,7 +464,7 @@ COPY (SELECT '2' || chr(9) || 'a\.b' AS l)
 TO '${__TEST_DIR__}/ctd_marker_inside.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error end-of-copy marker (is not alone on its line|corrupt)
+statement error (22P04) end-of-copy marker (is not alone on its line|corrupt)
 COPY ctd_escapes FROM '${__TEST_DIR__}/ctd_marker_inside.txt' (FORMAT text);
 
 

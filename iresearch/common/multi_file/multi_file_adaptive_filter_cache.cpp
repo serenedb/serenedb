@@ -40,8 +40,9 @@ AdaptiveFilter &MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(ClientCon
 
 AdaptiveFilter &MultiFileAdaptiveFilterCache::GetAdaptiveFilter() const {
 	if (!filter) {
-		throw InternalException(
-		    "Filter from MultiFileAdaptiveFilterCache must be initialized by 'InitializeAdaptiveFilter' first.");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Filter from MultiFileAdaptiveFilterCache must be initialized by 'InitializeAdaptiveFilter' first."));
 	}
 	return *filter;
 }

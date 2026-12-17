@@ -81,7 +81,7 @@ statement ok
 CREATE JOB jr_kostya_steal AFTER 1 HOUR AS INSERT INTO jr_kostya_log SELECT 2, arelav FROM jr_secrets;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jr_kostya_steal;
 ----
 db error: ERROR: Table with name jr_secrets does not exist!<slt:ignore>
@@ -103,7 +103,7 @@ count
 1
 
 
-statement error
+statement error (42883)
 CREATE VIEW jr_kostya_run WITH (security_invoker=true) AS SELECT * FROM execute_job('jr_kostya_job');
 ----
 db error: ERROR: Table Function with name execute_job does not exist!<slt:ignore>
@@ -117,43 +117,43 @@ statement ok
 SET ROLE jr_clickclack;
 
 
-statement error
+statement error (42704)
 EXECUTE JOB jr_kostya_job;
 ----
 db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
 
 
-statement error
+statement error (42704)
 ALTER JOB jr_kostya_job SUSPEND;
 ----
 db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
 
 
-statement error
+statement error (42704)
 ALTER JOB jr_kostya_job SET SCHEDULE EVERY 1 SECOND;
 ----
 db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
 
 
-statement error
+statement error (42704)
 ALTER JOB jr_kostya_job RENAME TO jr_clickclack_job;
 ----
 db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
 
 
-statement error
+statement error (42501)
 CREATE OR REPLACE JOB jr_kostya_job AFTER 1 HOUR AS INSERT INTO jr_kostya_log VALUES (666, current_user);
 ----
 db error: ERROR: must be owner of job jr_kostya_job<slt:ignore>
 
 
-statement error
+statement error (42704)
 DROP JOB jr_kostya_job;
 ----
 db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
 
 
-statement error
+statement error (42704)
 ALTER JOB jr_kostya_job OWNER TO jr_clickclack;
 ----
 db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
@@ -197,7 +197,7 @@ statement ok
 ALTER JOB jr_kostya_job OWNER TO jr_clickclack;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jr_kostya_job;
 ----
 db error: ERROR: Table with name jr_kostya_log does not exist!<slt:ignore>
@@ -255,7 +255,7 @@ statement ok
 REVOKE CREATE ON SCHEMA public FROM jr_clickclack;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE jr_kostya;
 ----
 db error: ERROR: role "jr_kostya" cannot be dropped because some objects depend on it<slt:ignore>

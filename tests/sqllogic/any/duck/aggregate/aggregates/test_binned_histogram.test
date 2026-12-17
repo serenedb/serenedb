@@ -123,9 +123,9 @@ SELECT list_aggregate(map_values(histogram(n, [10, 10, 10, 10])), 'sum') FROM ob
 15
 
 # null WITHIN bins
-statement error Histogram bin entry cannot be NULL
+statement error (22004) Histogram bin entry cannot be NULL
 SELECT histogram(n, [10, 20, NULL]) FROM obs
 
 # NULL bins
-statement error Histogram bin list cannot be NULL
+statement error (22004) Histogram bin list cannot be NULL
 SELECT histogram(n, NULL::BIGINT[]) FROM obs

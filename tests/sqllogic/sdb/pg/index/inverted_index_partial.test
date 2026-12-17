@@ -377,13 +377,13 @@ statement ok
 CREATE INDEX p_art ON goshandr_subscribers(x) WHERE live;
 
 
-statement error
+statement error (42804)
 CREATE INDEX p_bad ON goshandr_subscribers USING inverted(label) WHERE label;
 ----
 db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
 
 
-statement error
+statement error (42804)
 CREATE INDEX vmin_bad ON vmin USING inverted(label) WHERE label;
 ----
 db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
@@ -393,13 +393,13 @@ statement ok
 CREATE TABLE p_bad_empty (label TEXT, n INT);
 
 
-statement error
+statement error (42804)
 CREATE INDEX p_bad_empty_inv ON p_bad_empty USING inverted(label) WHERE label;
 ----
 db error: ERROR: argument of WHERE must be type boolean, not type VARCHAR
 
 
-statement error
+statement error (42804)
 CREATE INDEX p_bad_empty_art ON p_bad_empty (n) WHERE n;
 ----
 db error: ERROR: argument of WHERE must be type boolean, not type INTEGER
@@ -453,13 +453,13 @@ statement ok
 CREATE INDEX pe_art_false_text ON pe_t (x) WHERE NOT 'true';
 
 
-statement error
+statement error (22P02)
 CREATE INDEX pe_bad_text ON pe_t USING inverted(label) WHERE 'abc';
 ----
 db error: ERROR: Could not convert string 'abc' to BOOL
 
 
-statement error
+statement error (22P02)
 CREATE INDEX pe_bad_art_text ON pe_t (label) WHERE 'abc';
 ----
 db error: ERROR: Could not convert string 'abc' to BOOL

@@ -2,7 +2,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_macro_catalog_entry.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
@@ -124,7 +124,8 @@ std::unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction t
 			return OverloadOid(*macro) == overload_oid;
 		});
 		if (target == altered_macros.end()) {
-			throw CatalogException("function with OID %llu does not exist", overload_oid);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("function with OID ", overload_oid, " does not exist"));
 		}
 		alter(**target);
 		return Create(catalog, ParentSchema(transaction), altered->Cast<CreateMacroInfo>());
@@ -160,10 +161,9 @@ std::unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction t
 		});
 		if (existing != macros.end()) {
 			if ((*existing)->is_procedure != function->is_procedure) {
-				auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-				extra_info["detail"] = absl::StrCat("\"", name.GetIdentifierName(), "\" is a ",
-				                                    (*existing)->is_procedure ? "procedure" : "function", ".");
-				throw CatalogException(extra_info, "cannot change routine kind");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("cannot change routine kind"),
+				                ERR_DETAIL("\"", name.GetIdentifierName(), "\" is a ",
+				                           (*existing)->is_procedure ? "procedure" : "function", "."));
 			}
 			function->permissions = (*existing)->permissions;
 			if ((*existing)->oid || existing == entry_overload) {

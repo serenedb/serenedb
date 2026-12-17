@@ -6,11 +6,19 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+skipif pg-wire-extended
+statement error (42P02)
+SELECT 'Test' LIMIT ?
+----
+<REGEX>:.*Values were not provided for the following.*
+
+
 # over the extended protocol the client refuses the statement, since the runner binds no value to the parameter
+onlyif pg-wire-extended
 statement error
 SELECT 'Test' LIMIT ?
 ----
-<REGEX>:.*(Values were not provided for the following|expected 1 parameters but got 0).*
+<REGEX>:.*expected 1 parameters but got 0.*
 
 
 statement ok
@@ -144,7 +152,7 @@ EXECUTE v7(9223372036854775807, NULL)
 3
 4
 
-statement error
+statement error (22003)
 EXECUTE v7(NULL, 922337203685477580700)
 ----
 <REGEX>:.*INT128.*is out of range for.*INT64.*

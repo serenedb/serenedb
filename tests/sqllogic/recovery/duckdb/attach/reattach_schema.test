@@ -87,7 +87,7 @@ SELECT * FROM new_db.my_schema.range(3)
 statement ok
 USE new_db.my_schema
 
-statement error
+statement error (42601)
 USE new_name.my_schema.my_table
 ----
 <slt:ignore>Expected "USE database" or "USE database.schema"<slt:ignore>

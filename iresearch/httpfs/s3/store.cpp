@@ -278,14 +278,15 @@ S3Store::S3Store(Config config, std::string bucket, http::Options options,
   for (size_t i = 0; i != _extra.size(); ++i) {
     const auto& name = _extra[i].first;
     if (i != 0 && absl::EqualsIgnoreCase(_extra[i - 1].first, name)) {
-      throw duckdb::InvalidInputException(
-        "Configured S3 headers \"%s\" and \"%s\" differ only by case",
-        _extra[i - 1].first, name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Configured S3 headers \"", _extra[i - 1].first,
+                              "\" and \"", name, "\" differ only by case"));
     }
     if (auto owned = Owned(name, kind)) {
-      throw duckdb::InvalidInputException(
-        "Configured S3 header \"%s\" conflicts with HTTPFS-owned header \"%s\"",
-        name, std::string{*owned});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Configured S3 header \"", name,
+                "\" conflicts with HTTPFS-owned header \"", *owned, "\""));
     }
   }
   if (_config->refresh) {
@@ -507,7 +508,8 @@ Recovery S3Store::Recover(const Call& call, const Failure& failure,
   }
   if (!attempts.budget.Wait(throttled,
                             failure.Header("Retry-After").value_or(""))) {
-    throw duckdb::InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG("canceling statement due to user request"));
   }
   return Recovery::Retry;
 }
@@ -635,8 +637,9 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
   const auto kind = Settings()->route.kind;
   if (read.version && read.version->IsSet()) {
     if (read.version->kind == VersionKind::GcsGeneration && kind != Kind::Gcs) {
-      throw duckdb::InvalidInputException(
-        "GCS generation selection requires a GCS provider");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("GCS generation selection requires a GCS provider"));
     }
     call.query.emplace_back(read.version->kind == VersionKind::S3VersionId
                               ? "versionId"
@@ -647,8 +650,8 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
     call.headers.Set("If-Match", read.condition_value);
   } else if (read.condition == Condition::Generation) {
     if (kind != Kind::Gcs) {
-      throw duckdb::InvalidInputException(
-        "GCS generation checks require a GCS provider");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("GCS generation checks require a GCS provider"));
     }
     call.headers.Set("x-goog-if-generation-match", read.condition_value);
   }
@@ -664,8 +667,9 @@ Version S3Store::VersionOf(const http::Headers& headers) const {
       }
       uint64_t generation = 0;
       if (!absl::SimpleAtoi(header.value, &generation) || generation == 0) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation must be a positive uint64 decimal");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+          ERR_MSG("gcs_generation must be a positive uint64 decimal"));
       }
       Version version{VersionKind::GcsGeneration, absl::StrCat(generation)};
       if (result.IsSet() && result != version) {

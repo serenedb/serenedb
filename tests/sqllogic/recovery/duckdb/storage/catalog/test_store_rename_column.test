@@ -89,7 +89,7 @@ SELECT k FROM test ORDER BY k
 12
 13
 
-statement error
+statement error (42703)
 SELECT a FROM test
 ----
 <REGEX>:.*not found in FROM clause.*

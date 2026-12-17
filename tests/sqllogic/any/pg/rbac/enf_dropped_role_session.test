@@ -47,7 +47,7 @@ COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/eds_file.csv';
 
 onlyif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42501)
 SELECT a FROM eds_secret;
 ----
 db error: ERROR: permission denied for table eds_secret
@@ -55,7 +55,7 @@ db error: ERROR: permission denied for table eds_secret
 
 skipif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42P01)
 SELECT a FROM eds_secret;
 ----
 db error: ERROR: Table with name eds_secret does not exist!<slt:ignore>
@@ -80,7 +80,7 @@ DROP ROLE eds_target;
 
 onlyif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42501)
 SELECT a FROM eds_secret;
 ----
 db error: ERROR: permission denied for table eds_secret
@@ -88,7 +88,7 @@ db error: ERROR: permission denied for table eds_secret
 
 skipif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42P01)
 SELECT a FROM eds_secret;
 ----
 db error: ERROR: Table with name eds_secret does not exist!<slt:ignore>
@@ -96,7 +96,7 @@ db error: ERROR: Table with name eds_secret does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42501)
 INSERT INTO eds_secret VALUES (2);
 ----
 db error: ERROR: permission denied for table eds_secret
@@ -104,14 +104,14 @@ db error: ERROR: permission denied for table eds_secret
 
 skipif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42P01)
 INSERT INTO eds_secret VALUES (2);
 ----
 db error: ERROR: Table with name eds_secret does not exist!<slt:ignore>
 
 
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42501)
 CREATE ROLE eds_escalated SUPERUSER;
 ----
 db error: ERROR: permission denied to create role<slt:ignore>
@@ -119,7 +119,7 @@ db error: ERROR: permission denied to create role<slt:ignore>
 
 onlyif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (XX000)
 ALTER ROLE CURRENT_USER SET statement_timeout = '1s';
 ----
 db error: ERROR: cache lookup failed for role <slt:ignore>
@@ -127,7 +127,7 @@ db error: ERROR: cache lookup failed for role <slt:ignore>
 
 skipif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42704)
 ALTER ROLE CURRENT_USER SET statement_timeout = '1s';
 ----
 db error: ERROR: role "CURRENT_USER" does not exist
@@ -135,7 +135,7 @@ db error: ERROR: role "CURRENT_USER" does not exist
 
 onlyif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY CURRENT_USER TO postgres;
 ----
 db error: ERROR: permission denied to reassign objects
@@ -144,7 +144,7 @@ DETAIL: Only roles with privileges of role "postgres" may reassign objects to it
 
 skipif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42704)
 REASSIGN OWNED BY CURRENT_USER TO postgres;
 ----
 db error: ERROR: role "CURRENT_USER" does not exist
@@ -152,7 +152,7 @@ db error: ERROR: role "CURRENT_USER" does not exist
 
 onlyif postgres
 connection c_eds_member user=eds_member password=eds_pw
-statement error
+statement error (42501)
 SELECT a FROM eds_secret;
 ----
 db error: ERROR: permission denied for table eds_secret
@@ -160,14 +160,14 @@ db error: ERROR: permission denied for table eds_secret
 
 skipif postgres
 connection c_eds_member user=eds_member password=eds_pw
-statement error
+statement error (42P01)
 SELECT a FROM eds_secret;
 ----
 db error: ERROR: Table with name eds_secret does not exist!<slt:ignore>
 
 
 connection c_eds_member user=eds_member password=eds_pw
-statement error
+statement error (42501)
 CREATE ROLE eds_escalated SUPERUSER;
 ----
 db error: ERROR: permission denied to create role<slt:ignore>
@@ -175,7 +175,7 @@ db error: ERROR: permission denied to create role<slt:ignore>
 
 skipif postgres
 connection c_eds user=eds_gone password=eds_pw
-statement error
+statement error (42501)
 SELECT a FROM read_csv('${__TEST_DIR__}/eds_file.csv');
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/eds_file.csv"

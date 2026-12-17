@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Repeat row with NULL argument
 
-statement error No function matches
+statement error (42883) No function matches
 FROM repeat_row(NULL)
 
 query rowsort
@@ -12,5 +12,5 @@ NULL
 NULL
 NULL
 
-statement error requires at least one column to be specified
+statement error (42883) requires at least one column to be specified
 FROM repeat_row(num_rows=3)

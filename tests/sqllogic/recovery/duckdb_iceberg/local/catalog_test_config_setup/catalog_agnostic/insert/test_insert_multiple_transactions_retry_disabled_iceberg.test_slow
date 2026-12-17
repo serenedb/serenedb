@@ -49,7 +49,7 @@ statement ok
 commit
 
 connection con2
-statement error
+statement error (40001)
 commit
 ----
 <REGEX>:.*Conflict_409.*

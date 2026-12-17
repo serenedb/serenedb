@@ -113,7 +113,7 @@ s2	s1
 s3	s2
 
 # serened words the key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO s1.s2.t VALUES (1, 'c');
 ----
 db error: ERROR: duplicate key value violates unique constraint "t_pkey"

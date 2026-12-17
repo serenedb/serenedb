@@ -1277,13 +1277,15 @@ void DropClosure(duckdb::CatalogTransaction transaction,
   if (!items.empty()) {
     auto& session = ConnectionContext::Get(context);
     if (items.size() == 1) {
-      session.AddNotice(SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+      session.AddNotice(irs::pg::NoticeLevel::Notice,
+                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
                                        ERR_MSG(items.front())));
     } else {
-      session.AddNotice(SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-        ERR_MSG("drop cascades to ", items.size(), " other objects"),
-        ERR_DETAIL(absl::StrJoin(items, "\n"))));
+      session.AddNotice(irs::pg::NoticeLevel::Notice,
+                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                                       ERR_MSG("drop cascades to ",
+                                               items.size(), " other objects"),
+                                       ERR_DETAIL(absl::StrJoin(items, "\n"))));
     }
   }
   for (const auto& edge : closure.edges) {
@@ -1907,9 +1909,11 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
   }
   for (auto* reader : readers) {
     if (!hidden.contains(reader->oid)) {
-      ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-        ERR_MSG("drop cascades to ", pg::DescribeObject(context, *reader))));
+      ConnectionContext::Get(context).AddNotice(
+        irs::pg::NoticeLevel::Notice,
+        SQL_ERROR_DATA(
+          ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+          ERR_MSG("drop cascades to ", pg::DescribeObject(context, *reader))));
     }
     if (reader->type == duckdb::CatalogType::TRIGGER_ENTRY) {
       TriggerTable(transaction, *reader)
@@ -1920,9 +1924,11 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
     reader->ParentSchema(transaction).Cast<Schema>().Drop(transaction, *reader);
   }
   if (!hidden.empty()) {
-    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-      ERR_MSG("drop cascades to ", OtherObjects(hidden.size()))));
+    ConnectionContext::Get(context).AddNotice(
+      irs::pg::NoticeLevel::Notice,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+        ERR_MSG("drop cascades to ", OtherObjects(hidden.size()))));
   }
 }
 

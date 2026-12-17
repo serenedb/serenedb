@@ -23,13 +23,13 @@ statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET ('format-version'=3);
 
 # test downgrading the format version returns an error
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET ('format-version'=2);
 ----
 <REGEX>:.*Cannot downgrade format-version.*
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET ('format-version'=4);
 ----
 <REGEX>:.*Cannot upgrade format-version to 4, the highest supported version is 3.*
@@ -66,7 +66,7 @@ write.delete.mode	copy-on-write
 write.update.mode	copy-on-write
 
 # table property is copy-on-write, so delete returns an error
-statement error
+statement error (0A000)
 delete from my_datalake.default_${__DATABASE__}.alter_table_set_options where a % 2 = 0;
 ----
 <REGEX>:.*write.delete.mode.*copy-on-write.*alter_table_set_options.*

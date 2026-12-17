@@ -40,6 +40,7 @@
 
 #include "cloud/environment.hpp"
 #include "network/http_server.hpp"
+#include "tests_shared.hpp"
 
 namespace irs::gcp {
 namespace {
@@ -173,16 +174,16 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
   const auto path = directory.Write("key.json", json);
   EXPECT_EQ(FromFile(path), FromFile(path));
   EXPECT_THROW(FromFile(directory.Path("missing.json")), duckdb::IOException);
-  EXPECT_THROW(FromJson(R"({"type": "service_account"})"),
-               duckdb::InvalidConfigurationException);
-  EXPECT_THROW(FromJson(R"({"type": "external_account"})"),
-               duckdb::NotImplementedException);
-  EXPECT_THROW(FromJson("[]"), duckdb::InvalidConfigurationException);
+  ASSERT_SQL_ERROR(FromJson(R"({"type": "service_account"})"),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
+  ASSERT_SQL_ERROR(FromJson(R"({"type": "external_account"})"),
+                   ERRCODE_FEATURE_NOT_SUPPORTED);
+  ASSERT_SQL_ERROR(FromJson("[]"), ERRCODE_INVALID_PARAMETER_VALUE);
   auto broken = FromJson(absl::StrCat(
     R"({"type": "service_account", "private_key": "nope",
         "client_email": "robot@project", "token_uri": ")",
     server.Url("/token"), R"("})"));
-  EXPECT_THROW(broken->Current(), duckdb::InvalidConfigurationException);
+  ASSERT_SQL_ERROR(broken->Current(), ERRCODE_INVALID_PARAMETER_VALUE);
 }
 
 TEST(GcpCredentialsTest, RefreshesUserCredentialsThroughTheDefaultChain) {

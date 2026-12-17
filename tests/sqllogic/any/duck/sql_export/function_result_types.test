@@ -44,7 +44,7 @@ NULL	NULL
 statement ok
 INSERT INTO strings VALUES ('a');
 
-statement error More than one row returned
+statement error (21000) More than one row returned
 SELECT (SELECT s FROM strings) COLLATE nocase;
 
 query

@@ -32,7 +32,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile &op, Physi
 	if (op.per_thread_output || op.file_size_bytes.IsValid() || op.rotate || op.partition_output ||
 	    !op.partition_columns.empty() || !op.order_columns.empty()) {
 		if (op.preserve_order == PreserveOrderType::PRESERVE_ORDER) {
-			throw InvalidInputException("PRESERVE_ORDER is not supported with these parameters");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("PRESERVE_ORDER is not supported with these parameters"));
 		}
 		// hive-partitioning/per-thread output does not care about insertion order, and does not support batch indexes
 		preserve_insertion_order = false;
@@ -44,7 +45,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile &op, Physi
 	}
 	if (mode == CopyFunctionExecutionMode::BATCH_COPY_TO_FILE) {
 		if (!supports_batch_index) {
-			throw InternalException("BATCH_COPY_TO_FILE can only be used if batch indexes are supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("BATCH_COPY_TO_FILE can only be used if batch indexes are supported"));
 		}
 		// batched copy to file
 		auto &copy =

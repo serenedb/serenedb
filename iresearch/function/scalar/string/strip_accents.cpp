@@ -10,7 +10,7 @@ idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint) {
 	D_ASSERT(size > 0);
 	auto bytes = utf8proc_iterate(const_uchar_ptr_cast(input), UnsafeNumericCast<utf8proc_ssize_t>(size), &codepoint);
 	if (bytes <= 0) {
-		throw InternalException("Invalid UTF-8 encountered in DecodeCodepoint");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid UTF-8 encountered in DecodeCodepoint"));
 	}
 	return UnsafeNumericCast<idx_t>(bytes);
 }

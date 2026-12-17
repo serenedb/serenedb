@@ -162,7 +162,7 @@ static void IcebergMetaDataFunction(ClientContext &context, TableFunctionInput &
 			AddString(output.data[0], out, string_t(manifest.manifest_path));
 			//! manifest_sequence_number
 			if (!manifest.sequence_number) {
-				throw InvalidConfigurationException("manifest_file.sequence_number is not set");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("manifest_file.sequence_number is not set"));
 			}
 			FlatVector::GetDataMutable<int64_t>(output.data[1])[out] = *manifest.sequence_number;
 			//! manifest_content

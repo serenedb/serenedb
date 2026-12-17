@@ -96,15 +96,15 @@ SELECT UNNEST(a) ua FROM (VALUES (LIST_VALUE()), (LIST_VALUE(1, 2, 3, 4)), (LIST
 NULL
 
 # the same auto-casting rules apply to list elements
-statement error an explicit cast is required
+statement error (42804) an explicit cast is required
 SELECT * FROM (VALUES (LIST_VALUE(1, 2)), (LIST_VALUE()), (LIST_VALUE('a'))) lv(a)
 
 # can't cast lists to stuff
-statement error
+statement error (42846)
 SELECT CAST(LIST_VALUE(42) AS INTEGER)
 
 # can't add a number to a list
-statement error
+statement error (42883)
 SELECT LIST_VALUE(42) + 4
 
 # string literals join the other types in the list

@@ -3,7 +3,7 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 
 namespace duckdb {
@@ -35,9 +35,9 @@ ColumnDefinition ColumnDefinition::Copy() const {
 const ParsedExpression &ColumnDefinition::DefaultValue() const {
 	if (!HasDefaultValue()) {
 		if (Generated()) {
-			throw InternalException("Calling DefaultValue() on a generated column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling DefaultValue() on a generated column"));
 		}
-		throw InternalException("DefaultValue() called on a column without a default value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DefaultValue() called on a column without a default value"));
 	}
 	return *expression;
 }
@@ -56,7 +56,7 @@ bool ColumnDefinition::HasDefaultValue() const {
 
 void ColumnDefinition::SetDefaultValue(std::unique_ptr<ParsedExpression> default_value) {
 	if (Generated()) {
-		throw InternalException("Calling SetDefaultValue() on a generated column");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling SetDefaultValue() on a generated column"));
 	}
 	this->expression = std::move(default_value);
 }
@@ -194,7 +194,8 @@ static void InnerGetListOfDependencies(ParsedExpression &expr, std::vector<std::
 	}
 	ParsedExpressionIterator::EnumerateChildren(expr, [&](const ParsedExpression &child) {
 		if (expr.GetExpressionType() == ExpressionType::LAMBDA) {
-			throw NotImplementedException("Lambda functions are currently not supported in generated columns.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Lambda functions are currently not supported in generated columns."));
 		}
 		InnerGetListOfDependencies((ParsedExpression &)child, dependencies);
 	});

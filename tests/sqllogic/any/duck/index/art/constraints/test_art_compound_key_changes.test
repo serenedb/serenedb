@@ -34,7 +34,7 @@ SELECT a, b, gen, c, d FROM tbl_comp WHERE c = 1;
 
 # Trigger unique_idx.
 
-statement error
+statement error (23505)
 INSERT INTO tbl_comp VALUES (2, 'hola', 5, 'world');
 ----
 <REGEX>:.*violates unique constraint.*
@@ -42,7 +42,7 @@ INSERT INTO tbl_comp VALUES (2, 'hola', 5, 'world');
 
 # Trigger lookup_idx.
 
-statement error
+statement error (23505)
 INSERT INTO tbl_comp VALUES (3, 'hoi', 1, 'wereld');
 ----
 <REGEX>:.*violates unique constraint.*
@@ -59,7 +59,7 @@ SELECT a, b, gen, c, d FROM tbl_comp ORDER BY ALL;
 
 # Trigger the primary key.
 
-statement error
+statement error (23505)
 INSERT INTO tbl_comp VALUES (42, 'hoi', 2, 'welt');
 ----
 <REGEX>:.*violates unique constraint.*

@@ -11,7 +11,7 @@ SELECT * FROM nonexistent_table
 
 # DUCKDB_ERROR: MISSING_ENTRY
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT * FROM nonexistent_table
 
 onlyif duckdb
@@ -20,7 +20,7 @@ SELECT cbl FROM (VALUES (42)) t(col)
 
 # DUCKDB_ERROR: COLUMN_NOT_FOUND
 skipif duckdb
-statement error
+statement error (42703)
 SELECT cbl FROM (VALUES (42)) t(col)
 
 onlyif duckdb
@@ -29,7 +29,7 @@ SECT cbl FROM (VALUES (42)) t(col)
 
 # DUCKDB_ERROR: SYNTAX_ERROR
 skipif duckdb
-statement error
+statement error (42601)
 SECT cbl FROM (VALUES (42)) t(col)
 
 onlyif duckdb
@@ -38,5 +38,5 @@ select corr('hello'::VARCHAR, 'world'::VARCHAR)
 
 # DUCKDB_ERROR: NO_MATCHING_FUNCTION
 skipif duckdb
-statement error
+statement error (42883)
 select corr('hello'::VARCHAR, 'world'::VARCHAR)

@@ -132,19 +132,19 @@ INSERT INTO hugeint_stats_overflow VALUES (
 	2
 );
 
-statement error
+statement error (22003)
 SELECT add_left + add_right FROM hugeint_stats_overflow
 ----
 <REGEX>:.*Overflow in addition of INT128.*
 
 
-statement error
+statement error (22003)
 SELECT subtract_left - subtract_right FROM hugeint_stats_overflow
 ----
 <REGEX>:.*Overflow in subtraction of INT128.*
 
 
-statement error
+statement error (22003)
 SELECT multiply_left * multiply_right FROM hugeint_stats_overflow
 ----
 <REGEX>:.*Overflow in multiplication of INT128.*

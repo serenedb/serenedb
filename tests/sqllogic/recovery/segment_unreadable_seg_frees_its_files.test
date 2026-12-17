@@ -48,7 +48,7 @@ SELECT 1;
 
 
 connection after_restart
-statement error
+statement error (XX002)
 SELECT sum(id) FROM sus;
 ----
 db error: ERROR: segment file '<slt:ignore>.seg' is 8 bytes, but its segment recorded it as <slt:ignore> bytes

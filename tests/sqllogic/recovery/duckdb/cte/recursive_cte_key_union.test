@@ -739,7 +739,7 @@ TABLE t;
 a	0
 
 # The temporary compatibility setting was removed with the implementation of UNION semantics.
-statement error
+statement error (42704)
 SET deprecated_using_key_syntax='UNION_AS_UNION_ALL';
 ----
 <REGEX>:.*unrecognized configuration parameter.*deprecated_using_key_syntax.*

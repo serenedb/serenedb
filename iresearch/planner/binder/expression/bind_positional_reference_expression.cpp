@@ -8,7 +8,7 @@ BindResult ExpressionBinder::BindPositionalReference(std::unique_ptr<ParsedExpre
                                                      bool root_expression) {
 	auto &ref = expr->Cast<PositionalReferenceExpression>();
 	if (depth != 0) {
-		throw InternalException("Positional reference expression could not be bound");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Positional reference expression could not be bound"));
 	}
 	// replace the positional reference with a column
 	auto column = binder.bind_context.PositionToColumn(ref);

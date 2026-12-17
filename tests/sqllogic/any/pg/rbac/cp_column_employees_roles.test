@@ -98,7 +98,7 @@ n
 
 # Reading an ungranted column (department) is refused.
 connection c_an2 user=cge_analyst password=cge_analyst_pw
-statement error
+statement error (42501)
 SELECT department FROM cge_employees;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -106,7 +106,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # Reading bonus (ungranted) is refused.
 connection c_an3 user=cge_analyst password=cge_analyst_pw
-statement error
+statement error (42501)
 SELECT bonus FROM cge_employees;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -114,7 +114,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # Reading salary (ungranted) is refused.
 connection c_an4 user=cge_analyst password=cge_analyst_pw
-statement error
+statement error (42501)
 SELECT salary FROM cge_employees;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -122,7 +122,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # SELECT * expands to every column -> touches ungranted columns -> refused.
 connection c_an5 user=cge_analyst password=cge_analyst_pw
-statement error
+statement error (42501)
 SELECT * FROM cge_employees;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -130,7 +130,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # WHERE on an ungranted column reads it -> refused, even projecting a granted col.
 connection c_an6 user=cge_analyst password=cge_analyst_pw
-statement error
+statement error (42501)
 SELECT id FROM cge_employees WHERE salary > 100;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -146,7 +146,7 @@ UPDATE cge_employees SET bonus = 999;
 
 # bonus = bonus + 1 reads bonus, but manager has no SELECT on it -> refused.
 connection c_mg2 user=cge_manager password=cge_manager_pw
-statement error
+statement error (42501)
 UPDATE cge_employees SET bonus = bonus + 1;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -154,7 +154,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # bonus = salary reads salary (ungranted to read) -> refused.
 connection c_mg3 user=cge_manager password=cge_manager_pw
-statement error
+statement error (42501)
 UPDATE cge_employees SET bonus = salary;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -162,7 +162,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # Updating an ungranted column (salary) -> refused (no UPDATE on salary).
 connection c_mg4 user=cge_manager password=cge_manager_pw
-statement error
+statement error (42501)
 UPDATE cge_employees SET salary = 1;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -171,7 +171,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 # RETURNING bonus reads the column back -> needs SELECT on bonus, which the
 # update-only role lacks -> refused.
 connection c_mg5 user=cge_manager password=cge_manager_pw
-statement error
+statement error (42501)
 UPDATE cge_employees SET bonus = 5 RETURNING bonus;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -187,7 +187,7 @@ INSERT INTO cge_employees (name, department) VALUES ('mop', 'ops');
 
 # Naming an ungranted column (id) in the insert is refused.
 connection c_hr2 user=cge_hr password=cge_hr_pw
-statement error
+statement error (42501)
 INSERT INTO cge_employees (id, name, department) VALUES (9, 'x', 'ops');
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -195,7 +195,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # Naming an ungranted column (bonus) is refused.
 connection c_hr3 user=cge_hr password=cge_hr_pw
-statement error
+statement error (42501)
 INSERT INTO cge_employees (name, department, bonus) VALUES ('x', 'ops', 5);
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -203,7 +203,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # INSERT without a column list targets every column -> needs INSERT on all -> refused.
 connection c_hr4 user=cge_hr password=cge_hr_pw
-statement error
+statement error (42501)
 INSERT INTO cge_employees VALUES (9, 'x', 'ops', 1, 1);
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -211,7 +211,7 @@ db error: ERROR: permission denied for table cge_employees<slt:ignore>
 
 # RETURNING name reads the row back -> needs SELECT on name, which hr lacks -> refused.
 connection c_hr5 user=cge_hr password=cge_hr_pw
-statement error
+statement error (42501)
 INSERT INTO cge_employees (name, department) VALUES ('x', 'ops') RETURNING name;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>
@@ -244,7 +244,7 @@ iceberg
 
 # RETURNING department -> refused (combo has INSERT but no SELECT on department).
 connection c_co2 user=cge_combo password=cge_combo_pw
-statement error
+statement error (42501)
 INSERT INTO cge_employees (name, department) VALUES ('x', 'eng') RETURNING department;
 ----
 db error: ERROR: permission denied for table cge_employees<slt:ignore>

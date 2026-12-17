@@ -50,13 +50,13 @@ statement ok
 SET ROLE iee_vedernikoff;
 
 
-statement error
+statement error (42501)
 INSERT INTO iee_items VALUES (2, 2);
 ----
 db error: ERROR: permission denied for function iee_double
 
 
-statement error
+statement error (42501)
 UPDATE iee_items SET a = 3;
 ----
 db error: ERROR: permission denied for function iee_double
@@ -98,7 +98,7 @@ statement ok
 SET ROLE iee_vedernikoff;
 
 
-statement error
+statement error (42501)
 EXECUTE iee_insert(6);
 ----
 db error: ERROR: permission denied for function iee_double
@@ -159,7 +159,7 @@ statement ok
 SET ROLE iee_vedernikoff;
 
 
-statement error
+statement error (42501)
 INSERT INTO iee_triples VALUES (1);
 ----
 db error: ERROR: permission denied for function iee_triple

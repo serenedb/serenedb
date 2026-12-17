@@ -70,7 +70,7 @@ SELECT list_concat([1, 2], [3, 4], [5, 6], [7, 8])
 ----
 {1,2,3,4,5,6,7,8}
 
-statement error
+statement error (42883)
 SELECT list_concat([1, 2], 3)
 
 # operators
@@ -192,7 +192,7 @@ SELECT i, list_concat(j, k, j, k, j, k) FROM lists
 2	{2,6,10,14,2,6,10,14,2,6,10,14,2,6,10,14,2,6,10,14,2,6,10,14}
 3	{3,7,11,15,3,7,11,15,3,7,11,15,3,7,11,15,3,7,11,15,3,7,11,15}
 
-statement error
+statement error (42883)
 SELECT i, list_concat(j, cast(k AS VARCHAR)) FROM lists
 
 # list_append(l, e) is an alias for list_concat(l, list_value(e))
@@ -272,7 +272,7 @@ SELECT a || b FROM (VALUES ([1,2,3], NULL::INT[])) t(a,b)
 {1,2,3}
 
 # type mismatch
-statement error an explicit cast is required
+statement error (42883) an explicit cast is required
 SELECT concat([42], [84], 'str')
 
 statement ok

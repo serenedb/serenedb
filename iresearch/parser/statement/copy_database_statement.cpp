@@ -30,7 +30,7 @@ std::string CopyDatabaseStatement::ToString() const {
 		case CopyDatabaseType::COPY_SCHEMA_AND_DATA:
 			return "";
 		}
-		throw InternalException("Unsupported CopyDatabaseType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported CopyDatabaseType"));
 	}();
 	return absl::StrCat("COPY FROM DATABASE ", SQLIdentifier::ToString(from_database), " TO ",
 	                    SQLIdentifier::ToString(to_database), copy_type_option);

@@ -99,8 +99,9 @@ void VectorListBuffer::VerifyInternal(const LogicalType &type, const SelectionVe
 		auto &le = list_data[idx];
 		if (validity.RowIsValid(idx)) {
 			if (le.offset + le.length > child->size()) {
-				throw InternalException("List entry offset + length out of range (offset %d, size %d, child size %d)",
-				                        le.offset, le.length, child->size());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("List entry offset + length out of range (offset ", le.offset, ", size ",
+				                        le.length, ", child size ", child->size(), ")"));
 			}
 			total_size += le.length;
 		}
@@ -297,7 +298,7 @@ idx_t ListVector::GetListSize(const Vector &vec) {
 
 idx_t ListVector::GetListCapacity(const Vector &vec) {
 	if (vec.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-		throw InternalException("ListVector::GetListCapacity called on dictionary vector");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ListVector::GetListCapacity called on dictionary vector"));
 	}
 	D_ASSERT(vec.GetBufferRef());
 	return vec.Buffer().Cast<VectorListBuffer>().GetChildCapacity();
@@ -305,7 +306,7 @@ idx_t ListVector::GetListCapacity(const Vector &vec) {
 
 void ListVector::SetListSize(Vector &vec, idx_t size) {
 	if (vec.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-		throw InternalException("ListVector::SetListSize called on dictionary vector");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ListVector::SetListSize called on dictionary vector"));
 	}
 	auto &list_buffer = vec.BufferMutable().Cast<VectorListBuffer>();
 	// ensure the child has enough capacity before setting its size (if the child is a flat/constant buffer)

@@ -91,7 +91,7 @@ statement ok
 CREATE JOB jt_serene.jt_arelav_space.jt_peek AFTER 1 HOUR AS INSERT INTO jt_mine SELECT 'leak' FROM jt_serene.public.jt_secret;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jt_serene.jt_arelav_space.jt_peek;
 ----
 db error: ERROR: Table with name jt_secret does not exist!<slt:ignore>
@@ -124,7 +124,7 @@ statement ok
 REVOKE INSERT ON jt_log FROM jt_arelav;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE jt_arelav;
 ----
 db error: ERROR: role "jt_arelav" cannot be dropped because some objects depend on it<slt:ignore>

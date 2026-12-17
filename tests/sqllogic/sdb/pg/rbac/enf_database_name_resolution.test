@@ -233,7 +233,7 @@ nspname
 sales
 
 
-statement error
+statement error (42P09)
 INSERT INTO ednr_crm.sales.orders VALUES (1);
 ----
 db error: ERROR: Ambiguous reference to catalog or schema "ednr_crm" - use a fully qualified path like '<slt:ignore>.ednr_crm'
@@ -300,7 +300,7 @@ statement ok
 GRANT SELECT ON ${__DATABASE__}.ednr_vault.public.keys TO PUBLIC;
 
 
-statement error
+statement error (42P09)
 SELECT k FROM ednr_vault.public.keys;
 ----
 db error: ERROR: Ambiguous reference to catalog or schema "ednr_vault" - use a fully qualified path like '<slt:ignore>.ednr_vault'

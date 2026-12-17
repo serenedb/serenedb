@@ -475,7 +475,7 @@ std::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   if (args.size() == 3) {
     if (!args[2]->IsFoldable()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
         ERR_MSG("ts_highlight: options must be a constant expression"));
     }
     auto val = input.GetConstant(2);

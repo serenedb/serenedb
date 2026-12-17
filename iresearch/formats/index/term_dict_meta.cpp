@@ -94,8 +94,7 @@ constexpr duckdb::field_id_t kTextNorm = 2;
 
 [[noreturn]] void Unsupported(std::string_view what, uint64_t value) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("term dictionary: unknown ", what, " ", value,
-                          "; it was written by a newer release of SereneDB"));
+                  ERR_MSG("term dictionary: unknown ", what, " ", value));
 }
 
 void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t id,

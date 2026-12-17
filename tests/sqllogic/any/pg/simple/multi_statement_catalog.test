@@ -94,7 +94,7 @@ id	v
 
 
 skipif pg-wire-extended
-statement error syntax error at or near
+statement error (42601) syntax error at or near
 CREATE TABLE msc_syntax (v int); COMMIT; SELEC 1;
 
 

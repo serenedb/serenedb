@@ -1,6 +1,6 @@
 # lower bounds
 
-statement error
+statement error (0A000)
 SELECT array_fill(7, ARRAY[3], ARRAY[2]);
 ----
 db error: ERROR: array lower bounds other than 1 are not supported
@@ -35,7 +35,7 @@ statement ok
 INSERT INTO array_fill_dims VALUES ('{1,2}')
 
 
-statement error
+statement error (0A000)
 SELECT array_fill('x'::text, dims) FROM array_fill_dims;
 ----
 db error: ERROR: array_fill() cannot produce 2 dimensions where the query expects 1
@@ -53,13 +53,13 @@ array_fill
 {{{{{{0}}}}}}
 
 
-statement error
+statement error (54000)
 SELECT array_fill(0, ARRAY[1, 1, 1, 1, 1, 1, 1]);
 ----
 db error: ERROR: number of array dimensions (7) exceeds the maximum allowed (6)
 
 
-statement error
+statement error (54000)
 SELECT array_fill(0, string_to_array(repeat('1,', 6) || '1', ',')::int[]);
 ----
 db error: ERROR: number of array dimensions (7) exceeds the maximum allowed (6)

@@ -91,5 +91,5 @@ SELECT TRY((a // 0) + (a // 0)) FROM test
 ----
 NULL
 
-statement error Division by zero
+statement error (22012) Division by zero
 SELECT (a // 0) + (a // 0) FROM test

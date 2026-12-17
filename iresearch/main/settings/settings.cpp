@@ -32,9 +32,9 @@ bool Settings::TryGetSettingInternal(const DatabaseInstance &db, idx_t setting_i
 
 void Settings::SetSettingInternal(DBConfig &config, idx_t setting_index, SetScope scope, Value target_value) {
 	if (scope != SetScope::GLOBAL) {
-		throw InternalException(
-		    "Attempting to set setting with index %d with non-global scope, but no ClientContext was provided",
-		    setting_index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempting to set setting with index ", setting_index,
+		                        " with non-global scope, but no ClientContext was provided"));
 	}
 	config.SetOption(setting_index, std::move(target_value));
 }
@@ -62,7 +62,7 @@ void Settings::ResolveCurrentValues(ClientContext &context, std::vector<std::str
 		}
 		Value value;
 		if (!context.TryGetCurrentSetting(NoCheck, Identifier(entry), value)) {
-			throw Catalog::UnrecognizedConfigurationError(context, Identifier(entry));
+			THROW_SQL_ERROR_FROM_DATA(Catalog::UnrecognizedConfigurationError(context, Identifier(entry)));
 		}
 		absl::StrAppend(&entry, "=", FormatDisplayValue(context, value).ToString());
 	}
@@ -146,10 +146,9 @@ bool Settings::IsValidCustomName(std::string_view name) {
 void Settings::CheckCustomName(const Identifier &name) {
 	const auto &text = name.GetIdentifierName();
 	if (text.find('.') != std::string::npos && !IsValidCustomName(text)) {
-		throw Exception(
-		    {{"error_subtype", "INVALID_NAME"},
-		     {"detail", "Custom parameter names must be two or more simple identifiers separated by dots."}},
-		    ExceptionType::INVALID_INPUT, absl::StrCat("invalid configuration parameter name \"", text, "\""));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INVALID_NAME), ERR_MSG("invalid configuration parameter name \"", text, "\""),
+		    ERR_DETAIL("Custom parameter names must be two or more simple identifiers separated by dots."));
 	}
 }
 
@@ -180,7 +179,7 @@ void Settings::CheckValue(ClientContext &context, const Identifier &name, const 
 	if (IsCustomName(name)) {
 		return;
 	}
-	throw Catalog::UnrecognizedConfigurationError(context, name);
+	THROW_SQL_ERROR_FROM_DATA(Catalog::UnrecognizedConfigurationError(context, name));
 }
 
 bool Settings::MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope) {
@@ -196,15 +195,15 @@ void Settings::CheckChange(const RoleAccess &role, const Identifier &name, const
 		return;
 	}
 	if (access.context == SettingContext::INTERNAL) {
-		throw Exception(irs::containers::NodeHashMap<std::string, std::string> {{"error_subtype", "CANT_CHANGE_RUNTIME_PARAM"}},
-		                ExceptionType::SETTINGS,
-		                absl::StrCat("parameter \"", name.GetIdentifierName(), "\" cannot be changed"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("parameter \"", name.GetIdentifierName(), "\" cannot be changed"));
 	}
-	throw PermissionException::WithDetail(
-	    scope == SetScope::GLOBAL
-	        ? "Only roles with the SUPERUSER attribute may change the server-wide value of a parameter."
-	        : "Only roles with the SUPERUSER attribute may change this parameter.",
-	    "permission denied to set parameter \"%s\"", name.GetIdentifierName());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+	                ERR_MSG("permission denied to set parameter \"", name.GetIdentifierName(), "\""),
+	                ERR_DETAIL(scope == SetScope::GLOBAL
+	                               ? "Only roles with the SUPERUSER attribute may change the server-wide value of a "
+	                                 "parameter."
+	                               : "Only roles with the SUPERUSER attribute may change this parameter."));
 }
 
 bool Settings::CanRead(const RoleAccess &role, const SettingAccess &access) {
@@ -218,11 +217,12 @@ bool Settings::CanRead(const RoleAccess &role, const SettingAccess &access) {
 void Settings::CheckRead(ClientContext &context, const Identifier &name, const RoleAccess &role) {
 	auto access = GetAccess(context, name);
 	if (access && !CanRead(role, *access)) {
-		throw PermissionException::WithDetail(
-		    access->secret
-		        ? "Only roles with the SUPERUSER attribute may examine this parameter."
-		        : "Only roles with privileges of the \"pg_read_all_settings\" role may examine this parameter.",
-		    "permission denied to examine \"%s\"", name.GetIdentifierName());
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		    ERR_MSG("permission denied to examine \"", name.GetIdentifierName(), "\""),
+		    ERR_DETAIL(access->secret
+		                   ? "Only roles with the SUPERUSER attribute may examine this parameter."
+		                   : "Only roles with privileges of the \"pg_read_all_settings\" role may examine this parameter."));
 	}
 }
 

@@ -71,7 +71,7 @@ id	valid
 5	NULL
 
 
-statement error
+statement error (42704)
 SELECT pg_input_is_valid('1', 'sif_nosuch_type');
 ----
 db error: ERROR: type "sif_nosuch_type" does not exist
@@ -195,13 +195,13 @@ null_input
 NULL
 
 
-statement error
+statement error (42P01)
 SELECT * FROM pg_sequence_parameters(0);
 ----
 db error: ERROR: relation with OID 0 does not exist
 
 
-statement error
+statement error (XX000)
 SELECT * FROM pg_sequence_parameters('sif_plain'::regclass);
 ----
 db error: ERROR: cache lookup failed for sequence <slt:ignore>
@@ -302,7 +302,7 @@ NULL	NULL
 
 
 skipif postgres
-statement error
+statement error (42P01)
 SELECT * FROM pg_get_sequence_data('sif_seq_plain');
 ----
 db error: ERROR: relation "sif_seq_plain" does not exist
@@ -317,27 +317,27 @@ NULL
 
 
 skipif postgres
-statement error
+statement error (42P01)
 SELECT pg_sequence_last_value('sif_seq_plain') AS last_value;
 ----
 db error: ERROR: relation "sif_seq_plain" does not exist
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT * FROM pg_sequence_parameters('sif_seq_plain'::regclass);
 ----
 db error: ERROR: permission denied for sequence sif_seq_plain
 
 
 skipif postgres
-statement error
+statement error (42P01)
 SELECT * FROM pg_sequence_parameters('sif_seq_plain'::regclass);
 ----
 db error: ERROR: relation "sif_seq_plain" does not exist
 
 
-statement error
+statement error (42501)
 SELECT pg_tablespace_size('pg_global');
 ----
 db error: ERROR: permission denied for tablespace pg_global
@@ -370,13 +370,13 @@ start_value	cycle_option
 t	t
 
 
-statement error
+statement error (22003)
 SELECT pg_size_bytes('100000000000000000000');
 ----
 db error: ERROR: bigint out of range
 
 
-statement error
+statement error (22003)
 SELECT pg_size_bytes('1e9999999999');
 ----
 db error: ERROR: value overflows numeric format
@@ -415,19 +415,19 @@ max	min	pb	tiny	zeros	tab	null_input
 9223372036854775807	-9223372036854775808	9222246136947933184	0	1536	1024	NULL
 
 
-statement error
+statement error (22023)
 SELECT pg_size_bytes('');
 ----
 db error: ERROR: invalid size: ""
 
 
-statement error
+statement error (22023)
 SELECT pg_size_bytes('kB');
 ----
 db error: ERROR: invalid size: "kB"
 
 
-statement error
+statement error (22023)
 SELECT pg_size_bytes('1 KiB');
 ----
 db error: ERROR: invalid size: "1 KiB"
@@ -435,7 +435,7 @@ DETAIL: Invalid size unit: "KiB".
 HINT: Valid units are "bytes", "B", "kB", "MB", "GB", "TB", and "PB".
 
 
-statement error
+statement error (22023)
 SELECT pg_size_bytes('1e kB');
 ----
 db error: ERROR: invalid size: "1e kB"
@@ -443,31 +443,31 @@ DETAIL: Invalid size unit: "e kB".
 HINT: Valid units are "bytes", "B", "kB", "MB", "GB", "TB", and "PB".
 
 
-statement error
+statement error (22P02)
 SELECT pg_size_bytes('1e 5');
 ----
 db error: ERROR: invalid input syntax for type numeric: "1e 5"
 
 
-statement error
+statement error (22003)
 SELECT pg_size_bytes('8192 PB');
 ----
 db error: ERROR: bigint out of range
 
 
-statement error
+statement error (22003)
 SELECT pg_size_bytes('9223372036854775808');
 ----
 db error: ERROR: bigint out of range
 
 
-statement error
+statement error (22003)
 SELECT pg_size_bytes('1e1000000');
 ----
 db error: ERROR: value overflows numeric format
 
 
-statement error
+statement error (22003)
 SELECT pg_size_bytes('1e-20000');
 ----
 db error: ERROR: value overflows numeric format
@@ -484,10 +484,10 @@ by_name	by_oid	global	null_input
 t	t	t	NULL
 
 
-statement error (tablespace "sif_nosuch" does not exist|Tablespace with name sif_nosuch does not exist)
+statement error (42704) (tablespace "sif_nosuch" does not exist|Tablespace with name sif_nosuch does not exist)
 SELECT pg_tablespace_size('sif_nosuch');
 
-statement error
+statement error (42704)
 SELECT pg_tablespace_size(0::oid);
 ----
 db error: ERROR: tablespace with OID 0 does not exist
@@ -516,13 +516,13 @@ public	role	oid_zero	null_parameter	null_privilege
 f	f	f	NULL	NULL
 
 
-statement error
+statement error (22023)
 SELECT has_parameter_privilege('work_mem', 'SELECT');
 ----
 db error: ERROR: unrecognized privilege type: "SELECT"
 
 
-statement error
+statement error (42704)
 SELECT has_parameter_privilege('sif_nosuch_role', 'work_mem', 'SET');
 ----
 db error: ERROR: role "sif_nosuch_role" does not exist
@@ -539,13 +539,13 @@ missing	update	by_name	by_oid
 NULL	NULL	NULL	NULL
 
 
-statement error
+statement error (22023)
 SELECT has_largeobject_privilege(0, 'USAGE');
 ----
 db error: ERROR: unrecognized privilege type: "USAGE"
 
 
-statement error
+statement error (42704)
 SELECT has_largeobject_privilege('sif_nosuch_role', 0, 'SELECT');
 ----
 db error: ERROR: role "sif_nosuch_role" does not exist
@@ -564,19 +564,19 @@ plain	grantable	public	many	spaced	null_input
 12345=r/0	12345=a*r*/0	=U/12345	12345=TcsAm/12345	12345=rw/12345	NULL
 
 
-statement error
+statement error (22023)
 SELECT makeaclitem(12345, 0, 'ALL', false);
 ----
 db error: ERROR: unrecognized privilege type: "ALL"
 
 
-statement error
+statement error (22023)
 SELECT makeaclitem(12345, 0, 'SELECT WITH GRANT OPTION', false);
 ----
 db error: ERROR: unrecognized privilege type: "SELECT WITH GRANT OPTION"
 
 
-statement error
+statement error (22023)
 SELECT makeaclitem(12345, 0, '', false);
 ----
 db error: ERROR: unrecognized privilege type: ""
@@ -741,14 +741,14 @@ keyed	plain	view	sequence	catalog	null_input
 sif_keyed_pkey	NULL	NULL	NULL	NULL	NULL
 
 
-statement error
+statement error (42809)
 SELECT pg_get_replica_identity_index('sif_keyed_pkey');
 ----
 db error: ERROR: cannot open relation "sif_keyed_pkey"
 DETAIL: This operation is not supported for indexes.
 
 
-statement error
+statement error (XX000)
 SELECT pg_get_replica_identity_index(0);
 ----
 db error: ERROR: could not open relation with OID 0
@@ -777,7 +777,7 @@ text	c	null_text	array	varchar	name
 "default"	"C"	"default"	"default"	"default"	"C"
 
 
-statement error
+statement error (42804)
 SELECT pg_collation_for(1);
 ----
 db error: ERROR: collations are not supported by type integer
@@ -894,7 +894,7 @@ any_format	stderr	csvlog	null_input
 NULL	NULL	NULL	NULL
 
 
-statement error
+statement error (22023)
 SELECT pg_current_logfile('xml');
 ----
 db error: ERROR: log format "xml" is not supported
@@ -938,13 +938,13 @@ c	posix	null_input	same
 NULL	NULL	NULL	t
 
 
-statement error
+statement error (42704)
 SELECT pg_collation_actual_version(12345678);
 ----
 db error: ERROR: collation with OID 12345678 does not exist
 
 
-statement error
+statement error (42704)
 SELECT pg_database_collation_actual_version(12345678);
 ----
 db error: ERROR: database with OID 12345678 does not exist
@@ -995,7 +995,7 @@ statement ok
 SELECT pg_clear_attribute_stats('public', 'sif_stats', 'a', false);
 
 
-statement error (function pg_restore_relation_stats\(\) does not exist|No function matches the given name and argument types 'pg_restore_relation_stats\(\)')
+statement error (42883) (function pg_restore_relation_stats\(\) does not exist|No function matches the given name and argument types 'pg_restore_relation_stats\(\)')
 SELECT pg_restore_relation_stats();
 
 
@@ -1021,42 +1021,42 @@ paths
 0
 
 
-statement error
+statement error (0A000)
 SELECT * FROM pg_extension_update_paths('sif_nosuch');
 ----
 db error: ERROR: extension "sif_nosuch" is not available
 HINT: The extension must first be installed on the system where PostgreSQL is running.
 
 
-statement error
+statement error (22023)
 SELECT * FROM pg_extension_update_paths('');
 ----
 db error: ERROR: invalid extension name: ""
 DETAIL: Extension names must not be empty.
 
 
-statement error
+statement error (22023)
 SELECT * FROM pg_extension_update_paths('a--b');
 ----
 db error: ERROR: invalid extension name: "a--b"
 DETAIL: Extension names must not contain "--".
 
 
-statement error
+statement error (22023)
 SELECT * FROM pg_extension_update_paths('-a');
 ----
 db error: ERROR: invalid extension name: "-a"
 DETAIL: Extension names must not begin or end with "-".
 
 
-statement error
+statement error (22023)
 SELECT * FROM pg_extension_update_paths('a/b');
 ----
 db error: ERROR: invalid extension name: "a/b"
 DETAIL: Extension names must not contain directory separator characters.
 
 
-statement error
+statement error (22023)
 SELECT * FROM pg_extension_update_paths('a-');
 ----
 db error: ERROR: invalid extension name: "a-"
@@ -1127,14 +1127,14 @@ unique_only
 NULL
 
 
-statement error
+statement error (42809)
 SELECT pg_get_replica_identity_index('sif_serial_a');
 ----
 db error: ERROR: cannot open relation "sif_serial_a"
 DETAIL: This operation is not supported for indexes.
 
 
-statement error
+statement error (42809)
 SELECT pg_get_replica_identity_index('sif_pair');
 ----
 db error: ERROR: cannot open relation "sif_pair"
@@ -1209,7 +1209,7 @@ null_flag
 NULL
 
 
-statement error
+statement error (42704)
 SELECT current_setting('sif_nosuch', false);
 ----
 db error: ERROR: unrecognized configuration parameter "sif_nosuch"

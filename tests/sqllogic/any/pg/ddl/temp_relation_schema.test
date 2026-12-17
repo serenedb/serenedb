@@ -1,0 +1,61 @@
+statement ok
+CREATE SCHEMA temp_rel_schema
+
+statement error (42P16)
+CREATE TEMP TABLE public.temp_rel_t (a int)
+----
+db error: ERROR: cannot create temporary relation in non-temporary schema
+
+
+statement error (42P16)
+CREATE TEMP TABLE temp_rel_schema.temp_rel_t (a int)
+----
+db error: ERROR: cannot create temporary relation in non-temporary schema
+
+
+statement error (42P16)
+CREATE TEMP VIEW public.temp_rel_v AS SELECT 1 AS a
+----
+db error: ERROR: cannot create temporary relation in non-temporary schema
+
+
+statement error (42P16)
+CREATE TEMP SEQUENCE public.temp_rel_s
+----
+db error: ERROR: cannot create temporary relation in non-temporary schema
+
+
+statement error (42P16)
+CREATE TEMP TABLE pg_catalog.temp_rel_t (a int)
+----
+db error: ERROR: cannot create temporary relation in non-temporary schema
+
+
+onlyif postgres
+statement error (3F000)
+CREATE TEMP TABLE temp_rel_nosuch.temp_rel_t (a int)
+----
+db error: ERROR: schema "temp_rel_nosuch" does not exist
+
+
+skipif postgres
+statement error (3F000)
+CREATE TEMP TABLE temp_rel_nosuch.temp_rel_t (a int)
+----
+db error: ERROR: Schema with name temp_rel_nosuch does not exist!
+
+
+statement ok
+CREATE TEMP TABLE pg_temp.temp_rel_ok (a int)
+
+query
+SELECT count(*) AS n FROM temp_rel_ok
+----
+n
+0
+
+statement ok
+DROP TABLE temp_rel_ok
+
+statement ok
+DROP SCHEMA temp_rel_schema

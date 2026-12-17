@@ -1,7 +1,15 @@
 # description: Test overflow in ORDER BY
 
-# serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (42601)
 SELECT 42 ORDER BY -9223372036854775808;
 ----
-<REGEX>:.*(non-integer constant in ORDER BY|ORDER term out of range - should be between 1 and 1).*
+<REGEX>:.*non-integer constant in ORDER BY.*
+
+
+# serened words this error as DuckDB does
+skipif postgres
+statement error (42P10)
+SELECT 42 ORDER BY -9223372036854775808;
+----
+<REGEX>:.*ORDER term out of range - should be between 1 and 1.*

@@ -4,7 +4,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
@@ -23,7 +23,10 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindC
 
 	auto is_unnamed = target_is_unnamed || source_is_unnamed;
 	if (is_unnamed && source_children.size() != target_children.size()) {
-		throw TypeMismatchException(input.query_location, source, target, "Cannot cast STRUCTs of different size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Type ", source.ToString(), " does not match with ", target.ToString(),
+		                        ". Cannot cast STRUCTs of different size"),
+		                CURSOR_POS(input.query_location));
 	}
 
 	InsertionOrderPreservingMap<idx_t, Identifier, identifier_map_t<idx_t>> target_children_map;
@@ -31,7 +34,9 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindC
 		for (idx_t i = 0; i < target_children.size(); i++) {
 			auto &name = target_children[i].first;
 			if (target_children_map.find(name) != target_children_map.end()) {
-				throw NotImplementedException("Error while casting - duplicate name %s in struct", name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				                ERR_MSG("Error while casting - duplicate name ", SQLQuotedIdentifier::ToString(name),
+				                        " in struct"));
 			}
 			target_children_map[name] = i;
 		}
@@ -65,8 +70,9 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindC
 	}
 
 	if (!has_any_match) {
-		throw BinderException("STRUCT to STRUCT cast must have at least one matching member, inputs are (%s) and (%s)",
-		                      source.ToString(), target.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("STRUCT to STRUCT cast must have at least one matching member, inputs are (",
+		                        source.ToString(), ") and (", target.ToString(), ")"));
 	}
 
 	// The remaining target children have no match in the source struct.
@@ -223,7 +229,10 @@ static bool StructToVarcharCast(Vector &source, Vector &result, idx_t count, Cas
 std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(BindCastInput &input, const LogicalType &source,
                                                                         const LogicalType &target) {
 	if (StructType::IsUnnamed(source)) {
-		throw TypeMismatchException(input.query_location, source, target, "Cannot cast unnamed STRUCTs to MAP");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Type ", source.ToString(), " does not match with ", target.ToString(),
+		                        ". Cannot cast unnamed STRUCTs to MAP"),
+		                CURSOR_POS(input.query_location));
 	}
 	// Get a cast function for the keys (struct has varchar keys, map has single-type keys)
 	auto key_cast = input.GetCastFunction(LogicalType::VARCHAR, MapType::KeyType(target));

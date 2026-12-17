@@ -147,7 +147,7 @@ count
 
 
 connection c_shlepach user=mb_dia_shlepach password=mb_dia_shlepach_pw
-statement error
+statement error (42501)
 INSERT INTO mb_dia_iceberg VALUES (4, 'gul');
 ----
 db error: ERROR: permission denied for table mb_dia_iceberg<slt:ignore>
@@ -164,7 +164,7 @@ REVOKE mb_dia_kryakva FROM mb_dia_shlepach;
 
 onlyif postgres
 connection c_shlepach user=mb_dia_shlepach password=mb_dia_shlepach_pw
-statement error
+statement error (42501)
 SELECT * FROM mb_dia_iceberg;
 ----
 db error: ERROR: permission denied for table mb_dia_iceberg<slt:ignore>
@@ -172,7 +172,7 @@ db error: ERROR: permission denied for table mb_dia_iceberg<slt:ignore>
 
 skipif postgres
 connection c_shlepach user=mb_dia_shlepach password=mb_dia_shlepach_pw
-statement error
+statement error (42P01)
 SELECT * FROM mb_dia_iceberg;
 ----
 db error: ERROR: Table with name mb_dia_iceberg does not exist!<slt:ignore>

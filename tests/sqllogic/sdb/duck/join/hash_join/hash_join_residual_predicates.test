@@ -260,7 +260,7 @@ FROM orders o;
 statement ok
 INSERT INTO lineitem VALUES (5, 200, 10, 2, 30.00, 300.00, 0.05, 0.02, 'N', 'F', '1996-01-12', '1996-01-17', '1996-01-22', 'DELIVER IN PERSON', 'SHIP', 'duplicate');
 
-statement error
+statement error (21000)
 SELECT o.o_orderkey, o.o_totalprice,
     (SELECT l.l_shipmode FROM lineitem l
      WHERE l.l_orderkey = o.o_orderkey

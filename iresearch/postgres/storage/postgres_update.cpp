@@ -105,7 +105,8 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 	for (idx_t i = 0; i < expressions.size(); i++) {
 		// Default expression, set to the default value of the column.
 		if (expressions[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-			throw BinderException("SET DEFAULT is not yet supported for updates of a Postgres table");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("SET DEFAULT is not yet supported for updates of a Postgres table"));
 		}
 
 		D_ASSERT(expressions[i]->GetExpressionType() == ExpressionType::BOUND_REF);
@@ -193,7 +194,8 @@ InsertionOrderPreservingMap<std::string> PostgresUpdate::ParamsToString() const 
 PhysicalOperator &PostgresCatalog::PlanUpdate(ClientContext &context, PhysicalPlanGenerator &planner, LogicalUpdate &op,
                                               PhysicalOperator &plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not yet supported for updates of a Postgres table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not yet supported for updates of a Postgres table"));
 	}
 
 	PostgresCatalog::MaterializePostgresScans(plan);

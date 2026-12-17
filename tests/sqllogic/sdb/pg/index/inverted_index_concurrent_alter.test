@@ -10,7 +10,7 @@ statement ok
 ALTER TABLE ica_t DROP COLUMN x;
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX ica_z ON ica_t (z);
 ----
 db error: ERROR: table "ica_t" is being changed by another transaction
@@ -18,7 +18,7 @@ HINT: Retry once that transaction commits or rolls back.
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX ica_y ON ica_t USING inverted (id, y);
 ----
 db error: ERROR: table "ica_t" is being changed by another transaction

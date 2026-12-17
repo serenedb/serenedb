@@ -25,7 +25,7 @@ statement ok
 CREATE VIEW vrsc_sets AS SELECT id, set_config('search_path', 'public', false) || body AS body FROM vrsc_src;
 
 
-statement error
+statement error (42501)
 CREATE INDEX vrsc_idx ON vrsc_sets USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
 ----

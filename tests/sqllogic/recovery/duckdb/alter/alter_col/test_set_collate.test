@@ -40,8 +40,8 @@ SELECT sql LIKE '%c VARCHAR COLLATE nocase%' FROM sdb_tables() WHERE table_name 
 ----
 t
 
-statement error Only VARCHAR columns can have collations!
+statement error (42804) Only VARCHAR columns can have collations!
 ALTER TABLE t ADD COLUMN d INTEGER COLLATE nocase;
 
-statement error Collation with name nonexistent_collation does not exist!
+statement error (42704) Collation with name nonexistent_collation does not exist!
 ALTER TABLE t ADD COLUMN d VARCHAR COLLATE nonexistent_collation;

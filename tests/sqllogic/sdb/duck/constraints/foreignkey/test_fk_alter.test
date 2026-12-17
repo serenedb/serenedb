@@ -19,7 +19,7 @@ drop table departments
 
 # DUCKDB_ERROR: Could not drop the table because this table is main key table of the table "employees"
 skipif duckdb
-statement error
+statement error (2BP01)
 drop table departments
 
 # FIXME: we would need to update the foreign key constraint of the tables that are referencing 'employees'
@@ -36,7 +36,7 @@ drop table departments
 # DUCKDB_ERROR: Could not drop the table because this table is main key table of the table "employees"
 # the table is old_departments after the rename above
 skipif duckdb
-statement error
+statement error (2BP01)
 drop table old_departments
 ----
 db error: ERROR: cannot drop table old_departments because other objects depend on it

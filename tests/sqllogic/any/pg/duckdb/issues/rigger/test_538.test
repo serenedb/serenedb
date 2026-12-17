@@ -10,15 +10,31 @@ INSERT INTO t0(c0) VALUES (-1);
 statement ok
 INSERT INTO t0(c0) VALUES (0);
 
-# serened casts the BIGINT to BOOLEAN, as DuckDB does, and fails on the shift, where PostgreSQL refuses the BIGINT
-statement error
+onlyif postgres
+statement error (42804)
 SELECT t0.c0 AND (t0.c0<<64) FROM t0;
 ----
-<REGEX>:.*(argument of AND must be type boolean, not type bigint|Cannot left-shift negative number -1).*
+<REGEX>:.*argument of AND must be type boolean, not type bigint.*
+
+
+# serened casts the BIGINT to BOOLEAN, as DuckDB does, and fails on the shift, where PostgreSQL refuses the BIGINT
+skipif postgres
+statement error (22003)
+SELECT t0.c0 AND (t0.c0<<64) FROM t0;
+----
+<REGEX>:.*Cannot left-shift negative number -1.*
+
+
+onlyif postgres
+statement error (42804)
+SELECT * FROM t0 WHERE t0.c0 AND (t0.c0<<64);
+----
+<REGEX>:.*argument of AND must be type boolean, not type bigint.*
 
 
 # as above
-statement error
+skipif postgres
+statement error (22003)
 SELECT * FROM t0 WHERE t0.c0 AND (t0.c0<<64);
 ----
-<REGEX>:.*(argument of AND must be type boolean, not type bigint|Cannot left-shift negative number -1).*
+<REGEX>:.*Cannot left-shift negative number -1.*

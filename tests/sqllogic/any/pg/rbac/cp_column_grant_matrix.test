@@ -60,7 +60,7 @@ clickclack	babsky
 
 # An ungranted column (mop has only UPDATE) is refused.
 connection c_ved2 user=cgm_vedernikoff password=cgm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM cgm_iceberg;
 ----
 db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>
@@ -68,7 +68,7 @@ db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>
 
 # SELECT * touches mop -> refused.
 connection c_ved3 user=cgm_vedernikoff password=cgm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT * FROM cgm_iceberg;
 ----
 db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>
@@ -76,7 +76,7 @@ db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>
 
 # A WHERE predicate on an ungranted column is refused.
 connection c_ved4 user=cgm_vedernikoff password=cgm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM cgm_iceberg WHERE mop = 3;
 ----
 db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>
@@ -101,7 +101,7 @@ UPDATE cgm_iceberg SET mop = 9;
 
 # UPDATE of an ungranted column is refused.
 connection c_ved7 user=cgm_vedernikoff password=cgm_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE cgm_iceberg SET clickclack = 9;
 ----
 db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>
@@ -109,7 +109,7 @@ db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>
 
 # UPDATE mop = mop + 1 reads mop, which the role lacks SELECT on -> refused.
 connection c_ved8 user=cgm_vedernikoff password=cgm_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE cgm_iceberg SET mop = mop + 1;
 ----
 db error: ERROR: permission denied for table cgm_iceberg<slt:ignore>

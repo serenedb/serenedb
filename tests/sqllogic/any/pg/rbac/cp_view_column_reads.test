@@ -50,7 +50,7 @@ CREATE ROLE vcr_babsky LOGIN PASSWORD 'vcr_babsky_pw';
 # table. Byte-identical on PG and SereneDB.
 onlyif postgres
 connection c_ved user=vcr_vedernikoff password=vcr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a FROM vcr_iceberg;
 ----
 db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
@@ -58,7 +58,7 @@ db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
 
 skipif postgres
 connection c_ved user=vcr_vedernikoff password=vcr_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT a FROM vcr_iceberg;
 ----
 db error: ERROR: Table with name vcr_iceberg does not exist!<slt:ignore>
@@ -82,7 +82,7 @@ a
 
 # An ungranted column (c) is refused -- column grant does not cover it.
 connection c_ved3 user=vcr_vedernikoff password=vcr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT c FROM vcr_iceberg;
 ----
 db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
@@ -90,7 +90,7 @@ db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
 
 # SELECT * touches the ungranted column c -> refused.
 connection c_ved4 user=vcr_vedernikoff password=vcr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT * FROM vcr_iceberg;
 ----
 db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
@@ -98,7 +98,7 @@ db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
 
 # A WHERE predicate on an ungranted column is refused.
 connection c_ved5 user=vcr_vedernikoff password=vcr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a FROM vcr_iceberg WHERE c = 3;
 ----
 db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
@@ -124,7 +124,7 @@ GRANT SELECT ON vcr_clickclack TO vcr_babsky;
 # onto vcr_iceberg. Byte-identical on PG and SereneDB.
 onlyif postgres
 connection c_bab user=vcr_babsky password=vcr_babsky_pw
-statement error
+statement error (42501)
 SELECT a FROM vcr_iceberg;
 ----
 db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
@@ -132,7 +132,7 @@ db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
 
 skipif postgres
 connection c_bab user=vcr_babsky password=vcr_babsky_pw
-statement error
+statement error (42P01)
 SELECT a FROM vcr_iceberg;
 ----
 db error: ERROR: Table with name vcr_iceberg does not exist!<slt:ignore>
@@ -142,7 +142,7 @@ db error: ERROR: Table with name vcr_iceberg does not exist!<slt:ignore>
 # never received SELECT (a) ON vcr_iceberg, so the base table stays refused.
 onlyif postgres
 connection c_bab2 user=vcr_babsky password=vcr_babsky_pw
-statement error
+statement error (42501)
 SELECT a, b FROM vcr_iceberg;
 ----
 db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
@@ -150,7 +150,7 @@ db error: ERROR: permission denied for table vcr_iceberg<slt:ignore>
 
 skipif postgres
 connection c_bab2 user=vcr_babsky password=vcr_babsky_pw
-statement error
+statement error (42P01)
 SELECT a, b FROM vcr_iceberg;
 ----
 db error: ERROR: Table with name vcr_iceberg does not exist!<slt:ignore>

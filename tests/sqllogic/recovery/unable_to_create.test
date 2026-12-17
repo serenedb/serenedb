@@ -2,19 +2,19 @@ statement ok
 SET sdb_faults = 'unable_to_create';
 
 
-statement error
+statement error (XX000)
 CREATE TABLE t(id INTEGER);
 ----
 db error: ERROR: internal error
 
 
-statement error
+statement error (XX000)
 CREATE SCHEMA s;
 ----
 db error: ERROR: internal error
 
 
-statement error
+statement error (XX000)
 CREATE DATABASE db;
 ----
 db error: ERROR: internal error

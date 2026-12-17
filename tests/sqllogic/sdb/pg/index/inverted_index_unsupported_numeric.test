@@ -35,7 +35,7 @@ statement ok
 CREATE TABLE unsup_interval (id INTEGER PRIMARY KEY, iv INTERVAL);
 
 
-statement error
+statement error (42804)
 CREATE INDEX unsup_interval_idx ON unsup_interval USING inverted(id, iv);
 ----
 db error: ERROR: Column 'iv' has unsupported type INTERVAL and can not be indexed

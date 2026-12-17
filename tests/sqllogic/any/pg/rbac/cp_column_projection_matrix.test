@@ -148,7 +148,7 @@ one
 
 # An ungranted column in the projection.
 connection c_ved11 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM cpm_iceberg;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
@@ -156,7 +156,7 @@ db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
 
 # SELECT * expands to all columns, touching mop and weight -> refused.
 connection c_ved12 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT * FROM cpm_iceberg;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
@@ -164,7 +164,7 @@ db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
 
 # A granted column plus an ungranted one -> refused.
 connection c_ved13 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack, mop FROM cpm_iceberg;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
@@ -172,7 +172,7 @@ db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
 
 # WHERE predicate on an ungranted column -> refused.
 connection c_ved14 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM cpm_iceberg WHERE mop > 0;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
@@ -180,7 +180,7 @@ db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
 
 # ORDER BY an ungranted column -> refused.
 connection c_ved15 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM cpm_iceberg ORDER BY mop;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
@@ -189,7 +189,7 @@ db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
 # GROUP BY an ungranted column -> refused (count(*) form keeps it grouping-valid
 # so the failure is the permission check, not a grouping-analysis error).
 connection c_ved16 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT count(*) AS n FROM cpm_iceberg GROUP BY mop;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
@@ -197,7 +197,7 @@ db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
 
 # Aggregate over an ungranted column -> refused.
 connection c_ved17 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT sum(mop) FROM cpm_iceberg;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
@@ -205,7 +205,7 @@ db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>
 
 # An expression mixing a granted and an ungranted column -> refused.
 connection c_ved18 user=cpm_vedernikoff password=cpm_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack + mop FROM cpm_iceberg;
 ----
 db error: ERROR: permission denied for table cpm_iceberg<slt:ignore>

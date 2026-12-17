@@ -4,5 +4,5 @@ control substitution on
 
 # description: Test internal issue 4403 - AFL fuzzer crash (NULL type specification)
 
-statement error
+statement error (22023)
 SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', columns={id: NULL::VARCHAR, name: NULL::VARCHAR})

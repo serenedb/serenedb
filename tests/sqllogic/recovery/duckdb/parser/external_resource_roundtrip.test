@@ -18,39 +18,39 @@ foreach mode COPY_STATEMENT REPARSE_STATEMENT
 
 # --- DESTROY: the name is the whole statement, so a quoting bug is immediately fatal ------------------
 
-statement error external resource "plain_name" is not registered
+statement error (42704) external resource "plain_name" is not registered
 DESTROY EXTERNAL RESOURCE plain_name
 
-statement error external resource "weird name" is not registered
+statement error (42704) external resource "weird name" is not registered
 DESTROY EXTERNAL RESOURCE "weird name"
 
-statement error external resource "select" is not registered
+statement error (42704) external resource "select" is not registered
 DESTROY EXTERNAL RESOURCE "select"
 
-statement error
+statement error (42704)
 DESTROY EXTERNAL RESOURCE "he said ""hi"""
 ----
 <REGEX>:.*is not registered.*
 
 
-statement error external resource "MixedCase" is not registered
+statement error (42704) external resource "MixedCase" is not registered
 DESTROY EXTERNAL RESOURCE "MixedCase"
 
 # --- CREATE: name plus an option list, with and without option values ---------------------------------
 
-statement error
+statement error (42704)
 CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS x (SPOT, REGION 'eu-west-1')
 ----
 <REGEX>:.*unknown resource type.*
 
 
-statement error
+statement error (42704)
 CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS "weird name" (SPOT, REGION 'eu-west-1')
 ----
 <REGEX>:.*unknown resource type.*
 
 
-statement error
+statement error (42704)
 CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS "select" (REGION 'eu-west-1')
 ----
 <REGEX>:.*unknown resource type.*
@@ -58,21 +58,21 @@ CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS "select" (REGION 'eu-west-1')
 
 # Create params are validated like any other option list: a NULL value is rejected rather than
 # silently dropped on the way to the recipe, and with the same wording ATTACH uses.
-statement error
+statement error (42601)
 CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS x (REGION NULL)
 ----
 <REGEX>:.*NULL is not supported as a valid option for EXTERNAL RESOURCE option "region".*
 
 
 # no alias at all: the name is required, and the statement still has to copy/reparse to get there
-statement error
+statement error (42601)
 CREATE EXTERNAL RESOURCE 'aws:ec2:quack'
 ----
 <slt:ignore>EXTERNAL RESOURCE requires a name (AS <name>)<slt:ignore>
 
 
 # a resource type string that itself needs escaping
-statement error
+statement error (42704)
 CREATE EXTERNAL RESOURCE 'aws:ec2:it''s quacky' AS x
 ----
 <REGEX>:.*unknown resource type.*
@@ -80,20 +80,20 @@ CREATE EXTERNAL RESOURCE 'aws:ec2:it''s quacky' AS x
 
 # --- REGISTER: name plus an arbitrary handle expression ------------------------------------------------
 
-statement error
+statement error (42704)
 REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS x FROM {'id': 'i-123'}
 ----
 <REGEX>:.*unknown resource type.*
 
 
-statement error
+statement error (42704)
 REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS "weird name" FROM {'id': 'i-123', 'tags': ['a','b']}
 ----
 <REGEX>:.*unknown resource type.*
 
 
 # a scalar handle reaches the cast rather than the type lookup - still a full ToString round-trip
-statement error
+statement error (22023)
 REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS x FROM 'plain-handle'
 ----
 <REGEX>:.*can't be cast to the destination type MAP\(VARCHAR, VARCHAR\).*

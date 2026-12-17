@@ -69,7 +69,7 @@ statement ok
 DROP SEQUENCE seq_a;
 
 
-statement error
+statement error (42P01)
 SELECT nextval('seq_a');
 
 
@@ -157,7 +157,7 @@ statement ok
 CREATE SEQUENCE seq_d;
 
 
-statement error
+statement error (55000)
 SELECT currval('seq_d');
 
 
@@ -302,12 +302,12 @@ nextval	nextval	nextval
 1	2	3
 
 
-statement error reached maximum value of sequence
+statement error (2200H) reached maximum value of sequence
 SELECT nextval('nocycle_a');
 
 
 # Repeated calls keep erroring; counter does not drift further past max.
-statement error reached maximum value of sequence
+statement error (2200H) reached maximum value of sequence
 SELECT nextval('nocycle_a');
 
 
@@ -389,15 +389,15 @@ statement ok
 CREATE SEQUENCE setval_bounds MINVALUE 10 MAXVALUE 20;
 
 
-statement error
+statement error (22003)
 SELECT setval('setval_bounds', 5, true);
 
 
-statement error
+statement error (22003)
 SELECT setval('setval_bounds', 21, true);
 
 
-statement error
+statement error (22003)
 SELECT setval('setval_bounds', 0, false);
 
 
@@ -421,16 +421,16 @@ DROP SEQUENCE setval_bounds;
 
 
 # CREATE-time validation: START outside [MIN, MAX].
-statement error
+statement error (22023)
 CREATE SEQUENCE bad_start MINVALUE 5 MAXVALUE 10 START WITH 3;
 
 
-statement error
+statement error (22023)
 CREATE SEQUENCE bad_start MINVALUE 5 MAXVALUE 10 START WITH 11;
 
 
 # INCREMENT 0 is rejected.
-statement error
+statement error (22023)
 CREATE SEQUENCE bad_inc INCREMENT BY 0;
 
 
@@ -545,7 +545,7 @@ CREATE TABLE overflow_t (id BIGINT NOT NULL DEFAULT nextval('batch_overflow'),
                         v INT);
 
 
-statement error reached maximum value of sequence
+statement error (2200H) reached maximum value of sequence
 INSERT INTO overflow_t (v) SELECT i FROM generate_series(1, 5) AS s(i);
 
 
@@ -577,26 +577,26 @@ DROP SEQUENCE cycle_minval;
 
 # Single-value range MINVALUE=MAXVALUE is rejected: MINVALUE must be strictly
 # less than MAXVALUE, both with and without CYCLE.
-statement error MINVALUE \(7\) must be less than MAXVALUE \(7\)
+statement error (22023) MINVALUE \(7\) must be less than MAXVALUE \(7\)
 CREATE SEQUENCE cycle_one MINVALUE 7 MAXVALUE 7 CYCLE;
 
 
-statement error MINVALUE \(7\) must be less than MAXVALUE \(7\)
+statement error (22023) MINVALUE \(7\) must be less than MAXVALUE \(7\)
 CREATE SEQUENCE one_nocycle MINVALUE 7 MAXVALUE 7;
 
 
 # nextval on a missing sequence: error.
-statement error
+statement error (42P01)
 SELECT nextval('does_not_exist_seq');
 
 
 # currval on a missing sequence: error.
-statement error
+statement error (42P01)
 SELECT currval('does_not_exist_seq');
 
 
 # setval on a missing sequence: error.
-statement error
+statement error (42P01)
 SELECT setval('does_not_exist_seq', 1);
 
 
@@ -681,7 +681,7 @@ seqcache
 1
 
 
-statement error must be greater than zero
+statement error (22023) must be greater than zero
 CREATE SEQUENCE seq_cache_zero CACHE 0;
 
 
@@ -694,7 +694,7 @@ DROP SEQUENCE seq_nocache;
 
 
 connection lv_conn
-statement error
+statement error (55000)
 SELECT lastval();
 ----
 db error: ERROR: lastval is not yet defined in this session
@@ -780,7 +780,7 @@ DROP SEQUENCE lv_b;
 
 
 connection lv_conn
-statement error
+statement error (55000)
 SELECT lastval();
 ----
 db error: ERROR: lastval is not yet defined in this session
@@ -809,7 +809,7 @@ last_called
 9223372036854775807
 
 
-statement error
+statement error (2200H)
 SELECT nextval('seq_top');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "seq_top" (9223372036854775807)
@@ -826,7 +826,7 @@ first	last
 -9223372036854775807	-9223372036854775808
 
 
-statement error
+statement error (2200H)
 SELECT nextval('seq_bottom');
 ----
 db error: ERROR: nextval: reached minimum value of sequence "seq_bottom" (-9223372036854775808)
@@ -861,7 +861,7 @@ last_called	last_value	is_called
 9223372036854775807	9223372036854775807	t
 
 
-statement error
+statement error (2200H)
 SELECT nextval('seq_set_max');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "seq_set_max" (9223372036854775807)
@@ -973,7 +973,7 @@ NULL	t	t
 
 
 skipif serenedb
-statement error
+statement error (XX000)
 SELECT pg_sequence_last_value(0);
 ----
 db error: ERROR: could not open relation with OID 0
@@ -988,7 +988,7 @@ NULL	NULL
 
 
 skipif serenedb
-statement error
+statement error (42809)
 SELECT pg_sequence_last_value('pg_class'::regclass);
 ----
 db error: ERROR: cannot open relation "pg_class"
@@ -999,7 +999,7 @@ statement ok
 CREATE TABLE seq_plain (a int);
 
 
-statement error (cannot open relation "seq_plain"|"seq_plain" is not a sequence)
+statement error (42809) (cannot open relation "seq_plain"|"seq_plain" is not a sequence)
 SELECT pg_sequence_last_value('seq_plain'::regclass);
 
 
@@ -1007,7 +1007,7 @@ statement ok
 DROP TABLE seq_plain;
 
 
-statement error
+statement error (XX000)
 SELECT * FROM pg_sequence_parameters('pg_class'::regclass);
 ----
 db error: ERROR: cache lookup failed for sequence 1259
@@ -1060,7 +1060,7 @@ n	c	s	p
 1	1	10	11
 
 
-statement error (relation "SEQ_FOLD" does not exist|Sequence with name SEQ_FOLD does not exist)
+statement error (42P01) (relation "SEQ_FOLD" does not exist|Sequence with name SEQ_FOLD does not exist)
 SELECT nextval('"SEQ_FOLD"');
 
 

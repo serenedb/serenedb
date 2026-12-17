@@ -46,7 +46,8 @@ public:
 	             const PostgresParameters &params = PostgresParameters());
 	std::unique_ptr<PostgresResult> TryQuery(optional_ptr<ClientContext> context, const std::string &query,
 	                                    optional_ptr<std::string> error_message = nullptr,
-	                                    const PostgresParameters &params = PostgresParameters(), int result_format = 0);
+	                                    const PostgresParameters &params = PostgresParameters(), int result_format = 0,
+	                                    optional_ptr<int> error_code = nullptr);
 	std::unique_ptr<PostgresResult> Query(optional_ptr<ClientContext> context, const std::string &query,
 	                                 const PostgresParameters &params = PostgresParameters(), int result_format = 0);
 
@@ -76,7 +77,8 @@ public:
 
 	irs::pg::Connection &GetConn() {
 		if (!connection) {
-			throw InternalException("PostgresConnection::GetConn - no connection available");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("PostgresConnection::GetConn - no connection available"));
 		}
 		return connection->connection;
 	}

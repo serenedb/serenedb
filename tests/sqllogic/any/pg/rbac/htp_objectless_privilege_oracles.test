@@ -86,13 +86,13 @@ usage	grantable	superuser_missing	missing
 t	f	t	t
 
 
-statement error
+statement error (42704)
 SELECT has_language_privilege('htp_vedernikoff', 'htp_nosuch_language', 'USAGE');
 ----
 db error: ERROR: language "htp_nosuch_language" does not exist
 
 
-statement error
+statement error (22023)
 SELECT has_language_privilege('sql', 'EXECUTE');
 ----
 db error: ERROR: unrecognized privilege type: "EXECUTE"
@@ -115,7 +115,7 @@ missing_oid	null_input	no_statistics
 f	t	t
 
 
-statement error
+statement error (42P01)
 SELECT row_security_active('htp_nosuch_relation');
 ----
 db error: ERROR: relation "htp_nosuch_relation" does not exist

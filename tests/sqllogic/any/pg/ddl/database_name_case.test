@@ -17,7 +17,7 @@ folded	quoted
 1	1
 
 
-statement error already exists
+statement error (42P04) already exists
 CREATE DATABASE "Dnc_${__DATABASE__}";
 
 

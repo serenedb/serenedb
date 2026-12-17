@@ -131,7 +131,7 @@ pen	2
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 SELECT id
 FROM orders
 WHERE unnest(products) = 'pen';
@@ -141,13 +141,13 @@ db error: ERROR: UNNEST not supported here
 
 # DOCS_TEST_END
 
-statement error
+statement error (0A000)
 SELECT count(unnest(products)) FROM orders;
 ----
 db error: ERROR: UNNEST not supported here
 
 
-statement error
+statement error (0A000)
 INSERT INTO orders (id) VALUES (unnest(ARRAY[4, 5]));
 ----
 db error: ERROR: UNNEST not supported here
@@ -491,7 +491,7 @@ id	tag
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42883)
 SELECT unnest('{pen,lamp}');
 ----
 db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not VARCHAR
@@ -507,13 +507,13 @@ product
 lamp
 pen
 
-statement error
+statement error (42883)
 SELECT unnest('["pen", "lamp"]'::JSON);
 ----
 db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not JSON
 
 
-statement error
+statement error (42883)
 SELECT unnest(MAP {'pen': 5, 'lamp': 1});
 ----
 db error: ERROR: UNNEST() can only be applied to lists, structs and NULL, not MAP(VARCHAR, INTEGER)
@@ -548,13 +548,13 @@ pen	(1,14)
 
 # DOCS_TEST_END
 
-statement error
+statement error (0A000)
 SELECT unnest({'width': 1, 'height': 14}) + 1;
 ----
 db error: ERROR: UNNEST() on a struct column can only be applied as the root element of a SELECT expression
 
 
-statement error
+statement error (42883)
 SELECT * FROM unnest({'width': 1, 'height': 14});
 ----
 db error: ERROR: UNNEST requires list or array arguments
@@ -611,7 +611,7 @@ id	product	price
 1	pen	1.50
 2	desk	120.00
 
-statement error
+statement error (42703)
 SELECT id, unnest(lines, recursive := true)
 FROM invoices
 ORDER BY price;
@@ -712,7 +712,7 @@ id	amount
 
 # DOCS_TEST_END
 
-statement error
+statement error (42883)
 SELECT *
 FROM unnest([[12, 10], [9]], recursive := true);
 ----
@@ -757,19 +757,19 @@ deeper
 4
 5
 
-statement error
+statement error (22023)
 SELECT unnest([1, 2], max_depth := 0);
 ----
 db error: ERROR: UNNEST cannot have a max depth of 0
 
 
-statement error
+statement error (22004)
 SELECT unnest([1, 2], max_depth := NULL);
 ----
 db error: ERROR: UNNEST parameter "max_depth" cannot be NULL
 
 
-statement error
+statement error (42P10)
 SELECT unnest(quantities, max_depth := id) FROM orders;
 ----
 db error: ERROR: UNNEST parameter "max_depth" must be a constant

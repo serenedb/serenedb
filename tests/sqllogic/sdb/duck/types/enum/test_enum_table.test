@@ -6,7 +6,7 @@ statement ok
 CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
 
 # Test with non existent enum type
-statement error
+statement error (42704)
 CREATE TABLE person (
     name text,
     current_car car
@@ -21,7 +21,7 @@ CREATE TABLE person (
 statement ok
 INSERT INTO person VALUES ('Moe', 'happy');
 
-statement error
+statement error (22P02)
 INSERT INTO person VALUES ('Moe', 'diego');
 
 query
@@ -92,7 +92,7 @@ statement ok
 DROP TYPE mood;
 
 # Creating a new table should not
-statement error
+statement error (42704)
 CREATE TABLE aliens (
     name text,
     current_mood mood
@@ -219,7 +219,7 @@ SELECT TRY_CAST ('ok' as mood)
 ----
 ok
 
-statement error
+statement error (22P02)
 SELECT CAST ('bla' as mood)
 
 query

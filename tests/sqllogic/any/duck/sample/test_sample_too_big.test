@@ -8,19 +8,19 @@ CREATE TABLE t1(a INT);
 statement ok
 INSERT INTO t1 VALUES(1), (2), (3), (3), (5);
 
-statement error
+statement error (2202H)
 SELECT * FROM t1 TABLESAMPLE RESERVOIR(1222222220022220);
 ----
 <REGEX>:.*Sample rows.*out of range.*
 
 
-statement error
+statement error (2202H)
 SELECT * FROM t1 WHERE a IN (SELECT * FROM t1 TABLESAMPLE RESERVOIR(1222222220022220));
 ----
 <REGEX>:.*Sample rows.*out of range.*
 
 
-statement error
+statement error (2202H)
 SELECT * FROM t1 WHERE a IN (SELECT * FROM t1 TABLESAMPLE RESERVOIR(1000000001));
 ----
 <REGEX>:.*Sample rows.*out of range.*

@@ -104,7 +104,7 @@ SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, valu
 1	2	3	4	5	6	7	8	9	10
 
 # Throw an error when all columns are specified as partitions
-statement error
+statement error (0A000)
 COPY test TO '${__TEST_DIR__}/no-part-cols8' (FORMAT PARQUET, PARTITION_BY (part_col, value_col, value2_col));
 ----
 <slt:ignore>No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.<slt:ignore>
@@ -124,7 +124,7 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/no-part-cols8/part_
 0	4	8
 
 # '*' also ends up with error
-statement error
+statement error (0A000)
 COPY test TO '${__TEST_DIR__}/no-part-cols9' (FORMAT PARQUET, PARTITION_BY '*');
 ----
 <slt:ignore>No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.<slt:ignore>
@@ -144,7 +144,7 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/no-part-cols9/part_
 0	4	8
 
 # WRITE_PARTITION_COLUMNS: false behaves the same as default, so partition by all should result in an error.
-statement error
+statement error (0A000)
 COPY test TO '${__TEST_DIR__}/no-part-cols9' (FORMAT PARQUET, PARTITION_BY '*', WRITE_PARTITION_COLUMNS false);
 ----
 <slt:ignore>No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.<slt:ignore>
@@ -251,7 +251,7 @@ SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, valu
 1	2	3	4	5	6	7	8	9	10
 
 # Throw an error when all columns are specified as partitions
-statement error
+statement error (0A000)
 COPY test TO '${__TEST_DIR__}/csv-no-part-cols8' (FORMAT CSV, PARTITION_BY (part_col, value_col, value2_col));
 ----
 <slt:ignore>No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.<slt:ignore>
@@ -271,7 +271,7 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/csv-no-part-cols8/p
 0	4	8
 
 # '*' also ends up with error
-statement error
+statement error (0A000)
 COPY test TO '${__TEST_DIR__}/csv-no-part-cols9' (FORMAT CSV, PARTITION_BY '*');
 ----
 <slt:ignore>No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.<slt:ignore>
@@ -291,7 +291,7 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/csv-no-part-cols9/p
 0	4	8
 
 # WRITE_PARTITION_COLUMNS: false behaves the same as default, so partition by all should result in an error.
-statement error
+statement error (0A000)
 COPY test TO '${__TEST_DIR__}/csv-no-part-cols9' (FORMAT CSV, PARTITION_BY '*', WRITE_PARTITION_COLUMNS false);
 ----
 <slt:ignore>No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.<slt:ignore>

@@ -261,145 +261,145 @@ n	mismatches
 statement ok
 DROP TABLE lvl_incl;
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_fsst(compression_level = 2));
 ----
 db error: ERROR: Column "v": compression 'dict_fsst' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION fsst(compression_level = 1));
 ----
 db error: ERROR: Column "v": compression 'fsst' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_fsst_plus(compression_level = 2));
 ----
 db error: ERROR: Column "v": compression 'dict_fsst_plus' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION fsst_plus(compression_level = 1));
 ----
 db error: ERROR: Column "v": compression 'fsst_plus' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_onpair(compression_level = 2));
 ----
 db error: ERROR: Column "v": compression 'dict_onpair' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION onpair(compression_level = 1));
 ----
 db error: ERROR: Column "v": compression 'onpair' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_fsst12(compression_level = 2));
 ----
 db error: ERROR: Column "v": compression 'dict_fsst12' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION fsst12(compression_level = 1));
 ----
 db error: ERROR: Column "v": compression 'fsst12' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION zstd(compression_level = 23));
 ----
 db error: ERROR: Column "v": compression_level 23 is out of range for 'zstd' (1 to 22)
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION uncompressed(compression_level = 1));
 ----
 db error: ERROR: Column "v": compression 'uncompressed' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v INTEGER USING COMPRESSION rle(compression_level = 1));
 ----
 db error: ERROR: Column "v": compression 'rle' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = 13));
 ----
 db error: ERROR: Column "v": compression_level 13 is out of range for 'lz4' (1 to 12)
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_lz4(compression_level = 13));
 ----
 db error: ERROR: Column "v": compression_level 13 is out of range for 'dict_lz4' (1 to 12)
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_zstd(compression_level = 23));
 ----
 db error: ERROR: Column "v": compression_level 23 is out of range for 'dict_zstd' (1 to 22)
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = 0));
 ----
 db error: ERROR: compression_level must be between 1 and 255, got 0
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = 300));
 ----
 db error: ERROR: compression_level must be between 1 and 255, got 300
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = 'high'));
 ----
 db error: ERROR: compression_level must be an integer, got 'high'
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(speed = 3));
 ----
 db error: ERROR: Unknown compression option 'speed', expected compression_level
 
 
-statement error
+statement error (42601)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level));
 ----
 db error: ERROR: Compression option must be written as name = value, got 'compression_level'
 
 
-statement error
+statement error (42601)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = 3, compression_level = 4));
 ----
 db error: ERROR: Compression option compression_level is specified more than once
 
 
-statement error
+statement error (42601)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level > 3));
 ----
 db error: ERROR: Compression option must be written as name = value, got '(compression_level > 3)'
 
 
-statement error
+statement error (42601)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(1 = 2));
 ----
 db error: ERROR: Compression option must be written as name = value, got '(1 = 2)'
 
 
-statement error
+statement error (42601)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = other));
 ----
 db error: ERROR: Compression option must be written as name = value, got '(compression_level = other)'
 
 
-statement error
+statement error (22023)
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = NULL));
 ----
 db error: ERROR: compression_level must be an integer, got 'NULL'
@@ -409,37 +409,37 @@ statement ok
 CREATE TABLE lvl_incl_bad (pk INTEGER PRIMARY KEY, body TEXT, p TEXT)
   WITH (compaction_interval = 0);
 
-statement error
+statement error (22023)
 CREATE INDEX lvl_incl_bad_idx ON lvl_incl_bad USING inverted(body) INCLUDE (p included (compression = 'dict_fsst', compression_level = 2));
 ----
 db error: ERROR: Column "p": compression 'dict_fsst' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE INDEX lvl_incl_bad_idx ON lvl_incl_bad USING inverted(body) INCLUDE (p included (compression = 'lz4', compression_level = 13));
 ----
 db error: ERROR: Column "p": compression_level 13 is out of range for 'lz4' (1 to 12)
 
 
-statement error
+statement error (22023)
 CREATE INDEX lvl_incl_bad_idx ON lvl_incl_bad USING inverted(body) INCLUDE (p included (compression = 'lz4', compression_level = 300));
 ----
 db error: ERROR: Column "p": compression_level 300 is out of range for 'lz4' (1 to 12)
 
 
-statement error
+statement error (22023)
 CREATE INDEX lvl_incl_bad_idx ON lvl_incl_bad USING inverted(body) INCLUDE (p included (compression_level = 3));
 ----
 db error: ERROR: Column "p": compression 'auto' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE INDEX lvl_incl_bad_idx ON lvl_incl_bad USING inverted(body) INCLUDE (p included (compression = 'lz4', compression_level = 0));
 ----
 db error: ERROR: Column 'p': included option 'compression_level' must be positive, got 0
 
 
-statement error
+statement error (22023)
 CREATE INDEX lvl_incl_bad_idx ON lvl_incl_bad USING inverted(body) INCLUDE (p included (compression = 'lz4', compression_level = 'x'));
 ----
 db error: ERROR: Column 'p': included option 'compression_level' must be an integer, got 'x'
@@ -454,7 +454,7 @@ CREATE TABLE lvl_plain (a INTEGER, v TEXT USING COMPRESSION zstd);
 statement ok
 ALTER TABLE lvl_plain ADD COLUMN w TEXT USING COMPRESSION dict_zstd(compression_level = 4);
 
-statement error
+statement error (22023)
 ALTER TABLE lvl_plain ADD COLUMN x TEXT USING COMPRESSION dict_zstd(compression_level = 23);
 ----
 db error: ERROR: Column "x": compression_level 23 is out of range for 'dict_zstd' (1 to 22)
@@ -466,7 +466,7 @@ DROP TABLE lvl_plain;
 statement ok
 CREATE TABLE lvl_retype (a INTEGER USING COMPRESSION bitpacking);
 
-statement error
+statement error (0A000)
 ALTER TABLE lvl_retype ALTER COLUMN a TYPE TEXT;
 ----
 db error: ERROR: Can't compress column "a" with type 'VARCHAR' (physical: VARCHAR) using compression type 'BitPacking'
@@ -475,7 +475,7 @@ db error: ERROR: Can't compress column "a" with type 'VARCHAR' (physical: VARCHA
 statement ok
 DROP TABLE lvl_retype;
 
-statement error
+statement error (0A000)
 CREATE TABLE lvl_constant (a INTEGER PRIMARY KEY, v INTEGER USING COMPRESSION constant);
 ----
 db error: ERROR: Can't compress column "v" with type 'INTEGER' (physical: INT32) using compression type 'Constant'
@@ -484,7 +484,7 @@ db error: ERROR: Can't compress column "v" with type 'INTEGER' (physical: INT32)
 statement ok
 CREATE TYPE lvl_mood AS ENUM ('sad', 'ok', 'glad');
 
-statement error
+statement error (0A000)
 CREATE TABLE lvl_mood_text (a INTEGER PRIMARY KEY, m lvl_mood USING COMPRESSION dict_lz4);
 ----
 db error: ERROR: Can't compress column "m" with type 'lvl_mood' (physical: UINT8) using compression type 'DICT_LZ4'
@@ -544,7 +544,7 @@ BitPacking	0
 statement ok
 DROP TABLE lvl_array;
 
-statement error
+statement error (0A000)
 CREATE TABLE lvl_array_text (a INTEGER PRIMARY KEY, v INTEGER[3] USING COMPRESSION dict_fsst);
 ----
 db error: ERROR: Can't compress column "v" with type 'INTEGER[3]' (physical: ARRAY) using compression type 'DICT_FSST'
@@ -553,7 +553,7 @@ db error: ERROR: Can't compress column "v" with type 'INTEGER[3]' (physical: ARR
 statement ok
 CREATE TABLE lvl_tuple AS SELECT 1 AS a, ROW() AS t WHERE false;
 
-statement error
+statement error (0A000)
 ALTER TABLE lvl_tuple ALTER COLUMN t SET COMPRESSION lz4;
 ----
 db error: ERROR: Can't compress column "t" with type 'TUPLE' (physical: STRUCT) using compression type 'LZ4'
@@ -565,7 +565,7 @@ DROP TABLE lvl_tuple;
 statement ok
 CREATE TABLE lvl_empty_struct AS SELECT 1 AS a, struct_pack() AS s WHERE false;
 
-statement error
+statement error (0A000)
 ALTER TABLE lvl_empty_struct ALTER COLUMN s SET COMPRESSION lz4;
 ----
 db error: ERROR: Can't compress column "s" with type 'STRUCT' (physical: STRUCT) using compression type 'LZ4'
@@ -669,7 +669,7 @@ wrong_t	wrong_u
 statement ok
 DROP TABLE lvl_tuple_set;
 
-statement error
+statement error (0A000)
 CREATE TABLE lvl_tuple_text (a INTEGER PRIMARY KEY, t TUPLE(INTEGER, VARCHAR) USING COMPRESSION bitpacking);
 ----
 db error: ERROR: Can't compress column "t" with type 'TUPLE(INTEGER, VARCHAR)' (physical: STRUCT) using compression type 'BitPacking'
@@ -678,26 +678,26 @@ db error: ERROR: Can't compress column "t" with type 'TUPLE(INTEGER, VARCHAR)' (
 statement ok
 CREATE TABLE lvl_nested_set (a INTEGER, tags TEXT[], attrs MAP(TEXT, INTEGER), nums INTEGER[], counts MAP(INTEGER, BIGINT));
 
-statement error
+statement error (0A000)
 ALTER TABLE lvl_nested_set ALTER COLUMN tags SET COMPRESSION rle;
 ----
 db error: ERROR: Can't compress column "tags" with type 'VARCHAR[]' (physical: LIST) using compression type 'RLE'
 
 
-statement error
+statement error (0A000)
 ALTER TABLE lvl_nested_set ALTER COLUMN attrs SET COMPRESSION bitpacking;
 ----
 db error: ERROR: Can't compress column "attrs" with type 'MAP(VARCHAR, INTEGER)' (physical: LIST) using compression type 'BitPacking'
 
 
-statement error
+statement error (0A000)
 CREATE INDEX lvl_nested_set_idx ON lvl_nested_set USING inverted (a)
   INCLUDE (tags included (compression = 'bitpacking'));
 ----
 db error: ERROR: Can't compress column "tags" with type 'VARCHAR[]' (physical: LIST) using compression type 'BitPacking'
 
 
-statement error
+statement error (0A000)
 CREATE TABLE lvl_map_rle (a INTEGER, attrs MAP(TEXT, INTEGER) USING COMPRESSION rle);
 ----
 db error: ERROR: Can't compress column "attrs" with type 'MAP(VARCHAR, INTEGER)' (physical: LIST) using compression type 'RLE'

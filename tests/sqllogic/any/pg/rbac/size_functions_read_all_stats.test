@@ -40,7 +40,7 @@ t
 
 onlyif postgres
 connection c_plain user=sfr_plain password=sfr_pw
-statement error
+statement error (42501)
 SELECT pg_database_size('sfr_noconn');
 ----
 db error: ERROR: permission denied for database sfr_noconn
@@ -48,7 +48,7 @@ db error: ERROR: permission denied for database sfr_noconn
 
 skipif postgres
 connection c_plain user=sfr_plain password=sfr_pw
-statement error
+statement error (3D000)
 SELECT pg_database_size('sfr_noconn');
 ----
 db error: ERROR: database "sfr_noconn" does not exist<slt:ignore>
@@ -63,7 +63,7 @@ t
 
 
 connection c_plain user=sfr_plain password=sfr_pw
-statement error
+statement error (42501)
 SELECT pg_tablespace_size('pg_global');
 ----
 db error: ERROR: permission denied for tablespace pg_global

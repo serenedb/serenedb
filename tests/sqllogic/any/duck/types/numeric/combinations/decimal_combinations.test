@@ -44,10 +44,10 @@ select (typeof([(SELECT min from ${type}_limits), 1.00005])::VARCHAR)[:7]
 DECIMAL
 
 # HUGEINT sets width to 38+scale, so it will never fit into DECIMAL
-statement error
+statement error (22003)
 select [(SELECT min from hugeint_limits), 1.00005]
 
-statement error
+statement error (22003)
 select [(SELECT max from hugeint_limits), 1.00005]
 
 endloop

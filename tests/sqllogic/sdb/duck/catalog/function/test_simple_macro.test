@@ -16,10 +16,10 @@ SELECT one()
 ----
 1
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT one(1)
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT one(NULL)
 
 statement ok
@@ -90,7 +90,7 @@ statement ok
 DROP FUNCTION two;
 
 # b cannot be found
-statement error column "b" was not found because the FROM clause is missing
+statement error (42703) column "b" was not found because the FROM clause is missing
 CREATE MACRO add_macro(a) AS a + b
 
 statement ok
@@ -150,16 +150,16 @@ SELECT IFELSE(a = 0, 'true', 'false') FROM integers
 false
 
 # incorrect number of arguments
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT IFELSE();
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT IFELSE(1);
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT IFELSE(1, 2);
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT IFELSE(1, 2, 3, 4);
 
 # no duplicate macro function names
@@ -167,7 +167,7 @@ SELECT IFELSE(1, 2, 3, 4);
 statement ok
 CREATE MACRO IFELSE(a,b) AS a+b
 
-statement error already exists
+statement error (42723) already exists
 CREATE MACRO ifelse(a,b) AS a+b
 
 query
@@ -207,7 +207,7 @@ SELECT weird_avg(a) FROM integers
 ----
 14
 
-statement error
+statement error (0A000)
 CREATE MACRO star() AS *
 
 statement ok
@@ -228,17 +228,17 @@ SELECT add_default5(3, b := 6)
 ----
 9
 
-statement error positional argument following named argument
+statement error (42601) positional argument following named argument
 SELECT add_default5(b := 6, 3)
 
-statement error Parameter without a default follows parameter with a default
+statement error (42P13) Parameter without a default follows parameter with a default
 CREATE MACRO wrong_order(a, b := 3, c) AS a + b + c
 
-statement error Parameter without a default follows parameter with a default
+statement error (42P13) Parameter without a default follows parameter with a default
 CREATE MACRO wrong_order(a := 3, b) AS a + b
 
 # only constant default values are allowed
-statement error Default value for parameter "f" cannot contain column names
+statement error (42703) Default value for parameter "f" cannot contain column names
 CREATE MACRO select_plus_floats(a, f := b) AS (SELECT a + f FROM floats)
 
 # +(FLOAT, VARCHAR) does not work - but types are only checked once the macro is called
@@ -246,7 +246,7 @@ statement ok
 CREATE MACRO wrong_type(s := 'not a float') AS (SELECT b + s FROM floats)
 
 # this should fail
-statement error Could not convert
+statement error (22P02) Could not convert
 select wrong_type()
 
 # but succeed if we pass the correct type
@@ -255,7 +255,7 @@ select wrong_type(42)
 ----
 42.5
 
-statement error Duplicate parameter
+statement error (42P13) Duplicate parameter
 CREATE MACRO two_default_params(a := 4, a := 2) AS a + a
 
 statement ok
@@ -276,28 +276,28 @@ SELECT two_default_params(b := 3)
 ----
 7
 
-statement error has named argument repeated
+statement error (42601) has named argument repeated
 SELECT two_default_params(a := 5, a := 3)
 
-statement error has named argument repeated
+statement error (42601) has named argument repeated
 SELECT two_default_params(b := 5, b := 3)
 
-statement error already exists
+statement error (42723) already exists
 CREATE MACRO macros.add_macro(a, b) AS a + b
 
-statement error syntax error
+statement error (42601) syntax error
 CREATE MACRO my_macro(a.b) AS 42;
 
-statement error syntax error
+statement error (42601) syntax error
 CREATE MACRO my_macro(a.b.c) AS 42;
 
 statement ok
 CREATE MACRO my_macro(a) AS 42;
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT my_macro(x := 42);
 
-statement error has named argument repeated
+statement error (42601) has named argument repeated
 SELECT my_macro(a := 42, a := 42);
 
 # internal issue 1044

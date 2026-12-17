@@ -32,31 +32,71 @@ v
 t
 
 
-statement error
+skipif postgres
+statement error (22023)
 SELECT ST_Intersection('POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry);
 ----
 db error: ERROR: <slt:ignore>
 
 
-statement error
+onlyif postgres
+statement error (XX000)
+SELECT ST_Intersection('POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry);
+----
+db error: ERROR: <slt:ignore>
+
+
+skipif postgres
+statement error (22023)
 SELECT ST_Union('POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry);
 ----
 db error: ERROR: <slt:ignore>
 
 
-statement error
+onlyif postgres
+statement error (XX000)
+SELECT ST_Union('POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry);
+----
+db error: ERROR: <slt:ignore>
+
+
+skipif postgres
+statement error (22023)
 SELECT ST_Difference('POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry, 'POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry);
 ----
 db error: ERROR: <slt:ignore>
 
 
-statement error
+onlyif postgres
+statement error (XX000)
+SELECT ST_Difference('POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry, 'POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry);
+----
+db error: ERROR: <slt:ignore>
+
+
+skipif postgres
+statement error (22023)
 SELECT ST_SymDifference('POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry);
 ----
 db error: ERROR: <slt:ignore>
 
 
-statement error
+onlyif postgres
+statement error (XX000)
+SELECT ST_SymDifference('POLYGON((0 0,10 10,10 0,0 10,0 0))'::geometry, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry);
+----
+db error: ERROR: <slt:ignore>
+
+
+skipif postgres
+statement error (22023)
+SELECT ST_Intersection('MULTIPOLYGON(((0 0,4 0,4 4,0 4,0 0)),((2 2,6 2,6 6,2 6,2 2)))'::geometry, 'POLYGON((0 0,10 0,10 10,0 10,0 0))'::geometry);
+----
+db error: ERROR: <slt:ignore>
+
+
+onlyif postgres
+statement error (XX000)
 SELECT ST_Intersection('MULTIPOLYGON(((0 0,4 0,4 4,0 4,0 0)),((2 2,6 2,6 6,2 6,2 2)))'::geometry, 'POLYGON((0 0,10 0,10 10,0 10,0 0))'::geometry);
 ----
 db error: ERROR: <slt:ignore>
@@ -175,6 +215,14 @@ SELECT ST_Intersects(ST_PointOnSurface('POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometr
 ----
 v
 t
+
+query
+SELECT ST_AsText(ST_PointOnSurface('POLYGON EMPTY'::geometry)) AS polygon,
+       ST_AsText(ST_PointOnSurface('LINESTRING EMPTY'::geometry)) AS line,
+       ST_AsText(ST_PointOnSurface('MULTIPOINT EMPTY'::geometry)) AS points;
+----
+polygon	line	points
+POINT EMPTY	POINT EMPTY	POINT EMPTY
 
 query
 SELECT ST_Equals(ST_ClosestPoint('LINESTRING(0 0,2 2,4 4)'::geometry, 'POINT(0 0)'::geometry), 'POINT(0 0)'::geometry) AS v;

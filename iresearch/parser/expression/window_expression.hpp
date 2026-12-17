@@ -224,7 +224,7 @@ public:
 			break;
 		case WindowBoundary::UNBOUNDED_FOLLOWING:
 		case WindowBoundary::INVALID:
-			throw InternalException("Unrecognized FROM in WindowExpression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized FROM in WindowExpression"));
 		}
 
 		std::string to;
@@ -262,7 +262,7 @@ public:
 			                WindowBoundary::EXPR_FOLLOWING_GROUPS);
 			break;
 		case WindowBoundary::INVALID:
-			throw InternalException("Unrecognized TO in WindowExpression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized TO in WindowExpression"));
 		}
 		auto exclude_clause = entry.WindowExclude();
 		if (exclude_clause != WindowExcludeMode::NO_OTHER) {

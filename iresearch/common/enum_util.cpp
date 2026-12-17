@@ -30,9 +30,10 @@ void ThrowUnrecognizedEnumValue(std::string_view value, std::string_view enum_na
 	candidates.reserve(names.size() + aliases.size());
 	candidates.insert(candidates.end(), names.begin(), names.end());
 	candidates.insert(candidates.end(), aliases.begin(), aliases.end());
-	throw NotImplementedException("Enum value: unrecognized value \"%s\" for enum \"%s\"\n%s", value, enum_name,
-	                              StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, value),
-	                                                            "Candidates"));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Enum value: unrecognized value \"", value, "\" for enum \"", enum_name, "\"\n",
+	                        StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, value),
+	                                                      "Candidates")));
 }
 
 } // namespace duckdb

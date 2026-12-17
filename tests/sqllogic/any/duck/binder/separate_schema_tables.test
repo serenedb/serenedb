@@ -45,13 +45,13 @@ SELECT * FROM tbl, s1.tbl, s2.tbl, s3.tbl
 ----
 1	10	100	1000
 
-statement error
+statement error (42P09)
 SELECT tbl.i FROM s1.tbl, s2.tbl
 ----
 <slt:ignore>s1.tbl or s2.tbl<slt:ignore>
 
 
-statement error
+statement error (42P09)
 SELECT tbl.i FROM s1.tbl, s2.tbl, s3.tbl
 ----
 <slt:ignore>s1.tbl, s2.tbl or s3.tbl<slt:ignore>
@@ -153,7 +153,7 @@ SELECT tbl.col FROM s1.tbl, s2.tbl
 
 # DUCKDB_ERROR: <slt:ignore>s1.tbl or s2.TBL<slt:ignore>
 skipif duckdb
-statement error
+statement error (42P09)
 SELECT tbl.col FROM s1.tbl, s2.tbl
 
 
@@ -166,7 +166,7 @@ SELECT tbl.col FROM s1.tbl, s2.tbl, s3.tbl
 
 # DUCKDB_ERROR: <slt:ignore>s1.tbl, s2.TBL or s3.Tbl<slt:ignore>
 skipif duckdb
-statement error
+statement error (42P09)
 SELECT tbl.col FROM s1.tbl, s2.tbl, s3.tbl
 
 

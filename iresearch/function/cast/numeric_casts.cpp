@@ -176,7 +176,7 @@ BoundCastInfo DefaultCasts::NumericCastSwitch(BindCastInput &input, const Logica
 	case LogicalTypeId::DOUBLE:
 		return InternalNumericCastSwitch<double>(source, target);
 	default:
-		throw InternalException("NumericCastSwitch called with non-numeric argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("NumericCastSwitch called with non-numeric argument"));
 	}
 }
 

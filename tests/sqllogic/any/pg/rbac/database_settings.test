@@ -36,7 +36,7 @@ ALTER DATABASE dbs_db SET search_path = dbs_s, public;
 
 
 connection c_other user=dbs_other password=dbs_pw
-statement error
+statement error (42501)
 ALTER DATABASE dbs_db SET search_path = dbs_x;
 ----
 db error: ERROR: must be owner of database dbs_db
@@ -44,7 +44,7 @@ db error: ERROR: must be owner of database dbs_db
 
 skipif postgres
 connection c_owner user=dbs_owner password=dbs_pw
-statement error
+statement error (42501)
 ALTER DATABASE dbs_db SET session_replication_role = replica;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"
@@ -53,7 +53,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 onlyif postgres
 connection c_owner user=dbs_owner password=dbs_pw
-statement error
+statement error (42501)
 ALTER DATABASE dbs_db SET session_replication_role = replica;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"
@@ -123,7 +123,7 @@ dbs_t
 
 
 connection c_third user=dbs_third password=dbs_pw
-statement error
+statement error (42501)
 ALTER ROLE dbs_other IN DATABASE dbs_db RESET search_path;
 ----
 db error: ERROR: permission denied to alter role

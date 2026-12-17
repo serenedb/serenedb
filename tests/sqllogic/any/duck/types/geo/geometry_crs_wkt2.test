@@ -32,7 +32,7 @@ select typeof('POINT(0 1)'::GEOMETRY('GEOGCRS["WGS 84 (CRS84)",
 ----
 GEOMETRY('OGC:CRS84')
 
-statement error
+statement error (22P02)
 select typeof('POINT(0 1)'::GEOMETRY('GEOGCRS["WGS 84",foo[]'));
 ----
 <slt:ignore>Expected ']' but got end of input at position 22<slt:ignore>

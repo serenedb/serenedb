@@ -48,7 +48,7 @@ n
 
 # count() over the ungranted secret column -> refused.
 connection c_ved2 user=agg_vedernikoff password=agg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT count(secret) FROM agg_clickclack;
 ----
 db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
@@ -65,7 +65,7 @@ s
 
 # sum() over the ungranted secret column -> refused.
 connection c_ved4 user=agg_vedernikoff password=agg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT sum(secret) FROM agg_clickclack;
 ----
 db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
@@ -89,7 +89,7 @@ av
 # `SELECT av ... GROUP BY secret` would instead trip PG's "must appear in GROUP BY"
 # analyzer error, which fires before permission checks.)
 connection c_ved6 user=agg_vedernikoff password=agg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM agg_clickclack GROUP BY secret;
 ----
 db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
@@ -99,7 +99,7 @@ db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
 
 # HAVING references the ungranted secret column -> refused.
 connection c_ved7 user=agg_vedernikoff password=agg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT av, count(*) FROM agg_clickclack GROUP BY av HAVING sum(secret) > 0;
 ----
 db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
@@ -109,7 +109,7 @@ db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
 
 # ORDER BY the ungranted secret column -> refused.
 connection c_ved8 user=agg_vedernikoff password=agg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT av FROM agg_clickclack ORDER BY secret;
 ----
 db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
@@ -141,7 +141,7 @@ av
 
 # DISTINCT ON the ungranted secret column -> refused.
 connection c_ved11 user=agg_vedernikoff password=agg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT DISTINCT ON (secret) av FROM agg_clickclack;
 ----
 db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
@@ -151,7 +151,7 @@ db error: ERROR: permission denied for table agg_clickclack<slt:ignore>
 
 # Window ORDER BY the ungranted secret column -> refused.
 connection c_ved12 user=agg_vedernikoff password=agg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT av, row_number() OVER (ORDER BY secret) FROM agg_clickclack;
 ----
 db error: ERROR: permission denied for table agg_clickclack<slt:ignore>

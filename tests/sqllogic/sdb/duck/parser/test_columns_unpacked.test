@@ -32,7 +32,7 @@ select COLUMNS('[a|c]') from contains_test;
 ----
 123abc234	abc
 
-statement error
+statement error (42601)
 select *COLUMNS('[a|c]') from contains_test;
 ----
 <slt:ignore>*COLUMNS not allowed at the root level, use COLUMNS instead<slt:ignore>
@@ -51,7 +51,7 @@ SELECT first(amount ORDER BY date ASC, priority DESC) FROM sales;
 175
 
 # TODO: this could be supported
-statement error
+statement error (0A000)
 select first(amount ORDER BY *COLUMNS('date|priority') ASC) from sales;
 ----
 <slt:ignore>*COLUMNS(...) is not supported in the order expression<slt:ignore>
@@ -96,10 +96,10 @@ select struct_pack(*COLUMNS(*)) from data
 (4,Carol)
 
 # It can not be used inside a COLUMNS expression
-statement error COLUMNS expression is not allowed inside another COLUMNS expression
+statement error (0A000) COLUMNS expression is not allowed inside another COLUMNS expression
 SELECT COLUMNS(*COLUMNS(*)) FROM (VALUES ('test'))
 
-statement error COLUMNS expression is not allowed inside another COLUMNS expression
+statement error (0A000) COLUMNS expression is not allowed inside another COLUMNS expression
 SELECT *COLUMNS(COLUMNS(*)) FROM (VALUES ('test'))
 
 # COLUMNS and *COLUMNS of different expressions
@@ -113,7 +113,7 @@ select COLUMNS(*), struct_pack(COLUMNS(['id'])) from data
 
 # (temporary limitation)
 # *COLUMNS with different expressions can not appear in the same expression
-statement error Multiple different STAR/COLUMNS in the same expression are not supported
+statement error (0A000) Multiple different STAR/COLUMNS in the same expression are not supported
 select struct_pack(struct_pack(*COLUMNS(['id']), struct_pack(*COLUMNS(['name'])))) from data
 
 # When they share the same expression, this is allowed:
@@ -148,14 +148,14 @@ select CONCAT(*COLUMNS(*), *COLUMNS(*)) from data
 4Carol4Carol
 
 # *COLUMNS inside COLUMNS lambda
-statement error COLUMNS expression is not allowed inside another COLUMNS expression
+statement error (0A000) COLUMNS expression is not allowed inside another COLUMNS expression
 select COLUMNS(lambda col: *COLUMNS('id')) from data
 
-statement error COLUMNS expression is not allowed inside another COLUMNS expression
+statement error (0A000) COLUMNS expression is not allowed inside another COLUMNS expression
 select *COLUMNS(lambda col: *COLUMNS(*)) from data
 
 # *COLUMNS expanding to more than one column in binary op
-statement error
+statement error (42883)
 with integers as (
 	SELECT * FROM (VALUES
 		(42, 31),
@@ -193,7 +193,7 @@ select [(UNPACK(a + COLUMNS(['a', 'b'])))] from integers
 {42,63}
 
 # UNPACK operator nested inside another UNPACK operator
-statement error
+statement error (42601)
 select
 	[
 		UNPACK([
@@ -222,7 +222,7 @@ from (
 {21,true,0.1234}
 
 # Two different COLUMNS inside an UNPACK (could be supported in the future)
-statement error Multiple different STAR/COLUMNS in the same expression are not supported
+statement error (0A000) Multiple different STAR/COLUMNS in the same expression are not supported
 select
 	[
 		UNPACK(
@@ -235,7 +235,7 @@ select
 from (select 21 a, 42 b, 1337 c)
 
 # An UNPACK without a COLUMNS inside of it
-statement error
+statement error (42601)
 select
 	[
 		UNPACK(
@@ -249,7 +249,7 @@ from (select 21 a, 42 b, 1337 c)
 <slt:ignore>UNPACK can only be used in combination with a STAR (*) expression or COLUMNS expression<slt:ignore>
 
 
-statement error
+statement error (42703)
 select
 	[
 		UNPACK(
@@ -263,7 +263,7 @@ from (select 21 a, 42 b, 1337 c)
 <slt:ignore>Star expression "COLUMNS(CAST(list_value() AS VARCHAR[]))" resulted in an empty set of columns<slt:ignore>
 
 
-statement error Column "d" was selected but was not found in the FROM clause
+statement error (42703) Column "d" was selected but was not found in the FROM clause
 select
 	[
 		UNPACK(

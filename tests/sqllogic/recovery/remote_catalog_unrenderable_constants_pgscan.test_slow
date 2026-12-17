@@ -4,7 +4,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgfold_${__DATABASE__} (TYPE postgres);
 
 connection other
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT '{"":1}'::JSON::VARIANT;
 ----
 db error: ERROR: EXPLAIN (SQL) cannot render this query: VARIANT object keys cannot be represented by a struct literal

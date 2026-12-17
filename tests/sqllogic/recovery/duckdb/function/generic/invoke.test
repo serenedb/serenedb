@@ -192,18 +192,18 @@ SELECT count(DISTINCT invoke(lambda x: nextval('invoke_constant_seq'), 1)) FROM 
 10000
 
 # Throwing lambda bodies must produce the original execution error.
-statement error expected
+statement error (P0001) expected
 SELECT invoke(lambda x: error('expected'), 1)
 
 # Only the first argument is a lambda: a lambda passed as an argument does not bind.
-statement error
+statement error (42883)
 SELECT invoke(lambda x: x, lambda y: y)
 ----
 <REGEX>:.*No function matches the given name and argument types.*
 
 
 # A macro parameter cannot stand in for the lambda.
-statement error
+statement error (42804)
 CREATE MACRO invoke_parameter(f) AS invoke(f, 1)
 ----
 <REGEX>:.*Invalid lambda expression passed to 'invoke' function.*
@@ -213,7 +213,7 @@ CREATE MACRO invoke_parameter(f) AS invoke(f, 1)
 statement ok
 CREATE TABLE invoke_consistency_tbl(i INTEGER)
 
-statement error Index keys cannot contain expressions with side effects
+statement error (42P17) Index keys cannot contain expressions with side effects
 CREATE INDEX invoke_consistency_idx ON invoke_consistency_tbl (invoke(lambda x: current_schema(), i))
 
 # Multiple bindings using nested invoke
@@ -387,7 +387,7 @@ SELECT count(DISTINCT v) FROM invoke_stored_constant_view
 10000
 
 # Deserialization must restore fallibility on the bound function metadata.
-statement error
+statement error (P0001)
 SELECT * FROM invoke_stored_error_view
 ----
 <REGEX>:.*stored expected.*
@@ -406,19 +406,19 @@ SELECT sum(invoke(lambda x: x::INTEGER, s)) FROM invoke_throw_dictionary_tbl WHE
 5000
 
 # Errors
-statement error
+statement error (42883)
 SELECT invoke(lambda x: x + x, 2, 4, 6);
 ----
 <slt:ignore>The number of lambda parameters does not match the number of arguments passed to the 'invoke' function, expected 1, got 3.<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT invoke(lambda x, y: x + y, 2);
 ----
 <slt:ignore>The number of lambda parameters does not match the number of arguments passed to the 'invoke' function, expected at least 2, got 1.<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT invoke(NULL, 1);
 ----
 <slt:ignore>Invalid lambda expression passed to 'invoke' function.<slt:ignore>
@@ -426,11 +426,11 @@ SELECT invoke(NULL, 1);
 
 # a runtime error thrown by the lambda body must surface as-is
 
-statement error Could not convert string 'abc' to INT32
+statement error (22P02) Could not convert string 'abc' to INT32
 SELECT invoke(lambda x: x::INTEGER, 'abc');
 
-statement error boom
+statement error (P0001) boom
 SELECT invoke(lambda x: error('boom'), 1);
 
-statement error Overflow in multiplication of INT64
+statement error (22003) Overflow in multiplication of INT64
 SELECT invoke(lambda x: x * 2, 9223372036854775807::BIGINT);

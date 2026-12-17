@@ -135,14 +135,14 @@ count
 
 
 connection c_pudge_aut user=pudge_aut_butcher password=fresh_meat
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_authid;
 ----
 db error: ERROR: permission denied for table pg_authid<slt:ignore>
 
 
 connection c_pudge_aut user=pudge_aut_butcher password=fresh_meat
-statement error
+statement error (42501)
 SELECT rolname FROM pg_authid WHERE oid = 'pudge_aut_rot'::regrole;
 ----
 db error: ERROR: permission denied for table pg_authid<slt:ignore>

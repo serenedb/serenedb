@@ -59,7 +59,7 @@ statement ok
 abort;
 
 # table does not oexist
-statement error
+statement error (42P01)
 select * from create_table_t1;
 ----
 <REGEX>:.*does not exist.*

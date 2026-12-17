@@ -89,7 +89,8 @@ class Refreshing {
             _mutex.Await(absl::Condition{&idle});
           }
           if (_fetching) {
-            throw duckdb::InterruptException();
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                            ERR_MSG("canceling statement due to user request"));
           }
           force = force && _current.get() == stale;
           continue;

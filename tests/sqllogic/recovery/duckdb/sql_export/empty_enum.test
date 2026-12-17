@@ -26,25 +26,25 @@ SELECT NULL::empty_enum, []::empty_enum[], {'e': NULL::empty_enum}, map([1], [NU
 ----
 NULL	{}	()	{"(1,)"}
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT NULL::empty_enum;
 ----
 <REGEX>:.*EXPLAIN \(SQL\) cannot render this query: .*has no SQL.*
 
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT []::empty_enum[];
 ----
 <REGEX>:.*EXPLAIN \(SQL\) cannot render this query: .*has no SQL.*
 
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT {'e': NULL::empty_enum};
 ----
 <REGEX>:.*EXPLAIN \(SQL\) cannot render this query: .*has no SQL.*
 
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT get_type(NULL::empty_enum);
 ----
 <REGEX>:.*EXPLAIN \(SQL\) cannot render this query: .*has no SQL.*

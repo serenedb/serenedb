@@ -65,7 +65,7 @@ static const std::vector<Value> &GetNestedValueChildren(const Value &value) {
 	case PhysicalType::ARRAY:
 		return ArrayValue::GetChildren(value);
 	default:
-		throw InternalException("Expected a nested value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a nested value"));
 	}
 }
 
@@ -191,7 +191,7 @@ OperatorResultType VerifyEmitSequenceVector(const DataChunk &input_p, DataChunk 
 					break;
 				}
 				default:
-					throw InternalException("Unsupported sequence type");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported sequence type"));
 				}
 				if (!increment_fits) {
 					break;
@@ -275,7 +275,7 @@ OperatorResultType PhysicalVerifyVector::Execute(ExecutionContext &context, Data
 	case DebugVectorVerification::NESTED_SHUFFLE:
 		return VerifyEmitNestedShuffleVector(input, chunk, state);
 	default:
-		throw InternalException("PhysicalVerifyVector created but no verification code present");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PhysicalVerifyVector created but no verification code present"));
 	}
 }
 

@@ -7,7 +7,7 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSchemaStm
     const std::optional<RoleSpec> &authorization,
     std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_option_list) {
 	if (!name && !authorization) {
-		throw ParserException("CREATE SCHEMA requires a schema name or AUTHORIZATION");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("CREATE SCHEMA requires a schema name or AUTHORIZATION"));
 	}
 	auto qualified_name = name ? *name : QualifiedName(authorization->name);
 	auto result = std::make_unique<CreateStatement>();

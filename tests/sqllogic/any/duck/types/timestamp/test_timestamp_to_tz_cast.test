@@ -131,7 +131,7 @@ endloop
 foreach unit TIMESTAMP TIMESTAMP_MS TIMESTAMP_S
 
 # This timestamp is near the end of the valid range, this timezone would overflow the value
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 select ts as base, base::TIMESTAMPTZ as tstz from ts_${unit}_tbl_2;
 
 endloop

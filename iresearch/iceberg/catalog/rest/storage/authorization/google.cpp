@@ -47,16 +47,18 @@ std::shared_ptr<irs::cloud::TokenSource> TokenSource(ClientContext &context, con
 	auto options = irs::http::ReadOptions(&opener, &info);
 	if (key.email.empty() && key.private_key.empty()) {
 		if (!key.token_uri.empty()) {
-			throw InvalidInputException("'token_uri' belongs to a service account key: give 'client_email' and "
-			                            "'private_key' too, or leave all three out to use the application default "
-			                            "credentials");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("'token_uri' belongs to a service account key: give 'client_email' and "
+			                        "'private_key' too, or leave all three out to use the application default "
+			                        "credentials"));
 		}
 		return irs::gcp::Default(scope, options.proxy);
 	}
 	if (key.email.empty() || key.private_key.empty()) {
-		throw InvalidInputException(
-		    "Google service-account credentials require both 'client_email' and 'private_key'. Provide both (from the "
-		    "service-account key file), or neither to use the application default credentials");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Google service-account credentials require both 'client_email' and 'private_key'. "
+		                        "Provide both (from the service-account key file), or neither to use the application "
+		                        "default credentials"));
 	}
 	return irs::gcp::FromKey(std::move(key), scope, options);
 }
@@ -77,7 +79,8 @@ std::unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(Cli
 	for (const auto &named_param : input.options) {
 		auto &param_name = named_param.first;
 		if (!accepted_parameters.count(param_name)) {
-			throw InvalidInputException("Unknown named parameter passed to CreateGoogleSecretFunction: %s", param_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unknown named parameter passed to CreateGoogleSecretFunction: ", param_name));
 		}
 		if (absl::EqualsIgnoreCase(param_name, "extra_http_headers")) {
 			result->secret_map[Identifier(param_name)] = named_param.second;
@@ -89,7 +92,7 @@ std::unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(Cli
 		}
 	}
 	if (!TokenSource(context, *result)->Current()) {
-		throw InvalidConfigurationException(NO_CREDENTIALS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION), ERR_MSG(NO_CREDENTIALS));
 	}
 	return std::move(result);
 }
@@ -115,7 +118,7 @@ irs::http::Response GoogleAuthorization::Request(irs::http::Method method, Clien
 	}
 	auto token = source->Current();
 	if (!token) {
-		throw InvalidConfigurationException(NO_CREDENTIALS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION), ERR_MSG(NO_CREDENTIALS));
 	}
 	headers.Set("Authorization", "Bearer " + token->value);
 	auto response = APIUtils::Request(method, context, endpoint_builder, headers, data);

@@ -40,12 +40,12 @@ public:
 	//! required, generally until some code in an operator calls the InterruptState::Callback() method of a state of the
 	//! InterruptMode::TASK mode.
 	virtual void Deschedule() {
-		throw InternalException("Cannot deschedule task of base Task class");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot deschedule task of base Task class"));
 	};
 
 	//! Ensures a task is rescheduled to the correct queue
 	virtual void Reschedule() {
-		throw InternalException("Cannot reschedule task of base Task class");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot reschedule task of base Task class"));
 	}
 
 	virtual std::string TaskType() const {

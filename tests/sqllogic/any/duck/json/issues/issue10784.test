@@ -5,7 +5,7 @@ control substitution on
 # description: Test issue 10784 - read_json_auto has some unexpected behavior
 
 # original query from the issue should just return an error because it's not an array of objects
-statement error
+statement error (22P02)
 SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/arr.json', columns={'v':'VARCHAR','k':'VARCHAR'});
 
 # if we ignore errors we get NULLs because the array entries aren't objects

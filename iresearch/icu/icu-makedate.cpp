@@ -32,7 +32,7 @@ date_t ICUMakeDate::Operation(Calendar *calendar, timestamp_tz_t instant) {
 	const auto yyyy = era ? year : (-year + 1);
 	date_t result;
 	if (!Date::TryFromDate(yyyy, mm, dd, result)) {
-		throw ConversionException("Unable to convert TIMESTAMPTZ to DATE");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Unable to convert TIMESTAMPTZ to DATE"));
 	}
 
 	return result;
@@ -80,11 +80,12 @@ bool ICUMakeDate::CastNsToDate(Vector &source, Vector &result, idx_t count, Cast
 
 static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input) {
 	if (!input.context) {
-		throw InternalException("Missing context for TIMESTAMPTZ to DATE cast.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for TIMESTAMPTZ to DATE cast."));
 	}
 	if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-		throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone "
-		                      "has been disabled  - use \"AT TIME ZONE ...\"");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone "
+		                        "has been disabled  - use \"AT TIME ZONE ...\""));
 	}
 	return std::make_unique<ICUDateFunc::CastData>(std::make_unique<ICUDateFunc::BindData>(*input.context));
 }
@@ -136,7 +137,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
 		UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, [&](T micros) {
 			const auto result = timestamp_t(micros);
 			if (!result.IsFinite()) {
-				throw ConversionException("Timestamp microseconds out of range: %ld", micros);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Timestamp microseconds out of range: ", micros));
 			}
 			return result;
 		});
@@ -158,7 +160,7 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
 			auto &tz_vec = input.data.back();
 			if (tz_vec.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 				if (ConstantVector::IsNull(tz_vec)) {
-					throw InternalException("ICUMakeTimestamp called with constant NULL tz");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICUMakeTimestamp called with constant NULL tz"));
 				}
 				auto calendar = cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));
 				VariadicExecutor::Execute<timestamp_tz_t, T, T, T, T, T, double>(

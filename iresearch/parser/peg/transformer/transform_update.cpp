@@ -65,8 +65,9 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 	if (is_row_assignment) {
 		auto &func_expr = expression->Cast<FunctionExpression>();
 		if (func_expr.GetArguments().size() != result->columns.size()) {
-			throw ParserException("Could not perform assignment, expected %d values, got %d", result->columns.size(),
-			                      func_expr.GetArguments().size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Could not perform assignment, expected ", result->columns.size(), " values, got ",
+			                        func_expr.GetArguments().size()));
 		}
 		for (auto &arg : func_expr.GetArgumentsMutable()) {
 			result->expressions.push_back(std::move(arg.GetExpressionMutable()));
@@ -81,26 +82,30 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 	return result;
 }
 
-std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetElementList(
-    PEGTransformer &transformer, std::vector<std::pair<std::string, std::unique_ptr<ParsedExpression>>> update_set_element) {
+std::unique_ptr<UpdateSetInfo>
+PEGTransformerFactory::TransformUpdateSetElementList(PEGTransformer &transformer,
+                                                     std::vector<UpdateSetElement> update_set_element) {
 	auto result = std::make_unique<UpdateSetInfo>();
 	for (auto &element : update_set_element) {
-		result->columns.emplace_back(std::move(element.first));
-		result->expressions.push_back(std::move(element.second));
+		result->columns.emplace_back(std::move(element.column));
+		result->column_locations.push_back(element.location);
+		result->expressions.push_back(std::move(element.expression));
 	}
 	return result;
 }
 
-std::pair<std::string, std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer, const std::string &update_set_column_target,
-                                                 std::unique_ptr<ParsedExpression> expression) {
-	return {update_set_column_target, std::move(expression)};
+UpdateSetElement PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer,
+                                                                  const std::string &update_set_column_target,
+                                                                  std::unique_ptr<ParsedExpression> expression,
+                                                                  optional_idx query_location) {
+	return {update_set_column_target, std::move(expression), query_location};
 }
 
 std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(PEGTransformer &transformer, const Identifier &column_name,
                                                              const std::optional<std::vector<Identifier>> &dot_identifier) {
 	if (dot_identifier) {
-		throw ParserException("Qualified column names in UPDATE .. SET not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Qualified column names in UPDATE .. SET not supported"));
 	}
 	return column_name.GetIdentifierName();
 }

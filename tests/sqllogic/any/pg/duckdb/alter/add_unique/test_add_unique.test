@@ -9,7 +9,7 @@ INSERT INTO t VALUES (1);
 statement ok
 ALTER TABLE t ADD UNIQUE (c);
 
-statement error
+statement error (23505)
 INSERT INTO t VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t_c_key"
@@ -22,7 +22,7 @@ CREATE TABLE d(i INT);
 statement ok
 INSERT INTO d VALUES (1), (1);
 
-statement error
+statement error (23505)
 ALTER TABLE d ADD UNIQUE (i);
 ----
 db error: ERROR: could not create unique index "d_i_key"
@@ -49,14 +49,14 @@ statement ok
 CREATE TABLE g(a INT, g INT GENERATED ALWAYS AS (a + 1));
 
 # serened words this error as DuckDB does
-statement error
+statement error (0A000)
 ALTER TABLE g ADD UNIQUE (g);
 ----
 <REGEX>:.*(unique constraints on virtual generated columns are not supported|cannot create a UNIQUE constraint on a generated column: g).*
 
 
 # serened words this error as DuckDB does
-statement error
+statement error (0A000)
 ALTER TABLE g ADD PRIMARY KEY (g);
 ----
 <REGEX>:.*(primary keys on virtual generated columns are not supported|cannot create a PRIMARY KEY on a generated column: g).*

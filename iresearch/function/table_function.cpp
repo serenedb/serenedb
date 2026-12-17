@@ -238,11 +238,11 @@ bool TableFunctionInput::HandleBlocked(AsyncResult &blocked_result) {
 		// run the I/O synchronously, then loop again to resume
 		blocked_result.ExecuteTasksSynchronously();
 		if (blocked_result.GetResultType() != AsyncResultType::HAVE_MORE_OUTPUT) {
-			throw InternalException("Unexpected behaviour from ExecuteTasksSynchronously");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected behaviour from ExecuteTasksSynchronously"));
 		}
 		return false;
 	default:
-		throw InternalException("Unexpected AsyncResultsExecutionMode in HandleBlocked");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected AsyncResultsExecutionMode in HandleBlocked"));
 	}
 }
 

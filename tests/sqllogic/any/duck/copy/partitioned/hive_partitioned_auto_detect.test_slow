@@ -98,7 +98,7 @@ select alias(columns(*)) from read_csv_auto(['${__TEST_DIR__}/csv_partition_2/**
 ----
 a	b
 
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select alias(columns(*)) from read_csv_auto(['${__TEST_DIR__}/csv_partition_2/**', '${__TEST_DIR__}/bad_file.csv'], HIVE_PARTITIONING=1, names=['a','b','c','d']) LIMIT 1;
 
 query
@@ -190,7 +190,7 @@ select alias(columns(*)) from read_parquet(['${__TEST_DIR__}/parquet_partition_2
 ----
 c	d
 
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select alias(columns(*)) from read_parquet(['${__TEST_DIR__}/parquet_partition_2/**', '${__TEST_DIR__}/t.parquet'], HIVE_PARTITIONING=1) LIMIT 1;
 
 query
@@ -282,7 +282,7 @@ select alias(columns(*)) from read_csv_auto(['${__TEST_DIR__}/csv_partition_2/**
 ----
 a	b	c	d
 
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select alias(columns(*)) from read_csv_auto(['${__TEST_DIR__}/csv_partition_2/**', '${__TEST_DIR__}/bad_file.csv'], HIVE_PARTITIONING=1, names=['a','b','c','d']) LIMIT 1;
 
 query
@@ -369,7 +369,7 @@ select alias(columns(*)) from read_parquet(['${__TEST_DIR__}/parquet_partition_2
 ----
 year	month	c	d
 
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select alias(columns(*)) from read_parquet(['${__TEST_DIR__}/parquet_partition_2/**', '${__TEST_DIR__}/t.parquet'], HIVE_PARTITIONING=1) LIMIT 1;
 
 query

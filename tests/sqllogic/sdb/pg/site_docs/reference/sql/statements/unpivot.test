@@ -2,7 +2,7 @@
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 UNPIVOT ⟨dataset⟩
 ON ⟨column(s)⟩
 INTO
@@ -205,7 +205,7 @@ col2	woot
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 FROM [dataset]
 UNPIVOT [INCLUDE NULLS] (
     [value-column-name(s)]

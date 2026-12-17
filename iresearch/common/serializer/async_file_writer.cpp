@@ -45,7 +45,7 @@ private:
 static ClientContext &RequireClientContext(QueryContext context) {
 	auto client_context = context.GetClientContext();
 	if (!client_context) {
-		throw InvalidInputException("AsyncFileWriter requires a ClientContext");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AsyncFileWriter requires a ClientContext"));
 	}
 	return *client_context;
 }

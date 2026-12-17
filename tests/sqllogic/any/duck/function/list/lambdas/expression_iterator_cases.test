@@ -106,13 +106,13 @@ SELECT list_filter([2], lambda x: x + x = 4)
 
 # BOUND_SUBQUERY
 
-statement error
+statement error (0A000)
 SELECT list_transform([2], lambda x: (SELECT 1 - x) * x)
 ----
 <REGEX>:.*subqueries in lambda expressions are not supported.*
 
 
-statement error
+statement error (0A000)
 SELECT list_filter([2], lambda x: (SELECT 1 - x) * x > 2)
 ----
 <REGEX>:.*subqueries in lambda expressions are not supported.*
@@ -123,13 +123,13 @@ CREATE MACRO list_contains_macro(x, y) AS (SELECT list_contains(x, y))
 
 # BOUND_UNNEST
 
-statement error
+statement error (0A000)
 SELECT list_transform([1], lambda x: x = UNNEST([1]));
 ----
 <REGEX>:.*UNNEST in lambda expressions is not supported.*
 
 
-statement error
+statement error (0A000)
 SELECT list_filter([1], lambda x: x = UNNEST([1]));
 ----
 <REGEX>:.*UNNEST in lambda expressions is not supported.*

@@ -74,10 +74,10 @@ CREATE TABLE map_expr(i map(integer, integer));
 statement ok
 INSERT INTO map_expr VALUES (MAP {1 : 2});
 
-statement error SWITCH expected a constant map for the cases
+statement error (42P10) SWITCH expected a constant map for the cases
 SELECT SWITCH (1, i) FROM map_expr;
 
-statement error SWITCH expected a constant map for the cases
+statement error (42P10) SWITCH expected a constant map for the cases
 SELECT switch(i, MAP {i : 1}) FROM (SELECT 1 i);
 
 # all four overloads still resolve to the right argument
@@ -106,7 +106,7 @@ SELECT switch(map([true],[10]));
 # cases map needs map() calls as keys, which SWITCH does not accept - so the shape above is the only
 # reachable one. Guard that the key type is still checked rather than silently ignored.
 
-statement error
+statement error (42804)
 SELECT switch(map([1],[2]), map([true],[7]), 55);
 ----
 <REGEX>:.*Cannot deduce template type 'K'.*

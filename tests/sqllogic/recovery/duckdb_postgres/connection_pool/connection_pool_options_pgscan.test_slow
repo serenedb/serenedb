@@ -35,7 +35,7 @@ DETACH s
 statement ok
 SET pg_pool_max_connections = 0
 
-statement error pg_pool_max_connections > 0
+statement error (22023) pg_pool_max_connections > 0
 SET pg_pool_acquire_mode = 'wait'
 
 statement ok
@@ -175,7 +175,7 @@ DETACH s
 
 # the deprecated pg_connection_limit and pg_connection_cache are gone; pg_pool_max_connections replaces them
 
-statement error
+statement error (42704)
 SET pg_connection_limit = 42
 ----
 db error: ERROR: unrecognized configuration parameter "pg_connection_limit"
@@ -183,7 +183,7 @@ db error: ERROR: unrecognized configuration parameter "pg_connection_limit"
 Did you mean: <slt:ignore>
 
 
-statement error
+statement error (42704)
 SET pg_connection_cache = FALSE
 ----
 db error: ERROR: unrecognized configuration parameter "pg_connection_cache"

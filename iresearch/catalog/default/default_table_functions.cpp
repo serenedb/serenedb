@@ -158,7 +158,8 @@ std::vector<Identifier> DefaultTableFunctionGenerator::GetDefaultEntries() {
 	std::vector<Identifier> result;
 	for (idx_t index = 0; internal_table_macros[index].name != nullptr; index++) {
 		if (absl::AsciiStrToLower(internal_table_macros[index].name) != internal_table_macros[index].name) {
-			throw InternalException("Default macro name %s should be lowercase", internal_table_macros[index].name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Default macro name ", internal_table_macros[index].name, " should be lowercase"));
 		}
 		if (ServesDefaults(schema.name, internal_table_macros[index].schema)) {
 			result.emplace_back(internal_table_macros[index].name);

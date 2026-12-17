@@ -21,7 +21,7 @@ select distinct proname from pg_proc where proname='sqrt';
 sqrt
 
 # serened's pg_proc has PostgreSQL 18's columns, and PostgreSQL 11 replaced proisagg with prokind
-statement error
+statement error (42703)
 select proisagg, prorettype, proargtypes, proargnames, pronargs, provolatile FROM pg_proc WHERE proname='corr';
 ----
 db error: ERROR: Referenced column "proisagg" not found in FROM clause!

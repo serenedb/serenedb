@@ -7,13 +7,13 @@ statement ok
 CREATE DATABASE new_database;
 
 # new_database.s1.xxx is now a nested schema (xxx inside parent schema s1) - s1 does not exist yet
-statement error
+statement error (3F000)
 CREATE SCHEMA new_database.s1.xxx;
 ----
 <REGEX>:.*"s1" is not a catalog or schema.*
 
 
-statement error
+statement error (3F000)
 CREATE SCHEMA IF NOT EXISTS new_database.s1.xxx;
 ----
 <REGEX>:.*"s1" is not a catalog or schema.*

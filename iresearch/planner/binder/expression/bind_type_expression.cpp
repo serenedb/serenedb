@@ -105,7 +105,10 @@ LogicalType ExpressionBinder::BindTypeExpression(TypeExpression &type_expr) {
 		auto bound_expr = binder.Bind(expr);
 
 		if (!bound_expr->IsFoldable()) {
-			throw BinderException(type_expr, "Type parameter expression for type %s is not a constant", type_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("Type parameter expression for type ", SQLQuotedIdentifier::ToString(type_name),
+			                        " is not a constant"),
+			                CURSOR_POS(type_expr.GetQueryLocation()));
 		}
 
 		// The location comes from the parsed parameter, not the bound one.

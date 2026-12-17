@@ -6,7 +6,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/arrow_aux_data.hpp"
@@ -350,7 +350,7 @@ static void ArrowToDuckDBList(Vector &vector, ArrowArray &array, idx_t chunk_off
 		                                             child_type, NumericCast<int64_t>(start_offset));
 		break;
 	default:
-		throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowArrayPhysicalType not recognized"));
 	}
 }
 
@@ -417,13 +417,15 @@ static void ArrowToDuckDBMapVerify(const Vector &vector, idx_t count) {
 	case MapInvalidReason::VALID:
 		break;
 	case MapInvalidReason::DUPLICATE_KEY: {
-		throw InvalidInputException("Arrow map contains duplicate key, which isn't supported by the MAP type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Arrow map contains duplicate key, which isn't supported by the MAP type"));
 	}
 	case MapInvalidReason::NULL_KEY: {
-		throw InvalidInputException("Arrow map contains NULL as map key, which isn't supported by the MAP type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Arrow map contains NULL as map key, which isn't supported by the MAP type"));
 	}
 	default: {
-		throw InternalException("MapInvalidReason not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MapInvalidReason not implemented"));
 	}
 	}
 }
@@ -437,8 +439,9 @@ static bool VerifyUtf8(const char *data, idx_t size, Utf8Validation mode, Vector
 	case Utf8Checked::INVALID:
 		break;
 	}
-	throw InvalidInputException("Invalid string encoding found in Arrow data: value \"%s\" is not valid UTF8!",
-	                            Blob::ToString(string_t(data, UnsafeNumericCast<uint32_t>(size))));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+	                ERR_MSG("Invalid string encoding found in Arrow data: value \"",
+	                        Blob::ToString(string_t(data, UnsafeNumericCast<uint32_t>(size))), "\" is not valid UTF8!"));
 }
 
 template <class T>
@@ -481,7 +484,7 @@ static void SetVectorString(Vector &vector, idx_t size, char *cdata, T *offsets,
 		auto cptr = cdata + offsets[source_idx];
 		auto str_len = offsets[source_idx + 1] - offsets[source_idx];
 		if (str_len > NumericLimits<uint32_t>::Maximum()) { // LCOV_EXCL_START
-			throw ConversionException("Strings over 4GB are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Strings over 4GB are not supported"));
 		} // LCOV_EXCL_STOP
 		if (utf8 && VerifyUtf8(cptr, str_len, mode, vector, strings[row_idx])) {
 			continue;
@@ -617,7 +620,8 @@ static void TimestampTZConversion(Vector &vector, ArrowArray &array, idx_t chunk
 	if (validity_mask.CannotHaveNull()) {
 		for (idx_t row = 0; row < size; row++) {
 			if (!Timestamp::TryFromEpochUnits(src_ptr[rows[row]], conversion, tgt_ptr[row].value)) {
-				throw ConversionException("Could not convert TimestampTZ to Microsecond");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Could not convert TimestampTZ to Microsecond"));
 			}
 		}
 	} else {
@@ -626,7 +630,8 @@ static void TimestampTZConversion(Vector &vector, ArrowArray &array, idx_t chunk
 				continue;
 			}
 			if (!Timestamp::TryFromEpochUnits(src_ptr[rows[row]], conversion, tgt_ptr[row].value)) {
-				throw ConversionException("Could not convert TimestampTZ to Microsecond");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Could not convert TimestampTZ to Microsecond"));
 			}
 		}
 	}
@@ -642,7 +647,8 @@ static void IntervalConversionUs(Vector &vector, ArrowArray &array, idx_t chunk_
 		tgt_ptr[row].days = 0;
 		tgt_ptr[row].months = 0;
 		if (!TryMultiplyOperator::Operation(src_ptr[rows[row]], conversion, tgt_ptr[row].micros)) {
-			throw ConversionException("Could not convert Interval to Microsecond");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Could not convert Interval to Microsecond"));
 		}
 	}
 }
@@ -833,7 +839,9 @@ static void FlattenRunEndsSwitch(Vector &result, ArrowRunEndEncodingState &run_e
 		break;
 	}
 	default:
-		throw NotImplementedException("RunEndEncoded value type '%s' not supported yet", magic_enum::enum_name(physical_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("RunEndEncoded value type '", magic_enum::enum_name(physical_type), "' not supported yet"));
 	}
 }
 
@@ -888,7 +896,9 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(Vector &vector, c
 		FlattenRunEndsSwitch<int64_t>(vector, run_end_encoding, compressed_size, scan_offset, size);
 		break;
 	default:
-		throw NotImplementedException("Type '%s' not implemented for RunEndEncoding", magic_enum::enum_name(physical_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("Type '", magic_enum::enum_name(physical_type), "' not implemented for RunEndEncoding"));
 	}
 }
 template <class TGT, class SRC>
@@ -957,8 +967,8 @@ void ConvertDecimal(const SRC *src_ptr, Vector &vector, ArrowArray &array, idx_t
 		                            rows);
 		break;
 	default:
-		throw NotImplementedException("Unsupported physical type for Decimal: %s",
-		                              magic_enum::enum_name(vector.GetType().InternalType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported physical type for Decimal: ",
+		                        magic_enum::enum_name(vector.GetType().InternalType())));
 	}
 }
 
@@ -1093,7 +1103,7 @@ static bool ColumnArrowToDuckDBFlat(Vector &vector, ArrowArray &array, idx_t chu
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported precision for Date Type ");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported precision for Date Type "));
 		}
 		break;
 	}
@@ -1131,7 +1141,7 @@ static bool ColumnArrowToDuckDBFlat(Vector &vector, ArrowArray &array, idx_t chu
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported precision for Time Type ");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported precision for Time Type "));
 		}
 		break;
 	}
@@ -1160,7 +1170,7 @@ static bool ColumnArrowToDuckDBFlat(Vector &vector, ArrowArray &array, idx_t chu
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported precision for TimeNS Type ");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported precision for TimeNS Type "));
 		}
 		break;
 	}
@@ -1192,7 +1202,8 @@ static bool ColumnArrowToDuckDBFlat(Vector &vector, ArrowArray &array, idx_t chu
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported precision for TimestampTZ(us) Type ");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported precision for TimestampTZ(us) Type "));
 		}
 		break;
 	}
@@ -1216,7 +1227,8 @@ static bool ColumnArrowToDuckDBFlat(Vector &vector, ArrowArray &array, idx_t chu
 			DirectConversion(vector, array, chunk_offset, nested_offset, parent_offset, size, rows);
 			break;
 		default:
-			throw NotImplementedException("Unsupported precision for TimestampTZ(ns) Type ");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported precision for TimestampTZ(ns) Type "));
 		}
 		break;
 	}
@@ -1262,7 +1274,8 @@ static bool ColumnArrowToDuckDBFlat(Vector &vector, ArrowArray &array, idx_t chu
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported precision for Interval/Duration Type ");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported precision for Interval/Duration Type "));
 		}
 		break;
 	}
@@ -1293,7 +1306,8 @@ static bool ColumnArrowToDuckDBFlat(Vector &vector, ArrowArray &array, idx_t chu
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported precision for Arrow Decimal Type.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported precision for Arrow Decimal Type."));
 		}
 		break;
 	}
@@ -1385,7 +1399,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(Vector &vector, ArrowArray &ar
 				                    nested_offset, &struct_validity_mask, NumericCast<uint64_t>(array.offset), false);
 				break;
 			default:
-				throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowArrayPhysicalType not recognized"));
 			}
 		}
 		break;
@@ -1425,7 +1439,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(Vector &vector, ArrowArray &ar
 				                                             child_type, nested_offset, &validity_mask, false);
 				break;
 			default:
-				throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowArrayPhysicalType not recognized"));
 			}
 
 			children.push_back(std::move(child));
@@ -1436,7 +1450,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(Vector &vector, ArrowArray &ar
 
 			auto out_of_range = tag >= array.n_children;
 			if (out_of_range) {
-				throw InvalidInputException("Arrow union tag out of range: %d", tag);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Arrow union tag out of range: ", tag));
 			}
 
 			const Value &value = children[tag].GetValue(row_idx);
@@ -1448,7 +1462,8 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(Vector &vector, ArrowArray &ar
 	default:
 		if (!ColumnArrowToDuckDBFlat(vector, array, chunk_offset, size, arrow_type, nested_offset, parent_offset,
 		                             ArrowSliceRows(), array_state.utf8_validation)) {
-			throw NotImplementedException("Unsupported type for arrow conversion: %s", vector.GetType().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported type for arrow conversion: ", vector.GetType().ToString()));
 		}
 	}
 	if (vector.GetBufferRef()) {
@@ -1469,7 +1484,8 @@ static void SetSelectionVectorLoopWithChecks(SelectionVector &sel, data_ptr_t in
 	auto indices = reinterpret_cast<T *>(indices_p);
 	for (idx_t row = 0; row < size; row++) {
 		if (indices[row] > NumericLimits<uint32_t>::Maximum()) {
-			throw ConversionException("Only indices that fit on an uint32 are supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Only indices that fit on an uint32 are supported"));
 		}
 		sel.set_index(row, NumericCast<idx_t>(indices[row]));
 	}
@@ -1510,7 +1526,8 @@ static void SetSelectionVector(SelectionVector &sel, data_ptr_t indices_p, const
 		case LogicalTypeId::UINTEGER:
 			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
 				//! Its guaranteed that our indices will point to the last element, so just throw an error
-				throw ConversionException("Only indices that fit on an uint32 are supported");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Only indices that fit on an uint32 are supported"));
 			}
 			SetMaskedSelectionVectorLoop<uint32_t>(sel, indices_p, size, *mask, last_element_pos);
 			break;
@@ -1520,20 +1537,23 @@ static void SetSelectionVector(SelectionVector &sel, data_ptr_t indices_p, const
 		case LogicalTypeId::UBIGINT:
 			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
 				//! Its guaranteed that our indices will point to the last element, so just throw an error
-				throw ConversionException("Only indices that fit on an uint32 are supported");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Only indices that fit on an uint32 are supported"));
 			}
 			SetMaskedSelectionVectorLoop<uint64_t>(sel, indices_p, size, *mask, last_element_pos);
 			break;
 		case LogicalTypeId::BIGINT:
 			if (last_element_pos > NumericLimits<uint32_t>::Maximum()) {
 				//! Its guaranteed that our indices will point to the last element, so just throw an error
-				throw ConversionException("Only indices that fit on an uint32 are supported");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Only indices that fit on an uint32 are supported"));
 			}
 			SetMaskedSelectionVectorLoop<int64_t>(sel, indices_p, size, *mask, last_element_pos);
 			break;
 
 		default:
-			throw NotImplementedException("(Arrow) Unsupported type for selection vectors %s", logical_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("(Arrow) Unsupported type for selection vectors ", logical_type.ToString()));
 		}
 
 	} else {
@@ -1573,7 +1593,8 @@ static void SetSelectionVector(SelectionVector &sel, data_ptr_t indices_p, const
 			}
 			break;
 		default:
-			throw ConversionException("(Arrow) Unsupported type for selection vectors %s", logical_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("(Arrow) Unsupported type for selection vectors ", logical_type.ToString()));
 		}
 	}
 }
@@ -1623,7 +1644,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(Vector &vector, Arro
 			                    NumericCast<idx_t>(array.dictionary->length), dictionary_type);
 			break;
 		default:
-			throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowArrayPhysicalType not recognized"));
 		};
 		// the dictionary buffer holds dict_length entries plus one trailing NULL sentinel slot.
 		// the inner ColumnArrowToDuckDB call may have replaced the buffer via FlatVector::SetData
@@ -1678,9 +1699,9 @@ static void GatherDictionaryIndices(const_data_ptr_t indices_p, const SelectionV
 			negative = index < 0;
 		}
 		if (negative || static_cast<uint64_t>(index) >= dictionary_length) {
-			throw InvalidInputException(absl::StrCat("Arrow dictionary index ", index,
-			                                         " is out of range for a dictionary of ", dictionary_length,
-			                                         " values"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Arrow dictionary index ", index, " is out of range for a dictionary of ",
+			                        dictionary_length, " values"));
 		}
 		positions.set_index(i, static_cast<idx_t>(index));
 	}
@@ -1783,10 +1804,10 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState &scan_state, const arrow_col
 	auto &parent_array = scan_state.chunk->arrow_array;
 	auto &array = *parent_array.children[arrow_array_idx];
 	if (!array.release) {
-		throw InvalidInputException("arrow_scan: released array passed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("arrow_scan: released array passed"));
 	}
 	if (array.length != parent_array.length) {
-		throw InvalidInputException("arrow_scan: array length mismatch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("arrow_scan: array length mismatch"));
 	}
 
 	D_ASSERT(arrow_convert_data.find(col_idx) != arrow_convert_data.end());
@@ -1804,7 +1825,8 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState &scan_state, const arrow_col
 		SetValidityRows(vector, array, scan_state.chunk_offset, count, parent_array.offset, -1, selected);
 		if (!ColumnArrowToDuckDBFlat(vector, array, scan_state.chunk_offset, count, arrow_type, -1, 0, selected,
 		                             array_state.utf8_validation)) {
-			throw NotImplementedException("Unsupported type for arrow conversion: %s", vector.GetType().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported type for arrow conversion: ", vector.GetType().ToString()));
 		}
 		if (vector.GetBufferRef()) {
 			vector.BufferMutable().AddAuxiliaryData(std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
@@ -1833,7 +1855,7 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState &scan_state, const arrow_col
 		                                             arrow_type);
 		break;
 	default:
-		throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowArrayPhysicalType not recognized"));
 	}
 	FlatVector::SetSize(vector, size);
 	if (rows) {

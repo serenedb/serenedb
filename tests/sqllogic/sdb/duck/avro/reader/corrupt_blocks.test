@@ -11,37 +11,37 @@ SELECT count(*) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrup
 ----
 10
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_block_count_malformed.avro')
 ----
 <REGEX>:.*corrupt_block_count_malformed\.avro" is corrupt at the block at offset 237: a block is truncated or does not end with the file's sync marker.*
 
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_block_count_cut.avro')
 ----
 <REGEX>:.*corrupt_block_count_cut\.avro" is corrupt at the block at offset 237: a block is truncated or does not end with the file's sync marker.*
 
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_block_size_malformed.avro')
 ----
 <REGEX>:.*corrupt_block_size_malformed\.avro" is corrupt at the block at offset 237: a block is truncated or does not end with the file's sync marker.*
 
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_block_size_cut.avro')
 ----
 <REGEX>:.*corrupt_block_size_cut\.avro" is corrupt at the block at offset 237: a block is truncated or does not end with the file's sync marker.*
 
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_block_count_negative.avro')
 ----
 <REGEX>:.*corrupt_block_count_negative\.avro" is corrupt at the block at offset 237: a block is truncated or does not end with the file's sync marker.*
 
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_block_sync_cut.avro')
 ----
 <REGEX>:.*corrupt_block_sync_cut\.avro" is corrupt at the block at offset 237: a block is truncated or does not end with the file's sync marker.*
@@ -60,7 +60,7 @@ SELECT count(*) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/block_
 2
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/block_trailing_bytes.avro" is corrupt at the block at offset 195: the records of a block do not fill its data<slt:ignore>
-statement error
+statement error (22P04)
 SELECT id FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/block_trailing_bytes.avro')
 
 
@@ -70,5 +70,5 @@ SELECT count(*) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/block_
 16777217
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/block_many_records.avro" has a block at offset 142 that file_row_number cannot address: blocks must start below 549755813888 and hold at most 16777216 records<slt:ignore>
-statement error
+statement error (54000)
 SELECT max(file_row_number) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/block_many_records.avro')

@@ -30,7 +30,7 @@ r
 42
 
 
-statement error (?i).*(invalid input syntax|could not convert).*abc.*
+statement error (22P02) (?i).*(invalid input syntax|could not convert).*abc.*
 EXECUTE typed_inc('abc');
 
 
@@ -38,11 +38,11 @@ statement ok
 PREPARE typed_two(int, int) AS SELECT $1 AS r;
 
 
-statement error (?i).*wrong number of parameters for prepared statement "typed_two".*
+statement error (42601) (?i).*wrong number of parameters for prepared statement "typed_two".*
 EXECUTE typed_two(1);
 
 
-statement error (?i).*wrong number of parameters for prepared statement "typed_two".*
+statement error (42601) (?i).*wrong number of parameters for prepared statement "typed_two".*
 EXECUTE typed_two(1, 2, 3);
 
 
@@ -115,11 +115,11 @@ r
 2026-10-20
 
 
-statement error (?i).*nosuchtype.*
+statement error (42704) (?i).*nosuchtype.*
 PREPARE typed_bad(nosuchtype) AS SELECT 1;
 
 
-statement error (?i).*prepared statement "typed_bad" does not exist.*
+statement error (26000) (?i).*prepared statement "typed_bad" does not exist.*
 EXECUTE typed_bad;
 
 
@@ -191,7 +191,7 @@ statement ok
 PREPARE dup_name AS SELECT 1;
 
 
-statement error (?i).*prepared statement "dup_name" already exists.*
+statement error (42P05) (?i).*prepared statement "dup_name" already exists.*
 PREPARE dup_name AS SELECT 2;
 
 
@@ -202,19 +202,19 @@ EXECUTE dup_name;
 1
 
 
-statement error (?i).*prepared statement "no_such_stmt" does not exist.*
+statement error (26000) (?i).*prepared statement "no_such_stmt" does not exist.*
 EXECUTE no_such_stmt;
 
 
-statement error (?i).*prepared statement "no_such_stmt" does not exist.*
+statement error (26000) (?i).*prepared statement "no_such_stmt" does not exist.*
 DEALLOCATE no_such_stmt;
 
 
-statement error (?i).*(syntax error|not a preparable statement).*
+statement error (42601) (?i).*(syntax error|not a preparable statement).*
 PREPARE prep_ddl AS CREATE TABLE prep_never (a int);
 
 
-statement error (?i).*(syntax error|not a preparable statement).*
+statement error (42601) (?i).*(syntax error|not a preparable statement).*
 PREPARE prep_nested AS EXECUTE dup_name;
 
 
@@ -260,7 +260,7 @@ statement ok
 ROLLBACK;
 
 
-statement error (?i).*prepared statement "tx_kept" does not exist.*
+statement error (26000) (?i).*prepared statement "tx_kept" does not exist.*
 EXECUTE tx_kept;
 
 
@@ -268,19 +268,19 @@ statement ok
 BEGIN;
 
 
-statement error (?i).*prep_missing_table.*
+statement error (42P01) (?i).*prep_missing_table.*
 SELECT * FROM prep_missing_table;
 
 
-statement error (?i).*current transaction is aborted.*
+statement error (25P02) (?i).*current transaction is aborted.*
 EXECUTE dup_name;
 
 
-statement error (?i).*current transaction is aborted.*
+statement error (25P02) (?i).*current transaction is aborted.*
 PREPARE in_aborted AS SELECT 1;
 
 
-statement error (?i).*current transaction is aborted.*
+statement error (25P02) (?i).*current transaction is aborted.*
 DEALLOCATE dup_name;
 
 
@@ -354,7 +354,7 @@ statement ok
 PREPARE "CaseName" AS SELECT 1 AS r;
 
 
-statement error (?i).*prepared statement "casename" does not exist.*
+statement error (26000) (?i).*prepared statement "casename" does not exist.*
 EXECUTE casename;
 
 
@@ -411,7 +411,7 @@ statement ok
 ALTER TABLE prep_shape ADD COLUMN b text;
 
 
-statement error (?i).*cached plan must not change result type.*
+statement error (0A000) (?i).*cached plan must not change result type.*
 EXECUTE prep_shape_star;
 
 
@@ -608,7 +608,7 @@ statement ok
 ALTER TABLE prep_parts ALTER COLUMN id TYPE bigint;
 
 
-statement error (?i).*cached plan must not change result type.*
+statement error (0A000) (?i).*cached plan must not change result type.*
 EXECUTE prep_parts_id('hour');
 
 

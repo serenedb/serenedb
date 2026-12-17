@@ -28,8 +28,8 @@ irs::containers::NodeHashMap<int64_t, std::reference_wrapper<DuckLakeColumn>> Du
 		}
 		auto res = result.emplace(column.column_id, column);
 		if (!res.second) {
-			throw InvalidInputException(
-			    "Iceberg integrity error: two columns with the same source id exist at the same time");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Iceberg integrity error: two columns with the same source id exist at the same time"));
 		}
 	}
 	return result;
@@ -107,17 +107,17 @@ void DuckLakeTable::AddDeleteFile(DuckLakeDeleteFile &delete_file, DuckLakeSnaps
 	//! Find the referenced data file, which verifies that the file exists as well
 	auto data_file_it = current_data_files.find(delete_file.data_file_path);
 	if (data_file_it == current_data_files.end()) {
-		throw InvalidInputException("Iceberg integrity error: Referencing a data file that doesn't exist?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Iceberg integrity error: Referencing a data file that doesn't exist?"));
 	}
 	delete_file.referenced_data_file = data_file_it->second;
 
 	//! Add to the set of referenced data files, verify that there is no other active delete file that references
 	//! this data file.
 	if (referenced_data_files.count(delete_file.data_file_path)) {
-		throw InvalidInputException(
-		    "Can't convert an Iceberg table (name: %s, uuid: %s) that has multiple deletes referencing the same "
-		    "data file to a DuckLake table",
-		    table_name, table_uuid);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't convert an Iceberg table (name: ", table_name, ", uuid: ", table_uuid,
+		                        ") that has multiple deletes referencing the same data file to a DuckLake table"));
 	}
 	referenced_data_files.insert(delete_file.data_file_path);
 
@@ -128,7 +128,8 @@ void DuckLakeTable::AddDeleteFile(DuckLakeDeleteFile &delete_file, DuckLakeSnaps
 void DuckLakeTable::DeleteDeleteFile(const std::string &delete_file_path, DuckLakeSnapshot &end_snapshot) {
 	auto it = current_delete_files.find(delete_file_path);
 	if (it == current_delete_files.end()) {
-		throw InvalidInputException("Iceberg integrity error: Deleting a Delete File that doesn't exist?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Iceberg integrity error: Deleting a Delete File that doesn't exist?"));
 	}
 
 	auto &delete_file = all_delete_files[it->second];

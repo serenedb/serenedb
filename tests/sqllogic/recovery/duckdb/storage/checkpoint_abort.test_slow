@@ -36,7 +36,7 @@ SELECT MIN(i), MAX(i), COUNT(*) FROM integers
 ----
 1	200000	200000
 
-statement error
+statement error (XX000)
 CHECKPOINT;
 
 statement ok
@@ -66,7 +66,7 @@ PRAGMA debug_checkpoint_abort='before_header'
 statement ok
 UPDATE integers SET i=i;
 
-statement error
+statement error (XX000)
 CHECKPOINT;
 
 statement ok

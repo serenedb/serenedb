@@ -20,11 +20,11 @@ INSERT INTO test VALUES
 	(MAP {ROW(4,4): ROW(2, 2)})
 
 # attempt to drop 'key' from the map
-statement error Cannot drop field "key" from column "s" - it's not a struct
+statement error (42804) Cannot drop field "key" from column "s" - it's not a struct
 ALTER TABLE test DROP COLUMN s.key
 
 # attempt to drop 'value' from the map
-statement error Cannot drop field "value" from column "s" - it's not a struct
+statement error (42804) Cannot drop field "value" from column "s" - it's not a struct
 ALTER TABLE test DROP COLUMN s.value
 
 # drop a column from the struct inside the 'value'

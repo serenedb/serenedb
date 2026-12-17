@@ -111,5 +111,5 @@ col_uuid	UUID
 col_varchar	VARCHAR
 id	INTEGER
 
-statement error
+statement error (0A000)
 ALTER TABLE test_alter_default ADD COLUMN col_err VARCHAR DEFAULT CONCAT('foo', 'bar')

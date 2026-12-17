@@ -10,7 +10,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/path.hpp"
 
 #include "iresearch/common/thread.hpp"
@@ -193,7 +193,8 @@ void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) 
 void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
 	auto option = DBConfig::GetOptionByName(name);
 	if (!option) {
-		throw InvalidInputException("The following options were not recognized: %s", name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("The following options were not recognized: ", name.GetIdentifierName()));
 	}
 	if (is_user_config) {
 		// for user config we just set the option in the `user_options`
@@ -214,7 +215,8 @@ void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationO
 		return;
 	}
 	if (!option.set_global) {
-		throw InvalidInputException("Could not set option \"%s\" as a global option", option.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("Could not set option \"", option.name, "\" as a global option"));
 	}
 	absl::MutexLock guard(config_lock);
 	D_ASSERT(option.reset_global);
@@ -228,7 +230,8 @@ void DBConfig::ResetOption(optional_ptr<DatabaseInstance> db, const Configuratio
 		return;
 	}
 	if (!option.reset_global) {
-		throw InternalException("Could not reset option \"%s\" as a global option", option.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Could not reset option \"", option.name, "\" as a global option"));
 	}
 	absl::MutexLock guard(config_lock);
 	D_ASSERT(option.set_global);
@@ -243,7 +246,8 @@ void DBConfig::SetOption(const Identifier &name, Value value) {
 	optional_ptr<const ConfigurationOption> option;
 	auto setting_index = TryGetSettingIndex(name, option);
 	if (!setting_index.IsValid()) {
-		throw InternalException("Unrecognized option %s in DBConfig::SetOption", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unrecognized option ", SQLQuotedIdentifier::ToString(name), " in DBConfig::SetOption"));
 	}
 	SetOption(setting_index.GetIndex(), std::move(value));
 }
@@ -263,17 +267,17 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 		// array - recurse
 		auto bracket_open_idx = type.rfind('[');
 		if (bracket_open_idx == std::string::npos || bracket_open_idx == 0) {
-			throw InternalException("Ill formatted type: '%s'", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted type: '", type, "'"));
 		}
 		idx_t array_size = 0;
 		for (auto length_idx = bracket_open_idx + 1; length_idx < type.size() - 1; length_idx++) {
 			if (!isdigit(static_cast<unsigned char>(type[length_idx]))) {
-				throw InternalException("Ill formatted array type: '%s'", type);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted array type: '", type, "'"));
 			}
 			array_size = array_size * 10 + static_cast<idx_t>(type[length_idx] - '0');
 		}
 		if (array_size == 0 || array_size > ArrayType::MAX_ARRAY_SIZE) {
-			throw InternalException("Invalid array size: '%s'", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid array size: '", type, "'"));
 		}
 		auto child_type = ParseLogicalType(type.substr(0, bracket_open_idx));
 		return LogicalType::ARRAY(child_type, array_size);
@@ -284,7 +288,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 		const auto map_args = type.substr(4, type.size() - 5);
 		std::vector<std::string> map_args_vect = StringUtil::SplitWithParentheses(map_args);
 		if (map_args_vect.size() != 2) {
-			throw InternalException("Ill formatted map type: '%s'", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted map type: '", type, "'"));
 		}
 		absl::StripAsciiWhitespace(&map_args_vect[0]);
 		absl::StripAsciiWhitespace(&map_args_vect[1]);
@@ -302,7 +306,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 			absl::StripAsciiWhitespace(&union_members_vect[member_idx]);
 			std::vector<std::string> union_member_parts = StringUtil::SplitWithParentheses(union_members_vect[member_idx], ' ');
 			if (union_member_parts.size() != 2) {
-				throw InternalException("Ill formatted union type: %s", type);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted union type: ", type));
 			}
 			absl::StripAsciiWhitespace(&union_member_parts[0]);
 			absl::StripAsciiWhitespace(&union_member_parts[1]);
@@ -310,7 +314,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 			union_members.emplace_back(std::make_pair(union_member_parts[0], value_type));
 		}
 		if (union_members.empty() || union_members.size() > UnionType::MAX_UNION_MEMBERS) {
-			throw InternalException("Invalid number of union members: '%s'", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid number of union members: '", type, "'"));
 		}
 		return LogicalType::UNION(union_members);
 	}
@@ -329,7 +333,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 			absl::StripAsciiWhitespace(&struct_members_vect[member_idx]);
 			std::vector<std::string> struct_member_parts = StringUtil::SplitWithParentheses(struct_members_vect[member_idx], ' ');
 			if (struct_member_parts.size() != 2) {
-				throw InternalException("Ill formatted struct type: %s", type);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ill formatted struct type: ", type));
 			}
 			absl::StripAsciiWhitespace(&struct_member_parts[0]);
 			absl::StripAsciiWhitespace(&struct_member_parts[1]);
@@ -342,8 +346,8 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	const auto type_id =
 	    absl::EqualsIgnoreCase(type, "ANY") ? LogicalTypeId::ANY : TransformStringToLogicalTypeId(type);
 	if (type_id == LogicalTypeId::UNBOUND) {
-		throw InternalException("Error while generating extension function overloads - unrecognized logical type %s",
-		                        type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Error while generating extension function overloads - unrecognized logical type ", type));
 	}
 	return type_id;
 }
@@ -416,7 +420,9 @@ void DBConfig::CheckLock(const Identifier &name) {
 		}
 	}
 	// not allowed!
-	throw InvalidInputException("Cannot change configuration option %s - the configuration has been locked", name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+	                ERR_MSG("Cannot change configuration option ", SQLQuotedIdentifier::ToString(name),
+	                        " - the configuration has been locked"));
 }
 
 idx_t DBConfig::GetSystemMaxThreads(FileSystem &fs) {
@@ -510,7 +516,7 @@ idx_t DBConfig::ParseMemoryLimit(const std::string &arg) {
 		if (error == "Memory cannot be negative") {
 			result = DConstants::INVALID_INDEX;
 		} else {
-			throw ParserException(error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
 		}
 	}
 
@@ -632,7 +638,7 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 	case DefaultOrderByNullType::NULLS_LAST_ON_ASC_FIRST_ON_DESC:
 		return order_type == OrderType::ASCENDING ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
 	default:
-		throw InternalException("Unknown null order setting");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown null order setting"));
 	}
 }
 
@@ -654,11 +660,13 @@ std::string DBConfig::SanitizeAllowedPath(const std::string &path_p) const {
 
 void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 	if (config_name.empty()) {
-		throw InvalidInputException("Cannot provide an empty string for allowed_configs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot provide an empty string for allowed_configs"));
 	}
 	static const duckdb::case_insensitive_set_view_t always_disallowed_config {"allowed_configs", "lock_configuration"};
 	if (always_disallowed_config.contains(config_name.GetIdentifierName())) {
-		throw InvalidInputException("Cannot include %s in allowed_configs", config_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot include ", SQLQuotedIdentifier::ToString(config_name), " in allowed_configs"));
 	}
 	auto option = GetOptionByName(config_name);
 	if (option) {
@@ -666,13 +674,16 @@ void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 		options.allowed_configs.insert(option->name);
 		return;
 	}
-	throw InvalidInputException("Unknown configuration option %s in allowed_configs", config_name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+	                ERR_MSG("Unknown configuration option ", SQLQuotedIdentifier::ToString(config_name),
+	                        " in allowed_configs"));
 }
 
 void DBConfig::AddAllowedDirectory(const std::string &path) {
 	auto allowed_directory = SanitizeAllowedPath(path);
 	if (allowed_directory.empty()) {
-		throw InvalidInputException("Cannot provide an empty string for allowed_directory");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot provide an empty string for allowed_directory"));
 	}
 	// ensure the directory ends with a path separator
 	if (!absl::EndsWith(allowed_directory, "/")) {

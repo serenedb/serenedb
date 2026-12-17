@@ -32,13 +32,15 @@ static IcebergEndpointType EndpointTypeFromString(const std::string &input) {
 	for (auto &entry : mapping) {
 		options.insert(entry.first);
 	}
-	throw InvalidConfigurationException("Unrecognized 'endpoint_type' (%s), accepted options are: %s", input,
-	                                    absl::StrJoin(options, ", "));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unrecognized 'endpoint_type' (", input,
+	                        "), accepted options are: ", absl::StrJoin(options, ", ")));
 }
 
 static void S3OrGlueAttachInternal(IcebergAttachOptions &input, std::string_view service, std::string_view region) {
 	if (input.authorization_type != IcebergAuthorizationType::INVALID) {
-		throw InvalidConfigurationException("'endpoint_type' can not be combined with 'authorization_type'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("'endpoint_type' can not be combined with 'authorization_type'"));
 	}
 
 	input.authorization_type = IcebergAuthorizationType::SIGV4;
@@ -60,18 +62,22 @@ public:
 			sections[section++] = part;
 		}
 		if (section < sections.size() || sections[0] != "arn") {
-			throw InvalidInputException("Expected an AWS ARN of the form "
-			                            "'arn:<partition>:<service>:<region>:<account-id>[:<resource>]', got '%s'",
-			                            arn);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Expected an AWS ARN of the form "
+			                        "'arn:<partition>:<service>:<region>:<account-id>[:<resource>]', got '",
+			                        arn, "'"));
 		}
 		if (Partition().empty()) {
-			throw InvalidInputException("Invalid PARTITION Section of ARN: '%s'", Partition());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid PARTITION Section of ARN: '", Partition(), "'"));
 		}
 		if (Service().empty()) {
-			throw InvalidInputException("Invalid SERVICE Section of ARN: '%s'", Service());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid SERVICE Section of ARN: '", Service(), "'"));
 		}
 		if (Resource().empty()) {
-			throw InvalidInputException("Invalid RESOURCE Section of ARN: '%s'", Resource());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid RESOURCE Section of ARN: '", Resource(), "'"));
 		}
 	}
 
@@ -104,8 +110,9 @@ static void S3TablesAttach(IcebergAttachOptions &input) {
 	// Populate sigv4_region so it can be used as a fallback region when creating storage secrets
 	const auto region = arn.Region();
 	if (region.empty()) {
-		throw InvalidInputException("Can't ATTACH to S3Tables with an ARN(%s) that has an empty REGION section",
-		                            input.warehouse);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Can't ATTACH to S3Tables with an ARN(", input.warehouse,
+		                        ") that has an empty REGION section"));
 	}
 	input.options.emplace("sigv4_region", Value(region));
 	S3OrGlueAttachInternal(input, "s3tables", region);
@@ -126,10 +133,10 @@ static bool SanityCheckGlueWarehouse(const std::string &warehouse) {
 		return true;
 	}
 
-	throw InvalidConfigurationException(
-	    "Invalid Glue Catalog Format: '%s'. Expected format: ':', '12-digit account ID', "
-	    "'catalog1/catalog2', or '12-digit accountId:catalog1/catalog2'.",
-	    warehouse);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Invalid Glue Catalog Format: '", warehouse,
+	                        "'. Expected format: ':', '12-digit account ID', 'catalog1/catalog2', or '12-digit "
+	                        "accountId:catalog1/catalog2'."));
 }
 
 static void GlueAttach(ClientContext &context, IcebergAttachOptions &input) {
@@ -149,8 +156,9 @@ static void GlueAttach(ClientContext &context, IcebergAttachOptions &input) {
 	auto region = kv_secret.TryGetValue("region");
 
 	if (region.IsNull()) {
-		throw InvalidConfigurationException("Assumed catalog secret '%s' for catalog '%s' does not have a region",
-		                                    secret_entry->secret->GetName().GetIdentifierName(), input.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Assumed catalog secret '", secret_entry->secret->GetName().GetIdentifierName(),
+		                        "' for catalog '", input.name, "' does not have a region"));
 	}
 	S3OrGlueAttachInternal(input, "glue", region.ToString());
 }
@@ -174,7 +182,7 @@ irs::containers::NodeHashMap<std::string, Value> NormalizeIcebergAttachOptions(c
 	for (const auto &entry : options) {
 		auto name = absl::AsciiStrToLower(entry.first);
 		if (!result.emplace(name, entry.second).second) {
-			throw InvalidConfigurationException("Duplicate Iceberg attach option '%s'", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Duplicate Iceberg attach option '", name, "'"));
 		}
 	}
 	return result;
@@ -241,8 +249,8 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 			} else if (value == "eager") {
 				attach_options.table_resolution = IcebergTableResolution::EAGER;
 			} else {
-				throw InvalidConfigurationException(
-				    "Unrecognized 'table_resolution' (%s), accepted options are: lazy, eager", value);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Unrecognized 'table_resolution' (", value, "), accepted options are: lazy, eager"));
 			}
 		} else if (lower_name == "default_schema") {
 			if (argument.IsNull()) {
@@ -262,7 +270,8 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 			auto interval_value = interval_option.GetValue<interval_t>();
 			int64_t interval_in_micros = 0;
 			if (!Interval::TryGetMicro(interval_value, interval_in_micros)) {
-				throw ConversionException("Could not get interval information from %s", interval_option.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				                ERR_MSG("Could not get interval information from ", interval_option.ToString()));
 			}
 			attach_options.max_table_staleness_micros = interval_in_micros;
 		} else {
@@ -288,14 +297,16 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 			break;
 		}
 		default:
-			throw InternalException("Endpoint type (%s) not implemented", endpoint_type_string);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Endpoint type (", endpoint_type_string, ") not implemented"));
 		}
 	}
 
 	//! Then check the authorization type
 	if (!authorization_type_string.empty()) {
 		if (attach_options.authorization_type != IcebergAuthorizationType::INVALID) {
-			throw InvalidConfigurationException("'authorization_type' can not be combined with 'endpoint_type'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("'authorization_type' can not be combined with 'endpoint_type'"));
 		}
 		attach_options.authorization_type = IcebergAuthorization::TypeFromString(authorization_type_string);
 	}
@@ -305,9 +316,9 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 		} else if (access_mode_string == "none") {
 			attach_options.access_mode = IRCAccessDelegationMode::NONE;
 		} else {
-			throw InvalidInputException(
-			    "Unrecognized access mode '%s'. Supported options are 'vended_credentials' and 'none'",
-			    access_mode_string);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Unrecognized access mode '", access_mode_string,
+			                        "'. Supported options are 'vended_credentials' and 'none'"));
 		}
 	}
 	if (attach_options.authorization_type == IcebergAuthorizationType::INVALID) {
@@ -330,7 +341,8 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 		break;
 	}
 	default:
-		throw InternalException("Authorization Type (%s) not implemented", authorization_type_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Authorization Type (", authorization_type_string, ") not implemented"));
 	}
 
 	//! We throw if there are any additional options not handled by previous steps
@@ -339,13 +351,14 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 		for (auto &entry : attach_options.options) {
 			unrecognized_options.insert(entry.first);
 		}
-		throw InvalidConfigurationException("Unhandled options found: %s", absl::StrJoin(unrecognized_options, ", "));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
+		                ERR_MSG("Unhandled options found: ", absl::StrJoin(unrecognized_options, ", ")));
 	}
 
 	// The URI can be supplied by an ICEBERG secret during authorization setup.
 	StringUtil::RTrim(attach_options.catalog_uri, "/");
 	if (attach_options.catalog_uri.empty()) {
-		throw InvalidConfigurationException("Missing 'uri' option for Iceberg attach");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Missing 'uri' option for Iceberg attach"));
 	}
 
 	D_ASSERT(auth_handler);
@@ -355,9 +368,9 @@ std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo
 	catalog->SetAttachOptions(options.options);
 	catalog->GetConfig(context, endpoint_type);
 	if (default_schema && !IRCAPI::VerifySchemaExistence(context, *catalog, default_schema->GetIdentifierName())) {
-		throw InvalidConfigurationException(
-		    "default_schema '%s' does not exist. ATTACH with no DEFAULT_SCHEMA to successfully attach",
-		    default_schema->GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+		                ERR_MSG("default_schema '", default_schema->GetIdentifierName(),
+		                        "' does not exist. ATTACH with no DEFAULT_SCHEMA to successfully attach"));
 	}
 	return std::move(catalog);
 }

@@ -53,17 +53,17 @@ LIMIT 1;
 DOUBLE	BIGINT	TINYINT
 
 # unrecognized in any file
-statement error xxx
+statement error (42703) xxx
 SELECT typeof(a), typeof(b), typeof(c)
 FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'xxx': TINYINT})
 LIMIT 1;
 
-statement error Duplicate
+statement error (42601) Duplicate
 SELECT typeof(a), typeof(b), typeof(c)
 FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'c': TINYINT, 'A': DOUBLE, 'C': FLOAT})
 LIMIT 1;
 
-statement error xZX
+statement error (42703) xZX
 SELECT typeof(a), typeof(b), typeof(c)
 FROM  read_csv_auto('${__TEST_DIR__}/ubn*.csv', UNION_BY_NAME=TRUE, dtypes={'c': TINYINT, 'A': DOUBLE, 'xZX': FLOAT})
 LIMIT 1;

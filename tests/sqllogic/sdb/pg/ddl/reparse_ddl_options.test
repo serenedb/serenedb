@@ -51,13 +51,13 @@ statement ok
 DROP ROUTINE rdopt_s.rdopt_f(integer);
 
 
-statement error
+statement error (22023)
 CREATE VIEW rdopt_v WITH (DEFER_BINDING, security_invoker) AS SELECT 1 AS i;
 ----
 db error: ERROR: unrecognized parameter "defer_binding"
 
 
-statement error
+statement error (22023)
 CREATE VIEW rdopt_v WITH (DEFER_BINDING) AS SELECT 1 AS i;
 ----
 db error: ERROR: unrecognized parameter "defer_binding"

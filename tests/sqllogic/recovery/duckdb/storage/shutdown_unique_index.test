@@ -33,13 +33,13 @@ SELECT * FROM test ORDER BY a
 11	22
 13	22
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (11, 24)
 
 statement ok
 INSERT INTO test VALUES (12, 24)
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (12, 24)
 
 query
@@ -63,10 +63,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (11, 24)
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (12, 24)
 
 query

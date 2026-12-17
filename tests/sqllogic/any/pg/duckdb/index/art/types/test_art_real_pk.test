@@ -4,7 +4,7 @@ statement ok
 CREATE TABLE numbers(i REAL PRIMARY KEY, j INTEGER)
 
 # insert two conflicting pairs at the same time
-statement error
+statement error (23505)
 INSERT INTO numbers VALUES (3.45, 4), (3.45, 5)
 ----
 db error: ERROR: duplicate key value violates unique constraint "numbers_pkey"
@@ -23,7 +23,7 @@ i	j
 3.45	4
 
 # insert a duplicate value as part of a chain of values
-statement error
+statement error (23505)
 INSERT INTO numbers VALUES (6, 6), (3.45, 4);
 ----
 db error: ERROR: duplicate key value violates unique constraint "numbers_pkey"
@@ -44,7 +44,7 @@ i	j
 
 # insert NULL value in PRIMARY KEY is not allowed
 # serened reports a NOT NULL violation in DuckDB's words: https://github.com/serenedb/serenedb/issues/2874
-statement error
+statement error (23502)
 INSERT INTO numbers VALUES (NULL, 4);
 ----
 <REGEX>:.*(null value in column "i" of relation "numbers" violates not-null constraint|NOT NULL constraint failed: numbers\.i).*
@@ -52,7 +52,7 @@ INSERT INTO numbers VALUES (NULL, 4);
 
 # update NULL is also not allowed
 # serened reports a NOT NULL violation in DuckDB's words: https://github.com/serenedb/serenedb/issues/2874
-statement error
+statement error (23502)
 UPDATE numbers SET i=NULL;
 ----
 <REGEX>:.*(null value in column "i" of relation "numbers" violates not-null constraint|NOT NULL constraint failed: numbers\.i).*

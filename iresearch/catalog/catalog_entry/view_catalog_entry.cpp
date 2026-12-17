@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/comment_on_column_info.hpp"
@@ -26,9 +25,9 @@ void ViewCatalogEntry::Initialize(CreateViewInfo &info) {
 		view_columns->names = info.names;
 		QueryResult::DeduplicateColumns(view_columns->names);
 		if (view_columns->types.size() != view_columns->names.size()) {
-			throw InvalidInputException(
-			    "Error creating view %s - view types / names size mismatch (%d types, %d names)", name,
-			    view_columns->types.size(), view_columns->names.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Error creating view ", SQLQuotedIdentifier::ToString(name),
+			                        " - view types / names size mismatch (", view_columns->types.size(), " types, ",
+			                        view_columns->names.size(), " names)"));
 		}
 	}
 	this->temporary = info.temporary;
@@ -106,19 +105,21 @@ std::unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &contex
 			return i < column_aliases.size() ? column_aliases[i] : names[i];
 		};
 		if (definition.types.size() < columns->types.size()) {
-			throw BinderException("cannot drop columns from view");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION), ERR_MSG("cannot drop columns from view"));
 		}
 		for (idx_t i = 0; i < columns->types.size(); i++) {
 			auto old_name = column_name(columns->names, aliases, i);
 			auto new_name = column_name(definition.names, definition.aliases, i);
 			if (!(old_name == new_name)) {
-				throw BinderException("cannot change name of view column \"%s\" to \"%s\"",
-				                      old_name.GetIdentifierName(), new_name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+				                ERR_MSG("cannot change name of view column \"", old_name.GetIdentifierName(), "\" to \"",
+				                        new_name.GetIdentifierName(), "\""));
 			}
 			if (columns->types[i] != definition.types[i]) {
-				throw BinderException("cannot change data type of view column \"%s\" from %s to %s",
-				                      old_name.GetIdentifierName(), columns->types[i].ToString(),
-				                      definition.types[i].ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+				                ERR_MSG("cannot change data type of view column \"", old_name.GetIdentifierName(),
+				                        "\" from ", columns->types[i].ToString(), " to ",
+				                        definition.types[i].ToString()));
 			}
 		}
 		auto replaced = definition.Copy();
@@ -160,7 +161,8 @@ std::shared_ptr<ViewColumnInfo> ViewCatalogEntry::GetColumnInfo() const {
 Value ViewCatalogEntry::GetColumnComment(idx_t column_index) {
 	auto view_columns = GetColumnInfo();
 	if (!view_columns) {
-		throw InternalException("ViewCatalogEntry::GetColumnComment called - but view has not been bound yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ViewCatalogEntry::GetColumnComment called - but view has not been bound yet"));
 	}
 	auto &names = view_columns->names;
 	if (column_index >= names.size()) {
@@ -194,14 +196,17 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 			return names[i];
 		}
 	}
-	throw BinderException("View %s does not have a column with name %s", name, column_name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                ERR_MSG("View ", SQLQuotedIdentifier::ToString(name), " does not have a column with name ",
+	                        SQLQuotedIdentifier::ToString(column_name)));
 }
 
 void ViewCatalogEntry::BindView(ClientContext &context) {
 	if (bind_state == ViewBindState::BINDING && bind_thread == ThreadUtil::GetThreadId()) {
-		throw InvalidInputException("View %s was requested to be bound but this thread is already binding that "
-		                            "view - this likely means the view was attempted to be bound recursively",
-		                            name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+		                ERR_MSG("View ", SQLQuotedIdentifier::ToString(name),
+		                        " was requested to be bound but this thread is already binding that view - this likely "
+		                        "means the view was attempted to be bound recursively"));
 	}
 	absl::MutexLock guard(bind_lock);
 	if (view_columns) {

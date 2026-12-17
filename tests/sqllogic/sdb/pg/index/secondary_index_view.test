@@ -26,7 +26,7 @@ amname
 inverted
 
 
-statement error
+statement error (0A000)
 CREATE UNIQUE INDEX v_sk_star_uniq ON v_sk_star(label);
 ----
 db error: ERROR: unique indexes on views are not supported

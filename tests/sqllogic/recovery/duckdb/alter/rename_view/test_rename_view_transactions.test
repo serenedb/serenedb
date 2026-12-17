@@ -38,7 +38,7 @@ SELECT * FROM vw2
 999
 
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM vw
 
 connection con2
@@ -49,7 +49,7 @@ SELECT * FROM vw
 999
 
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM vw2
 
 connection con1
@@ -72,7 +72,7 @@ SELECT * FROM vw
 
 # the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM vw2
 ----
 db error: ERROR: Table with name vw2 does not exist!
@@ -81,7 +81,7 @@ Did you mean "vw"?
 
 # the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM vw2
 ----
 db error: ERROR: Table with name vw2 does not exist!

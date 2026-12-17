@@ -58,7 +58,7 @@ SELECT i, j, k FROM tbl ORDER BY ALL;
 3	30	2
 
 # Cannot update to the same PK value as another column.
-statement error duplicate key value
+statement error (23505) duplicate key value
 INSERT INTO tbl VALUES (3, 30, 2)
 ON CONFLICT (i) DO UPDATE SET i = i - 2;
 
@@ -77,7 +77,7 @@ select * from tbl;
 3	30	3
 
 # The ON CONFLICT does not refer to a column that's indexed on, so it's never true
-statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+statement error (42P10) The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
 insert into tbl VALUES
 	(3,5,1)
 ON CONFLICT (k) DO UPDATE SET k = excluded.k;

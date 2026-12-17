@@ -43,7 +43,7 @@ void ExpectInvalid(std::string_view conninfo, std::string_view reason) {
     (void)ParseConnInfo(conninfo, false);
     ADD_FAILURE() << "accepted: " << conninfo;
   } catch (const SqlException& ex) {
-    EXPECT_EQ(ex.message(), reason) << conninfo;
+    EXPECT_EQ(ex.Message(), reason) << conninfo;
   }
 }
 

@@ -66,16 +66,16 @@ SELECT * FROM record_subquery();
 a	b
 1	2
 
-statement error function result type must be record because of OUT parameters
+statement error (42P13) function result type must be record because of OUT parameters
 CREATE FUNCTION out_as_integer(OUT a INTEGER, OUT b INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT 1, 2';
 
-statement error function result type must be record because of OUT parameters
+statement error (42P13) function result type must be record because of OUT parameters
 CREATE FUNCTION out_as_setof(OUT a INTEGER, OUT b INTEGER) RETURNS SETOF INTEGER LANGUAGE sql AS 'SELECT 1, 2';
 
-statement error function result type must be integer because of OUT parameters
+statement error (42P13) function result type must be integer because of OUT parameters
 CREATE FUNCTION out_as_varchar(OUT a INTEGER) RETURNS VARCHAR LANGUAGE sql AS 'SELECT 1';
 
-statement error function result type must be integer because of OUT parameters
+statement error (42P13) function result type must be integer because of OUT parameters
 CREATE FUNCTION out_as_record(OUT a INTEGER) RETURNS record LANGUAGE sql AS 'SELECT 1';
 
 statement ok

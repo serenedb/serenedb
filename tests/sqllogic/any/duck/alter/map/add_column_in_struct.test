@@ -114,9 +114,9 @@ select * from test;
 ("{""(\\\\""(4,4,)\\\\"",\\\\""(2,2,)\\\\"")""}")
 
 # attempt to add a field to a map
-statement error Column "a" is not a struct - ALTER TABLE can only add fields to structs
+statement error (42804) Column "a" is not a struct - ALTER TABLE can only add fields to structs
 ALTER TABLE test ADD COLUMN s.a.not_key INTEGER
 
 # attempt to add the 'key' field to a map
-statement error Column "a" is not a struct - ALTER TABLE can only add fields to structs
+statement error (42804) Column "a" is not a struct - ALTER TABLE can only add fields to structs
 ALTER TABLE test ADD COLUMN s.a.key INTEGER

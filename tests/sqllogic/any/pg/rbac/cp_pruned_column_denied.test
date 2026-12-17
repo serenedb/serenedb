@@ -71,7 +71,7 @@ n
 
 # Direct reference to the ungranted column -> refused.
 connection c_ved4 user=prn_vedernikoff password=prn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT secret FROM prn_iceberg;
 ----
 db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
@@ -81,7 +81,7 @@ db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
 # The optimizer would drop secret (only av survives the outer projection), but
 # it is referenced in the subquery target list -> refused.
 connection c_ved5 user=prn_vedernikoff password=prn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT av FROM (SELECT av, secret FROM prn_iceberg) s;
 ----
 db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
@@ -91,7 +91,7 @@ db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
 # The wildcard expands to (id, av, secret); the outer query keeps only av, but
 # secret was referenced by the expansion -> refused.
 connection c_ved6 user=prn_vedernikoff password=prn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT s.av FROM (SELECT * FROM prn_iceberg) s;
 ----
 db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
@@ -99,7 +99,7 @@ db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
 
 # === C3: secret projected in a CTE, then pruned by the outer SELECT ===
 connection c_ved7 user=prn_vedernikoff password=prn_vedernikoff_pw
-statement error
+statement error (42501)
 WITH c AS (SELECT av, secret FROM prn_iceberg) SELECT av FROM c;
 ----
 db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
@@ -109,7 +109,7 @@ db error: ERROR: permission denied for table prn_iceberg<slt:ignore>
 # `secret != secret` is constant-false and the optimizer could fold it away
 # entirely, but secret is referenced -> refused.
 connection c_ved8 user=prn_vedernikoff password=prn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT av FROM prn_iceberg WHERE secret != secret;
 ----
 db error: ERROR: permission denied for table prn_iceberg<slt:ignore>

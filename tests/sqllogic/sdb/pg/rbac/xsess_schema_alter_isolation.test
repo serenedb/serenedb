@@ -66,7 +66,7 @@ GRANT CREATE ON SCHEMA xsai_s TO xsai_bob;
 
 
 connection c_owner user=xsai_owner password=xsai_owner_pw
-statement error
+statement error (42501)
 ALTER TABLE xsai_s.t OWNER TO xsai_bob;
 ----
 db error: ERROR: permission denied for schema xsai_s
@@ -177,7 +177,7 @@ f
 
 
 connection c_bob user=xsai_bob password=xsai_bob_pw
-statement error
+statement error (42501)
 CREATE TABLE xsai_s.t_bob (id int);
 ----
 db error: ERROR: permission denied for schema xsai_s
@@ -262,7 +262,7 @@ GRANT CREATE ON SCHEMA xsai_s TO xsai_bob;
 
 
 connection c_bob user=xsai_bob password=xsai_bob_pw
-statement error
+statement error (42501)
 CREATE TABLE xsai_s.t_bob2 (id int);
 ----
 db error: ERROR: permission denied for schema xsai_s
@@ -290,7 +290,7 @@ REVOKE CREATE ON SCHEMA xsai_s FROM xsai_bob;
 
 
 connection default
-statement error
+statement error (40001)
 GRANT USAGE ON SCHEMA xsai_s TO xsai_bob;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "xsai_s"

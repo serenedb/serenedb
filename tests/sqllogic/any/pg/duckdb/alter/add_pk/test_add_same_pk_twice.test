@@ -10,7 +10,7 @@ statement ok
 ALTER TABLE test ADD PRIMARY KEY (j)
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P16)
 ALTER TABLE test ADD PRIMARY KEY (i)
 ----
 <REGEX>:.*(multiple primary keys for table "test" are not allowed|table "test" can have only one primary key: PRIMARY KEY\(j\)).*
@@ -25,21 +25,21 @@ statement ok
 CREATE TABLE other (i INTEGER PRIMARY KEY, j INTEGER)
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P16)
 ALTER TABLE other ADD PRIMARY KEY (i, j)
 ----
 <REGEX>:.*(multiple primary keys for table "other" are not allowed|table "other" can have only one primary key: PRIMARY KEY\(i\)).*
 
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P16)
 ALTER TABLE other ADD PRIMARY KEY (i)
 ----
 <REGEX>:.*(multiple primary keys for table "other" are not allowed|table "other" can have only one primary key: PRIMARY KEY\(i\)).*
 
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P16)
 ALTER TABLE other ADD PRIMARY KEY (j)
 ----
 <REGEX>:.*(multiple primary keys for table "other" are not allowed|table "other" can have only one primary key: PRIMARY KEY\(i\)).*

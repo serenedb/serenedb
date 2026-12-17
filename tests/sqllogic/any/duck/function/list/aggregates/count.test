@@ -31,7 +31,7 @@ SELECT list_count(l) FROM lists
 NULL
 
 # incorrect usage
-statement error
+statement error (42883)
 select list_count()
 ----
 <REGEX>:.*does not support the supplied arguments.*

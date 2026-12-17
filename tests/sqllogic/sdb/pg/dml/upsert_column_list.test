@@ -14,31 +14,31 @@ statement ok
 CREATE TEMP TABLE ubn_t (i INT UNIQUE, j INT);
 
 
-statement error
+statement error (428C9)
 INSERT INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g ON CONFLICT (i) DO NOTHING;
 ----
 db error: ERROR: Cannot insert into a generated column "g"
 
 
-statement error
+statement error (428C9)
 INSERT INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g ON CONFLICT (i) DO UPDATE SET j = 0;
 ----
 db error: ERROR: Cannot insert into a generated column "g"
 
 
-statement error
+statement error (428C9)
 INSERT OR REPLACE INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g;
 ----
 db error: ERROR: Cannot insert into a generated column "g"
 
 
-statement error
+statement error (428C9)
 INSERT OR IGNORE INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g;
 ----
 db error: ERROR: Cannot insert into a generated column "g"
 
 
-statement error
+statement error (42703)
 INSERT INTO ubn_g BY NAME SELECT 1 AS i, 2 AS zz ON CONFLICT (i) DO UPDATE SET j = 0;
 ----
 db error: ERROR: Table "ubn_g" does not have a column with name "zz"
@@ -46,25 +46,25 @@ db error: ERROR: Table "ubn_g" does not have a column with name "zz"
 Did you mean: "g", "i", "j"
 
 
-statement error
+statement error (42701)
 INSERT INTO ubn_p BY NAME SELECT 1 AS i, 2 AS i;
 ----
 db error: ERROR: Duplicate column name "i" in INSERT
 
 
-statement error
+statement error (42701)
 INSERT INTO ubn_g BY NAME SELECT 1 AS i, 2 AS i ON CONFLICT (i) DO UPDATE SET j = 0;
 ----
 db error: ERROR: Duplicate column name "i" in INSERT
 
 
-statement error
+statement error (42701)
 INSERT OR REPLACE INTO ubn_g BY NAME SELECT 1 AS i, 2 AS i;
 ----
 db error: ERROR: Duplicate column name "i" in INSERT
 
 
-statement error
+statement error (42703)
 INSERT OR REPLACE INTO ubn_p (zz) SELECT 1;
 ----
 db error: ERROR: Table "ubn_p" does not have a column with name "zz"
@@ -72,61 +72,61 @@ db error: ERROR: Table "ubn_p" does not have a column with name "zz"
 Did you mean: "i", "j"
 
 
-statement error
+statement error (42701)
 INSERT OR REPLACE INTO ubn_p (i, i) SELECT 1, 2;
 ----
 db error: ERROR: Duplicate column name "i" in INSERT
 
 
-statement error
+statement error (42601)
 INSERT OR REPLACE INTO ubn_p (i) SELECT 7, 8;
 ----
 db error: ERROR: Column name/value mismatch for insert on "ubn_p": expected 1 columns but 2 values were supplied
 
 
-statement error
+statement error (42601)
 INSERT OR REPLACE INTO ubn_p SELECT 7, 8, 9;
 ----
 db error: ERROR: table "ubn_p" has 2 columns but 3 values were supplied
 
 
-statement error
+statement error (42601)
 INSERT OR REPLACE INTO ubn_g (i) SELECT 7, 8;
 ----
 db error: ERROR: Column name/value mismatch for insert on "ubn_g": expected 1 columns but 2 values were supplied
 
 
-statement error
+statement error (42601)
 INSERT OR REPLACE INTO ubn_g (i, j) VALUES (7);
 ----
 db error: ERROR: Column name/value mismatch for insert on "ubn_g": expected 2 columns but 1 values were supplied
 
 
-statement error
+statement error (428C9)
 INSERT OR REPLACE INTO ubn_g (i, g) VALUES (1, 4);
 ----
 db error: ERROR: Cannot insert a non-DEFAULT value into generated column "g"
 
 
-statement error
+statement error (428C9)
 INSERT OR REPLACE INTO ubn_s SELECT 1, 2, 3;
 ----
 db error: ERROR: Cannot insert into a generated column "s"
 
 
-statement error
+statement error (42601)
 INSERT OR IGNORE INTO ubn_p (i) SELECT 7, 8;
 ----
 db error: ERROR: Column name/value mismatch for insert on "ubn_p": expected 1 columns but 2 values were supplied
 
 
-statement error
+statement error (428C9)
 INSERT OR IGNORE INTO ubn_g (g) SELECT 4;
 ----
 db error: ERROR: Cannot insert into a generated column "g"
 
 
-statement error
+statement error (42703)
 INSERT INTO ubn_t (zz) SELECT 1 ON CONFLICT (i) DO NOTHING;
 ----
 db error: ERROR: Table "ubn_t" does not have a column with name "zz"
@@ -134,25 +134,25 @@ db error: ERROR: Table "ubn_t" does not have a column with name "zz"
 Did you mean: "i", "j"
 
 
-statement error
+statement error (42601)
 INSERT INTO ubn_t (i) SELECT 7, 8 ON CONFLICT (i) DO UPDATE SET j = 0;
 ----
 db error: ERROR: Column name/value mismatch for insert on "ubn_t": expected 1 columns but 2 values were supplied
 
 
-statement error
+statement error (42701)
 INSERT OR REPLACE INTO ubn_t (i, i) SELECT 1, 2;
 ----
 db error: ERROR: Duplicate column name "i" in INSERT
 
 
-statement error
+statement error (428C9)
 MERGE INTO ubn_g t USING (SELECT 1 AS i, 4 AS g) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT BY NAME;
 ----
 db error: ERROR: Cannot insert into a generated column "g"
 
 
-statement error
+statement error (428C9)
 MERGE INTO ubn_s t USING (SELECT 1 AS i, 2 AS j, 3 AS s) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT;
 ----
 db error: ERROR: Cannot insert into a generated column "s"

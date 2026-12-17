@@ -153,7 +153,7 @@ A <b>quick fox</b> runs ... Another <b>quick fox</b>
 
 # --- Bad options: unrecognized key ---
 
-statement error
+statement error (42601)
 SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER],
                     'NotARealOption=bar')
 ----
@@ -163,7 +163,7 @@ db error: ERROR: ts_highlight: option "notarealoption" not recognized
 # --- Bad options: typo near a real option ---
 # Damerau-Levenshtein distance pick suggests the closest match.
 
-statement error
+statement error (42601)
 SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER],
                     'MaxWord=10')
 ----
@@ -172,7 +172,7 @@ db error: ERROR: ts_highlight: option "maxword" not recognized, did you mean "ma
 
 # --- Bad options: non-numeric MaxWords (type-conversion fails) ---
 
-statement error
+statement error (42601)
 SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER],
                     'MaxWords=abc')
 ----
@@ -181,7 +181,7 @@ db error: ERROR: invalid value for ts_highlight parameter "maxwords": "abc"
 
 # --- Bad options: zero MaxWords (constraint fn rejects) ---
 
-statement error
+statement error (22023)
 SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER],
                     'MaxWords=0')
 ----
@@ -193,7 +193,7 @@ db error: ERROR: "maxwords" must be a positive integer
 # and the result is cached on the bind data. A column-derived opts
 # expression would silently fall through to defaults, so we refuse it.
 
-statement error
+statement error (42P10)
 SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER], opts)
 FROM (VALUES ('HighlightAll=true')) AS t(opts)
 ----
@@ -202,7 +202,7 @@ db error: ERROR: ts_highlight: options must be a constant expression
 
 # --- Bad offsets: odd-length array ---
 
-statement error
+statement error (22023)
 SELECT ts_highlight('foo bar', ARRAY[0::INTEGER, 3::INTEGER, 5::INTEGER])
 ----
 db error: ERROR: ts_highlight: offsets array must contain an even number of elements
@@ -211,7 +211,7 @@ db error: ERROR: ts_highlight: offsets array must contain an even number of elem
 # --- Offset validation: malformed/inconsistent input is rejected ---
 
 # Negative start
-statement error
+statement error (22023)
 SELECT ts_highlight('the quick brown fox',
                     ARRAY[(-5)::INTEGER, 10::INTEGER])
 ----
@@ -219,7 +219,7 @@ db error: ERROR: ts_highlight: malformed offset pair (start=4294967291, end=10);
 
 
 # start > end
-statement error
+statement error (22023)
 SELECT ts_highlight('the quick brown fox',
                     ARRAY[5::INTEGER, 3::INTEGER])
 ----
@@ -227,7 +227,7 @@ db error: ERROR: ts_highlight: malformed offset pair (start=5, end=3); expected 
 
 
 # start past document size
-statement error
+statement error (22023)
 SELECT ts_highlight('the quick brown fox',
                     ARRAY[100::INTEGER, 200::INTEGER])
 ----
@@ -246,7 +246,7 @@ a b c	(empty)	<b>a</b> b c
 # Out-of-order: must be sorted ascending by start. The diagnostic
 # reports both the offending start and its predecessor so callers can
 # pinpoint the bad pair.
-statement error
+statement error (22023)
 SELECT ts_highlight('the quick brown fox jumps over the lazy dog',
                     ARRAY[16::INTEGER, 19::INTEGER, 4::INTEGER, 9::INTEGER])
 ----
@@ -517,7 +517,7 @@ id	ts_highlight
 
 # Error: virtual-column form on a non-FTS-indexed scan.
 
-statement error
+statement error (22023)
 SELECT ts_highlight(body) FROM hl_docs WHERE body LIKE '%fox%'
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
@@ -527,7 +527,7 @@ db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-qu
 # The optimizer's rewrite reaches the SearchScan but there's no query to
 # propagate, so ts_offsets() materialization has nothing to mark.
 
-statement error
+statement error (22023)
 SELECT ts_highlight(body) FROM hl_docs_idx
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
@@ -538,7 +538,7 @@ db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-qu
 # rejects because the OFFSETS argument must resolve to an indexed
 # column.
 
-statement error
+statement error (22023)
 SELECT ts_highlight('arbitrary text')
 ----
 db error: ERROR: ts_offsets() first argument must be a column reference
@@ -876,7 +876,7 @@ ts_highlight
 the lazy dog sleeps
 
 # Non-foldable dict name -- must be a constant.
-statement error
+statement error (42P10)
 SELECT ts_highlight(name, 'body', ts_phrase('x'))
 FROM (VALUES ('hl_inplace_dict')) t(name)
 ----
@@ -884,7 +884,7 @@ db error: ERROR: ts_offsets(): dict must be a constant expression
 
 
 # Unknown dict resolves to an error at bind.
-statement error
+statement error (22023)
 SELECT ts_highlight('no_such_dict', 'body', ts_phrase('x'))
 ----
 db error: ERROR: ts_offsets(): text search dictionary not found: no_such_dict

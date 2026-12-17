@@ -30,7 +30,7 @@ std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 
 	if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	auto variable_name = input.GetConstant(0);
 	Value value;
@@ -44,7 +44,7 @@ std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
 std::unique_ptr<Expression> BindGetVariableExpression(FunctionBindExpressionInput &input) {
 	if (!input.bind_data) {
 		// unknown type
-		throw InternalException("input.bind_data should be set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("input.bind_data should be set"));
 	}
 	auto &bind_data = input.bind_data->Cast<GetVariableBindData>();
 	// emit a constant expression

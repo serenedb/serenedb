@@ -1,7 +1,6 @@
 #include "iresearch/parquet/decoder/rle_decoder.hpp"
 
 #include <algorithm>
-#include <stdexcept>
 
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
@@ -20,7 +19,8 @@ RLEDecoder::RLEDecoder(ColumnReader &reader) : reader(reader), decoded_data_buff
 
 void RLEDecoder::InitializePage() {
 	if (reader.Type().id() != LogicalTypeId::BOOLEAN) {
-		throw std::runtime_error("RLE encoding is only supported for boolean data");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RLE encoding is only supported for boolean data"));
 	}
 	auto &block = reader.block;
 	block->inc(sizeof(uint32_t));

@@ -17,7 +17,7 @@ statement ok
 SET sdb_faults = 'search_feed_pending_fails';
 
 
-statement error intentional debug error
+statement error (XX000) intentional debug error
 INSERT INTO commit_fail_docs SELECT i, 'late' FROM range(500, 600) t(i);
 
 

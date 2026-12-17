@@ -95,7 +95,7 @@ FROM test AS t MATCH_RECOGNIZE(
 ) AS s
 
 connection #
-statement error
+statement error (42601)
 SELECT COUNT(*)
 FROM test AS t MATCH_RECOGNIZE(
     MEASURES A.v AS a_val

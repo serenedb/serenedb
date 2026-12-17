@@ -321,7 +321,7 @@ l	t
 1	integer
 
 onlyif serenedb
-query error
+query error (23514)
 SELECT lag(v, 1, -5) OVER (ORDER BY id) AS l, pg_typeof(lag(v, 1, -5) OVER (ORDER BY id)) AS t FROM t_cmp ORDER BY id;
 ----
 db error: ERROR: value for domain d_cmp_pos violates check constraint "d_cmp_pos_check"
@@ -358,5 +358,5 @@ n	t
 3	integer
 
 onlyif serenedb
-statement error db error: ERROR: value for domain d_cmp_pos violates check constraint "d_cmp_pos_check"
+statement error (23514) db error: ERROR: value for domain d_cmp_pos violates check constraint "d_cmp_pos_check"
 WITH RECURSIVE r(n) AS (SELECT 1::d_cmp_pos UNION ALL SELECT n - 2 FROM r WHERE n > -3) SELECT n FROM r;

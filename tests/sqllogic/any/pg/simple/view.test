@@ -74,7 +74,7 @@ ivansolo2003	1337	extra	555
 
 
 skipif serenedb # TODO(Pasha) better column names
-query error
+query error (42702)
 CREATE VIEW chinchopa AS
 SELECT pudge
 FROM
@@ -90,7 +90,7 @@ CREATE VIEW pudge AS
 SELECT 1 as hero;
 
 
-query error
+query error (42P07)
 CREATE VIEW pudge AS
 SELECT 2 as hero;
 ----
@@ -102,14 +102,14 @@ CREATE TABLE chinchopa (id INT);
 
 
 skipif serenedb
-query error
+query error (42809)
 CREATE OR REPLACE VIEW chinchopa AS SELECT 1;
 ----
 db error: ERROR: "chinchopa" is not a view
 
 
 skipif postgres
-query error
+query error (42809)
 CREATE OR REPLACE VIEW chinchopa AS SELECT 1;
 ----
 db error: ERROR: Existing object "chinchopa" is of type Table, trying to replace with type View
@@ -141,7 +141,7 @@ statement ok
 DROP VIEW vedernikoff_view CASCADE;
 
 
-query error
+query error (42P01)
 SELECT * FROM vedernikoff_view;
 
 
@@ -185,7 +185,7 @@ babsky
 
 
 skipif serenedb # TODO(Pasha) better column names
-query error
+query error (42702)
 CREATE VIEW arelav AS
 SELECT deadinside
 FROM
@@ -197,7 +197,7 @@ db error: ERROR: column reference "deadinside" is ambiguous
 
 
 skipif serenedb # TODO(Pasha) better column names
-statement error
+statement error (42701)
 CREATE VIEW bipolar_vedernikoff AS
 SELECT 1, 1;
 ----
@@ -243,6 +243,6 @@ keyingout
 8
 
 
-statement error
+statement error (42P02)
 CREATE OR REPLACE VIEW vedernikoff AS
 SELECT 'CUDA TEACHER', $1::integer;

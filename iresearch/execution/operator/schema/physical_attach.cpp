@@ -34,8 +34,9 @@ SourceResultType PhysicalAttach::GetDataInternal(ExecutionContext &context, Data
 		if (!external_resource.reference_name.empty()) {
 			auto instance = ExternalResourcesManager::Get(context.client).Lookup(external_resource.reference_name);
 			if (!instance) {
-				throw InvalidInputException("no external resource named \"%s\" is registered",
-				                            external_resource.reference_name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+				                ERR_MSG("no external resource named \"", external_resource.reference_name,
+				                        "\" is registered"));
 			}
 			// Resolve the current endpoint from the registered handle (status); bind no deleter. Record the
 			// borrow so DESTROY refuses while this attachment is still pointing at the resource.

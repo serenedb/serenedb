@@ -16,5 +16,5 @@ NULL
 {-2147483648,2147483647}
 {3,5}
 
-statement error Cannot cast list with length 0 to array with length 2
+statement error (2202E) Cannot cast list with length 0 to array with length 2
 SELECT CAST(test_vector AS INT[2]) AS a FROM test_vector_types(NULL::INTEGER[])

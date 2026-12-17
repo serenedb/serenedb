@@ -33,10 +33,10 @@ SELECT a FROM parquet_scan(['${__TEST_DIR__}/evolution_2.parquet', '${__TEST_DIR
 84
 
 # reading either b or c results in an error, since the name is not present in both files
-statement error
+statement error (42703)
 SELECT b FROM '${__TEST_DIR__}/evolution_*.parquet' ORDER BY 1
 
-statement error
+statement error (22P04)
 SELECT c FROM '${__TEST_DIR__}/evolution_*.parquet' ORDER BY 1
 
 # we can also do this with COPY
@@ -44,7 +44,7 @@ statement ok
 CREATE TABLE copy_test(a INT, b INT);
 
 # if we copy from both files, we run into a schema mismatch in the files themselves (name differences)
-statement error schema mismatch
+statement error (22P04) schema mismatch
 COPY copy_test FROM '${__TEST_DIR__}/evolution_*.parquet'
 
 # copying from one file works, however
@@ -68,7 +68,7 @@ SELECT a FROM '${__TEST_DIR__}/evolution_*.parquet' ORDER BY 1
 84
 
 # reading either b results in an error, however, since we can't cast from 'hello' to integer
-statement error
+statement error (22P02)
 SELECT b FROM parquet_scan(['${__TEST_DIR__}/evolution_1.parquet', '${__TEST_DIR__}/evolution_2.parquet']) ORDER BY 1
 
 # if we flip the order of the reads we can read b
@@ -92,7 +92,7 @@ SELECT a FROM '${__TEST_DIR__}/evolution_*.parquet' ORDER BY 1
 {84}
 
 # reading either b results in an error, however, since we can't cast from 'hello' to integer
-statement error
+statement error (22P02)
 SELECT b FROM parquet_scan(['${__TEST_DIR__}/evolution_1.parquet', '${__TEST_DIR__}/evolution_2.parquet']) ORDER BY 1
 
 # if we flip the order of the reads we can read b

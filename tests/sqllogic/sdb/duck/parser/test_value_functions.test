@@ -38,7 +38,7 @@ SELECT ${value_function}
 endloop
 
 # serened's message names the column folded to lower case, userrr
-statement error userrr
+statement error (42703) userrr
 SELECT useRrr
 
 # value function in having

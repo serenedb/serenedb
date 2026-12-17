@@ -218,7 +218,7 @@ admin_option	inherit_option	set_option
 f	f	t
 
 
-statement error
+statement error (42704)
 GRANT SELECT ON rspec_s.bt TO "current_user";
 ----
 db error: ERROR: role "current_user" does not exist

@@ -130,7 +130,8 @@ CopyFileWriter::CopyFileWriter(ClientContext &context, FileSystem &fs, const std
       stream_compressed(!pieced && compression != FileCompressionType::UNCOMPRESSED),
       separator(std::move(separator_p)) {
 	if (level && !pieced) {
-		throw InvalidInputException("COMPRESSION_LEVEL needs a gzip or zstd compressed file: %s", path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("COMPRESSION_LEVEL needs a gzip or zstd compressed file: ", path));
 	}
 	file =
 	    OpenCopyFile(context, fs, path, pieced ? FileCompressionType::UNCOMPRESSED : compression, async_local_writes);

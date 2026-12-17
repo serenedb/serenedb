@@ -40,5 +40,5 @@ SELECT MAP { [i]: [i + 1] } FROM range(5) t(i);
 {"({3},{4})"}
 {"({4},{5})"}
 
-statement error Map keys can not be NULL
+statement error (22004) Map keys can not be NULL
 SELECT MAP { NULL: 'a' || i } FROM range(5) t(i);

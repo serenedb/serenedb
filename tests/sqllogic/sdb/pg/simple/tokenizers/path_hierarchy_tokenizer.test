@@ -5,7 +5,7 @@ control substitution on
 
 # --- Delimiter option not applicable to other tokenizers ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY path_err1 AS
     split_text(delimiter := '/')
 ----
@@ -15,7 +15,7 @@ HINT: known names: case, break
 
 # --- Replacement option not applicable to other tokenizers ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY path_err2 AS
     split_text(replacement := '-')
 ----
@@ -25,7 +25,7 @@ HINT: known names: case, break
 
 # --- Reverse option not applicable to other tokenizers ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY path_err3 AS
     split_text(reverse := true)
 ----
@@ -35,7 +35,7 @@ HINT: known names: case, break
 
 # --- Skip option not applicable to other tokenizers ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY path_err4 AS
     split_text(skip := 1)
 ----

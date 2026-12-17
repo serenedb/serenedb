@@ -39,6 +39,7 @@
 
 #include "cloud/environment.hpp"
 #include "network/http_server.hpp"
+#include "tests_shared.hpp"
 
 namespace irs::aws {
 namespace {
@@ -296,7 +297,8 @@ TEST_F(AwsCredentialsTest, AsksTheContainerEndpoint) {
   try {
     Fetch({.chain = "container"});
     FAIL();
-  } catch (const duckdb::InvalidConfigurationException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode, ERRCODE_INVALID_PARAMETER_VALUE);
     EXPECT_TRUE(absl::StrContains(error.what(), "AWS_CONTAINER_CREDENTIALS"));
   }
   env.Set("AWS_CONTAINER_CREDENTIALS_FULL_URI", server.Url("/v2/creds"));
@@ -396,7 +398,8 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
            .profile = "mid",
            .assume_role_arn = "arn:aws:iam::1:role/other"});
     FAIL();
-  } catch (const duckdb::InvalidInputException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode, ERRCODE_INVALID_PARAMETER_VALUE);
     EXPECT_TRUE(absl::StrContains(error.what(), "Ambiguous role arn"));
   }
   env.Set("AWS_ACCESS_KEY_ID", "key-env");
@@ -411,8 +414,9 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   EXPECT_EQ(credentials->access_key_id, "key-direct");
   ASSERT_EQ(requests.size(), 1);
   EXPECT_TRUE(requests[0].starts_with("direct by key-env/")) << requests[0];
-  EXPECT_THROW(Fetch({.chain = "sts"}), duckdb::InvalidConfigurationException);
-  EXPECT_THROW(Fetch({.chain = "env;nonsense"}), duckdb::InvalidInputException);
+  ASSERT_SQL_ERROR(Fetch({.chain = "sts"}), ERRCODE_INVALID_PARAMETER_VALUE);
+  ASSERT_SQL_ERROR(Fetch({.chain = "env;nonsense"}),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
   EXPECT_EQ(Fetch({.chain = " env ; config "})->access_key_id, "key-env");
 }
 

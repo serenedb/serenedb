@@ -29,21 +29,21 @@ avo_t	postgres
 avo_v	avo_r
 
 
-statement error
+statement error (42809)
 ALTER VIEW avo_t OWNER TO avo_r;
 ----
 db error: ERROR: "avo_t" is not a view
 
 
 onlyif postgres
-statement error
+statement error (42P01)
 ALTER VIEW avo_missing OWNER TO avo_r;
 ----
 db error: ERROR: relation "avo_missing" does not exist
 
 
 skipif postgres
-statement error
+statement error (42P01)
 ALTER VIEW avo_missing OWNER TO avo_r;
 ----
 db error: ERROR: View with name avo_missing does not exist!

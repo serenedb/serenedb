@@ -21,11 +21,11 @@ INSERT
   COLUMN_DATA_SCAN (est=1)
 
 
-query error db error: ERROR: table "t" has 2 columns but 1 values were supplied
+query error (42601) db error: ERROR: table "t" has 2 columns but 1 values were supplied
 EXPLAIN (FORMAT compact) INSERT INTO t VALUES ('text');
 
 
-statement error
+statement error (42701)
 INSERT INTO t (c2, c2) VALUES (1, 4);
 ----
 db error: ERROR: Duplicate column name "c2" in INSERT

@@ -6,13 +6,13 @@ SELECT count(*) FROM glob('no_such_file.csv');
 ----
 0
 
-statement error
+statement error (42703)
 SELECT count(*) FROM glob(no_such_file);
 ----
 db error: ERROR: Referenced column "no_such_file" not found in FROM clause!
 
 
-statement error
+statement error (42704)
 SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
 ----
 db error: ERROR: unrecognized configuration parameter "table_function_identifier_conversion"

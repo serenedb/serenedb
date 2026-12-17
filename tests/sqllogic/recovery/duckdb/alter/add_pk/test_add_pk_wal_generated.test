@@ -56,7 +56,7 @@ statement ok
 INSERT INTO t_lead(a) VALUES (3);
 
 # DUCKDB_ERROR: <REGEX>:.*Duplicate key "a: 1" violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO t_lead(a) VALUES (1);
 
 
@@ -70,7 +70,7 @@ statement ok
 INSERT INTO t_mid(a, c) VALUES (3, 30);
 
 # DUCKDB_ERROR: <REGEX>:.*Duplicate key "c: 10" violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO t_mid(a, c) VALUES (4, 10);
 
 
@@ -78,5 +78,5 @@ statement ok
 INSERT INTO t_uq(a) VALUES (2);
 
 # DUCKDB_ERROR: <REGEX>:.*Duplicate key "a: 1" violates unique constraint.*
-statement error
+statement error (23505)
 INSERT INTO t_uq(a) VALUES (1);

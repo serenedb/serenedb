@@ -35,7 +35,6 @@
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/enums/database_modification_type.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -682,7 +681,7 @@ void ClusterCatalog::PrepareDatabaseAlter(
       ConnectionContext::Get(transaction.GetContext()).GetDatabaseId() ==
         database->oid) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("cannot disallow connections for current database"));
   }
 }
@@ -708,6 +707,7 @@ void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
       alter.null_password = true;
       alter.password.clear();
       ConnectionContext::Get(context).AddNotice(
+        irs::pg::NoticeLevel::Notice,
         SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
                        ERR_MSG("MD5 password cleared because of role rename")));
     }
@@ -857,6 +857,9 @@ void ClusterCatalog::DropRole(duckdb::CatalogTransaction transaction,
     auto role = _roles.Get(transaction, name);
     if (!role) {
       if (info.if_not_found == duckdb::OnEntryNotFound::RETURN_NULL) {
+        context.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION,
+                           absl::StrCat("role \"", name.GetIdentifierName(),
+                                        "\" does not exist, skipping"));
         continue;
       }
       THROW_SQL_ERROR(
@@ -965,7 +968,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateDatabase(
               "\" already exists"));
   }
   SDB_IF_FAILURE("unable_to_create") {
-    THROW_SQL_ERROR(ERR_MSG("internal error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("internal error"));
   }
   AttachDatabaseCatalog(transaction.GetContext(), database,
                         DirectoryOf(transaction, database),
@@ -1079,6 +1083,10 @@ void ClusterCatalog::DropTablespace(duckdb::CatalogTransaction transaction,
   const auto& name = info.GetQualifiedName().Name();
   if (info.if_not_found != duckdb::OnEntryNotFound::THROW_EXCEPTION &&
       !_tablespaces.Get(transaction, name)) {
+    transaction.GetContext().NoticeUser(
+      ERRCODE_SUCCESSFUL_COMPLETION,
+      absl::StrCat("tablespace \"", name.GetIdentifierName(),
+                   "\" does not exist, skipping"));
     return;
   }
   auto& tablespace = Tablespace(transaction, name);

@@ -411,7 +411,7 @@ void AsyncWriteQueue::Flush() {
 void AsyncWriteQueue::VerifyDrained() const {
 	if (!pending_requests.empty() || pending_bytes != 0 || in_flight_bytes != 0 || active_tasks != 0 ||
 	    pending_tasks != 0 || scheduled_pending_bytes != 0 || !pending_task_bytes.empty()) {
-		throw InternalException("AsyncWriteQueue still owns submitted writes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AsyncWriteQueue still owns submitted writes"));
 	}
 }
 
@@ -489,7 +489,7 @@ void AsyncWriteQueue::AbortWrites() {
 
 void AsyncWriteQueue::VerifyOpen() const {
 	if (closed) {
-		throw InternalException("Cannot use closed AsyncWriteQueue");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot use closed AsyncWriteQueue"));
 	}
 }
 
@@ -533,7 +533,8 @@ ManagedAsyncWriteQueue::AccountedWriteAdoption
 ManagedAsyncWriteQueue::TryAdoptAccountedWrite(AsyncWriteRequest &request, ErrorData &error) {
 	try {
 		if (!write_queue->IsAsync()) {
-			throw InternalException("Accounted async writes require an asynchronous write queue");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Accounted async writes require an asynchronous write queue"));
 		}
 		RethrowTaskError();
 
@@ -541,7 +542,7 @@ ManagedAsyncWriteQueue::TryAdoptAccountedWrite(AsyncWriteRequest &request, Error
 		absl::MutexLock guard(lock);
 		VerifyOpen();
 		if (external_pending_bytes < request_size) {
-			throw InternalException("Accounted async write exceeds externally tracked bytes");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Accounted async write exceeds externally tracked bytes"));
 		}
 		pending_writes.emplace_back(std::move(request), request_size);
 		external_pending_bytes -= request_size;
@@ -748,7 +749,8 @@ void ManagedAsyncWriteQueue::WaitAll() {
 				break;
 			}
 			if (pending_writes.empty() && pending_bytes == 0 && submitted_bytes == 0 && submitted_requests == 0) {
-				throw InternalException("ManagedAsyncWriteQueue still tracks external pending writes");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("ManagedAsyncWriteQueue still tracks external pending writes"));
 			}
 		}
 	} catch (...) {
@@ -765,7 +767,7 @@ void ManagedAsyncWriteQueue::WaitAll() {
 void ManagedAsyncWriteQueue::VerifyDrained() const {
 	if (!pending_writes.empty() || pending_bytes != 0 || external_pending_bytes != 0 || submitted_bytes != 0 ||
 	    submitted_requests != 0) {
-		throw InternalException("ManagedAsyncWriteQueue still owns registered writes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ManagedAsyncWriteQueue still owns registered writes"));
 	}
 }
 
@@ -892,7 +894,7 @@ void ManagedAsyncWriteQueue::RethrowTaskError() {
 
 void ManagedAsyncWriteQueue::VerifyOpen() const {
 	if (closed) {
-		throw InternalException("Cannot use closed ManagedAsyncWriteQueue");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot use closed ManagedAsyncWriteQueue"));
 	}
 }
 
@@ -1515,7 +1517,8 @@ void ManagedAsyncWriteStreamQueue::WaitAll(BatchDrainMode batch_drain_mode) {
 void ManagedAsyncWriteStreamQueue::VerifyDrained() const {
 	if (batch_depth != 0 || !pending_writes.empty() || pending_bytes != 0 || submitted_bytes != 0 ||
 	    submitted_requests != 0) {
-		throw InternalException("ManagedAsyncWriteStreamQueue still owns registered writes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ManagedAsyncWriteStreamQueue still owns registered writes"));
 	}
 }
 
@@ -1638,30 +1641,30 @@ void ManagedAsyncWriteStreamQueue::RethrowTaskError() {
 
 idx_t ManagedAsyncWriteStreamQueue::ValidateRegistrationOffset(idx_t offset, idx_t write_size) const {
 	if (offset != next_registration_offset) {
-		throw InternalException(
-		    "ManagedAsyncWriteStreamQueue only supports contiguous writes: expected offset %llu, got %llu",
-		    next_registration_offset, offset);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ManagedAsyncWriteStreamQueue only supports contiguous writes: expected offset ",
+		                        next_registration_offset, ", got ", offset));
 	}
 	return NextWriteOffset(offset, write_size);
 }
 
 void ManagedAsyncWriteStreamQueue::VerifyOpen() const {
 	if (closed) {
-		throw InternalException("Cannot use closed ManagedAsyncWriteStreamQueue");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot use closed ManagedAsyncWriteStreamQueue"));
 	}
 }
 
 void ManagedAsyncWriteStreamQueue::VerifyContiguousWrite(const PendingWrite &write, idx_t expected_offset) const {
 	if (write.offset != expected_offset) {
-		throw InternalException(
-		    "ManagedAsyncWriteStreamQueue only supports contiguous writes: expected offset %llu, got %llu",
-		    expected_offset, write.offset);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ManagedAsyncWriteStreamQueue only supports contiguous writes: expected offset ",
+		                        expected_offset, ", got ", write.offset));
 	}
 }
 
 idx_t ManagedAsyncWriteStreamQueue::NextWriteOffset(idx_t offset, idx_t write_size) const {
 	if (write_size > NumericLimits<idx_t>::Maximum() - offset) {
-		throw InternalException("ManagedAsyncWriteStreamQueue write offset overflow");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ManagedAsyncWriteStreamQueue write offset overflow"));
 	}
 	return offset + write_size;
 }

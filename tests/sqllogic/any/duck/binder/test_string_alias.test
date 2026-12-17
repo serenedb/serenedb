@@ -10,7 +10,7 @@ statement ok
 SELECT i AS 'hello world' FROM integers
 
 # without an AS clause this does not work
-statement error
+statement error (42704)
 SELECT i 'hello world' FROM integers
 ----
 <REGEX>:.*does not exist.*
@@ -28,5 +28,5 @@ statement ok
 SELECT "hello world".i FROM integers AS 'hello world'
 
 # but not without the AS clause
-statement error syntax error
+statement error (42601) syntax error
 SELECT "hello world".i FROM integers 'hello world'

@@ -370,34 +370,34 @@ SELECT TRY_CAST(col1 AS INT[]) FROM try_cast_tbl;
 #               Syntax error checking
 # ---------------------------------------------------
 
-statement error
+statement error (22P02)
 SELECT CAST('{[3]}' AS INT[]);
 
-statement error
+statement error (22P02)
 SELECT CAST('Hello World' AS INT[]);
 
-statement error
+statement error (22P02)
 SELECT CAST('[3]]' AS INT[]);
 
-statement error
+statement error (22P02)
 SELECT CAST('[3],[[]' AS INT[][]);
 
-statement error
+statement error (22P02)
 SELECT CAST('[3], [[1]]' AS INT[][]);
 
-statement error
+statement error (22P02)
 SELECT CAST('[[3 1]]' AS INT[][]);
 
-statement error
+statement error (22P02)
 SELECT CAST('[[3,, 1]]' AS INT[][]);
 
-statement error
+statement error (22P02)
 SELECT CAST('[[3], [[5], [4]]' AS INT[][]);
 
-statement error
+statement error (22P02)
 SELECT CAST('][3]' AS INT[]);
 
-statement error
+statement error (22P02)
 SELECT CAST('[[[[[]][3][[]][][[[][]]]]]' AS INT[][][][]);
 
 #               Test WHERE clause
@@ -518,7 +518,7 @@ COPY (
 	) tbl(id, v)
 ) TO '${__TEST_DIR__}/issue_23373_uuid_list.csv' (HEADER true, NULLSTR '\N');
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 SELECT id, v FROM read_csv('${__TEST_DIR__}/issue_23373_uuid_list.csv', columns={'id':'BIGINT','v':'UUID[]'}, header=true, delim=',', quote='"', escape='"', nullstr='\N');
 
 #              Escape tests
@@ -531,11 +531,11 @@ select '[{"bar":"\""}]'::VARCHAR[];
 ----
 {"{\\"bar\\":\\"\\\\\\"\\"}"}
 
-statement error
+statement error (22P02)
 select '[{"bar":"\\""}]'::VARCHAR[];
 
 # Unescaped doublequote ends the quote early, leaving an uneven amount of `"`, causing an error
-statement error
+statement error (22P02)
 select '[{"bar":"\\""}]'::STRUCT(bar VARCHAR)[];
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(bar VARCHAR)[]<slt:ignore>

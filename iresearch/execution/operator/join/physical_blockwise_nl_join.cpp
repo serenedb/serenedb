@@ -144,7 +144,7 @@ std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(Executi
 		result->intermediate_chunk.Initialize(Allocator::DefaultAllocator(), intermediate_types);
 	}
 	if (join_type == JoinType::RIGHT_ANTI || join_type == JoinType::RIGHT_SEMI) {
-		throw NotImplementedException("physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented"));
 	}
 	return std::move(result);
 }

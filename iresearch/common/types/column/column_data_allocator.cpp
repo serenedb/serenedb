@@ -41,7 +41,7 @@ ColumnDataAllocator::ColumnDataAllocator(ClientContext &context, ColumnDataAlloc
 		alloc.allocator = &Allocator::Get(context);
 		break;
 	default:
-		throw InternalException("Unrecognized column data allocator type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized column data allocator type"));
 	}
 }
 
@@ -59,7 +59,7 @@ ColumnDataAllocator::ColumnDataAllocator(ColumnDataAllocator &other) {
 		alloc.allocator = other.alloc.allocator;
 		break;
 	default:
-		throw InternalException("Unrecognized column data allocator type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized column data allocator type"));
 	}
 }
 
@@ -135,7 +135,7 @@ void ColumnDataAllocator::AssignPointer(uint32_t &block_id, uint32_t &offset, da
 		block_id = uint32_t(pointer_value & 0xFFFFFFFF);
 		offset = uint32_t(pointer_value >> 32);
 	} else {
-		throw InternalException("ColumnDataCollection: Architecture not supported!?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ColumnDataCollection: Architecture not supported!?"));
 	}
 }
 
@@ -199,7 +199,7 @@ void ColumnDataAllocator::AllocateData(idx_t size, uint32_t &block_id, uint32_t 
 		AllocateMemory(size, block_id, offset, chunk_state);
 		break;
 	default:
-		throw InternalException("Unrecognized allocator type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized allocator type"));
 	}
 }
 
@@ -247,7 +247,7 @@ data_ptr_t ColumnDataAllocator::GetDataPointer(ChunkManagementState &state, uint
 			uintptr_t pointer_value = (uintptr_t(offset) << 32) | uintptr_t(block_id);
 			return (data_ptr_t)pointer_value; // NOLINT - convert from pointer value back to pointer
 		} else {
-			throw InternalException("ColumnDataCollection: Architecture not supported!?");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ColumnDataCollection: Architecture not supported!?"));
 		}
 	}
 	D_ASSERT(state.handles.find(block_id) != state.handles.end());
@@ -303,7 +303,8 @@ std::shared_ptr<DatabaseInstance> ColumnDataAllocator::GetDatabase() const {
 	}
 	auto db = managed_result_set.GetDatabase();
 	if (!db) {
-		throw ConnectionException("Trying to access a query result after the database instance has been closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST),
+		                ERR_MSG("Trying to access a query result after the database instance has been closed"));
 	}
 	return db;
 }
@@ -317,7 +318,7 @@ Allocator &ColumnDataAllocator::GetAllocator() {
 
 BufferManager &ColumnDataAllocator::GetBufferManager() {
 	if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
-		throw InternalException("cannot obtain the buffer manager for in memory allocations");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("cannot obtain the buffer manager for in memory allocations"));
 	}
 	return *alloc.buffer_manager;
 }
@@ -350,7 +351,8 @@ std::shared_ptr<BlockHandle> BlockMetaData::GetHandle() const {
 	}
 	auto res = weak_handle.lock();
 	if (!res) {
-		throw ConnectionException("Trying to access a query result after the database instance has been closed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST),
+		                ERR_MSG("Trying to access a query result after the database instance has been closed"));
 	}
 	return res;
 }

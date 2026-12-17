@@ -41,9 +41,11 @@ BoundStatement Binder::BindNode(QueryNode &node) {
 		if (IsSideEffectingQueryNode(cte_type)) {
 			if (parent && !cte.second->is_trigger_generated) {
 				if (cte_type == QueryNodeType::COPY_QUERY_NODE) {
-					throw BinderException("WITH clause containing a COPY statement must be at the top level");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("WITH clause containing a COPY statement must be at the top level"));
 				}
-				throw BinderException("WITH clause containing a data-modifying statement must be at the top level");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("WITH clause containing a data-modifying statement must be at the top level"));
 			}
 		}
 		if (IsDMLQueryNode(cte_type)) {
@@ -81,7 +83,7 @@ BoundStatement Binder::BindNode(QueryNode &node) {
 		result = current_binder.get().BindNode(node.Cast<CopyQueryNode>());
 		break;
 	default:
-		throw InternalException("Unsupported query node type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported query node type"));
 	}
 	for (idx_t i = bound_ctes.size(); i > 0; i--) {
 		auto &finish_binder = i == 1 ? *this : *bound_ctes[i - 2].child_binder;
@@ -93,9 +95,9 @@ BoundStatement Binder::BindNode(QueryNode &node) {
 		for (auto &entry : properties.modified_databases) {
 			auto db = manager.GetDatabase(context, entry.first);
 			if (db && !db->GetCatalog().SupportsMultipleDMLCTEs()) {
-				throw BinderException("Multiple DML statements in a single WITH clause are not supported for "
-				                      "database %s",
-				                      entry.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Multiple DML statements in a single WITH clause are not supported for database ",
+				                        SQLQuotedIdentifier::ToString(entry.first)));
 			}
 		}
 	}

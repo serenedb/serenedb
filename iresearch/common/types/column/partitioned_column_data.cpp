@@ -21,7 +21,7 @@ std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
 	case PartitionedColumnDataType::RADIX:
 		return std::make_unique<RadixPartitionedColumnData>(Cast<RadixPartitionedColumnData>());
 	default:
-		throw NotImplementedException("CreateShared for this type of PartitionedColumnData");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CreateShared for this type of PartitionedColumnData"));
 	}
 }
 
@@ -77,7 +77,7 @@ void PartitionedColumnData::BuildPartitionSel(PartitionedColumnDataAppendState &
 
 template <class MAP_TYPE>
 MAP_TYPE &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &) {
-	throw InternalException("Unknown MAP_TYPE for PartitionedTupleDataGetMap");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown MAP_TYPE for PartitionedTupleDataGetMap"));
 }
 
 template <>
@@ -113,7 +113,7 @@ void PartitionedColumnData::BuildPartitionSel(PartitionedColumnDataAppendState &
 		partition_entries[*ConstantVector::GetData<idx_t>(state.partition_indices)] = list_entry_t(0, append_count);
 		break;
 	default:
-		throw InternalException("Unexpected VectorType in PartitionedTupleData::Append");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected VectorType in PartitionedTupleData::Append"));
 	}
 
 	// Early out: check if everything belongs to a single partition

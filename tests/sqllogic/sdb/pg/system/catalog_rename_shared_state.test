@@ -34,7 +34,7 @@ statement ok
 ALTER TABLE crs.t RENAME TO t2;
 
 connection s2
-statement error
+statement error (55006)
 ALTER TABLE crs.t RENAME TO t3;
 ----
 db error: ERROR: table "t" is being changed by another transaction
@@ -107,7 +107,7 @@ statement ok
 ALTER INDEX crs.i RENAME TO i2;
 
 connection s2
-statement error
+statement error (40001)
 ALTER INDEX crs.i RENAME TO i3;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "i"
@@ -148,7 +148,7 @@ statement ok
 CREATE INDEX i4 ON crs.t2 (id, v);
 
 connection s1
-statement error
+statement error (55006)
 ALTER TABLE crs.t2 RENAME TO t5;
 ----
 db error: ERROR: table "t2" is being changed by another transaction
@@ -168,7 +168,7 @@ statement ok
 ALTER TABLE crs.t2 RENAME TO t5;
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX i5 ON crs.t2 (id);
 ----
 db error: ERROR: table "t2" is being changed by another transaction

@@ -6,7 +6,7 @@ statement ok
 create table my_table as select * exclude(small_enum, medium_enum, large_enum) from test_all_types();
 
 # should error, not crash
-statement error
+statement error (42P01)
 FROM main.my_table ref_0
   INNER JOIN
       main.my_table AS ref_1

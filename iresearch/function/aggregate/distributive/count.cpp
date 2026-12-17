@@ -19,10 +19,12 @@ struct BaseCountFunction {
 	static void RepeatedCombine(const STATE &source, STATE &target, AggregateInputData &, idx_t count) {
 		STATE repeated_count;
 		if (!TryMultiplyOperator::Operation(source, static_cast<STATE>(count), repeated_count)) {
-			throw OutOfRangeException("Overflow in repeated aggregate state combine");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in repeated aggregate state combine"));
 		}
 		if (!TryAddOperator::Operation(target, repeated_count, target)) {
-			throw OutOfRangeException("Overflow in repeated aggregate state combine");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in repeated aggregate state combine"));
 		}
 	}
 

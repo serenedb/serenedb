@@ -242,8 +242,7 @@ public:
 					for (auto &manifest_entry : entries) {
 						auto &data_file = manifest_entry.data_file;
 						if (data_file.content == IcebergManifestEntryContentType::EQUALITY_DELETES) {
-							throw InvalidInputException(
-							    "Can't convert a table with equality deletes to a DuckLake table");
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Can't convert a table with equality deletes to a DuckLake table"));
 						}
 
 						if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
@@ -569,9 +568,9 @@ public:
 			for (auto &table_uuid : item.table_uuids) {
 				auto table_it = tables.find(table_uuid);
 				if (table_it == tables.end()) {
-					throw InternalException(
-					    "Corrupt snapshot detected, created/modified table '%s' but no table with that uuid exists",
-					    table_uuid);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+					                ERR_MSG("Corrupt snapshot detected, created/modified table '", table_uuid,
+					                        "' but no table with that uuid exists"));
 				}
 				auto &table = table_it->second;
 				auto table_id = table.table_id.GetIndex();
@@ -715,7 +714,7 @@ static std::unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &contex
 	auto &catalog = Catalog::GetCatalog(context, Identifier(input_string));
 	auto catalog_type = catalog.GetCatalogType();
 	if (catalog_type != "iceberg") {
-		throw InvalidInputException("First parameter must be the name of an attached Iceberg catalog");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("First parameter must be the name of an attached Iceberg catalog"));
 	}
 	auto &iceberg_catalog = catalog.Cast<IcebergCatalog>();
 	auto &schema_set = iceberg_catalog.GetSchemas();
@@ -727,11 +726,11 @@ static std::unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &contex
 		if (loption == "skip_tables") {
 			auto &type = kv.second.type();
 			if (kv.second.IsNull() || type.id() != LogicalTypeId::LIST) {
-				throw InvalidInputException("'skip_tables' has to be provided as a list of strings");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'skip_tables' has to be provided as a list of strings"));
 			}
 			auto &child_type = ListType::GetChildType(type);
 			if (child_type.id() != LogicalTypeId::VARCHAR) {
-				throw InvalidInputException("'skip_tables' has to be provided as a list of strings");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'skip_tables' has to be provided as a list of strings"));
 			}
 			auto &tables = ListValue::GetChildren(kv.second);
 			for (auto &table : tables) {
@@ -786,20 +785,18 @@ public:
 		D_ASSERT(result->ColumnCount() == 1);
 		auto chunk = result->Fetch();
 		if (!chunk) {
-			throw InvalidInputException("'iceberg_to_ducklake' version verification query failed, produced no chunks");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'iceberg_to_ducklake' version verification query failed, produced no chunks"));
 		}
 		if (chunk->size() == 0) {
-			throw InvalidInputException("Metadata catalog does not have a 'version' entry in 'ducklake_metadata'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Metadata catalog does not have a 'version' entry in 'ducklake_metadata'"));
 		}
 		auto value = chunk->GetValue(0, 0);
 		if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
-			throw InvalidInputException(
-			    "DuckLake version metadata is corrupt, the value can't be NULL and has to be of type VARCHAR");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("DuckLake version metadata is corrupt, the value can't be NULL and has to be of type VARCHAR"));
 		}
 		auto version_string = value.GetValue<std::string>();
 		if (!absl::StartsWith(version_string, "0.4")) {
-			throw InvalidInputException(
-			    "'iceberg_to_ducklake' only support version 0.4 currently, detected '%s' instead", version_string);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("'iceberg_to_ducklake' only support version 0.4 currently, detected '", version_string, "' instead"));
 		}
 	}
 
@@ -814,19 +811,18 @@ public:
 		D_ASSERT(result->ColumnCount() == 1);
 		auto chunk = result->Fetch();
 		if (!chunk) {
-			throw InvalidInputException("'iceberg_to_ducklake' verification query failed, produced no chunks");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'iceberg_to_ducklake' verification query failed, produced no chunks"));
 		}
 		if (chunk->size() == 0) {
-			throw InvalidInputException("Couldn't get 'max(snapshot_id)', produced 0 rows");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Couldn't get 'max(snapshot_id)', produced 0 rows"));
 		}
 		auto value = chunk->GetValue(0, 0);
 		if (value.IsNull() || value.type().id() != LogicalTypeId::BIGINT) {
-			throw InvalidInputException(
-			    "'max(snapshot_id)' did not produce a non-null value, or the value type is not BIGINT (int64)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'max(snapshot_id)' did not produce a non-null value, or the value type is not BIGINT (int64)"));
 		}
 		auto max_snapshot_id = value.GetValue<int64_t>();
 		if (max_snapshot_id != 0) {
-			throw InvalidInputException("'iceberg_to_ducklake' can only be used on empty catalogs currently");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("'iceberg_to_ducklake' can only be used on empty catalogs currently"));
 		}
 	}
 
@@ -838,7 +834,7 @@ public:
 		auto &catalog = Catalog::GetCatalog(context, Identifier(input_string));
 		auto catalog_type = catalog.GetCatalogType();
 		if (catalog_type != "ducklake") {
-			throw InvalidInputException("Second parameter must be the name of an attached DuckLake catalog");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Second parameter must be the name of an attached DuckLake catalog"));
 		}
 
 		auto metadata_catalog = absl::StrCat("__ducklake_metadata_", input_string);

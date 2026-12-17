@@ -40,9 +40,9 @@ std::string_view VersionName(VersionKind kind) {
 
 void ReadOnly(const Version& version) {
   if (version.IsSet()) {
-    throw duckdb::NotImplementedException(
-      "%s is only supported for reading",
-      std::string{VersionName(version.kind)});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(VersionName(version.kind), " is only supported for reading"));
   }
 }
 
@@ -125,12 +125,13 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     ReadOnly(object.version);
   }
   if (flags.OpenForReading() && flags.OpenForWriting()) {
-    throw duckdb::NotImplementedException(
-      "Cannot open an HTTP file for both reading and writing");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cannot open an HTTP file for both reading and writing"));
   }
   if (flags.OpenForAppending()) {
-    throw duckdb::NotImplementedException(
-      "Cannot open an HTTP file for appending");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot open an HTTP file for appending"));
   }
   if (file.extended_info) {
     const auto& options = file.extended_info->options;
@@ -153,12 +154,14 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
       }
       if (kind == VersionKind::GcsGeneration &&
           store->Settings()->route.kind != Kind::Gcs) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation is only supported for GCS URLs");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("gcs_generation is only supported for GCS URLs"));
       }
       if (handle->meta.version.IsSet()) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation and s3_version_id cannot be combined");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("gcs_generation and s3_version_id cannot be combined"));
       }
       handle->meta.version = ParseVersion(kind, entry->second.ToString());
     }
@@ -226,10 +229,10 @@ void S3FileSystem::CopyFile(const std::string& source,
                             const std::string& target,
                             duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!CanHandleFile(target)) {
-    throw duckdb::NotImplementedException(
-      "%s: CopyFile copies \"%s\" only to an object of the same store, not to "
-      "\"%s\"",
-      GetName(), source, target);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(GetName(), ": CopyFile copies \"", source,
+                            "\" only to an object of the same store, not to \"",
+                            target, "\""));
   }
   Forget(target);
   auto [object, store] = Open(target, opener);
@@ -317,7 +320,8 @@ std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   const std::string& path, const duckdb::FileGlobInput&,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
-    throw duckdb::InternalException("Cannot S3 Glob without FileOpener");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot S3 Glob without FileOpener"));
   }
   auto config = Resolve(opener, path);
   if (config.compatibility ||
@@ -328,9 +332,9 @@ std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   const auto prefix = config.route.prefix;
   auto [object, store] = Open(path, opener, std::move(config));
   if (object.version.IsSet()) {
-    throw duckdb::NotImplementedException(
-      "The %s parameter cannot be used with glob patterns",
-      std::string{VersionName(object.version.kind)});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("The ", VersionName(object.version.kind),
+                            " parameter cannot be used with glob patterns"));
   }
   ListTarget target{
     .store = store,

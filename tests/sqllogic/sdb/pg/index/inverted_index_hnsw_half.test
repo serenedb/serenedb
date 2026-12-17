@@ -73,14 +73,14 @@ pk
 2
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_fp16_bits ON hnsw_fp16
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'fp16', nb_bits = 2));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' is only valid with quant 'rabitq', 'tq', 'bq' or 'osq'
 
 
-statement error
+statement error (0A000)
 CREATE INDEX hnsw_bf16_l1 ON hnsw_fp16
   USING inverted(pk, emb hnsw (metric = 'l1', quant = 'bf16'));
 ----

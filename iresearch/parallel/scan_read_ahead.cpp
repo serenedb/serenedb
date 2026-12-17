@@ -230,8 +230,9 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunc
 			if (!job && !waits_for_memory) {
 				if (HasPendingJobs()) {
 					// with no producers left the held-back jobs can never be admitted, their rows would be lost
-					throw InternalException("Read-ahead exhausted with jobs still held back, "
-					                        "batch indexes must be gapless from 0");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Read-ahead exhausted with jobs still held back, "
+					                        "batch indexes must be gapless from 0"));
 				}
 				return ScanReadAheadAcquire::EXHAUSTED;
 			}
@@ -296,7 +297,8 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 	}
 	// producers push concurrently, so admit jobs to the queue in batch-index order
 	if (job->batch_index < next_batch_index || !pending_jobs.emplace(job->batch_index, std::move(job)).second) {
-		throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Read-ahead jobs must have unique batch indexes, assigned densely from 0"));
 	}
 	AdmitPendingJobs();
 }
@@ -304,7 +306,8 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 void ScanReadAhead::SkipBatch(idx_t batch_index) {
 	absl::MutexLock guard(lock);
 	if (batch_index < next_batch_index || !pending_jobs.emplace(batch_index, nullptr).second) {
-		throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Read-ahead jobs must have unique batch indexes, assigned densely from 0"));
 	}
 	AdmitPendingJobs();
 }

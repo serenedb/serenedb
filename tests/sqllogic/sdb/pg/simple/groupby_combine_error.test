@@ -1,7 +1,7 @@
 statement ok
 SET threads = 4
 
-statement error
+statement error (22003)
 SELECT count(*), max(s), max(m) FROM (
   SELECT g, sum(v) AS s, median(i) AS m
   FROM (
@@ -14,7 +14,7 @@ SELECT count(*), max(s), max(m) FROM (
 db error: ERROR: Overflow in HUGEINT addition: 90000000000000000000000000000000000000 + 90000000000000000000000000000000000000
 
 
-statement error
+statement error (22003)
 SELECT count(*), max(s), max(m) FROM (
   SELECT g, sum(v) AS s, median(i) AS m
   FROM (

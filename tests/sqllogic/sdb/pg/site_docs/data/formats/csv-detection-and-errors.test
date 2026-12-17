@@ -111,7 +111,7 @@ COPY (SELECT * FROM (VALUES ('Maria', '1990-01-01'), ('Pedro', 'The 90s')) AS t(
 
 # DOCS_TEST_BODY
 
-statement error Could not convert string 'The 90s' to DATE
+statement error (22P02) Could not convert string 'The 90s' to DATE
 FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_008_people.csv', columns = {'name': 'VARCHAR', 'birth_date': 'DATE'});
 
 # DOCS_TEST: cast_error
@@ -124,7 +124,7 @@ COPY (SELECT * FROM (VALUES ('Pedro', '31'), ('Oogie Boogie', ' three')) AS t(a,
 
 # DOCS_TEST_BODY
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 FROM read_csv('${__TEST_DIR__}/data_formats_csv_errors_example_002_faulty.csv', columns = {'name': 'VARCHAR', 'age': 'INTEGER'});
 
 # DOCS_TEST: ignore_errors

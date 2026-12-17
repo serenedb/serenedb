@@ -45,7 +45,7 @@ CREATE VIEW db1.s1.v_schema AS SELECT * FROM db1.s1.t;
 
 # a deferred-binding view is normalized as well
 # serened has no DEFER_BINDING: a view takes only the security_invoker option (docs/reference/sql/statements/create-view.md)
-statement error
+statement error (22023)
 CREATE VIEW db1.v_deferred WITH (DEFER_BINDING) AS SELECT * FROM db1.t;
 ----
 db error: ERROR: unrecognized parameter "defer_binding"
@@ -104,7 +104,7 @@ SELECT * FROM db2.s1.v_schema;
 84
 
 # there is no view v_deferred: CREATE VIEW failed above
-statement error
+statement error (42P01)
 SELECT * FROM db2.v_deferred;
 ----
 db error: ERROR: Table with name v_deferred does not exist!

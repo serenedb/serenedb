@@ -41,20 +41,20 @@ SELECT i FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp A
 
 # A snapshot can only be created in the past, so a timestamp in the future can
 # not identify a point in the history of the table.
-statement error
+statement error (22023)
 SELECT i FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp AT (TIMESTAMP => TIMESTAMP '2027-01-01 00:00:00') ORDER BY i;
 ----
 <REGEX>:.*Can not time travel to '2027-01-01 00:00:00', it lies in the future.*
 
 
-statement error
+statement error (22023)
 SELECT i FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp AT (TIMESTAMP => TIMESTAMP '2099-12-31 23:59:59') ORDER BY i;
 ----
 <REGEX>:.*Can not time travel to '2099-12-31 23:59:59', it lies in the future.*
 
 
 # The check happens during bind, so it fires even when the table is never read.
-statement error
+statement error (22023)
 SELECT count(*) FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp AT (TIMESTAMP => TIMESTAMP '2027-01-01 00:00:00') WHERE false;
 ----
 <REGEX>:.*Can not time travel to '2027-01-01 00:00:00', it lies in the future.*
@@ -78,7 +78,7 @@ SELECT i FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp O
 4
 
 # The uncommitted row does not make a future timestamp valid.
-statement error
+statement error (22023)
 SELECT i FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp AT (TIMESTAMP => TIMESTAMP '2027-01-01 00:00:00') ORDER BY i;
 ----
 <REGEX>:.*Can not time travel to '2027-01-01 00:00:00', it lies in the future.*
@@ -107,7 +107,7 @@ SELECT i FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp O
 3
 4
 
-statement error
+statement error (22023)
 SELECT i FROM my_datalake.default_${__DATABASE__}.time_travel_future_timestamp AT (TIMESTAMP => TIMESTAMP '2027-01-01 00:00:00') ORDER BY i;
 ----
 <REGEX>:.*Can not time travel to '2027-01-01 00:00:00', it lies in the future.*

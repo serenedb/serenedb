@@ -224,7 +224,7 @@ void StatisticsPropagator::MultiplyCardinalities(std::unique_ptr<NodeStatistics>
 	if (new_max < NumericLimits<int64_t>::Maximum()) {
 		int64_t result;
 		if (!Hugeint::TryCast<int64_t>(new_max, result)) {
-			throw InternalException("Overflow in cast in statistics propagation");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Overflow in cast in statistics propagation"));
 		}
 		D_ASSERT(result >= 0);
 		stats->max_cardinality = idx_t(result);

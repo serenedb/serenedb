@@ -51,7 +51,7 @@ SELECT (left(s, NULL) = 'abc') FROM (VALUES ('abc')) t(s);
 NULL
 
 # left rejects substring lengths above the supported range, so don't rewrite those
-statement error Substring length outside of supported range
+statement error (22011) Substring length outside of supported range
 SELECT * FROM (VALUES ('a')) t(s) WHERE left(s, 4294967296) = 'a';
 
 # ---- substring ----
@@ -88,7 +88,7 @@ SELECT count(*) FROM (VALUES ('abcx', 3), ('abcx', 2)) t(s, n) WHERE substring(s
 1
 
 # preserve errors for unsupported substring lengths
-statement error Substring length outside of supported range
+statement error (22011) Substring length outside of supported range
 SELECT * FROM (VALUES ('a')) t(s) WHERE substring(s, 1, 4294967296) = 'a';
 
 # (alias) substr

@@ -22,7 +22,7 @@ CREATE UNIQUE INDEX idx ON duplicate_id(id, id2);
 
 # DUCKDB_ERROR: <slt:ignore>Data contains duplicates on indexed column(s)<slt:ignore>
 skipif duckdb
-statement error
+statement error (23505)
 CREATE UNIQUE INDEX idx ON duplicate_id(id, id2);
 
 

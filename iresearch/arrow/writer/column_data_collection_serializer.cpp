@@ -15,15 +15,16 @@ namespace {
 
 void CheckEncodableField(const ArrowSchema &field, const char *column) {
 	if (field.dictionary) {
-		throw NotImplementedException("Arrow IPC output does not support ENUM values in column \"%s\", cast it to "
-		                              "VARCHAR",
-		                              column);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("Arrow IPC output does not support ENUM values in column \"", column, "\", cast it to VARCHAR"));
 	}
 	const std::string format(field.format);
 	if (format == "vu" || format == "vz" || format == "+vl" || format == "+vL") {
-		throw NotImplementedException("Arrow IPC output does not support the Arrow view type \"%s\" in column "
-		                              "\"%s\", reset arrow_output_version or the arrow view settings",
-		                              field.format, column);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Arrow IPC output does not support the Arrow view type \"", field.format,
+		                        "\" in column \"", column,
+		                        "\", reset arrow_output_version or the arrow view settings"));
 	}
 	for (int64_t i = 0; i < field.n_children; i++) {
 		CheckEncodableField(*field.children[i], column);
@@ -80,7 +81,8 @@ void ColumnDataCollectionSerializer::SerializeSchema(const ArrowSchema *schema, 
 	auto message = ArrowIpcEncoder::EncodeSchema(*schema, compression.type != ArrowIpcCodec::NONE);
 	if (reserved_size) {
 		if (reserved_size < message.size()) {
-			throw InternalException("Arrow IPC schema does not fit in its reserved message");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Arrow IPC schema does not fit in its reserved message"));
 		}
 		// Include padding in the message length to keep record batch offsets unchanged
 		message.resize(reserved_size, '\0');

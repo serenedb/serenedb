@@ -34,13 +34,13 @@ SELECT * FROM s.test WHERE i=2
 ----
 2
 
-statement error does not exist
+statement error (42704) does not exist
 DROP INDEX i_index;
 
 statement ok
 DROP INDEX s.i_index;
 
-statement error Index with name i_index does not exist
+statement error (42704) Index with name i_index does not exist
 DROP INDEX s.i_index;
 
 statement ok
@@ -77,7 +77,7 @@ CREATE TABLE s.test(s VARCHAR);
 statement ok
 INSERT INTO s.test VALUES ('HELLO'), ('hello')
 
-statement error is duplicated
+statement error (23505) is duplicated
 CREATE UNIQUE INDEX i_index ON s.test(LOWER(s))
 
 statement ok

@@ -9,16 +9,16 @@ statement ok
 INSERT INTO unit VALUES (5,4)
 
 # ALTER TABLE - ADD COLUMN generated column not supported yet
-statement error
+statement error (0A000)
 ALTER TABLE unit ADD COLUMN total_profit INTEGER GENERATED ALWAYS AS (price * amount_sold) VIRTUAL;
 
-statement error
+statement error (42703)
 SELECT total_profit FROM unit
 
-statement error
+statement error (0A000)
 ALTER TABLE unit ADD COLUMN also_total_profit INTEGER GENERATED ALWAYS AS (total_profit) VIRTUAL;
 
-statement error
+statement error (42703)
 SELECT also_total_profit FROM unit
 
 # Create a table with a generated column, and another generated column created from this other one

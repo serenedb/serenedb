@@ -23,7 +23,7 @@ SELECT REGEXP_MATCHES(abs_file_name, 'foo')
   FROM ( SELECT abs_file_name FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/header_only.csv','${TEST_RESOURCES}/duckdb/data/csv/header_only.csv'], header=True, ignore_errors=True))
 ----
 
-statement error
+statement error (42883)
 SELECT REGEXP_MATCHES(abs_file_name, 'foo')
   FROM ( SELECT abs_file_name FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/header_only.csv','${TEST_RESOURCES}/duckdb/data/csv/bool.csv','${TEST_RESOURCES}/duckdb/data/csv/header_only.csv'], header=True, ignore_errors=True))
 ----

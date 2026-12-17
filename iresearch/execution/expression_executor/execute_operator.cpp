@@ -144,6 +144,11 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Bound
 	return result;
 }
 
+static bool TryCatchesError(int sqlstate) {
+	return Exception::IsExecutionError(sqlstate) || sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED ||
+	       sqlstate == ERRCODE_CANNOT_COERCE;
+}
+
 void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, ExpressionState *state,
                                  const SelectionVector *sel, idx_t count, Vector &result) {
 	// special handling for special snowflake 'IN'
@@ -152,7 +157,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 	if (expression_type == ExpressionType::COMPARE_IN || expression_type == ExpressionType::COMPARE_NOT_IN) {
 		auto &children = expr.GetChildren();
 		if (children.size() < 2) {
-			throw InvalidInputException("IN needs at least two children");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IN needs at least two children"));
 		}
 		auto &in_state = state->Cast<InState>();
 		if (!in_state.initialized) {
@@ -277,11 +282,12 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			Execute(*expr.GetChildren()[0], &child_state, sel, count, try_result);
 			result.Reference(try_result);
 			return;
-		} catch (ObjectSizeException &) {
+		} catch (const irs::SqlException &ex) {
+			if (!TryCatchesError(ex.Error().errcode)) {
+				throw;
+			}
 		} catch (std::exception &ex) {
-			ErrorData error(ex);
-			auto error_type = error.Type();
-			if (!Exception::IsExecutionError(error_type)) {
+			if (!TryCatchesError(ErrorData(ex).Code())) {
 				throw;
 			}
 		}
@@ -304,11 +310,12 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			try {
 				Execute(*expr.GetChildren()[0], &child_state, &selvec, 1, intermediate.data[0]);
 				val = intermediate.GetValue(0, 0);
-			} catch (ObjectSizeException &) {
+			} catch (const irs::SqlException &ex) {
+				if (!TryCatchesError(ex.Error().errcode)) {
+					throw;
+				}
 			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				auto error_type = error.Type();
-				if (!Exception::IsExecutionError(error_type)) {
+				if (!TryCatchesError(ErrorData(ex).Code())) {
 					throw;
 				}
 			}
@@ -336,10 +343,10 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported operator type with 1 child!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported operator type with 1 child!"));
 		}
 	} else {
-		throw NotImplementedException("operator");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("operator"));
 	}
 }
 

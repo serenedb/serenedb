@@ -2,7 +2,7 @@
 
 # iceberg deletes scan is specific to iceberg_scan. It can utilize informaiton
 # from manifest files to skip performing a head request. It should not be available in the catalog
-statement error
+statement error (42883)
 SELECT * FROM iceberg_deletes_scan('path/to/file.parquet');
 ----
 <REGEX>:.*iceberg_deletes_scan.*does not exist.*

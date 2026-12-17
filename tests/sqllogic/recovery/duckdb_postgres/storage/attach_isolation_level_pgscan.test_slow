@@ -37,5 +37,5 @@ statement ok
 DETACH s
 
 # unrecognized isolation level
-statement error unrecognized_isolation
+statement error (22023) unrecognized_isolation
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, ISOLATION_LEVEL 'unrecognized_isolation')

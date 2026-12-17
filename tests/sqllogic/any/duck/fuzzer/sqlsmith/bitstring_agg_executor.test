@@ -8,5 +8,5 @@ CREATE TABLE tbl(v UBIGINT);
 statement ok
 INSERT INTO tbl VALUES (42);
 
-statement error must be a constant expression
+statement error (42P10) must be a constant expression
 SELECT bitstring_agg(v, CAST(v AS UBIGINT), CAST(v AS UBIGINT)) FROM tbl;

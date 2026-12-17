@@ -69,10 +69,23 @@ template <class TA, class TB, class TR>
 constexpr bool SAME_INTEGER_TYPE =
     std::is_same_v<TA, TB> && std::is_same_v<TA, TR> && std::is_integral_v<TA> && !std::is_same_v<TA, bool>;
 
+template <class T>
+auto NumericCastErrorValue(T value) {
+	if constexpr (std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>) {
+		return value.ToString();
+	} else if constexpr (std::is_same_v<T, char>) {
+		return static_cast<int>(value);
+	} else {
+		return value;
+	}
+}
+
 template <class TO, class FROM>
 static void ThrowNumericCastError(FROM in, TO minval, TO maxval) {
-	throw InternalException("Information loss on integer cast: value %d outside of target range [%d, %d]", in, minval,
-	                        maxval);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Information loss on integer cast: value ", NumericCastErrorValue(in),
+	                        " outside of target range [", NumericCastErrorValue(minval), ", ",
+	                        NumericCastErrorValue(maxval), "]"));
 }
 
 template <class TO, class FROM, bool are_same_type>
@@ -157,8 +170,9 @@ TO ExactNumericCast(double val) {
 	auto res = LossyNumericCast<TO>(val);
 #if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
 	if (val != double(res)) {
-		throw InternalException("Information loss on double cast: value %lf outside of target range [%lf, %lf]", val,
-		                        double(res), double(res));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Information loss on double cast: value ", val, " outside of target range [",
+		                        double(res), ", ", double(res), "]"));
 	}
 #endif
 	return res;
@@ -169,8 +183,9 @@ TO ExactNumericCast(float val) {
 	auto res = LossyNumericCast<TO>(val);
 #if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
 	if (val != float(res)) {
-		throw InternalException("Information loss on float cast: value %f outside of target range [%f, %f]", val,
-		                        float(res), float(res));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Information loss on float cast: value ", val, " outside of target range [",
+		                        float(res), ", ", float(res), "]"));
 	}
 #endif
 	return res;

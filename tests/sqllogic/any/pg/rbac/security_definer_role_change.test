@@ -58,7 +58,7 @@ statement ok
 ALTER FUNCTION sdr_set_role() OWNER TO sdr_owner;
 
 
-statement error
+statement error (42501)
 SELECT sdr_set_role();
 ----
 db error: ERROR: cannot set parameter "role" within security-definer function
@@ -72,7 +72,7 @@ statement ok
 ALTER FUNCTION sdr_set_auth() OWNER TO sdr_owner;
 
 
-statement error
+statement error (42501)
 SELECT sdr_set_auth();
 ----
 db error: ERROR: cannot set parameter "session_authorization" within security-definer function
@@ -86,7 +86,7 @@ statement ok
 ALTER FUNCTION sdr_set(text) OWNER TO sdr_owner;
 
 
-statement error
+statement error (42501)
 SELECT sdr_set('ROLE');
 ----
 db error: ERROR: cannot set parameter "role" within security-definer function
@@ -111,7 +111,7 @@ statement ok
 ALTER FUNCTION sdr_rows() OWNER TO sdr_owner;
 
 
-statement error
+statement error (42501)
 SELECT * FROM sdr_rows();
 ----
 db error: ERROR: cannot set parameter "role" within security-definer function
@@ -154,7 +154,7 @@ statement ok
 CREATE FUNCTION sdr_own() RETURNS text LANGUAGE sql SECURITY DEFINER AS $$ SELECT set_config('role', 'sdr_target', false) $$;
 
 
-statement error
+statement error (42501)
 SELECT sdr_own();
 ----
 db error: ERROR: cannot set parameter "role" within security-definer function

@@ -493,7 +493,7 @@ int DecodeErrcode(std::string_view body, std::string_view field,
   try {
     DecodeAll(body, field, max_bytes);
   } catch (const irs::SqlException& error) {
-    return error.error().errcode;
+    return error.Error().errcode;
   }
   return 0;
 }

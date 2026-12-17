@@ -11,16 +11,16 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE test (x INT, y AS (x + 100));
 
-statement error
+statement error (42701)
 ANALYZE test(x, x);
 ----
 <REGEX>:.*cannot vacuum.*the same column twice.*
 
 
-statement error cannot vacuum or analyze generated column "y"
+statement error (0A000) cannot vacuum or analyze generated column "y"
 ANALYZE test(y);
 
-statement error cannot vacuum or analyze generated column "y"
+statement error (0A000) cannot vacuum or analyze generated column "y"
 ANALYZE test(y, x);
 
 statement ok

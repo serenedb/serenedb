@@ -63,9 +63,11 @@ void RequireUnreservedRoleName(const duckdb::Identifier& name) {
 std::string StoredPassword(duckdb::ClientContext& context,
                            std::string_view role, std::string_view password) {
   if (password.empty() || HashesEmptyPassword(role, password)) {
-    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-      ERR_MSG("empty string is not a valid password, clearing password")));
+    ConnectionContext::Get(context).AddNotice(
+      irs::pg::NoticeLevel::Notice,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+        ERR_MSG("empty string is not a valid password, clearing password")));
     return {};
   }
   if (network::IsScramVerifier(password) || network::IsMd5Verifier(password)) {

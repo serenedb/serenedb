@@ -145,9 +145,11 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			// (e.g. ARRAY(subquery) sets alias="array"), and using GetAlias()
 			// here misclassifies such positional args as named.
 			if (named_arguments.find(arg.GetExpression().GetAlias()) != named_arguments.end()) {
-				return MacroBindResult(absl::StrCat("Macro ", SQLQuotedIdentifier::ToString(name),
-				                                    "() has named argument repeated ",
-				                                    SQLQuotedIdentifier::ToString(arg.GetExpression().GetAlias())));
+				return MacroBindResult(
+				    ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				               ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name), "() has named argument repeated ",
+				                       SQLQuotedIdentifier::ToString(arg.GetExpression().GetAlias())),
+				               CURSOR_POS(function_expr.GetQueryLocation())));
 			}
 			named_arg_types.insert(arg.GetExpression().GetAlias(), std::move(arg_type));
 			if (bound_arguments && bound_arg) {
@@ -155,9 +157,10 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			}
 			named_arguments[arg.GetExpression().GetAlias()] = std::move(arg.GetExpressionMutable());
 		} else if (!named_arguments.empty()) {
-			return MacroBindResult(
-			    absl::StrCat("Macro ", SQLQuotedIdentifier::ToString(name),
-			                 "() has positional argument following named argument"));
+			return MacroBindResult(ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                                  ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name),
+			                                          "() has positional argument following named argument"),
+			                                  CURSOR_POS(function_expr.GetQueryLocation())));
 		} else {
 			// Positional argument
 			positional_arguments.push_back(std::move(arg.GetExpressionMutable()));
@@ -259,8 +262,9 @@ MacroBindResult MacroFunction::BindMacroFunction(
 
 	if (result_indices.size() != 1) {
 		std::string error;
+		int sqlstate;
 		if (result_indices.empty()) {
-			// No matching function found
+			sqlstate = ERRCODE_UNDEFINED_FUNCTION;
 			error = absl::StrCat("Macro ", SQLIdentifier::ToString(name),
 			                     "() does not support the supplied arguments. You might need to add explicit type "
 			                     "casts.\nCandidate macros:");
@@ -270,7 +274,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 				}
 			}
 		} else {
-			// Multiple matching functions found
+			sqlstate = ERRCODE_AMBIGUOUS_FUNCTION;
 			error = absl::StrCat("Macro ", SQLIdentifier::ToString(name),
 			                     "() has multiple overloads that match the supplied arguments.\nIn order to select one, "
 			                     "please supply all arguments by name, and/or add explicit type casts.\nCandidate "
@@ -282,7 +286,8 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			}
 		}
 
-		return MacroBindResult(std::move(error));
+		return MacroBindResult(ERROR_DATA(ERR_CODE(sqlstate), ERR_MSG(std::move(error)),
+		                                  CURSOR_POS(function_expr.GetQueryLocation())));
 	}
 
 	const auto &macro_idx = result_indices[0];

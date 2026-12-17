@@ -119,7 +119,7 @@ ALTER TABLE sc_alter ALTER COLUMN a DROP DEFAULT;
 statement ok
 ALTER TABLE sc_alter ALTER COLUMN c TYPE BIGINT;
 
-statement error
+statement error (0A000)
 ALTER TABLE sc_alter ALTER COLUMN a TYPE BIGINT;
 ----
 db error: ERROR: Cannot change the type of a column that has a CHECK constraint specified
@@ -131,14 +131,14 @@ statement ok
 CREATE TABLE sc_idx_kinds (a INTEGER, b INTEGER, t TEXT);
 
 # ddl_index: GIN
-statement error
+statement error (42704)
 CREATE INDEX sc_idx_gin ON sc_idx_kinds USING gin (t);
 ----
 db error: ERROR: access method "gin" does not exist
 
 
 # ddl_index: BRIN
-statement error
+statement error (42704)
 CREATE INDEX sc_idx_brin ON sc_idx_kinds USING brin (a);
 ----
 db error: ERROR: access method "brin" does not exist
@@ -151,7 +151,7 @@ CREATE INDEX sc_idx_expr ON sc_idx_kinds ((a + b));
 statement ok
 CREATE TABLE sc_idx_part_u (a INTEGER);
 
-statement error
+statement error (0A000)
 CREATE UNIQUE INDEX sc_idx_part_u_idx ON sc_idx_part_u (a) WHERE a > 5;
 ----
 db error: ERROR: partial unique indexes are not supported on a table

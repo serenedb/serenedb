@@ -9,15 +9,15 @@ control substitution on
 #
 
 # Only one ordering allowed
-statement error FILL functions must have only one ORDER BY expression
+statement error (42P20) FILL functions must have only one ORDER BY expression
 select fill(i order by 10-i, i * i) over (order by i) from range(3) tbl(i);
 
 # Argument must be numeric
-statement error FILL argument must support subtraction
+statement error (42804) FILL argument must support subtraction
 select fill(i::VARCHAR order by i) over (order by i) from range(3) tbl(i);
 
 # Ordering must be numeric
-statement error FILL ordering must support subtraction
+statement error (0A000) FILL ordering must support subtraction
 select fill(i order by i::VARCHAR) over (order by i) from range(3) tbl(i);
 
 #

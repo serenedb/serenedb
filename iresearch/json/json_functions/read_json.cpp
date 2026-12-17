@@ -21,8 +21,9 @@ static inline LogicalType RemoveDuplicateStructKeys(const LogicalType &type, con
 				if (ignore_errors) {
 					continue;
 				}
-				throw NotImplementedException(
-				    "Duplicate name %s in struct auto-detected in JSON, try ignore_errors=true", child_type.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_JSON_OBJECT_KEY_VALUE),
+				                ERR_MSG("Duplicate name ", SQLQuotedIdentifier::ToString(child_type.first),
+				                        " in struct auto-detected in JSON, try ignore_errors=true"));
 			} else {
 				child_types.emplace_back(child_type.first, RemoveDuplicateStructKeys(child_type.second, ignore_errors));
 			}
@@ -72,7 +73,7 @@ public:
 		auto &files = auto_detect_state.files;
 		auto &json_data = auto_detect_state.json_data;
 		if (auto_detect_state.sampled_sources[file_idx]) {
-			throw InternalException("Source for file %llu was already created", file_idx);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Source for file ", file_idx, " was already created"));
 		}
 		auto source = std::make_shared<JsonSource>(context, files[file_idx], json_data.options.compression);
 		auto_detect_state.sampled_sources[file_idx] = source;
@@ -320,8 +321,9 @@ void JSONScan::StructureToColumns(ClientContext &context, JSONReaderOptions &opt
 				names.emplace_back(child_type.first);
 			}
 		} else {
-			throw BinderException("json_read expected records, but got non-record JSON instead."
-			                      "\n Try setting records='auto' or records='false'.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("json_read expected records, but got non-record JSON instead.\n Try setting "
+			                        "records='auto' or records='false'."));
 		}
 	} else {
 		D_ASSERT(options.record_type == JSONRecordType::VALUES);

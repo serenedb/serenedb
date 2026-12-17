@@ -18,7 +18,8 @@ PEGTransformerFactory::TransformPragmaAssign(PEGTransformer &transformer, const 
 	auto &info = *result->info;
 	info.name = setting_name;
 	if (variable_list.size() != 1) {
-		throw ParserException("PRAGMA statement with assignment should contain exactly one parameter");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("PRAGMA statement with assignment should contain exactly one parameter"));
 	}
 	auto &expr = variable_list[0];
 	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
@@ -48,7 +49,8 @@ PEGTransformerFactory::TransformPragmaFunction(PEGTransformer &transformer, cons
 		if (parameter->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
 			auto &comp = parameter->Cast<ComparisonExpression>();
 			if (comp.Left().GetExpressionType() != ExpressionType::COLUMN_REF) {
-				throw ParserException("Named parameter requires a column reference on the LHS");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Named parameter requires a column reference on the LHS"));
 			}
 			auto &columnref = comp.Left().Cast<ColumnRefExpression>();
 			result->info->named_parameters.insert(

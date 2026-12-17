@@ -508,7 +508,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::CreateSchema(
     ThrowReservedSchemaName(info.SchemaName());
   }
   SDB_IF_FAILURE("unable_to_create") {
-    THROW_SQL_ERROR(ERR_MSG("internal error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("internal error"));
   }
   return BaseCatalog::CreateSchema(transaction, info);
 }
@@ -757,7 +758,8 @@ std::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeTable(
   duckdb::CatalogTransaction transaction, Schema& schema,
   duckdb::BoundCreateTableInfo& info) {
   SDB_IF_FAILURE("unable_to_create") {
-    THROW_SQL_ERROR(ERR_MSG("internal error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("internal error"));
   }
   Place(transaction, info.Base(), nullptr);
   auto entry =
@@ -1036,8 +1038,8 @@ duckdb::ErrorData SereneDBCatalog::SupportsCreateTable(
   duckdb::BoundCreateTableInfo& info) {
   for (const auto name : connector::SortedOptionNames(info.Base().options)) {
     if (!absl::c_contains(kSearchTableOptions, name)) {
-      return duckdb::ErrorData{duckdb::BinderException(
-        "unrecognized parameter \"%s\"", std::string{name})};
+      return ERROR_DATA(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("unrecognized parameter \"", name, "\""));
     }
   }
   return {};

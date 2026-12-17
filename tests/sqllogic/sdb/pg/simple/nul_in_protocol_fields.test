@@ -8,7 +8,7 @@ statement ok
 INSERT INTO nef_t VALUES ('hello'), ('hello' || chr(0));
 
 
-statement error
+statement error (23505)
 INSERT INTO nef_t VALUES ('hello' || chr(0));
 ----
 db error: ERROR: duplicate key value violates unique constraint "nef_t_pkey"

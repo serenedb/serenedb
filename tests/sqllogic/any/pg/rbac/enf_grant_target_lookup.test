@@ -52,7 +52,7 @@ CREATE TABLE egt_s.egt_t (a integer);
 
 
 connection c_egt user=egt_vedernikoff password=egt_pw
-statement error
+statement error (42501)
 GRANT SELECT ON egt_s.egt_t TO egt_reader;
 ----
 db error: ERROR: permission denied for schema egt_s
@@ -85,7 +85,7 @@ CREATE TABLE egt_handoff (a integer);
 
 
 connection c_egt user=egt_vedernikoff password=egt_pw
-statement error
+statement error (42501)
 ALTER TABLE egt_handoff OWNER TO SESSION_USER;
 ----
 db error: ERROR: must be able to SET ROLE "egt_vedernikoff"

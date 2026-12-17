@@ -19,7 +19,7 @@ CREATE ROLE ejes_reader LOGIN PASSWORD 'ejes_pw';
 
 
 connection c_reader user=ejes_reader password=ejes_pw
-statement error
+statement error (42P01)
 SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT secret FROM ejes_vault'));
 ----
 db error: ERROR: Table with name ejes_vault does not exist!<slt:ignore>

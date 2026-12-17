@@ -113,7 +113,7 @@ pg_names
 
 
 connection courier_settings user=courier_settings_shield password=courier_settings_pw
-statement error
+statement error (42501)
 SELECT name, vartype FROM sdb_flags WHERE name = 'log_level';
 ----
 db error: ERROR: permission denied for table sdb_flags

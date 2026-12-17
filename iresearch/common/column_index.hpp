@@ -90,17 +90,19 @@ public:
 	}
 	idx_t GetPrimaryIndex() const {
 		if (!has_index) {
-			throw InternalException("Attempted to get the primary index (numeric) for an index that consists of a "
-			                        "field identifier (string: %s)",
-			                        field);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Attempted to get the primary index (numeric) for an index that consists of a "
+			                        "field identifier (string: ",
+			                        field, ")"));
 		}
 		return index;
 	}
 	const std::string &GetFieldName() const {
 		if (has_index) {
-			throw InternalException("Attempted to get the field identifier (string) for an index that consists of a "
-			                        "primary index (numeric: %d)",
-			                        index);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Attempted to get the field identifier (string) for an index that consists of a "
+			                        "primary index (numeric: ",
+			                        index, ")"));
 		}
 		return field;
 	}
@@ -132,7 +134,8 @@ public:
 	ColumnIndex RemapRootIndex(idx_t new_index) const {
 		auto res = *this;
 		if (!has_index) {
-			throw InternalException("Can't perform 'RemapRootIndex' on ColumnIndex without a primary index!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Can't perform 'RemapRootIndex' on ColumnIndex without a primary index!"));
 		}
 		res.index = new_index;
 		return res;
@@ -146,11 +149,13 @@ public:
 	}
 	void SetPushdownExtract() {
 		if (!HasType()) {
-			throw InternalException("Can't set pushdown-extract on a ColumnIndex without type information");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Can't set pushdown-extract on a ColumnIndex without type information"));
 		}
 		if (child_indexes.size() != 1) {
-			throw InternalException("Can't set pushdown-extract on a ColumnIndex with %d children, expected 1",
-			                        child_indexes.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Can't set pushdown-extract on a ColumnIndex with ", child_indexes.size(),
+			                        " children, expected 1"));
 		}
 		index_type = ColumnIndexType::PUSHDOWN_EXTRACT;
 	}

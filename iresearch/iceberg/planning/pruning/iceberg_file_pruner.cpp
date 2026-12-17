@@ -51,9 +51,9 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(const IcebergDataFile &data_f
 
 	auto partition_spec_it = metadata.partition_specs.find(manifest_file.partition_spec_id);
 	if (partition_spec_it == metadata.partition_specs.end()) {
-		throw InvalidConfigurationException(
-		    "Data file %s has partition spec %d while the metadata does not have this partition spec",
-		    data_file.file_path, manifest_file.partition_spec_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Data file ", data_file.file_path, " has partition spec ", manifest_file.partition_spec_id,
+		                        " while the metadata does not have this partition spec"));
 	}
 	auto &partition_spec = partition_spec_it->second;
 	auto &source_to_column_id = schema.GetSourceIdMap();
@@ -203,8 +203,8 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(const IcebergManifestFile 
                                                       const IcebergManifestFile &data_manifest,
                                                       const IcebergManifestEntry &data_manifest_entry) const {
 	if (!delete_manifest.sequence_number) {
-		throw InvalidConfigurationException("Delete manifest %s does not have a sequence number",
-		                                    delete_manifest.manifest_path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Delete manifest ", delete_manifest.manifest_path, " does not have a sequence number"));
 	}
 	if (*delete_manifest.sequence_number < data_manifest_entry.GetSequenceNumber(data_manifest)) {
 		return false;
@@ -212,8 +212,9 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(const IcebergManifestFile 
 
 	auto partition_spec_it = metadata.partition_specs.find(delete_manifest.partition_spec_id);
 	if (partition_spec_it == metadata.partition_specs.end()) {
-		throw InvalidInputException("Delete manifest %s references partition_spec_id %d which doesn't exist",
-		                            delete_manifest.manifest_path, delete_manifest.partition_spec_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Delete manifest ", delete_manifest.manifest_path, " references partition_spec_id ",
+		                        delete_manifest.partition_spec_id, " which doesn't exist"));
 	}
 	auto &delete_partition_spec = partition_spec_it->second;
 	if (delete_partition_spec.IsUnpartitioned()) {
@@ -230,9 +231,10 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(const IcebergManifestFile 
 
 	auto &field_summaries = delete_manifest.partitions.field_summary;
 	if (delete_partition_spec.fields.size() != field_summaries.size()) {
-		throw InvalidInputException("Delete manifest has %d partition summaries but partition spec %d has %d fields",
-		                            field_summaries.size(), delete_manifest.partition_spec_id,
-		                            delete_partition_spec.fields.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Delete manifest has ", field_summaries.size(), " partition summaries but partition spec ",
+		                        delete_manifest.partition_spec_id, " has ", delete_partition_spec.fields.size(),
+		                        " fields"));
 	}
 
 	irs::containers::NodeHashMap<uint64_t, std::reference_wrapper<const Value>> partition_values;
@@ -379,14 +381,16 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(const IcebergManifestFile &del
 		break;
 	}
 	default:
-		throw InvalidConfigurationException("Unexpected manifest entry content type: %d",
-		                                    static_cast<uint8_t>(delete_file.content));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Unexpected manifest entry content type: ", static_cast<uint8_t>(delete_file.content)));
 	}
 
 	auto partition_spec_it = metadata.partition_specs.find(delete_manifest.partition_spec_id);
 	if (partition_spec_it == metadata.partition_specs.end()) {
-		throw InvalidInputException("Delete manifest %s references partition_spec_id %d which doesn't exist",
-		                            delete_manifest.manifest_path, delete_manifest.partition_spec_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Delete manifest ", delete_manifest.manifest_path, " references partition_spec_id ",
+		                        delete_manifest.partition_spec_id, " which doesn't exist"));
 	}
 	if (!partition_spec_it->second.IsUnpartitioned()) {
 		if (delete_manifest.partition_spec_id != data_manifest.partition_spec_id) {
@@ -425,8 +429,9 @@ bool IcebergFilePruner::ManifestMatchesFilter(const IcebergManifestFile &manifes
 	auto spec_id = manifest.partition_spec_id;
 	auto partition_spec_it = metadata.partition_specs.find(spec_id);
 	if (partition_spec_it == metadata.partition_specs.end()) {
-		throw InvalidInputException("Manifest %s references 'partition_spec_id' %d which doesn't exist",
-		                            manifest.manifest_path, spec_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Manifest ", manifest.manifest_path, " references 'partition_spec_id' ", spec_id,
+		                        " which doesn't exist"));
 	}
 	auto &partition_spec = partition_spec_it->second;
 	if (!manifest.partitions.has_partitions) {
@@ -435,9 +440,10 @@ bool IcebergFilePruner::ManifestMatchesFilter(const IcebergManifestFile &manifes
 
 	auto &field_summaries = manifest.partitions.field_summary;
 	if (partition_spec.fields.size() != field_summaries.size()) {
-		throw InvalidInputException(
-		    "Manifest has %d 'field_summary' entries but the referenced partition spec has %d fields",
-		    field_summaries.size(), partition_spec.fields.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Manifest has ", field_summaries.size(),
+		                        " 'field_summary' entries but the referenced partition spec has ",
+		                        partition_spec.fields.size(), " fields"));
 	}
 	if (!table_filters.HasFilters()) {
 		return true;

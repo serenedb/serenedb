@@ -42,7 +42,7 @@ NULL	1	NULL
 NULL	1	NULL
 
 # incorrect usage
-statement error
+statement error (42883)
 SELECT list_bit_or()
 ----
 <REGEX>:.*does not support the supplied arguments.*

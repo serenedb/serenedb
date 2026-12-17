@@ -121,7 +121,7 @@ terms
 
 # A column no index covers has no dictionary to read: a clean error, not a
 # crash.
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(id) FROM t;
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary

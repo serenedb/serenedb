@@ -5,31 +5,31 @@ control substitution on
 
 # description: Temporary schemas are not supported and must not end up in the persistent catalog
 
-statement error
+statement error (0A000)
 CREATE TEMPORARY SCHEMA zzz
 ----
 <REGEX>:.*Temporary schemas are not supported.*
 
 
-statement error
+statement error (0A000)
 CREATE TEMP SCHEMA zzz
 ----
 <REGEX>:.*Temporary schemas are not supported.*
 
 
-statement error
+statement error (0A000)
 CREATE TEMPORARY SCHEMA IF NOT EXISTS zzz
 ----
 <REGEX>:.*Temporary schemas are not supported.*
 
 
-statement error
+statement error (0A000)
 CREATE OR REPLACE TEMPORARY SCHEMA zzz
 ----
 <REGEX>:.*Temporary schemas are not supported.*
 
 
-statement error
+statement error (0A000)
 CREATE TEMPORARY SCHEMA temp.zzz
 ----
 <REGEX>:.*Temporary schemas are not supported.*

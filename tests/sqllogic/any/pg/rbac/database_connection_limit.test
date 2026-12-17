@@ -26,13 +26,13 @@ statement ok
 CREATE ROLE dcl_super SUPERUSER LOGIN PASSWORD 'dcl_pw';
 
 
-statement error
+statement error (22023)
 CREATE DATABASE dcl_db CONNECTION LIMIT -2;
 ----
 db error: ERROR: invalid connection limit: -2
 
 
-statement error
+statement error (42601)
 CREATE DATABASE dcl_db CONNECTION LIMIT 1 CONNECTION LIMIT 2;
 ----
 db error: ERROR: conflicting or redundant options
@@ -75,25 +75,25 @@ dcl_super
 
 
 connection c_user user=dcl_user password=dcl_pw
-statement error
+statement error (42501)
 ALTER DATABASE dcl_db CONNECTION LIMIT 5;
 ----
 db error: ERROR: must be owner of database dcl_db
 
 
-statement error
+statement error (3D000)
 ALTER DATABASE dcl_missing CONNECTION LIMIT 5;
 ----
 db error: ERROR: database "dcl_missing" does not exist
 
 
-statement error
+statement error (22023)
 ALTER DATABASE dcl_db CONNECTION LIMIT -5;
 ----
 db error: ERROR: invalid connection limit: -5
 
 
-statement error
+statement error (42601)
 ALTER DATABASE dcl_db ALLOW_CONNECTIONS TRUE ALLOW_CONNECTIONS FALSE;
 ----
 db error: ERROR: conflicting or redundant options
@@ -139,7 +139,7 @@ db error: FATAL: database "dcl_db" is not currently accepting connections
 
 
 connection c_super user=dcl_super password=dcl_pw database=dcl_db
-statement error
+statement error (22023)
 ALTER DATABASE dcl_db ALLOW_CONNECTIONS FALSE;
 ----
 db error: ERROR: cannot disallow connections for current database

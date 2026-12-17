@@ -115,7 +115,7 @@ a	b	c
 1	2025-01-01 00:00:00	9
 11	2025-02-01 12:59:59	123
 
-query error
+query error (22P02)
 INSERT INTO cast_table VALUES ('qqq', '2025-02-01 12:59:59',  '9');
 
 statement count 2

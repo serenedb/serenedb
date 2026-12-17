@@ -116,7 +116,8 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
   }
   _scanned_end = std::max<uint64_t>(_scanned_end, start_row + count);
   SDB_IF_FAILURE("SearchIncludeFetchFault") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
 
   if (live != nullptr) {

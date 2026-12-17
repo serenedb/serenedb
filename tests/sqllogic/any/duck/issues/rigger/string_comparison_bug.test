@@ -212,5 +212,5 @@ SELECT * FROM t0 WHERE (('NN')<((t0.rowid NOT IN (t0.c1)))::VARCHAR);
 statement ok
 PRAGMA disable_optimizer
 
-statement error Could not convert string 'NN' to BOOL
+statement error (22P02) Could not convert string 'NN' to BOOL
 SELECT * FROM t0 WHERE (('NN')<((t0.rowid NOT IN (t0.c1))));

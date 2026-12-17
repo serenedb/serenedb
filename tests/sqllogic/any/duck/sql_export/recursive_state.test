@@ -201,7 +201,7 @@ WITH RECURSIVE c(x) AS  (SELECT 1 UNION ALL SELECT CASE WHEN x=2 THEN error('rec
 ----
 1
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 1 UNION ALL SELECT CASE WHEN x=2 THEN error('recursive step')::INTEGER ELSE x+1 END FROM c WHERE x<3) SELECT x FROM c LIMIT 1;
 ----
 <REGEX>:.*recursive step.*
@@ -215,19 +215,19 @@ WITH RECURSIVE c(x) AS NOT MATERIALIZED (SELECT 1 UNION ALL SELECT CASE WHEN x=2
 statement ok
 SET disabled_optimizers='cte_inlining';
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS  (SELECT 1 UNION ALL SELECT CASE WHEN x=2 THEN error('recursive step')::INTEGER ELSE x+1 END FROM c WHERE x<3) SELECT x FROM c LIMIT 1;
 ----
 <REGEX>:.*recursive step.*
 
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 1 UNION ALL SELECT CASE WHEN x=2 THEN error('recursive step')::INTEGER ELSE x+1 END FROM c WHERE x<3) SELECT x FROM c LIMIT 1;
 ----
 <REGEX>:.*recursive step.*
 
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS NOT MATERIALIZED (SELECT 1 UNION ALL SELECT CASE WHEN x=2 THEN error('recursive step')::INTEGER ELSE x+1 END FROM c WHERE x<3) SELECT x FROM c LIMIT 1;
 ----
 <REGEX>:.*recursive step.*
@@ -451,7 +451,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
@@ -471,7 +471,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
@@ -488,7 +488,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
@@ -508,7 +508,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
@@ -525,7 +525,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
@@ -563,7 +563,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS  (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
@@ -583,7 +583,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
@@ -600,7 +600,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*
@@ -620,7 +620,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 3;
 ----
 <REGEX>:.*recursive iteration.*
@@ -637,7 +637,7 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-statement error
+statement error (P0001)
 WITH RECURSIVE c(x) AS MATERIALIZED (SELECT 0::BIGINT UNION ALL SELECT count(*)+CASE WHEN nextval('seq')<3 THEN currval('seq') ELSE error('recursive iteration') END FROM c WHERE false) SELECT x FROM c LIMIT 4;
 ----
 <REGEX>:.*recursive iteration.*

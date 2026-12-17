@@ -267,8 +267,9 @@ void PartitionedTupleData::Repartition(ClientContext &context, PartitionedTupleD
 	// Repartitioning only ever goes to more partitions - fewer would underflow the partition math and index
 	// out of bounds, so throw instead of corrupting memory.
 	if (partitions.size() > new_partitioned_data.partitions.size()) {
-		throw InternalException("PartitionedTupleData::Repartition into fewer partitions (%llu -> %llu)",
-		                        partitions.size(), new_partitioned_data.partitions.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PartitionedTupleData::Repartition into fewer partitions (", partitions.size(), " -> ",
+		                        new_partitioned_data.partitions.size(), ")"));
 	}
 
 	const auto fanout_bits = new_partitioned_data.radix_bits - radix_bits;

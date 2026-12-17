@@ -2,16 +2,16 @@ show-column-names false
 
 # description: Test map queries triggering various error messages
 
-statement error Map keys can not be NULL
+statement error (22004) Map keys can not be NULL
 SELECT MAP(list_value(NULL, NULL, NULL, NULL, NULL), list_value(10, 9, 10, 11, 13))
 
-statement error Map keys can not be NULL
+statement error (22004) Map keys can not be NULL
 SELECT MAP(list_value(1, NULL, 3), list_value(6, 5, 4))
 
-statement error Map keys must be unique
+statement error (22023) Map keys must be unique
 SELECT MAP(list_value(1, 2, 3, 4, 1), list_value(10, 9, 8, 7, 6))
 
-statement error
+statement error (42883)
 SELECT MAP(NULL)
 ----
 <slt:ignore>No function matches the given name and argument types 'map("NULL")'<slt:ignore>
@@ -26,7 +26,7 @@ SELECT MAP 'a'
 
 # DUCKDB_ERROR: <REGEX>:.*Type \"MAP\" requires type parameters.*
 skipif duckdb
-statement error
+statement error (22023)
 SELECT MAP 'a'
 
 
@@ -36,28 +36,28 @@ CREATE TABLE tbl (a INTEGER[], b TEXT[])
 statement ok
 INSERT INTO tbl VALUES (ARRAY[7, 5, 7], ARRAY['a', 'b', 'c'])
 
-statement error Map keys must be unique
+statement error (22023) Map keys must be unique
 SELECT MAP(a, b) FROM tbl;
 
-statement error The map key list does not align with the map value list
+statement error (22023) The map key list does not align with the map value list
 SELECT MAP(list_value(10), list_value())
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT MAP(10, 12)
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT MAP(list_value(10), list_value(10), list_value(10))
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT MAP(list_value(10), 10)
 
-statement error The map key list does not align with the map value list
+statement error (22023) The map key list does not align with the map value list
 SELECT MAP(list_value(10, 20), list_value(10))
 
 statement ok
 CREATE TABLE t AS SELECT MAP(list_value(1, 2, 3), list_value(10, 9, 10)) AS m;
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT struct_extract(m, 'key') FROM t;
 
 statement ok

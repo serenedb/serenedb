@@ -51,7 +51,7 @@ NULL	1
 
 skipif postgres
 connection c_user user=dsf_user password=dsf_pw
-statement error
+statement error (42P01)
 SELECT pg_sequence_last_value('dsf_seq'::regclass) AS invoker;
 ----
 db error: ERROR: relation "dsf_seq" does not exist
@@ -88,7 +88,7 @@ invoker
 
 
 connection c_user user=dsf_user password=dsf_pw
-statement error
+statement error (42501)
 SELECT dsf_lastval();
 ----
 db error: ERROR: permission denied for sequence dsf_user_seq

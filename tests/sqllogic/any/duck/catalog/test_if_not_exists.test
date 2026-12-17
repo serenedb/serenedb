@@ -27,7 +27,7 @@ DROP VIEW IF EXISTS integers
 
 # DUCKDB_ERROR: <REGEX>:.*trying to drop type View.*
 skipif duckdb
-statement error
+statement error (42809)
 DROP VIEW IF EXISTS integers
 
 

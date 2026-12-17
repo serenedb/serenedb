@@ -287,7 +287,7 @@ public:
 	template <class T>
 	void Write(const Reserved<T> &reserved) {
 		if (reserved.offset + sizeof(T) > buffer.size()) {
-			throw InternalException("Write out of bounds in BinaryWriter");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Write out of bounds in BinaryWriter"));
 		}
 		auto le_value = BSwapIfBE(reserved.value);
 		auto ptr = reinterpret_cast<const char *>(&le_value);
@@ -323,7 +323,7 @@ public:
 	template <class T, bool LE = true>
 	T Read() {
 		if (pos + sizeof(T) > end) {
-			throw InvalidInputException("Unexpected end of binary data at position %zu", pos - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unexpected end of binary data at position ", pos - beg));
 		}
 		T value;
 		memcpy(&value, pos, sizeof(T));
@@ -335,30 +335,30 @@ public:
 	std::pair<GeometryType, VertexType> ReadHeader() {
 		const auto byte_order = Read<uint8_t>();
 		if (byte_order != 1) {
-			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported byte order ", byte_order, " in WKB"));
 		}
 		const auto meta = Read<uint32_t>();
 		const auto type_id = (meta & 0x0000FFFF) % 1000;
 		const auto flag_id = (meta & 0x0000FFFF) / 1000;
 		if (type_id < 1 || type_id > 7) {
-			throw InvalidInputException("Unsupported geometry type %d in WKB", type_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported geometry type ", type_id, " in WKB"));
 		}
 		if (flag_id > 3) {
-			throw InvalidInputException("Unsupported geometry flag %d in WKB", flag_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported geometry flag ", flag_id, " in WKB"));
 		}
 		return {static_cast<GeometryType>(type_id), static_cast<VertexType>(flag_id)};
 	}
 
 	void Skip(size_t size) {
 		if (pos + size > end) {
-			throw InvalidInputException("Skipping beyond end of binary data at position %zu", pos - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Skipping beyond end of binary data at position ", pos - beg));
 		}
 		pos += size;
 	}
 
 	const char *Reserve(size_t size) {
 		if (pos + size > end) {
-			throw InvalidInputException("Reserving beyond end of binary data at position %zu", pos - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Reserving beyond end of binary data at position ", pos - beg));
 		}
 		auto current_pos = pos;
 		pos += size;

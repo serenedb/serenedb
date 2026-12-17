@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test out of range double -> float casts
 
-statement error
+statement error (22003)
 select 1e308::float;
 
 query

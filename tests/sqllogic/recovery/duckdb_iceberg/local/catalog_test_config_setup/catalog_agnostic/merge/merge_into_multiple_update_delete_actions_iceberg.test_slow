@@ -62,7 +62,7 @@ date	NULL	NULL	NULL	2000-01-01
 number	50	NULL	NULL	NULL
 text	NULL	Hello	NULL	NULL
 
-statement error MERGE INTO with Iceberg only supports a single UPDATE/DELETE action currently
+statement error (0A000) MERGE INTO with Iceberg only supports a single UPDATE/DELETE action currently
 MERGE INTO my_datalake.default_${__DATABASE__}.entry AS entry
 USING my_datalake.default_${__DATABASE__}.new_entry AS new_entry
 ON entry.type = new_entry.type

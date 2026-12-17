@@ -161,7 +161,7 @@ SELECT currval('export_sequence');
 ----
 3
 
-statement error Could not convert string 'bad'
+statement error (22P02) Could not convert string 'bad'
 SELECT x,x FROM (SELECT CAST(s AS INTEGER) AS x FROM (VALUES ('1'),('bad')) t(s)) q;
 
 statement ok

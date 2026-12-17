@@ -4,7 +4,7 @@ namespace duckdb {
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreatePublicationStatement(PEGTransformer &transformer,
                                                                                     ParseResult &parse_result) {
-	throw NotImplementedException("CREATE PUBLICATION is not supported by SereneDB yet");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("CREATE PUBLICATION is not supported by SereneDB yet"));
 }
 
 } // namespace duckdb

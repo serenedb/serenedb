@@ -17,5 +17,5 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # test
 # DUCKDB_ERROR: Schema with name "non_existent_schema" does not exist
-statement error
+statement error (3F000)
 create table my_datalake.non_existent_schema_${__DATABASE__}.mytable (a int, b varchar);

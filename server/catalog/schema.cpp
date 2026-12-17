@@ -38,7 +38,7 @@
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
+#include <iresearch/common/enums/catalog_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_data.hpp>
@@ -485,8 +485,14 @@ void Schema::CheckRelationName(duckdb::CatalogTransaction transaction,
                                duckdb::CatalogType type,
                                const duckdb::Identifier& entry_name) {
   if (auto taken = SiblingEntry(transaction, type, entry_name, true)) {
-    ThrowEntryExists(
-      type == duckdb::CatalogType::TYPE_ENTRY ? type : taken->type, entry_name);
+    const bool composite_type =
+      taken->type == duckdb::CatalogType::TYPE_ENTRY &&
+      taken->Cast<duckdb::TypeCatalogEntry>().user_type.id() ==
+        duckdb::LogicalTypeId::STRUCT;
+    ThrowEntryExists(type == duckdb::CatalogType::TYPE_ENTRY ? type
+                     : composite_type ? duckdb::CatalogType::TABLE_ENTRY
+                                      : taken->type,
+                     entry_name);
   }
   if (!catalog.IsCaseSensitive() || !IsRelation(type)) {
     return;
@@ -1258,8 +1264,7 @@ void Schema::Own(duckdb::CatalogTransaction transaction,
   auto& sequence = owned.Cast<duckdb::SequenceCatalogEntry>();
   if (owner.size() < 2) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid OWNED BY option"),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid OWNED BY option"),
       ERR_HINT("Specify OWNED BY table.column or OWNED BY NONE."));
   }
   const auto& column = owner.back();

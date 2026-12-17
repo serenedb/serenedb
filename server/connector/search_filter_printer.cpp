@@ -219,16 +219,19 @@ struct PhrasePartVisitor : util::Noncopyable {
   }
   auto operator()(const ByWildcardOptions&) const {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Wildcard phrase part must be lowered by the optimizer before "
               "printing"));
   }
   auto operator()(const ByRegexpOptions&) const {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Regexp phrase part must be lowered by the optimizer before "
               "printing"));
   }
   auto operator()(const ByEditDistanceOptions&) const {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Levenshtein phrase part must be lowered by the optimizer before "
               "printing"));
   }
@@ -524,6 +527,7 @@ struct FilterPrinter {
     }
     if (type == Type<ByEditDistance>::id()) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("ByEditDistance filter must be lowered to "
                 "LevenshteinAutomatonFilter by the optimizer before printing"));
     }
@@ -579,12 +583,14 @@ struct FilterPrinter {
     }
     if (type == Type<ByWildcard>::id()) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("ByWildcard filter must be lowered to "
                 "ByTerm/ByPrefix/AutomatonFilter by the optimizer before "
                 "printing"));
     }
     if (type == Type<ByRegexp>::id()) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("ByRegexp filter must be lowered to "
                 "ByTerm/ByPrefix/AutomatonFilter by the optimizer before "
                 "printing"));

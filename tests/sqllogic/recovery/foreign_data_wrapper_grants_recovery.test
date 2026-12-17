@@ -78,7 +78,7 @@ t	t	f
 
 
 connection after_compaction
-statement error
+statement error (2BP01)
 DROP ROLE fwg_bob;
 ----
 db error: ERROR: role "fwg_bob" cannot be dropped because some objects depend on it<slt:ignore>

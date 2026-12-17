@@ -26,7 +26,7 @@ SELECT * FROM tbl;
 statement ok
 CREATE UNIQUE INDEX idx3 ON tbl(b, c);
 
-statement error
+statement error (42601)
 INSERT OR REPLACE INTO tbl VALUES (1, 2, 3);
 ----
 <REGEX>:.*Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints.*

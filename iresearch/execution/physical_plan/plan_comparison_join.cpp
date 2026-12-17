@@ -166,7 +166,7 @@ CreateRecursiveKeyProbeNormalizers(ClientContext &context, const PhysicalRecursi
 		auto normalizer = CreateRecursiveKeyNormalizer(context, raw_type, join_key_idx, normalized);
 		if (normalized != state_scan.key_requires_normalization[state_key_idx] ||
 		    normalizer->GetReturnType() != state_scan.hash_key_types[state_key_idx]) {
-			throw InternalException("Inconsistent USING KEY probe collation normalization");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Inconsistent USING KEY probe collation normalization"));
 		}
 		requires_normalization = requires_normalization || normalized;
 		normalizers.push_back(std::move(normalizer));
@@ -298,7 +298,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalComparisonJoin &op) {
 	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 		return PlanDelimJoin(op);
 	default:
-		throw InternalException("Unrecognized operator type for LogicalComparisonJoin");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized operator type for LogicalComparisonJoin"));
 	}
 }
 

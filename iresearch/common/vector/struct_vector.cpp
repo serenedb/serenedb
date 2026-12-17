@@ -94,14 +94,17 @@ void VectorStructBuffer::VerifyInternal(const LogicalType &type, const Selection
 	D_ASSERT(vector_type == VectorType::FLAT_VECTOR || vector_type == VectorType::CONSTANT_VECTOR);
 	auto &child_types = StructType::GetChildTypes(type);
 	if (child_types.size() != children.size()) {
-		throw InternalException("Struct child count mismatch - expected %d children but found %d", child_types.size(),
-		                        children.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Struct child count mismatch - expected ", child_types.size(), " children but found ",
+		                        children.size()));
 	}
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		auto &child = children[child_idx];
 		if (child.GetType() != child_types[child_idx].second) {
-			throw InternalException("Struct child type mismatch - expected child of type %s but found child of type %s",
-			                        child_types[child_idx].second, child.GetType());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Struct child type mismatch - expected child of type ",
+			                        child_types[child_idx].second.ToString(), " but found child of type ",
+			                        child.GetType().ToString()));
 		}
 		if (!sel.IsSet() && count == Size()) {
 			child.Verify();
@@ -109,19 +112,21 @@ void VectorStructBuffer::VerifyInternal(const LogicalType &type, const Selection
 			child.Verify(sel, count);
 		}
 		if (child.size() != Size()) {
-			throw InternalException("Struct child size mismatch - parent struct had size %d but child has size %d",
-			                        Size(), child.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Struct child size mismatch - parent struct had size ", Size(),
+			                        " but child has size ", child.size()));
 		}
 		// for any NULL entry in the struct, the child should be NULL as well
 		// may produce structs where parent NULLs are not propagated to all children
 		if (vector_type == VectorType::CONSTANT_VECTOR) {
 			if (child.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-				throw InternalException(
-				    "Struct constant mismatch - expected a child of a constant struct to also be constant");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Struct constant mismatch - expected a child of a constant struct to also be constant"));
 			}
 			if (!validity.RowIsValid(0)) {
 				if (!ConstantVector::IsNull(child)) {
-					throw InternalException("Struct NULL mismatch - a child of a NULL struct must always be NULL");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Struct NULL mismatch - a child of a NULL struct must always be NULL"));
 				}
 			}
 		} else {
@@ -131,10 +136,12 @@ void VectorStructBuffer::VerifyInternal(const LogicalType &type, const Selection
 				for (idx_t r = 0; r < Size(); r++) {
 					if (!validity.RowIsValid(r)) {
 						if (child_validity.IsValid(r)) {
-							throw InternalException("Struct NULL mismatch - a child of a NULL struct must always be "
-							                        "NULL\nStruct type: %s\nChild idx: %llu, Child type: %s\nRow: %llu",
-							                        type.ToString(), (uint64_t)child_idx,
-							                        child_types[child_idx].second.ToString(), (uint64_t)r);
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+							                ERR_MSG("Struct NULL mismatch - a child of a NULL struct must always be "
+							                        "NULL\nStruct type: ",
+							                        type.ToString(), "\nChild idx: ", child_idx,
+							                        ", Child type: ", child_types[child_idx].second.ToString(),
+							                        "\nRow: ", r));
 						}
 					}
 				}
@@ -291,7 +298,7 @@ std::vector<Vector> &StructVector::GetEntries(Vector &vector) {
 	         vector.GetType().id() == LogicalTypeId::UNION || vector.GetType().id() == LogicalTypeId::VARIANT);
 
 	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-		throw InternalException("Struct vectors cannot be dictionary vectors");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Struct vectors cannot be dictionary vectors"));
 	}
 	if (vector.GetVectorType() != VectorType::FLAT_VECTOR && vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
 		// non-flat representation (e.g. a shredded variant) - flatten so we can access the struct entries

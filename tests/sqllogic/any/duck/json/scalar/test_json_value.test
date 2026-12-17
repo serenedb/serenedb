@@ -66,7 +66,7 @@ SELECT json_value('{"a":2,"c":[4,5,{"f":7}]}', '$.x');
 NULL
 
 # list of paths must be constant
-statement error
+statement error (42703)
 with tbl as (
     select '{"a":2,"c":[4,5],"f":7}' j, ['$.c','$.a'] p
 )
@@ -109,22 +109,22 @@ SELECT json_value(j, '$.b[#-000001]') a, a = json_value(j, '$.b[-000001]') FROM 
 ----
 4	t
 
-statement error
+statement error (42601)
 SELECT json_value(j, '$.b[#-]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_value(j, '$.b[-]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_value(j, '$.b[#9]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_value(j, '$.b[#+2]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_value(j, '$.b[#-1') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_value(j, '$.b[#-1x]') FROM t1;
 
 statement ok

@@ -103,5 +103,5 @@ SELECT write_log('hello from the connection log scope', level := 'error', scope 
 
 # Try weird buffer size
 
-statement error
+statement error (22003)
 CALL enable_logging(level='trace', storage='file', storage_config={'buffer_size': -1, 'path': '${__TEST_DIR__}/logging_buffer_size'});

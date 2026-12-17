@@ -263,11 +263,9 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 			continue;
 		}
 		const auto &input = entry.GetValue();
-		INET_IPAddress inet;
-		try {
-			inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
-			            : ipaddress_from_string(input.GetData(), input.GetSize());
-		} catch (const std::exception &) {
+		const auto inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
+		                       : ipaddress_from_string(input.GetData(), input.GetSize());
+		if (inet.type == INET_IP_ADDRESS_INVALID) {
 			HandleCastError::AssignError(
 			    absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet", ": \"", input.AsView(), "\""),
 			    parameters);
@@ -278,8 +276,8 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 		if (CIDR && ipaddress_has_host_bits(&inet)) {
 			const auto message = absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
 			if (!parameters.error_message) {
-				throw Exception({{"detail", "Value has bits set to right of mask."}}, ExceptionType::CONVERSION,
-				                message);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(message),
+				                ERR_DETAIL("Value has bits set to right of mask."), CURSOR_POS(parameters.query_location));
 			}
 			HandleCastError::AssignError(message, parameters);
 			out.SetNull(row);
@@ -516,10 +514,10 @@ static void HostFunction(DataChunk &args, ExpressionState &state, Vector &result
 
 		size_t len = ipaddress_to_string(&inet, buffer, sizeof(buffer));
 		if (len == 0) {
-			throw std::runtime_error("Could not write inet string");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Could not write inet string"));
 		}
 		if (len >= sizeof(buffer)) {
-			throw std::runtime_error("Could not write string");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Could not write string"));
 		}
 		result_data[i] = StringVector::AddString(result, buffer, len);
 	}
@@ -534,7 +532,7 @@ static void FamilyFunction(DataChunk &args, ExpressionState &state, Vector &resu
 		    case INET_IP_ADDRESS_V6:
 			    return 6;
 		    default:
-			    throw std::runtime_error("Invalid IP address type");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid IP address type"));
 		    }
 	    });
 }
@@ -618,7 +616,8 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 	if (lhs.a_val == INET_IP_ADDRESS_V4) {
 		// Check if overflow ipv4
 		if (address_out.lower > 0xffffffff) {
-			throw OutOfRangeException("Cannot add to IPv4 Address: result out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Cannot add to IPv4 Address: result out of range"));
 		}
 	}
 
@@ -731,7 +730,8 @@ static void BitwiseBinaryFunction(DataChunk &args, ExpressionState &state, Vecto
 	GenericExecutor::ExecuteBinary<INET_T, INET_T, INET_T>(
 	    args.data[0], args.data[1], result, args.size(), [](INET_T lhs, INET_T rhs) -> INET_T {
 		    if (lhs.a_val != rhs.a_val) {
-			    throw InvalidInputException("cannot %s inet values of different sizes", IS_AND ? "AND" : "OR");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                    ERR_MSG("cannot ", IS_AND ? "AND" : "OR", " inet values of different sizes"));
 		    }
 		    const auto type = static_cast<INET_IPAddressType>(lhs.a_val);
 		    const auto left = from_compatible_address(lhs.b_val, type);
@@ -768,7 +768,7 @@ static void SetMasklenFunction(DataChunk &args, ExpressionState &state, Vector &
 		    const int32_t full = FullMask(input.a_val);
 		    const int32_t bits = length.val == -1 ? full : length.val;
 		    if (bits < 0 || bits > full) {
-			    throw InvalidInputException("invalid mask length: %d", bits);
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("invalid mask length: ", bits));
 		    }
 		    input.c_val = static_cast<uint16_t>(bits);
 		    return CIDR ? NetworkOf(input) : input;
@@ -785,7 +785,8 @@ static void MergeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 	GenericExecutor::ExecuteBinary<INET_T, INET_T, INET_T>(
 	    args.data[0], args.data[1], result, args.size(), [](INET_T lhs, INET_T rhs) -> INET_T {
 		    if (lhs.a_val != rhs.a_val) {
-			    throw InvalidInputException("cannot merge addresses from different families");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                    ERR_MSG("cannot merge addresses from different families"));
 		    }
 		    const auto type = static_cast<INET_IPAddressType>(lhs.a_val);
 		    const auto left = from_compatible_address(lhs.b_val, type);
@@ -807,7 +808,8 @@ static void DifferenceFunction(DataChunk &args, ExpressionState &state, Vector &
 	GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<int64_t>>(
 	    args.data[0], args.data[1], result, args.size(), [](INET_T lhs, INET_T rhs) -> PrimitiveType<int64_t> {
 		    if (lhs.a_val != rhs.a_val) {
-			    throw InvalidInputException("cannot subtract inet values of different sizes");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                    ERR_MSG("cannot subtract inet values of different sizes"));
 		    }
 		    const auto type = static_cast<INET_IPAddressType>(lhs.a_val);
 		    const auto left = from_compatible_address(lhs.b_val, type);
@@ -816,7 +818,7 @@ static void DifferenceFunction(DataChunk &args, ExpressionState &state, Vector &
 		    const auto lower = static_cast<int64_t>(left.lower - right.lower);
 		    const uint64_t upper = left.upper - right.upper - borrow;
 		    if (upper != (lower < 0 ? NumericLimits<uint64_t>::Maximum() : 0)) {
-			    throw OutOfRangeException("result is out of range");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("result is out of range"));
 		    }
 		    return lower;
 	    });

@@ -11,28 +11,28 @@ SET default_null_order='nulls_first';
 statement ok
 SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
 
-statement error
+statement error (22023)
 EXPORT DATABASE '' (FORMAT X!);
 ----
 <slt:ignore>Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'<slt:ignore>
 
 
-statement error Copy Function with name x does not exist!
+statement error (22023) Copy Function with name x does not exist!
 EXPORT DATABASE '' (FORMAT x);
 
-statement error
+statement error (42601)
 EXPORT DATABASE '' (FORMAT);
 ----
 <slt:ignore>FORMAT requires a parameter, e.g. FORMAT 'csv' or FORMAT 'parquet'<slt:ignore>
 
 
-statement error
+statement error (22023)
 EXPORT DATABASE '' (FORMAT lower('csv'));
 ----
 <slt:ignore>Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'<slt:ignore>
 
 
-statement error duplicate option
+statement error (42601) duplicate option
 EXPORT DATABASE '' (FORMAT parquet, FORMAT csv);
 
 # create a bunch of tables with data and views
@@ -319,8 +319,8 @@ SELECT * FROM s2.table01 ORDER BY i;
 6	6
 
 # verify that constraints are still there
-statement error
+statement error (23514)
 INSERT INTO integers VALUES (5, 6)
 
-statement error
+statement error (23502)
 INSERT INTO strings VALUES(NULL, NULL)

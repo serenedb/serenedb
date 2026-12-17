@@ -128,7 +128,8 @@ std::unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob,
 	reader.Next(2);
 	auto blob_uncompressed_size = reader.ReadInt32();
 	if (blob_uncompressed_size < 0) {
-		throw ParserException("Invalid uncompressed size %d in Blob", blob_uncompressed_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Invalid uncompressed size ", blob_uncompressed_size, " in Blob"));
 	}
 	reader.Next(3);
 	auto view = reader.ReadView();
@@ -137,7 +138,7 @@ std::unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob,
 	std::string error;
 	if (!decompressor.TryDecompress(BlockCodec::ZLIB, const_data_ptr_cast(view.data()), view.size(),
 	                                uncompressed_handle.get(), blob_uncompressed_size, error)) {
-		throw ParserException("Failed to inflate zlib: %s", error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to inflate zlib: ", error));
 	}
 
 	return std::make_unique<FileBlock>(blob.type, std::move(uncompressed_handle), blob_uncompressed_size, blob.blob_idx);
@@ -194,7 +195,8 @@ public:
 
 		// Sanity check
 		if (offset + header_length > file_size) {
-			throw ParserException("Unexpected end of file when reading BlobHeader");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Unexpected end of file when reading BlobHeader"));
 		}
 
 		// Read the BlobHeader
@@ -213,7 +215,7 @@ public:
 		} else if (type_str == "OSMData") {
 			type = FileBlockType::Data;
 		} else {
-			throw ParserException("Unexpected fileblock type in Blob");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Unexpected fileblock type in Blob"));
 		}
 		// 3 - size of the next blob
 		reader.Next(3);
@@ -221,7 +223,7 @@ public:
 
 		// Sanity check
 		if (offset + blob_length > file_size) {
-			throw ParserException("Unexpected end of file when reading Blob");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Unexpected end of file when reading Blob"));
 		}
 
 		// Read the Blob
@@ -251,7 +253,7 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, Tab
 	// Read the first blob to get the header
 	auto blob = global_state->GetNextBlob(context);
 	if (blob->type != FileBlockType::Header) {
-		throw ParserException("First blob in file is not a header");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("First blob in file is not a header"));
 	}
 
 	return std::move(global_state);
@@ -836,7 +838,8 @@ double Progress(ClientContext &context, const FunctionData *bind_data, const Glo
 
 OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetPartitionInput &input) {
 	if (input.partition_info.RequiresPartitionColumns()) {
-		throw InternalException("ST_ReadOSM::GetPartitionData: partition columns not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ST_ReadOSM::GetPartitionData: partition columns not supported"));
 	}
 	auto &state = input.local_state->Cast<LocalState>();
 	return OperatorPartitionData(state.block->block_idx);

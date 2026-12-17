@@ -27,7 +27,7 @@ CREATE ROLE enf_tk_vedernikoff LOGIN PASSWORD 'enf_tk_vedernikoff_pw';
 # Without CREATE on the schema, creating the dictionary is refused.
 connection c_ved user=enf_tk_vedernikoff password=enf_tk_vedernikoff_pw
 onlyif serenedb
-statement error
+statement error (42501)
 CREATE TEXT SEARCH DICTIONARY enf_tk_clickclack AS keyword() WITH (frequency);
 ----
 db error: ERROR: permission denied for schema public<slt:ignore>

@@ -22,7 +22,7 @@ BEGIN;
 
 # DUCKDB_ERROR: <REGEX>:.*write-write.*
 connection con2
-statement error
+statement error (55006)
 CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
 
 
@@ -50,7 +50,7 @@ CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
 statement ok
 CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
 
-statement error
+statement error (42P07)
 CREATE INDEX my_idx ON tbl(i);
 ----
 <REGEX>:.*already exists.*

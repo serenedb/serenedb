@@ -97,7 +97,7 @@ SELECT * FROM range(0, -5, -1)
 -4
 0
 
-statement error
+statement error (22023)
 SELECT * FROM range(0, 10, 0)
 
 query
@@ -154,13 +154,13 @@ SELECT * FROM range(10) t1(j) WHERE j=3
 ----
 3
 
-statement error
+statement error (22P02)
 SELECT * FROM range('hello')
 
-statement error
+statement error (22P02)
 SELECT * FROM range(10, 'hello')
 
-statement error
+statement error (22P02)
 SELECT * FROM range(10, 10, 'hello')
 
 # range with big numbers

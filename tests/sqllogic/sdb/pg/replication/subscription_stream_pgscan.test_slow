@@ -70,7 +70,7 @@ streamed
 t
 
 
-statement error
+statement error (P0001)
 CALL postgres_execute('rstr_${__DATABASE__}', 'DO $$ BEGIN INSERT INTO rstr_big SELECT g, repeat(''y'', 100) FROM generate_series(100001, 120000) g; RAISE EXCEPTION ''abort the streamed transaction''; END $$');
 ----
 <slt:ignore>abort the streamed transaction<slt:ignore>

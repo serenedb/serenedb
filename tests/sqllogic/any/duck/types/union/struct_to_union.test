@@ -10,7 +10,7 @@ create table union_tbl(
 )
 
 # tag can not be VARCHAR
-statement error
+statement error (42846)
 insert into union_tbl VALUES
 	({tag: '0', a: true, b: null, c: null})
 ----
@@ -18,7 +18,7 @@ insert into union_tbl VALUES
 
 
 # field names have to match
-statement error
+statement error (42846)
 insert into union_tbl VALUES
 	({tag: 0::UINT8, a: true, b: null::INTEGER, d: null::TINYINT})
 ----
@@ -26,7 +26,7 @@ insert into union_tbl VALUES
 
 
 # field types have to match
-statement error
+statement error (42846)
 insert into union_tbl VALUES
 	({tag: 0::UINT8, a: 1, b: null::INTEGER, c: null::TINYINT})
 ----
@@ -34,7 +34,7 @@ insert into union_tbl VALUES
 
 
 # tag value can not exceed number of members
-statement error One or more of the tags do not point to a valid union member
+statement error (22023) One or more of the tags do not point to a valid union member
 insert into union_tbl VALUES
 	({tag: 4::UINT8, a: true, b: null::INTEGER, c: null::TINYINT})
 
@@ -69,7 +69,7 @@ INSERT INTO struct_tbl VALUES
 	(ROW(1, NULL, 23423, NULL)),
 	(ROW(2, True, NULL, NULL))
 
-statement error One or more rows in the produced UNION have tags that don't point to the valid member
+statement error (22023) One or more rows in the produced UNION have tags that don't point to the valid member
 insert into union_tbl select * from struct_tbl;
 
 # From struct literal (needs casts because at bind time we can't verify that the values are NULL)
@@ -78,7 +78,7 @@ insert into union_tbl VALUES(
 	{tag: 0::UINT8, a: False, b: NULL::INTEGER, c: NULL::TINYINT}
 )
 
-statement error One or more rows in the produced UNION have validity set for more than 1 member
+statement error (22023) One or more rows in the produced UNION have validity set for more than 1 member
 insert into union_tbl VALUES(
 	{tag: 1::UINT8, a: NULL::BOOLEAN, b: 32412, c: 123::TINYINT}
 )
@@ -92,5 +92,5 @@ insert into struct_tbl VALUES
 	(ROW(1::UINT8, NULL, 2, NULL)),
 	(ROW(1::UINT8, NULL, 3, 0))
 
-statement error One or more rows in the produced UNION have validity set for more than 1 member
+statement error (22023) One or more rows in the produced UNION have validity set for more than 1 member
 insert into union_tbl select * from struct_tbl;

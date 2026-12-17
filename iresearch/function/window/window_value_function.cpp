@@ -1329,7 +1329,7 @@ static fill_slope_t GetFillSlopeFunction(const LogicalType &type) {
 	case PhysicalType::DOUBLE:
 		return FillSlopeFunc<double>;
 	default:
-		throw InternalException("Unsupported FILL slope type.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported FILL slope type."));
 	}
 }
 
@@ -1430,7 +1430,7 @@ static fill_interpolate_t GetFillInterpolateFunction(const LogicalType &type) {
 	case PhysicalType::DOUBLE:
 		return FillInterpolateFunc<double>;
 	default:
-		throw InternalException("Unsupported FILL interpolation type.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported FILL interpolation type."));
 	}
 }
 
@@ -1483,7 +1483,7 @@ static fill_value_t GetFillValueFunction(const LogicalType &type) {
 	case PhysicalType::DOUBLE:
 		return FillValueFunction<double>;
 	default:
-		throw InternalException("Unsupported FILL value type.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported FILL value type."));
 	}
 }
 
@@ -1498,7 +1498,7 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(BindWindowFunctionInput &
 
 	//	Check FILL arguments support subtraction
 	if (!IsFillType(arguments[0]->GetReturnType())) {
-		throw BinderException("FILL argument must support subtraction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("FILL argument must support subtraction"));
 	}
 
 	// Can we validate?
@@ -1510,7 +1510,7 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(BindWindowFunctionInput &
 	auto &arg_order_types = input.GetArgumentOrderTypes();
 
 	if (arg_order_types.size() > 1 || (arg_order_types.empty() && order_types.size() != 1)) {
-		throw BinderException("FILL functions must have only one ORDER BY expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("FILL functions must have only one ORDER BY expression"));
 	}
 
 	LogicalType order_type;
@@ -1521,7 +1521,7 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(BindWindowFunctionInput &
 		order_type = arg_order_types[0];
 	}
 	if (!IsFillType(order_type)) {
-		throw BinderException("FILL ordering must support subtraction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FILL ordering must support subtraction"));
 	}
 
 	return nullptr;

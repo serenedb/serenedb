@@ -73,9 +73,9 @@ static std::optional<int64_t> LoadExistingManifestList(ClientContext &context, c
 			continue;
 		}
 		if (current_snapshot->first_row_id) {
-			throw InvalidConfigurationException(
-			    "Table is corrupted, snapshot has 'first-row-id' but not all 'manifest_file' "
-			    "entries have a 'first_row_id'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Table is corrupted, snapshot has 'first-row-id' but not all 'manifest_file' "
+			                        "entries have a 'first_row_id'"));
 		}
 		D_ASSERT(manifest_file.counts && manifest_file.counts->added_rows_count &&
 		         manifest_file.counts->existing_rows_count);
@@ -178,8 +178,9 @@ void IcebergTransactionData::AddSnapshot(IcebergSnapshotOperationType operation,
 		manifest_content_type = IcebergManifestContentType::DATA;
 		break;
 	default:
-		throw NotImplementedException("Snapshot operation type %d does not write data manifests",
-		                              static_cast<uint8_t>(operation));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Snapshot operation type ", static_cast<int>(operation), " does not write data manifests"));
 	};
 
 	auto manifest_metadata = IcebergManifestMetadata::FromTableMetadata(table_metadata, manifest_content_type);
@@ -343,17 +344,19 @@ void IcebergTransactionData::TableRollbackToSnapshot(int64_t snapshot_id) {
 	auto &metadata = table_info.table_metadata;
 	auto target = metadata.FindSnapshotByIdInternal(snapshot_id);
 	if (!target) {
-		throw InvalidInputException("Cannot roll back to unknown snapshot id: %lld", snapshot_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot roll back to unknown snapshot id: ", snapshot_id));
 	}
 
 	auto current = metadata.GetLatestSnapshot();
 	if (!current || !current->snapshot_id) {
-		throw InvalidInputException("Cannot roll back table with no current snapshot");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot roll back table with no current snapshot"));
 	}
 	auto current_snapshot_id = *current->snapshot_id;
 	if (!IsAncestorOfCurrentSnapshot(metadata, snapshot_id, current_snapshot_id)) {
-		throw InvalidInputException("Cannot roll back to snapshot, not an ancestor of the current state: %lld",
-		                            snapshot_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot roll back to snapshot, not an ancestor of the current state: ", snapshot_id));
 	}
 
 	// Optimistic concurrency: require main still points at the snapshot we observed.

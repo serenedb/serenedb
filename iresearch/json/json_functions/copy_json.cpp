@@ -36,18 +36,23 @@ static const char *GetJSONCopyFormatName(const JSONCopyToFormat format) {
 }
 
 static void ThrowJSONCopyParameterException(const JSONCopyToFormat format, const Identifier &option_name) {
-	throw BinderException("COPY (FORMAT %s) parameter %s expects a single argument.", GetJSONCopyFormatName(format),
-	                      option_name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+	                ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
+	                        SQLQuotedIdentifier::ToString(option_name), " expects a single argument."));
 }
 
 static void ThrowJSONCopyNullException(const JSONCopyToFormat format, const Identifier &option_name) {
-	throw BinderException("COPY (FORMAT %s) parameter %s cannot be NULL.", GetJSONCopyFormatName(format), option_name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+	                ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
+	                        SQLQuotedIdentifier::ToString(option_name), " cannot be NULL."));
 }
 
 static void ThrowJSONCopyTypeException(const JSONCopyToFormat format, const Identifier &option_name, const Value &value,
                                        const std::string &expected_type) {
-	throw BinderException("COPY (FORMAT %s) parameter %s expects a %s argument, but got %s.",
-	                      GetJSONCopyFormatName(format), option_name, expected_type, value.type());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+	                ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
+	                        SQLQuotedIdentifier::ToString(option_name), " expects a ", expected_type,
+	                        " argument, but got ", value.type().ToString(), "."));
 }
 
 static const Value &GetSingleJSONCopyValue(const JSONCopyToFormat format, const Identifier &option_name,
@@ -185,14 +190,16 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 			// We support these base options
 			csv_copy_options.insert(kv);
 		} else {
-			throw BinderException("Unknown option for COPY ... TO ... (FORMAT %s): %s.", GetJSONCopyFormatName(format),
-			                      SQLIdentifier::ToString(option_name));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unknown option for COPY ... TO ... (FORMAT ", GetJSONCopyFormatName(format),
+			                        "): ", SQLIdentifier::ToString(option_name), "."));
 		}
 	}
 	if (!write_partition_columns && !partition_columns.empty() &&
 	    partition_columns.size() == original_column_names.size()) {
-		throw NotImplementedException("No column to write as all columns are specified as partition columns. "
-		                              "WRITE_PARTITION_COLUMNS option can be used to write partition columns.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("No column to write as all columns are specified as partition columns. "
+		                        "WRITE_PARTITION_COLUMNS option can be used to write partition columns."));
 	}
 
 	// Run the following query to convert everything into a single JSON column, then invoke the CSV writer
@@ -363,7 +370,8 @@ struct JSONCopyBindData final : public CopyRowsBindData {
 std::unique_ptr<FunctionData> JSONCopyBindInternal(ClientContext &context, CopyFunctionBindInput &input,
                                               const std::vector<LogicalType> &sql_types, bool geojson) {
 	if (sql_types.size() != 1 || sql_types[0].id() != LogicalTypeId::STRUCT) {
-		throw InternalException("COPY (FORMAT %s) expects one STRUCT payload column", geojson ? "GEOJSON" : "JSON");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("COPY (FORMAT ", geojson ? "GEOJSON" : "JSON", ") expects one STRUCT payload column"));
 	}
 	auto result = std::make_unique<JSONCopyBindData>();
 	result->geojson = geojson;
@@ -389,7 +397,8 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(ClientContext &context, CopyF
 		} else if (name == "compression" || name == "compression_level" || name == "encoding") {
 			file_options[name] = values;
 		} else {
-			throw InternalException("Unexpected COPY (FORMAT JSON) option %s", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unexpected COPY (FORMAT JSON) option ", SQLQuotedIdentifier::ToString(name)));
 		}
 	}
 	const auto options = ParseCopyFormatOptions(CopyFormat::CSV, false, file_options);

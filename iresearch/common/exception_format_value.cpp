@@ -108,10 +108,10 @@ std::string ExceptionFormatValue::Format(std::string_view msg, std::vector<Excep
 	} catch (std::exception &ex) { // LCOV_EXCL_START
 		// work-around for oss-fuzz limiting memory which causes issues here
 		if (absl::StrContains(ex.what(), "fuzz mode")) {
-			throw InvalidInputException(msg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(msg));
 		}
-		throw InternalException(
-		    absl::StrCat("Primary exception: ", msg, "\nSecondary exception in ExceptionFormatValue: ", ex.what()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Primary exception: ", msg, "\nSecondary exception in ExceptionFormatValue: ", ex.what()));
 	} // LCOV_EXCL_STOP
 }
 

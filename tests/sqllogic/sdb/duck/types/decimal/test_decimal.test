@@ -120,19 +120,19 @@ select '0.00003'::DECIMAL(38,10)::VARCHAR
 0.0000300000
 
 # width/scale out of range
-statement error
+statement error (22023)
 SELECT '0.1'::DECIMAL(40);
 ----
 <REGEX>:.*DECIMAL type width must be between 1 and 38.*
 
 
-statement error
+statement error (22023)
 SELECT '0.1'::DECIMAL(1, 2, 3);
 ----
 <REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
 
 
-statement error
+statement error (42601)
 SELECT '1'::INTEGER(1000);
 ----
 <REGEX>:.*syntax error.*

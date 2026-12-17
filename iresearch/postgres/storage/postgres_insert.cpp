@@ -302,7 +302,8 @@ void PostgresCatalog::MaterializePostgresScans(PhysicalOperator &op) {
 PhysicalOperator &PostgresCatalog::PlanInsert(ClientContext &context, PhysicalPlanGenerator &planner, LogicalInsert &op,
                                               optional_ptr<PhysicalOperator> plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not yet supported for insertion into Postgres table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not yet supported for insertion into Postgres table"));
 	}
 
 	D_ASSERT(plan);

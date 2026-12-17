@@ -152,28 +152,28 @@ pk
 51
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_osq_bits3 ON hnsw_osq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'osq', nb_bits = 3));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' (3) must be 1, 2, 4, 7 or 8 for quant 'osq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_osq_half ON hnsw_osq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'osq', nb_bits = 1.5));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' (1.5) must be 1, 2, 4, 7 or 8 for quant 'osq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_osq_q2 ON hnsw_osq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'osq', query_bits = 2));
 ----
 db error: ERROR: Column 'emb': hnsw option 'query_bits' (2) must be 4 or 8 for quant 'osq' with nb_bits 1
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_osq_q7 ON hnsw_osq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'osq', nb_bits = 7,
                                query_bits = 4));
@@ -181,7 +181,7 @@ CREATE INDEX hnsw_osq_q7 ON hnsw_osq
 db error: ERROR: Column 'emb': hnsw option 'query_bits' (4) must be 7 for quant 'osq' with nb_bits 7
 
 
-statement error
+statement error (0A000)
 CREATE INDEX hnsw_osq_l1 ON hnsw_osq
   USING inverted(pk, emb hnsw (metric = 'l1', quant = 'osq'));
 ----

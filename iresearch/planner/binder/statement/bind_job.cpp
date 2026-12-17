@@ -14,11 +14,11 @@ static Value FoldJobInterval(Binder &binder, ClientContext &context, std::unique
 	ConstantBinder constant_binder(binder, context, "job schedule");
 	auto bound = constant_binder.Bind(expr);
 	if (bound->HasParameter()) {
-		throw NotImplementedException("Job schedules cannot have parameters");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Job schedules cannot have parameters"));
 	}
 	auto value = ExpressionExecutor::EvaluateScalar(context, *bound, true);
 	if (value.IsNull()) {
-		throw BinderException("Job schedule interval must not be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Job schedule interval must not be NULL"));
 	}
 	return value.DefaultCastAs(LogicalType::INTERVAL);
 }
@@ -45,10 +45,12 @@ static void CheckExplainedJobBody(const SQLStatement &body) {
 	}
 	auto &statement = *body.Cast<ExplainStatement>().stmt;
 	if (statement.type == StatementType::TRANSACTION_STATEMENT) {
-		throw ParserException("CREATE JOB body cannot be a transaction statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CREATE JOB body cannot be a transaction statement"));
 	}
 	if (statement.type == StatementType::MULTI_STATEMENT) {
-		throw ParserException("CREATE JOB body cannot be a statement that runs as several statements");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CREATE JOB body cannot be a statement that runs as several statements"));
 	}
 }
 

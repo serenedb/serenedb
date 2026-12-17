@@ -170,13 +170,13 @@ l
 05/03/2024,06:07 05.03
 
 
-statement error
+statement error (22023)
 COPY cpar_src TO '${__TEST_DIR__}/cpar_bad.csv' (FORMAT csv, PREFIX '[');
 ----
 db error: ERROR: COPY ... (FORMAT CSV) must have both PREFIX and SUFFIX, or none at all
 
 
-statement error
+statement error (22023)
 COPY cpar_src TO '${__TEST_DIR__}/cpar_bad.csv' (FORMAT csv, HEADER, PREFIX '[', SUFFIX ']');
 ----
 db error: ERROR: COPY ... (FORMAT CSV)'s HEADER cannot be combined with PREFIX/SUFFIX
@@ -254,7 +254,7 @@ statement ok
 SET SESSION debug_physical_table_scan_execution_strategy = 'SYNCHRONOUS';
 
 
-statement error invalid input syntax for type integer: "x[12]"
+statement error (22P02) invalid input syntax for type integer: "x[12]"
 COPY cpar_ints FROM '${__TEST_DIR__}/cpar_two_errors.csv' (FORMAT csv);
 
 
@@ -266,7 +266,7 @@ statement ok
 SET threads = 1;
 
 
-statement error
+statement error (22P02)
 COPY cpar_ints FROM '${__TEST_DIR__}/cpar_two_errors.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer: "x1"

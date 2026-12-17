@@ -42,7 +42,7 @@ PEGTransformerFactory::TransformUseTargetCatalogSchema(PEGTransformer &transform
                                                        const Identifier &reserved_schema_name,
                                                        const std::optional<std::vector<Identifier>> &dot_identifier) {
 	if (dot_identifier && !dot_identifier->empty()) {
-		throw ParserException("Expected \"USE database\" or \"USE database.schema\"");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected \"USE database\" or \"USE database.schema\""));
 	}
 	QualifiedName result({catalog_name}, reserved_schema_name);
 	return result;

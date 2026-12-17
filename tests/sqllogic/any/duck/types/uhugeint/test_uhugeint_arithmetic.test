@@ -3,7 +3,7 @@ show-column-names false
 # description: Test arithmetic with unsigned huge integers
 
 # negation: negating a non-zero unsigned value is out of range
-statement error
+statement error (22003)
 SELECT -(50::UHUGEINT)
 
 # negate 0 is well-defined
@@ -26,10 +26,10 @@ SELECT '100000000000000000000'::UHUGEINT + '100000000000000000000'::UHUGEINT;
 200000000000000000000
 
 # overflow in addition
-statement error
+statement error (22003)
 SELECT '340282366920938463463374607431768211455'::UHUGEINT + '340282366920938463463374607431768211455'::UHUGEINT;
 
-statement error
+statement error (22003)
 SELECT '340282366920938463463374607431768211455'::UHUGEINT + '10'::UHUGEINT;
 
 # almost overflowing but not quite
@@ -39,7 +39,7 @@ SELECT '340282366920938463463374607431768211455'::UHUGEINT - 10::UHUGEINT + 10::
 340282366920938463463374607431768211455
 
 # overflowing
-statement error
+statement error (22003)
 SELECT '340282366920938463463374607431768211455'::UHUGEINT - 10::UHUGEINT + 11::UHUGEINT
 
 # subtraction
@@ -49,7 +49,7 @@ SELECT 100::UHUGEINT - 42::UHUGEINT, 3::UHUGEINT - 2::UHUGEINT;
 58	1
 
 # underflow in subtraction
-statement error
+statement error (22003)
 SELECT '0'::UHUGEINT - '1'::UHUGEINT;
 
 # multiplication
@@ -70,10 +70,10 @@ SELECT '340282366920938463463374607431768211455'::UHUGEINT * 1::UHUGEINT
 340282366920938463463374607431768211455
 
 # overflow in multiplication
-statement error
+statement error (22003)
 SELECT '340282366920938463463374607431768211455'::UHUGEINT * 2::UHUGEINT
 
-statement error
+statement error (22003)
 SELECT '34028236692093846346'::UHUGEINT * '33746074317682114556'::UHUGEINT
 
 # division
@@ -83,7 +83,7 @@ SELECT 100::UHUGEINT // 20::UHUGEINT, 90::UHUGEINT // 20::UHUGEINT
 5	4
 
 # division by zero
-statement error
+statement error (22012)
 SELECT 100::UHUGEINT // 0::UHUGEINT
 ----
 <REGEX>:.*Division by zero.*
@@ -107,7 +107,7 @@ SELECT 100::UHUGEINT % 20::UHUGEINT, 90::UHUGEINT % 20::UHUGEINT
 0	10
 
 # modulo by zero
-statement error
+statement error (22012)
 SELECT 100::UHUGEINT % 0::UHUGEINT
 ----
 <REGEX>:.*Division by zero.*
@@ -147,7 +147,7 @@ SELECT 1 + '340282366920938463463374607431768211454'::UHUGEINT;
 ----
 340282366920938463463374607431768211455
 
-statement error
+statement error (22003)
 SELECT 1::UHUGEINT + '340282366920938463463374607431768211455'::UHUGEINT;
 
 # subtraction
@@ -156,7 +156,7 @@ SELECT 1 - 1::UHUGEINT;
 ----
 0
 
-statement error
+statement error (22003)
 SELECT 0::UHUGEINT - 1::UHUGEINT;
 
 # the other way around (i.e. move away from the overflow direction)

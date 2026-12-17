@@ -5,25 +5,25 @@ show-column-names false
 statement ok
 CREATE TABLE t0(c0 INTEGER, c1 INTEGER);
 
-statement error
+statement error (42703)
 ALTER TABLE t0 DROP COLUMN rowid;
 ----
 <REGEX>:.*does not have a column with name.*
 
 
-statement error
+statement error (42703)
 ALTER TABLE t0 RENAME rowid TO ups;
 ----
 <REGEX>:.*does not have a column with name.*
 
 
-statement error
+statement error (42703)
 ALTER TABLE t0 ALTER rowid TYPE VARCHAR;
 ----
 <REGEX>:.*does not have a column with name.*
 
 
-statement error
+statement error (42703)
 ALTER TABLE t0 ALTER rowidx SET DEFAULT 0;
 ----
 <REGEX>:.*does not have a column with name.*

@@ -59,7 +59,8 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
         return false;
       }
       SDB_IF_FAILURE("irs::ExactReadsColumns") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
       return true;
     });

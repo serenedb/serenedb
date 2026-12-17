@@ -77,21 +77,21 @@ alias_rows	source_rows
 # ---- none of it became readable by an unprivileged role ----
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM sdb_tables;
 ----
 db error: ERROR: permission denied for view sdb_tables<slt:ignore>
 
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM sdb_tables();
 ----
 db error: ERROR: permission denied for function sdb_tables<slt:ignore>
 
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM zebrafin_vault;
 ----
 db error: ERROR: Table with name zebrafin_vault does not exist!<slt:ignore>
@@ -137,14 +137,14 @@ visible
 
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM zebrafin_pub.w_source
 ----
 db error: ERROR: permission denied for function sdb_tables
 
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM zebrafin_pub.w_alias
 ----
 db error: ERROR: permission denied for function sdb_tables
@@ -153,7 +153,7 @@ db error: ERROR: permission denied for function sdb_tables
 # ---- no escalation: an unprivileged definer view is still its owner's ----
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
+statement error (42P01)
 CREATE VIEW zebrafin_pub.w_escalate AS SELECT id, secret FROM zebrafin_vault
 ----
 db error: ERROR: Table with name zebrafin_vault does not exist!<slt:ignore>
@@ -168,7 +168,7 @@ ALTER VIEW zebrafin_pub.w_escalate OWNER TO zebrafin_clerk
 
 
 connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM zebrafin_pub.w_escalate;
 ----
 db error: ERROR: permission denied for table zebrafin_vault<slt:ignore>
@@ -178,7 +178,7 @@ db error: ERROR: permission denied for table zebrafin_vault<slt:ignore>
 # refused there too -- an ownerless internal entry is the only thing the rule
 # treats as the bootstrap superuser's.
 
-statement error
+statement error (42501)
 SELECT count(*) FROM zebrafin_pub.w_escalate;
 ----
 db error: ERROR: permission denied for table zebrafin_vault<slt:ignore>

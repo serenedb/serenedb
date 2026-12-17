@@ -36,13 +36,13 @@ COMMIT;
 
 # This fails because the create table introduces a new dependency
 connection con2
-statement error
+statement error (40001)
 COMMIT;
 
 statement ok
 DROP SCHEMA foo CASCADE;
 
-statement error
+statement error (42P01)
 select * from foo.bar;
 ----
 <slt:ignore>Table with name "foo.bar" does not exist because schema "foo" does not exist.<slt:ignore>

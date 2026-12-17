@@ -254,7 +254,10 @@ bool LeanUnescapeText(const LeanSource &source, const char *value, idx_t size, V
 	std::string_view text;
 	try {
 		text = UnescapePostgresText(std::string_view(value, size), target.GetDataWriteable(), escaped_high_or_nul);
-	} catch (const Exception &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+			throw;
+		}
 		return false;
 	}
 	if (escaped_high_or_nul && !simdutf::validate_utf8_text(text.data(), text.size())) {
@@ -483,7 +486,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	const idx_t size = input->size;
 	num_columns = source.state_machine->dialect_options.num_cols;
 	if (num_columns == 0) {
-		throw InternalException("CSV scan of \"%s\" without columns", source.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CSV scan of \"", source.path, "\" without columns"));
 	}
 	RowSource *rows = &input->Rows();
 	if (!stream && !input->mapped && size <= manager.GetBufferSize()) {
@@ -936,13 +939,15 @@ idx_t CsvScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> result_
 			row_cursor.file_start = file_start;
 			row_cursor.after_cr = after_cr;
 			if (!lexer.Feed(row_cursor, arena, arena_base, stop, true, &fields)) {
-				throw InternalException("CSV row lexer refused the row at byte %llu of \"%s\"", offset, source.path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("CSV row lexer refused the row at byte ", offset, " of \"", source.path, "\""));
 			}
 		}
 		CsvRangeEntry entry;
 		if (!cut &&
 		    !lexer.Finish(row_cursor, arena, arena_base, stop, eof, &fields, CSVState::RECORD_SEPARATOR, entry)) {
-			throw InternalException("CSV row lexer refused the row at byte %llu of \"%s\"", offset, source.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("CSV row lexer refused the row at byte ", offset, " of \"", source.path, "\""));
 		}
 		merged.quotes = merged.quotes || row_cursor.quotes;
 		merged.doubled = merged.doubled || row_cursor.doubled;
@@ -1079,10 +1084,9 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn &column, idx_t row, Vector &ve
 			    return &copy_buffer[0];
 		    },
 		    value);
-	} catch (const Exception &ex) {
-		const ErrorData data(ex);
-		error = {CSVErrorType::INVALID_STATE, column.file_column, position, data.RawMessage()};
-		error.sqlstate = data.ExtraInfo().at("sqlstate");
+	} catch (const irs::SqlException &ex) {
+		error = {CSVErrorType::INVALID_STATE, column.file_column, position, ex.Message()};
+		error.sqlstate = SqlState(ex.Error().errcode);
 		error.value = CopyPrintout(raw);
 		error.has_value = true;
 		error.line_error = true;
@@ -1336,10 +1340,14 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow &row, std::vector<CsvRowErro
 			} else {
 				csv_error = CSVError(error.message, CSVErrorType::INVALID_STATE, error.column, line, lines,
 				                     row_position, error_position, options, {}, path);
+				if (!error.sqlstate.empty()) {
+					csv_error.errcode = MAKE_SQLSTATE(error.sqlstate[0], error.sqlstate[1], error.sqlstate[2],
+					                                  error.sqlstate[3], error.sqlstate[4]);
+				}
 			}
 			break;
 		default:
-			throw InvalidInputException("CSV Error not allowed when inserting row");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CSV Error not allowed when inserting row"));
 		}
 		const bool force = (error.from_lexer && error.type == CSVErrorType::INVALID_STATE) ||
 		                   (source.sniffing && error.type == CSVErrorType::INVALID_ENCODING);
@@ -1352,8 +1360,9 @@ void CsvScan::Report(idx_t row, CSVError &error, bool force) {
 		source.error_handler->Error(error, force);
 		return;
 	}
-	throw InvalidInputException("Could not read the CSV row at byte %llu of \"%s\": %s",
-	                            lookup_offsets[lookup_rows[row]], source.path, error.error_message);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+	                ERR_MSG("Could not read the CSV row at byte ", lookup_offsets[lookup_rows[row]], " of \"",
+	                        source.path, "\": ", error.error_message));
 }
 
 bool CsvScan::NeedsFlushCast(const CsvScanColumn &column) {
@@ -1404,14 +1413,9 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count, DataChunk &ou
 		if (global.protocol) {
 			const auto value = FlatVector::GetData<string_t>(parse)[i];
 			CsvRowError row_error {CSVErrorType::CAST_ERROR, column.file_column, 0, decode_error.RawMessage()};
-			auto &extra_info = decode_error.ExtraInfo();
-			const auto extra = [&](const char *key) {
-				const auto entry = extra_info.find(key);
-				return entry == extra_info.end() ? std::string() : entry->second;
-			};
-			row_error.sqlstate = extra("sqlstate");
-			row_error.detail = extra("detail");
-			row_error.hint = extra("hint");
+			row_error.sqlstate = SqlState(decode_error.Code());
+			row_error.detail = decode_error.Error().errdetail;
+			row_error.hint = decode_error.Error().errhint;
 			row_error.value = CopyPrintout(std::string_view(value.GetData(), value.GetSize()));
 			row_error.has_value = true;
 			if (value_errors.empty()) {

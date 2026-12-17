@@ -57,7 +57,7 @@ CREATE OR REPLACE TABLE s1.tbl2(d INTEGER, e INTEGER, a INTEGER, b INTEGER, c IN
 statement ok
 ALTER TABLE s1.tbl2 DROP COLUMN e;
 
-statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+statement error (42P10) The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
 INSERT INTO s1.tbl2(a, b, c) VALUES (1, 2, 3) ON CONFLICT (b, c) DO NOTHING;
 
 statement ok

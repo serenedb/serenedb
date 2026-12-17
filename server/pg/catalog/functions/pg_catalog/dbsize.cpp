@@ -254,7 +254,9 @@ void DatabaseSizeFunction(duckdb::DataChunk& args,
           ? duckdb::Catalog::GetCatalogEntry(context, entry->name)
           : nullptr;
       if (!database) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+        const bool by_oid = std::is_same_v<Key, int64_t>;
+        THROW_SQL_ERROR(ERR_CODE(by_oid ? ERRCODE_UNDEFINED_OBJECT
+                                        : ERRCODE_UNDEFINED_DATABASE),
                         ERR_MSG("database ", KeyText(key), " does not exist"));
       }
       return static_cast<int64_t>(

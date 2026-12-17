@@ -19,7 +19,7 @@ select col['a'] from string_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table string_key_dup as select MAP_FROM_ENTRIES(ARRAY[('a', 'x'), ('a', 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -40,7 +40,7 @@ select col[123] from tinyint_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table tinyint_key_dup as select MAP_FROM_ENTRIES(ARRAY[(123, 'x'), (123, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -61,7 +61,7 @@ select col[123] from smallint_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table smallint_key_dup as select MAP_FROM_ENTRIES(ARRAY[(123, 'x'), (123, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -82,7 +82,7 @@ select col[123] from integer_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table integer_key_dup as select MAP_FROM_ENTRIES(ARRAY[(123, 'x'), (123, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -103,7 +103,7 @@ select col[123] from bigint_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table bigint_key_dup as select MAP_FROM_ENTRIES(ARRAY[(123, 'x'), (123, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -133,7 +133,7 @@ create table hugeint_key as select MAP_FROM_ENTRIES(ARRAY[(123, 'x'), (123, 'y')
 
 # DUCKDB_ERROR: <REGEX>:.*Table with name "hugeint_key" already exists.*
 skipif duckdb
-statement error
+statement error (42P07)
 create table hugeint_key as select MAP_FROM_ENTRIES(ARRAY[(123, 'x'), (123, 'y')]) col;
 
 
@@ -152,7 +152,7 @@ select col[True] from boolean_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table boolean_key_dup as select MAP_FROM_ENTRIES(ARRAY[(True, 'x'), (True, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -173,7 +173,7 @@ select col[from_hex('F09FA686')::BLOB] from blob_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table blob_key_dup as select MAP_FROM_ENTRIES(ARRAY[(from_hex('F09FA686')::BLOB, 'x'), (from_hex('F09FA686')::BLOB, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -194,7 +194,7 @@ select col['1992-09-20'::DATE] from date_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table date_key_dup as select MAP_FROM_ENTRIES(ARRAY[('1992-09-20'::DATE, 'x'), ('1992-09-20'::DATE, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -215,7 +215,7 @@ select col['12.3'::DOUBLE] from double_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table double_key_dup as select MAP_FROM_ENTRIES(ARRAY[('12.3'::DOUBLE, 'x'), ('12.3'::DOUBLE, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -236,7 +236,7 @@ select col['12.3'::REAL] from real_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table real_key_dup as select MAP_FROM_ENTRIES(ARRAY[('12.3'::REAL, 'x'), ('12.3'::REAL, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -258,7 +258,7 @@ select col['12.3'::DECIMAL] from decimal_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table decimal_key_dup as select MAP_FROM_ENTRIES(ARRAY[('12.3'::DECIMAL, 'x'), ('12.3'::DECIMAL, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -280,7 +280,7 @@ select col[('2022-01-02 01:00:00'::TIMESTAMP - '2022-01-01'::TIMESTAMP)] from in
 ----
 x
 
-statement error
+statement error (22023)
 create table interval_key_dup as select MAP_FROM_ENTRIES(ARRAY[(('2022-01-02 01:00:00'::TIMESTAMP - '2022-01-01'::TIMESTAMP), 'x'), (('2022-01-02 01:00:00'::TIMESTAMP - '2022-01-01'::TIMESTAMP), 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -301,7 +301,7 @@ select col['12:30:00'::TIME] from time_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table time_key_dup as select MAP_FROM_ENTRIES(ARRAY[('12:30:00'::TIME, 'x'), ('12:30:00'::TIME, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -322,7 +322,7 @@ select col['1992-09-20 11:30:00'::TIMESTAMP] from timestamp_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table timestamp_key_dup as select MAP_FROM_ENTRIES(ARRAY[('1992-09-20 11:30:00'::TIMESTAMP, 'x'), ('1992-09-20 11:30:00'::TIMESTAMP, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
@@ -343,7 +343,7 @@ select col['eeccb8c5-9943-b2bb-bb5e-222f4e14b687'::UUID] from uuid_key;
 ----
 x
 
-statement error
+statement error (22023)
 create table uuid_key_dup as select MAP_FROM_ENTRIES(ARRAY[('eeccb8c5-9943-b2bb-bb5e-222f4e14b687'::UUID, 'x'), ('eeccb8c5-9943-b2bb-bb5e-222f4e14b687'::UUID, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*

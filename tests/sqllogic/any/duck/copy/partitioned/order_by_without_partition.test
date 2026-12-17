@@ -148,22 +148,22 @@ FROM glob('${__TEST_DIR__}/ordered_only_empty/*.parquet');
 0
 
 # ORDER_BY uses directory-style output and cannot be combined with single-file or per-thread options
-statement error Can't combine USE_TMP_FILE and ORDER BY for COPY
+statement error (0A000) Can't combine USE_TMP_FILE and ORDER BY for COPY
 COPY ordered_only_source
 TO '${__TEST_DIR__}/ordered_only_tmp'
 (FORMAT PARQUET, ORDER_BY (v), USE_TMP_FILE false);
 
-statement error Can't combine PER_THREAD_OUTPUT and ORDER BY for COPY
+statement error (0A000) Can't combine PER_THREAD_OUTPUT and ORDER BY for COPY
 COPY ordered_only_source
 TO '${__TEST_DIR__}/ordered_only_per_thread'
 (FORMAT PARQUET, ORDER_BY (v), PER_THREAD_OUTPUT);
 
-statement error Can't combine WRITE_EMPTY_FILE false with ORDER BY
+statement error (0A000) Can't combine WRITE_EMPTY_FILE false with ORDER BY
 COPY ordered_only_source
 TO '${__TEST_DIR__}/ordered_only_skip_empty'
 (FORMAT PARQUET, ORDER_BY (v), WRITE_EMPTY_FILE false);
 
-statement error PRESERVE_ORDER is not supported with these parameters
+statement error (0A000) PRESERVE_ORDER is not supported with these parameters
 COPY ordered_only_source
 TO '${__TEST_DIR__}/ordered_only_preserve'
 (FORMAT PARQUET, ORDER_BY (v), PRESERVE_ORDER);

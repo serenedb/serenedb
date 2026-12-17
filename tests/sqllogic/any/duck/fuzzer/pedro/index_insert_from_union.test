@@ -5,19 +5,19 @@ show-column-names false
 statement ok
 CREATE TABLE t2 (c1 INT, PRIMARY KEY (c1));
 
-statement error
+statement error (23505)
 INSERT INTO t2 VALUES (2), (2);
 ----
 <REGEX>:.*duplicate key.*
 
 
-statement error
+statement error (23505)
 INSERT INTO t2 SELECT 2 FROM range(10);
 ----
 <REGEX>:.*duplicate key.*
 
 
-statement error
+statement error (23505)
 INSERT INTO t2 SELECT 2 UNION ALL SELECT 2;
 ----
 <REGEX>:.*duplicate key.*

@@ -81,7 +81,7 @@ SELECT (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (
 ----
 t
 
-statement error not yet supported
+statement error (0A000) not yet supported
 SELECT i, (1, 10) <> ANY (
 	SELECT x, y
 	FROM (VALUES (1, NULL::INT), (2, 20)) t(x, y)
@@ -89,7 +89,7 @@ SELECT i, (1, 10) <> ANY (
 ) FROM (VALUES (1), (2), (3)) outer_t(i)
 ORDER BY i;
 
-statement error not yet supported
+statement error (0A000) not yet supported
 SELECT i, (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (
 	SELECT u, v
 	FROM (VALUES (1, union_value(num := 1)::UNION(num INT, str VARCHAR), 3)) rhs(k, u, v)
@@ -97,7 +97,7 @@ SELECT i, (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (
 )
 FROM (VALUES (1)) outer_t(i);
 
-statement error not yet supported
+statement error (0A000) not yet supported
 SELECT row(a, b) <> ANY (
 	SELECT s
 	FROM (VALUES (1, row(1, NULL::INT))) rhs(k, s)

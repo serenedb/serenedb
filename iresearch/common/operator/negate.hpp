@@ -18,7 +18,7 @@ struct NegateOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (!CanNegate<TA>(input)) {
-			throw OutOfRangeException("Overflow in negation of numeric value!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in negation of numeric value!"));
 		}
 		return static_cast<TR>(-static_cast<TR>(input));
 	}

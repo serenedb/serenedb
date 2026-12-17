@@ -70,7 +70,7 @@ SELECT DISTINCT ON (COLUMNS('[0-9]')) * FROM grouped_table ORDER BY index1, inde
 1	42	84
 
 # Test 9: Empty COLUMNS pattern (should error)
-statement error
+statement error (42703)
 SELECT DISTINCT ON (COLUMNS('nonexistent')) * FROM grouped_table
 
 # Test 10: COLUMNS in DISTINCT ON with ORDER BY

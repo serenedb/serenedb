@@ -3,6 +3,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
+#include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -94,7 +95,9 @@ LogicalIndex TableCatalogEntry::GetColumnIndex(Identifier &column_name, bool if_
 		}
 		auto candidates =
 		    StringUtil::CandidatesErrorMessage(column_names, column_name.GetIdentifierName(), "Did you mean");
-		throw BinderException("Table %s does not have a column with name %s\n%s", name, column_name, candidates);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Table ", SQLQuotedIdentifier::ToString(name), " does not have a column with name ",
+		                        SQLQuotedIdentifier::ToString(column_name), "\n", candidates));
 	}
 	return entry;
 }
@@ -241,7 +244,8 @@ const std::vector<std::unique_ptr<Constraint>> &TableCatalogEntry::GetConstraint
 
 // LCOV_EXCL_START
 std::unique_ptr<TableAppend> TableCatalogEntry::BeginAppend(ClientContext &context) {
-	throw InternalException("Calling BeginAppend on a TableCatalogEntry that does not support it");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Calling BeginAppend on a TableCatalogEntry that does not support it"));
 }
 // LCOV_EXCL_STOP
 
@@ -255,13 +259,63 @@ void TableCatalogEntry::InternalAppend(ClientContext &context, ColumnDataCollect
 	append->Finish();
 }
 
-static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector &vector, const Identifier &col_name) {
+static std::string FailingRowDetail(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk, idx_t row) {
+	static constexpr idx_t kMaxFieldLength = 64;
+	auto &role = Role(context);
+	const bool table_visible = static_cast<bool>(Check<AclMode::Select>(context, role, table));
+	std::string names;
+	std::string values;
+	bool any = false;
+	for (auto &column : table.GetColumns().Logical()) {
+		const auto index = column.Logical();
+		if (!table_visible && !Check<AclMode::Select>(context, role, PrivilegeTarget::Columns(table, {&index, 1}))) {
+			continue;
+		}
+		std::string text = "virtual";
+		if (column.Category() != TableColumnType::GENERATED_VIRTUAL) {
+			const auto value = chunk.GetValue(column.Physical().index, row);
+			text = value.IsNull() ? "null" : value.CastAs(context, LogicalType::VARCHAR).GetValue<std::string>();
+		}
+		if (text.size() > kMaxFieldLength) {
+			idx_t clip = kMaxFieldLength;
+			while (clip > 0 && (static_cast<uint8_t>(text[clip]) & 0xC0) == 0x80) {
+				clip--;
+			}
+			text.resize(clip);
+			text += "...";
+		}
+		const std::string_view separator = any ? ", " : "";
+		absl::StrAppend(&names, separator, column.Name().GetIdentifierName());
+		absl::StrAppend(&values, separator, text);
+		any = true;
+	}
+	if (!any) {
+		return std::string();
+	}
+	if (table_visible) {
+		return absl::StrCat("Failing row contains (", values, ").");
+	}
+	return absl::StrCat("Failing row contains (", names, ") = (", values, ").");
+}
+
+static void VerifyNotNullConstraint(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk,
+                                    idx_t column, const Identifier &col_name) {
+	auto &vector = chunk.data[column];
 	if (!VectorOperations::HasNull(vector)) {
 		return;
 	}
-
-	throw ConstraintException("NOT NULL constraint failed: %s.%s", SQLIdentifier::ToString(table.name),
-	                          SQLIdentifier::ToString(col_name));
+	UnifiedVectorFormat format;
+	vector.ToUnifiedFormat(format);
+	idx_t row = 0;
+	while (row + 1 < chunk.size() && format.validity.RowIsValid(format.sel->get_index(row))) {
+		row++;
+	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+	                ERR_MSG("NOT NULL constraint failed: ", SQLIdentifier::ToString(table.name), ".",
+	                        SQLIdentifier::ToString(col_name)),
+	                ERR_DETAIL(FailingRowDetail(context, table, chunk, row)),
+	                ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+	                ERR_TABLE(table.name.GetIdentifierName()), ERR_COLUMN(col_name.GetIdentifierName()));
 }
 
 // To avoid throwing an error at SELECT, instead this moves the error detection to INSERT
@@ -273,34 +327,44 @@ static void VerifyGeneratedExpressionSuccess(ClientContext &context, const Table
 	Vector result(col.Type());
 	try {
 		executor.ExecuteExpression(chunk, result);
-	} catch (InternalException &ex) {
-		throw;
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		throw ConstraintException("Incorrect value for generated column '%s %s AS (%s)' : %s",
-		                          SQLIdentifier::ToString(col.Name()), col.Type().ToString(),
-		                          col.GeneratedExpression().ToString(), error.RawMessage());
+		if (error.IsInternal()) {
+			throw;
+		}
+		THROW_SQL_ERROR(ERR_CODE(error.Code()),
+		                ERR_MSG("Incorrect value for generated column '", SQLIdentifier::ToString(col.Name()), " ",
+		                        col.Type().ToString(), " AS (", col.GeneratedExpression().ToString(),
+		                        ")' : ", error.RawMessage()));
 	}
 }
 
 static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntry &table, Expression &expr,
-                                  DataChunk &chunk, const std::string &check_text) {
+                                  DataChunk &chunk, const CheckConstraint &check) {
 	ExpressionExecutor executor(context, expr);
 	Vector result(LogicalType::INTEGER);
+	const auto check_text = check.ToString();
 	try {
 		executor.ExecuteExpression(chunk, result);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		throw ConstraintException("CHECK constraint failed on table %s with expression %s (Error: %s)", table.name,
-		                          check_text, error.RawMessage());
+		THROW_SQL_ERROR(ERR_CODE(error.Code()),
+		                ERR_MSG("CHECK constraint failed on table ", SQLQuotedIdentifier::ToString(table.name),
+		                        " with expression ", check_text, " (Error: ", error.RawMessage(), ")"));
 	} catch (...) {
 		// LCOV_EXCL_START
-		throw ConstraintException("CHECK constraint failed on table %s with expression %s (Unknown Error)", table.name,
-		                          check_text);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
+		                ERR_MSG("CHECK constraint failed on table ", SQLQuotedIdentifier::ToString(table.name),
+		                        " with expression ", check_text, " (Unknown Error)"));
 	} // LCOV_EXCL_STOP
 	for (auto entry : result.Values<int32_t>()) {
 		if (entry.IsValid() && entry.GetValue() == 0) {
-			throw ConstraintException("CHECK constraint failed on table %s with expression %s", table.name, check_text);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
+			                ERR_MSG("CHECK constraint failed on table ", SQLQuotedIdentifier::ToString(table.name),
+			                        " with expression ", check_text),
+			                ERR_DETAIL(FailingRowDetail(context, table, chunk, entry.GetIndex())),
+			                ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+			                ERR_TABLE(table.name.GetIdentifierName()), ERR_CONSTRAINT(check.constraint_name));
 		}
 	}
 }
@@ -356,17 +420,17 @@ void TableCatalogEntry::VerifyRowConstraint(ClientContext &context, const TableC
 	switch (constraint.type) {
 	case ConstraintType::NOT_NULL: {
 		auto &not_null = constraint.Cast<BoundNotNullConstraint>();
-		VerifyNotNullConstraint(table, chunk.data[not_null.index.index],
+		VerifyNotNullConstraint(context, table, chunk, not_null.index.index,
 		                        table.GetColumns().GetColumn(not_null.index).Name());
 		break;
 	}
 	case ConstraintType::CHECK: {
 		auto &check = constraint.Cast<BoundCheckConstraint>();
-		VerifyCheckConstraint(context, table, *check.expression, chunk, check.source.ToString());
+		VerifyCheckConstraint(context, table, *check.expression, chunk, check.source);
 		break;
 	}
 	default:
-		throw InternalException("VerifyRowConstraint: not a NOT NULL or CHECK constraint");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VerifyRowConstraint: not a NOT NULL or CHECK constraint"));
 	}
 }
 
@@ -570,7 +634,7 @@ std::unique_ptr<RowIdSet> TableCatalogEntry::GetMatchedRowSet(ClientContext &con
 }
 
 optional_ptr<CatalogEntry> TableCatalogEntry::CreateTrigger(CatalogTransaction transaction, CreateTriggerInfo &info) {
-	throw NotImplementedException("Triggers are not supported for this table type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Triggers are not supported for this table type"));
 }
 
 void TableCatalogEntry::ScanTriggers(CatalogTransaction transaction,
@@ -582,7 +646,7 @@ optional_ptr<CatalogEntry> TableCatalogEntry::GetTrigger(CatalogTransaction tran
 }
 
 bool TableCatalogEntry::DropTrigger(CatalogTransaction transaction, const Identifier &name, bool cascade) {
-	throw NotImplementedException("Triggers are not supported for this table type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Triggers are not supported for this table type"));
 }
 
 std::vector<std::reference_wrapper<TableCatalogEntry>> TableCatalogEntry::ReferencingTables(ClientContext &context) {
@@ -677,15 +741,15 @@ void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::uniqu
 			}
 			for (idx_t i = 0; i < fk_columns.size(); i++) {
 				if (same(fk_columns[i], info.old_name)) {
-					throw CatalogException(
-					    "Cannot rename column %s because this is involved in the foreign key constraint",
-					    info.old_name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Cannot rename column ", SQLQuotedIdentifier::ToString(info.old_name),
+					                        " because this is involved in the foreign key constraint"));
 				}
 			}
 			break;
 		}
 		default:
-			throw InternalException("Unsupported constraint for entry!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported constraint for entry!"));
 		}
 	}
 	columns = std::move(renamed);

@@ -29,63 +29,63 @@ CREATE ROLE eifn_vedernikoff LOGIN PASSWORD 'eifn_pw';
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t;
 ----
 db error: ERROR: Table with name "eifn_<slt:ignore>.<slt:ignore>.eifn_t" does not exist because schema "eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM iceberg_snapshots('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM iceberg_metadata('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM iceberg_column_stats('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM iceberg_partition_stats('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM iceberg_scan_plan('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (3D000)
 SELECT count(*) FROM iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: Catalog "eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (3D000)
 SELECT count(*) FROM iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}');
 ----
 db error: ERROR: Catalog with name eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM iceberg_load_table_response('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: permission denied for function iceberg_load_table_response
@@ -117,7 +117,7 @@ SET VARIABLE eifn_manifest_list = (SELECT manifest_list FROM iceberg_snapshots('
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t, read_blob(getvariable('eifn_manifest_list'));
 ----
 db error: ERROR: permission denied to access "<slt:ignore>"
@@ -130,42 +130,42 @@ RESET VARIABLE eifn_manifest_list;
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM iceberg_load_table_response('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: permission denied for function iceberg_load_table_response
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM iceberg_to_ducklake('eifn_${__DATABASE__}', 'eifn_lake_${__DATABASE__}');
 ----
 db error: ERROR: permission denied for function iceberg_to_ducklake
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM set_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', {'eifn.owner': 'vedernikoff'});
 ----
 db error: ERROR: must be owner of table eifn_t
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM remove_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', ['eifn.owner']);
 ----
 db error: ERROR: must be owner of table eifn_t
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM iceberg_rollback_to_snapshot('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', 1);
 ----
 db error: ERROR: must be owner of table eifn_t
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM iceberg_rewrite_data_files('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
 db error: ERROR: must be owner of table eifn_t
@@ -180,21 +180,21 @@ GRANT SELECT ON eifn_rewrite TO eifn_vedernikoff;
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM eifn_rewrite;
 ----
 db error: ERROR: must be owner of table eifn_t
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM set_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', {'eifn.owner': 'vedernikoff'});
 ----
 db error: ERROR: must be owner of schema <slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM remove_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', ['eifn.owner']);
 ----
 db error: ERROR: must be owner of schema <slt:ignore>
@@ -218,21 +218,21 @@ USE eifn_default_${__DATABASE__};
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM set_iceberg_table_properties('eifn_t', {'eifn.owner': 'vedernikoff'});
 ----
 db error: ERROR: must be owner of table eifn_t
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM set_iceberg_table_properties('${__DATABASE__}.eifn_t', {'eifn.owner': 'vedernikoff'});
 ----
 db error: ERROR: must be owner of table eifn_t
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
-statement error
+statement error (42501)
 SELECT * FROM set_iceberg_schema_properties('${__DATABASE__}', {'eifn.owner': 'vedernikoff'});
 ----
 db error: ERROR: must be owner of schema <slt:ignore>

@@ -4,25 +4,25 @@ control substitution on
 
 # description: Test error messages printing exact newline delimiters
 
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp.csv', columns = {'a': 'BIGINT'}, new_line= '\r', strict_mode=false)
 ----
 <slt:ignore>new_line = \r (Set By User)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp.csv', columns = {'a': 'BIGINT'}, new_line= '\n', strict_mode=false)
 ----
 <slt:ignore>new_line = \n (Set By User)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp.csv', columns = {'a': 'BIGINT'}, new_line= '\r\n', auto_detect = false, strict_mode=false)
 ----
 <slt:ignore>new_line = \r\n (Set By User)<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp.csv', columns = {'a': 'BIGINT'}, new_line= '\n\r', strict_mode=false)
 ----
 <slt:ignore>This is not accepted as a newline: \n\r<slt:ignore>

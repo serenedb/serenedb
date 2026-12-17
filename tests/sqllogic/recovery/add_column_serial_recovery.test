@@ -155,7 +155,7 @@ CREATE ROLE acsr_heir
 
 
 connection after_crash
-statement error
+statement error (0A000)
 ALTER SEQUENCE acsr_id_seq OWNER TO acsr_heir
 ----
 db error: ERROR: cannot change owner of sequence "acsr_id_seq"

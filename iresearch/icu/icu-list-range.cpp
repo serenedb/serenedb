@@ -83,12 +83,13 @@ struct ICUListRange : public ICUDateFunc {
 			}
 			// We don't allow infinite bounds because they generate errors or infinite loops
 			if (!start_value.IsFinite() || !end_value.IsFinite()) {
-				throw InvalidInputException("Interval infinite bounds not supported");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Interval infinite bounds not supported"));
 			}
 
 			if (is_negative && is_positive) {
 				// we don't allow a mix of
-				throw InvalidInputException("Interval with mix of negative/positive entries not supported");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Interval with mix of negative/positive entries not supported"));
 			}
 			if (start_value > end_value && is_positive) {
 				return 0;
@@ -103,7 +104,8 @@ struct ICUListRange : public ICUDateFunc {
 					start_value = Add(calendar, start_value, increment_value);
 					total_values++;
 					if (total_values > NumericLimits<uint32_t>::Maximum()) {
-						throw InvalidInputException("Lists larger than 2^32 elements are not supported");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						                ERR_MSG("Lists larger than 2^32 elements are not supported"));
 					}
 				}
 			} else {
@@ -112,7 +114,8 @@ struct ICUListRange : public ICUDateFunc {
 					start_value = Add(calendar, start_value, increment_value);
 					total_values++;
 					if (total_values > NumericLimits<uint32_t>::Maximum()) {
-						throw InvalidInputException("Lists larger than 2^32 elements are not supported");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						                ERR_MSG("Lists larger than 2^32 elements are not supported"));
 					}
 				}
 			}

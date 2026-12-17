@@ -56,7 +56,7 @@ count
 
 
 connection after_crash
-statement error
+statement error (42P01)
 SELECT * FROM s_drop;
 ----
 db error: ERROR: Table with name s_drop does not exist!<slt:ignore>

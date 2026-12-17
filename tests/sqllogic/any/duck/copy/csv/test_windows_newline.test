@@ -30,7 +30,7 @@ COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/windows_newline.csv' (QUO
 
 # DUCKDB_ERROR: <slt:ignore>The quote option cannot exceed a size of 1 byte.<slt:ignore>
 skipif duckdb
-statement error
+statement error (0A000)
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/windows_newline.csv' (QUOTE 'BLABLABLA', AUTO_DETECT FALSE);
 
 

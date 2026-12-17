@@ -44,7 +44,7 @@ ALTER TABLE cdir_local ADD COLUMN c INTEGER;
 
 
 connection t1
-statement error
+statement error (40001)
 INSERT INTO cdir_local VALUES (10, 'refused');
 ----
 db error: ERROR: table "cdir_local" was altered by a concurrent transaction

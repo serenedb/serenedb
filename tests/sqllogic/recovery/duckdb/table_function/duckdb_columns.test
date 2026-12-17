@@ -57,7 +57,7 @@ statement ok
 alter table test rename column renamed to j
 
 # serened follows PostgreSQL: CREATE OR REPLACE VIEW can't rename the columns of a view.
-statement error
+statement error (42P16)
 create or replace view v1 (a, b) as select * from test;
 ----
 db error: ERROR: cannot change name of view column "i" to "a"

@@ -34,7 +34,7 @@ CREATE INDEX icv_a ON icv USING inverted (body)
 
 
 connection b
-statement error
+statement error (55006)
 CREATE INDEX ic_b ON ic USING inverted (body, id)
 ----
 db error: ERROR: table "ic" is being changed by another transaction
@@ -42,7 +42,7 @@ HINT: Retry once that transaction commits or rolls back.
 
 
 connection b
-statement error
+statement error (55006)
 CREATE OR REPLACE INDEX ic_x ON ic USING inverted (body, id)
 ----
 db error: ERROR: table "ic" is being changed by another transaction

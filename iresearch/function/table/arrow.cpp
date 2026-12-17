@@ -32,7 +32,7 @@ void ArrowTableFunction::PopulateArrowTableSchema(ClientContext &context, ArrowT
 	for (idx_t col_idx = 0; col_idx < static_cast<idx_t>(arrow_schema.n_children); col_idx++) {
 		const auto &schema = *arrow_schema.children[col_idx];
 		if (!schema.release) {
-			throw InvalidInputException("arrow_scan: released schema passed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("arrow_scan: released schema passed"));
 		}
 		const auto name = absl::NullSafeStringView(schema.name);
 		names.push_back(name.empty() ? absl::StrCat("v", col_idx) : std::string(name));
@@ -43,7 +43,7 @@ void ArrowTableFunction::PopulateArrowTableSchema(ClientContext &context, ArrowT
 	for (idx_t col_idx = 0; col_idx < static_cast<idx_t>(arrow_schema.n_children); col_idx++) {
 		auto &schema = *arrow_schema.children[col_idx];
 		if (!schema.release) {
-			throw InvalidInputException("arrow_scan: released schema passed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("arrow_scan: released schema passed"));
 		}
 		auto arrow_type = ArrowType::GetArrowLogicalType(context, schema);
 		arrow_table.AddColumn(col_idx, std::move(arrow_type), names[col_idx]);
@@ -63,7 +63,8 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(ClientContext &c
                                                            std::vector<LogicalType> &return_types,
                                                            std::vector<Identifier> &names) {
 	if (!input.ref.bind_info) {
-		throw BinderException("arrow_scan requires an ArrowScanFactory bind input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("arrow_scan requires an ArrowScanFactory bind input"));
 	}
 	DynamicCastCheck<ArrowScanFactory>(input.ref.bind_info.get());
 	auto factory = irs::utils::downCast<ArrowScanFactory>(input.ref.bind_info);
@@ -74,7 +75,8 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(ClientContext &c
 	return_types = res->arrow_table.GetTypes();
 	res->all_types = return_types;
 	if (return_types.empty()) {
-		throw InvalidInputException("Provided table/dataframe must have at least one column");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Provided table/dataframe must have at least one column"));
 	}
 	return std::move(res);
 }
@@ -264,7 +266,8 @@ std::unique_ptr<NodeStatistics> ArrowTableFunction::ArrowScanCardinality(ClientC
 OperatorPartitionData ArrowTableFunction::ArrowGetPartitionData(ClientContext &context,
                                                                 TableFunctionGetPartitionInput &input) {
 	if (input.partition_info.RequiresPartitionColumns()) {
-		throw InternalException("ArrowTableFunction::GetPartitionData: partition columns not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ArrowTableFunction::GetPartitionData: partition columns not supported"));
 	}
 	auto &state = input.local_state->Cast<ArrowScanLocalState>();
 	return OperatorPartitionData(state.batch_index);

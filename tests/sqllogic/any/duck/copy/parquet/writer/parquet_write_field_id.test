@@ -36,7 +36,7 @@ select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = '
 42
 
 # field id can't be a colref
-statement error Could not convert string 'i' to INT32
+statement error (22023) Could not convert string 'i' to INT32
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:i})
 
 # we don't have to supply a field_id for all columns
@@ -112,7 +112,7 @@ select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = '
 43
 
 # list child is always called "element"
-statement error
+statement error (42703)
 copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,elem:43}})
 ----
 <slt:ignore>Column name "elem" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this column is a partition column. Available column names: [element]<slt:ignore>
@@ -133,7 +133,7 @@ select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = '
 43
 
 # struct does not have child "g"
-statement error
+statement error (42703)
 copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,g:43}})
 ----
 <slt:ignore>Column name "g" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this column is a partition column. Available column names: [f]<slt:ignore>
@@ -159,7 +159,7 @@ select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = '
 44
 
 # map type children need to be called "key" and "value"
-statement error
+statement error (42703)
 copy (select map {range : 10 - range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,k:43,v:44}})
 ----
 <slt:ignore>Column name "k" specified in FIELD_IDS not found.<slt:ignore>

@@ -15,23 +15,23 @@ SELECT * FROM test
 ----
 hello
 
-statement error ENUM type requires at least one argument
+statement error (22023) ENUM type requires at least one argument
 SELECT 'hello'::ENUM;
 
-statement error ENUM type requires at least one argument
+statement error (22023) ENUM type requires at least one argument
 SELECT ENUM 'a';
 
-statement error
+statement error (22023)
 SELECT 'hello'::ENUM(42);
 ----
 <REGEX>:.*does not accept type parameters \(INTEGER\).*
 
 
-statement error
+statement error (22023)
 SELECT 'hello'::ENUM('zzz', 42);
 ----
 <REGEX>:.*does not accept type parameters \(VARCHAR, INTEGER\).*
 
 
-statement error syntax error at or near "42"
+statement error (42601) syntax error at or near "42"
 SELECT 'hello'::ENUM(foobar 42);

@@ -146,10 +146,10 @@ CALL disable_logging();
 
 # Try some invalid configs ensuring they throw nice errors 
 
-statement error Unrecognized log storage config option for storage: 'StdOutLogStorage': 'bla'
+statement error (22023) Unrecognized log storage config option for storage: 'StdOutLogStorage': 'bla'
 CALL enable_logging(['FileSystem'], storage='stdout', storage_config={'bla': 'bla'});
 
-statement error Unrecognized log storage config option for storage: 'StdOutLogStorage': 'path'
+statement error (22023) Unrecognized log storage config option for storage: 'StdOutLogStorage': 'path'
 CALL enable_logging(['FileSystem'], storage='stdout', storage_config={'path': './file.csv'});
 
 # Switching between normalized and denormalized logs will throw if the log is non-empty
@@ -175,10 +175,10 @@ statement ok
 explain FROM sdb_logs
 
 # This is not allowed
-statement error Can not set path to '
+statement error (22023) Can not set path to '
 CALL enable_logging(['QueryLog'], storage='file', storage_config={'path': '${__TEST_DIR__}/logging_csv_log.csv', 'normalize': true});
 
-statement error
+statement error (22023)
 CALL enable_logging(['QueryLog'], storage='file', storage_config={'path': '${__TEST_DIR__}/logging_csv_log.csv', 'normalize': true});
 ----
 <slt:ignore>' while normalize is true. Normalize writes multiple log files to more efficiently store log entries. Please specify a directory path instead of a csv file path, or set normalize to false.<slt:ignore>

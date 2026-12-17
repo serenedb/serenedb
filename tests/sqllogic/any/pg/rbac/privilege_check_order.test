@@ -28,7 +28,7 @@ GRANT SELECT (a) ON pco_t TO pco_user;
 
 onlyif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 SELECT b, pco_missing FROM pco_t;
 ----
 db error: ERROR: column "pco_missing" does not exist
@@ -36,7 +36,7 @@ db error: ERROR: column "pco_missing" does not exist
 
 skipif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 SELECT b, pco_missing FROM pco_t;
 ----
 db error: ERROR: Referenced column "pco_missing" not found in FROM clause!<slt:ignore>
@@ -44,7 +44,7 @@ db error: ERROR: Referenced column "pco_missing" not found in FROM clause!<slt:i
 
 onlyif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 UPDATE pco_t SET pco_missing = 1;
 ----
 db error: ERROR: column "pco_missing" of relation "pco_t" does not exist
@@ -52,7 +52,7 @@ db error: ERROR: column "pco_missing" of relation "pco_t" does not exist
 
 skipif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 UPDATE pco_t SET pco_missing = 1;
 ----
 db error: ERROR: Referenced update column pco_missing not found in table!<slt:ignore>
@@ -60,7 +60,7 @@ db error: ERROR: Referenced update column pco_missing not found in table!<slt:ig
 
 onlyif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 INSERT INTO pco_t (pco_missing) VALUES (1);
 ----
 db error: ERROR: column "pco_missing" of relation "pco_t" does not exist
@@ -68,28 +68,28 @@ db error: ERROR: column "pco_missing" of relation "pco_t" does not exist
 
 skipif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42703)
 INSERT INTO pco_t (pco_missing) VALUES (1);
 ----
 db error: ERROR: Table "pco_t" does not have a column with name "pco_missing"<slt:ignore>
 
 
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42501)
 SELECT b FROM pco_t;
 ----
 db error: ERROR: permission denied for table pco_t
 
 
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42501)
 UPDATE pco_t SET a = 1;
 ----
 db error: ERROR: permission denied for table pco_t
 
 
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42501)
 INSERT INTO pco_t (a) VALUES (1);
 ----
 db error: ERROR: permission denied for table pco_t
@@ -119,14 +119,14 @@ GRANT INSERT ON pco_v TO pco_user;
 
 
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42501)
 SELECT * FROM pco_denied, pco_v;
 ----
 db error: ERROR: permission denied for view pco_v
 
 
 connection c_pco user=pco_user password=pco_pw
-statement error
+statement error (42501)
 SELECT * FROM pco_v, pco_denied;
 ----
 db error: ERROR: permission denied for view pco_v

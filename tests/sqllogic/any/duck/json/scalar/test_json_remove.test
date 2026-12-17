@@ -165,7 +165,7 @@ SELECT json_remove('{"a~b":1,"c":2}', '$."a~b"')
 {"c":2}
 
 # Empty quoted keys are not valid JSONPath, same as json_extract
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_remove('{"":1,"a":2}', '$.""')
 
 # The empty string key is addressable with a JSON Pointer
@@ -205,11 +205,11 @@ SELECT json_remove('[]', '$[#-1]')
 []
 
 # A reverse offset too large to represent is not a valid path
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_remove('[1,2]', '$[#-18446744073709551617]')
 
 # Malformed paths raise an error rather than falling through to the root
-statement error JSON path error
+statement error (22P02) JSON path error
 SELECT json_remove('{"a":1}', '$not_a_path')
 
 # Constant modification path errors remain catchable by TRY
@@ -219,7 +219,7 @@ SELECT TRY(json_remove('{"a":1}', '$[#-'))
 NULL
 
 # Wildcards are not supported in modification functions
-statement error not supported
+statement error (22023) not supported
 SELECT json_remove('{"a":[1,2]}', '$.a[*]')
 
 # Negative indexes count from the back, same as json_extract

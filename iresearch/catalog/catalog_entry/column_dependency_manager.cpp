@@ -1,8 +1,11 @@
 #include "iresearch/catalog/catalog_entry/column_dependency_manager.hpp"
+#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/column_definition.hpp"
 #include <set>
 #include <queue>
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -19,7 +22,15 @@ void ColumnDependencyManager::AddGeneratedColumn(const ColumnDefinition &column,
 	std::vector<LogicalIndex> indices;
 	for (auto &col : referenced_columns) {
 		if (!list.ColumnExists(Identifier(col))) {
-			throw BinderException("Column \"%s\" referenced by generated column does not exist", col);
+			virtual_column_map_t system_columns;
+			TableCatalogEntry::AddPostgresSystemColumns(system_columns);
+			if (absl::c_any_of(system_columns,
+			                   [&](const auto &entry) { return entry.second.name == Identifier(col); })) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("cannot use system column \"", col, "\" in column generation expression"));
+			}
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Column \"", col, "\" referenced by generated column does not exist"));
 		}
 		auto &entry = list.GetColumn(Identifier(col));
 		indices.push_back(entry.Logical());
@@ -57,7 +68,8 @@ void ColumnDependencyManager::AddGeneratedColumn(LogicalIndex index, const std::
 	}
 	auto &dependents = dependencies_map[index];
 	if (dependents.count(index)) {
-		throw InvalidInputException("Circular dependency encountered when resolving generated column expressions");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+		                ERR_MSG("Circular dependency encountered when resolving generated column expressions"));
 	}
 	// Also let the dependents of this generated column inherit the dependencies
 	for (auto &dependent : dependents) {

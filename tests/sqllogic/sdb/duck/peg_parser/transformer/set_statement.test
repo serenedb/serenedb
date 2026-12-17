@@ -12,7 +12,7 @@ set VARIABLE dataset_size = 122880;
 statement ok
 SET SEARCH_PATH TO app2;
 
-statement error option "enable_progress_bar" cannot be set globally
+statement error (55P02) option "enable_progress_bar" cannot be set globally
 SET GLOBAL enable_progress_bar=true;
 
 statement ok

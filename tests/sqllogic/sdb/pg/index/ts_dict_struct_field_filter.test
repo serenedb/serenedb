@@ -103,7 +103,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, l
           Term {Field: body(string); Value: failed}
 
 
-statement error
+statement error (0A000)
 SELECT sev, count(*) AS n FROM sff_idx
 WHERE body @@ 'failed' AND (attrs).region || (attrs).zone::VARCHAR LIKE 'u%2' GROUP BY sev ORDER BY sev
 ----
@@ -124,14 +124,14 @@ PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
             Term {Field: body(string); Value: failed}
 
 
-statement error
+statement error (0A000)
 SELECT list_sort(ts_dict_agg(sev)) AS sevs FROM sff_idx
 WHERE body @@ 'failed' AND (attrs).region || (attrs).zone::VARCHAR = 'us2'
 ----
 db error: ERROR: ts_dict_agg() cannot be combined with other table columns
 
 
-statement error
+statement error (0A000)
 SELECT sev, count(*) AS n FROM sff_idx
 WHERE body @@ 'failed' AND (attrs).zone = length((attrs).region) GROUP BY sev ORDER BY sev
 ----

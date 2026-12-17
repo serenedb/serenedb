@@ -114,14 +114,14 @@ next_day	same	record
 # A value whose text depends on a setting is refused, as anywhere else in an
 # SQL stage.
 
-statement error
+statement error (42P17)
 SELECT ts_lexize((lambda x: x::TIMESTAMP::TIMESTAMPTZ), '2026-11-30 10:00:00');
 ----
 db error: ERROR: sql: the expression depends on the session
 HINT: Its result must follow from the value alone, not from settings such as TimeZone or bytea_output.
 
 
-statement error
+statement error (42P17)
 CREATE TEXT SEARCH DICTIONARY str_bytes_record AS (lambda x: {'b': x::BLOB})
 ----
 db error: ERROR: sql: the expression depends on the session

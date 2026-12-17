@@ -13,11 +13,12 @@ PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const
                                               const std::optional<bool> &job_suspended, std::unique_ptr<SQLStatement> statement) {
 	transformer.PivotEntryCheck("job");
 	if (statement->type == StatementType::MULTI_STATEMENT && statement->query.empty()) {
-		throw ParserException(
-		    "CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("CREATE JOB body cannot be a statement that runs as several statements, unless it is "
+		                        "quoted: AS $$ ... $$"));
 	}
 	if (transformer.ParamCount() > 0) {
-		throw ParserException("CREATE JOB cannot have parameters");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("CREATE JOB cannot have parameters"));
 	}
 	auto result = std::make_unique<CreateStatement>();
 	auto info = std::make_unique<CreateJobInfo>();
@@ -27,7 +28,8 @@ PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const
 		info->body.push_back(std::move(statement));
 	}
 	if (info->body.size() == 1 && info->body[0]->type == StatementType::TRANSACTION_STATEMENT) {
-		throw ParserException("CREATE JOB body cannot be a transaction statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CREATE JOB body cannot be a transaction statement"));
 	}
 	info->SetQualifiedName(qualified_name);
 	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
@@ -42,11 +44,11 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformJobScript(PEGTrans
 	Parser parser(transformer.options);
 	parser.ParseQuery(string_literal);
 	if (parser.statements.empty()) {
-		throw ParserException("CREATE JOB body cannot be empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("CREATE JOB body cannot be empty"));
 	}
 	for (auto &statement : parser.statements) {
 		if (!statement->named_param_map.empty()) {
-			throw ParserException("CREATE JOB cannot have parameters");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("CREATE JOB cannot have parameters"));
 		}
 	}
 	auto script = std::make_unique<MultiStatement>();

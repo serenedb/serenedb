@@ -20,7 +20,7 @@ statement ok
 SET debug_checkpoint_abort = 'before_header_non_fatal';
 
 
-statement error
+statement error (XX000)
 CHECKPOINT;
 ----
 db error: ERROR: Checkpoint failed for database<slt:ignore>

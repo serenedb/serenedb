@@ -7,7 +7,7 @@ CREATE TABLE fp_drop (id INT, meta VARIANT, other INT)
 statement ok
 CREATE INDEX fp_drop_idx ON fp_drop USING inverted (id, ((meta.x)::VARCHAR))
 
-statement error
+statement error (0A000)
 ALTER TABLE fp_drop ALTER COLUMN meta TYPE VARCHAR
 ----
 db error: ERROR: Cannot change the type of column "meta": index "fp_drop_idx" depends on it

@@ -25,7 +25,7 @@ timezone
 
 # recommendation
 # serened words this error as DuckDB does
-statement error
+statement error (22023)
 SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Donver';
 ----
 <REGEX>:.*(time zone "America/Donver" not recognized|Unknown TimeZone 'America/Donver'!).*
@@ -39,14 +39,14 @@ timezone
 
 # Invalid time zone
 # serened words this error as DuckDB does
-statement error
+statement error (22023)
 SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'Europe/Duck';
 ----
 <REGEX>:.*(time zone "Europe/Duck" not recognized|Unknown TimeZone 'Europe/Duck'!).*
 
 
 # as above
-statement error
+statement error (22023)
 SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'Europe/Duck';
 ----
 <REGEX>:.*(time zone "Europe/Duck" not recognized|Unknown TimeZone 'Europe/Duck'!).*
@@ -114,10 +114,10 @@ SELECT '-infinity'::DATE::TIMESTAMPTZ AS dttz;
 dttz
 -infinity
 
-statement error
+statement error (22008)
 select '5877642-06-25 (BC)'::DATE::TIMESTAMPTZ AS dttz;
 
-statement error
+statement error (22008)
 select '5881580-07-10'::DATE::TIMESTAMPTZ AS dttz;
 
 # Table

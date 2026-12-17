@@ -32,24 +32,22 @@ a
 11
 
 # LIMIT with non-scalar should fail
-# serened words this error as DuckDB does
-statement error
+statement error (42P10)
 SELECT a FROM test LIMIT a
 ----
-<REGEX>:.*(argument of LIMIT must not contain variables|Referenced column "a" was not found because the FROM clause is missing).*
+<REGEX>:.*argument of LIMIT must not contain variables.*
 
 
 # LIMIT with non-scalar operation should also fail
-# as above
-statement error
+statement error (42P10)
 SELECT a FROM test LIMIT a+1
 ----
-<REGEX>:.*(argument of LIMIT must not contain variables|Referenced column "a" was not found because the FROM clause is missing).*
+<REGEX>:.*argument of LIMIT must not contain variables.*
 
 
 # aggregate in limit
-# as above
-statement error
+# serened words this error as DuckDB does
+statement error (42803)
 SELECT a FROM test LIMIT SUM(42)
 ----
 <REGEX>:.*(aggregate functions are not allowed in LIMIT|Aggregate functions are not supported here).*
@@ -57,18 +55,17 @@ SELECT a FROM test LIMIT SUM(42)
 
 # window function in limit
 # as above
-statement error
+statement error (42P20)
 SELECT a FROM test LIMIT row_number() OVER ()
 ----
 <REGEX>:.*(window functions are not allowed in LIMIT|Window functions are not supported here).*
 
 
 # can only limit by integers
-# as above
-statement error
+statement error (42804)
 select 1 limit date '1992-01-01';
 ----
-<REGEX>:.*(argument of LIMIT must be type bigint, not type date|Unimplemented type for cast \(DATE -> BIGINT\)).*
+<REGEX>:.*argument of LIMIT must be type bigint, not type date.*
 
 
 # Test limits with no constants
@@ -177,18 +174,45 @@ i
 
 #Subqueries that return negative values
 # serened words this error as DuckDB does
-statement error
+statement error (2201W)
 SELECT * FROM integers as int LIMIT (SELECT -1);
 ----
-<REGEX>:.*(LIMIT must not be negative|Type INT32 with value -1 can't be cast because the value is out of range for the destination type UINT64).*
+<REGEX>:.*(LIMIT must not be negative|LIMIT/OFFSET cannot be negative).*
 
 
 #Subqueries that return strings that can't be converted to integers
-# as above
-statement error
+onlyif postgres
+statement error (42804)
 SELECT * FROM integers as int LIMIT (SELECT 'ab');
 ----
-<REGEX>:.*(argument of LIMIT must be type bigint, not type text|Could not convert string 'ab' to UINT64).*
+<REGEX>:.*argument of LIMIT must be type bigint, not type text.*
+
+
+# serened casts a text LIMIT when it runs, as DuckDB does
+skipif postgres
+statement error (22P02)
+SELECT * FROM integers as int LIMIT (SELECT 'ab');
+----
+<REGEX>:.*Could not convert string 'ab' to INT64.*
+
+
+statement error (42P10)
+SELECT a FROM test OFFSET a
+----
+<REGEX>:.*argument of OFFSET must not contain variables.*
+
+
+statement error (42804)
+SELECT 1 OFFSET date '1992-01-01';
+----
+<REGEX>:.*argument of OFFSET must be type bigint, not type date.*
+
+
+# serened words this error as DuckDB does
+statement error (2201X)
+SELECT * FROM integers as int OFFSET (SELECT -1);
+----
+<REGEX>:.*(OFFSET must not be negative|LIMIT/OFFSET cannot be negative).*
 
 
 statement ok

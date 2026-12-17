@@ -17,7 +17,7 @@ select 'epoch'::timestamptz + '9223372036854774999 microseconds'::interval
 294247-01-09 20:00:54.774999-08
 
 # serened words this error as DuckDB does
-statement error
+statement error (22008)
 select 'epoch'::timestamptz + '-9223372022400001001 microseconds'::interval
 ----
 <REGEX>:.*(timestamp out of range|ICU date overflows timestamp range).*
@@ -25,7 +25,7 @@ select 'epoch'::timestamptz + '-9223372022400001001 microseconds'::interval
 
 # one microsecond below the smallest representable instant, which a TIMESTAMP rejects too
 # serened words this error as DuckDB does
-statement error
+statement error (22008)
 select 'epoch'::timestamptz + '-9223372022400001000 microseconds'::interval
 ----
 <REGEX>:.*(timestamp out of range|ICU date overflows timestamp range).*
@@ -45,7 +45,7 @@ select '9223372036854774999 microseconds'::interval + 'epoch'::timestamptz
 294247-01-09 20:00:54.774999-08
 
 # serened words this error as DuckDB does
-statement error
+statement error (22008)
 select '-9223372022400001001 microseconds'::interval + 'epoch'::timestamptz
 ----
 <REGEX>:.*(timestamp out of range|ICU date overflows timestamp range).*
@@ -53,7 +53,7 @@ select '-9223372022400001001 microseconds'::interval + 'epoch'::timestamptz
 
 # one microsecond below the smallest representable instant, which a TIMESTAMP rejects too
 # serened words this error as DuckDB does
-statement error
+statement error (22008)
 select  '-9223372022400001000 microseconds'::interval + 'epoch'::timestamptz
 ----
 <REGEX>:.*(timestamp out of range|ICU date overflows timestamp range).*
@@ -86,7 +86,7 @@ select '1 microsecond'::interval + '-infinity'::timestamptz
 
 # one microsecond past the smallest representable instant, which a TIMESTAMP rejects too
 # serened words this error as DuckDB does
-statement error
+statement error (22008)
 select 'epoch'::timestamptz - '9223372022400001000 microseconds'::interval
 ----
 <REGEX>:.*(timestamp out of range|ICU date overflows timestamp range).*

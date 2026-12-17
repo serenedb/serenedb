@@ -53,28 +53,6 @@ std::exception_ptr DecimalOverflow(const duckdb::LogicalType& type) {
     std::source_location::current()});
 }
 
-std::string TypeName(duckdb::ClientContext& context,
-                     const duckdb::LogicalType& type) {
-  const auto oid = Type2Oid(type);
-  if (const auto* builtin = FindBaseType(oid)) {
-    if (BuiltinLogicalType(*builtin).id() != type.id()) {
-      return absl::AsciiStrToLower(type.ToString());
-    }
-    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
-        !name.empty()) {
-      return std::string{name};
-    }
-  }
-  std::string name;
-  const auto format = [&] { name = GetHooks().type_name(context, oid); };
-  if (context.transaction.HasActiveTransaction()) {
-    format();
-  } else {
-    context.RunFunctionInTransaction(format);
-  }
-  return name;
-}
-
 std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
   switch (type) {
     case duckdb::LogicalTypeId::DATE:
@@ -99,6 +77,28 @@ std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
 
 }  // namespace
 
+std::string FormatType(duckdb::ClientContext& context,
+                       const duckdb::LogicalType& type) {
+  const auto oid = Type2Oid(type);
+  if (const auto* builtin = FindBaseType(oid)) {
+    if (BuiltinLogicalType(*builtin).id() != type.id()) {
+      return absl::AsciiStrToLower(type.ToString());
+    }
+    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
+        !name.empty()) {
+      return std::string{name};
+    }
+  }
+  std::string name;
+  const auto format = [&] { name = GetHooks().type_name(context, oid); };
+  if (context.transaction.HasActiveTransaction()) {
+    format();
+  } else {
+    context.RunFunctionInTransaction(format);
+  }
+  return name;
+}
+
 std::exception_ptr SqlError(int code, std::string message) {
   return std::make_exception_ptr(irs::SqlException{
     SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(std::move(message))),
@@ -110,10 +110,23 @@ std::exception_ptr InvalidUtf8Error(std::string_view field) {
                   duckdb::CopyInvalidUtf8(field));
 }
 
+std::exception_ptr BinaryInputError(const InputFailure& failure,
+                                    std::string message) {
+  if (failure.error) {
+    return std::make_exception_ptr(irs::SqlException{
+      SqlErrorData{*failure.error}, std::source_location::current()});
+  }
+  return SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION, std::move(message));
+}
+
 std::exception_ptr InputError(duckdb::ClientContext& context,
                               const duckdb::LogicalType& type,
                               std::string_view value,
                               const InputFailure& failure) {
+  if (failure.error) {
+    return std::make_exception_ptr(irs::SqlException{
+      SqlErrorData{*failure.error}, std::source_location::current()});
+  }
   const auto& parsed = failure.parsed;
   if (const auto datetime = DateTimeTypeName(type.id()); !datetime.empty()) {
     if (parsed.failure == duckdb::TextFailure::MONTH) {
@@ -129,6 +142,11 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
         ERRCODE_DATETIME_FIELD_OVERFLOW,
         absl::StrCat("date/time field value out of range: \"", value, "\""));
     }
+    if (parsed.failure == duckdb::TextFailure::DISPLACEMENT) {
+      return SqlError(
+        ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE,
+        absl::StrCat("time zone displacement out of range: \"", value, "\""));
+    }
     return SqlError(ERRCODE_INVALID_DATETIME_FORMAT,
                     absl::StrCat("invalid input syntax for type ", datetime,
                                  ": \"", value, "\""));
@@ -142,7 +160,7 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
   if (decimal && !money && parsed.OutOfRange()) {
     return DecimalOverflow(type);
   }
-  const auto name = TypeName(context, type);
+  const auto name = FormatType(context, type);
   if ((money || type.IsIntegral()) && parsed.OutOfRange()) {
     return SqlError(
       ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE,

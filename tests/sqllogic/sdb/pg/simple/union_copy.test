@@ -67,7 +67,7 @@ statement count 4
 COPY union_src TO '${__TEST_DIR__}/union.bin' (FORMAT binary);
 
 
-statement error
+statement error (22P03)
 COPY union_pq FROM '${__TEST_DIR__}/union.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -105,7 +105,7 @@ statement count 2
 COPY union_list TO '${__TEST_DIR__}/union_list.bin' (FORMAT binary);
 
 
-statement error
+statement error (22P03)
 COPY union_list_back FROM '${__TEST_DIR__}/union_list.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format

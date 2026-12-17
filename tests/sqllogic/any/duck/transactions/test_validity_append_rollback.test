@@ -39,7 +39,7 @@ statement ok
 INSERT INTO pos VALUES ('b',2);
 
 connection con2
-statement error
+statement error (23505)
 COMMIT;
 ----
 <REGEX>:.*duplicate key.*

@@ -19,9 +19,12 @@ BoundExpressionSQLExportState::CastToConstructedType(const LogicalType &type, st
 	arguments.push_back(std::move(child));
 	try {
 		arguments.push_back(ConstantExpression::FromValue(Value(type)));
-	} catch (const NotImplementedException &ex) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 		return BoundExpressionSQLExportResult::Failure(
-		    {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_type", ErrorData(ex).RawMessage())});
+		    {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_type", ex.Message())});
 	}
 	return BoundExpressionSQLExportResult::Success(
 	    SQLExportHelpers::SystemFunction("cast_to_type", std::move(arguments)));
@@ -49,9 +52,12 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportConstant(con
 	std::unique_ptr<ParsedExpression> result;
 	try {
 		result = ConstantExpression::FromValue(value);
-	} catch (const NotImplementedException &ex) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 		return BoundExpressionSQLExportResult::Failure(
-		    {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_value", ErrorData(ex).RawMessage())});
+		    {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_value", ex.Message())});
 	}
 	if (RequiresConstantConstructor(return_type) || !SQLExportHelpers::IsSQLRepresentableType(return_type)) {
 		return BoundExpressionSQLExportResult::Success(std::move(result));

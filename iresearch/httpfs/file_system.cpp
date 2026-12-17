@@ -1194,7 +1194,8 @@ int64_t RemoteFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
 void RemoteFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
                              int64_t nr_bytes, duckdb::idx_t location) {
   if (nr_bytes < 0) {
-    throw duckdb::InternalException("Write size cannot be negative");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Write size cannot be negative"));
   }
   WriteAt(handle.Cast<RemoteHandle>(),
           static_cast<duckdb::const_data_ptr_t>(buffer),
@@ -1227,8 +1228,8 @@ void RemoteFileSystem::WriteAt(RemoteHandle& handle,
                                uint64_t location, uint32_t crc32c,
                                std::unique_ptr<duckdb::FileWriteHold> hold) {
   if (!handle.flags.OpenForWriting() || !handle.upload) {
-    throw duckdb::NotImplementedException("Writing to '%s' is not supported",
-                                          handle.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Writing to '", handle.path, "' is not supported"));
   }
   auto claim = handle.upload->Write(data, size, location,
                                     absl::crc32c_t{crc32c}, std::move(hold));

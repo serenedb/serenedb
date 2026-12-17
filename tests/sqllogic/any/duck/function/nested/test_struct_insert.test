@@ -22,25 +22,25 @@ SELECT struct_insert({'a': 1, 'b': 'abc', 'c': true}, d := {'a': 'new stuff'});
 (1,abc,t,"(""new stuff"")")
 
 # Test incorrect usage.
-statement error
+statement error (42883)
 SELECT struct_insert();
 ----
 <REGEX>:.*No function matches.*struct_insert\(\).*
 
 
-statement error
+statement error (42883)
 SELECT struct_insert({a: 1, b: 2});
 ----
 <REGEX>:.*insert nothing into a STRUCT.*
 
 
-statement error
+statement error (42804)
 SELECT struct_insert(123, a := 1);
 ----
 <REGEX>:.*The first argument to struct_insert must be a STRUCT.*
 
 
-statement error
+statement error (42701)
 SELECT struct_insert({a: 1, b: 2}, a := 2);
 ----
 <REGEX>:.*Duplicate struct entry name.*

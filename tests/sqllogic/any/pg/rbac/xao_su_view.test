@@ -73,7 +73,7 @@ postgres
 
 
 # (4) superuser -> nonexistent role
-statement error
+statement error (42704)
 ALTER VIEW xao_suv_iceberg OWNER TO xao_suv_ghost;
 ----
 db error: ERROR: role "xao_suv_ghost" does not exist<slt:ignore>

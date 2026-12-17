@@ -255,7 +255,7 @@ t	t
 # ==========================================================
 # Errors
 # ==========================================================
-statement error
+statement error (42804)
 SELECT struct_contains({'a': 1, 'b': 2}, 2);
 ----
 <REGEX>:.*"struct_contains" can only be used on unnamed structs.*

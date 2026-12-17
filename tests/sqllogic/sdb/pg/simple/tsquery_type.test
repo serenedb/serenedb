@@ -294,13 +294,13 @@ SELECT (ts_phrase('a') || 'b c')::text AS t;
 t
 (ts_phrase('a') || 'b c')
 
-statement error
+statement error (0A000)
 SELECT ('quick'::tokenize('keyword'))::text;
 
-statement error
+statement error (22023)
 SELECT 'quick'::tsquery::boost(-1.0);
 
-statement error
+statement error (22023)
 SELECT 'quick'::tsquery::boost(NULL);
 
 # ----------------------------------------------------------------------
@@ -465,7 +465,7 @@ SELECT ts_all(list_value('a', 'b'))::text AS t;
 t
 ts_all(['a', 'b'])
 
-statement error
+statement error (22023)
 SELECT (ts_phrase('x') ^ -2.0);
 
 # Unlike ::boost(NULL) -- a modifier that must be a valid constant -- the

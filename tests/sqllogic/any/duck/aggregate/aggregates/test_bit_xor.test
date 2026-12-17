@@ -41,13 +41,13 @@ SELECT BIT_XOR(i) FROM integers WHERE i > 100
 NULL
 
 # test incorrect usage
-statement error
+statement error (42883)
 SELECT BIT_XOR()
 
-statement error
+statement error (42883)
 SELECT BIT_XOR(1, 2, 3)
 
-statement error
+statement error (42803)
 SELECT BIT_XOR(BIT_XOR(1))
 
 #test on bit types

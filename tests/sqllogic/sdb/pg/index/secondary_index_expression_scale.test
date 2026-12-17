@@ -95,7 +95,7 @@ CREATE UNIQUE INDEX invoker_expr_uniq_idx ON invoker_expr_uniq((a * 10 + b));
 
 
 # a=7,b=0 -> 70, already produced by a=7 above -> rejected.
-statement error
+statement error (23505)
 INSERT INTO invoker_expr_uniq VALUES (7, 0);
 
 

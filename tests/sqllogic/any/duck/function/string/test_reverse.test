@@ -47,7 +47,7 @@ select REVERSE()
 
 # DUCKDB_ERROR: <REGEX>:^Binder Error: No function matches.*
 skipif duckdb
-statement error
+statement error (42883)
 select REVERSE()
 
 
@@ -60,7 +60,7 @@ select REVERSE(1, 2)
 
 # DUCKDB_ERROR: <REGEX>:^Binder Error: No function matches.*
 skipif duckdb
-statement error
+statement error (42883)
 select REVERSE(1, 2)
 
 
@@ -73,5 +73,5 @@ select REVERSE('hello', 'world')
 
 # DUCKDB_ERROR: <REGEX>:^Binder Error: No function matches.*
 skipif duckdb
-statement error
+statement error (42883)
 select REVERSE('hello', 'world')

@@ -27,35 +27,35 @@ i
 NULL
 
 # serened words this error as DuckDB does
-statement error
+statement error (22007)
 SELECT ''::TIME
 ----
 <REGEX>:.*(invalid input syntax for type time|time field value out of range): "".*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT '  '::TIME
 ----
 <REGEX>:.*(invalid input syntax for type time|time field value out of range): "  ".*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT '  	'::TIME
 ----
 <REGEX>:.*(invalid input syntax for type time|time field value out of range): "  \t".*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT '1'::TIME
 ----
 <REGEX>:.*(invalid input syntax for type time|time field value out of range): "1".*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT '11'::TIME
 ----
 <REGEX>:.*(invalid input syntax for type time|time field value out of range): "11".*
@@ -86,7 +86,7 @@ time
 11:11:00
 
 # as above
-statement error
+statement error (22007)
 SELECT '11:11:f'::TIME
 ----
 <REGEX>:.*(invalid input syntax for type time|time field value out of range): "11:11:f".*

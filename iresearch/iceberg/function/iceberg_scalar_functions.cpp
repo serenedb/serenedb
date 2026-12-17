@@ -34,8 +34,9 @@ static std::unique_ptr<FunctionData> IcebergBucketBind(BindScalarFunctionInput &
 	if (num_buckets_expr.IsFoldable() &&
 	    ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(), num_buckets_expr, num_buckets_val)) {
 		if (!num_buckets_val.IsNull() && num_buckets_val.GetValue<int32_t>() <= 0) {
-			throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d",
-			                            num_buckets_val.GetValue<int32_t>());
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			    ERR_MSG("iceberg_bucket: modulo must be a positive integer, got ", num_buckets_val.GetValue<int32_t>()));
 		}
 	}
 	return nullptr;
@@ -43,7 +44,8 @@ static std::unique_ptr<FunctionData> IcebergBucketBind(BindScalarFunctionInput &
 
 static int32_t IcebergBucketOf(int32_t n, int32_t hash) {
 	if (n <= 0) {
-		throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d", n);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_bucket: modulo must be a positive integer, got ", n));
 	}
 	return (hash & 0x7FFFFFFF) % n;
 }
@@ -154,8 +156,9 @@ static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunction
 	if (num_buckets_expr.IsFoldable() &&
 	    ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(), num_buckets_expr, num_buckets_val)) {
 		if (!num_buckets_val.IsNull() && num_buckets_val.GetValue<int32_t>() <= 0) {
-			throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d",
-			                            num_buckets_val.GetValue<int32_t>());
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			    ERR_MSG("iceberg_bucket: modulo must be a positive integer, got ", num_buckets_val.GetValue<int32_t>()));
 		}
 	}
 	auto &decimal_type = arguments[1]->GetReturnType();

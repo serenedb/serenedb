@@ -64,7 +64,7 @@ GRANT aogb_payroll TO aogb_bob WITH ADMIN OPTION;
 
 
 connection c_aogb_bob user=aogb_bob password=aogb_pw
-statement error
+statement error (0LP01)
 GRANT aogb_payroll TO aogb_ana WITH ADMIN OPTION;
 ----
 db error: ERROR: ADMIN option cannot be granted back to your own grantor
@@ -76,14 +76,14 @@ GRANT aogb_payroll TO aogb_ana;
 
 
 connection c_aogb_bob user=aogb_bob password=aogb_pw
-statement error
+statement error (0LP01)
 GRANT aogb_payroll TO aogb_pal, aogb_ana WITH ADMIN OPTION;
 ----
 db error: ERROR: ADMIN option cannot be granted back to your own grantor
 
 
 connection c_aogb_ana user=aogb_ana password=aogb_pw
-statement error
+statement error (0LP01)
 GRANT aogb_payroll TO postgres WITH ADMIN OPTION;
 ----
 db error: ERROR: ADMIN option cannot be granted back to your own grantor
@@ -120,13 +120,13 @@ statement ok
 GRANT aogb_lb TO aogb_la;
 
 
-statement error
+statement error (0LP01)
 GRANT aogb_la TO aogb_lc, aogb_lb;
 ----
 db error: ERROR: role "aogb_la" is a member of role "aogb_lb"
 
 
-statement error
+statement error (0LP01)
 ALTER GROUP aogb_la ADD USER aogb_lc, aogb_lb;
 ----
 db error: ERROR: role "aogb_la" is a member of role "aogb_lb"
@@ -154,7 +154,7 @@ CREATE ROLE aogb_made ADMIN aogb_bob;
 
 
 connection c_aogb_creator user=aogb_creator password=aogb_pw
-statement error
+statement error (0LP01)
 CREATE ROLE aogb_made_back ADMIN aogb_creator;
 ----
 db error: ERROR: ADMIN option cannot be granted back to your own grantor

@@ -139,18 +139,19 @@ public:
 	virtual bool HasTransform() {
 		for (auto &child_writer : child_writers) {
 			if (child_writer->HasTransform()) {
-				throw NotImplementedException("ColumnWriter of type '%s' requires a transform, but is not a root "
-				                              "column, this isn't supported currently",
-				                              child_writer->Type());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("ColumnWriter of type '", child_writer->Type().ToString(),
+				                        "' requires a transform, but is not a root column, this isn't supported "
+				                        "currently"));
 			}
 		}
 		return false;
 	}
 	virtual LogicalType TransformedType() const {
-		throw NotImplementedException("Writer does not have a transformed type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Writer does not have a transformed type"));
 	}
 	virtual std::unique_ptr<Expression> TransformExpression(std::unique_ptr<BoundReferenceExpression> expr) {
-		throw NotImplementedException("Writer does not have a transform expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Writer does not have a transform expression"));
 	}
 
 	virtual std::unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() {
@@ -165,11 +166,11 @@ public:
 	void MarkRepetitionRequired();
 
 	virtual void AnalyzeSchema(ParquetAnalyzeSchemaState &state, Vector &input, idx_t count) {
-		throw NotImplementedException("Writer doesn't require an AnalyzeSchema pass");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Writer doesn't require an AnalyzeSchema pass"));
 	}
 
 	virtual void AnalyzeSchemaFinalize(const ParquetAnalyzeSchemaState &state) {
-		throw NotImplementedException("Writer doesn't require an AnalyzeSchemaFinalize pass");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Writer doesn't require an AnalyzeSchemaFinalize pass"));
 	}
 
 	virtual bool TryExportPreparedShreddingType(ShreddingType &result) const;
@@ -193,12 +194,12 @@ public:
 	}
 
 	virtual void Analyze(ColumnWriterState &state, ColumnWriterState *parent, Vector &vector, idx_t count) {
-		throw NotImplementedException("Writer does not need analysis");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Writer does not need analysis"));
 	}
 
 	//! Called after all data has been passed to Analyze
 	virtual void FinalizeAnalyze(ColumnWriterState &state) {
-		throw NotImplementedException("Writer does not need analysis");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Writer does not need analysis"));
 	}
 
 	virtual void Prepare(ColumnWriterState &state, ColumnWriterState *parent, Vector &vector, idx_t count,

@@ -26,7 +26,7 @@ statement ok
 SELECT * FROM test.v
 
 # serened tracks a view as a dependent of its table, so the drop fails (docs/reference/sql/statements/drop.md)
-statement error
+statement error (2BP01)
 DROP TABLE test.t
 ----
 db error: ERROR: cannot drop table test.t because other objects depend on it
@@ -52,7 +52,7 @@ SELECT * FROM test.v
 
 # we can query again after recreating the table
 # as above, so the table is still there
-statement error
+statement error (42P07)
 CREATE TABLE test.t (a INTEGER, b INTEGER);
 ----
 db error: ERROR: relation "t" already exists
@@ -65,7 +65,7 @@ statement ok
 SELECT b,c FROM test.v
 
 # as above
-statement error
+statement error (2BP01)
 DROP TABLE test.t
 ----
 db error: ERROR: cannot drop table test.t because other objects depend on it

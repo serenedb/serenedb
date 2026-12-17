@@ -23,7 +23,7 @@ SELECT multi_add(),
 0	42	43	44	45	46
 
 # overload not found
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 SELECT multi_add(1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
 
 # named parameters
@@ -32,7 +32,7 @@ CREATE MACRO arithmetic
 	(a, b, mult := 1) AS (a + b) * mult,
 	(a, b, c, division := 1) AS  (a + b + c) / division
 
-statement error multiple overloads that match the supplied arguments
+statement error (42725) multiple overloads that match the supplied arguments
 select arithmetic(100, 200, 300)
 
 # disambiguate arithmetic(100, 200, 300) using c := 300
@@ -58,13 +58,13 @@ SELECT COUNT(*) FROM generate_numbers(1, 2, 2, mult := 5);
 25
 
 # ambiguity conflict between macros
-statement error Ambiguity in macro overloads
+statement error (42723) Ambiguity in macro overloads
 CREATE MACRO ambiguous_macro
 	(a) AS a,
 	(a) AS a + 1
 
 # error in macro overload definition
-statement error Referenced column "y" was not found because the FROM clause is missing
+statement error (42703) Referenced column "y" was not found because the FROM clause is missing
 CREATE MACRO error_in_definition
 	(a) AS a,
 	(a, b) AS a + y

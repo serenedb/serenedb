@@ -68,7 +68,7 @@ private:
 		for (idx_t i = 1; i < token_text.size(); i++) {
 			if (Tokenizer::CharacterIsScientific(token_text[i])) {
 				if (scientific_notation) {
-					throw ParserException("Already found scientific notation");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Already found scientific notation"));
 				}
 				scientific_notation = true;
 			}

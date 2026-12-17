@@ -37,7 +37,7 @@ SELECT list_where(i, j) FROM integers, selections order by all
 {4,6}
 {5}
 
-statement error
+statement error (22004)
 SELECT list_where([1,2,3], [True, NULL, FALSE]);
 ----
 <slt:ignore>NULLs are not allowed as list elements in the second input parameter.<slt:ignore>

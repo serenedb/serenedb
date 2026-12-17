@@ -1,7 +1,7 @@
 # description: Issue 5200: a CTE SQL cause INTERNAL Error: Recursive CTE detected WITHIN a recursive CTE node then FATAL Error: Failed: database has been invalidated!
 
 # serened words this error as DuckDB does
-statement error
+statement error (22003)
 with recursive f(n,f) as (  ------- 构造阶乘表
 select 0,1::bigint
 union all

@@ -3,6 +3,9 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -16,9 +19,13 @@ BindResult CheckBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_p
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::WINDOW:
-		return BindResult("window functions are not allowed in check constraints");
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                             ERR_MSG("window functions are not allowed in check constraints"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::SUBQUERY:
-		return BindResult("cannot use subquery in check constraint");
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                             ERR_MSG("cannot use subquery in check constraint"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::COLUMN_REF:
 		if (IsArgumentReference(expr.Cast<ColumnRefExpression>())) {
 			return ExpressionBinder::BindExpression(expr_ptr, depth);
@@ -50,8 +57,19 @@ BindResult CheckBinder::BindCheckColumn(ColumnRefExpression &colref) {
 		return BindQualifiedColumnName(colref, table);
 	}
 	if (!columns.ColumnExists(colref.ColumnNames()[0])) {
-		throw BinderException("Table does not contain column %s referenced in check constraint!",
-		                      colref.ColumnNames()[0]);
+		virtual_column_map_t system_columns;
+		TableCatalogEntry::AddPostgresSystemColumns(system_columns);
+		if (absl::c_any_of(system_columns,
+		                   [&](const auto &entry) { return entry.second.name == colref.ColumnNames()[0]; })) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("system column ", SQLQuotedIdentifier::ToString(colref.ColumnNames()[0]),
+			                        " reference in check constraint is invalid"),
+			                CURSOR_POS(colref.GetQueryLocation()));
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Table does not contain column ", SQLQuotedIdentifier::ToString(colref.ColumnNames()[0]),
+		                        " referenced in check constraint!"),
+		                CURSOR_POS(colref.GetQueryLocation()));
 	}
 	auto &col = columns.GetColumn(colref.ColumnNames()[0]);
 	if (col.Generated()) {

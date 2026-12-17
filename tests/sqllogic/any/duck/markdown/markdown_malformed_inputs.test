@@ -267,7 +267,7 @@ WHERE r.row_type = 'data';
 # A file that is not valid UTF-8 is rejected with a catchable user error, not
 # an internal error and not a crash. data/markdown/md/invalid_utf8.md holds a lone
 # Latin-1 byte and a stray FF FE pair.
-statement error Invalid unicode
+statement error (22021) Invalid unicode
 SELECT content FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/md/invalid_utf8.md');
 
 #===================================================================

@@ -103,13 +103,13 @@ false
 f
 
 
-query error
+query error (22P02)
 SELECT Cast('test' as Bool) AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "test"
 
 
-query error
+query error (22P02)
 SELECT bool 'foo' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "foo"
@@ -129,7 +129,7 @@ true
 t
 
 
-query error
+query error (22P02)
 SELECT bool 'yeah' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "yeah"
@@ -149,7 +149,7 @@ false
 f
 
 
-query error
+query error (22P02)
 SELECT bool 'nay' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "nay"
@@ -176,19 +176,19 @@ false
 f
 
 
-query error
+query error (22P02)
 SELECT bool 'o' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "o"
 
 
-query error
+query error (22P02)
 SELECT bool 'on_' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "on_"
 
 
-query error
+query error (22P02)
 SELECT bool 'off_' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "off_"
@@ -201,7 +201,7 @@ true
 t
 
 
-query error
+query error (22P02)
 SELECT bool '11' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "11"
@@ -214,13 +214,13 @@ false
 f
 
 
-query error
+query error (22P02)
 SELECT bool '000' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: "000"
 
 
-query error
+query error (22P02)
 SELECT bool '' AS error;
 ----
 db error: ERROR: invalid input syntax for type boolean: ""
@@ -311,13 +311,13 @@ true	false
 true	false
 
 
-query error
+query error (22P02)
 SELECT '  tru e '::text::boolean AS invalid;    -- error
 ----
 db error: ERROR: invalid input syntax for type boolean: "  tru e "
 
 
-query error
+query error (22P02)
 SELECT ''::text::boolean AS invalid;            -- error
 ----
 db error: ERROR: invalid input syntax for type boolean: ""
@@ -410,7 +410,7 @@ statement count 1
 INSERT INTO BOOLTBL2 (f1) VALUES (bool 'FALSE');
 
 
-query error
+query error (22P02)
 INSERT INTO BOOLTBL2 (f1)
    VALUES (bool 'XXX');
 ----

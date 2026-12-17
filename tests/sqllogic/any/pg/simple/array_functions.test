@@ -38,50 +38,50 @@ r	c	array_fill
 2	1	{{0},{0}}
 
 
-statement error
+statement error (22004)
 SELECT array_fill(7, NULL);
 ----
 db error: ERROR: dimension array or low bound array cannot be null
 
 
-statement error
+statement error (22004)
 SELECT array_fill(7, ARRAY[3], NULL);
 ----
 db error: ERROR: dimension array or low bound array cannot be null
 
 
-statement error
+statement error (22004)
 SELECT array_fill(7, ARRAY[NULL::int]);
 ----
 db error: ERROR: dimension values cannot be null
 
 
-statement error
+statement error (54000)
 SELECT array_fill(7, ARRAY[-1]);
 ----
 db error: ERROR: array size exceeds the maximum allowed (134217727)
 
 
-statement error
+statement error (54000)
 SELECT array_fill(7, ARRAY[100000, 100000]);
 ----
 db error: ERROR: array size exceeds the maximum allowed (134217727)
 
 
-statement error
+statement error (54000)
 SELECT array_fill(7, ARRAY[1, 1, 1, 1, 1, 1, 1]);
 ----
 db error: ERROR: number of array dimensions (7) exceeds the maximum allowed (6)
 
 
-statement error
+statement error (2202E)
 SELECT array_fill(7, ARRAY[3], ARRAY[1, 1]);
 ----
 db error: ERROR: wrong number of array subscripts
 DETAIL: Low bound array has different size than dimensions array.
 
 
-statement error
+statement error (54000)
 SELECT array_fill(7, ARRAY[1], ARRAY[2147483647]);
 ----
 db error: ERROR: array lower bound is too large: 2147483647
@@ -119,13 +119,13 @@ array	array_sample	array_sample	array_sample
 {a,b,c}	{{1,2}}	NULL	NULL
 
 
-statement error
+statement error (22023)
 SELECT array_sample(ARRAY[1, 2, 3], 4);
 ----
 db error: ERROR: sample size must be between 0 and 3
 
 
-statement error
+statement error (22023)
 SELECT array_sample(ARRAY[1, 2, 3], -1);
 ----
 db error: ERROR: sample size must be between 0 and 3

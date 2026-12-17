@@ -42,11 +42,13 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(BindScalarFunctionInput &inpu
 	D_ASSERT(map_index < arguments.size());
 	auto &cases = arguments[map_index];
 	if (cases->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		throw BinderException("SWITCH expected a constant map for the cases");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("SWITCH expected a constant map for the cases"));
 	}
 	auto &func = cases->Cast<BoundFunctionExpression>();
 	if (func.Function().GetName() != "map" || !cases->IsFoldable()) {
-		throw BinderException("SWITCH expected a constant map for the cases");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("SWITCH expected a constant map for the cases"));
 	}
 	auto map_value = ExpressionExecutor::EvaluateScalar(context, *cases);
 	auto values_type = MapType::ValueType(map_value.type());
@@ -55,18 +57,19 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(BindScalarFunctionInput &inpu
 
 void ExtractConstantExprFromList(std::unique_ptr<Expression> &expr, std::vector<std::unique_ptr<Expression>> &result) {
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		throw BinderException("Expected a function for the cases");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG("Expected a function for the cases"));
 	}
 	auto &list_function = expr->Cast<BoundFunctionExpression>();
 	if (list_function.Function().GetName() != "list_value") {
-		throw BinderException("Expected a list function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG("Expected a list function"));
 	}
 	if (list_function.GetChildren().empty()) {
-		throw BinderException("No values provided for SWITCH expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("No values provided for SWITCH expression"));
 	}
 	for (auto &list_child : list_function.GetChildrenMutable()) {
 		if (list_child->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-			throw NotImplementedException("Only constant expressions are supported for keys inside SWITCH");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Only constant expressions are supported for keys inside SWITCH"));
 		}
 		result.push_back(std::move(list_child));
 	}
@@ -91,13 +94,15 @@ std::unique_ptr<Expression> SwitchBindExpression(FunctionBindExpressionInput &in
 	if (BoundCastExpression::IsCast(*input.children[map_index])) {
 		auto &cast_expr = input.children[map_index]->Cast<BoundFunctionExpression>();
 		if (BoundCastExpression::Child(cast_expr).GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-			throw BinderException("SWITCH expected a map function for the cases");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("SWITCH expected a map function for the cases"));
 		}
 		cases = std::move(BoundCastExpression::ChildMutable(cast_expr));
 	} else if (input.children[map_index]->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
 		cases = std::move(input.children[map_index]);
 	} else {
-		throw BinderException("SWITCH expected a map function for the cases");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("SWITCH expected a map function for the cases"));
 	}
 	auto &cases_func = cases->Cast<BoundFunctionExpression>();
 	D_ASSERT(cases_func.GetChildren().size() == 2);
@@ -124,9 +129,9 @@ std::unique_ptr<Expression> SwitchBindExpression(FunctionBindExpressionInput &in
 		if (!LogicalType::TryGetMaxLogicalType(input.context, function_data.return_type, then_type,
 		                                       function_data.return_type)) {
 			// LCOV_EXCL_START
-			throw BinderException(
-			    "Cannot mix values of type %s and %s in CASE expression - an explicit cast is required",
-			    function_data.return_type.ToString(), then_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Cannot mix values of type ", function_data.return_type.ToString(), " and ",
+			                        then_type.ToString(), " in CASE expression - an explicit cast is required"));
 			// LCOV_EXCL_STOP
 		}
 		case_check.then_expr = std::move(values_unpacked[i]);

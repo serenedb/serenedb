@@ -44,7 +44,7 @@ SELECT * FROM test ORDER BY 1;
 2	world 
 
 # test query returning error does not export to file
-statement error Could not convert string 'hello0' to INT32
+statement error (22P02) Could not convert string 'hello0' to INT32
 COPY (SELECT i FROM range(1) tbl(i) UNION ALL SELECT concat('hello', i)::INT i FROM range(1) tbl(i)) to '${__TEST_DIR__}/overwrite.csv';
 
 statement ok
@@ -61,5 +61,5 @@ SELECT * FROM test ORDER BY 1;
 2	world 
 
 # Test USE_TMP_FILE flag
-statement error Could not convert string 'hello0' to INT32
+statement error (22P02) Could not convert string 'hello0' to INT32
 COPY (SELECT i FROM range(1) tbl(i) UNION ALL SELECT concat('hello', i)::INT i FROM range(1) tbl(i)) to '${__TEST_DIR__}/overwrite.csv' (USE_TMP_FILE FALSE);

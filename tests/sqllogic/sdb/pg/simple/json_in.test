@@ -5,17 +5,17 @@ o	a	n
 {"a": 1}	[1,{"b":null}]	null
 
 
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 SELECT jsonin('nope');
 
 
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 SELECT jsonin('nul');
 
 
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 SELECT jsonin('[1,nope]');
 
 
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 SELECT jsonin('1 2');

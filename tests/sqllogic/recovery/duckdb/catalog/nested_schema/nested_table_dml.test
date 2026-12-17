@@ -138,27 +138,27 @@ statement ok
 USE ${__DATABASE__};
 
 # the nested table is not visible as a top-level "child" schema
-statement error
+statement error (42P01)
 SELECT * FROM child.t1;
 ----
 <REGEX>:.*does not exist.*
 
 
-statement error
+statement error (42P01)
 INSERT INTO child.t1 VALUES (1, 'a');
 ----
 <REGEX>:.*does not exist.*
 
 
 # inserting into a table in a non-existent nested schema errors
-statement error
+statement error (42P01)
 INSERT INTO s1.nope.t1 VALUES (1, 'a');
 ----
 <REGEX>:.*does not exist.*
 
 
 # the error names the full nested schema path
-statement error
+statement error (42P01)
 SELECT * FROM s1.nope.t1;
 ----
 <slt:ignore>Table with name "s1.nope.t1" does not exist because schema "s1.nope" does not exist.<slt:ignore>
@@ -188,7 +188,7 @@ SELECT count(*) FROM s1.child.t1;
 statement ok
 DROP SCHEMA s1 CASCADE;
 
-statement error
+statement error (42P01)
 SELECT * FROM s1.child.t1;
 ----
 <REGEX>:.*does not exist.*

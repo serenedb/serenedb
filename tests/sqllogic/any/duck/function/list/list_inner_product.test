@@ -29,13 +29,13 @@ SELECT list_inner_product(l, [1, 2, 3]) FROM lists;
 50
 NULL
 
-statement error left argument can not contain NULL values
+statement error (22004) left argument can not contain NULL values
 SELECT list_inner_product([1, NULL, 3]::${type}[], [1, 2, 3]::${type}[]);
 
-statement error right argument can not contain NULL values
+statement error (22004) right argument can not contain NULL values
 SELECT list_inner_product([1, 2, 3]::${type}[], [1, NULL, 3]::${type}[]);
 
-statement error list_inner_product: list dimensions must be equal, got left length '3' and right length '4'
+statement error (2202E) list_inner_product: list dimensions must be equal, got left length '3' and right length '4'
 SELECT list_inner_product([1, 2, 3]::${type}[], [1, 2, 3, 4]::${type}[]);
 
 query

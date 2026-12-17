@@ -21,40 +21,43 @@ namespace duckdb {
 
 static std::vector<std::string> ExtractSchemas(Value &value) {
 	if (value.IsNull()) {
-		throw BinderException("Value for \"SCHEMA\" option must not be null");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Value for \"SCHEMA\" option must not be null"));
 	}
 	switch (value.type().id()) {
 	case LogicalTypeId::VARCHAR: {
 		std::vector<std::string> res;
 		const std::string &name = StringValue::Get(value);
 		if (name.empty()) {
-			throw BinderException("Value \"SCHEMA\" option must be not empty");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Value \"SCHEMA\" option must be not empty"));
 		}
 		res.push_back(name);
 		return res;
 	}
 	case LogicalTypeId::LIST: {
 		if (ListType::GetChildType(value.type()).id() != LogicalTypeId::VARCHAR) {
-			throw BinderException(
-			    "Value for \"SCHEMA\" option must be either \"VARCHAR\" or \"VARCHAR[]\", was: \"%s\"",
-			    value.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Value for \"SCHEMA\" option must be either \"VARCHAR\" or \"VARCHAR[]\", was: \"",
+			                        value.type().ToString(), "\""));
 		}
 		std::vector<std::string> res;
 		for (const Value &en : ListValue::GetChildren(value)) {
 			if (en.IsNull()) {
-				throw BinderException("Values for \"SCHEMA\" option must not be null");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Values for \"SCHEMA\" option must not be null"));
 			}
 			const std::string &name = StringValue::Get(en);
 			if (name.empty()) {
-				throw BinderException("Values \"SCHEMA\" option must be not empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Values \"SCHEMA\" option must be not empty"));
 			}
 			res.push_back(name);
 		}
 		return res;
 	}
 	default:
-		throw BinderException("Value for `SCHEMA` option must be either \"VARCHAR\" or \"VARCHAR[]\", was: \"%s\"",
-		                      value.type().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Value for `SCHEMA` option must be either \"VARCHAR\" or \"VARCHAR[]\", was: \"",
+		                        value.type().ToString(), "\""));
 	}
 }
 
@@ -62,7 +65,8 @@ static std::vector<std::string> ExtractSchemas(Value &value) {
 //! terminal or trip up the code that renders it
 static std::string ExtractConnectDisplay(Value &value) {
 	if (value.IsNull()) {
-		throw BinderException("Value for \"CONNECT_DISPLAY\" option must not be null");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Value for \"CONNECT_DISPLAY\" option must not be null"));
 	}
 	// generous upper bound - this is only here to keep pathological input from making the prompt unusable,
 	// every realistic endpoint is far below it
@@ -71,7 +75,8 @@ static std::string ExtractConnectDisplay(Value &value) {
 	// this has to happen before anything below inspects the string - RenderWidth walks UTF-8 sequences and
 	// relies on them being well formed
 	if (!Utf8Proc::IsValid(display.c_str(), display.size())) {
-		throw BinderException("Value for \"CONNECT_DISPLAY\" option must be valid UTF-8");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("Value for \"CONNECT_DISPLAY\" option must be valid UTF-8"));
 	}
 	for (idx_t i = 0; i < display.size(); i++) {
 		auto c = static_cast<unsigned char>(display[i]);
@@ -83,21 +88,24 @@ static std::string ExtractConnectDisplay(Value &value) {
 			is_control = is_control || (next >= 0x80 && next <= 0x9f);
 		}
 		if (is_control) {
-			throw BinderException("Value for \"CONNECT_DISPLAY\" option must not contain control characters - the "
-			                      "value is rendered directly into the shell prompt");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Value for \"CONNECT_DISPLAY\" option must not contain control characters - the "
+			                        "value is rendered directly into the shell prompt"));
 		}
 	}
 	auto width = Utf8Proc::RenderWidth(display);
 	if (width > max_width) {
-		throw BinderException("Value for \"CONNECT_DISPLAY\" option must be at most %d columns wide, was %d", max_width,
-		                      idx_t(width));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Value for \"CONNECT_DISPLAY\" option must be at most ", max_width, " columns wide, was ",
+		                        idx_t(width)));
 	}
 	return display;
 }
 
 static PostgresTextProtocolMode ExtractTextProtocolMode(Value &value) {
 	if (value.IsNull()) {
-		throw BinderException("Value for \"USE_TEXT_PROTOCOL\" option must not be null");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Value for \"USE_TEXT_PROTOCOL\" option must not be null"));
 	}
 	if (value.type().id() == LogicalTypeId::BOOLEAN) {
 		return BooleanValue::Get(value) ? PostgresTextProtocolMode::TEXT : PostgresTextProtocolMode::BINARY;
@@ -113,7 +121,8 @@ static PostgresTextProtocolMode ExtractTextProtocolMode(Value &value) {
 	if (lparam == "false") {
 		return PostgresTextProtocolMode::BINARY;
 	}
-	throw BinderException("Invalid value \"%s\" for use_text_protocol, expected TRUE, FALSE or AUTO", param);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Invalid value \"", param, "\" for use_text_protocol, expected TRUE, FALSE or AUTO"));
 }
 
 static std::unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
@@ -121,7 +130,8 @@ static std::unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo
                                           AttachOptions &attach_options) {
 	auto &config = DBConfig::GetConfig(context);
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
-		throw PermissionException("Attaching Postgres databases is disabled through configuration");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("Attaching Postgres databases is disabled through configuration"));
 	}
 	std::string attach_path = info.path;
 
@@ -151,15 +161,16 @@ static std::unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo
 			} else if (lparam == "serializable") {
 				isolation_level = PostgresIsolationLevel::SERIALIZABLE;
 			} else {
-				throw BinderException("Invalid value \"%s\" for isolation_level, expected READ COMMITTED, "
-				                      "REPEATABLE READ or SERIALIZABLE",
-				                      param);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid value \"", param,
+				                        "\" for isolation_level, expected READ COMMITTED, REPEATABLE READ or SERIALIZABLE"));
 			}
 		} else if (lower_name == "use_text_protocol") {
 			text_protocol_mode = ExtractTextProtocolMode(entry.second);
 		} else if (lower_name == "remote") {
 			if (entry.second.IsNull()) {
-				throw BinderException("Value for \"REMOTE\" option must not be null");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Value for \"REMOTE\" option must not be null"));
 			}
 			remote_mode = BooleanValue::Get(entry.second.DefaultCastAs(LogicalType::BOOLEAN))
 			                  ? PostgresRemoteMode::REMOTE
@@ -173,7 +184,8 @@ static std::unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo
 			const auto name = PostgresSecrets::ResolveAlias(lower_name);
 			auto &names = PostgresSecrets::ConnectionOptionNames();
 			if (!absl::c_linear_search(names, name)) {
-				throw BinderException("Unrecognized option for Postgres attach: %s", entry.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
+				                ERR_MSG("Unrecognized option for Postgres attach: ", entry.first));
 			}
 			auto &options = PostgresSecrets::RedactedOptionNames().contains(name) ? credentials : connection_options;
 			absl::StrAppend(&options, name, "=", PostgresUtils::EscapeConnectionString(entry.second.ToString()), " ");

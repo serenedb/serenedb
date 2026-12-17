@@ -83,15 +83,18 @@ ExternalResourcesManager &ExternalResourcesManager::Get(ClientContext &context) 
 
 void ExternalResourcesManager::Add(ExternalResource instance) {
 	if (instance.name.empty()) {
-		throw InvalidInputException("an external resource instance must have a name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("an external resource instance must have a name"));
 	}
 	if (instance.type.empty()) {
-		throw InvalidInputException("external resource \"%s\": a type is required", instance.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("external resource \"", instance.name, "\": a type is required"));
 	}
 	absl::MutexLock guard(lock);
 	for (auto &existing : instances) {
 		if (existing.name == instance.name) {
-			throw InvalidInputException("external resource \"%s\" is already registered", instance.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("external resource \"", instance.name, "\" is already registered"));
 		}
 	}
 	instances.push_back(std::move(instance));

@@ -142,7 +142,7 @@ CREATE TABLE tzpast (t TIMESTAMPTZ);
 statement ok
 INSERT INTO tzpast VALUES ('1600-01-01 00:00:00+00'), ('2025-09-23 00:00:00+00');
 
-statement error Could not convert Timestamp to higher precision
+statement error (22008) Could not convert Timestamp to higher precision
 SELECT min(t::TIMESTAMP_NS) FROM tzpast
 
 statement ok

@@ -37,7 +37,7 @@ SELECT my_bounds(x) FILTER (WHERE x < 3) FROM (VALUES (1), (2), (3)) t(x)
 ----
 1-2
 
-statement error
+statement error (42809)
 SELECT my_bounds(DISTINCT x) FROM (VALUES (1), (2)) t(x)
 ----
 <slt:ignore>is a Macro Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>

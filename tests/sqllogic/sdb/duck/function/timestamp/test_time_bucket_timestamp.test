@@ -757,55 +757,55 @@ select w, t::VARCHAR, origin::VARCHAR, time_bucket(w, t, origin)::VARCHAR from t
 333:00:00	2000-01-03 00:00:00	2045-01-05 00:05:05.006006	1999-12-31 03:05:05.006006
 7 days	2010-08-18 02:02:19.003003	2100-09-05 00:00:00	2010-08-15 00:00:00
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05 00:00:00'::timestamp);
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05 00:00:00'::timestamp, '1 hour 30 minutes':: interval);
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05 00:00:00'::timestamp, '2019-04-05 00:00:00'::timestamp);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05 00:00:00'::timestamp);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05 00:00:00'::timestamp, '1 hour 30 minutes':: interval);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05 00:00:00'::timestamp, '2018-04-05 00:00:00'::timestamp);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05 00:00:00'::timestamp);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05 00:00:00'::timestamp, '1 hour 30 minutes':: interval);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05 00:00:00'::timestamp, '2018-05-05 00:00:00'::timestamp);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05 00:00:00'::timestamp);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05 00:00:00'::timestamp, '1 hour 30 minutes':: interval);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05 00:00:00'::timestamp, '2018-05-05 00:00:00'::timestamp);
 
-statement error
+statement error (22008)
 select time_bucket('3 days'::interval, '2019-05-05 00:00:00'::timestamp, '2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 days'::interval, '2019-05-05 00:00:00'::timestamp, '-2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 months'::interval, '2019-05-05 00:00:00'::timestamp, '2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 months'::interval, '2019-05-05 00:00:00'::timestamp, '-2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('1 microseconds'::interval, '290309-12-21 (BC) 23:59:59.999999'::timestamp);
 
 # read as text: a binary timestamp, which the extended protocol sends, counts from 2000 and reaches back only to about 290278 BC (https://github.com/serenedb/serenedb/issues/3009)
@@ -814,7 +814,7 @@ select time_bucket('1 microseconds'::interval, '290309-12-22 (BC) 00:00:00'::tim
 ----
 290309-12-22 (BC) 00:00:00
 
-statement error
+statement error (22008)
 select time_bucket('1 microseconds'::interval, '294247-01-10 04:00:54.775807'::timestamp);
 
 query
@@ -862,5 +862,5 @@ select time_bucket('-1 month'::interval, '2022-12-22'::timestamp, null::timestam
 ----
 NULL
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 SELECT time_bucket(INTERVAL '106751991' DAY, TIMESTAMP '1800-01-01 00:00:00', TIMESTAMP '1900-01-01 00:00:00');

@@ -21,8 +21,8 @@ std::shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name,
-		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
+		error.Throw(absl::StrCat("Failed to find function ", SQLQuotedIdentifier::ToString(name), "(",
+		                         absl::StrJoin(arguments, ",", ToStringFormatter()), ")\n"));
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -39,8 +39,8 @@ std::shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArgu
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name,
-		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
+		error.Throw(absl::StrCat("Failed to find function ", SQLQuotedIdentifier::ToString(name), "(",
+		                         absl::StrJoin(arguments, ",", ToStringFormatter()), ")\n"));
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -54,8 +54,8 @@ std::shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name,
-		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
+		error.Throw(absl::StrCat("Failed to find function ", SQLQuotedIdentifier::ToString(name), "(",
+		                         absl::StrJoin(arguments, ",", ToStringFormatter()), ")\n"));
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }
@@ -73,8 +73,8 @@ std::shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(Cl
 	FunctionBinder binder(context);
 	auto index = binder.BindFunction(name, *this, arguments, error);
 	if (!index.IsValid()) {
-		throw BinderException("Failed to find function %s(%s)\n%s", name,
-		                      absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
+		error.Throw(absl::StrCat("Failed to find function ", SQLQuotedIdentifier::ToString(name), "(",
+		                         absl::StrJoin(arguments, ",", ToStringFormatter()), ")\n"));
 	}
 	return GetFunctionByOffset(index.GetIndex());
 }

@@ -1,6 +1,6 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include <string>
 #include "iresearch/common/types/bignum.hpp"
@@ -146,7 +146,8 @@ bool CSVSniffer::CanYouCastIt(ClientContext &context, const string_t value, cons
 	const auto value_ptr = number.data();
 	const auto value_size = number.size();
 	if (type.id() == LogicalTypeId::DECIMAL && decimal_separator != ',' && decimal_separator != '.') {
-		throw InvalidInputException("Decimals can only have ',' and '.' as decimal separators");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Decimals can only have ',' and '.' as decimal separators"));
 	}
 	if (ParsesTextDirectly(type, '\0', true)) {
 		auto parse_context = StrictParseContext(dialect_options, decimal_separator);

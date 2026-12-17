@@ -14,7 +14,7 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO a SELECT i id, NULL c FROM range(2, 2500, 1) tbl(i)
 
-statement error
+statement error (23505)
 INSERT INTO a VALUES (1, [4, 5])
 
 statement ok
@@ -37,7 +37,7 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO a SELECT i id, [-i, i, 33] c FROM range(-2, -2500, -1) tbl(i)
 
-statement error
+statement error (23505)
 INSERT INTO a VALUES (1, [4, 5])
 
 statement ok
@@ -60,7 +60,7 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO a SELECT i id, [1, 2, 3, 4, 5, i, -33] c FROM range(2500, 5000, 1) tbl(i)
 
-statement error
+statement error (23505)
 INSERT INTO a VALUES (1, [4, 5])
 
 statement ok

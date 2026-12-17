@@ -7,7 +7,12 @@ statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
 # we disallow ALTER TYPE on a column with a CHECK constraint
-statement error
+skipif postgres
+statement error (0A000)
+ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+onlyif postgres
+statement error (42883)
 ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
 
 # we can change the other columns' type though

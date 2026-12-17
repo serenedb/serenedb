@@ -18,7 +18,7 @@ DELETE FROM varchars
 statement ok
 INSERT INTO varchars VALUES ('Test Function Chaining Alias');
 
-statement error
+statement error (42601)
 SELECT  v.split(' ') strings,
         strings.apply(x -> x.lower()).filter(x -> x[1] == 't') lower,
         strings.apply(x -> x.upper()).filter(x -> x[1] == 'T') upper,

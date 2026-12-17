@@ -425,10 +425,12 @@ static Value ConvertParquetGeoStatsTypes(const duckdb_parquet::GeospatialStatist
 		const auto geom_type = (type % 1000);
 		const auto vert_type = (type / 1000);
 		if (geom_type < 1 || geom_type > 7) {
-			throw InvalidInputException("Unsupported geometry type in Parquet geo metadata");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Unsupported geometry type in Parquet geo metadata"));
 		}
 		if (vert_type < 0 || vert_type > 3) {
-			throw InvalidInputException("Unsupported geometry vertex type in Parquet geo metadata");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Unsupported geometry vertex type in Parquet geo metadata"));
 		}
 		type_set.Add(static_cast<GeometryType>(geom_type), static_cast<VertexType>(vert_type));
 	}
@@ -873,7 +875,8 @@ void ParquetBloomProbeProcessor::InitializeInternal(ClientContext &context, Parq
 	}
 
 	if (!probe_column_idx.IsValid()) {
-		throw InvalidInputException("Column %s not found in %s", probe_column_name, reader.file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Column ", probe_column_name, " not found in ", reader.file.path));
 	}
 
 	transport = std::make_unique<ThriftFileTransport>(context, reader.GetHandle(), false);
@@ -1040,7 +1043,8 @@ std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(ClientContext &conte
 		auto probe_bind_data = std::make_unique<ParquetBloomProbeBindData>();
 		D_ASSERT(input.inputs.size() == 3);
 		if (input.inputs[1].IsNull() || input.inputs[2].IsNull()) {
-			throw InvalidInputException("Can't have NULL parameters for parquet_bloom_probe");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("Can't have NULL parameters for parquet_bloom_probe"));
 		}
 		probe_bind_data->probe_column_name = input.inputs[1].CastAs(context, LogicalType::VARCHAR).GetValue<std::string>();
 		probe_bind_data->probe_constant = input.inputs[2];
@@ -1093,7 +1097,7 @@ std::unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(Exec
 		break;
 	}
 	default:
-		throw InternalException("Unsupported ParquetMetadataOperatorType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported ParquetMetadataOperatorType"));
 	}
 	return irs::utils::downCast<ParquetMetadataLocalState>(std::move(res));
 }

@@ -21,7 +21,7 @@ statement ok
 RESET threads;
 
 # Check that row_number is not accessible
-statement error Referenced column "row_number" not found in FROM clause
+statement error (42703) Referenced column "row_number" not found in FROM clause
 SELECT a, row_number FROM foo;
 
 # a scan on several threads can start with the table's second row group

@@ -104,11 +104,11 @@ QUERY PLAN
 IRESEARCH_SCAN (est=4) Index: docs_ann; Lookup: search; Score: cosine_distance(emb, FLOAT[384]); Top: 3; Projections: id
 
 
-query error
+query error (42704)
 SELECT ai_embed('x', '${OLLAMA_MODEL}', 'does_not_exist');
 
 
-query error
+query error (42704)
 SELECT ai_embed('x', 'definitely-not-a-real-model', 'ollama_${__DATABASE__}');
 
 
@@ -128,7 +128,7 @@ CREATE OR REPLACE SECRET ollama_no_url_${__DATABASE__} (
 );
 
 
-query error
+query error (28000)
 SELECT ai_embed('x', '${OLLAMA_MODEL}', 'ollama_no_url_${__DATABASE__}');
 
 
@@ -141,5 +141,5 @@ CREATE OR REPLACE SECRET ollama_bad_url_${__DATABASE__} (
 );
 
 
-query error
+query error (38000)
 SELECT ai_embed('x', '${OLLAMA_MODEL}', 'ollama_bad_url_${__DATABASE__}');

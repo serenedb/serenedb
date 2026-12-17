@@ -28,57 +28,57 @@ aclin_reader=r*w/postgres
 aclin_reader=a/postgres
 aclin_reader=r/postgres
 
-statement error
+statement error (22P02)
 SELECT 'aclin_nosuch'::aclitem
 ----
 db error: ERROR: unrecognized key word: "aclin_nosuch"
 HINT: ACL key word must be "group" or "user".
 
 
-statement error
+statement error (42704)
 SELECT 'aclin_nosuch=r/postgres'::aclitem
 ----
 db error: ERROR: role "aclin_nosuch" does not exist
 
 
-statement error
+statement error (42704)
 SELECT '12345=r/postgres'::aclitem
 ----
 db error: ERROR: role "12345" does not exist
 
 
-statement error
+statement error (42704)
 SELECT 'aclin_reader=r/aclin_nosuch'::aclitem
 ----
 db error: ERROR: role "aclin_nosuch" does not exist
 
 
-statement error
+statement error (22P02)
 SELECT 'aclin_reader=rz/postgres'::aclitem
 ----
 db error: ERROR: invalid mode character: must be one of "arwdDxtXUCTcsAm"
 
 
-statement error
+statement error (22P02)
 SELECT 'aclin_reader=r/'::aclitem
 ----
 db error: ERROR: a name must follow the "/" sign
 
 
-statement error
+statement error (22P02)
 SELECT 'group'::aclitem
 ----
 db error: ERROR: missing name
 HINT: A name must follow the "group" or "user" key word.
 
 
-statement error
+statement error (22P02)
 SELECT 'group aclin_reader'::aclitem
 ----
 db error: ERROR: missing "=" sign
 
 
-statement error
+statement error (22P02)
 SELECT 'aclin_reader=r/postgres x'::aclitem
 ----
 db error: ERROR: extra garbage at the end of the ACL specification
@@ -172,7 +172,7 @@ n
 
 
 onlyif serenedb
-statement error
+statement error (42704)
 SELECT count(*) AS n FROM aclin_store, aclexplode(ARRAY[a])
 ----
 db error: ERROR: role "aclin_gone" does not exist

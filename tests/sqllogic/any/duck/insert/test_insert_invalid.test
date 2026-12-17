@@ -19,32 +19,32 @@ statement ok
 INSERT INTO a VALUES (1, 2)
 
 # scalar inserts
-statement error
+statement error (42601)
 INSERT INTO a VALUES (1)
 ----
 <REGEX>:.*table "a" has 2 columns.*
 
 
-statement error
+statement error (42601)
 INSERT INTO a VALUES (1,2,3)
 ----
 <REGEX>:.*table "a" has 2 columns.*
 
 
-statement error
+statement error (42601)
 INSERT INTO a VALUES (1,2),(3)
 ----
 <REGEX>:.*must all be the same length.*
 
 
-statement error
+statement error (42601)
 INSERT INTO a VALUES (1,2),(3,4,5)
 ----
 <REGEX>:.*must all be the same length.*
 
 
 # also with queries
-statement error
+statement error (42601)
 INSERT INTO a SELECT 42
 ----
 <REGEX>:.*table "a" has 2 columns.*

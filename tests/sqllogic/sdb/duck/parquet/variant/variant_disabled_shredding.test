@@ -22,7 +22,7 @@ endloop
 # ANY is an internal type, not a SQL type name.
 foreach option 'ANY' 'any'
 
-statement error can not be converted to a valid type
+statement error (42601) can not be converted to a valid type
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/variant_invalid_shredding_option.parquet' (SHREDDING {v: ${option}});
 
 endloop

@@ -11,7 +11,7 @@ SET SESSION preserve_insertion_order = true;
 # SHREDDING requires a mapping from column names to types.
 foreach option NULL 'NULL' 'ANY' 'VARIANT' 42 true ['NULL']
 
-statement error SHREDDING value should be a STRUCT of column names to types
+statement error (22023) SHREDDING value should be a STRUCT of column names to types
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/variant_invalid_shredding_option.parquet' (SHREDDING ${option});
 
 endloop
@@ -19,7 +19,7 @@ endloop
 # An untyped NULL is not a stringified type.
 foreach option NULL 42 true ['NULL']
 
-statement error SHREDDING value should be of type VARCHAR
+statement error (42601) SHREDDING value should be of type VARCHAR
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/variant_invalid_shredding_option.parquet' (SHREDDING {v: ${option}});
 
 endloop

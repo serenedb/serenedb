@@ -119,7 +119,7 @@ GRANT SELECT ON rdo_t TO rdo_carol;
 
 
 connection c_bob user=rdo_bob password=rdo_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rdo_alice TO rdo_bob;
 ----
 db error: ERROR: permission denied to reassign objects
@@ -128,7 +128,7 @@ DETAIL: Only roles with privileges of role "rdo_alice" may reassign objects owne
 
 onlyif postgres
 connection c_alice user=rdo_alice password=rdo_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rdo_alice TO rdo_bob;
 ----
 db error: ERROR: permission denied to reassign objects
@@ -137,25 +137,25 @@ DETAIL: Only roles with privileges of role "rdo_bob" may reassign objects to it.
 
 skipif postgres
 connection c_alice user=rdo_alice password=rdo_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rdo_alice TO rdo_bob;
 ----
 db error: ERROR: must be able to SET ROLE "rdo_bob"
 
 
-statement error
+statement error (42704)
 REASSIGN OWNED BY rdo_nosuch TO rdo_bob;
 ----
 db error: ERROR: role "rdo_nosuch" does not exist
 
 
-statement error
+statement error (2BP01)
 REASSIGN OWNED BY postgres TO rdo_bob;
 ----
 db error: ERROR: cannot reassign ownership of objects owned by role postgres because they are required by the database system
 
 
-statement error
+statement error (2BP01)
 DROP OWNED BY postgres;
 ----
 db error: ERROR: cannot drop objects owned by role postgres because they are required by the database system
@@ -218,7 +218,7 @@ carol
 t
 
 
-statement error
+statement error (2BP01)
 DROP ROLE rdo_alice;
 ----
 db error: ERROR: <slt:ignore>
@@ -237,7 +237,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE rdo_bob GRANT SELECT ON TABLES TO rdo_carol;
 
 
 connection c_carol user=rdo_carol password=rdo_pw
-statement error
+statement error (42501)
 DROP OWNED BY rdo_bob;
 ----
 db error: ERROR: permission denied to drop objects
@@ -285,7 +285,7 @@ statement ok
 CREATE VIEW rdo_carol_v AS SELECT a FROM rdo_t;
 
 
-statement error
+statement error (2BP01)
 DROP OWNED BY rdo_bob;
 ----
 db error: ERROR: cannot drop desired object(s) because other objects depend on them

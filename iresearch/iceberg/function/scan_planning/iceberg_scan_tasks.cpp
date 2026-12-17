@@ -47,21 +47,23 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
 		}
 		auto &descriptor = tasks[next_task];
 		if (descriptor.IsNull()) {
-			throw InvalidInputException("iceberg_scan_tasks requires non-NULL task structs");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("iceberg_scan_tasks requires non-NULL task structs"));
 		}
 		auto schema = TaskCodec::ReadValue(descriptor, bind.layout, TaskCodec::SCHEMA_ID, true);
 		auto snapshot = TaskCodec::ReadValue(descriptor, bind.layout, TaskCodec::SNAPSHOT_ID, true);
 		auto metadata_value = TaskCodec::ReadValue(descriptor, bind.layout, TaskCodec::METADATA, true);
 		if (metadata_value.IsNull() || schema.IsNull()) {
-			throw InvalidInputException("iceberg_scan_tasks metadata and schema_id cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("iceberg_scan_tasks metadata and schema_id cannot be NULL"));
 		}
 		auto json = metadata_value.CastAs(context, LogicalType::JSON());
 		auto &text = StringValue::Get(json);
 		if (execution) {
 			if (text != metadata_json || !Value::NotDistinctFrom(schema, schema_id) ||
 			    !Value::NotDistinctFrom(snapshot, snapshot_id)) {
-				throw InvalidInputException(
-				    "iceberg_scan_tasks requires one metadata document, schema ID, and snapshot ID");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("iceberg_scan_tasks requires one metadata document, schema ID, and snapshot ID"));
 			}
 		} else {
 			auto metadata = TaskCodec::ReadMetadata(text, IntegerValue::Get(schema), snapshot, bind.layout.schema_type);
@@ -101,7 +103,7 @@ static std::unique_ptr<FunctionData> IcebergScanTasksBind(ClientContext &, Table
 	auto &tasks = input.inputs[0];
 	if (tasks.type().id() != LogicalTypeId::LIST ||
 	    ListType::GetChildType(tasks.type()).id() != LogicalTypeId::STRUCT) {
-		throw BinderException("iceberg_scan_tasks requires a list of task structs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("iceberg_scan_tasks requires a list of task structs"));
 	}
 	auto result = std::make_unique<IcebergScanTasksBindData>();
 	result->layout = TaskCodec::BindInput(ListType::GetChildType(tasks.type()), types, names);

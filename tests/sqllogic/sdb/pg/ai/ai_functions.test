@@ -80,127 +80,127 @@ SELECT typeof(ai_system_one(
 t
 STRUCT(urgency STRUCT(score DOUBLE, probabilities STRUCT("index" INTEGER, "value" VARCHAR, probability DOUBLE)[], confidence DOUBLE))
 
-statement error ai_system_one: requires instructions
+statement error (22023) ai_system_one: requires instructions
 SELECT ai_system_one('x', secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: "choice", "score", and "noul" cannot be combined
+statement error (22023) ai_system_one: "choice", "score", and "noul" cannot be combined
 SELECT ai_system_one('x', 'q', choice := ['a', 'b'], score := ['c', 'd'], secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: requires at least two criteria for type "choice"
+statement error (22023) ai_system_one: requires at least two criteria for type "choice"
 SELECT ai_system_one('x', 'q', choice := ['a'], secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: requires at least two criteria for type "score"
+statement error (22023) ai_system_one: requires at least two criteria for type "score"
 SELECT ai_system_one('x', 'q', score := ['a'], secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: supports at most 10 criteria for type "score"
+statement error (22023) ai_system_one: supports at most 10 criteria for type "score"
 SELECT ai_system_one('x', 'q', score := ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'], secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: Noul criteria require exactly the labels "true" and "false"
+statement error (22023) ai_system_one: Noul criteria require exactly the labels "true" and "false"
 SELECT ai_system_one('x', 'q', noul := ['yes', 'no'], secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: criteria labels must be unique
+statement error (22023) ai_system_one: criteria labels must be unique
 SELECT ai_system_one('x', 'q', choice := ['a', 'a'], secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: criteria labels must not be empty
+statement error (22023) ai_system_one: criteria labels must not be empty
 SELECT ai_system_one('x', 'q', choice := [{label: '', description: 'd'}, {label: 'b', description: NULL}], secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: "questions" cannot be combined
+statement error (22023) ai_system_one: "questions" cannot be combined
 SELECT ai_system_one('x', 'q', questions := {a: {type: 'noul', instructions: 'q'}}, secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: "batch_size" cannot be combined with "questions"
+statement error (22023) ai_system_one: "batch_size" cannot be combined with "questions"
 SELECT ai_system_one('x', questions := {a: {type: 'noul', instructions: 'q'}}, batch_size := 2, secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: "batch_size" must be between 1 and 64
+statement error (22023) ai_system_one: "batch_size" must be between 1 and 64
 SELECT ai_system_one('x', 'q', batch_size := 65, secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: unknown question type "maybe"
+statement error (22023) ai_system_one: unknown question type "maybe"
 SELECT ai_system_one('x', questions := {a: {type: 'maybe', instructions: 'q'}}, secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: "questions" must be a STRUCT or a JSON object
+statement error (22023) ai_system_one: "questions" must be a STRUCT or a JSON object
 SELECT ai_system_one('x', questions := '[1, 2]', secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: "instructions" parameter must be a constant value
+statement error (42P10) ai_system_one: "instructions" parameter must be a constant value
 SELECT ai_system_one('x', v, secret_name := 'system_one_dead_${__DATABASE__}') FROM (VALUES ('q')) t(v);
 
-statement error ai_classify: "categories" parameter must be a constant value
+statement error (42P10) ai_classify: "categories" parameter must be a constant value
 SELECT ai_classify('x', [v], secret_name := 'ai_dead_${__DATABASE__}') FROM (VALUES ('q')) t(v);
 
-statement error ai_classify: "categories" must not be empty
+statement error (22023) ai_classify: "categories" must not be empty
 SELECT ai_classify('x', [], secret_name := 'ai_dead_${__DATABASE__}');
 
-statement error ai_classify: "categories" labels must be unique
+statement error (22023) ai_classify: "categories" labels must be unique
 SELECT ai_classify('x', ['a', 'a'], secret_name := 'ai_dead_${__DATABASE__}');
 
-statement error ai_generate: "max_tokens" must be a positive integer
+statement error (22023) ai_generate: "max_tokens" must be a positive integer
 SELECT ai_generate('x', secret_name := 'ai_dead_${__DATABASE__}', max_tokens := 0);
 
-statement error ai_generate: "temperature" must be a non-negative number
+statement error (22023) ai_generate: "temperature" must be a non-negative number
 SELECT ai_generate('x', secret_name := 'ai_dead_${__DATABASE__}', temperature := 'nan'::DOUBLE);
 
-statement error ai_classify: "temperature" must be a non-negative number
+statement error (22023) ai_classify: "temperature" must be a non-negative number
 SELECT ai_classify('x', ['a', 'b'], secret_name := 'ai_dead_${__DATABASE__}', temperature := 'inf'::DOUBLE);
 
-statement error ai_agg: "temperature" must be a non-negative number
+statement error (22023) ai_agg: "temperature" must be a non-negative number
 SELECT ai_agg(v, 'q', secret_name := 'ai_dead_${__DATABASE__}', temperature := -1) FROM (VALUES ('x')) t(v);
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_max_api_calls_per_query = 4294967296;
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_max_output_tokens_per_query = 4294967296;
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_max_retries = 4294967296;
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_retry_initial_delay_ms = 4294967296;
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_request_timeout = 4294967296;
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_max_concurrent_requests = 4294967296;
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_embedding_max_batch_size = 4294967296;
 
-statement error out of range
+statement error (22023) out of range
 SET sdb_ai_max_retries = -1;
 
-statement error ai_embed: "dimensions" must be a non-negative integer
+statement error (22023) ai_embed: "dimensions" must be a non-negative integer
 SELECT ai_embed('x', 'm', 'ai_dead_${__DATABASE__}', dimensions := -1);
 
-statement error ai_generate: no secret given
+statement error (22023) ai_generate: no secret given
 SELECT ai_generate('x');
 
-statement error ai_generate: secret 'ai_missing' not found
+statement error (42704) ai_generate: secret 'ai_missing' not found
 SELECT ai_generate('x', secret_name := 'ai_missing');
 
-statement error ai_generate: secret '.*' has type 'typesafe', expected 'openai'
+statement error (42809) ai_generate: secret '.*' has type 'typesafe', expected 'openai'
 SELECT ai_generate('x', secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: secret '.*' has type 'openai', expected 'typesafe'
+statement error (42809) ai_system_one: secret '.*' has type 'openai', expected 'typesafe'
 SELECT ai_system_one('x', 'q', secret_name := 'ai_dead_${__DATABASE__}');
 
-statement error ai_generate: no model given
+statement error (22023) ai_generate: no model given
 SELECT ai_generate('x', secret_name := 'ai_dead_no_model_${__DATABASE__}');
 
 statement ok
 SET sdb_ai_text_default_secret = 'system_one_dead_${__DATABASE__}';
 
-statement error ai_generate: secret '.*' has type 'typesafe', expected 'openai'
+statement error (42809) ai_generate: secret '.*' has type 'typesafe', expected 'openai'
 SELECT ai_generate('x');
 
 statement ok
 SET sdb_ai_embedding_default_secret = 'ai_missing';
 
-statement error ai_embed: secret 'ai_missing' not found
+statement error (42704) ai_embed: secret 'ai_missing' not found
 SELECT ai_embed('x', 'm');
 
 statement ok
 SET sdb_ai_system_one_default_secret = 'ai_dead_${__DATABASE__}';
 
-statement error ai_system_one: secret '.*' has type 'openai', expected 'typesafe'
+statement error (42809) ai_system_one: secret '.*' has type 'openai', expected 'typesafe'
 SELECT ai_system_one('x', 'q');
 
 statement ok
@@ -224,10 +224,10 @@ t	t	t
 statement ok
 SET sdb_ai_max_retries = 0;
 
-statement error ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
+statement error (38000) ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
 SELECT ai_generate('x');
 
-statement error ai_system_one: request to 'http://127.0.0.1:9/v1/systemone' failed
+statement error (38000) ai_system_one: request to 'http://127.0.0.1:9/v1/systemone' failed
 SELECT ai_system_one('x', 'q');
 
 statement ok
@@ -248,10 +248,10 @@ SET sdb_ai_max_concurrent_requests = 4294967295;
 statement ok
 SET sdb_ai_embedding_max_batch_size = 4294967295;
 
-statement error ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
+statement error (38000) ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
 SELECT ai_generate(v) FROM (VALUES ('a'), ('b')) t(v);
 
-statement error ai_embed: request to 'http://127.0.0.1:9/v1/embeddings' failed
+statement error (38000) ai_embed: request to 'http://127.0.0.1:9/v1/embeddings' failed
 SELECT ai_embed(v, 'm') FROM (VALUES ('a'), ('b')) t(v);
 
 statement ok
@@ -275,7 +275,7 @@ SET sdb_ai_max_retries = 5;
 statement ok
 SET sdb_ai_max_api_calls_per_query = 2;
 
-statement error ai_generate: query exceeded sdb_ai_max_api_calls_per_query \(2\)
+statement error (53400) ai_generate: query exceeded sdb_ai_max_api_calls_per_query \(2\)
 SELECT ai_generate('x');
 
 statement ok
@@ -297,7 +297,7 @@ CREATE OR REPLACE SECRET ai_rotate_${__DATABASE__} (
 statement ok
 PREPARE ai_rotate AS SELECT ai_generate('x', secret_name := 'ai_rotate_${__DATABASE__}');
 
-statement error ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
+statement error (38000) ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
 EXECUTE ai_rotate;
 
 statement ok
@@ -307,7 +307,7 @@ CREATE OR REPLACE SECRET ai_rotate_${__DATABASE__} (
   model 'm'
 );
 
-statement error ai_generate: request to 'http://127.0.0.1:9/rotated/v1/chat/completions' failed
+statement error (38000) ai_generate: request to 'http://127.0.0.1:9/rotated/v1/chat/completions' failed
 EXECUTE ai_rotate;
 
 statement ok
@@ -316,13 +316,13 @@ DEALLOCATE ai_rotate;
 statement ok
 PREPARE ai_default AS SELECT ai_generate('x');
 
-statement error ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
+statement error (38000) ai_generate: request to 'http://127.0.0.1:9/v1/chat/completions' failed
 EXECUTE ai_default;
 
 statement ok
 SET sdb_ai_text_default_secret = 'system_one_dead_${__DATABASE__}';
 
-statement error ai_generate: secret '.*' has type 'typesafe', expected 'openai'
+statement error (42809) ai_generate: secret '.*' has type 'typesafe', expected 'openai'
 EXECUTE ai_default;
 
 statement ok
@@ -339,7 +339,7 @@ CREATE OR REPLACE SECRET ai_dead_path_${__DATABASE__} (
   model 'm'
 );
 
-statement error ai_generate: request to 'http://127.0.0.1:9/v1beta/openai/chat/completions' failed
+statement error (38000) ai_generate: request to 'http://127.0.0.1:9/v1beta/openai/chat/completions' failed
 SELECT ai_generate('x', secret_name := 'ai_dead_path_${__DATABASE__}');
 
 statement ok
@@ -349,7 +349,7 @@ CREATE OR REPLACE SECRET ai_dead_full_${__DATABASE__} (
   model 'm'
 );
 
-statement error ai_generate: request to 'http://127.0.0.1:9/api/v1/chat/completions' failed
+statement error (38000) ai_generate: request to 'http://127.0.0.1:9/api/v1/chat/completions' failed
 SELECT ai_generate('x', secret_name := 'ai_dead_full_${__DATABASE__}');
 
 statement ok
@@ -358,7 +358,7 @@ CREATE OR REPLACE SECRET ai_dead_embeddings_${__DATABASE__} (
   base_url 'http://127.0.0.1:9/api/v1/embeddings'
 );
 
-statement error ai_embed: request to 'http://127.0.0.1:9/api/v1/embeddings' failed
+statement error (38000) ai_embed: request to 'http://127.0.0.1:9/api/v1/embeddings' failed
 SELECT ai_embed('x', 'm', 'ai_dead_embeddings_${__DATABASE__}');
 
 statement ok
@@ -368,7 +368,7 @@ CREATE OR REPLACE SECRET system_one_dead_path_${__DATABASE__} (
   path '/typesafe/v1/systemone'
 );
 
-statement error ai_system_one: request to 'http://127.0.0.1:9/gateway/typesafe/v1/systemone' failed
+statement error (38000) ai_system_one: request to 'http://127.0.0.1:9/gateway/typesafe/v1/systemone' failed
 SELECT ai_system_one('x', 'q', secret_name := 'system_one_dead_path_${__DATABASE__}');
 
 statement ok
@@ -377,7 +377,7 @@ CREATE OR REPLACE SECRET system_one_dead_full_${__DATABASE__} (
   base_url 'http://127.0.0.1:9/proxy/systemone'
 );
 
-statement error ai_system_one: request to 'http://127.0.0.1:9/proxy/systemone' failed
+statement error (38000) ai_system_one: request to 'http://127.0.0.1:9/proxy/systemone' failed
 SELECT ai_system_one('x', 'q', secret_name := 'system_one_dead_full_${__DATABASE__}');
 
 statement ok
@@ -425,13 +425,13 @@ SELECT ai_agg(body, 'q') IS NULL AS a, ai_summarize_agg(body) IS NULL AS s FROM 
 a	s
 t	t
 
-statement error invalid value for parameter "sdb_ai_max_concurrent_requests"
+statement error (22023) invalid value for parameter "sdb_ai_max_concurrent_requests"
 SET sdb_ai_max_concurrent_requests = 0;
 
-statement error invalid value for parameter "sdb_ai_request_timeout"
+statement error (22023) invalid value for parameter "sdb_ai_request_timeout"
 SET sdb_ai_request_timeout = 0;
 
-statement error invalid value for parameter "sdb_ai_embedding_max_batch_size"
+statement error (22023) invalid value for parameter "sdb_ai_embedding_max_batch_size"
 SET sdb_ai_embedding_max_batch_size = 0;
 
 query
@@ -458,13 +458,13 @@ WHERE id > 10;
 a	an	sn
 VARCHAR	t	t
 
-statement error ai_agg: "instruction" must not be NULL or empty
+statement error (22023) ai_agg: "instruction" must not be NULL or empty
 SELECT ai_agg(body, NULL) FROM ai_rows;
 
-statement error ai_summarize_agg: "max_context_chars" must be a positive integer
+statement error (22023) ai_summarize_agg: "max_context_chars" must be a positive integer
 SELECT ai_summarize_agg(body, max_context_chars := 0) FROM ai_rows;
 
-statement error ai_classify_labels: "categories" must not be empty
+statement error (22023) ai_classify_labels: "categories" must not be empty
 SELECT ai_classify_labels('x', []);
 
 statement ok
@@ -474,37 +474,37 @@ CREATE OR REPLACE SECRET ai_far_${__DATABASE__} (
   model 'm'
 );
 
-statement error ai_generate: secret '.*' uses the insecure endpoint 'http://example.invalid'
+statement error (22023) ai_generate: secret '.*' uses the insecure endpoint 'http://example.invalid'
 SELECT ai_generate(NULL, secret_name := 'ai_far_${__DATABASE__}');
 
 statement ok
 CREATE OR REPLACE SECRET ai_url_${__DATABASE__} (TYPE openai, base_url 'http://127.0.0.1@example.invalid', model 'm');
 
-statement error insecure endpoint
+statement error (22023) insecure endpoint
 SELECT ai_generate(NULL, secret_name := 'ai_url_${__DATABASE__}');
 
 statement ok
 CREATE OR REPLACE SECRET ai_url_${__DATABASE__} (TYPE openai, base_url 'http://example.invalid?@127.0.0.1', model 'm');
 
-statement error insecure endpoint
+statement error (22023) insecure endpoint
 SELECT ai_generate(NULL, secret_name := 'ai_url_${__DATABASE__}');
 
 statement ok
 CREATE OR REPLACE SECRET ai_url_${__DATABASE__} (TYPE openai, base_url 'http://example.invalid#@localhost', model 'm');
 
-statement error insecure endpoint
+statement error (22023) insecure endpoint
 SELECT ai_generate(NULL, secret_name := 'ai_url_${__DATABASE__}');
 
 statement ok
 CREATE OR REPLACE SECRET ai_url_${__DATABASE__} (TYPE openai, base_url 'http://localhost.example.invalid', model 'm');
 
-statement error insecure endpoint
+statement error (22023) insecure endpoint
 SELECT ai_generate(NULL, secret_name := 'ai_url_${__DATABASE__}');
 
 statement ok
 CREATE OR REPLACE SECRET ai_url_${__DATABASE__} (TYPE openai, base_url 'http://127.0.0.1.example.invalid', model 'm');
 
-statement error insecure endpoint
+statement error (22023) insecure endpoint
 SELECT ai_generate(NULL, secret_name := 'ai_url_${__DATABASE__}');
 
 statement ok
@@ -550,7 +550,7 @@ t
 statement ok
 RESET sdb_ai_allow_insecure_endpoint;
 
-statement error ai_generate: secret '.*' uses the insecure endpoint 'http://example.invalid'
+statement error (22023) ai_generate: secret '.*' uses the insecure endpoint 'http://example.invalid'
 EXECUTE ai_far;
 
 statement ok
@@ -568,7 +568,7 @@ SELECT count(ai_classify(v, ['a', 'b'])) AS n FROM (VALUES ('x'), ('x')) t(v);
 n
 0
 
-statement error sdb_ai_max_api_calls_per_query
+statement error (53400) sdb_ai_max_api_calls_per_query
 SELECT count(ai_classify(v, ['a', 'b'])) AS n FROM (VALUES ('x'), ('y')) t(v);
 
 statement ok

@@ -10,47 +10,47 @@ statement ok
 CREATE TABLE mwc_t (x int)
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 WITH a AS (SELECT 1 AS x) (WITH a AS (SELECT 2 AS x) SELECT x FROM a)
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 WITH a AS (SELECT 1 AS x) ((WITH c AS (SELECT 2 AS x) SELECT x FROM c)) ORDER BY 1 LIMIT 1
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 (WITH a AS (SELECT 1 AS x) (WITH c AS (SELECT 2 AS x) SELECT x FROM c))
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 WITH a AS (SELECT 3 AS x) (WITH RECURSIVE r AS (SELECT 1 AS x UNION ALL SELECT r.x + 1 FROM r, a WHERE r.x < a.x) SELECT x FROM r)
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 WITH a AS (SELECT 1 AS x) (WITH c AS (SELECT 2 AS x) SELECT x FROM c UNION ALL SELECT x FROM a)
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 SELECT (WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b))
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 SELECT * FROM (WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)) s
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 WITH z AS (WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)) SELECT x FROM z
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 CREATE VIEW mwc_v AS WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)
 
 
-statement error multiple WITH clauses not allowed
+statement error (42601) multiple WITH clauses not allowed
 INSERT INTO mwc_t WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)
 
 

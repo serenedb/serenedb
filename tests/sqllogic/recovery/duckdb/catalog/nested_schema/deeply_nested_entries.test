@@ -44,7 +44,7 @@ SELECT i FROM ${__DATABASE__}.s1.s2.s3.tbl;
 ----
 42
 
-statement error
+statement error (42P01)
 SELECT 1 FROM s1.s2.s3.missing;
 ----
 <REGEX>:.*does not exist.*
@@ -202,13 +202,13 @@ SELECT i FROM db2.a.b.c.t;
 
 # a missing schema in the middle of the path errors
 
-statement error
+statement error (3F000)
 CREATE TABLE s1.s2.nope.t(i INTEGER);
 ----
 <REGEX>:.*does not exist.*
 
 
-statement error
+statement error (42P01)
 SELECT * FROM s1.nope.s3.tbl;
 ----
 <REGEX>:.*does not exist.*

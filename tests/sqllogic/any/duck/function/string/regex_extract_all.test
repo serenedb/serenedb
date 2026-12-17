@@ -274,7 +274,7 @@ select regexp_extract_all('abc', '(a)(b)')
 ----
 {ab}
 
-statement error
+statement error (2201B)
 select regexp_extract_all('', '(')
 ----
 <slt:ignore>ing )<slt:ignore>
@@ -550,7 +550,7 @@ FROM (
 
 # DUCKDB_ERROR: <slt:ignore>id Input Error: bad repetition operator: ++<slt:ignore>
 skipif duckdb
-statement error
+statement error (2201B)
 SELECT str, 
   REGEXP_EXTRACT_ALL(str,'ab++') AS m1_long, 
 FROM (
@@ -592,7 +592,7 @@ https://docs.fluentd.org/v0.12/articles/out_forward	{}	{docs.fluentd.org}
 https://www.fluentd.org/v0.12/articles/out_file	{}	{out_file}
 out_file/article/docs.fluentd.org/	{}	{out_file,docs.fluentd.org}
 
-statement error
+statement error (22023)
 select REGEXP_EXTRACT_ALL('hello', '.', 2);
 ----
 <slt:ignore>Pattern has 0 groups. Cannot access group 2<slt:ignore>

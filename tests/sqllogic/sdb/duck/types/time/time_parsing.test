@@ -12,19 +12,19 @@ SELECT '14:42:04.999999999'::TIME::VARCHAR
 
 # strict parsing rejects a single-digit minute at the end of the string, instead of looking
 # past the end of the buffer for a seconds separator. strict parsing is reached via the VARIANT cast.
-statement error
+statement error (22P02)
 SELECT '1:2'::VARIANT::TIME
 ----
 <REGEX>:.*Can't convert VARIANT.*'1:2'.*
 
 
-statement error
+statement error (22P02)
 SELECT '123:4'::VARIANT::TIME
 ----
 <REGEX>:.*Can't convert VARIANT.*'123:4'.*
 
 
-statement error
+statement error (22P02)
 SELECT '12:3'::VARIANT::TIME
 ----
 <REGEX>:.*Can't convert VARIANT.*'12:3'.*

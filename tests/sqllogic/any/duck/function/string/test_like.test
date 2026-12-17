@@ -284,7 +284,7 @@ aaa
 abab
 
 # Reject invalid collations
-statement error
+statement error (42704)
 SELECT 'hello' LIKE 'hê?llo' COLLATE idontexist;
 ----
 <REGEX>:.*does not exist.*

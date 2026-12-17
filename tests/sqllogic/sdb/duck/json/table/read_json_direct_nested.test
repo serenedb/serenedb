@@ -76,7 +76,7 @@ COPY (SELECT * FROM (VALUES
   ('{"s": {"a": 2, "b": 2, "extra": 3}}')
 ) t(line)) TO '${__TEST_DIR__}/unknown.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT s FROM read_json('${__TEST_DIR__}/unknown.ndjson', sample_size := 1);
 ----
 <REGEX>:.*unknown key.*
@@ -92,7 +92,7 @@ SELECT s.a FROM read_json('${__TEST_DIR__}/unknown.ndjson', sample_size := 1);
 statement ok
 COPY (SELECT '{"ls": [{"x": 3, "x": 4}]}') TO '${__TEST_DIR__}/duplicate.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT ls FROM read_ndjson('${__TEST_DIR__}/duplicate.ndjson', columns := {ls: 'STRUCT(x BIGINT)[]'});
 ----
 <REGEX>:.*duplicate key.*
@@ -110,7 +110,7 @@ COPY (SELECT * FROM (VALUES
   ('{"s": [1]}')
 ) t(line)) TO '${__TEST_DIR__}/shape.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT s FROM read_ndjson('${__TEST_DIR__}/shape.ndjson', columns := {s: 'STRUCT(l INTEGER[])'});
 ----
 <REGEX>:.*Expected ARRAY.*

@@ -195,7 +195,7 @@ SELECT 1;
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_def(INT);
 ----
 db error: ERROR: cannot drop function fdr_def(integer) because other objects depend on it
@@ -204,7 +204,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_add(INT);
 ----
 db error: ERROR: cannot drop function fdr_add(integer) because other objects depend on it
@@ -213,7 +213,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_set(INT);
 ----
 db error: ERROR: cannot drop function fdr_set(integer) because other objects depend on it
@@ -222,7 +222,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_chk(INT);
 ----
 db error: ERROR: cannot drop function fdr_chk(integer) because other objects depend on it
@@ -231,7 +231,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_gen(INT);
 ----
 db error: ERROR: cannot drop function fdr_gen(integer) because other objects depend on it
@@ -240,7 +240,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_idx(INT);
 ----
 db error: ERROR: cannot drop function fdr_idx(integer) because other objects depend on it
@@ -249,7 +249,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_s.fdr_far(INT);
 ----
 db error: ERROR: cannot drop function fdr_s.fdr_far(integer) because other objects depend on it
@@ -258,7 +258,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_sdef(INT);
 ----
 db error: ERROR: cannot drop function fdr_sdef(integer) because other objects depend on it
@@ -267,7 +267,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_sadd(INT);
 ----
 db error: ERROR: cannot drop function fdr_sadd(integer) because other objects depend on it
@@ -276,7 +276,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_schk(INT);
 ----
 db error: ERROR: cannot drop function fdr_schk(integer) because other objects depend on it
@@ -285,7 +285,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP FUNCTION fdr_sgen(INT);
 ----
 db error: ERROR: cannot drop function fdr_sgen(integer) because other objects depend on it
@@ -294,7 +294,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP SEQUENCE fdr_seq;
 ----
 db error: ERROR: cannot drop sequence fdr_seq because other objects depend on it
@@ -303,7 +303,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP TYPE fdr_mood;
 ----
 db error: ERROR: cannot drop type fdr_mood because other objects depend on it
@@ -312,7 +312,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP SEQUENCE fdr_r_a_seq;
 ----
 db error: ERROR: cannot drop sequence fdr_r_a_seq because other objects depend on it
@@ -321,7 +321,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection restarted
-statement error
+statement error (2BP01)
 DROP SEQUENCE fdr_r2_id_seq;
 ----
 db error: ERROR: cannot drop sequence fdr_r2_id_seq because other objects depend on it

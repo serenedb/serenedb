@@ -53,7 +53,7 @@ statement ok
 ALTER TABLE t2 ADD UNIQUE(i);
 
 # t2 has the primary key that an ALTER above added
-statement error
+statement error (42P16)
 ALTER TABLE t2 ADD PRIMARY KEY(j);
 ----
 db error: ERROR: table "t2" can have only one primary key: PRIMARY KEY(j) IMMEDIATE

@@ -68,7 +68,7 @@ CREATE TABLE bad_wkb(wkb BLOB);
 statement ok
 INSERT INTO bad_wkb VALUES (from_hex('0102000000')::BLOB);
 
-statement error Unexpected end of binary data at position 5
+statement error (22P03) Unexpected end of binary data at position 5
 SELECT vertex_extract(ST_GeomFromWKB(wkb), 'x') FROM bad_wkb;
 
 # A valid empty LINESTRING is exactly 9 bytes (header + zero count)
@@ -90,7 +90,7 @@ INSERT INTO interior_trunc_wkb SELECT ST_AsWKB('LINESTRING(0 0, 1 1)'::GEOMETRY)
 statement ok
 INSERT INTO interior_trunc_wkb VALUES (from_hex('010200000005')::BLOB);
 
-statement error Unexpected end of binary data at position 5
+statement error (22P03) Unexpected end of binary data at position 5
 SELECT vertex_extract(ST_GeomFromWKB(wkb), 'x') FROM interior_trunc_wkb;
 
 # Extended-WKB (EWKB) signals Z/M via the meta high bits (0x80000000 / 0x40000000) rather than the ISO /1000 scheme.

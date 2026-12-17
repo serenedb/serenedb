@@ -262,7 +262,7 @@ t
 
 
 connection default
-statement error
+statement error (55000)
 SELECT * FROM pg_backup_stop();
 ----
 db error: ERROR: backup is not in progress
@@ -275,7 +275,7 @@ CREATE JOB bcmd_job AFTER 1 HOUR SUSPENDED AS SELECT pg_backup_start('bcmd_job')
 
 
 connection default
-statement error
+statement error (0A000)
 EXECUTE JOB bcmd_job;
 ----
 db error: ERROR: <slt:ignore>pg_backup_start requires a PG wire connection<slt:ignore>

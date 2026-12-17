@@ -17,12 +17,22 @@ statement ok
 CREATE SCHEMA macros
 
 # conflicting parameter names in macro definition
-statement error
+skipif postgres
+statement error (42P13)
+CREATE MACRO conflict(i, i) AS i + 1
+
+onlyif postgres
+statement error (42601)
 CREATE MACRO conflict(i, i) AS i + 1
 
 statement ok
 INSERT INTO integers VALUES (21), (41);
 
 # macro's with default arguments
-statement error
+skipif postgres
+statement error (42P13)
+CREATE MACRO conflict(a, a := 1) AS a + a
+
+onlyif postgres
+statement error (42601)
 CREATE MACRO conflict(a, a := 1) AS a + a

@@ -142,7 +142,7 @@ struct DateTrunc {
 	}
 
 	[[noreturn]] static void ThrowOutOfRange() {
-		throw ConversionException("Date and time not in timestamp range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date and time not in timestamp range"));
 	}
 
 	static inline timestamp_t FromDays(int64_t days) {
@@ -422,7 +422,8 @@ struct DateTrunc {
 		case DatePartSpecifier::MICROSECONDS:
 			return func(MicrosecondOperator());
 		default:
-			throw NotImplementedException("Specifier type not implemented for DATETRUNC");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Specifier type not implemented for DATETRUNC"));
 		}
 	}
 

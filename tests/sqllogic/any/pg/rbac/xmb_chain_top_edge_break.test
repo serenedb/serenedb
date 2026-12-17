@@ -107,7 +107,7 @@ t	f	f
 
 onlyif postgres
 connection c_mop user=xmb_cte_mop password=xmb_cte_mop_pw
-statement error
+statement error (42501)
 SELECT * FROM xmb_cte_makak;
 ----
 db error: ERROR: permission denied for table xmb_cte_makak<slt:ignore>
@@ -115,7 +115,7 @@ db error: ERROR: permission denied for table xmb_cte_makak<slt:ignore>
 
 skipif postgres
 connection c_mop user=xmb_cte_mop password=xmb_cte_mop_pw
-statement error
+statement error (42P01)
 SELECT * FROM xmb_cte_makak;
 ----
 db error: ERROR: Table with name xmb_cte_makak does not exist!<slt:ignore>

@@ -23,7 +23,8 @@ static std::unique_ptr<QueryNode> ExtractQueryNode(std::unique_ptr<SQLStatement>
 	case StatementType::MERGE_INTO_STATEMENT:
 		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<MergeIntoStatement>().node));
 	default:
-		throw ParserException("Trigger body must be an INSERT, UPDATE, or DELETE statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Trigger body must be an INSERT, UPDATE, or DELETE statement"));
 	}
 }
 
@@ -123,18 +124,20 @@ PEGTransformerFactory::TransformReferencingClause(PEGTransformer &transformer,
 	}
 	if (!referencing_item_1->new_table.empty()) {
 		if (!result.new_table.empty()) {
-			throw ParserException("NEW TABLE cannot be specified multiple times in REFERENCING clause");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+			                ERR_MSG("NEW TABLE cannot be specified multiple times in REFERENCING clause"));
 		}
 		result.new_table = referencing_item_1->new_table;
 	}
 	if (!referencing_item_1->old_table.empty()) {
 		if (!result.old_table.empty()) {
-			throw ParserException("OLD TABLE cannot be specified multiple times in REFERENCING clause");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+			                ERR_MSG("OLD TABLE cannot be specified multiple times in REFERENCING clause"));
 		}
 		result.old_table = referencing_item_1->old_table;
 	}
 	if (!result.new_table.empty() && !result.old_table.empty() && result.new_table == result.old_table) {
-		throw ParserException("REFERENCING aliases must be distinct");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION), ERR_MSG("REFERENCING aliases must be distinct"));
 	}
 	return result;
 }

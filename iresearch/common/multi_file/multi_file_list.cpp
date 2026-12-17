@@ -345,7 +345,7 @@ bool LazyMultiFileList::ExpandNextPathInternal() const {
 		return false;
 	}
 	if (context && context->IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	auto file_index = expanded_files.size();
 	if (!ExpandNextPath()) {

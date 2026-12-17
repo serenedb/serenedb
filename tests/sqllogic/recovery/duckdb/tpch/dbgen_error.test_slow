@@ -9,7 +9,7 @@ statement ok
 CREATE TABLE lineitem_invalid(a BIGINT, b BIGINT);
 
 # DUCKDB_ERROR: <REGEX>:.*TPC-H table.*lineitem_invalid.*incompatible schema.*
-statement error
+statement error (42P16)
 CALL dbgen(sf=0.01, suffix='_invalid');
 
 

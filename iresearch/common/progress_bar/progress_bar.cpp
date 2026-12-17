@@ -32,8 +32,9 @@ QueryProgress::QueryProgress() {
 
 void ProgressBar::SystemOverrideCheck(ClientConfig &config) {
 	if (config.system_progress_bar_disable_reason != nullptr) {
-		throw InvalidInputException("Could not change the progress bar setting because: '%s'",
-		                            config.system_progress_bar_disable_reason);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("Could not change the progress bar setting because: '",
+		                        config.system_progress_bar_disable_reason, "'"));
 	}
 }
 

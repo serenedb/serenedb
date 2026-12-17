@@ -31,9 +31,10 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformMergeIntoStatement
 		// of the same type are allowed: they would be unreachable.
 		if (unconditional_actions.count(action_condition)) {
 			const auto action_condition_str = MergeQueryNode::ActionConditionToString(action_condition);
-			throw ParserException(
-			    "Unconditional %s clause was already defined - any following %s clause would be unreachable",
-			    action_condition_str, action_condition_str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unconditional ", action_condition_str,
+			                        " clause was already defined - any following ", action_condition_str,
+			                        " clause would be unreachable"));
 		}
 		if (!action->condition) {
 			unconditional_actions.insert(action_condition);

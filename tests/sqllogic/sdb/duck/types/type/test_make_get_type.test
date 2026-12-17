@@ -2,35 +2,35 @@ show-column-names false
 control comparemode duckdb
 
 # serened can't send a TYPE value to the client (https://github.com/serenedb/serenedb/issues/3715)
-statement error
+statement error (0A000)
 SELECT get_type(NULL);
 ----
 db error: ERROR: Type 'TYPE' is not supported
 
 
 # as above
-statement error
+statement error (0A000)
 SELECT get_type(1);
 ----
 db error: ERROR: Type 'TYPE' is not supported
 
 
 # as above
-statement error
+statement error (0A000)
 SELECT get_type('hello');
 ----
 db error: ERROR: Type 'TYPE' is not supported
 
 
 # as above
-statement error
+statement error (0A000)
 SELECT make_type('STRUCT', a := make_type('INTEGER'), b := make_type('VARCHAR'));
 ----
 db error: ERROR: Type 'TYPE' is not supported
 
 
 # serened's error names a built-in type in lower case, as recovery/builtin_type_names_in_errors.test checks
-statement error
+statement error (22023)
 SELECT make_type('STRUCT', make_type('INTEGER'), b := make_type('VARCHAR'));
 ----
 db error: ERROR: Type "struct" does not accept type parameters (TYPE, b := TYPE)
@@ -39,7 +39,7 @@ db error: ERROR: Type "struct" does not accept type parameters (TYPE, b := TYPE)
 
 
 # serened can't send a TYPE value to the client (https://github.com/serenedb/serenedb/issues/3715)
-statement error
+statement error (0A000)
 SELECT make_type('LIST', make_type('STRUCT', a := make_type('STRUCT', x := make_type('INTEGER')), b := make_type('VARCHAR')));
 ----
 db error: ERROR: Type 'TYPE' is not supported

@@ -67,7 +67,7 @@ SELECT count(*) AS n FROM pg_class WHERE relname = 'babsky_rb';
 n
 0
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM babsky_rb;
 ----
 db error: ERROR: Table with name babsky_rb does not exist!

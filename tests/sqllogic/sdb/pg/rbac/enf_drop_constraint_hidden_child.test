@@ -48,7 +48,7 @@ GRANT SELECT ON edch.shared_child TO edch_owner;
 
 
 connection c_owner user=edch_owner password=edch_pw
-statement error
+statement error (2BP01)
 ALTER TABLE edch.lookup DROP CONSTRAINT lookup_pkey;
 ----
 db error: ERROR: cannot drop constraint lookup_pkey on table lookup because other objects depend on it
@@ -57,7 +57,7 @@ DETAIL: constraint shared_fk on table shared_child depends on index lookup_pkey
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE edch.lookup DROP CONSTRAINT lookup_pkey;
 ----
 db error: ERROR: cannot drop constraint lookup_pkey on table lookup because other objects depend on it

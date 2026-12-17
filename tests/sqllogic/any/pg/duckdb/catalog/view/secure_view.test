@@ -21,8 +21,8 @@ statement ok
 SELECT secure FROM secure;
 
 # SECURE is only accepted for views
-statement error
+statement error (42601)
 CREATE SECURE TABLE t2(i INTEGER)
 
-statement error
+statement error (42601)
 CREATE SECURE SCHEMA s2

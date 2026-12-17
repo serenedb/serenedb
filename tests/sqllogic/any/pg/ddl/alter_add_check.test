@@ -12,7 +12,7 @@ INSERT INTO morphling VALUES (5, 5);
 
 
 # Existing row a=5 violates a<3, so ADD CHECK is rejected and nothing is added.
-statement error
+statement error (23514)
 ALTER TABLE morphling ADD CHECK (a < 3);
 ----
 db error: ERROR: check constraint "morphling_a_check" of relation "morphling" is violated by some row
@@ -41,12 +41,12 @@ morphling_a_check	c
 
 # The new check rejects a future violator.
 onlyif serenedb
-statement error
+statement error (23514)
 INSERT INTO morphling VALUES (-1, 1);
 
 
 skipif serenedb
-statement error
+statement error (23514)
 INSERT INTO morphling VALUES (-1, 1);
 ----
 db error: ERROR: new row for relation "morphling" violates check constraint "morphling_a_check"

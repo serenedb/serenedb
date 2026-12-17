@@ -77,7 +77,7 @@ ON CONFLICT (a) DO UPDATE SET
 
 # PostgreSQL refuses to update a row twice in one statement and aborts the transaction
 skipif duckdb
-statement error
+statement error (21000)
 insert into tbl VALUES
 	(5, 0),
 	(5, 1)

@@ -1,6 +1,6 @@
 show-column-names false
 
-statement error
+statement error (22023)
 SELECT finalize(
 	to_aggregate_state(
 	{

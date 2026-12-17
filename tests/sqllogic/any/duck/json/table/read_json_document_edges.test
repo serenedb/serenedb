@@ -20,7 +20,7 @@ Invalid Input Error: Malformed JSON in file "<slt:ignore>/latin1.json", at byte 
 
 # DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/latin1.json", at byte 11 in record/value 2: invalid UTF-8 encoding in string.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_json_objects('${__TEST_DIR__}/latin1.json');
 
 
@@ -38,7 +38,7 @@ Binder Error: Invalid named parameter "strict" for function read_ndjson_objects
 
 # DUCKDB_ERROR: Binder Error: Invalid named parameter "strict" for function read_ndjson_objects\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/plus.ndjson', strict := true);
 
 

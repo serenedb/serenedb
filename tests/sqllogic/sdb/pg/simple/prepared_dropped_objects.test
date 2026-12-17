@@ -25,7 +25,7 @@ statement ok
 DROP INDEX pdo_art;
 
 
-statement error
+statement error (42P01)
 EXECUTE pdo_q;
 ----
 db error: ERROR: Table with name pdo_art does not exist!
@@ -74,7 +74,7 @@ statement ok
 ALTER TABLE es.pdo_es ADD COLUMN extra INT;
 
 
-statement error
+statement error (0A000)
 EXECUTE pdo_doc;
 ----
 db error: ERROR: cached plan must not change result type
@@ -99,7 +99,7 @@ statement ok
 DROP VIEW pdo_view;
 
 
-statement error
+statement error (42P01)
 EXECUTE pdo_from_view;
 ----
 db error: ERROR: Table with name pdo_view does not exist!
@@ -125,7 +125,7 @@ statement ok
 DROP FUNCTION pdo_fn;
 
 
-statement error
+statement error (42883)
 EXECUTE pdo_call;
 ----
 db error: ERROR: Scalar Function with name pdo_fn does not exist!

@@ -22,7 +22,7 @@ SELECT * FROM unit;
 5	4	20	20	20	400	4
 
 # Is a dependency of 1 or more columns - CASCADE required
-statement error
+statement error (2BP01)
 ALTER TABLE unit DROP COLUMN price;
 ----
 <slt:ignore>Cannot drop column: column is a dependency of 1 or more generated column(s)<slt:ignore>
@@ -59,7 +59,7 @@ statement ok
 ALTER TABLE unit DROP COLUMN amount_sold CASCADE;
 
 # serened refuses SELECT * on a table without columns, where PostgreSQL returns its rows: https://github.com/serenedb/serenedb/issues/1036
-statement error
+statement error (0A000)
 SELECT * FROM unit;
 ----
 db error: ERROR: SELECT list is empty after resolving * expressions!

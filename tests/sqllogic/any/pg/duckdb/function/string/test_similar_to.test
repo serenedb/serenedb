@@ -123,7 +123,7 @@ SELECT 'abc' ~ '^(b|c)'
 f
 
 # invalid SIMILAR TO expression
-statement error
+statement error (42601)
 SELECT s FROM strings WHERE s SIMILAR TO 'ab.*%' {escape ''}
 ----
 <REGEX>:.*syntax error.*
@@ -136,13 +136,13 @@ SELECT 'a\b' SIMILAR TO 'a\b' ESCAPE '', 'ab' SIMILAR TO 'a\b' ESCAPE ''
 ?column?	?column?
 t	f
 
-statement error
+statement error (22025)
 SELECT 'abc' SIMILAR TO 'abc' ESCAPE '##'
 ----
 <REGEX>:.*invalid escape string.*
 
 
-statement error
+statement error (2200C)
 SELECT 'abc' SIMILAR TO 'a\"b\"c\"d'
 ----
 <REGEX>:.*SQL regular expression may not contain more than two escape-double-quote separators.*

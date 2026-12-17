@@ -1,5 +1,5 @@
 #include "iresearch/main/connection_manager.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/config.hpp"
 

@@ -4,7 +4,7 @@
 #include "iresearch/common/vector/union_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 
@@ -90,18 +90,21 @@ bool StructToUnionCast::Cast(Vector &source, Vector &result, idx_t count, CastPa
 	auto check_tags = UnionVector::CheckUnionValidity(result, count);
 	switch (check_tags) {
 	case UnionInvalidReason::TAG_OUT_OF_RANGE:
-		throw ConversionException("One or more of the tags do not point to a valid union member");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("One or more of the tags do not point to a valid union member"));
 	case UnionInvalidReason::VALIDITY_OVERLAP:
-		throw ConversionException("One or more rows in the produced UNION have validity set for more than 1 member");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("One or more rows in the produced UNION have validity set for more than 1 member"));
 	case UnionInvalidReason::TAG_MISMATCH:
-		throw ConversionException(
-		    "One or more rows in the produced UNION have tags that don't point to the valid member");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("One or more rows in the produced UNION have tags that don't point to the valid member"));
 	case UnionInvalidReason::NULL_TAG:
-		throw ConversionException("One or more rows in the produced UNION have a NULL tag");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("One or more rows in the produced UNION have a NULL tag"));
 	case UnionInvalidReason::VALID:
 		break;
 	default:
-		throw InternalException("Struct to union cast failed for unknown reason");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Struct to union cast failed for unknown reason"));
 	}
 
 	FlatVector::SetSize(result, count_t(count));

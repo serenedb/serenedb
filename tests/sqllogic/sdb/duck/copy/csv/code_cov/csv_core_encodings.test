@@ -27,7 +27,7 @@ COPY (
 	SELECT from_hex('fffe760061006c00750065000a0000d80a00')
 ) TO '${__TEST_DIR__}/invalid_utf16.csv' (FORMAT BLOB)
 
-statement error File is not utf-16 encoded
+statement error (22021) File is not utf-16 encoded
 FROM read_csv('${__TEST_DIR__}/invalid_utf16.csv', encoding = 'utf-16')
 
 statement ok
@@ -86,10 +86,10 @@ SELECT count(*), count(*) FILTER (WHERE value = 'éÿ¡Àß') FROM read_csv('${_
 ----
 20	20
 
-statement error File is not utf-16 encoded
+statement error (22021) File is not utf-16 encoded
 FROM read_csv('${__TEST_DIR__}/utf16le_lone_low.csv', encoding = 'utf-16le', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
 
-statement error File is not utf-16 encoded
+statement error (22021) File is not utf-16 encoded
 FROM read_csv('${__TEST_DIR__}/utf16be_unpaired_high.csv', encoding = 'utf-16be', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
 
 endloop
@@ -116,8 +116,8 @@ SELECT unicode(value) FROM read_csv('${__TEST_DIR__}/utf32be_last_code_point.csv
 ----
 1114111
 
-statement error File is not utf-32 encoded
+statement error (22021) File is not utf-32 encoded
 FROM read_csv('${__TEST_DIR__}/utf32le_above_unicode.csv', encoding = 'utf-32le', header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
 
-statement error File is not utf-32 encoded
+statement error (22021) File is not utf-32 encoded
 FROM read_csv('${__TEST_DIR__}/utf32be_above_unicode.csv', encoding = 'utf-32be', header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')

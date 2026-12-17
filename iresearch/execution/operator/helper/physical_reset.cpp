@@ -69,7 +69,8 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 	switch (variable_scope) {
 	case SetScope::GLOBAL: {
 		if (!option.set_global) {
-			throw CatalogException("option \"%s\" cannot be reset globally", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+			                ERR_MSG("option \"", option.name, "\" cannot be reset globally"));
 		}
 		context.OnSettingChange(name, variable_scope, Value());
 		auto &db = DatabaseInstance::GetDatabase(context);
@@ -79,7 +80,8 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 	case SetScope::LOCAL:
 	case SetScope::SESSION: {
 		if (!option.reset_local) {
-			throw CatalogException("option \"%s\" cannot be reset locally", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+			                ERR_MSG("option \"", option.name, "\" cannot be reset locally"));
 		}
 		if (option.get_local) {
 			auto local_value = option.get_local(context);
@@ -105,7 +107,7 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		break;
 	}
 	default:
-		throw InternalException("Unsupported SetScope for variable");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported SetScope for variable"));
 	}
 	if (option.rebind) {
 		PhysicalSet::Rebind(context, variable_scope);
@@ -151,7 +153,7 @@ void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name
 		PhysicalSet::SetCustomVariable(context, name, scope, Value(std::string()));
 		return;
 	}
-	throw Catalog::UnrecognizedConfigurationError(context, name);
+	THROW_SQL_ERROR_FROM_DATA(Catalog::UnrecognizedConfigurationError(context, name));
 }
 
 void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discard) {

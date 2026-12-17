@@ -8,33 +8,33 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-statement error The 'auto' option is not yet implemented for 'shredding'
+statement error (0A000) The 'auto' option is not yet implemented for 'shredding'
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
     (FORMAT parquet, SHREDDING 'auto')
 
-statement error SHREDDING value should be a STRUCT of column names to types
+statement error (22023) SHREDDING value should be a STRUCT of column names to types
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
     (FORMAT parquet, SHREDDING 'INTEGER')
 
-statement error
+statement error (42703)
 COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/invalid.parquet'
     (FORMAT parquet, SHREDDING {v:'INTEGER'})
 ----
 <slt:ignore>VARIANT by name "v" specified in SHREDDING not found. There are no VARIANT columns present.<slt:ignore>
 
 
-statement error
+statement error (42703)
 COPY (SELECT 42::VARIANT AS v1, 7::VARIANT AS v2) TO '${__TEST_DIR__}/invalid.parquet'
     (FORMAT parquet, SHREDDING {missing:'INTEGER'})
 ----
 <slt:ignore>VARIANT by name "missing" specified in SHREDDING not found.<slt:ignore>
 
 
-statement error SHREDDING value should be of type VARCHAR
+statement error (42601) SHREDDING value should be of type VARCHAR
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
     (FORMAT parquet, SHREDDING {v:42})
 
-statement error VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type
+statement error (22023) VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
     (FORMAT parquet, SHREDDING {v:'MAP(INTEGER, INTEGER)'})
 

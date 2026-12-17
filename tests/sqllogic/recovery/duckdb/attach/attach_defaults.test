@@ -8,5 +8,5 @@ statement ok
 CREATE DATABASE new_database;
 
 # we cannot attach a database with the same name
-statement error already exists
+statement error (42P04) already exists
 CREATE DATABASE new_database;

@@ -61,7 +61,8 @@ void WriteMeta(duckdb::WriteStream& out, MetaWriter write) {
 }
 
 void ReadMeta(duckdb::InputFileReader& stream, MetaReader read) {
-  duckdb::BinaryDeserializer deserializer{stream};
+  duckdb::BinaryDeserializer deserializer{stream,
+                                          ERRCODE_FEATURE_NOT_SUPPORTED};
   deserializer.Begin();
   read(deserializer, stream);
   deserializer.End();
@@ -119,11 +120,15 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
                   static_cast<size_t>(packed.frames.raw_bytes)}};
       ReadMeta(unpacked, read);
     });
-  } catch (const duckdb::SerializationException& e) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(what(), " cannot be read: ", duckdb::ErrorData{e}.RawMessage(),
-              "; it was written by a newer release of SereneDB"));
+  } catch (const irs::SqlException& e) {
+    if (e.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+      throw;
+    }
+    auto data = e.Error();
+    data.errmsg =
+      absl::StrCat(what(), " cannot be read: ", data.errmsg,
+                   "; it was written by a newer release of SereneDB");
+    THROW_SQL_ERROR_FROM_DATA(std::move(data));
   }
 }
 

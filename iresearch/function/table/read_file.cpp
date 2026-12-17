@@ -111,19 +111,20 @@ struct ReadFileLocalState final : public LocalTableFunctionState {
 
 void CheckContentSize(const std::string &path, idx_t size) {
 	if (size > MAX_CONTENT_BYTES) {
-		throw InvalidInputException(absl::StrCat(
-		    "File '", path, "' size (", StringUtil::BytesToHumanReadableString(size),
-		    ") exceeds maximum allowed file (", StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("File '", path, "' size (", StringUtil::BytesToHumanReadableString(size),
+		                        ") exceeds maximum allowed file (",
+		                        StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
 	}
 }
 
 template <class WRITE>
-void NullUnless(Vector &target, ExceptionType null_on, WRITE &&write) {
+void NullUnless(Vector &target, int null_on_class, WRITE &&write) {
 	try {
 		write();
-	} catch (std::exception &ex) {
-		const auto type = ErrorData(ex).Type();
-		if (type != null_on && type != ExceptionType::NOT_IMPLEMENTED) {
+	} catch (const irs::SqlException &ex) {
+		const auto code = ex.Error().errcode;
+		if (code != ERRCODE_FEATURE_NOT_SUPPORTED && ERRCODE_TO_CATEGORY(code) != null_on_class) {
 			throw;
 		}
 		FlatVector::SetNull(target, 0, true);
@@ -136,13 +137,13 @@ void WriteColumn(const ReadFileGlobalState &state, OpenedFile &opened, FileColum
 		FlatVector::GetDataMutable<string_t>(target)[0] = StringVector::AddString(target, state.file.path);
 		return;
 	case FileColumn::SIZE:
-		NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&]() {
+		NullUnless(target, ERRCODE_FEATURE_NOT_SUPPORTED, [&]() {
 			FlatVector::GetDataMutable<int64_t>(target)[0] =
 			    opened.metadata ? opened.metadata->file_size : NumericCast<int64_t>(opened.handle->GetFileSize());
 		});
 		return;
 	case FileColumn::LAST_MODIFIED:
-		NullUnless(target, ExceptionType::CONVERSION, [&]() {
+		NullUnless(target, ERRCODE_DATA_EXCEPTION, [&]() {
 			const auto modified = opened.metadata ? opened.metadata->last_modification_time
 			                                      : opened.handle->file_system.GetLastModifiedTime(*opened.handle);
 			FlatVector::GetDataMutable<timestamp_tz_t>(target)[0] = timestamp_tz_t(modified);
@@ -276,9 +277,9 @@ string_t ReadContent(ClientContext &context, const ReadFileGlobalState &state, O
 	}
 	const string_t content(const_char_ptr_cast(data), NumericCast<uint32_t>(size));
 	if (state.content_type.id() == LogicalTypeId::VARCHAR && !Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
-		throw InvalidInputException("read_text: could not read content of file '%s' as valid UTF-8 encoded text. You "
-		                            "may want to use read_blob instead.",
-		                            path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("read_text: could not read content of file '", path,
+		                        "' as valid UTF-8 encoded text. You may want to use read_blob instead."));
 	}
 	return content;
 }
@@ -295,7 +296,7 @@ bool EmitRow(ClientContext &context, const ReadFileGlobalState &state, OpenedFil
 			WriteColumn(state, opened, column, target);
 			continue;
 		}
-		NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&]() {
+		NullUnless(target, ERRCODE_FEATURE_NOT_SUPPORTED, [&]() {
 			FlatVector::GetDataMutable<string_t>(target)[0] = ReadContent(context, state, opened, buffer);
 			if (opened.content.IsSet()) {
 				StringVector::AddAuxiliaryData(

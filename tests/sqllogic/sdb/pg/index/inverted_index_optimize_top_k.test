@@ -502,7 +502,7 @@ IRESEARCH_SCAN (est=1) Index: docs_bm25_args_idx; Lookup: search; Score: tfidf(w
 # ---------------------------------------------------------------------------
 
 # Unknown scorer name.
-statement error
+statement error (0A000)
 CREATE INDEX docs_default_bad_unknown ON docs_default
   USING inverted(id, body en_topk)
   WITH (optimize_top_k = 'mystery_scorer()');
@@ -513,7 +513,7 @@ HINT: Set it in CREATE TABLE ... WITH (optimize_top_k = ...).
 
 
 # Out-of-range parameter.
-statement error
+statement error (0A000)
 CREATE INDEX docs_default_bad_lambda ON docs_default
   USING inverted(id, body en_topk)
   WITH (optimize_top_k = 'lm_jm(2.0)');
@@ -525,7 +525,7 @@ HINT: Set it in CREATE TABLE ... WITH (optimize_top_k = ...).
 
 # Bare identifier (no parentheses) is rejected -- caller must spell out a
 # function call.
-statement error
+statement error (0A000)
 CREATE INDEX docs_default_bad_bare ON docs_default
   USING inverted(id, body en_topk)
   WITH (optimize_top_k = 'bm25');
@@ -537,7 +537,7 @@ HINT: Set it in CREATE TABLE ... WITH (optimize_top_k = ...).
 
 # DuckDB's CREATE INDEX grammar still rejects non-constant values like the
 # bare `true` keyword.
-statement error
+statement error (0A000)
 CREATE INDEX docs_default_bad_keyword ON docs_default
   USING inverted(id, body en_topk)
   WITH (optimize_top_k = true);

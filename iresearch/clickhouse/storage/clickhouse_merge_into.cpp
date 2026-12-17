@@ -86,7 +86,8 @@ std::unique_ptr<MergeIntoOperator> PlanAction(ClickHouseCatalog& catalog,
     case MergeActionType::MERGE_DO_NOTHING:
       break;
     default:
-      throw InternalException("Unsupported merge action");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported merge action"));
   }
   return result;
 }
@@ -97,8 +98,9 @@ PhysicalOperator& ClickHouseCatalog::PlanMergeInto(
   ClientContext& context, PhysicalPlanGenerator& planner, LogicalMergeInto& op,
   PhysicalOperator& plan) {
   if (op.return_chunk) {
-    throw NotImplementedException(
-      "RETURNING is not implemented for ClickHouse MERGE INTO");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("RETURNING is not implemented for ClickHouse MERGE INTO"));
   }
   std::map<MergeActionCondition,
            std::vector<std::unique_ptr<MergeIntoOperator>>>

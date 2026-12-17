@@ -107,34 +107,43 @@ public:
 	//! Creates a sequence with the given name in the schema
 	virtual optional_ptr<CatalogEntry> CreateSequence(CatalogTransaction transaction, CreateSequenceInfo &info) = 0;
 	virtual optional_ptr<CatalogEntry> CreateJob(CatalogTransaction transaction, CreateJobInfo &info) {
-		throw NotImplementedException("Jobs are not supported in schema %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Jobs are not supported in schema ", SQLQuotedIdentifier::ToString(name)));
 	}
 	virtual optional_ptr<CatalogEntry> CreateTokenizer(CatalogTransaction transaction, CreateTokenizerInfo &info) {
-		throw NotImplementedException("Text search dictionaries are not supported in schema %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Text search dictionaries are not supported in schema ",
+		                        SQLQuotedIdentifier::ToString(name)));
 	}
 	//! Create a table function within the given schema
 	virtual optional_ptr<CatalogEntry> CreateTableFunction(CatalogTransaction transaction,
 	                                                       CreateTableFunctionInfo &info) {
-		throw NotImplementedException("Table functions are not supported in schema %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Table functions are not supported in schema ", SQLQuotedIdentifier::ToString(name)));
 	}
 	//! Create a copy function within the given schema
 	virtual optional_ptr<CatalogEntry> CreateCopyFunction(CatalogTransaction transaction,
 	                                                      CreateCopyFunctionInfo &info) {
-		throw NotImplementedException("Copy functions are not supported in schema %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Copy functions are not supported in schema ", SQLQuotedIdentifier::ToString(name)));
 	}
 	//! Create a pragma function within the given schema
 	virtual optional_ptr<CatalogEntry> CreatePragmaFunction(CatalogTransaction transaction,
 	                                                        CreatePragmaFunctionInfo &info) {
-		throw NotImplementedException("Pragma functions are not supported in schema %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Pragma functions are not supported in schema ", SQLQuotedIdentifier::ToString(name)));
 	}
 	//! Create a collation within the given schema
 	virtual optional_ptr<CatalogEntry> CreateCollation(CatalogTransaction transaction, CreateCollationInfo &info) {
-		throw NotImplementedException("Collations are not supported in schema %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Collations are not supported in schema ", SQLQuotedIdentifier::ToString(name)));
 	}
 	//! Create a coordinate system within the given schema
 	virtual optional_ptr<CatalogEntry> CreateCoordinateSystem(CatalogTransaction transaction,
 	                                                          CreateCoordinateSystemInfo &info) {
-		throw NotImplementedException("Coordinate systems are not supported in schema %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Coordinate systems are not supported in schema ",
+		                        SQLQuotedIdentifier::ToString(name)));
 	}
 
 	//! Create a enum within the given schema

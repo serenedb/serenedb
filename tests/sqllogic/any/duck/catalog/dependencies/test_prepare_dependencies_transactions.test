@@ -32,7 +32,7 @@ ROLLBACK
 
 # now we can't use the prepared statement anymore
 connection con2
-statement error
+statement error (42P01)
 EXECUTE v
 ----
 <REGEX>:.*does not exist.*
@@ -81,7 +81,7 @@ COMMIT
 
 # after committing we can no longer use the prepared statement
 connection con2
-statement error
+statement error (42P01)
 EXECUTE v
 ----
 <REGEX>:.*does not exist.*

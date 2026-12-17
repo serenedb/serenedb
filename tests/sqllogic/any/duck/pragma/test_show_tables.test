@@ -37,7 +37,7 @@ DESCRIBE s1.tbl;
 i	INTEGER	YES	UNI	NULL	NULL
 
 # We test that the index can't be described
-statement error
+statement error (42P01)
 DESCRIBE my_index;
 
 # We test that right table is described (from main schema)

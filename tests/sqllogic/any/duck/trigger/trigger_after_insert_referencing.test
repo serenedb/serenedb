@@ -162,7 +162,7 @@ REFERENCING NEW TABLE AS ins
 FOR EACH STATEMENT
     INSERT INTO t_upsert_log SELECT id, val FROM ins;
 
-statement error ON CONFLICT DO UPDATE is not yet supported with REFERENCING NEW TABLE AS triggers
+statement error (0A000) ON CONFLICT DO UPDATE is not yet supported with REFERENCING NEW TABLE AS triggers
 INSERT INTO t_upsert VALUES (1, 999), (2, 200) ON CONFLICT (id) DO UPDATE SET val = excluded.val;
 
 # Rollback: if trigger body fails, the whole statement rolls back
@@ -181,7 +181,7 @@ REFERENCING NEW TABLE AS ins
 FOR EACH STATEMENT
     INSERT INTO t_rollback_log SELECT id FROM ins;
 
-statement error
+statement error (23505)
 INSERT INTO t_rollback VALUES (999);
 
 query

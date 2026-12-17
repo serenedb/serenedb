@@ -5,10 +5,10 @@ show-column-names false
 statement ok
 CREATE TABLE tbl(mycol INTEGER)
 
-statement error "mycol"
+statement error (42703) "mycol"
 UPDATE tbl SET myco=42
 
-statement error
+statement error (0A000)
 UPDATE tbl SET tbl.mycol=42
 ----
 <slt:ignore>Qualified column names in UPDATE .. SET not supported<slt:ignore>

@@ -4,13 +4,13 @@ control comparemode duckdb
 # description: Test VARCHAR -> BIGNUM cast of strings with non-ascii bytes
 
 # high-bit bytes (signed char < 0) must be rejected as non-numeric, not fed to a ctype function
-statement error
+statement error (22P02)
 SELECT 'ä'::BIGNUM
 
-statement error
+statement error (22P02)
 SELECT '12ä34'::BIGNUM
 
-statement error
+statement error (22P02)
 SELECT '€'::BIGNUM
 
 # a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text

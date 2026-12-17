@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE v00 (c01 INT, c02 STRING);
 
-statement error
+statement error (0A000)
 SELECT (SELECT 42 FROM (SELECT c01) POSITIONAL JOIN (SELECT c02))
 FROM v00;
 ----

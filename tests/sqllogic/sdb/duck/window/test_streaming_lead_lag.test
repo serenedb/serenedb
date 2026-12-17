@@ -255,5 +255,5 @@ NULL
 NULL
 NULL
 
-statement error Overflow in subtraction
+statement error (22003) Overflow in subtraction
 SELECT LAG(i, (-9223372036854775808)::BIGINT) OVER () FROM range(3) t(i);

@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test typos in types (type-o's)
 
-statement error
+statement error (42704)
 SELECT ''::blobb
 ----
 <slt:ignore>Did you mean "blob"?<slt:ignore>

@@ -1,4 +1,4 @@
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include <utility>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -138,7 +138,7 @@ static void ListExtractFunction(DataChunk &args, ExpressionState &state, Vector 
 		ConstantVector::SetNull(result, count_t(count));
 		break;
 	default:
-		throw NotImplementedException("Specifier type not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Specifier type not implemented"));
 	}
 }
 
@@ -164,7 +164,7 @@ static std::unique_ptr<FunctionData> StringExtractBind(BindScalarFunctionInput &
 	auto index_value = index->DefaultTryCastAs(LogicalType::BIGINT, &error);
 	if (!index_value) {
 		// the index is a constant that cannot be converted to an integer at all - report that directly
-		throw ConversionException(error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(error));
 	}
 	if (index_value->IsNull() || !SubstringInSupportedRange(BigIntValue::Get(*index_value), 1)) {
 		bound_function.SetFallible();

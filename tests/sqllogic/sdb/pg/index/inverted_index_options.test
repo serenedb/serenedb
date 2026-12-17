@@ -34,7 +34,7 @@ indisunique	indisvalid
 t	t
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_default SET (segment_memory_max = 33554432, compaction_max_segments = 5);
 ----
 db error: ERROR: compaction_max_segments is a table option
@@ -49,7 +49,7 @@ reloptions
 NULL
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_default RESET (segment_memory_max);
 ----
 db error: ERROR: segment_memory_max is a table option
@@ -64,7 +64,7 @@ reloptions
 NULL
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_tuned SET (compaction_interval = 500);
 ----
 db error: ERROR: compaction_interval is a table option
@@ -79,45 +79,45 @@ reloptions
 NULL
 
 
-statement error db error: ERROR: segment_docs_max does not apply to an index on a table
+statement error (0A000) db error: ERROR: segment_docs_max does not apply to an index on a table
 ALTER INDEX opt_tuned SET (segment_docs_max = 0);
 
 
 # Structural options shape the indexed data and stay create-time only.
-statement error
+statement error (0A000)
 ALTER INDEX opt_default SET (row_group_size = 4096);
 ----
 db error: ERROR: option "row_group_size" cannot be changed with ALTER INDEX
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_default SET (store_pk = 'none');
 ----
 db error: ERROR: option "store_pk" cannot be changed with ALTER INDEX
 
 
 # Option values must be literals -- the grammar rejects expressions.
-statement error
+statement error (42601)
 ALTER INDEX opt_default SET (segment_memory_max = 1 + 1);
 ----
 db error: ERROR: syntax error at or near "+"
 
 
 # Unknown WITH options are rejected at CREATE, not silently ignored.
-statement error
+statement error (22023)
 CREATE INDEX opt_typo ON opt_t USING inverted(label) WITH (segment_memory_maxx = 1);
 ----
 db error: ERROR: unrecognized parameter "segment_memory_maxx"
 
 
-statement error
+statement error (0A000)
 CREATE INDEX opt_rz ON opt_t USING inverted(label) WITH (row_group_size = 0);
 ----
 db error: ERROR: row_group_size is a table option
 HINT: Set it in CREATE TABLE ... WITH (row_group_size = ...).
 
 
-statement error
+statement error (0A000)
 CREATE INDEX opt_rg ON opt_t USING inverted(label) WITH (row_group_size = 4000);
 ----
 db error: ERROR: row_group_size is a table option
@@ -136,52 +136,52 @@ NULL
 
 
 # Norms share the index's one `row_group_size`; there is no separate knob.
-statement error
+statement error (22023)
 CREATE INDEX opt_rz2 ON opt_t USING inverted(label) WITH (norm_row_group_size = 0);
 ----
 db error: ERROR: unrecognized parameter "norm_row_group_size"
 
 
-statement error
+statement error (0A000)
 CREATE INDEX opt_z ON opt_t USING inverted(label) WITH (segment_memory_max = 0);
 ----
 db error: ERROR: segment_memory_max is a table option
 HINT: Set it in CREATE TABLE ... WITH (segment_memory_max = ...).
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_default SET (compaction_max_segments = 0);
 ----
 db error: ERROR: compaction_max_segments is a table option
 HINT: Change it with ALTER TABLE ... SET (compaction_max_segments = ...).
 
 
-statement error
+statement error (22023)
 ALTER TABLE opt_t SET (compaction_interval = 5000000000);
 ----
 db error: ERROR: Failed to cast value: Type INT64 with value 5000000000 can't be cast because the value is out of range for the destination type UINT32
 
 
-statement error
+statement error (0A000)
 CREATE INDEX opt_big ON opt_t USING inverted(label) WITH (segment_docs_max = 5000000000);
 ----
 db error: ERROR: segment_docs_max does not apply to an index on a table
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_sec SET (segment_memory_max = 33554432);
 ----
 db error: ERROR: segment_memory_max is a table option
 HINT: Set it in CREATE TABLE ... WITH (segment_memory_max = ...).
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_sec SET (row_group_size = 4096);
 ----
 db error: ERROR: option "row_group_size" cannot be changed with ALTER INDEX
 
 
-statement error
+statement error (0A000)
 ALTER INDEX opt_sec RESET (segment_memory_max);
 ----
 db error: ERROR: segment_memory_max is a table option

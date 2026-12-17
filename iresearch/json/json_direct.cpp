@@ -4,7 +4,6 @@
 #include "iresearch/json/json_scalar.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
@@ -423,16 +422,18 @@ void JsonDirectDecoder::Grow(idx_t id) {
 	}
 }
 
-bool JsonDirectDecoder::Fail(std::string message) {
+bool JsonDirectDecoder::Fail(std::string message, int sqlstate) {
 	if (keep_going) {
 		if (!failed) {
 			failed = true;
 			first_error = std::move(message);
 			first_error_row = current_row;
+			first_error_sqlstate = sqlstate;
 		}
 		return true;
 	}
 	options.error_message = std::move(message);
+	first_error_sqlstate = sqlstate;
 	conversion = true;
 	return false;
 }
@@ -783,8 +784,9 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value &value, idx_t row) {
 				return false;
 			}
 			if (status == JsonDecodeStatus::CONVERSION) {
-				throw ConversionException(
-				    absl::StrCat(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				    ERR_MSG(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
 			}
 		}
 		auto child = std::move(field).value();
@@ -1135,7 +1137,10 @@ bool JsonDirectDecoder::Value(JsonDirectKind kind, data_ptr_t data, ValidityMask
 	}
 	validity.SetInvalid(row);
 	if (strict) {
-		return Fail(CastStringExceptionText(ErrorValue(value), column_type.ToString()));
+		const bool number_out_of_range =
+		    shape == JsonShape::SCALAR && scalar.kind != JsonScalar::Kind::BOOLEAN && column_type.IsNumeric();
+		return Fail(CastStringExceptionText(ErrorValue(value), column_type.ToString()),
+		            number_out_of_range ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE : ERRCODE_INVALID_PARAMETER_VALUE);
 	}
 	return shape == JsonShape::OBJECT || shape == JsonShape::ARRAY ? !ValidateJSONValue(value) : true;
 }
@@ -1161,7 +1166,7 @@ bool JsonDirectDecoder::StringValue(JsonDirectKind kind, data_ptr_t data, Validi
 	}
 	validity.SetInvalid(row);
 	if (options.strict_cast) {
-		return Fail(CastStringExceptionText(error_text(), column_type.ToString()));
+		return Fail(CastStringExceptionText(error_text(), column_type.ToString()), ERRCODE_INVALID_PARAMETER_VALUE);
 	}
 	return true;
 }
@@ -1213,7 +1218,8 @@ bool JsonDirectDecoder::CastScalar(const LogicalType &column_type, data_ptr_t da
 		}
 	}
 	default:
-		throw InternalException("JSON value decoder reached a type it does not decode: %s", column_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("JSON value decoder reached a type it does not decode: ", column_type.ToString()));
 	}
 }
 
@@ -1411,8 +1417,9 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
 	case JsonDirectKind::ALIAS:
 		return FinishAlias(id, count);
 	case JsonDirectKind::UNSUPPORTED:
-		throw NotImplementedException("Cannot read a value of type %s from a json file",
-		                              state.target->GetType().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot read a value of type ", state.target->GetType().ToString(),
+		                        " from a json file"));
 	case JsonDirectKind::STRUCT: {
 		auto &entries = StructVector::GetEntries(*state.target);
 		for (auto slot : node.unprojected) {
@@ -1436,8 +1443,9 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
 	case JsonDirectKind::MAP:
 		ListVector::SetListSize(*state.target, state.list_size);
 		if (node.key != DConstants::INVALID_INDEX && !Finish(node.key, state.list_size)) {
-			throw ConversionException(
-			    absl::StrCat(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			    ERR_MSG(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
 		}
 		if (Finish(node.child, state.list_size)) {
 			return true;

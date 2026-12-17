@@ -7,7 +7,7 @@
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/planner/operator/logical_create_table.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
@@ -147,7 +147,8 @@ optional_ptr<SchemaCatalogEntry> IcebergCatalog::LookupSchema(CatalogTransaction
 	auto &schema_name = schema_lookup.GetEntryName();
 	auto entry = schemas.GetEntry(transaction.GetContext(), schema_name, if_not_found);
 	if (!entry && if_not_found != OnEntryNotFound::RETURN_NULL) {
-		throw CatalogException(schema_lookup.GetErrorContext(), "Schema with name \"%s\" not found", schema_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA), ERR_MSG("Schema with name \"", schema_name, "\" not found"),
+		                CURSOR_POS(schema_lookup.GetErrorContext().query_location));
 	}
 
 	return reinterpret_cast<SchemaCatalogEntry *>(entry.get());
@@ -160,8 +161,9 @@ std::optional<Identifier> IcebergCatalog::GetDefaultSchema() const {
 optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction transaction, CreateSchemaInfo &info) {
 	optional_ptr<ClientContext> context = transaction.GetContext();
 	if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		throw NotImplementedException(
-		    "CREATE OR REPLACE is not supported in Iceberg catalogs. Please use separate Drop and Create Statements");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CREATE OR REPLACE is not supported in Iceberg catalogs. Please use separate Drop and "
+		                        "Create Statements"));
 	}
 
 	D_ASSERT(context);
@@ -172,7 +174,9 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 		if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
 			return created_schema->second.get();
 		}
-		throw CatalogException("Schema with name %s already exists", info.GetQualifiedName().Schema());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
+		                ERR_MSG("Schema with name ", SQLQuotedIdentifier::ToString(info.GetQualifiedName().Schema()),
+		                        " already exists"));
 	}
 
 	// Verify schema existence on the server first
@@ -190,7 +194,9 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 			iceberg_transaction.schemas[schema_name] = new_schema;
 			return new_schema.get();
 		}
-		throw CatalogException("Schema with name %s already exists", info.GetQualifiedName().Schema());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
+		                ERR_MSG("Schema with name ", SQLQuotedIdentifier::ToString(info.GetQualifiedName().Schema()),
+		                        " already exists"));
 	}
 
 	// Schema does not exist - stage it locally and defer the server creation and catalog publication to commit
@@ -202,8 +208,8 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 
 void IcebergCatalog::DropSchema(ClientContext &context, DropInfo &info) {
 	if (info.cascade) {
-		throw NotImplementedException(
-		    "DROP SCHEMA <schema_name> CASCADE is not supported for Iceberg schemas currently");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DROP SCHEMA <schema_name> CASCADE is not supported for Iceberg schemas currently"));
 	}
 
 	// Verify schema existence on the server first
@@ -217,7 +223,9 @@ void IcebergCatalog::DropSchema(ClientContext &context, DropInfo &info) {
 			GetSchemas().RemoveEntry(info.GetQualifiedName().Name().GetIdentifierName());
 			return;
 		}
-		throw CatalogException("Schema with name %s does not exist", info.GetQualifiedName().Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+		                ERR_MSG("Schema with name ", SQLQuotedIdentifier::ToString(info.GetQualifiedName().Name()),
+		                        " does not exist"));
 	}
 
 	// Schema exists - defer the server deletion to commit
@@ -228,7 +236,7 @@ void IcebergCatalog::DropSchema(ClientContext &context, DropInfo &info) {
 std::unique_ptr<LogicalOperator> IcebergCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
                                                             TableCatalogEntry &table,
                                                             std::unique_ptr<LogicalOperator> plan) {
-	throw NotImplementedException("IcebergCatalog BindCreateIndex");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("IcebergCatalog BindCreateIndex"));
 }
 
 bool IcebergCatalog::InMemory() {
@@ -272,13 +280,15 @@ std::unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &con
 			if (accepted_secret_types.count(secret_type.GetIdentifierName())) {
 				return secret_entry;
 			}
-			throw InvalidConfigurationException(
-			    "Found a secret by the name of '%s', but it is not of an accepted type for a 'secret', "
-			    "accepted types are: 's3' or 'aws', found %s",
-			    secret_name, secret_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Found a secret by the name of '", secret_name,
+			                        "', but it is not of an accepted type for a 'secret', accepted types are: 's3' or "
+			                        "'aws', found ",
+			                        SQLQuotedIdentifier::ToString(secret_type)));
 		}
-		throw InvalidConfigurationException(
-		    "No secret by the name of '%s' could be found, consider changing the 'secret'", secret_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("No secret by the name of '", secret_name,
+		                        "' could be found, consider changing the 'secret'"));
 	}
 
 	for (auto &type : accepted_secret_types) {
@@ -295,7 +305,7 @@ std::unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &con
 			return std::move(secret_match.secret_entry);
 		}
 	}
-	throw InvalidConfigurationException("Could not find a valid storage secret (s3 or aws)");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Could not find a valid storage secret (s3 or aws)"));
 }
 
 IcebergSchemaSet &IcebergCatalog::GetSchemas() {
@@ -528,12 +538,14 @@ void IcebergCatalog::VerifyMergeOnRead(const IcebergTableMetadata &metadata, con
 	if (metadata.AllowsMergeOnRead(write_mode_property)) {
 		return;
 	}
-	throw NotImplementedException(
-	    "Only merge-on-read is supported for deletes, updates and merges. Table Property '%s' is set to "
-	    "'%s' for table %s. You can modify Iceberg table properties with the set_iceberg_table_properties() "
-	    "function, and remove them with the remove_iceberg_table_properties() function. You can view Iceberg table "
-	    "properties with the iceberg_table_properties() function",
-	    write_mode_property, metadata.GetTableProperty(write_mode_property), table_name);
+	THROW_SQL_ERROR(
+	    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	    ERR_MSG("Only merge-on-read is supported for deletes, updates and merges. Table Property '",
+	            write_mode_property, "' is set to '", metadata.GetTableProperty(write_mode_property), "' for table ",
+	            table_name,
+	            ". You can modify Iceberg table properties with the set_iceberg_table_properties() function, and "
+	            "remove them with the remove_iceberg_table_properties() function. You can view Iceberg table "
+	            "properties with the iceberg_table_properties() function"));
 }
 
 } // namespace duckdb

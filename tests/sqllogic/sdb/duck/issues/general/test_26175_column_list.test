@@ -6,25 +6,25 @@ control comparemode duckdb
 statement ok
 CREATE TABLE w (i INT UNIQUE, j INT, g AS (j * 2));
 
-statement error Table "w" does not have a column with name "r"
+statement error (42703) Table "w" does not have a column with name "r"
 INSERT INTO w (r) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
 
-statement error Table "w" does not have a column with name "zz"
+statement error (42703) Table "w" does not have a column with name "zz"
 INSERT OR REPLACE INTO w (zz) SELECT 1;
 
-statement error Duplicate column name
+statement error (42701) Duplicate column name
 INSERT OR REPLACE INTO w (i, i) VALUES (1, 2);
 
-statement error expected 1 columns but 2 values were supplied
+statement error (42601) expected 1 columns but 2 values were supplied
 INSERT OR REPLACE INTO w (i) SELECT 5, 6;
 
-statement error table "w" has 2 columns but 3 values were supplied
+statement error (42601) table "w" has 2 columns but 3 values were supplied
 INSERT OR REPLACE INTO w SELECT 5, 6, 7;
 
-statement error Cannot insert into a generated column
+statement error (428C9) Cannot insert into a generated column
 INSERT OR REPLACE INTO w (g) SELECT 4;
 
-statement error Cannot insert into a generated column
+statement error (428C9) Cannot insert into a generated column
 INSERT OR REPLACE INTO w BY NAME SELECT 1 AS i, 4 AS g;
 
 query

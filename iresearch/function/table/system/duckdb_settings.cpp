@@ -61,7 +61,7 @@ static std::unique_ptr<FunctionData> DuckDBSettingsBind(ClientContext &context, 
 	for (auto name : {"debug", "deprecated"}) {
 		auto it = input.named_parameters.find(name);
 		if (it != input.named_parameters.end() && it->second.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", name));
 		}
 	}
 	if (auto it = input.named_parameters.find("debug"); it != input.named_parameters.end()) {

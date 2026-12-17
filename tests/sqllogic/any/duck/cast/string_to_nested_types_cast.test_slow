@@ -46,7 +46,7 @@ SELECT '[ok,happy]'::MOOD[]
 ----
 {ok,happy}
 
-statement error
+statement error (22P02)
 SELECT '[nothappy]'::MOOD[]
 
 # the lists are read as text: PostgreSQL's binary DATE, which the extended protocol sends, can't hold these dates
@@ -138,7 +138,7 @@ SELECT '{a: ok, b: happy}'::STRUCT(a MOOD, b MOOD)
 ----
 (ok,happy)
 
-statement error
+statement error (22P02)
 SELECT '{a: nothappy}'::STRUCT(a MOOD)
 
 # read as text: PostgreSQL's binary DATE, which the extended protocol sends, can't hold these dates

@@ -45,7 +45,7 @@ INSERT INTO dk_uq VALUES (1, 'x')
 statement ok
 INSERT INTO dk_uq VALUES (2, 'x')
 
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "dk_uq_code_key"
@@ -58,14 +58,14 @@ SELECT count(*) AS n FROM dk_uq
 n
 0
 
-statement error
+statement error (23505)
 INSERT INTO dk_pk VALUES (5, 50), (5, 51)
 ----
 db error: ERROR: duplicate key value violates unique constraint "dk_pk_pkey"
 DETAIL: Key (id)=(5) already exists.
 
 
-statement error
+statement error (23505)
 INSERT INTO dk_pk VALUES (1, 99)
 ----
 db error: ERROR: duplicate key value violates unique constraint "dk_pk_pkey"
@@ -81,7 +81,7 @@ INSERT INTO dk_big SELECT g, repeat('p', 40) FROM generate_series(1, 100000) g
 statement ok
 INSERT INTO dk_big SELECT g, repeat('q', 40) FROM generate_series(50000, 60000) g
 
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "dk_big_pkey"
@@ -115,7 +115,7 @@ statement ok
 COMMIT
 
 connection c2
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "dk_pk_pkey"

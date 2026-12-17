@@ -9,7 +9,7 @@ statement ok
 INSERT INTO tbl
     VALUES (1, 42);
 
-statement error
+statement error (23505)
 INSERT INTO tbl
     VALUES (1, 84);
 ----

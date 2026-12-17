@@ -48,25 +48,29 @@ idx_t TokenIterator::EndOffset() const {
 }
 
 void TokenIterator::ThrowIndexOutOfRange(idx_t index) const {
-	throw InternalException("Token index %llu is out of range (size %llu)", index, token_count);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Token index ", index, " is out of range (size ", token_count, ")"));
 }
 
 void TokenIterator::ThrowAdvanceOutOfRange(idx_t count) const {
-	throw InternalException("Cannot advance TokenIterator by %llu tokens from position %llu (size %llu)", count,
-	                        position, token_count);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Cannot advance TokenIterator by ", count, " tokens from position ", position, " (size ",
+	                        token_count, ")"));
 }
 
 void TokenIterator::ThrowPositionOutOfRange(idx_t position_p) const {
-	throw InternalException("Token position %llu is out of range (size %llu)", position_p, token_count);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Token position ", position_p, " is out of range (size ", token_count, ")"));
 }
 
 void TokenIterator::ThrowForeignIterator() const {
-	throw InternalException("Cannot set TokenIterator position from a different token collection");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Cannot set TokenIterator position from a different token collection"));
 }
 
 void TokenIterator::SetPreviousTokenType(TokenType type) {
 	if (position == 0) {
-		throw InternalException("TokenIterator has no previous token to annotate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TokenIterator has no previous token to annotate"));
 	}
 	tokens[position - 1].type = type;
 }

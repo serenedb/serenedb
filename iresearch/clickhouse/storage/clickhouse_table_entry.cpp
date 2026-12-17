@@ -162,13 +162,16 @@ void ClickHouseTableEntry::CheckUniqueKeys(ClientContext& context,
       }
     });
   if (rows > distinct) {
-    throw InvalidInputException(
-      "Refusing to %s ClickHouse table \"%s\": the key \"%s\" used as the row "
-      "identifier is not unique (a MergeTree ORDER BY key is a sorting "
-      "prefix, not a uniqueness constraint), so this statement could %s "
-      "row(s) sharing a key value that it did not match. Use a table whose "
-      "key is unique.",
-      std::string{op}, Table(), std::string{key}, std::string{op});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("Refusing to ", op, " ClickHouse table \"", Table(),
+              "\": the key \"", key,
+              "\" used as the row identifier is not unique (a MergeTree ORDER "
+              "BY key is a sorting prefix, not a uniqueness constraint), so "
+              "this statement could ",
+              op,
+              " row(s) sharing a key value that it did not match. Use a table "
+              "whose key is unique."));
   }
 }
 

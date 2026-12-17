@@ -83,7 +83,7 @@ statement count 1
 COPY (SELECT '4,a,{},<a>' AS l) TO '${__TEST_DIR__}/ccsvt_bad_xml.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error invalid XML content
+statement error (2200N) invalid XML content
 COPY ccsvt_in FROM '${__TEST_DIR__}/ccsvt_bad_xml.csv' (FORMAT csv);
 
 
@@ -91,7 +91,7 @@ statement count 1
 COPY (SELECT '4,a,{x},' AS l) TO '${__TEST_DIR__}/ccsvt_bad_json.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 COPY ccsvt_in FROM '${__TEST_DIR__}/ccsvt_bad_json.csv' (FORMAT csv);
 
 
@@ -122,7 +122,7 @@ statement count 1
 COPY (SELECT '5,1 2' AS l) TO '${__TEST_DIR__}/ccsvt_json_two.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 COPY ccsvt_json FROM '${__TEST_DIR__}/ccsvt_json_two.csv' (FORMAT csv);
 
 
@@ -137,7 +137,7 @@ COPY ccsvt_json FROM '${__TEST_DIR__}/ccsvt_json_lenient.csv' (FORMAT csv);
 
 
 skipif serenedb
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 COPY ccsvt_json FROM '${__TEST_DIR__}/ccsvt_json_lenient.csv' (FORMAT csv);
 
 
@@ -178,7 +178,7 @@ statement ok
 TRUNCATE ccsvt_lines;
 
 
-statement error
+statement error (22021)
 COPY ccsvt_lines FROM '${__TEST_DIR__}/ccsvt_latin1.csv' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xe9 0x0a 0x32
@@ -196,14 +196,14 @@ l
 2,naïve
 
 
-statement error
+statement error (22023)
 COPY ccsvt_enc TO '${__TEST_DIR__}/ccsvt_bad.csv' (FORMAT csv, ENCODING 'nope');
 ----
 db error: ERROR: argument to option "encoding" must be a valid encoding name
 
 
 onlyif serenedb
-statement error
+statement error (0A000)
 COPY ccsvt_enc TO '${__TEST_DIR__}/ccsvt_win.csv' (FORMAT csv, ENCODING 'WIN1252');
 ----
 db error: ERROR: COPY ENCODING "WIN1252" is not supported
@@ -236,7 +236,7 @@ COPY ccsvt_frozen FROM '${__TEST_DIR__}/ccsvt_latin1.csv' (FORMAT csv, ENCODING 
 
 
 skipif serenedb
-statement error
+statement error (55000)
 COPY ccsvt_frozen FROM '${__TEST_DIR__}/ccsvt_latin1.csv' (FORMAT csv, ENCODING 'LATIN1', FREEZE);
 ----
 db error: ERROR: cannot perform COPY FREEZE because the table was not created or truncated in the current subtransaction
@@ -309,13 +309,13 @@ id	j
 7	"s"
 
 
-statement error
+statement error (22P05)
 COPY (SELECT 'aé€' AS t) TO '${__TEST_DIR__}/ccsvt_euro.csv' (FORMAT csv, ENCODING 'LATIN1');
 ----
 db error: ERROR: character with byte sequence 0xe2 0x82 0xac in encoding "UTF8" has no equivalent in encoding "LATIN1"
 
 
-statement error
+statement error (22P05)
 COPY (SELECT 'ÿĀ' AS t) TO '${__TEST_DIR__}/ccsvt_amacron.csv' (FORMAT csv, ENCODING 'LATIN1');
 ----
 db error: ERROR: character with byte sequence 0xc4 0x80 in encoding "UTF8" has no equivalent in encoding "LATIN1"
@@ -329,7 +329,7 @@ statement count 1
 COPY (SELECT 'Ä' AS l) TO '${__TEST_DIR__}/ccsvt_c4.csv' (FORMAT csv, ENCODING 'LATIN1');
 
 
-statement error
+statement error (22021)
 COPY ccsvt_lines FROM '${__TEST_DIR__}/ccsvt_c4.csv' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xc4 0x0a
@@ -339,7 +339,7 @@ statement count 1
 COPY (SELECT 'ü' AS l) TO '${__TEST_DIR__}/ccsvt_fc.csv' (FORMAT csv, ENCODING 'LATIN1');
 
 
-statement error
+statement error (22021)
 COPY ccsvt_lines FROM '${__TEST_DIR__}/ccsvt_fc.csv' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xfc
@@ -349,7 +349,7 @@ statement count 1
 COPY (SELECT chr(128) AS l) TO '${__TEST_DIR__}/ccsvt_80.csv' (FORMAT csv, ENCODING 'LATIN1');
 
 
-statement error
+statement error (22021)
 COPY ccsvt_lines FROM '${__TEST_DIR__}/ccsvt_80.csv' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x80
@@ -364,7 +364,7 @@ COPY (SELECT * FROM (VALUES (0, 'tab' || chr(9) || 'here'), (1, chr(9) || 'ÿ'))
 TO '${__TEST_DIR__}/ccsvt_latin1.txt' (FORMAT text, ENCODING 'LATIN1');
 
 
-statement error
+statement error (22021)
 COPY ccsvt_text FROM '${__TEST_DIR__}/ccsvt_latin1.txt' (FORMAT text);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -387,7 +387,7 @@ COPY (SELECT * FROM (VALUES ('1,a,x'), ('2,ÿ')) v(l))
 TO '${__TEST_DIR__}/ccsvt_extra_bad.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01', ENCODING 'LATIN1');
 
 
-statement error
+statement error (22P04)
 COPY ccsvt_text FROM '${__TEST_DIR__}/ccsvt_extra_bad.csv' (FORMAT csv);
 ----
 db error: ERROR: extra data after last expected column
@@ -401,31 +401,31 @@ statement count 1
 COPY (SELECT 'x' AS l) TO '${__TEST_DIR__}/ccsvt_x.csv' (FORMAT csv);
 
 
-statement error
+statement error (22007)
 COPY ccsvt_dt (ts) FROM '${__TEST_DIR__}/ccsvt_x.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type timestamp: "x"
 
 
-statement error
+statement error (22007)
 COPY ccsvt_dt (tstz) FROM '${__TEST_DIR__}/ccsvt_x.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type timestamp with time zone: "x"
 
 
-statement error
+statement error (22007)
 COPY ccsvt_dt (t) FROM '${__TEST_DIR__}/ccsvt_x.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type time: "x"
 
 
-statement error
+statement error (22007)
 COPY ccsvt_dt (ttz) FROM '${__TEST_DIR__}/ccsvt_x.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type time with time zone: "x"
 
 
-statement error
+statement error (22007)
 COPY ccsvt_dt (iv) FROM '${__TEST_DIR__}/ccsvt_x.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type interval: "x"
@@ -439,7 +439,7 @@ statement ok
 CREATE TABLE ccsvt_moods (m ccsvt_mood);
 
 
-statement error (invalid input value for enum|invalid input syntax for type) ccsvt_mood: "x"
+statement error (22P02) (invalid input value for enum|invalid input syntax for type) ccsvt_mood: "x"
 COPY ccsvt_moods FROM '${__TEST_DIR__}/ccsvt_x.csv' (FORMAT csv);
 
 
@@ -471,7 +471,7 @@ statement count 1
 COPY (SELECT '1e5x' AS l) TO '${__TEST_DIR__}/ccsvt_num_exp.csv' (FORMAT csv);
 
 
-statement error
+statement error (22P02)
 COPY ccsvt_num FROM '${__TEST_DIR__}/ccsvt_num_exp.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type numeric: "1e5x"
@@ -481,7 +481,7 @@ statement count 1
 COPY (SELECT '.' AS l) TO '${__TEST_DIR__}/ccsvt_num_dot.csv' (FORMAT csv);
 
 
-statement error
+statement error (22P02)
 COPY ccsvt_num FROM '${__TEST_DIR__}/ccsvt_num_dot.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type numeric: "."
@@ -491,7 +491,7 @@ statement count 1
 COPY (SELECT 'x.1' AS l) TO '${__TEST_DIR__}/ccsvt_num_whole.csv' (FORMAT csv);
 
 
-statement error
+statement error (22P02)
 COPY ccsvt_num FROM '${__TEST_DIR__}/ccsvt_num_whole.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type numeric: "x.1"
@@ -501,7 +501,7 @@ statement count 1
 COPY (SELECT '1.x' AS l) TO '${__TEST_DIR__}/ccsvt_num_fraction.csv' (FORMAT csv);
 
 
-statement error
+statement error (22P02)
 COPY ccsvt_num FROM '${__TEST_DIR__}/ccsvt_num_fraction.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type numeric: "1.x"

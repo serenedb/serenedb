@@ -192,7 +192,7 @@ void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>> &options,
 std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(const Value &kv_struct, const std::string &what, bool text);
 int64_t CopyOptionInteger(const Value &value, const Identifier &key);
 
-InvalidInputException CopyError(std::string_view sqlstate, std::string_view message, std::string_view context = {},
+irs::pg::SqlErrorData CopyError(std::string_view sqlstate, std::string_view message, std::string_view context = {},
                                 std::string_view detail = {}, std::string_view hint = {});
 
 [[noreturn]] void ThrowCopyError(std::string_view sqlstate, std::string_view message);
@@ -203,6 +203,8 @@ InvalidInputException CopyError(std::string_view sqlstate, std::string_view mess
 CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<std::vector<Value>> &options);
 
 void CheckCopyFormatOptions(const CopyFormatOptions &options, bool from);
+
+void CheckCopyForceDirection(const CopyFormatOptions &options, bool from);
 
 void NormalizeCopyErrorOptions(identifier_map_t<std::vector<Value>> &options);
 
@@ -232,8 +234,13 @@ inline optional_idx FindCopyColumn(const std::vector<Identifier> &names, const s
 	                      [](const Identifier &column) -> const std::string & { return column.GetIdentifierName(); });
 }
 
+struct CopyRelation {
+	std::string_view name;
+	const std::vector<Identifier> &columns;
+};
+
 std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<Identifier> &names, const Identifier &option,
-                            CopyDialectKind dialect, bool require_all = true);
+                            CopyDialectKind dialect, bool require_all = true, const CopyRelation *relation = nullptr);
 
 std::string CopyEncodingName(const std::string &name, bool postgres);
 

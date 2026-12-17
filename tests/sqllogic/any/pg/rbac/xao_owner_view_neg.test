@@ -69,7 +69,7 @@ xao_ovn_mop
 # (a) non-owner cannot transfer
 onlyif postgres
 connection cveder user=xao_ovn_vedernikoff password=xao_ovn_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER VIEW xao_ovn_iceberg OWNER TO xao_ovn_vedernikoff;
 ----
 db error: ERROR: must be owner of view xao_ovn_iceberg<slt:ignore>
@@ -77,7 +77,7 @@ db error: ERROR: must be owner of view xao_ovn_iceberg<slt:ignore>
 
 skipif postgres
 connection cveder user=xao_ovn_vedernikoff password=xao_ovn_vedernikoff_pw
-statement error
+statement error (42P01)
 ALTER VIEW xao_ovn_iceberg OWNER TO xao_ovn_vedernikoff;
 ----
 db error: ERROR: View with name xao_ovn_iceberg does not exist!<slt:ignore>
@@ -85,7 +85,7 @@ db error: ERROR: View with name xao_ovn_iceberg does not exist!<slt:ignore>
 
 # (b) owner cannot transfer to a role it cannot SET ROLE to
 connection cmop user=xao_ovn_mop password=xao_ovn_mop_pw
-statement error
+statement error (42501)
 ALTER VIEW xao_ovn_iceberg OWNER TO xao_ovn_babsky;
 ----
 db error: ERROR: must be able to SET ROLE "xao_ovn_babsky"<slt:ignore>
@@ -93,7 +93,7 @@ db error: ERROR: must be able to SET ROLE "xao_ovn_babsky"<slt:ignore>
 
 # (c) owner cannot transfer to a nonexistent role
 connection cmop2 user=xao_ovn_mop password=xao_ovn_mop_pw
-statement error
+statement error (42704)
 ALTER VIEW xao_ovn_iceberg OWNER TO xao_ovn_ghost;
 ----
 db error: ERROR: role "xao_ovn_ghost" does not exist<slt:ignore>

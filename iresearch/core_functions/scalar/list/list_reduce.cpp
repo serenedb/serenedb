@@ -52,7 +52,8 @@ struct ReduceExecuteInfo {
 			auto list_column_format_index = info.list_column_format.sel->get_index(original_row_idx);
 			if (info.list_column_format.validity.RowIsValid(list_column_format_index)) {
 				if (info.list_entries[list_column_format_index].length == 0 && !info.has_initial) {
-					throw ParameterNotAllowedException("Cannot perform list_reduce on an empty input list");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+					                ERR_MSG("Cannot perform list_reduce on an empty input list"));
 				}
 				left_vector.set_index(reduced_row_idx, info.list_entries[list_column_format_index].offset);
 				reduced_row_idx++;
@@ -93,7 +94,7 @@ struct ReduceExecuteInfo {
 			Vector cast(finished.GetType(), count);
 			std::string error;
 			if (!VectorOperations::DefaultTryCast(selected, cast, count, &error)) {
-				throw InvalidInputException("Failed to cast value: %s", error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Failed to cast value: ", error));
 			}
 			finished.Append(cast, count, VectorAppendMode::ALLOW_RESIZE);
 		}
@@ -139,8 +140,9 @@ void ReferenceAccumulator(ReduceExecuteInfo &execute_info, Vector &target, Vecto
                           const bool allow_cast) {
 	if (source.GetType() != target.GetType()) {
 		if (!allow_cast) {
-			throw InternalException("list_reduce accumulator type mismatch: %s referenced %s",
-			                        source.GetType().ToString(), target.GetType().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("list_reduce accumulator type mismatch: ", source.GetType().ToString(), " referenced ",
+			                        target.GetType().ToString()));
 		}
 		execute_info.accumulator_cast->SetVectorType(VectorType::FLAT_VECTOR);
 		FlatVector::ValidityMutable(*execute_info.accumulator_cast).SetAllValid(count);
@@ -280,8 +282,9 @@ LogicalType ResolveReduceAccumulatorType(ClientContext &context, const LogicalTy
 	if (LogicalType::TryGetMaxLogicalType(context, initial_type, lambda_return_type, max_logical_type)) {
 		return max_logical_type;
 	}
-	throw BinderException("No common super type between initial value type %s and lambda return type %s",
-	                      initial_type.ToString(), lambda_return_type.ToString());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+	                ERR_MSG("No common super type between initial value type ", initial_type.ToString(),
+	                        " and lambda return type ", lambda_return_type.ToString()));
 }
 
 std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
@@ -291,7 +294,7 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 	// the list column and the bound lambda expression
 	D_ASSERT(arguments.size() == 2 || arguments.size() == 3);
 	if (arguments[1]->GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-		throw BinderException("Invalid lambda expression!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Invalid lambda expression!"));
 	}
 
 	arguments[0] = BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
@@ -314,14 +317,15 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 		auto list_child_type = LambdaFunctions::DetermineListChildType(arguments[0]->GetReturnType());
 		auto &lambda_return_type = bound_lambda_expr.LambdaExpr()->GetReturnType();
 		if (!LogicalType::TryGetMaxLogicalType(context, list_child_type, lambda_return_type, accumulator_type)) {
-			throw BinderException("No common super type between list element type %s and lambda return type %s",
-			                      list_child_type.ToString(), lambda_return_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("No common super type between list element type ", list_child_type.ToString(),
+			                        " and lambda return type ", lambda_return_type.ToString()));
 		}
 	}
 
 	auto &bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
 	if (bound_lambda_expr.ParameterCount() < 2 || bound_lambda_expr.ParameterCount() > 3) {
-		throw BinderException("list_reduce expects a function with 2 or 3 arguments");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("list_reduce expects a function with 2 or 3 arguments"));
 	}
 	auto has_index = bound_lambda_expr.ParameterCount() == 3;
 
@@ -330,8 +334,9 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 		auto cast_lambda_expr =
 		    BoundCastExpression::AddCastToType(context, bound_lambda_expr.LambdaExpr()->Copy(), accumulator_type);
 		if (!cast_lambda_expr) {
-			throw BinderException("Could not cast lambda return type %s to accumulator type %s",
-			                      lambda_return_type.ToString(), accumulator_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+			                ERR_MSG("Could not cast lambda return type ", lambda_return_type.ToString(),
+			                        " to accumulator type ", accumulator_type.ToString()));
 		}
 		// cast in place, so that the bound lambda expression stays intact as a child of the function
 		bound_lambda_expr.SetLambdaExpr(std::move(cast_lambda_expr));
@@ -358,7 +363,8 @@ LogicalType BindReduceChildren(ClientContext &context, const std::vector<Logical
 	case 2:
 		return LogicalType::BIGINT;
 	default:
-		throw BinderException("This lambda function only supports up to three lambda parameters!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This lambda function only supports up to three lambda parameters!"));
 	}
 }
 

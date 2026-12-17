@@ -163,7 +163,7 @@ pk	geo
 # An invalid compression name on the force-included geo column is rejected at
 # CREATE INDEX time (mirrors cs_compression_methods.test's 'constant' case).
 
-statement error
+statement error (0A000)
 CREATE INDEX t_geo_src_bad_idx ON t_geo_src_zstd
   USING inverted(geo g_src_dict, geo included (compression = 'constant'));
 

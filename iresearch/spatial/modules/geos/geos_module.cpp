@@ -54,7 +54,7 @@ public:
 		ctx = GEOS_init_r();
 
 		GEOSContext_setErrorMessageHandler_r(
-		    ctx, [](const char *message, void *) { throw InvalidInputException(message); }, nullptr);
+		    ctx, [](const char *message, void *) { THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message)); }, nullptr);
 	}
 
 	~LocalState() override {
@@ -90,7 +90,7 @@ GeosGeometry LocalState::Deserialize(const string_t &blob) {
 	const auto geom = GeosSerde::Deserialize(ctx, arena, blob_ptr, blob_len);
 
 	if (geom == nullptr) {
-		throw InvalidInputException("Could not deserialize geometry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Could not deserialize geometry"));
 	}
 
 	return GeosGeometry(ctx, geom);
@@ -248,7 +248,8 @@ struct ST_AsMVTGeom {
 				auto extent_val = ExpressionExecutor::EvaluateScalar(context, *extent_expr);
 				result->extent = extent_val.GetValue<int32_t>();
 			} else {
-				throw InvalidInputException("ST_AsMVTGeom: \"tile_extent\" must be a constant");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("ST_AsMVTGeom: \"tile_extent\" must be a constant"));
 			}
 		}
 		if (arguments.size() >= 4) {
@@ -257,7 +258,8 @@ struct ST_AsMVTGeom {
 				auto buffer_val = ExpressionExecutor::EvaluateScalar(context, *buffer_expr);
 				result->buffer = buffer_val.GetValue<int32_t>();
 			} else {
-				throw InvalidInputException("ST_AsMVTGeom: \"buffer\" must be a constant");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("ST_AsMVTGeom: \"buffer\" must be a constant"));
 			}
 		}
 		if (arguments.size() == 5) {
@@ -266,7 +268,8 @@ struct ST_AsMVTGeom {
 				auto clip_geom_val = ExpressionExecutor::EvaluateScalar(context, *clip_geom_expr);
 				result->clip = clip_geom_val.GetValue<bool>();
 			} else {
-				throw InvalidInputException("ST_AsMVTGeom: \"clip_geom\" must be a constant");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("ST_AsMVTGeom: \"clip_geom\" must be a constant"));
 			}
 		}
 
@@ -340,7 +343,8 @@ struct ST_AsMVTGeom {
 			const auto tile_h = maxy - miny;
 
 			if (tile_w <= 0 || tile_h <= 0) {
-				throw InvalidInputException("ST_AsMVTGeom: tile width and height must be positive");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("ST_AsMVTGeom: tile width and height must be positive"));
 			}
 
 			// Note: Y-axis is flipped in MVT coordinate system
@@ -533,8 +537,8 @@ struct ST_Buffer {
 			}
 		}
 
-		throw InvalidInputException("Unknown %s: '%s', accepted inputs: %s", name, arg.AsView(),
-		                            absl::StrJoin(keys, ", "));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Unknown ", name, ": '", arg.AsView(), "', accepted inputs: ", absl::StrJoin(keys, ", ")));
 	}
 
 	static void ExecuteWithStyle(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -2556,7 +2560,7 @@ struct GeosUnaryAggFunction {
 		state.geom = nullptr;
 		state.context = GEOS_init_r();
 		GEOSContext_setErrorMessageHandler_r(
-		    state.context, [](const char *message, void *) { throw InvalidInputException(message); }, nullptr);
+		    state.context, [](const char *message, void *) { THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message)); }, nullptr);
 	}
 
 	template <class STATE, class OP>
@@ -2723,7 +2727,7 @@ struct ST_Union_Agg {
 			auto &state = *state_ptr;
 			state.context = GEOS_init_r();
 			GEOSContext_setErrorMessageHandler_r(
-			    state.context, [](const char *message, void *) { throw InvalidInputException(message); }, nullptr);
+			    state.context, [](const char *message, void *) { THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message)); }, nullptr);
 		}
 	}
 
@@ -2930,7 +2934,7 @@ struct GEOSCoverageAggFunction {
 			auto &state = *state_ptr;
 			state.context = GEOS_init_r();
 			GEOSContext_setErrorMessageHandler_r(
-			    state.context, [](const char *message, void *) { throw InvalidInputException(message); }, nullptr);
+			    state.context, [](const char *message, void *) { THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message)); }, nullptr);
 		}
 	}
 

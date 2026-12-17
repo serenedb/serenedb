@@ -17,20 +17,21 @@ StorageCompatibility StorageCompatibility::FromIndex(StorageVersion storage_vers
 
 StorageCompatibility StorageCompatibility::FromString(const std::string &input) {
 	if (input.empty()) {
-		throw InvalidInputException("Version string can not be empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Version string can not be empty"));
 	}
 
 	auto storage_version = GetStorageVersion(input.c_str());
 	if (storage_version == StorageVersion::INVALID) {
-		throw InvalidInputException("The version string '%s' is not a known storage version, valid options are: %s",
-		                            input, absl::StrJoin(GetStorageCandidates(), ", "));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The version string '", input, "' is not a known storage version, valid options are: ",
+		                        absl::StrJoin(GetStorageCandidates(), ", ")));
 	}
 	if (!IsReadableStorageVersion(storage_version)) {
-		throw InvalidInputException(
-		    "The storage version '%s' can no longer be read by this version of SereneDB, which reads serenedb "
-		    "versions %s through %s",
-		    input, StorageVersionInfo::GetStorageVersionString(SDB_VERSION_LOWER),
-		    StorageVersionInfo::GetStorageVersionString(SDB_VERSION_UPPER));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The storage version '", input,
+		                        "' can no longer be read by this version of SereneDB, which reads serenedb versions ",
+		                        StorageVersionInfo::GetStorageVersionString(SDB_VERSION_LOWER), " through ",
+		                        StorageVersionInfo::GetStorageVersionString(SDB_VERSION_UPPER)));
 	}
 	StorageCompatibility result;
 	result.version_name = input;

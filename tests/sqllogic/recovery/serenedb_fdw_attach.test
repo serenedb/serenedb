@@ -160,13 +160,13 @@ statement ok
 DETACH sfa_session;
 
 
-statement error
+statement error (HV00J)
 CREATE SERVER sfa_nopath FOREIGN DATA WRAPPER serenedb_fdw;
 ----
 db error: ERROR: option "path" is required for serenedb_fdw
 
 
-statement error
+statement error (58P01)
 CREATE SERVER sfa_missing FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_nowhere');
 ----
 db error: ERROR: could not open server directory "<slt:ignore>/sfa_nowhere": No such file or directory
@@ -175,20 +175,20 @@ db error: ERROR: could not open server directory "<slt:ignore>/sfa_nowhere": No 
 system ok
 rm -rf $__TEST_DIR__/sfa_nolog && mkdir -p $__TEST_DIR__/sfa_nolog && cp -r $__TEST_DIR__/sfa_new/wal $__TEST_DIR__/sfa_new/segments $__TEST_DIR__/sfa_new/PG_VERSION $__TEST_DIR__/sfa_nolog/
 
-statement error
+statement error (58P01)
 CREATE SERVER sfa_nolog FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_nolog');
 ----
 db error: ERROR: "<slt:ignore>/sfa_nolog" is not a SereneDB server directory
 
 
-statement error
+statement error (3D000)
 CREATE SERVER sfa_nodb FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sfa_new', database 'sfa_nowhere');
 ----
 db error: ERROR: database "sfa_nowhere" does not exist in "<slt:ignore>/sfa_new"
 
 
-statement error
+statement error (HV00D)
 CREATE SERVER sfa_option FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sfa_new', colour 'blue');
 ----
@@ -196,7 +196,7 @@ db error: ERROR: invalid option "colour"
 HINT: A SereneDB server directory takes the options path and database.
 
 
-statement error
+statement error (55006)
 CREATE SERVER sfa_own FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${SDB_DATADIR}');
 ----
 db error: ERROR: could not attach "<slt:ignore>": the server directory is in use: '<slt:ignore>' is locked by a running server; stop it first
@@ -205,13 +205,13 @@ db error: ERROR: could not attach "<slt:ignore>": the server directory is in use
 system ok
 rm -f $__TEST_DIR__/sfa_own_link && ln -s ${SDB_DATADIR} $__TEST_DIR__/sfa_own_link
 
-statement error
+statement error (55006)
 CREATE SERVER sfa_own_link FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_own_link');
 ----
 db error: ERROR: could not attach "<slt:ignore>": the server directory is in use: '<slt:ignore>' is locked by a running server; stop it first
 
 
-statement error
+statement error (0A000)
 CREATE SERVER sfa_rw FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_new', read_only 'false');
 ----
 db error: ERROR: cannot attach "<slt:ignore>/sfa_new" as a SereneDB database: a SereneDB database is created with CREATE DATABASE
@@ -231,7 +231,7 @@ INSERT INTO sfa_docs VALUES (4, 'delta', 9);
 statement ok
 SET debug_checkpoint_abort = 'before_header';
 
-statement error
+statement error (XX000)
 CHECKPOINT;
 ----
 db error: ERROR: Checkpoint failed for database "<slt:ignore>": Checkpoint aborted before header write because of debug_checkpoint_abort

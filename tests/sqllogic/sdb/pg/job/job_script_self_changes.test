@@ -156,7 +156,7 @@ statement ok
 CREATE JOB jss_blocked AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (5, 'before'); DROP JOB jss_blocked_missing; INSERT INTO jss_log VALUES (6, 'after');$$;
 
 
-statement error
+statement error (42704)
 EXECUTE JOB jss_blocked;
 ----
 db error: ERROR: Job with name jss_blocked_missing does not exist!<slt:ignore>
@@ -376,7 +376,7 @@ statement ok
 CREATE JOB jss_recursive AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (24, 'before'); EXECUTE JOB jss_recursive; INSERT INTO jss_log VALUES (25, 'after');$$;
 
 
-statement error
+statement error (55006)
 EXECUTE JOB jss_recursive;
 ----
 db error: ERROR: Job "jss_recursive" is already running
@@ -393,7 +393,7 @@ statement ok
 CREATE JOB jss_deep_rec EVERY 1 HOUR CONCURRENT AS $$INSERT INTO jss_log VALUES (26, 'level'); EXECUTE JOB jss_deep_rec;$$;
 
 
-statement error
+statement error (54000)
 EXECUTE JOB jss_deep_rec;
 ----
 db error: ERROR: Max job depth limit of 16 exceeded. Use "SET sdb_job_max_depth TO x" to increase the maximum job depth.
@@ -410,7 +410,7 @@ statement ok
 CREATE JOB jss_fail_txn AFTER 1 HOUR AS $$BEGIN; DROP JOB jss_fail_txn; INSERT INTO jss_missing VALUES (1); COMMIT;$$;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jss_fail_txn;
 ----
 db error: ERROR: Table with name jss_missing does not exist!

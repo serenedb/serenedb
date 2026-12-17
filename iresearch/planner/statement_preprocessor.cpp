@@ -176,8 +176,9 @@ void StatementPreprocessor::ExpandTruncate(MultiStatement &multi_statement) cons
 	for (idx_t i = 0; cascade && i < group.size(); i++) {
 		for (auto &referencing : group[i].get().ReferencingTables(context)) {
 			if (!retriever.Shows(referencing.get())) {
-				throw PermissionException("permission denied for another table that references \"%s\"",
-				                          group[i].get().name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+				                ERR_MSG("permission denied for another table that references \"",
+				                        group[i].get().name.GetIdentifierName(), "\""));
 			}
 			add(referencing.get());
 		}

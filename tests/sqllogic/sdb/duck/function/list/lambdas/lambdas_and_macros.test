@@ -35,7 +35,7 @@ SELECT list_filter([[1, 2], NULL, [3], [4, NULL]], lambda f: list_count(macro_wi
 statement ok
 CREATE MACRO some_macro(x, y, z) AS (SELECT list_transform(x, lambda a: x + y + z))
 
-statement error
+statement error (42883)
 SELECT some_macro([1, 2], 3, 4);
 
 statement ok
@@ -49,7 +49,7 @@ SELECT reduce_macro([1, 2, 3, 4], 5);
 statement ok
 CREATE MACRO other_reduce_macro(list, num, bla) AS (SELECT list_reduce(list, lambda x, y: list + x + y + num + bla))
 
-statement error
+statement error (42883)
 SELECT other_reduce_macro([1, 2, 3, 4], 5, 6);
 
 # Test lambda scoping.

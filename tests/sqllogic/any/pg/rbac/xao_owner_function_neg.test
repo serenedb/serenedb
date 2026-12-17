@@ -54,13 +54,13 @@ CREATE FUNCTION xao_ofn_mop.clickclack(text) RETURNS text LANGUAGE sql AS 'SELEC
 
 # (a) non-owner cannot drop a single (non-last) overload by signature.
 connection cbabsky user=xao_ofn_babsky password=xao_ofn_babsky_pw
-statement error
+statement error (42501)
 DROP FUNCTION xao_ofn_mop.clickclack(int);
 
 
 # (b) non-owner cannot replace an overload's body.
 connection cbabsky2 user=xao_ofn_babsky password=xao_ofn_babsky_pw
-statement error
+statement error (42501)
 CREATE OR REPLACE FUNCTION xao_ofn_mop.clickclack(int) RETURNS int LANGUAGE sql AS 'SELECT $1 + 99';
 ----
 db error: ERROR: must be owner of function clickclack<slt:ignore>
@@ -86,7 +86,7 @@ CREATE FUNCTION xao_ofn_mop.babsky(int) RETURNS int LANGUAGE sql AS 'SELECT $1';
 
 
 connection cbabsky3 user=xao_ofn_babsky password=xao_ofn_babsky_pw
-statement error
+statement error (42501)
 DROP FUNCTION xao_ofn_mop.babsky;
 
 

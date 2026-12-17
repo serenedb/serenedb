@@ -103,8 +103,8 @@ std::string CorruptionOf(const tests::IndexDir& dir,
   try {
     reopened.Column(kName);
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    return std::string{e.message()};
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    return std::string{e.Message()};
   }
   return {};
 }
@@ -314,7 +314,7 @@ TEST(segment_test, segment_list_round_trip) {
     irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
     ADD_FAILURE() << "opened a segment list of a newer storage version";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+    EXPECT_EQ(e.Error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
     EXPECT_NE(std::string::npos, std::string_view{e.what()}.find(
                                    "segment list has storage version sdb_v2"))
       << e.what();
@@ -324,12 +324,21 @@ TEST(segment_test, segment_list_round_trip) {
     irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
     ADD_FAILURE() << "opened a segment of a storage version no longer read";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+    EXPECT_EQ(e.Error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
     EXPECT_NE(std::string::npos,
               std::string_view{e.what()}.find(
                 "segment " + irs::FileName(listed.front()->Id()) +
                 " has storage version sdb_v1"))
       << e.what();
+  }
+  for (const std::string_view corrupt : {"{\"version\": ", "5", "{}"}) {
+    try {
+      irs::OpenSegmentList(Unowned(dir, dir.Fs()), corrupt);
+      ADD_FAILURE() << "opened the corrupt segment list " << corrupt;
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(e.Error().errcode, ERRCODE_DATA_CORRUPTED)
+        << corrupt << ": " << e.what();
+    }
   }
 }
 

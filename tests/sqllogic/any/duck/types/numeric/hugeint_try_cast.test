@@ -7,28 +7,28 @@ statement ok
 CREATE TABLE hugeints AS SELECT i::HUGEINT i FROM (VALUES (-170141183460469231731687303715884105728), (0), (170141183460469231731687303715884105727)) tbl(i)
 
 # -> unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM hugeints
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM hugeints
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM hugeints
 
-statement error
+statement error (22003)
 SELECT i::UBIGINT FROM hugeints
 
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM hugeints WHERE i>=0 ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM hugeints WHERE i>=0 ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM hugeints WHERE i>=0 ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::UBIGINT FROM hugeints WHERE i>=0 ORDER BY i
 
 query
@@ -60,7 +60,7 @@ NULL
 NULL
 
 # -> signed
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM hugeints ORDER BY i
 
 query
@@ -70,7 +70,7 @@ NULL
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::SMALLINT FROM hugeints ORDER BY i
 
 query
@@ -80,7 +80,7 @@ NULL
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::INTEGER FROM hugeints ORDER BY i
 
 query
@@ -90,7 +90,7 @@ NULL
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::BIGINT FROM hugeints ORDER BY i
 
 query
@@ -135,7 +135,7 @@ SELECT i::VARCHAR FROM hugeints ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000000000000000000000000000000000000000'), ('-170141183460469231731687303715884105728'), ('0'), ('170141183460469231731687303715884105727'), ('1000000000000000000000000000000000000000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::HUGEINT FROM strings
 
 query rowsort
@@ -150,16 +150,16 @@ NULL
 NULL
 
 # -> decimal casts
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::HUGEINT FROM hugeints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,0)::HUGEINT FROM hugeints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,0)::HUGEINT FROM hugeints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,0)::HUGEINT FROM hugeints ORDER BY i
 
 query

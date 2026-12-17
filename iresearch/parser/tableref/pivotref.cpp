@@ -5,7 +5,7 @@
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/limits.hpp"
 
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"

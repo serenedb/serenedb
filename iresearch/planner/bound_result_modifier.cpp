@@ -182,29 +182,32 @@ BoundLimitNode BoundLimitNode::ExpressionPercentage(std::unique_ptr<Expression> 
 
 idx_t BoundLimitNode::GetConstantValue() const {
 	if (Type() != LimitNodeType::CONSTANT_VALUE) {
-		throw InternalException("BoundLimitNode::GetConstantValue called but limit is not a constant value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("BoundLimitNode::GetConstantValue called but limit is not a constant value"));
 	}
 	return constant_integer;
 }
 
 double BoundLimitNode::GetConstantPercentage() const {
 	if (Type() != LimitNodeType::CONSTANT_PERCENTAGE) {
-		throw InternalException("BoundLimitNode::GetConstantPercentage called but limit is not a constant percentage");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("BoundLimitNode::GetConstantPercentage called but limit is not a constant percentage"));
 	}
 	return constant_percentage;
 }
 
 const Expression &BoundLimitNode::GetValueExpression() const {
 	if (Type() != LimitNodeType::EXPRESSION_VALUE) {
-		throw InternalException("BoundLimitNode::GetValueExpression called but limit is not an expression value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("BoundLimitNode::GetValueExpression called but limit is not an expression value"));
 	}
 	return *expression;
 }
 
 const Expression &BoundLimitNode::GetPercentageExpression() const {
 	if (Type() != LimitNodeType::EXPRESSION_PERCENTAGE) {
-		throw InternalException(
-		    "BoundLimitNode::GetPercentageExpression called but limit is not an expression percentage");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("BoundLimitNode::GetPercentageExpression called but limit is not an expression percentage"));
 	}
 	return *expression;
 }

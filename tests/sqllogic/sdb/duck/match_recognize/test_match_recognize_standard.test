@@ -100,7 +100,7 @@ SELECT * FROM events MATCH_RECOGNIZE (
 4	NULL	15
 
 # they only mean something where there is a match to be running or final over
-statement error RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE
+statement error (42601) RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE
 SELECT RUNNING sum(price) FROM events
 
 # A condition is decided while the match is still being assembled, so running is the only semantics
@@ -114,7 +114,7 @@ SELECT n FROM events MATCH_RECOGNIZE (
 ----
 4
 
-statement error
+statement error (42601)
 SELECT n FROM events MATCH_RECOGNIZE (
     ORDER BY seq MEASURES count(*) AS n ONE ROW PER MATCH
     PATTERN (A+) DEFINE A AS A.price >= FINAL LAST(A.price)
@@ -123,7 +123,7 @@ SELECT n FROM events MATCH_RECOGNIZE (
 <REGEX>:.*only RUNNING is available there.*
 
 
-statement error RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE
+statement error (42601) RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE
 SELECT * FROM events WHERE FINAL count(*) > 0
 
 # a column named like one of them is still a column
@@ -218,7 +218,7 @@ SELECT x FROM range(6) t(x) MATCH_RECOGNIZE (
 4
 
 # ONE ROW PER MATCH takes none of them
-statement error
+statement error (42601)
 SELECT count(*) FROM events MATCH_RECOGNIZE (
     ORDER BY seq MEASURES count(*) AS n ONE ROW PER MATCH OMIT EMPTY MATCHES
     PATTERN (A*) DEFINE A AS price > 0

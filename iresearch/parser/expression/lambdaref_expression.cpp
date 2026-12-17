@@ -12,7 +12,8 @@ LambdaRefExpression::LambdaRefExpression(idx_t lambda_idx, Identifier column_nam
 }
 
 bool LambdaRefExpression::IsScalar() const {
-	throw InternalException("lambda reference expressions are transient, IsScalar should never be called");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("lambda reference expressions are transient, IsScalar should never be called"));
 }
 
 Identifier LambdaRefExpression::GetName() const {
@@ -20,7 +21,8 @@ Identifier LambdaRefExpression::GetName() const {
 }
 
 std::string LambdaRefExpression::ToString() const {
-	throw InternalException("lambda reference expressions are transient, ToString should never be called");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("lambda reference expressions are transient, ToString should never be called"));
 }
 
 std::unique_ptr<ParsedExpression>

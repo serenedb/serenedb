@@ -131,7 +131,7 @@ a1	a2	a3	a4	a5	a6	a7	a8	a9	a10	a11
 
 # error: duplicate table alias on both sides
 # serened words this error as DuckDB does
-statement error
+statement error (42712)
 select (select * from (select 42) tbl(a) natural join (select 42) tbl(a))
 ----
 <REGEX>:.*(table name "tbl" specified more than once|Ambiguous reference to table "tbl").*
@@ -142,7 +142,7 @@ DROP TABLE t1
 
 # column name appears more than once on left side of the natural join
 # serened words this error as DuckDB does
-statement error
+statement error (42702)
 select * from (values (1)) t1(i) join (values (1)) t2(i) on (t1.i=t2.i) natural join (values (1)) t3(i);
 ----
 <REGEX>:.*(common column name "i" appears more than once in left table|Ambiguous reference to column name "i").*
@@ -150,7 +150,7 @@ select * from (values (1)) t1(i) join (values (1)) t2(i) on (t1.i=t2.i) natural 
 
 # column name appears more than once on right side of the natural join
 # serened words this error as DuckDB does
-statement error
+statement error (42702)
 select * from (values (1)) t1(i) natural join ((values (1)) t2(i)  join (values (1)) t3(i) on (t2.i=t3.i))
 ----
 <REGEX>:.*(common column name "i" appears more than once in right table|Column name "i" is ambiguous: it exists more than once on right side of join).*

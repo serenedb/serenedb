@@ -68,5 +68,5 @@ SELECT * FROM read_csv('${__TEST_DIR__}/short_thirds.csv', null_padding = true, 
 0	a0	NULL
 1	a1	b1
 
-statement error
+statement error (22P04)
 SELECT * FROM read_csv('${__TEST_DIR__}/short_thirds.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'});

@@ -7,10 +7,6 @@
 
 namespace duckdb {
 
-// The Iceberg format version used when creating a new table without an explicit
-// 'format-version' property. Valid values are 2 and 3. Version 1 is not supported
-// for writing (NotImplementedException); anything outside [2, 3] is rejected
-// (InvalidConfigurationException).
 static constexpr uint64_t DEFAULT_ICEBERG_FORMAT_VERSION = 2;
 // The highest Iceberg format version this extension can read and write
 static constexpr int32_t MAX_ICEBERG_FORMAT_VERSION = 3;

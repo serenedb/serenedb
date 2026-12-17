@@ -7,19 +7,19 @@ BoundRefWrapper::BoundRefWrapper(BoundStatement bound_ref_p, std::shared_ptr<Bin
 }
 
 std::string BoundRefWrapper::ToString() const {
-	throw InternalException("Method not implemented for BoundRefWrapper");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
 bool BoundRefWrapper::Equals(const TableRef &other_p) const {
-	throw InternalException("Method not implemented for BoundRefWrapper");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
 std::unique_ptr<TableRef> BoundRefWrapper::Copy() {
-	throw InternalException("Method not implemented for BoundRefWrapper");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
 void BoundRefWrapper::Serialize(Serializer &serializer) const {
-	throw InternalException("Method not implemented for BoundRefWrapper");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
 } // namespace duckdb

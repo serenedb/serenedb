@@ -24,7 +24,7 @@ CREATE JOB jro_job AFTER 1 HOUR SUSPENDED AS SELECT * FROM jro_alice_private;
 
 
 connection c_alice user=jro_alice password=jro_pw
-statement error
+statement error (42P01)
 EXECUTE JOB jro_job;
 ----
 db error: ERROR: Table with name jro_alice_private does not exist!<slt:ignore>

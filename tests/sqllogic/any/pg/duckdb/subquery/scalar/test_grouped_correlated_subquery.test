@@ -16,7 +16,7 @@ INSERT INTO another_T VALUES (1,2,3,4,5,6,7,8), (11,22,33,44,55,66,77,88), (111,
 # col1 + 1 is a grouping column so could theoretically be used in the subquery
 # but as it is not a column reference directly we fail to bind it here
 # serened words this error as DuckDB's test expects
-statement error
+statement error (42803)
 SELECT (col1 + 1) IN (SELECT ColID + (col1 + 1) FROM tbl_ProductSales) FROM another_T GROUP BY (col1 + 1);
 ----
 <REGEX>:.*(subquery uses ungrouped column "another_t.col1" from outer query|column "col1" must appear in the GROUP BY clause or must be part of an aggregate function).*
@@ -24,7 +24,7 @@ SELECT (col1 + 1) IN (SELECT ColID + (col1 + 1) FROM tbl_ProductSales) FROM anot
 
 # this should fail, col1 + 42 is not a grouping column
 # serened words this error as DuckDB does
-statement error
+statement error (42803)
 SELECT col1+1, col1+42 FROM another_T GROUP BY col1+1;
 ----
 <REGEX>:.*(column "another_t.col1" must appear in the GROUP BY clause or be used in an aggregate function|column "col1" must appear in the GROUP BY clause or must be part of an aggregate function).*
@@ -32,7 +32,7 @@ SELECT col1+1, col1+42 FROM another_T GROUP BY col1+1;
 
 # this should also fail, col1 + 42 is not a grouping column
 # as above
-statement error
+statement error (42803)
 SELECT (col1 + 1) IN (SELECT ColID + (col1 + 42) FROM tbl_ProductSales) FROM another_T GROUP BY (col1 + 1);
 ----
 <REGEX>:.*(subquery uses ungrouped column "another_t.col1" from outer query|column "col1" must appear in the GROUP BY clause or must be part of an aggregate function).*
@@ -125,7 +125,7 @@ t
 
 # col2 is neither grouped by nor aggregated in the outer query
 # serened words this error as DuckDB does
-statement error
+statement error (42803)
 SELECT (SELECT SUM(col2) OVER (PARTITION BY SUM(col2) ORDER BY MAX(col1 + ColID) ROWS UNBOUNDED PRECEDING) FROM tbl_ProductSales) FROM another_T t1 GROUP BY col1
 ----
 <REGEX>:.*(subquery uses ungrouped column "t1.col2" from outer query|column "col2" must appear in the GROUP BY clause or must be part of an aggregate function).*

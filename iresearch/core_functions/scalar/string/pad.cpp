@@ -56,14 +56,14 @@ static string_t PadString(ExpressionState &state, Vector &result, const string_t
 	auto written = PadCountChars(len, data_str, str.GetSize());
 	auto padding_chars = len - written.second;
 	if (padding_chars > 0 && pad.GetSize() == 0) {
-		throw InvalidInputException("Insufficient padding in %s.", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Insufficient padding in ", name, "."));
 	}
 	auto padding_size = PaddingByteCount(padding_chars, pad);
 	auto result_size = written.first + padding_size;
 	if (result_size > string_t::MAX_STRING_SIZE) {
-		throw ObjectSizeException(
-		    "Cannot create a string of size: '%d' in %s, the maximum supported string size is: '%d'", result_size, name,
-		    string_t::MAX_STRING_SIZE);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Cannot create a string of size: '", result_size, "' in ", name,
+		                        ", the maximum supported string size is: '", string_t::MAX_STRING_SIZE, "'"));
 	}
 	auto target = StringVector::EmptyString(result, result_size);
 	auto target_data = target.GetDataWriteable();

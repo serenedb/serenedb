@@ -34,3 +34,16 @@ SELECT pg_typeof(generate_series(1, 2))::text AS t;
 t
 integer
 integer
+
+onlyif postgres
+statement error (22P02)
+SELECT * FROM generate_series(1, 'x');
+----
+db error: ERROR: invalid input syntax for type integer: "x"
+
+
+skipif postgres
+statement error (22P02)
+SELECT * FROM generate_series(1, 'x');
+----
+db error: ERROR: Could not convert string 'x' to INT32

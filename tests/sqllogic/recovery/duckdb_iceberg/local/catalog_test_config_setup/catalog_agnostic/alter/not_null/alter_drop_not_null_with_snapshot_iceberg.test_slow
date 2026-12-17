@@ -24,7 +24,7 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.my_table (a int NOT NULL);
 statement ok
 INSERT INTO  my_datalake.default_${__DATABASE__}.my_table VALUES (42);
 
-statement error
+statement error (23502)
 INSERT INTO my_datalake.default_${__DATABASE__}.my_table VALUES (NULL);
 ----
 <slt:ignore>NOT NULL constraint failed: my_table.a<slt:ignore>

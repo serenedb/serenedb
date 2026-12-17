@@ -32,7 +32,7 @@ ALTER TABLE otel_logs ADD COLUMN extra VARCHAR;
 statement ok
 ALTER TABLE otel_logs DROP COLUMN extra;
 
-statement error
+statement error (0A000)
 ALTER TABLE otel_logs ALTER COLUMN body TYPE TEXT;
 ----
 db error: ERROR: Cannot change the type of column "body": index "otel_logs_idx" depends on it
@@ -44,7 +44,7 @@ ALTER TABLE otel_logs RENAME TO otel_logs_renamed;
 statement ok
 ALTER TABLE otel_logs_renamed RENAME TO otel_logs;
 
-statement error
+statement error (22023)
 CREATE TABLE otel_probe_bad (a VARCHAR) WITH (row_group_size = 1024);
 ----
 db error: ERROR: invalid value for parameter "row_group_size": "1024" (must be a positive multiple of the vector size 2048)
@@ -53,7 +53,7 @@ db error: ERROR: invalid value for parameter "row_group_size": "1024" (must be a
 statement ok
 CREATE TABLE otel_probe (a VARCHAR);
 
-statement error
+statement error (0A000)
 CREATE INDEX otel_probe_idx ON otel_probe USING inverted (a) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
 ----
 db error: ERROR: optimize_top_k is a table option
@@ -508,13 +508,13 @@ metric_name	count	sum	quantiles	values
 rpc.duration	3	1.5	{0.5,0.99}	{0.4,1.1}
 rpc.duration	3	1.5	{0.5,0.99}	{0.4,1.1}
 
-statement error
+statement error (22P02)
 INSERT INTO otel_logs SELECT * FROM otel_parse_logs('{"resourceLogs":');
 ----
 db error: ERROR: OTLP/JSON: INCOMPLETE_ARRAY_OR_OBJECT: JSON document ended early in the middle of an object or array. This is a fatal and unrecoverable error.
 
 
-statement error
+statement error (22023)
 SELECT * FROM otel_parse_logs(NULL);
 ----
 db error: ERROR: OTLP payload cannot be NULL
@@ -592,13 +592,13 @@ SELECT count(*) AS shapes_from_both_decoders FROM (
 shapes_from_both_decoders
 2
 
-statement error
+statement error (22P02)
 SELECT * FROM otel_parse_logs('not base64 @@@', 'protobuf');
 ----
 db error: ERROR: OTLP payload is not valid base64
 
 
-statement error
+statement error (22023)
 SELECT * FROM otel_parse_logs('CtICCjgKGgoMc2VydmljZS5uYW1lEgoKCGNoZWNrb3V0ChoKB2s4cy5wb2QSDwoNY2hlY2tvdXQtN2Q5ZhLsAQo3Cg5pby5ncnBjLkNsaWVudBIGMS42Mi4yGh0KEWxpYnJhcnkuc3RhYmlsaXR5EggKBnN0YWJsZRKHAQl7ZNNxtFbTGBARGgVFUlJPUioaChhjb25uZWN0aW9uIHJlc2V0IGJ5IHBlZXIyFwoQaHR0cC5zdGF0dXNfY29kZRIDGPYDMhQKC2h0dHAubWV0aG9kEgUKA0dFVEUBAAAAShAK92UZFs1D3YRI6yEcgDGcUgi3rWtxaSAzMVnIZdNxtFbTGBonaHR0cHM6Ly9vcGVudGVsZW1ldHJ5LmlvL3NjaGVtYXMvMS4zMC4wGidodHRwczovL29wZW50ZWxlbWV0cnkuaW8vc2NoZW1hcy8xLjMwLjA=', 'yaml');
 ----
 db error: ERROR: unknown OTLP encoding [yaml], expected json or protobuf
@@ -788,8 +788,8 @@ CREATE TABLE IF NOT EXISTS otel_logs ("timestamp" TIMESTAMP_NS NOT NULL);
 statement ok
 CREATE INDEX IF NOT EXISTS otel_logs_idx ON otel_logs USING inverted ("timestamp", body otel_body_dict);
 
-statement error OpenTelemetry source functions can only be called by the OTLP/HTTP endpoint
+statement error (0A000) OpenTelemetry source functions can only be called by the OTLP/HTTP endpoint
 SELECT * FROM otel_source_logs('public');
 
-statement error OpenTelemetry source functions can only be called by the OTLP/HTTP endpoint
+statement error (0A000) OpenTelemetry source functions can only be called by the OTLP/HTTP endpoint
 INSERT INTO otel_metrics_sum SELECT * FROM otel_source_metrics_sum('public');

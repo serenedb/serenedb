@@ -39,7 +39,7 @@ SELECT name, value, description, input_type, scope FROM sdb_settings() WHERE nam
 ----
 Calendar	gregorian	The current calendar	VARCHAR	LOCAL
 
-statement error
+statement error (22023)
 SET Calendar = 'fnord';
 
 #

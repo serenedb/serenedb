@@ -24,16 +24,18 @@
 #include <string_view>
 
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/function/cast/default_casts.hpp"
 
 namespace {
 
 void ParseInterval(benchmark::State& state, std::string_view input) {
   duckdb::interval_t result;
   std::string error;
+  duckdb::CastParameters parameters{false, &error};
   for (auto _ : state) {
     benchmark::DoNotOptimize(input);
     benchmark::DoNotOptimize(duckdb::Interval::FromCString(
-      input.data(), input.size(), result, &error, false));
+      input.data(), input.size(), result, parameters));
     benchmark::DoNotOptimize(result);
   }
 }

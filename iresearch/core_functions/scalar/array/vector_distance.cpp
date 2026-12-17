@@ -17,8 +17,8 @@ static const Identifier &BoundFunctionName(ExpressionState &state) {
 }
 
 static void ThrowNullElements(const Identifier &func_name, const char *argument) {
-	throw InvalidInputException(
-	    absl::StrCat(SQLIdentifier::ToString(func_name), ": ", argument, " can not contain NULL values"));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+	                ERR_MSG(SQLIdentifier::ToString(func_name), ": ", argument, " can not contain NULL values"));
 }
 
 template <class TYPE, class OP>
@@ -50,9 +50,10 @@ static void ListBinaryFold(DataChunk &args, ExpressionState &state, Vector &resu
 	BinaryExecutor::Execute<list_entry_t, list_entry_t, TYPE>(
 	    lhs_vec, rhs_vec, result, [&](const list_entry_t &left, const list_entry_t &right) -> std::optional<TYPE> {
 		    if (left.length != right.length) {
-			    throw InvalidInputException(
-			        "%s: list dimensions must be equal, got left length '%d' and right length '%d'",
-			        SQLIdentifier::ToString(func_name), left.length, right.length);
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+			                    ERR_MSG(SQLIdentifier::ToString(func_name),
+			                            ": list dimensions must be equal, got left length '", left.length,
+			                            "' and right length '", right.length, "'"));
 		    }
 		    if (!OP::ALLOW_EMPTY && left.length == 0) {
 			    return std::nullopt;
@@ -85,16 +86,18 @@ static std::unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &in
 
 	if (bound_function.GetArguments()[0].id() != LogicalTypeId::ARRAY ||
 	    bound_function.GetArguments()[1].id() != LogicalTypeId::ARRAY) {
-		throw InvalidInputException(absl::StrCat(SQLIdentifier::ToString(bound_function.GetName()),
-		                                         ": Arguments must be arrays of FLOAT or DOUBLE"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG(SQLIdentifier::ToString(bound_function.GetName()),
+		                        ": Arguments must be arrays of FLOAT or DOUBLE"));
 	}
 
 	const auto lhs_size = ArrayType::GetSize(bound_function.GetArguments()[0]);
 	const auto rhs_size = ArrayType::GetSize(bound_function.GetArguments()[1]);
 
 	if (lhs_size != rhs_size) {
-		throw BinderException("%s: Array arguments must be of the same size",
-		                      SQLIdentifier::ToString(bound_function.GetName()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG(SQLIdentifier::ToString(bound_function.GetName()),
+		                        ": Array arguments must be of the same size"));
 	}
 
 	const auto &lhs_element_type = ArrayType::GetChildType(bound_function.GetArguments()[0]);
@@ -102,14 +105,16 @@ static std::unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &in
 
 	LogicalType common_type;
 	if (!LogicalType::TryGetMaxLogicalType(context, lhs_element_type, rhs_element_type, common_type)) {
-		throw BinderException("%s: Cannot infer common element type (left = '%s', right = '%s')",
-		                      SQLIdentifier::ToString(bound_function.GetName()), lhs_element_type.ToString(),
-		                      rhs_element_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG(SQLIdentifier::ToString(bound_function.GetName()),
+		                        ": Cannot infer common element type (left = '", lhs_element_type.ToString(),
+		                        "', right = '", rhs_element_type.ToString(), "')"));
 	}
 
 	if (common_type.id() != LogicalTypeId::FLOAT && common_type.id() != LogicalTypeId::DOUBLE) {
-		throw BinderException("%s: Arguments must be arrays of FLOAT or DOUBLE",
-		                      SQLIdentifier::ToString(bound_function.GetName()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG(SQLIdentifier::ToString(bound_function.GetName()),
+		                        ": Arguments must be arrays of FLOAT or DOUBLE"));
 	}
 
 	bound_function.GetArguments()[0] = LogicalType::ARRAY(common_type, lhs_size);

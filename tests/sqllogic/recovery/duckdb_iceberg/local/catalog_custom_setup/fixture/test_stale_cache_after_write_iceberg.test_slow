@@ -169,7 +169,7 @@ SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test_renamed ORDER BY a;
 3	merged	NULL
 4	new	NULL
 
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test;
 
 # RENAME TABLE ROLLBACK / TRANSACTION ISOLATION
@@ -209,7 +209,7 @@ SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_new;
 42
 
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_old;
 
 connection con2
@@ -219,7 +219,7 @@ SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_old;
 42
 
 connection con2
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_new;
 
 connection con1
@@ -235,7 +235,7 @@ SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_old;
 ----
 42
 
-statement error
+statement error (42P01)
 SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_new;
 
 # Cleanup

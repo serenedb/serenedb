@@ -35,7 +35,7 @@ statement ok
 SELECT * FROM test_table;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_table is in public
-statement error
+statement error (42P01)
 SELECT * FROM main_table;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -45,17 +45,17 @@ Did you mean "public.main_table"?
 statement ok
 SELECT * FROM out_of_path.oop_table;
 
-statement error
+statement error (42P01)
 SELECT * FROM out_of_path.test_table;
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 SELECT * FROM public.test_table;
 
 # Testing INSERT, UPDATE and DELETE
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 INSERT INTO public.test_table (i) VALUES (1);
 
 statement ok
@@ -65,7 +65,7 @@ statement ok
 INSERT INTO test.test_table (i) VALUES (2), (3);
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_table is in public
-statement error
+statement error (42P01)
 INSERT INTO main_table (j) VALUES (4);
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -76,20 +76,20 @@ Did you mean "public.main_table"?
 statement ok
 INSERT INTO public.main_table (j) VALUES (5), (6);
 
-statement error
+statement error (42P01)
 INSERT INTO oop_table (k) VALUES (7);
 
 statement ok
 INSERT INTO out_of_path.oop_table (k) VALUES (8), (9);
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 DELETE FROM public.test_table WHERE i=3;
 
-statement error
+statement error (42P01)
 DELETE FROM test.main_table WHERE i=5;
 
-statement error
+statement error (42P01)
 DELETE FROM oop_table WHERE k=8;
 
 statement ok
@@ -103,7 +103,7 @@ statement ok
 DELETE FROM public.main_table WHERE j=4;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_table is in public
-statement error
+statement error (42P01)
 DELETE FROM main_table WHERE j=5;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -131,7 +131,7 @@ SELECT k FROM out_of_path.oop_table;
 9
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 UPDATE public.test_table SET i=10 WHERE i=1;
 
 statement ok
@@ -141,7 +141,7 @@ statement ok
 UPDATE test.test_table SET i=300 WHERE i=30;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_table is in public
-statement error
+statement error (42P01)
 UPDATE main_table SET j=60 WHERE j=6;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -158,7 +158,7 @@ SELECT i FROM test_table;
 300
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_table is in public
-statement error
+statement error (42P01)
 SELECT j FROM main_table;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -171,10 +171,10 @@ Did you mean "public.main_table"?
 statement ok
 CREATE TEMP TABLE test_temp_table(i INTEGER);
 
-statement error
+statement error (42P01)
 SELECT * FROM ${__DATABASE__}.public.test_temp_table;
 
-statement error
+statement error (42P01)
 SELECT * FROM test.test_temp_table;
 
 statement ok
@@ -207,7 +207,7 @@ statement ok
 CREATE VIEW out_of_path.oop_view AS SELECT * FROM out_of_path.oop_table;
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 SELECT * FROM public.test_view;
 
 statement ok
@@ -221,14 +221,14 @@ statement ok
 SELECT * FROM public.main_view;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_view is in public
-statement error
+statement error (42P01)
 SELECT * FROM main_view;
 ----
 db error: ERROR: Table with name main_view does not exist!
 Did you mean "public.main_view"?
 
 
-statement error
+statement error (42P01)
 SELECT * FROM oop_view;
 
 statement ok
@@ -239,7 +239,7 @@ statement ok
 SET SESSION schema = 'public';
 
 # Test view's schema being bound on definition.
-statement error Table with name test_table does not exist!
+statement error (42P01) Table with name test_table does not exist!
 CREATE VIEW bad_test_view AS SELECT * FROM test_table;
 
 statement ok
@@ -249,21 +249,21 @@ statement ok
 SET SESSION schema = 'test';
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 DROP VIEW public.test_view
 
 statement ok
 DROP VIEW test_view
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_view is in public
-statement error
+statement error (42P01)
 DROP VIEW main_view
 ----
 db error: ERROR: View with name main_view does not exist!
 Did you mean "public.main_view"?
 
 
-statement error
+statement error (42P01)
 DROP VIEW oop_view
 
 statement ok
@@ -285,14 +285,14 @@ statement ok
 CREATE MACRO out_of_path.oop_macro(a, b) AS a * b;
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42883)
 SELECT public.test_macro(1, 2);
 
-statement error
+statement error (42883)
 SELECT oop_macro(1, 2);
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_macro is in public
-statement error
+statement error (42883)
 SELECT main_macro(1, 2);
 ----
 db error: ERROR: Scalar Function with name main_macro does not exist!
@@ -313,7 +313,7 @@ statement ok
 SELECT out_of_path.oop_macro(1, 2);
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42883)
 DROP MACRO public.test_macro;
 
 statement ok
@@ -323,13 +323,13 @@ statement ok
 DROP MACRO test.test_macro2;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_macro is in public
-statement error
+statement error (42883)
 DROP MACRO main_macro;
 ----
 db error: ERROR: could not find a function named "main_macro"
 
 
-statement error
+statement error (42883)
 DROP MACRO oop_macro;
 
 statement ok
@@ -351,7 +351,7 @@ statement ok
 CREATE SEQUENCE out_of_path.oop_sequence;
 
 # serened's built-in functions are in pg_catalog, as PostgreSQL's are, and its default schema is public
-statement error
+statement error (42P01)
 SELECT pg_catalog.nextval('public.test_sequence');
 
 # serened's built-in functions are in pg_catalog, as PostgreSQL's are
@@ -367,7 +367,7 @@ statement ok
 SELECT pg_catalog.nextval('public.main_sequence');
 
 # serened's built-in functions are in pg_catalog, as PostgreSQL's are, and SET schema leaves only test on the search path
-statement error
+statement error (42P01)
 SELECT pg_catalog.nextval('main_sequence');
 ----
 db error: ERROR: Sequence with name main_sequence does not exist!
@@ -375,7 +375,7 @@ Did you mean "public.main_sequence"?
 
 
 # serened's built-in functions are in pg_catalog, as PostgreSQL's are
-statement error
+statement error (42P01)
 SELECT pg_catalog.nextval('oop_sequence');
 
 # as above
@@ -383,7 +383,7 @@ statement ok
 SELECT pg_catalog.nextval('out_of_path.oop_sequence');
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 DROP SEQUENCE public.test_sequence;
 
 statement ok
@@ -393,14 +393,14 @@ statement ok
 DROP SEQUENCE test.test_sequence2;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_sequence is in public
-statement error
+statement error (42P01)
 DROP SEQUENCE main_sequence;
 ----
 db error: ERROR: Sequence with name main_sequence does not exist!
 Did you mean "public.main_sequence"?
 
 
-statement error
+statement error (42P01)
 DROP SEQUENCE oop_sequence;
 
 statement ok
@@ -409,7 +409,7 @@ DROP SEQUENCE out_of_path.oop_sequence;
 # Testing ALTER TABLE
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 ALTER TABLE public.test_table ADD COLUMN k INTEGER;
 
 # serened's default schema is public, as in PostgreSQL
@@ -417,7 +417,7 @@ statement ok
 ALTER TABLE public.main_table ADD COLUMN k INTEGER;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_table is in public
-statement error
+statement error (42P01)
 ALTER TABLE main_table ADD COLUMN l INTEGER;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -430,7 +430,7 @@ ALTER TABLE test_table ADD COLUMN m INTEGER;
 statement ok
 ALTER TABLE test.test_table ADD COLUMN n INTEGER;
 
-statement error
+statement error (42P01)
 ALTER TABLE oop_table ADD COLUMN o INTEGER;
 
 statement ok
@@ -439,24 +439,24 @@ ALTER TABLE out_of_path.oop_table ADD COLUMN p INTEGER;
 # Testing DROP TABLE
 
 # serened's default schema is public, as in PostgreSQL
-statement error
+statement error (42P01)
 DROP TABLE public.test_table;
 
-statement error
+statement error (42P01)
 DROP TABLE test.main_table;
 
 statement ok
 DROP TABLE test_table;
 
 # serened's SET schema leaves only test on the search path (docs/reference/settings.md), and main_table is in public
-statement error
+statement error (42P01)
 DROP TABLE main_table;
 ----
 db error: ERROR: Table with name main_table does not exist!
 Did you mean "public.main_table"?
 
 
-statement error
+statement error (42P01)
 DROP TABLE oop_table;
 
 statement ok

@@ -221,11 +221,11 @@ a
 2
 
 # min_match exceeds list length -- bind-time error.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ts_any(['quick', 'brown'], 5);
 
 # ALL_OF doesn't accept a min_match argument (no `(list, int)` overload).
-statement error
+statement error (42883)
 SELECT a FROM tsq_idx WHERE b @@ ts_all(['quick', 'brown'], 1);
 
 # ANY_OF / ALL_OF with explicit fixed-size TSQUERY[N] (ARRAY, not
@@ -376,28 +376,28 @@ a
 3
 
 # Unknown syntax name -> bind-time error.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ts_regexp('abc', 'pcre');
 
 # REGEXP on a non-VARCHAR column -> bind-time error.
-statement error
+statement error (42804)
 SELECT a FROM tsq_idx WHERE a @@ ts_regexp('1');
 
 
-statement error
+statement error (2201B)
 SELECT a FROM tsq_idx WHERE b @@ ts_regexp('(abc');
 ----
 db error: ERROR: invalid regular expression: missing ): (abc
 
 
 # A pattern ending in a lone backslash is invalid, like any other RE2 error.
-statement error
+statement error (2201B)
 SELECT a FROM tsq_idx WHERE b @@ ts_regexp('ab\');
 ----
 db error: ERROR: invalid regular expression: trailing \
 
 
-statement error
+statement error (2201B)
 SELECT a FROM tsq_idx WHERE b @@ ts_regexp('a\.b\');
 ----
 db error: ERROR: invalid regular expression: trailing \
@@ -408,7 +408,7 @@ SELECT a FROM tsq_idx WHERE b @@ ts_regexp('qu\.ck') ORDER BY a;
 ----
 a
 
-statement error
+statement error (2201B)
 SELECT a FROM tsq_idx WHERE b @@ ts_regexp('\d+', 'posix');
 ----
 db error: ERROR: invalid regular expression: invalid escape sequence: \d
@@ -533,19 +533,19 @@ a
 
 # Mismatched-type bounds are a bind-time error -- min and max must agree
 # on their value class.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE a @@ ts_between(1, 'foo', true, true);
 
 # Symmetric: VARCHAR min, INTEGER max also rejected.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ts_between('a', 5, true, true);
 
 # BOOLEAN min vs INTEGER max -- still mismatched.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE a @@ ts_between(false, 1, true, true);
 
 # VARCHAR min vs BOOLEAN max.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ts_between('a', true, true, true);
 
 # INTEGER vs BIGINT: constant folding renders both bounds back to plain
@@ -561,20 +561,20 @@ a
 4
 
 # Bound vs column type mismatch: VARCHAR bounds on INTEGER column.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE a @@ ts_between('foo', 'bar', true, true);
 
 # Bound vs column type mismatch: INTEGER bounds on VARCHAR column.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ts_between(1, 5, true, true);
 
 # One bound NULL: the type-mismatch check uses the non-NULL side. INT
 # bound + NULL on VARCHAR column still errors.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ts_between(NULL, 5, false, true);
 
 # Non-bool inclusivity is a bind-time error.
-statement error
+statement error (42883)
 SELECT a FROM tsq_idx WHERE a @@ ts_between(1, 2, 1, 0);
 
 # DECIMAL bounds (the default for fractional literals) on a numeric
@@ -646,10 +646,10 @@ a
 
 # Numeric / boolean RANGE inside `##` is rejected (phrase parts
 # operate on analyzed text tokens; non-text bounds make no sense).
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_between(1, 5, true, true));
 
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_between(false, true, true, true));
 
 # ----------------------------------------------------------------------
@@ -690,11 +690,11 @@ a
 3
 
 # Type mismatch -- VARCHAR bound on INTEGER column.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE a @@ ts_lt('foo');
 
 # NULL bound -- use ts_between(NULL, ..., ...) instead.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE a @@ ts_lt(NULL);
 
 # ----------------------------------------------------------------------
@@ -931,10 +931,10 @@ IRESEARCH_SCAN (est=1) Index: tsq_idx; Lookup: search; Projections: a
 
 
 # Reject distance < 1 (PG's `<0>` is invalid, `<1>` is adjacent).
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ tsquery_phrase(ts_phrase('a'), ts_phrase('b'), 0);
 
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ tsquery_phrase(ts_phrase('a'), ts_phrase('b'), -1);
 
 # ## with multi-step (> 2 parts)
@@ -1025,7 +1025,7 @@ SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('z.*z')) ORDER BY a;
 ----
 a
 
-statement error
+statement error (2201B)
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('(')) ORDER BY a;
 ----
 db error: ERROR: invalid regular expression: missing ): (
@@ -1039,7 +1039,7 @@ IRESEARCH_SCAN (est=1) Index: tsq_idx; Lookup: search; Projections: a
   Index Filter:
     Phrase {Field: b(string); Parts: "Term:quick(0, 0); Automaton:br.wn(1, 1); Automaton:fo.*(1, 1); Term:jumps(1, 1);"}
 
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('br.wn', 'lisp'));
 ----
 db error: ERROR: ts_regexp syntax must be one of ['perl', 'posix'], got 'lisp'
@@ -1106,12 +1106,12 @@ a
 
 # ts_any([], N>1) inside a phrase is rejected: unsatisfiable at a
 # single phrase position.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_any(['brown', 'red'], 2));
 
 # ALL_OF as a phrase part is rejected for the same reason; users who
 # want "any of these terms here" should use ANY_OF.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_all(['brown', 'red']));
 
 # ----------------------------------------------------------------------
@@ -1433,7 +1433,7 @@ a
 # Ambiguous commutative @@: both sides column refs to indexed cols.
 # ----------------------------------------------------------------------
 
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ c;
 
 # ----------------------------------------------------------------------
@@ -1441,19 +1441,19 @@ SELECT a FROM tsq_idx WHERE b @@ c;
 # ----------------------------------------------------------------------
 
 # Trailing gap with no next part.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('a' ## 2);
 
 # Negative gap.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('a' ## -1 ## 'b');
 
 # Interval list wrong length.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('a' ## [1, 2, 3] ## 'b');
 
 # Interval list with min > max.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ ('a' ## [3, 1] ## 'b');
 
 # ----------------------------------------------------------------------
@@ -1617,7 +1617,7 @@ a
 
 # Bad Lucene syntax surfaces as a parse error -- trailing AND with no
 # right-hand operand.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ to_tsquery('quick AND');
 
 # ----------------------------------------------------------------------
@@ -1876,11 +1876,11 @@ a
 2
 
 # Unknown analyzer name -> bind-time error.
-statement error tokenizer not found in catalog
+statement error (42704) tokenizer not found in catalog
 SELECT a FROM tsq_idx WHERE b @@ ts_tokenize('quick', 'nonexistent_analyzer');
 
 # Same for the array form.
-statement error tokenizer not found in catalog
+statement error (42704) tokenizer not found in catalog
 SELECT a FROM tsq_idx WHERE b @@ ts_any(ts_tokenize(['quick'], 'nonexistent_analyzer'));
 
 statement ok
@@ -1978,11 +1978,11 @@ a
 2
 
 # Negative factor: rejected at bind time.
-statement error boost
+statement error (22023) boost
 SELECT a FROM tsq_idx WHERE b @@ ts_phrase('quick')::boost(-1.0);
 
 # NULL factor: rejected at bind time.
-statement error boost
+statement error (22023) boost
 SELECT a FROM tsq_idx WHERE b @@ ts_phrase('quick')::boost(NULL);
 
 # ----------------------------------------------------------------------
@@ -2105,11 +2105,11 @@ SELECT a FROM tsq_idx WHERE b @@ ts_compound(NULL, NULL, NULL);
 a
 
 # min_should_match without should clauses -> error.
-statement error min_should_match makes no sense
+statement error (22023) min_should_match makes no sense
 SELECT a FROM tsq_idx WHERE b @@ ts_compound(ts_phrase('quick'), NULL, NULL, 2);
 
 # min_should_match out of range -> error.
-statement error min_should_match must be in
+statement error (22023) min_should_match must be in
 SELECT a FROM tsq_idx WHERE b @@ ts_compound(NULL, NULL, [ts_phrase('quick'), ts_phrase('fox')], 5);
 
 # Composes with ::boost(K) (outer boost on the And).
@@ -2346,7 +2346,7 @@ a
 1
 
 # phrase_matches end-with-gap -- bind/build error.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE phrase_matches(b, 'quick', 2);
 
 # levenshtein_matches with explicit transpositions=true.
@@ -2398,7 +2398,7 @@ a
 2
 
 # levenshtein_matches with too-large distance is rejected at bind.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE levenshtein_matches(b, 'test', 5);
 
 # ngram_matches with default threshold (0.7).
@@ -2579,7 +2579,7 @@ a
 
 # Predicate with non-column first arg -- bind/build error surfaced
 # from the @@ handler.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE phrase_matches('not a column', 'foo');
 
 # ts_phrase composes as the inner of @@; this checks that the sugar
@@ -2901,7 +2901,7 @@ EXECUTE tsq_rx_quoted('[a-z]\Q1');
 id
 1
 
-statement error
+statement error (2201B)
 EXECUTE tsq_rx_quoted('(');
 ----
 db error: ERROR: invalid regular expression: missing ): (
@@ -3013,7 +3013,7 @@ SELECT 2 ^ 3;
 
 # A boosted part cannot silently lose its boost inside `##`: the fold
 # renders it as a `^` subexpression and the part walker rejects it.
-statement error
+statement error (22023)
 SELECT a FROM tsq_idx WHERE b @@ (('fox'::TSQUERY ^ 2.0) ## 'dog');
 ----
 db error: ERROR: ## part type not supported yet: ^
@@ -3160,11 +3160,11 @@ a
 
 
 # ::slop stays phrase-only wherever it is written.
-query error ::slop\(N\) is only valid on a phrase
+query error (22023) ::slop\(N\) is only valid on a phrase
 SELECT a FROM tsq_idx WHERE b @@ 'quick'::slop(1);
 
 
-query error ::slop\(N\) is only valid on a phrase
+query error (22023) ::slop\(N\) is only valid on a phrase
 SELECT a FROM tsq_idx WHERE b @@ ts_any(['quick'::slop(1), 'turtle']);
 
 

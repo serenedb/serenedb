@@ -46,15 +46,16 @@ struct WriteBlobBindData final : public CopyRowsBindData {
 std::unique_ptr<FunctionData> WriteBlobBind(ClientContext &context, CopyFunctionBindInput &input,
                                        const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types) {
 	if (sql_types.size() != 1 || sql_types.back().id() != LogicalTypeId::BLOB) {
-		throw BinderException("\"COPY (FORMAT BLOB)\" only supports a single BLOB column");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("\"COPY (FORMAT BLOB)\" only supports a single BLOB column"));
 	}
 
 	auto result = std::make_unique<WriteBlobBindData>();
 
 	for (auto &[option_name, option_values] : input.info.options) {
 		if (option_name != "compression" && option_name != "compression_level") {
-			throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s",
-			                      SQLIdentifier::ToString(option_name));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unrecognized option for COPY (FORMAT BLOB): ", SQLIdentifier::ToString(option_name)));
 		}
 	}
 	auto compression = ParseCompressionOptions(input.info.options);

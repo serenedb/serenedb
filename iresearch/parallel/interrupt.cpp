@@ -70,7 +70,8 @@ void InterruptState::Callback() const {
 		// Signal the caller, who is currently blocked
 		signal_state_l->Signal();
 	} else {
-		throw InternalException("Callback made on InterruptState without valid interrupt mode specified");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Callback made on InterruptState without valid interrupt mode specified"));
 	}
 }
 

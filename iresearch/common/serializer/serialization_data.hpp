@@ -53,7 +53,7 @@ struct SerializationData {
 	template <class T>
 	inline void AssertNotEmpty(const std::stack<T> &e) {
 		if (e.empty()) {
-			throw InternalException("SerializationData - unexpected empty stack");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SerializationData - unexpected empty stack"));
 		}
 	}
 
@@ -62,11 +62,12 @@ struct SerializationData {
 		std::string type = T::GetType();
 		auto iter = customs.find(type);
 		if (iter == customs.end()) {
-			throw duckdb::InternalException("SeserializationData - no stack for %s", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SeserializationData - no stack for ", type));
 		}
 		auto &stack = iter->second;
 		if (stack.empty()) {
-			throw duckdb::InternalException("SerializationData - unexpected empty stack for %s", type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("SerializationData - unexpected empty stack for ", type));
 		}
 		// the stack is keyed on T::GetType(), so it can only hold a T
 		return static_cast<T &>(stack.top().get());

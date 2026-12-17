@@ -6,7 +6,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-statement error subqueries
+statement error (0A000) subqueries
 WITH urls AS (
 	SELECT 'a.csv' AS url UNION ALL SELECT 'b.csv'
 )
@@ -15,7 +15,7 @@ FROM read_csv_auto((SELECT url FROM urls LIMIT 3), delim=',')
 WHERE properties.height > -1.0
 LIMIT 10
 
-statement error Table function cannot contain window functions
+statement error (42P20) Table function cannot contain window functions
 SELECT *
 FROM read_csv_auto(sum(a) over ())
 
@@ -26,10 +26,10 @@ FROM read_csv_auto(sum(a))
 
 # DUCKDB_ERROR: Table function cannot contain aggregates
 skipif duckdb
-statement error
+statement error (42703)
 SELECT *
 FROM read_csv_auto(sum(a))
 
-statement error Unnamed parameters cannot come after named parameters
+statement error (42601) Unnamed parameters cannot come after named parameters
 SELECT *
 FROM read_csv_auto('a.csv', delim=',', 42)

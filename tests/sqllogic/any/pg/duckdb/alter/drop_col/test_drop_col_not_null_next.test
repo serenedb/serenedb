@@ -16,7 +16,7 @@ i	j	k
 statement ok
 ALTER TABLE test DROP COLUMN j
 
-statement error
+statement error (23502)
 INSERT INTO test VALUES (3, NULL)
 
 statement ok

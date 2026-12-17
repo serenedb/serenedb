@@ -52,14 +52,14 @@ CREATE ROLE zeus_hba_bolt LOGIN PASSWORD 'thundergods_wrath';
 
 
 connection c_zeus_hba user=zeus_hba_bolt password=thundergods_wrath
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_hba_file_rules;
 ----
 db error: ERROR: permission denied for <slt:ignore>
 
 
 connection c_zeus_hba user=zeus_hba_bolt password=thundergods_wrath
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_hba_file_rules();
 ----
 db error: ERROR: permission denied for <slt:ignore>

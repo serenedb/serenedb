@@ -99,10 +99,12 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool small,
 bool DoCompaction(const std::shared_ptr<Store>& idx,
                   const irs::CompactionPolicy& policy) {
   SDB_IF_FAILURE("SearchCompactionTask::lockInvertedIndexStorage") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   SDB_IF_FAILURE("SearchCompactionTask::compactUnsafe") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   // Pin the merge's field options for its whole lifetime. A target found
   // already dropped has nothing to merge.

@@ -10,14 +10,14 @@ CREATE TEXT SEARCH DICTIONARY rg_en AS split_text_csv(' ')
 
 # The same rule DuckDB applies to a table's row-group size: a whole number of
 # vectors.
-statement error
+statement error (22023)
 CREATE TABLE rg_bad (id INT PRIMARY KEY, body TEXT)
 WITH (row_group_size = 3000);
 ----
 db error: ERROR: invalid value for parameter "row_group_size": "3000" (must be a positive multiple of the vector size 2048)
 
 
-statement error
+statement error (22023)
 CREATE TABLE rg_bad (id INT PRIMARY KEY, body TEXT)
 WITH (row_group_size = 0);
 ----

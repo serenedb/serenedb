@@ -40,15 +40,10 @@ duckdb::ErrorData DecodeError(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);
   } catch (const std::exception& e) {
-    const auto sql = irs::pg::ToSqlError(e);
-    std::string sqlstate;
-    sqlstate.resize_and_overwrite(irs::pg::kSqlStateSize,
-                                  [&](char* out, size_t) {
-                                    irs::pg::UnpackSqlState(out, sql.errcode);
-                                    return irs::pg::kSqlStateSize;
-                                  });
-    return duckdb::ErrorData{
-      duckdb::CopyError(sqlstate, sql.errmsg, {}, sql.errdetail, sql.errhint)};
+    auto sql = irs::pg::ToSqlError(e);
+    return ERROR_DATA(ERR_CODE(sql.errcode), ERR_MSG(std::move(sql.errmsg)),
+                      ERR_DETAIL(std::move(sql.errdetail)),
+                      ERR_HINT(std::move(sql.errhint)));
   }
 }
 

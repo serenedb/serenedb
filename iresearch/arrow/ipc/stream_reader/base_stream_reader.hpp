@@ -57,7 +57,7 @@ public:
 	}
 	//! The body of the current message and what keeps it alive
 	virtual ArrowIpcBody GetBody() {
-		throw InternalException("IPCStreamReader::GetBody not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IPCStreamReader::GetBody not implemented"));
 	}
 
 	//! Sets the projection pushdown for this reader, by top level column index
@@ -67,12 +67,12 @@ public:
 
 	ArrowIpcMessageType ReadNextMessage(std::vector<ArrowIpcMessageType> expected_types, bool end_of_stream_ok = true);
 	virtual ArrowIpcMessageType ReadNextMessage() {
-		throw InternalException("IPCStreamReader::ReadNextMessage not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IPCStreamReader::ReadNextMessage not implemented"));
 	}
 
 protected:
 	virtual data_ptr_t ReadData(data_ptr_t ptr, idx_t size) {
-		throw InternalException("IPCStreamReader::ReadData not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IPCStreamReader::ReadData not implemented"));
 	}
 	//! Decode Message is composed of 3 steps
 	ArrowIpcMessageType DecodeMessage();
@@ -86,11 +86,11 @@ protected:
 	void SetSchema(ArrowIpcSchema schema);
 	//! 2. We decode the message head, if message is finished we return true
 	virtual bool DecodeHeader(idx_t message_header_size) {
-		throw InternalException("IPCStreamReader::DecodeHead not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IPCStreamReader::DecodeHead not implemented"));
 	}
 	//! 3. We decode the message body
 	virtual void DecodeBody() {
-		throw InternalException("IPCStreamReader::DecodeBody not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IPCStreamReader::DecodeBody not implemented"));
 	}
 
 	bool HasProjection() const;

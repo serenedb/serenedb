@@ -42,7 +42,7 @@ SELECT sha1(s), sha1('1') FROM strings WHERE s::INTEGER BETWEEN 1 AND 3 ORDER BY
 da4b9237bacccdf19c0760cab7aec4a8359010b0	356a192b7913b04c54574d18c28d46e6395428ab
 77de68daecd823babbb58edb1c8e14d7106e83bb	356a192b7913b04c54574d18c28d46e6395428ab
 
-statement error
+statement error (42883)
 SELECT sha1()
 ----
 <REGEX>:.*No function matches.*
@@ -53,7 +53,7 @@ SELECT sha1(''::blob)
 ----
 da39a3ee5e6b4b0d3255bfef95601890afd80709
 
-statement error
+statement error (42883)
 SELECT sha1(42)
 ----
 <REGEX>:.*No function matches.*

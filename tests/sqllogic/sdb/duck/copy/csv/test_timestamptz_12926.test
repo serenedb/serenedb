@@ -7,11 +7,11 @@ control substitution on
 
 # the type name is a string: serened reads a name among a table function's arguments as a column, as PostgreSQL does (sdb/duck/table_function/warn_deprecated_identifier_conversion.test)
 # DUCKDB_ERROR: Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['TIMESTAMPTZ']);
 
 # as above, and serened's CSV reader doesn't apply timestampformat to a TIMESTAMPTZ column (https://github.com/serenedb/serenedb/issues/3782)
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['TIMESTAMPTZ'], timestampformat = '%d/%m/%Y');
 ----
 db error: ERROR: CSV Error on Line: 1
@@ -42,11 +42,11 @@ This type was either manually set or derived from an existing table. Select a di
 statement ok
 CREATE TABLE test (column0 timestamptz);
 
-statement error Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+statement error (22P02) Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
 INSERT INTO test SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv';
 
 # as above
-statement error
+statement error (22P02)
 INSERT INTO test SELECT * FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['TIMESTAMPTZ'], timestampformat = '%d/%m/%Y');
 ----
 db error: ERROR: CSV Error on Line: 1

@@ -17,7 +17,8 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(BindScalarFunctionInp
 	auto &info = result->Cast<ICUDateFunc::BindData>();
 	TZCalendar calendar(*info.calendar, info.cal_setting);
 	if (!calendar.SupportsIntervals()) {
-		throw NotImplementedException("INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead."));
 	}
 	return std::move(result);
 }
@@ -25,21 +26,21 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(BindScalarFunctionInp
 struct ICUCalendarAdd {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA left, TB right, TZCalendar &calendar_p) {
-		throw InternalException("Unimplemented type for ICUCalendarAdd");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for ICUCalendarAdd"));
 	}
 };
 
 struct ICUCalendarSub : public ICUDateFunc {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA left, TB right, TZCalendar &calendar_p) {
-		throw InternalException("Unimplemented type for ICUCalendarSub");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for ICUCalendarSub"));
 	}
 };
 
 struct ICUCalendarAge : public ICUDateFunc {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA left, TB right, TZCalendar &calendar_p) {
-		throw InternalException("Unimplemented type for ICUCalendarAge");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for ICUCalendarAge"));
 	}
 };
 
@@ -141,7 +142,7 @@ timestamp_tz_t ICUCalendarSub::Operation(timestamp_tz_t timestamp, interval_t in
 template <>
 interval_t ICUCalendarSub::Operation(timestamp_tz_t end_date, timestamp_tz_t start_date, TZCalendar &calendar_p) {
 	if (!end_date.IsFinite() || !start_date.IsFinite()) {
-		throw InvalidInputException("Cannot subtract infinite timestamps");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Cannot subtract infinite timestamps"));
 	}
 	if (start_date > end_date) {
 		auto negated = Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(start_date, end_date, calendar_p);

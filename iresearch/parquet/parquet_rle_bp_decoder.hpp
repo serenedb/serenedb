@@ -21,7 +21,7 @@ public:
 	RleBpDecoder(data_ptr_t buffer, uint32_t buffer_len, uint32_t bit_width)
 	    : buffer_(buffer, buffer_len), bit_width_(bit_width), current_value_(0), repeat_count_(0), literal_count_(0) {
 		if (bit_width >= 64) {
-			throw std::runtime_error("Decode bit width too large");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Decode bit width too large"));
 		}
 		byte_encoded_len = ((bit_width_ + 7) / 8);
 		max_val = (uint64_t(1) << bit_width_) - 1;
@@ -154,7 +154,8 @@ private:
 			buffer_.unsafe_inc(byte_encoded_len);
 			// sanity check
 			if (repeat_count_ > 0 && current_value_ > max_val) {
-				throw std::runtime_error("Payload value bigger than allowed. Corrupted file?");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("Payload value bigger than allowed. Corrupted file?"));
 			}
 		}
 	}

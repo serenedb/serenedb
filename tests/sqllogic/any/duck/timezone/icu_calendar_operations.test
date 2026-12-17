@@ -14,25 +14,25 @@ foreach cal hebrew coptic ethiopic
 statement ok
 SET Calendar = '${cal}';
 
-statement error
+statement error (0A000)
 select age('2020-01-01'::timestamptz);
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
 
 
-statement error
+statement error (0A000)
 select '2020-01-01'::timestamptz + interval '380 days'
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
 
 
-statement error
+statement error (0A000)
 select '2021-01-01'::timestamptz - interval '380 days'
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
 
 
-statement error
+statement error (0A000)
 select 
 	'2020-01-01'::timestamptz as start_date,
 	'2021-01-01'::timestamptz as end_date,

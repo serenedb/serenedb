@@ -52,7 +52,7 @@ constexpr basic_string_view<Char> kEmptyStringView{&kEmptyChar<Char>, 0};
     try {                                                                  \
       statement;                                                           \
     } catch (const irs::SqlException& sql_error) {                         \
-      ASSERT_EQ(sql_error.error().errcode, (code)) << sql_error.message(); \
+      ASSERT_EQ(sql_error.Error().errcode, (code)) << sql_error.Message(); \
       break;                                                               \
     }                                                                      \
     FAIL() << "expected irs::SqlException from " #statement;               \

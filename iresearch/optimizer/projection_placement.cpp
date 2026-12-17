@@ -454,7 +454,8 @@ static ColumnBinding ResolveBinding(const ColumnBinding &binding,
 			return result;
 		}
 	}
-	throw InternalException("Projection placement encountered a cyclic binding replacement");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Projection placement encountered a cyclic binding replacement"));
 }
 
 static void ReplaceRebuiltBindings(LogicalOperator &root,
@@ -497,7 +498,7 @@ static void ExposeBinding(LogicalOperator &op, idx_t child_index, const ColumnBi
 	auto child_bindings = child.GetColumnBindings();
 	auto entry = absl::c_find(child_bindings, binding);
 	if (entry == child_bindings.end()) {
-		throw InternalException("Projection placement lost binding %s", binding.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Projection placement lost binding ", binding.ToString()));
 	}
 	auto projection_map = LogicalOperatorVisitor::GetProjectionMap(op, child_index);
 	if (!projection_map || projection_map->empty()) {
@@ -518,7 +519,8 @@ static ProjectionRewrite RebuildProjection(Optimizer &optimizer,
                                            optional_ptr<LogicalOperator> &lowest_rebuilt) {
 	auto projection_ptr = FindOperator(root, projection);
 	if (!projection_ptr) {
-		throw InternalException("Projection placement lost a projection while lifting an expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Projection placement lost a projection while lifting an expression"));
 	}
 
 	auto old_bindings = projection.GetColumnBindings();
@@ -647,7 +649,7 @@ static void ApplyLiftPlacement(Optimizer &optimizer, column_binding_map_t<std::u
 	auto &target_step = placement.path.back();
 	auto target_ptr = FindOperator(root, target_step.op.get());
 	if (!target_ptr) {
-		throw InternalException("Projection placement lost its target join");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Projection placement lost its target join"));
 	}
 	auto &target = **target_ptr;
 	target.ResolveOperatorTypes();
@@ -673,7 +675,8 @@ static void ApplyLiftPlacement(Optimizer &optimizer, column_binding_map_t<std::u
 		auto current_binding = ResolveBinding(old_binding, binding_replacements);
 		auto current_entry = absl::c_find(current_target_bindings, current_binding);
 		if (current_entry == current_target_bindings.end()) {
-			throw InternalException("Projection placement lost target binding %s", current_binding.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Projection placement lost target binding ", current_binding.ToString()));
 		}
 		auto compute_entry = absl::c_find(compute_inputs, current_binding);
 		idx_t compute_idx;
@@ -969,7 +972,7 @@ static void ApplyPlacementGroup(Optimizer &optimizer, column_binding_map_t<std::
 		auto &step = group.path[path_idx - 1];
 		auto step_ptr = FindOperator(upper_projection.children[0], step.op.get());
 		if (!step_ptr) {
-			throw InternalException("Projection placement lost a path operator");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Projection placement lost a path operator"));
 		}
 		ColumnBindingRewrite::ApplyToChild(*step_ptr, step.child_index,
 		                                   std::move(old_path_child_bindings[path_idx - 1]), replacements);

@@ -95,20 +95,20 @@ SET ROLE dbso_other;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 DROP TABLE dbso_s.t;
 ----
 db error: ERROR: must be owner of table t
 
 
 skipif postgres
-statement error
+statement error (42P01)
 DROP TABLE dbso_s.t;
 ----
 db error: ERROR: Table with name t does not exist!<slt:ignore>
 
 
-statement error
+statement error (42501)
 DROP FUNCTION dbso_s.f(INTEGER);
 ----
 db error: ERROR: must be owner of function dbso_s.f
@@ -142,13 +142,13 @@ statement ok
 DROP TYPE dbso_s.e;
 
 
-statement error
+statement error (42501)
 ALTER TABLE dbso_s.kept ADD COLUMN b INTEGER;
 ----
 db error: ERROR: must be owner of table kept
 
 
-statement error
+statement error (42501)
 COMMENT ON TABLE dbso_s.kept IS 'kept';
 ----
 db error: ERROR: must be owner of table kept

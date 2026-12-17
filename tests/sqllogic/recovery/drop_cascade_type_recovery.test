@@ -49,7 +49,7 @@ SELECT 1;
 
 # Type still in use by all three -- RESTRICT blocked.
 connection after_crash
-statement error (?i)cannot drop .*iceberg.* because other objects depend on it
+statement error (2BP01) (?i)cannot drop .*iceberg.* because other objects depend on it
 DROP TYPE iceberg;
 
 
@@ -60,12 +60,12 @@ DROP TYPE iceberg CASCADE;
 
 
 connection after_crash
-statement error (?i)(table|relation|view).*kostya_v.*does not exist
+statement error (42P01) (?i)(table|relation|view).*kostya_v.*does not exist
 SELECT * FROM kostya_v;
 
 
 connection after_crash
-statement error (?i)(function|macro|scalar).*clickclack_fn.* does not exist
+statement error (42883) (?i)(function|macro|scalar).*clickclack_fn.* does not exist
 SELECT clickclack_fn('a');
 
 

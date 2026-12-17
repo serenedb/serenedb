@@ -28,7 +28,7 @@ SET sdb_faults = 'pause_tablespace_drop';
 
 
 connection dropper
-statement async error
+statement async error (40001)
 DROP TABLESPACE contested;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "contested" because a dependency was created after the transaction started
@@ -63,7 +63,7 @@ placed	contested
 
 
 connection default
-statement error
+statement error (55000)
 DROP TABLESPACE contested;
 ----
 db error: ERROR: tablespace "contested" is not empty
@@ -75,7 +75,7 @@ SET sdb_faults = 'pause_tablespace_drop';
 
 
 connection dropper
-statement async error
+statement async error (40001)
 DROP TABLESPACE leaving;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "leaving" because a dependency was created after the transaction started
@@ -130,7 +130,7 @@ SET sdb_faults = 'pause_tablespace_drop';
 
 
 connection dropper
-statement async error
+statement async error (40001)
 DROP TABLESPACE leaving;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "leaving" because a dependency was created after the transaction started
@@ -189,7 +189,7 @@ DROP TABLESPACE leaving;
 
 
 connection placer
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "leaving" has been deleted
@@ -234,7 +234,7 @@ placed	renamed
 
 
 connection default
-statement error
+statement error (55000)
 DROP TABLESPACE renamed;
 ----
 db error: ERROR: tablespace "renamed" is not empty
@@ -366,7 +366,7 @@ SET sdb_faults = 'catalog_append_fails';
 
 
 connection default
-statement error
+statement error (58030)
 CREATE TABLESPACE recreated LOCATION '${__TEST_DIR__}/recreated_b';
 ----
 db error: ERROR: catalog WAL: could not append the transaction

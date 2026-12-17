@@ -33,7 +33,7 @@ CREATE SECRET iceberg_secret (
 );
 
 # Attach without a catalog 'uri' will try to infer it from the secret
-statement error No 'uri' was given to attach, and no 'uri' could be retrieved from the ICEBERG secret!
+statement error (22023) No 'uri' was given to attach, and no 'uri' could be retrieved from the ICEBERG secret!
 ATTACH '' AS my_datalake (
 	TYPE ICEBERG,
 	SECRET iceberg_secret

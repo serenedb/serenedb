@@ -29,7 +29,7 @@ with cte1 as (with b as (Select i as j from a) select j from b), cte2 as (with c
 42	43
 
 # duplicate CTE alias
-statement error
+statement error (42712)
 with cte1 as (select 42), cte1 as (select 42) select * FROM cte1;
 ----
 <REGEX>:.*Duplicate CTE name.*
@@ -54,7 +54,7 @@ with cte as (Select i as j from a) select * from cte where j = (with cte as (sel
 42
 
 # self-refer to non-existent cte
-statement error
+statement error (42P01)
 with cte as (select * from cte) select * from cte
 ----
 <REGEX>:.*Circular reference to CTE.*

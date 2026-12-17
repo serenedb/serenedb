@@ -34,7 +34,7 @@ void LogicalOperatorVisitor::VisitOperatorWithProjectionMapChildren(LogicalOpera
 	for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
 		auto projection_map = GetProjectionMap(op, child_index);
 		if (!projection_map) {
-			throw NotImplementedException("VisitOperatorWithProjectionMapChildren for %s", magic_enum::enum_name(op.type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VisitOperatorWithProjectionMapChildren for ", magic_enum::enum_name(op.type)));
 		}
 		VisitChildOfOperatorWithProjectionMap(op.children[child_index], *projection_map);
 	}
@@ -268,7 +268,7 @@ void LogicalOperatorVisitor::VisitExpression(std::unique_ptr<Expression> *expres
 		result = VisitReplace(expr.Cast<BoundUnnestExpression>(), expression);
 		break;
 	default:
-		throw InternalException("Unrecognized expression type in logical operator visitor");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized expression type in logical operator visitor"));
 	}
 	if (result) {
 		*expression = std::move(result);

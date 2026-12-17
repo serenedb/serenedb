@@ -49,11 +49,11 @@ ORDER BY (SELECT * FROM (PIVOT x ON col));
 ----
 42
 
-statement error cannot be used in views
+statement error (0A000) cannot be used in views
 CREATE VIEW pivot_view AS PIVOT (SELECT YEAR(d) AS year, MONTH(d) AS month, empid, amount FROM sales) ON YEAR, MONTH USING SUM(AMOUNT);
 
-statement error cannot be used in macros
+statement error (0A000) cannot be used in macros
 CREATE MACRO xt2(a) as TABLE PIVOT sales ON d USING SUM(amount)
 
-statement error cannot be used in macros
+statement error (0A000) cannot be used in macros
 CREATE MACRO xt2(a) as (PIVOT sales ON d USING SUM(amount))

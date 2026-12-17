@@ -3,7 +3,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <string>
-#include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
@@ -32,7 +32,8 @@ void ColumnList::SetCaseSensitive(bool case_sensitive_p) {
 	identifier_map_t<column_t> rekeyed(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
 	for (auto &entry : name_map) {
 		if (!rekeyed.emplace(entry.first, entry.second).second && !allow_duplicate_names) {
-			throw CatalogException("Column with name %s already exists!", entry.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Column with name ", SQLQuotedIdentifier::ToString(entry.first), " already exists!"));
 		}
 	}
 	name_map = std::move(rekeyed);
@@ -60,7 +61,8 @@ void ColumnList::AddToNameMap(ColumnDefinition &col) {
 		}
 	} else {
 		if (name_map.find(col.Name()) != name_map.end()) {
-			throw CatalogException("Column with name %s already exists!", col.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Column with name ", SQLQuotedIdentifier::ToString(col.Name()), " already exists!"));
 		}
 	}
 	name_map[col.Name()] = col.Oid();
@@ -68,14 +70,16 @@ void ColumnList::AddToNameMap(ColumnDefinition &col) {
 
 ColumnDefinition &ColumnList::GetColumnMutable(LogicalIndex logical) {
 	if (logical.index >= columns.size()) {
-		throw InternalException("Logical column index %lld out of range", logical.index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Logical column index ", logical.index, " out of range"));
 	}
 	return columns[logical.index];
 }
 
 ColumnDefinition &ColumnList::GetColumnMutable(PhysicalIndex physical) {
 	if (physical.index >= physical_columns.size()) {
-		throw InternalException("Physical column index %lld out of range", physical.index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Physical column index ", physical.index, " out of range"));
 	}
 	auto logical_index = physical_columns[physical.index];
 	D_ASSERT(logical_index < columns.size());
@@ -85,7 +89,8 @@ ColumnDefinition &ColumnList::GetColumnMutable(PhysicalIndex physical) {
 ColumnDefinition &ColumnList::GetColumnMutable(const Identifier &name) {
 	auto entry = name_map.find(name);
 	if (entry == name_map.end()) {
-		throw InternalException("Column with name %s does not exist", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Column with name ", SQLQuotedIdentifier::ToString(name), " does not exist"));
 	}
 	auto logical_index = entry->second;
 	D_ASSERT(logical_index < columns.size());
@@ -94,14 +99,16 @@ ColumnDefinition &ColumnList::GetColumnMutable(const Identifier &name) {
 
 const ColumnDefinition &ColumnList::GetColumn(LogicalIndex logical) const {
 	if (logical.index >= columns.size()) {
-		throw InternalException("Logical column index %lld out of range", logical.index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Logical column index ", logical.index, " out of range"));
 	}
 	return columns[logical.index];
 }
 
 const ColumnDefinition &ColumnList::GetColumn(PhysicalIndex physical) const {
 	if (physical.index >= physical_columns.size()) {
-		throw InternalException("Physical column index %lld out of range", physical.index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Physical column index ", physical.index, " out of range"));
 	}
 	auto logical_index = physical_columns[physical.index];
 	D_ASSERT(logical_index < columns.size());
@@ -111,7 +118,8 @@ const ColumnDefinition &ColumnList::GetColumn(PhysicalIndex physical) const {
 const ColumnDefinition &ColumnList::GetColumn(const Identifier &name) const {
 	auto entry = name_map.find(name);
 	if (entry == name_map.end()) {
-		throw InternalException("Column with name %s does not exist", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Column with name ", SQLQuotedIdentifier::ToString(name), " does not exist"));
 	}
 	auto logical_index = entry->second;
 	D_ASSERT(logical_index < columns.size());
@@ -182,7 +190,8 @@ std::unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const Co
 PhysicalIndex ColumnList::LogicalToPhysical(LogicalIndex logical) const {
 	auto &column = GetColumn(logical);
 	if (column.Category() == TableColumnType::GENERATED_VIRTUAL) {
-		throw InternalException("Column at position %d is not a physical column", logical.index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Column at position ", logical.index, " is not a physical column"));
 	}
 	return column.Physical();
 }

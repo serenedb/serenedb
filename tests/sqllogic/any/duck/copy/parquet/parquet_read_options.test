@@ -57,7 +57,7 @@ SELECT * FROM with_row_number
 statement ok
 COPY target FROM '${__TEST_DIR__}/read_options.parquet' (FORMAT parquet, CAN_HAVE_NAN)
 
-statement error Parquet encryption_config must be of type STRUCT
+statement error (42601) Parquet encryption_config must be of type STRUCT
 COPY target FROM '${__TEST_DIR__}/read_options.parquet' (FORMAT parquet, ENCRYPTION_CONFIG)
 
 # explicit_cardinality supplies the optimizer estimate without changing the result

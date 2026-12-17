@@ -23,13 +23,13 @@ SELECT set_masklen('192.168.1.0/24'::CIDR, 16)::VARCHAR, set_masklen('2001:db8:1
 ----
 192.168.0.0/16	2001:db8::/32	10.0.0.0/32	CIDR
 
-statement error invalid mask length: 33
+statement error (22023) invalid mask length: 33
 SELECT set_masklen('192.168.1.5/24'::INET, 33)
 
-statement error invalid mask length: 129
+statement error (22023) invalid mask length: 129
 SELECT set_masklen('::1'::INET, 129)
 
-statement error invalid mask length: -2
+statement error (22023) invalid mask length: -2
 SELECT set_masklen('10.0.0.1'::INET, -2)
 
 query
@@ -57,7 +57,7 @@ SELECT inet_merge('10.1.2.3'::INET, '10.1.2.3'::INET)::VARCHAR, typeof(inet_merg
 ----
 10.1.2.3/32	CIDR
 
-statement error cannot merge addresses from different families
+statement error (22023) cannot merge addresses from different families
 SELECT inet_merge('10.1.2.3'::INET, '::1'::INET)
 
 query
@@ -65,10 +65,10 @@ SELECT '10.1.2.3'::INET - '10.1.0.0'::INET, '10.0.0.0'::INET - '10.1.2.3'::INET,
 ----
 515	-66051	-65535	10.1.2.8	BIGINT
 
-statement error cannot subtract inet values of different sizes
+statement error (22023) cannot subtract inet values of different sizes
 SELECT '10.1.2.3'::INET - '::1'::INET
 
-statement error result is out of range
+statement error (22003) result is out of range
 SELECT '::'::INET - 'ffff::'::INET
 
 query

@@ -39,8 +39,9 @@ static idx_t DamerauLevenshteinDistance(ExpressionState &state, const string_t &
 	// same object as H in LW paper (with indices offset by 1)
 	const idx_t row_size = target_len + 2;
 	if (source_len + 2 > NumericLimits<idx_t>::Maximum() / sizeof(idx_t) / row_size) {
-		throw InvalidInputException("Strings of %llu and %llu bytes are too long for damerau_levenshtein", source_len,
-		                            target_len);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Strings of ", source_len, " and ", target_len,
+		                        " bytes are too long for damerau_levenshtein"));
 	}
 	const idx_t cell_count = (source_len + 2) * row_size;
 	std::vector<idx_t> small_distance;

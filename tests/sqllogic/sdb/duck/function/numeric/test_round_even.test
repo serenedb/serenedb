@@ -117,7 +117,7 @@ SELECT round_even(9999::DECIMAL(4,0), -1), typeof(round_even(9999::DECIMAL(4,0),
 10000	DECIMAL(5,0)
 
 # at the maximum width overflows
-statement error
+statement error (22003)
 SELECT round_even(99999999999999999999999999999999999995::DECIMAL(38,0), -1)
 ----
 <slt:ignore>Overflow in ROUND_EVEN of DECIMAL(38)<slt:ignore>

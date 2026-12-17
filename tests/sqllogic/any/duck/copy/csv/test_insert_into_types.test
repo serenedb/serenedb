@@ -79,7 +79,7 @@ Column id is being converted as type INTEGER<slt:ignore>
 
 # DUCKDB_ERROR: <slt:ignore>Error when converting column "id". Could not convert string "3r" to 'INTEGER'\n\nColumn id is being converted as type INTEGER<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 INSERT INTO proj
 SELECT id
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/file_error.csv');
@@ -142,7 +142,7 @@ Possible solutions:
 
 # DUCKDB_ERROR: Conversion Error: CSV Error on Line: 4\nOriginal Line: 3r,bob,\nError when converting column "id". Could not convert string "3r" to 'INTEGER'\n\nColumn id is being converted as type INTEGER\nThis type was auto-detected from the CSV file.\nPossible solutions:\n* Override the type for this column manually by setting the type explicitly, e.g., types={'id': 'VARCHAR'}\n* Set the sample size to a larger value to enable the auto-detection to scan more values, e.g., sample_size=-1\n* Use a COPY statement to automatically derive types from an existing table.\n* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')\n\n  file = <slt:ignore>data/csv/file_error.csv\n  delimiter = , (Auto-Detected)\n  quote = (empty) (Auto-Detected)\n  escape = (empty) (Auto-Detected)\n  new_line = \n (Auto-Detected)\n  header = true (Auto-Detected)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Auto-Detected)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0
 skipif duckdb
-statement error
+statement error (22P02)
 INSERT INTO proj
 SELECT name, id
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/file_error.csv');
@@ -205,7 +205,7 @@ Possible solutions:
 
 # DUCKDB_ERROR: Conversion Error: CSV Error on Line: 4\nOriginal Line: 3r,bob,\nError when converting column "id". Could not convert string "3r" to 'INTEGER'\n\nColumn id is being converted as type INTEGER\nThis type was auto-detected from the CSV file.\nPossible solutions:\n* Override the type for this column manually by setting the type explicitly, e.g., types={'id': 'VARCHAR'}\n* Set the sample size to a larger value to enable the auto-detection to scan more values, e.g., sample_size=-1\n* Use a COPY statement to automatically derive types from an existing table.\n* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')\n\n  file = <slt:ignore>data/csv/file_error.csv\n  delimiter = , (Auto-Detected)\n  quote = (empty) (Auto-Detected)\n  escape = (empty) (Auto-Detected)\n  new_line = \n (Auto-Detected)\n  header = true (Auto-Detected)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Auto-Detected)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0
 skipif duckdb
-statement error
+statement error (22P02)
 INSERT INTO proj
 SELECT name, id
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/file_error.csv');
@@ -258,7 +258,7 @@ Possible solutions:
 
 # DUCKDB_ERROR: Conversion Error: CSV Error on Line: 4\nOriginal Line: 3r,bob,\nError when converting column "id". Could not convert string "3r" to 'INTEGER'\n\nColumn id is being converted as type INTEGER\nThis type was auto-detected from the CSV file.\nPossible solutions:\n* Override the type for this column manually by setting the type explicitly, e.g., types={'id': 'VARCHAR'}\n* Set the sample size to a larger value to enable the auto-detection to scan more values, e.g., sample_size=-1\n* Use a COPY statement to automatically derive types from an existing table.\n* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')\n\n  file = <slt:ignore>data/csv/file_error.csv\n  delimiter = , (Auto-Detected)\n  quote = (empty) (Auto-Detected)\n  escape = (empty) (Auto-Detected)\n  new_line = \n (Auto-Detected)\n  header = true (Auto-Detected)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Auto-Detected)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0
 skipif duckdb
-statement error
+statement error (22P02)
 INSERT INTO proj
 SELECT name, id::INTEGER
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/file_error.csv');
@@ -274,7 +274,7 @@ CREATE TABLE proj (
 );
 
 # No pushdown if we have weird projections
-statement error Could not convert string '3r' to INT32
+statement error (22P02) Could not convert string '3r' to INT32
 INSERT INTO proj
 SELECT 'Pedro', id
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/file_error.csv');
@@ -288,12 +288,12 @@ CREATE TABLE ppl (
 statement ok
 insert into ppl values ('alice'), ('bob'), ('pedro')
 
-statement error Could not convert string '3r' to INT32
+statement error (22P02) Could not convert string '3r' to INT32
 INSERT INTO proj
 SELECT ppl.name,id
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/file_error.csv') T inner join ppl on (ppl.name = T.name);
 
-statement error Could not convert string '3r' to INT32
+statement error (22P02) Could not convert string '3r' to INT32
 INSERT INTO proj
 SELECT T.name,id
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/file_error.csv') T inner join ppl on (ppl.name = T.name);

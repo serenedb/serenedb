@@ -15,7 +15,7 @@ select m[[2,3]] from (select MAP(LIST_VALUE([0], [1], [2,0], [3], [5]),LIST_VALU
 NULL
 
 # Keys of a MAP can not be NULL
-statement error
+statement error (22004)
 select m[NULL] from (select MAP(LIST_VALUE([2], [NULL], [3,0], [NULL,NULL],[5,4], NULL),LIST_VALUE(10, 9, 8, 7,11,42)) as m) as T
 
 # Null not present on map
@@ -25,7 +25,7 @@ select m[NULL] from (select MAP(LIST_VALUE({a:3}, {a:4}, {a:5}, {a:6},{a:7}),LIS
 NULL
 
 # Keys of a MAP have to be unique
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 select m[2] from (select MAP(LIST_VALUE([2,2], [2], [3,3], [4,4,4],[2]),LIST_VALUE(10, 9, 8, 7,11)) as m) as T
 
 # Check autocast
@@ -41,7 +41,7 @@ select m[[10,11]] from (select MAP(lst,lst) as m from (SELECT LIST([i,i+1]) as l
 {10,11}
 
 #Duplicate keys in a map
-statement error Map keys must be unique
+statement error (22023) Map keys must be unique
 select m[[1]] from (select MAP(LIST_VALUE([1], [1], [1], [4]),LIST_VALUE(10, 9, 8, 7)) as m) as T
 
 query

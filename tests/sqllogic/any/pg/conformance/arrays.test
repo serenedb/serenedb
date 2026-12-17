@@ -116,7 +116,7 @@ d1	d2
 #       use the text format" (see the protocol-split blocks further below).
 # ---------------------------------------------------------------------------
 onlyif postgres
-query error
+query error (2202E)
 SELECT ARRAY[ARRAY[1, 2], NULL] AS a;
 ----
 db error: ERROR: multidimensional arrays must have array expressions with matching dimensions
@@ -134,7 +134,7 @@ a
 # SereneDB over the binary protocol cannot encode a NULL sub-array.
 skipif pg-wire-simple
 onlyif serenedb
-query error
+query error (0A000)
 SELECT ARRAY[ARRAY[1, 2], NULL] AS a;
 ----
 db error: ERROR: cannot represent a NULL sub-array in a binary multi-dimensional array; use the text format
@@ -147,7 +147,7 @@ db error: ERROR: cannot represent a NULL sub-array in a binary multi-dimensional
 #     {1,2,3} (PG array text format) on BOTH wire protocols.
 # ---------------------------------------------------------------------------
 onlyif postgres
-query error
+query error (42601)
 SELECT [1, 2, 3] AS a;
 ----
 db error: ERROR: syntax error at or near "["

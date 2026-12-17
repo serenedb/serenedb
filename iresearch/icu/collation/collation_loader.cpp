@@ -29,7 +29,7 @@ public:
 		auto result = reinterpret_cast<const T *>(position);
 		position += count_p * sizeof(T);
 		if (position > end) {
-			throw InternalException("Collation data is corrupt");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Collation data is corrupt"));
 		}
 		return result;
 	}
@@ -47,7 +47,7 @@ public:
 		auto result = reinterpret_cast<const T *>(position);
 		position += count_p * sizeof(T);
 		if (position > end) {
-			throw InternalException("Collation data is corrupt");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Collation data is corrupt"));
 		}
 		return result;
 	}
@@ -85,7 +85,7 @@ public:
 		auto size = duckdb_zstd::ZSTD_decompress_usingDDict(GetContext(), data.get(), compressed.size, compressed.data,
 		                                                    compressed.compressed_size, GetDict());
 		if (duckdb_zstd::ZSTD_isError(size) || size != compressed.size) {
-			throw InternalException("Failed to decompress the collation data");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to decompress the collation data"));
 		}
 		auto result = data.get();
 		units[unit] = std::move(data);
@@ -98,7 +98,7 @@ private:
 		if (!dict) {
 			dict = duckdb_zstd::ZSTD_createDDict(collation_dictionary, collation_dictionary_size);
 			if (!dict) {
-				throw InternalException("Failed to load the collation dictionary");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to load the collation dictionary"));
 			}
 		}
 		return dict;
@@ -107,7 +107,7 @@ private:
 		if (!context) {
 			context = duckdb_zstd::ZSTD_createDCtx();
 			if (!context) {
-				throw InternalException("Failed to create a decompression context");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to create a decompression context"));
 			}
 		}
 		return context;

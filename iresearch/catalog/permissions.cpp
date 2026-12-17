@@ -459,8 +459,9 @@ const RoleAccess &Role(ClientContext &context, idx_t owner, const CatalogEntry &
 	if (owner != PredefinedRoleOid(RoleCapability::DatabaseOwner) || &AccessIn(context, role, owned) == &role) {
 		return role;
 	}
-	throw PermissionException("permission denied for %s %s", ObjectKindOf(owned.type).noun,
-	                          owned.name.GetIdentifierName());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+	                ERR_MSG("permission denied for ", ObjectKindOf(owned.type).noun, " ",
+	                        owned.name.GetIdentifierName()));
 }
 
 PrivilegeCheck PrivilegeCheck::Ownership(const RoleAccess &role, const PrivilegeTarget &target) {
@@ -602,16 +603,12 @@ PrivilegeCheck PrivilegeCheck::Runs(const RoleAccess &role, StatementRule rule) 
 void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	if (denial == Denial::Statement) {
 		auto &statement = STATEMENT_RULES[static_cast<idx_t>(rule)];
-		const auto message = statement.named
-		                         ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
-		                         : std::string(statement.message);
-		if (statement.detail) {
-			throw PermissionException::WithDetail(statement.detail, message);
-		}
-		if (statement.hint) {
-			throw PermissionException::WithHint(statement.hint, message);
-		}
-		throw PermissionException(message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG(statement.named
+		                            ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
+		                            : std::string(statement.message)),
+		                ERR_DETAIL(statement.detail ? statement.detail : ""),
+		                ERR_HINT(statement.hint ? statement.hint : ""));
 	}
 	const auto named = [&]() {
 		if (!naming) {
@@ -621,34 +618,37 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	};
 	switch (denial) {
 	case Denial::Privilege:
-		throw PermissionException("permission denied for %s", named());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied for ", named()));
 	case Denial::NotOwner:
-		throw PermissionException("must be owner of %s", named());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("must be owner of ", named()));
 	case Denial::NoSetRole:
-		throw PermissionException("must be able to SET ROLE \"%s\"", object->name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("must be able to SET ROLE \"", object->name.GetIdentifierName(), "\""));
 	case Denial::SuperuserRole:
-		throw PermissionException::WithDetail("The current user must have the SUPERUSER attribute.",
-		                                      "permission denied");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied"),
+		                ERR_DETAIL("The current user must have the SUPERUSER attribute."));
 	case Denial::NoCreateRole:
-		throw PermissionException::WithDetail("The current user must have the CREATEROLE attribute.",
-		                                      "permission denied");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied"),
+		                ERR_DETAIL("The current user must have the CREATEROLE attribute."));
 	case Denial::NoAdminOption:
-		throw PermissionException::WithDetail(absl::StrCat("The current user must have the ADMIN option on role \"",
-		                                                   object->name.GetIdentifierName(), "\"."),
-		                                      "permission denied");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied"),
+		                ERR_DETAIL("The current user must have the ADMIN option on role \"",
+		                           object->name.GetIdentifierName(), "\"."));
 	case Denial::NoTemporaryTables:
-		throw PermissionException("permission denied to create temporary tables in database \"%s\"",
-		                          object->name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("permission denied to create temporary tables in database \"",
+		                        object->name.GetIdentifierName(), "\""));
 	case Denial::ParentPrivilege:
-		throw PermissionException("permission denied for %s %s", ObjectNounOf(object->type),
-		                          object->name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("permission denied for ", ObjectNounOf(object->type), " ",
+		                        object->name.GetIdentifierName()));
 	case Denial::Hidden:
-		throw InternalException("a visibility check was asked to throw");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("a visibility check was asked to throw"));
 	case Denial::Statement:
 	case Denial::None:
 		break;
 	}
-	throw InternalException("a privilege check that allows was asked to throw");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("a privilege check that allows was asked to throw"));
 }
 
 } // namespace duckdb

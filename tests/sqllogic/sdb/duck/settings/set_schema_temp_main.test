@@ -5,17 +5,17 @@ statement ok
 CREATE SCHEMA temp.s1;
 
 # serened has no catalog named system
-statement error
+statement error (3F000)
 CREATE SCHEMA system.s1;
 ----
 db error: ERROR: "system" is not a catalog or schema
 
 
-statement error SET schema cannot be set to internal schema "temp"
+statement error (22023) SET schema cannot be set to internal schema "temp"
 set schema = 'temp';
 
 # as above
-statement error
+statement error (3F000)
 set schema = 'system';
 ----
 db error: ERROR: SET schema: No catalog + schema named "system" found.

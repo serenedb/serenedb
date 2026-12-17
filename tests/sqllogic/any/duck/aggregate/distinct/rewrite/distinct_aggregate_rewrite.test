@@ -96,11 +96,11 @@ statement ok
 INSERT INTO distinct_rewrite_filter_errors VALUES (1, 'bad', false), (1, '1', true);
 
 # FILTER does not suppress evaluation errors in aggregate arguments
-statement error
+statement error (22P02)
 SELECT count(DISTINCT value::INTEGER) FILTER (WHERE keep)
 FROM distinct_rewrite_filter_errors;
 
-statement error
+statement error (22P02)
 SELECT g, count(DISTINCT value::INTEGER) FILTER (WHERE keep)
 FROM distinct_rewrite_filter_errors
 GROUP BY g;

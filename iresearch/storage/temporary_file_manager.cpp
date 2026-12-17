@@ -113,7 +113,8 @@ bool BlockIndexManager::RemoveIndex(idx_t index, const TemporaryBufferSize size)
 	// remove this block from the set of blocks
 	auto entry = indexes_in_use.find(index);
 	if (entry == indexes_in_use.end()) {
-		throw InternalException("RemoveIndex - index %llu not found in indexes_in_use", index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("RemoveIndex - index ", index, " not found in indexes_in_use"));
 	}
 	indexes_in_use.erase(entry);
 	free_indexes.insert(index);
@@ -595,12 +596,13 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
 	if (current_size_on_disk > new_limit) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
 		auto max = StringUtil::BytesToHumanReadableString(new_limit);
-		throw OutOfMemoryException(
-		    R"(failed to adjust the 'max_temp_directory_size', currently used space (%s) exceeds the new limit (%s)
-Please increase the limit or destroy the buffers stored in the temp directory by e.g removing temporary tables.
-To get usage information of the temp_directory, use 'CALL sdb_temporary_files();'
-		)",
-		    used, max);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
+		    ERR_MSG("failed to adjust the 'max_temp_directory_size', currently used space (", used,
+		            ") exceeds the new limit (", max,
+		            ")\nPlease increase the limit or destroy the buffers stored in the temp directory by e.g removing "
+		            "temporary tables.\nTo get usage information of the temp_directory, use 'CALL "
+		            "sdb_temporary_files();'"));
 	}
 	max_swap_space = new_limit;
 }
@@ -618,11 +620,12 @@ void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
 		auto max = StringUtil::BytesToHumanReadableString(max_swap_space);
 		auto data_size = StringUtil::BytesToHumanReadableString(bytes);
-		throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
-This limit was set by the 'max_temp_directory_size' setting.
-By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
-You can adjust this setting, by using (for example) PRAGMA max_temp_directory_size='10GiB')",
-		                           data_size, used, max);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
+		                ERR_MSG("failed to offload data block of size ", data_size, " (", used, "/", max,
+		                        " used).\nThis limit was set by the 'max_temp_directory_size' setting.\nBy default, "
+		                        "this setting utilizes the available disk space on the drive where the "
+		                        "'temp_directory' is located.\nYou can adjust this setting, by using (for example) "
+		                        "PRAGMA max_temp_directory_size='10GiB'"));
 	}
 	size_on_disk += bytes;
 }
@@ -687,7 +690,8 @@ void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock &lock, block_
                                           TemporaryFileIndex index) {
 	auto entry = used_blocks.find(id);
 	if (entry == used_blocks.end()) {
-		throw InternalException("EraseUsedBlock - Block %llu not found in used blocks", id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("EraseUsedBlock - Block ", id, " not found in used blocks"));
 	}
 	used_blocks.erase(entry);
 	handle.EraseBlockIndex(NumericCast<block_id_t>(index.block_index.GetIndex()));

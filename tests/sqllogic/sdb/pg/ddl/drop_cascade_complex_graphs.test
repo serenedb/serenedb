@@ -26,7 +26,7 @@ statement ok
 CREATE VIEW v_mop_chain5 AS SELECT id FROM v_mop_chain4;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE mop_listings;
 ----
 db error: ERROR: cannot drop table mop_listings because other objects depend on it
@@ -34,7 +34,7 @@ db error: ERROR: cannot drop table mop_listings because other objects depend on 
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_mop_chain1;
 ----
 db error: ERROR: cannot drop view v_mop_chain1 because other objects depend on it
@@ -42,7 +42,7 @@ db error: ERROR: cannot drop view v_mop_chain1 because other objects depend on i
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_mop_chain2;
 ----
 db error: ERROR: cannot drop view v_mop_chain2 because other objects depend on it
@@ -50,7 +50,7 @@ db error: ERROR: cannot drop view v_mop_chain2 because other objects depend on i
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_mop_chain3;
 ----
 db error: ERROR: cannot drop view v_mop_chain3 because other objects depend on it
@@ -58,7 +58,7 @@ db error: ERROR: cannot drop view v_mop_chain3 because other objects depend on i
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_mop_chain4;
 ----
 db error: ERROR: cannot drop view v_mop_chain4 because other objects depend on it
@@ -75,11 +75,11 @@ statement ok
 DROP VIEW v_mop_chain1 CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_mop_chain1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_chain1.*does not exist
 SELECT * FROM v_mop_chain1;
 
 
-statement error (?i)(table|relation|view).*v_mop_chain4.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_chain4.*does not exist
 SELECT * FROM v_mop_chain4;
 
 
@@ -114,7 +114,7 @@ statement ok
 CREATE VIEW v_mop_diamond3 AS SELECT v_mop_diamond1.id, v_mop_diamond2.v FROM v_mop_diamond1 JOIN v_mop_diamond2 ON true;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE mop_applications;
 ----
 db error: ERROR: cannot drop table mop_applications because other objects depend on it
@@ -122,7 +122,7 @@ db error: ERROR: cannot drop table mop_applications because other objects depend
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_mop_diamond1;
 ----
 db error: ERROR: cannot drop view v_mop_diamond1 because other objects depend on it
@@ -131,7 +131,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_mop_diamond2;
 ----
 db error: ERROR: cannot drop view v_mop_diamond2 because other objects depend on it
@@ -148,7 +148,7 @@ statement ok
 DROP VIEW v_mop_diamond1;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE mop_applications;
 ----
 db error: ERROR: cannot drop table mop_applications because other objects depend on it
@@ -161,7 +161,7 @@ statement ok
 DROP TABLE mop_applications CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_mop_diamond2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_diamond2.*does not exist
 SELECT * FROM v_mop_diamond2;
 
 
@@ -189,15 +189,15 @@ statement ok
 DROP TABLE mop_applications CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_mop_diamond1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_diamond1.*does not exist
 SELECT * FROM v_mop_diamond1;
 
 
-statement error (?i)(table|relation|view).*v_mop_diamond2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_diamond2.*does not exist
 SELECT * FROM v_mop_diamond2;
 
 
-statement error (?i)(table|relation|view).*v_mop_diamond3.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_diamond3.*does not exist
 SELECT * FROM v_mop_diamond3;
 
 
@@ -235,7 +235,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP TABLE mop_recruiter_calls;
 ----
 db error: ERROR: cannot drop table mop_recruiter_calls because other objects depend on it
@@ -247,19 +247,19 @@ statement ok
 DROP TABLE mop_recruiter_calls CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_mop_fan_x.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_fan_x.*does not exist
 SELECT * FROM v_mop_fan_x;
 
 
-statement error (?i)(table|relation|view).*v_mop_fan_y.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_fan_y.*does not exist
 SELECT * FROM v_mop_fan_y;
 
 
-statement error (?i)(table|relation|view).*v_mop_fan_z.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_fan_z.*does not exist
 SELECT * FROM v_mop_fan_z;
 
 
-statement error (?i)(table|relation|view).*v_mop_fan_top.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_fan_top.*does not exist
 SELECT * FROM v_mop_fan_top;
 
 
@@ -290,7 +290,7 @@ statement ok
 CREATE VIEW v_mop_summary AS SELECT id, v, n FROM v_mop_pipeline;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE mop_app_id_seq;
 ----
 db error: ERROR: cannot drop sequence mop_app_id_seq because other objects depend on it
@@ -298,7 +298,7 @@ db error: ERROR: cannot drop sequence mop_app_id_seq because other objects depen
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE mop_apps_t;
 ----
 db error: ERROR: cannot drop table mop_apps_t because other objects depend on it
@@ -306,7 +306,7 @@ db error: ERROR: cannot drop table mop_apps_t because other objects depend on it
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_mop_pipeline;
 ----
 db error: ERROR: cannot drop view v_mop_pipeline because other objects depend on it
@@ -325,11 +325,11 @@ SELECT payload FROM mop_apps_log;
 payload
 
 
-statement error (?i)(table|relation|view).*v_mop_pipeline.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_pipeline.*does not exist
 SELECT * FROM v_mop_pipeline;
 
 
-statement error (?i)(table|relation|view).*v_mop_summary.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_summary.*does not exist
 SELECT * FROM v_mop_summary;
 
 
@@ -365,7 +365,7 @@ statement ok
 CREATE VIEW mop_sy.v_mop_f2 AS SELECT id FROM mop_sy.v_mop_f1;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE mop_sx.mop_inputs_t;
 ----
 db error: ERROR: cannot drop table mop_sx.mop_inputs_t because other objects depend on it
@@ -377,11 +377,11 @@ statement ok
 DROP TABLE mop_sx.mop_inputs_t CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_mop_f1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_f1.*does not exist
 SELECT * FROM mop_sy.v_mop_f1;
 
 
-statement error (?i)(table|relation|view).*v_mop_f2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_mop_f2.*does not exist
 SELECT * FROM mop_sy.v_mop_f2;
 
 

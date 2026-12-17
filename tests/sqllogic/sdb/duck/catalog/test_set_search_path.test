@@ -69,10 +69,10 @@ SET SCHEMA 'public';
 statement ok
 SET SCHEMA 'test';
 
-statement error expected a single entry
+statement error (22023) expected a single entry
 SET SCHEMA = 'test,test2';
 
-statement error
+statement error (3F000)
 SET SCHEMA = 'does_not_exist';
 ----
 <REGEX>:.*No catalog.*schema named.*
@@ -172,7 +172,7 @@ statement ok
 SELECT i FROM test2_table;
 
 # serened searches only the schemas of the path, as PostgreSQL does, and public is not on it
-statement error
+statement error (42P01)
 SELECT i FROM main_table;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -189,13 +189,13 @@ CREATE TABLE test.table_with_same_name(in_test INTEGER);
 statement ok
 CREATE TABLE test2.table_with_same_name(in_test2 INTEGER);
 
-statement error
+statement error (42703)
 SELECT in_main FROM table_with_same_name;
 ----
 <REGEX>:.*not found in FROM clause.*
 
 
-statement error
+statement error (42703)
 SELECT in_test2 FROM table_with_same_name;
 ----
 <REGEX>:.*not found in FROM clause.*
@@ -220,7 +220,7 @@ statement ok
 SELECT i FROM test2_table;
 
 # serened searches only the schemas of the path, as PostgreSQL does, and public is not on it
-statement error
+statement error (42P01)
 SELECT i FROM main_table;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -240,7 +240,7 @@ statement ok
 SELECT i FROM test2_table;
 
 # serened searches only the schemas of the path, as PostgreSQL does, and public is not on it
-statement error
+statement error (42P01)
 SELECT i FROM main_table;
 ----
 db error: ERROR: Table with name main_table does not exist!
@@ -262,14 +262,14 @@ statement ok
 SELECT i FROM test_table;
 
 connection con2
-statement error
+statement error (42P01)
 SELECT i FROM test_table;
 ----
 <REGEX>:.*does not exist.*
 
 
 connection con1
-statement error
+statement error (42P01)
 SELECT i FROM test2_table;
 ----
 <REGEX>:.*does not exist.*

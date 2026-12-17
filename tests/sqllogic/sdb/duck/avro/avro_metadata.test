@@ -31,5 +31,5 @@ from read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/binary_metadata_key.av
 ----
 1
 
-statement error has a metadata key that is not valid UTF-8
+statement error (22021) has a metadata key that is not valid UTF-8
 select count(*) from avro_metadata('${TEST_RESOURCES}/duckdb/data/avro/reader/binary_metadata_key.avro');

@@ -33,8 +33,14 @@ SqlErrorData ToSqlError(const std::exception& exception);
 
 SqlErrorData ToSqlError(const duckdb::ErrorData& error);
 
+SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error);
+
 [[noreturn]] void ThrowWithContext(
   std::string_view context, const std::exception& exception,
+  std::source_location location = std::source_location::current());
+
+[[noreturn]] void ThrowWithContext(
+  std::string_view context, const duckdb::ErrorData& error,
   std::source_location location = std::source_location::current());
 
 }  // namespace irs::pg

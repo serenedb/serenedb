@@ -17,7 +17,7 @@ namespace duckdb {
 namespace ext_arrow {
 
 //! Exposes an IPC reader as an Arrow C stream
-class IpcArrayStream {
+class IpcArrayStream : public ArrowStreamError {
 public:
 	explicit IpcArrayStream(std::unique_ptr<IPCStreamReader> reader);
 	//! Streams from a reader that the caller keeps alive for longer than the stream; next, if given, makes the
@@ -33,7 +33,7 @@ private:
 			func();
 			return 0;
 		} catch (std::exception &e) {
-			last_msg = ErrorData(e).RawMessage();
+			error = ErrorData(e);
 			return EIO;
 		}
 	}
@@ -41,7 +41,6 @@ private:
 	std::unique_ptr<IPCStreamReader> owned_reader;
 	IPCStreamReader *reader;
 	std::function<void(ArrowArray *)> next;
-	std::string last_msg;
 };
 
 } // namespace ext_arrow

@@ -227,7 +227,7 @@ SELECT * FROM mp ORDER BY id;
 2	20	200
 3	31	301
 
-statement error
+statement error (23503)
 MERGE INTO mp USING (VALUES (1, 11, 102)) s(id, u, v) ON mp.id = s.id WHEN MATCHED THEN UPDATE SET u = s.u, v = s.v;
 ----
 <REGEX>:.*foreign key.*

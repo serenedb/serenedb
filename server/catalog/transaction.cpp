@@ -1091,9 +1091,9 @@ duckdb::ErrorData TransactionManager::CommitTransaction(
   }
   if (duckdb::Settings::Get<duckdb::DebugForceCommitFailureSetting>(context) &&
       ModifiesUserDatabase(session)) {
-    return duckdb::ErrorData{
-      duckdb::ExceptionType::INVALID_INPUT,
-      "Forced commit failure (debug_force_commit_failure)"};
+    return ERROR_DATA(
+      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+      ERR_MSG("Forced commit failure (debug_force_commit_failure)"));
   }
   try {
     session.Commit(context);

@@ -34,7 +34,7 @@ CREATE VIEW evi_s.who AS SELECT id, current_user AS body FROM evi_s.src;
 
 
 connection c_evi user=evi_owner password=evi_pw
-statement error
+statement error (42P17)
 CREATE INDEX evi_who_idx ON evi_s.who USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
 ----
@@ -42,7 +42,7 @@ db error: ERROR: functions in the definition of an indexed view must be marked I
 DETAIL: View "who" calls a function whose result depends on the session or the query, so its index would hold one reader's rows.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX evi_who_admin ON evi_s.who USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
 ----
@@ -55,7 +55,7 @@ statement ok
 CREATE VIEW evi_s.sets AS SELECT id, set_config('search_path', 'evi_s, public', false) || body AS body FROM evi_s.src;
 
 
-statement error
+statement error (42P17)
 CREATE INDEX evi_sets_admin ON evi_s.sets USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
 ----
@@ -76,7 +76,7 @@ CREATE VIEW evi_s.plain AS SELECT id, body FROM evi_s.src;
 
 
 connection c_evi user=evi_owner password=evi_pw
-statement error
+statement error (42P17)
 CREATE INDEX evi_plain_mine ON evi_s.plain USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0) WHERE body = current_user;
 ----
@@ -124,7 +124,7 @@ CREATE OR REPLACE VIEW evi_s.plain AS SELECT id, current_user::text AS body FROM
 
 
 connection c_maint user=evi_maintainer password=evi_pw
-statement error
+statement error (42P17)
 REINDEX INDEX evi_s.evi_plain_idx;
 ----
 db error: ERROR: functions in the definition of an indexed view must be marked IMMUTABLE

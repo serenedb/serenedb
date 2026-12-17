@@ -35,8 +35,8 @@ void SortedRunScanState::Scan(const SortedRun &sorted_run, const Vector &sort_ke
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::ScanPartition for %s",
-		                              magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("SortedRunMergerLocalState::ScanPartition for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -70,7 +70,7 @@ static void GetKeyAndPayload(SORT_KEY *const *const sort_keys, SORT_KEY *temp_ke
 	case LogicalTypeId::BIGINT:
 		return TemplatedGetKeyAndPayload<SORT_KEY, int64_t>(sort_keys, temp_keys, count, key, payload_ptrs);
 	default:
-		throw NotImplementedException("GetKeyAndPayload for %s", magic_enum::enum_name(type_id));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetKeyAndPayload for ", magic_enum::enum_name(type_id)));
 	}
 }
 
@@ -187,7 +187,7 @@ static void SetPayloadPointer(const Vector &key_locations, const Vector &payload
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SetPayloadPointer for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SetPayloadPointer for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -265,7 +265,7 @@ static void SortSwitch(ClientContext &context, TupleDataCollection &key_data, bo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("TemplatedSort for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TemplatedSort for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -389,7 +389,7 @@ static void Reorder(ClientContext &context, std::unique_ptr<TupleDataCollection>
 		DUCKDB_FOR_EACH_REORDERABLE_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("TemplatedReorderPayload for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TemplatedReorderPayload for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 

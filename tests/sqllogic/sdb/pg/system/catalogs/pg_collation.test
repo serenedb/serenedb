@@ -51,7 +51,7 @@ c	by_oid	posix	dflt	dflt_name	missing
 "C"	"C"	951	100	"default"	t
 
 
-statement error
+statement error (42704)
 SELECT 'C'::regcollation;
 
 

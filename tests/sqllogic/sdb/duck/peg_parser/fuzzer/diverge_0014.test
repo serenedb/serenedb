@@ -7,7 +7,7 @@ statement ok
 EXPLAIN RESET LOCAL result
 
 # DUCKDB_ERROR: RESET LOCAL can only be used in transaction blocks
-statement error
+statement error (55P02)
 RESET LOCAL allowed_paths
 
 statement ok

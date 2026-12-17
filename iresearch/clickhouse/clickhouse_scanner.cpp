@@ -468,12 +468,14 @@ BindInfo ScanBindInfo(const optional_ptr<FunctionData> bind_data) {
 
 void SerializeScan(Serializer&, const optional_ptr<FunctionData>,
                    const BoundTableFunction&) {
-  throw NotImplementedException("ClickHouseScanSerialize");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("ClickHouseScanSerialize"));
 }
 
 std::unique_ptr<FunctionData> DeserializeScan(Deserializer&,
                                               BoundTableFunction&) {
-  throw NotImplementedException("ClickHouseScanDeserialize");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("ClickHouseScanDeserialize"));
 }
 
 std::unique_ptr<NodeStatistics> ScanCardinality(ClientContext&,

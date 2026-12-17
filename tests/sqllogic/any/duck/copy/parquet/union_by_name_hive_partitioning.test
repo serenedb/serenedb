@@ -4,7 +4,7 @@ control substitution on
 
 # description: Test union by name with hive partitioning
 
-statement error schema mismatch
+statement error (22P04) schema mismatch
 SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/union_by_name/*/*.parquet', hive_partitioning=1)
 
 query

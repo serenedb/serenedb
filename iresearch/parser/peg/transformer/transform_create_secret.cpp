@@ -44,19 +44,22 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStm
 			continue;
 		}
 		if (info->options.find(lower_name) != info->options.end()) {
-			throw BinderException("Duplicate query param found while parsing create secret: '%s'", lower_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Duplicate query param found while parsing create secret: '", lower_name, "'"));
 		}
 		info->options.insert({lower_name, option.GetFirstChildOrExpression()});
 	}
 	if (info->GetSecretName().empty()) {
 		if (!info->type) {
-			throw ParserException("Failed to create secret - secret must have a type defined");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Failed to create secret - secret must have a type defined"));
 		}
 		auto value = GetConstantExpressionValue(info->type);
 		if (value.IsNull()) {
-			throw InvalidInputException(
-			    "Can not combine a non-constant expression for the secret type with a default-named secret. Either "
-			    "provide an explicit secret name or use a constant expression for the secret type.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Can not combine a non-constant expression for the secret type with a default-named "
+			                        "secret. Either provide an explicit secret name or use a constant expression for the "
+			                        "secret type."));
 		}
 		info->SetSecretName(Identifier(absl::StrCat("__default_", absl::AsciiStrToLower(value.ToString()))));
 	}

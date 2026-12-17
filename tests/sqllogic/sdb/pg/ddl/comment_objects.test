@@ -61,14 +61,14 @@ av	NULL
 bv	view col note
 
 
-statement error
+statement error (42703)
 COMMENT ON COLUMN cob_v.nope IS 'x';
 ----
 db error: ERROR: View "cob_v" does not have a column with name "nope"
 
 
 # COMMENT ON VIEW rejects non-views.
-statement error
+statement error (42809)
 COMMENT ON VIEW cob_t IS 'x';
 ----
 db error: ERROR: "cob_t" is not a view

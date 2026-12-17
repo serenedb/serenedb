@@ -86,6 +86,7 @@ class SegmentWriter {
 
     explicit operator bool() const noexcept { return _writer->Valid(); }
     std::string_view Error() const noexcept { return _writer->Error(); }
+    int ErrorCode() const noexcept { return _writer->ErrorCode(); }
     doc_id_t DocId() const noexcept { return _doc; }
     void NextFieldBatch() noexcept { _doc = _writer->_batch_first; }
 
@@ -166,6 +167,7 @@ class SegmentWriter {
 
   bool Valid() const noexcept { return _valid; }
   std::string_view Error() const noexcept { return _error; }
+  int ErrorCode() const noexcept { return _errcode; }
   duckdb::Allocator& Allocator() const noexcept { return _fields.Allocator(); }
   ColWriter* Columns() noexcept { return _col_writer.get(); }
   size_t MemoryActive() const noexcept;
@@ -235,6 +237,7 @@ class SegmentWriter {
     if (!IsSubsetOf(index_features, slot->Meta().index_features)) [[unlikely]] {
       _valid = false;
       _error = "the field was created with other index features";
+      _errcode = ERRCODE_INTERNAL_ERROR;
       return nullptr;
     }
     return slot;
@@ -248,6 +251,7 @@ class SegmentWriter {
     if (!func(slot)) [[unlikely]] {
       _valid = false;
       _error = slot.Error();
+      _errcode = slot.ErrorCode();
       return false;
     }
     SDB_ASSERT(!doc_limits::valid(slot.LastDoc()) ||
@@ -296,6 +300,7 @@ class SegmentWriter {
   std::vector<CopiedRows> _copied_rows;
   KeptPart _kept;
   std::string _error;
+  int _errcode = ERRCODE_INTERNAL_ERROR;
   uint64_t _id = 0;
   doc_id_t _docs = 0;
   doc_id_t _batch_first = doc_limits::eof();

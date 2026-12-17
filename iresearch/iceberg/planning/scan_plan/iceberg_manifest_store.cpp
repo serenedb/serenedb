@@ -177,8 +177,8 @@ void IcebergManifestStore::LoadManifestList() {
 					transaction_delete_manifests.push_back(std::move(manifest_list_entry));
 					break;
 				default:
-					throw NotImplementedException("IcebergManifestContentType: %d",
-					                              static_cast<uint8_t>(manifest_list_entry.file.content));
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergManifestContentType: ",
+					                        static_cast<int>(manifest_list_entry.file.content)));
 				}
 			}
 			sequence_number++;
@@ -256,7 +256,8 @@ void IcebergManifestStore::ReadDeleteManifests(const std::vector<idx_t> &manifes
 		auto total_manifest_count = committed_manifest_count + transaction_delete_manifests.size();
 		for (auto manifest_idx : manifest_indexes) {
 			if (manifest_idx >= total_manifest_count) {
-				throw InternalException("Selected delete manifest index %llu is out of bounds", manifest_idx);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Selected delete manifest index ", manifest_idx, " is out of bounds"));
 			}
 			if (manifest_idx >= committed_manifest_count) {
 				continue;
@@ -358,13 +359,15 @@ std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(con
 	auto total_manifest_count = committed_manifest_count + transaction_delete_manifests.size();
 	for (auto manifest_idx : manifest_indexes) {
 		if (manifest_idx >= total_manifest_count) {
-			throw InternalException("Selected delete manifest index %llu is out of bounds", manifest_idx);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Selected delete manifest index ", manifest_idx, " is out of bounds"));
 		}
 
 		if (manifest_idx < committed_manifest_count) {
 			auto &manifest_list_entry = committed_delete_manifests[manifest_idx];
 			if (!manifest_list_entry.HasManifestEntries()) {
-				throw InternalException("Selected delete manifest %llu was not loaded", manifest_idx);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Selected delete manifest ", manifest_idx, " was not loaded"));
 			}
 			auto &manifest_entries = manifest_list_entry.GetManifestEntries();
 			for (idx_t entry_idx = 0; entry_idx < manifest_entries.size(); entry_idx++) {

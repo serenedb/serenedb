@@ -7,19 +7,19 @@ statement ok
 CREATE TABLE smallints AS SELECT i::SMALLINT i FROM (VALUES (-32768), (0), (32767)) tbl(i)
 
 # -> unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM smallints
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM smallints
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM smallints
 
-statement error
+statement error (22003)
 SELECT i::UBIGINT FROM smallints
 
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM smallints WHERE i>=0 ORDER BY i
 
 query
@@ -69,7 +69,7 @@ NULL
 32767
 
 # -> signed
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM smallints ORDER BY i
 
 query
@@ -135,7 +135,7 @@ SELECT i::VARCHAR FROM smallints ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-100000'), ('-32768'), ('0'), ('32767'), ('100000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::SMALLINT FROM strings
 
 query rowsort
@@ -150,7 +150,7 @@ NULL
 NULL
 
 # -> decimal casts
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::SMALLINT FROM smallints ORDER BY i
 
 query
@@ -174,16 +174,16 @@ SELECT i::DECIMAL(38,0)::SMALLINT FROM smallints ORDER BY i
 0
 32767
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::SMALLINT FROM smallints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,5)::SMALLINT FROM smallints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,14)::SMALLINT FROM smallints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,34)::SMALLINT FROM smallints ORDER BY i
 
 query

@@ -24,7 +24,7 @@ statement ok
 SET debug_checkpoint_abort = 'before_header';
 
 
-statement error Checkpoint aborted before header write
+statement error (XX000) Checkpoint aborted before header write
 CHECKPOINT;
 
 

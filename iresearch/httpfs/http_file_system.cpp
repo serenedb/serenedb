@@ -141,9 +141,11 @@ std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path.find('*') != std::string::npos && opener &&
       !Setting(opener, "allow_asterisks_in_http_paths", false)) {
-    throw duckdb::InvalidInputException(
-      "Globs (`*`) for generic HTTP file is are not supported.\nConsider `SET "
-      "allow_asterisks_in_http_paths = true;` to allow this behaviour");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Globs (`*`) for generic HTTP file is are not supported."),
+      ERR_HINT("Consider `SET allow_asterisks_in_http_paths = true;` to allow "
+               "this behaviour"));
   }
   return {duckdb::OpenFileInfo{path}};
 }
@@ -160,7 +162,7 @@ std::unique_ptr<RemoteHandle> HttpFileSystem::CreateHandle(
 
 HfUrl HfUrl::Parse(std::string_view url) {
   if (!absl::StartsWith(url, "hf://")) {
-    throw duckdb::InternalException("Not an hf url");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Not an hf url"));
   }
   HfUrl result;
   const auto type_end = url.find('/', 5);

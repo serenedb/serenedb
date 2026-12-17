@@ -18,7 +18,7 @@ ALTER TABLE t RENAME TO ta
 
 # DUCKDB_ERROR: <REGEX>:.*write-write conflict.*
 connection con2
-statement error
+statement error (55006)
 ALTER TABLE t RENAME TO tb
 
 

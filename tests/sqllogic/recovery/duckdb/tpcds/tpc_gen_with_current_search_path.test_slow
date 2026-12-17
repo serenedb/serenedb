@@ -11,7 +11,7 @@ SET threads = 1;
 statement ok
 CALL dbgen(sf = 0.000001);
 
-statement error already exists
+statement error (42P07) already exists
 CALL dsdgen(sf = 0.000001);
 
 # Same catalog but different schemas: success.

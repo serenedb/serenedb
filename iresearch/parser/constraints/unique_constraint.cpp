@@ -65,7 +65,8 @@ bool UniqueConstraint::HasIndex() const {
 
 LogicalIndex UniqueConstraint::GetIndex() const {
 	if (!HasIndex()) {
-		throw InternalException("UniqueConstraint::GetIndex called on a unique constraint without an index");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("UniqueConstraint::GetIndex called on a unique constraint without an index"));
 	}
 	return index;
 }

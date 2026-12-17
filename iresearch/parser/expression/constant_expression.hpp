@@ -41,8 +41,8 @@ public:
 	DUCKDB_API static std::unique_ptr<ConstantExpression> Integer(int64_t value);
 	DUCKDB_API static std::unique_ptr<ConstantExpression> Number(std::string_view text);
 	DUCKDB_API static std::unique_ptr<ConstantExpression> String(std::string text);
-	DUCKDB_API static std::unique_ptr<ConstantExpression> Hex(std::string text);
-	DUCKDB_API static std::unique_ptr<ConstantExpression> Bit(std::string text);
+	DUCKDB_API static std::unique_ptr<ConstantExpression> Hex(std::string text, QueryLocation location);
+	DUCKDB_API static std::unique_ptr<ConstantExpression> Bit(std::string text, QueryLocation location);
 	DUCKDB_API static std::unique_ptr<ConstantExpression> FromLiteral(Literal literal);
 
 	//! Builds the parsed expression for a value: a literal when it re-binds to the same value, the constructor

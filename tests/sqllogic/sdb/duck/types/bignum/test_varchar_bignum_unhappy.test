@@ -22,19 +22,19 @@ select '+0'::VARINT::TEXT
 ----
 0
 
-statement error
+statement error (22P02)
 select '+-0'::BIGNUM
 ----
 <slt:ignore>Could not convert string '+-0'<slt:ignore>
 
 
-statement error
+statement error (22P02)
 select '-+0'::BIGNUM
 ----
 <slt:ignore>Could not convert string '-+0'<slt:ignore>
 
 
-statement error Could not convert string '-'
+statement error (22P02) Could not convert string '-'
 select '-'::BIGNUM
 
 # as above
@@ -109,13 +109,13 @@ select '-.5'::BIGNUM::TEXT
 ----
 -1
 
-statement error
+statement error (22P02)
 select '.'::BIGNUM
 ----
 <slt:ignore>Could not convert string '.'<slt:ignore>
 
 
-statement error Could not convert string '00-0010'
+statement error (22P02) Could not convert string '00-0010'
 select '00-0010'::BIGNUM
 
 # as above
@@ -142,7 +142,7 @@ select '0010.9'::BIGNUM::TEXT
 ----
 11
 
-statement error Could not convert string ''
+statement error (22P02) Could not convert string ''
 select ''::BIGNUM
 
 # as above
@@ -151,25 +151,25 @@ select (-0)::BIGNUM::TEXT
 ----
 0
 
-statement error Could not convert string 'bla'
+statement error (22P02) Could not convert string 'bla'
 select 'bla'::BIGNUM
 
-statement error Could not convert string '1000bla'
+statement error (22P02) Could not convert string '1000bla'
 select '1000bla'::BIGNUM
 
-statement error
+statement error (22P02)
 select '1000.bla'::BIGNUM
 ----
 <slt:ignore>Could not convert string '1000.bla'<slt:ignore>
 
 
-statement error
+statement error (22P02)
 select '1000...'::BIGNUM
 ----
 <slt:ignore>Could not convert string '1000...'<slt:ignore>
 
 
-statement error
+statement error (22P02)
 select '1000.0.0'::BIGNUM
 ----
 <slt:ignore>Could not convert string '1000.0.0'<slt:ignore>

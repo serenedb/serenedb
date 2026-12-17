@@ -120,7 +120,7 @@ public:
 			mbedtls_sha256_init(&sha256_context);
 			break;
 		default:
-			throw duckdb::InternalException("Unsupported crypto hash function");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported crypto hash function"));
 		}
 	}
 
@@ -161,7 +161,7 @@ public:
 			}
 			return;
 		default:
-			throw duckdb::InternalException("Unsupported crypto hash function");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported crypto hash function"));
 		}
 	}
 
@@ -190,7 +190,7 @@ void MbedTlsWrapper::AESStateMBEDTLSFactory::Hash(duckdb::CryptoHashFunction fun
 		}
 		return;
 	default:
-		throw duckdb::InternalException("Unsupported crypto hash function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported crypto hash function"));
 	}
 }
 
@@ -370,7 +370,9 @@ const mbedtls_cipher_info_t *MbedTlsWrapper::AESStateMBEDTLS::GetCipher(){
 				throw std::runtime_error("Invalid AES key length for CBC");
 			}
 		default:
-				throw duckdb::InternalException("Invalid Encryption/Decryption Cipher: %s", duckdb::EncryptionTypes::CipherToString(metadata->GetCipher()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Invalid Encryption/Decryption Cipher: ",
+				                        duckdb::EncryptionTypes::CipherToString(metadata->GetCipher())));
 	}
 }
 
@@ -408,7 +410,8 @@ void MbedTlsWrapper::AESStateMBEDTLS::GenerateRandomDataInsecure(duckdb::data_pt
 		// To use this insecure MbedTLS random number generator
 		// we double check if force_mbedtls_unsafe is set
 		// such that we do not accidentaly opt-in
-		throw duckdb::InternalException("Insecure random generation called without setting 'force_mbedtls_unsafe' = true");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Insecure random generation called without setting 'force_mbedtls_unsafe' = true"));
 	}
 
 	duckdb::RandomEngine random_engine;
@@ -497,14 +500,14 @@ void MbedTlsWrapper::AESStateMBEDTLS::FinalizeGCM(duckdb::data_ptr_t tag, duckdb
 
 	case duckdb::EncryptionTypes::DECRYPT: {
 		if (mbedtls_cipher_check_tag(context.get(), tag, tag_len)) {
-			throw duckdb::InvalidInputException(
-			    "Computed AES tag differs from read AES tag, are you using the right key?");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION),
+			                ERR_MSG("Computed AES tag differs from read AES tag, are you using the right key?"));
 		}
 		break;
 	}
 
 	default:
-		throw duckdb::InternalException("Unhandled encryption mode %d", static_cast<int>(mode));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unhandled encryption mode ", static_cast<int>(mode)));
 	}
 }
 

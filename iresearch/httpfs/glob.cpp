@@ -58,7 +58,8 @@ bool Throttled(const std::exception_ptr& error) {
 
 void Interrupt(duckdb::optional_ptr<duckdb::ClientContext> context) {
   if (context && context->IsInterrupted()) {
-    throw duckdb::InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG("canceling statement due to user request"));
   }
 }
 

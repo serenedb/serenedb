@@ -68,13 +68,13 @@ SELECT n, typeof(n) FROM upto(2) ORDER BY 1;
 1	INTEGER
 2	INTEGER
 
-statement error OUT and INOUT arguments aren't allowed in TABLE functions
+statement error (42601) OUT and INOUT arguments aren't allowed in TABLE functions
 CREATE FUNCTION bad(a INTEGER, OUT b INTEGER) RETURNS TABLE(c INTEGER) LANGUAGE sql AS 'SELECT 1';
 
-statement error Final statement returns too many columns
+statement error (42P13) Final statement returns too many columns
 CREATE FUNCTION too_wide(OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT 1, 2, 3';
 
-statement error Final statement returns too few columns
+statement error (42P13) Final statement returns too few columns
 CREATE FUNCTION too_narrow(OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT 1';
 
 statement ok

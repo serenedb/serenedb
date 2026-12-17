@@ -104,7 +104,7 @@ DROP JOB IF EXISTS doc_broken;
 statement ok
 CREATE JOB doc_broken AFTER 1 HOUR AS INSERT INTO doc_daily VALUES ('oops', 'not a number');
 
-statement error
+statement error (22P02)
 EXECUTE JOB doc_broken;
 ----
 db error: ERROR: Could not convert string 'not a number' to INT64<slt:ignore>
@@ -265,7 +265,7 @@ statement ok
 CREATE JOB doc_ops.doc_audit AFTER 1 HOUR AS
     INSERT INTO doc_daily SELECT 'audit', count(*) FROM doc_events;
 
-statement error
+statement error (42P01)
 EXECUTE JOB doc_ops.doc_audit;
 ----
 db error: ERROR: Table with name doc_daily does not exist!<slt:ignore>

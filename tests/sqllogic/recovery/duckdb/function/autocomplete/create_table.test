@@ -126,5 +126,5 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TABLE attache
 ----
 abcdefgh.	32
 
-statement error sql_auto_complete first parameter cannot be NULL
+statement error (22004) sql_auto_complete first parameter cannot be NULL
 FROM sql_auto_complete(NULL);

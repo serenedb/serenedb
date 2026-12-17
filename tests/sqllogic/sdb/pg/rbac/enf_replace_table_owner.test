@@ -48,7 +48,7 @@ statement ok
 SET ROLE rto_b;
 
 
-statement error
+statement error (42501)
 CREATE OR REPLACE TABLE rto_t(y INTEGER);
 ----
 db error: ERROR: must be owner of table rto_t

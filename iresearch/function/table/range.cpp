@@ -172,7 +172,7 @@ static std::unique_ptr<LocalTableFunctionState> RangeFunctionLocalInit(Execution
 
 static void ReadRangeParameters(DataChunk &input, RangeFunctionLocalState &state) {
 	if (input.ColumnCount() > 3) {
-		throw InternalException("Unsupported parameter count for range function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported parameter count for range function"));
 	}
 	state.parameters.clear();
 	state.casted_parameters.clear();
@@ -205,7 +205,7 @@ static void GenerateRangeParameters(idx_t row_id, RangeFunctionLocalState &resul
 	}
 	GetParameters(values, result.parameters.size(), result.start, result.end, result.increment);
 	if (result.increment == 0) {
-		throw BinderException("interval cannot be 0!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("interval cannot be 0!"));
 	}
 	result.empty_range = false;
 	if (result.start > result.end && result.increment > 0) {
@@ -568,16 +568,17 @@ static void GenerateRangeDateTimeParameters(DataChunk &input, idx_t row_id, Rang
 
 	// Infinities either cause errors or infinite loops, so just ban them
 	if (!result.start.IsFinite() || !result.end.IsFinite()) {
-		throw BinderException("RANGE with infinite bounds is not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("RANGE with infinite bounds is not supported"));
 	}
 
 	if (result.increment.months == 0 && result.increment.days == 0 && result.increment.micros == 0) {
-		throw BinderException("interval cannot be 0!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("interval cannot be 0!"));
 	}
 	// all elements should point in the same direction
 	if (result.increment.months > 0 || result.increment.days > 0 || result.increment.micros > 0) {
 		if (result.increment.months < 0 || result.increment.days < 0 || result.increment.micros < 0) {
-			throw BinderException("RANGE with composite interval that has mixed signs is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("RANGE with composite interval that has mixed signs is not supported"));
 		}
 		result.greater_than_check = true;
 		if (result.start > result.end) {

@@ -3,84 +3,84 @@ CREATE TABLE tcr (a INT);
 
 
 skipif serenedb
-statement error
+statement error (42704)
 CREATE TABLE tcr_type (v TYPE);
 ----
 db error: ERROR: type "type" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P16)
 CREATE TABLE tcr_type (v TYPE);
 ----
 db error: ERROR: A table cannot be created with a 'TYPE' column
 
 
 skipif serenedb
-statement error
+statement error (42704)
 CREATE TEMP TABLE tcr_temp (v TYPE);
 ----
 db error: ERROR: type "type" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P16)
 CREATE TEMP TABLE tcr_temp (v TYPE);
 ----
 db error: ERROR: A table cannot be created with a 'TYPE' column
 
 
 skipif serenedb
-statement error
+statement error (42704)
 CREATE TABLE tcr_list (v TYPE[]);
 ----
 db error: ERROR: type "type[]" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P16)
 CREATE TABLE tcr_list (v TYPE[]);
 ----
 db error: ERROR: A table cannot be created with a 'TYPE' column
 
 
 skipif serenedb
-statement error
+statement error (42704)
 CREATE TABLE tcr_ctas AS SELECT NULL::TYPE AS v;
 ----
 db error: ERROR: type "type" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P16)
 CREATE TABLE tcr_ctas AS SELECT NULL::TYPE AS v;
 ----
 db error: ERROR: A table cannot be created with a 'TYPE' column
 
 
 skipif serenedb
-statement error
+statement error (42704)
 ALTER TABLE tcr ADD COLUMN v TYPE;
 ----
 db error: ERROR: type "type" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P16)
 ALTER TABLE tcr ADD COLUMN v TYPE;
 ----
 db error: ERROR: A table cannot be created with a 'TYPE' column
 
 
 skipif serenedb
-statement error
+statement error (42704)
 ALTER TABLE tcr ALTER COLUMN a TYPE TYPE USING NULL;
 ----
 db error: ERROR: type "type" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P16)
 ALTER TABLE tcr ALTER COLUMN a TYPE TYPE USING NULL;
 ----
 db error: ERROR: A table cannot be created with a 'TYPE' column
@@ -91,14 +91,14 @@ CREATE TEMP TABLE tcr_tmp (a INT);
 
 
 skipif serenedb
-statement error
+statement error (42704)
 ALTER TABLE tcr_tmp ADD COLUMN v TYPE;
 ----
 db error: ERROR: type "type" does not exist
 
 
 onlyif serenedb
-statement error
+statement error (42P16)
 ALTER TABLE tcr_tmp ADD COLUMN v TYPE;
 ----
 db error: ERROR: A table cannot be created with a 'TYPE' column

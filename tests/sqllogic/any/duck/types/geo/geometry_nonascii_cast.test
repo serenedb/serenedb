@@ -5,10 +5,10 @@ show-column-names false
 # The high-bit bytes of 'ä' (0xC3 0xA4) used to reach tolower/isspace/isalpha
 # as negative chars while parsing the WKT string, which is undefined behavior.
 
-statement error
+statement error (22P02)
 select 'pä int(0 1)'::GEOMETRY
 
-statement error
+statement error (22P02)
 select 'ä POINT(0 1)'::GEOMETRY
 
 # valid geometry still parses

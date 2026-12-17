@@ -8,7 +8,7 @@ statement ok
 INSERT INTO test (i, j) VALUES (1, 2), (2, 3)
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23514)
 INSERT INTO test (i, j) VALUES (100, 2)
 ----
 <REGEX>:.*(new row for relation "test" violates check constraint "test_i_check"|CHECK constraint failed on table "test" with expression CHECK\(\(i < 10\)\)).*
@@ -22,7 +22,7 @@ statement ok
 INSERT INTO test (k, j) VALUES (1, 2), (2, 3)
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23514)
 INSERT INTO test (k, j) VALUES (100, 2)
 ----
 <REGEX>:.*(new row for relation "test" violates check constraint "test_i_check"|CHECK constraint failed on table "test" with expression CHECK\(\(k < 10\)\)).*

@@ -86,7 +86,7 @@ SELECT id, payload, rowid FROM tbl WHERE id = 3;
 # This runs into a write-write conflict on commit and rolls back.
 
 # in serened, of two transactions that change the same rows, the first to commit wins, as its transactions docs say
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update

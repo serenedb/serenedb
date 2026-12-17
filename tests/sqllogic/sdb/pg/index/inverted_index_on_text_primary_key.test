@@ -50,7 +50,7 @@ red fox
 blue fox
 
 
-statement error
+statement error (23505)
 INSERT INTO itpk VALUES ('red fox', 4);
 ----
 db error: ERROR: duplicate key value violates unique constraint "itpk_pkey"

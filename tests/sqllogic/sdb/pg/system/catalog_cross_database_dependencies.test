@@ -57,7 +57,7 @@ statement ok
 CREATE VIEW cxd_v AS SELECT a FROM cxd_db.public.t
 
 
-statement error
+statement error (2BP01)
 DROP TABLE cxd_db.public.t
 ----
 db error: ERROR: cannot drop table t because other objects depend on it
@@ -65,7 +65,7 @@ DETAIL: view cxd_v depends on table t
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE cxd_db.public.t DROP COLUMN a
 ----
 db error: ERROR: cannot drop column a of table t because other objects depend on it
@@ -81,7 +81,7 @@ statement ok
 ALTER TABLE cxd_db.public.t ADD COLUMN c INTEGER
 
 
-statement error
+statement error (2BP01)
 DROP DATABASE cxd_db
 ----
 db error: ERROR: cannot drop database cxd_db because other objects depend on it
@@ -116,7 +116,7 @@ statement ok
 CREATE VIEW cxd_db.public.v_back AS SELECT a FROM ${__DATABASE__}.public.local_t
 
 
-statement error
+statement error (2BP01)
 DROP TABLE local_t
 ----
 db error: ERROR: cannot drop table local_t because other objects depend on it
@@ -140,7 +140,7 @@ statement ok
 CREATE MACRO cxd_m() AS (SELECT count(*) FROM cxd_db.public.m)
 
 
-statement error
+statement error (2BP01)
 DROP TABLE cxd_db.public.m
 ----
 db error: ERROR: cannot drop table m because other objects depend on it
@@ -188,7 +188,7 @@ cxd_owner	o	t
 cxd_reader	a	t
 
 
-statement error
+statement error (2BP01)
 DROP ROLE cxd_reader
 ----
 db error: ERROR: role "cxd_reader" cannot be dropped because some objects depend on it
@@ -207,7 +207,7 @@ statement ok
 ALTER ROLE cxd_owner RENAME TO cxd_owner2
 
 
-statement error
+statement error (2BP01)
 DROP ROLE cxd_owner2
 ----
 db error: ERROR: role "cxd_owner2" cannot be dropped because some objects depend on it
@@ -250,7 +250,7 @@ statement ok
 COPY FROM DATABASE cxd_copy_src TO cxd_copy_dst
 
 
-statement error
+statement error (2BP01)
 DROP TABLE cxd_copy_dst.public.cxd_local
 ----
 db error: ERROR: cannot drop table cxd_local because other objects depend on it
@@ -270,7 +270,7 @@ statement ok
 DROP VIEW cxd_copy_src.public.v_remote
 
 
-statement error
+statement error (2BP01)
 DROP TABLE cxd_db.public.cxd_remote
 ----
 db error: ERROR: cannot drop table cxd_remote because other objects depend on it
@@ -313,7 +313,7 @@ REVOKE SELECT ON cxd_db.public.cxd_conflict FROM cxd_grantee
 
 
 connection default
-statement error
+statement error (40001)
 GRANT INSERT ON cxd_db.public.cxd_conflict TO cxd_grantee
 ----
 db error: ERROR: could not serialize access due to concurrent update of "cxd_conflict"
@@ -349,7 +349,7 @@ DROP TABLE cxd_db.public.cxd_race
 
 
 connection cxd_c1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cxd_race" has been deleted
@@ -376,7 +376,7 @@ CREATE VIEW cxd_race_v AS SELECT a FROM cxd_db.public.cxd_race
 
 
 connection cxd_c1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "cxd_race" because a dependency was created after the transaction started
@@ -420,7 +420,7 @@ statement ok
 INSERT INTO cxd_def (a) VALUES (1)
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE cxd_db.public.cxd_seq
 ----
 db error: ERROR: cannot drop sequence cxd_seq because other objects depend on it
@@ -428,7 +428,7 @@ DETAIL: default value for column id of table cxd_def depends on sequence cxd_seq
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 DROP DATABASE cxd_db
 ----
 db error: ERROR: cannot drop database cxd_db because other objects depend on it
@@ -452,7 +452,7 @@ statement ok
 ALTER TABLE cxd_def ALTER COLUMN id SET DEFAULT nextval('cxd_db.public.cxd_seq2')
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE cxd_db.public.cxd_seq2
 ----
 db error: ERROR: cannot drop sequence cxd_seq2 because other objects depend on it
@@ -483,7 +483,7 @@ statement ok
 CREATE TABLE cxd_typed (m cxd_db.public.cxd_mood)
 
 
-statement error
+statement error (2BP01)
 DROP TYPE cxd_db.public.cxd_mood
 ----
 db error: ERROR: cannot drop type cxd_mood because other objects depend on it
@@ -550,7 +550,7 @@ a
 1
 
 
-statement error
+statement error (2BP01)
 DROP VIEW cxd_db.public.cxd_same
 ----
 db error: ERROR: cannot drop view cxd_same because other objects depend on it
@@ -566,7 +566,7 @@ statement ok
 DROP VIEW cxd_db.public.cxd_same
 
 
-statement error
+statement error (0A000)
 DETACH cxd_db
 ----
 db error: ERROR: cannot detach database "cxd_db", use DROP DATABASE

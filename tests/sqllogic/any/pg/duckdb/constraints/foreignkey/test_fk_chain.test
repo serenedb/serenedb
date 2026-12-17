@@ -25,13 +25,13 @@ statement ok
 INSERT INTO t4 VALUES (1)
 
 # insert
-statement error
+statement error (23503)
 INSERT INTO t2 VALUES (5)
 
-statement error
+statement error (23503)
 INSERT INTO t3 VALUES (4)
 
-statement error
+statement error (23503)
 INSERT INTO t4 VALUES (3)
 
 statement ok
@@ -44,13 +44,13 @@ statement ok
 INSERT INTO t4 VALUES (2)
 
 # delete
-statement error
+statement error (23503)
 DELETE FROM t1 WHERE i1=4
 
-statement error
+statement error (23503)
 DELETE FROM t2 WHERE i2=3
 
-statement error
+statement error (23503)
 DELETE FROM t3 WHERE i3=2
 
 statement ok
@@ -63,13 +63,13 @@ statement ok
 DELETE FROM t4 WHERE i4=2
 
 # drop table
-statement error
+statement error (2BP01)
 DROP TABLE t1;
 
-statement error
+statement error (2BP01)
 DROP TABLE t2;
 
-statement error
+statement error (2BP01)
 DROP TABLE t3;
 
 statement ok

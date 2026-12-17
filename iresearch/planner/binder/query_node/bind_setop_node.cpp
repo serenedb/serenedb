@@ -19,6 +19,19 @@
 
 namespace duckdb {
 
+QueryLocation Binder::SelectListLocation(const QueryNode &node, idx_t index) {
+	switch (node.type) {
+	case QueryNodeType::SELECT_NODE: {
+		auto &select_list = node.Cast<SelectNode>().select_list;
+		return index < select_list.size() ? select_list[index]->GetQueryLocation() : QueryLocation();
+	}
+	case QueryNodeType::SET_OPERATION_NODE:
+		return SelectListLocation(*node.Cast<SetOperationNode>().children[0], index);
+	default:
+		return QueryLocation();
+	}
+}
+
 struct SetOpAliasGatherer {
 public:
 	explicit SetOpAliasGatherer(SelectBindState &bind_state_p) : bind_state(bind_state_p) {
@@ -96,7 +109,8 @@ void SetOpAliasGatherer::GatherSetOpAliases(SetOperationType setop_type, const s
 				auto &col_name = child_names[col_idx];
 				auto entry = reorder_map.find(col_name);
 				if (entry == reorder_map.end()) {
-					throw InternalException("SetOp - Column name not found in reorder_map in UNION BY NAME");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("SetOp - Column name not found in reorder_map in UNION BY NAME"));
 				}
 				new_reorder_idx.push_back(entry->second);
 			}
@@ -138,10 +152,10 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		for (idx_t i = 0; i < child_names.size(); ++i) {
 			auto &col_name = child_names[i];
 			if (node_name_map.find(col_name) != node_name_map.end()) {
-				throw BinderException(
-				    "UNION (ALL) BY NAME operation doesn't support duplicate names in the SELECT list - "
-				    "the name \"%s\" occurs multiple times",
-				    col_name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				                ERR_MSG("UNION (ALL) BY NAME operation doesn't support duplicate names in the SELECT list "
+				                        "- the name \"",
+				                        col_name.GetIdentifierName(), "\" occurs multiple times"));
 			}
 			if (global_name_set.find(col_name) == global_name_set.end()) {
 				// column is not yet present in the result
@@ -360,11 +374,12 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 	// all children have an independent BindContext and Binder
 	result.setop_index = GenerateTableIndex();
 	if (statement.children.size() < 2) {
-		throw InternalException("Set Operations must have at least 2 children");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Set Operations must have at least 2 children"));
 	}
 	if (statement.children.size() != 2 && statement.setop_type != SetOperationType::UNION &&
 	    statement.setop_type != SetOperationType::UNION_BY_NAME) {
-		throw InternalException("Set Operation type must have exactly 2 children - except for UNION/UNION_BY_NAME");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Set Operation type must have exactly 2 children - except for UNION/UNION_BY_NAME"));
 	}
 	for (auto &child : statement.children) {
 		auto child_binder = Binder::CreateBinder(context, this);
@@ -383,8 +398,10 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 		auto result_columns = result.bound_children[0].types.size();
 		for (idx_t i = 1; i < result.bound_children.size(); ++i) {
 			if (result.bound_children[i].types.size() != result_columns) {
-				throw BinderException("Set operations can only apply to expressions with the "
-				                      "same number of result columns");
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				    ERR_MSG("Set operations can only apply to expressions with the same number of result columns"),
+				    CURSOR_POS(SelectListLocation(*statement.children[i])));
 			}
 		}
 

@@ -5,19 +5,19 @@ show-column-names false
 statement ok
 CREATE TABLE integers(i integer, j integer, k BOOLEAN)
 
-statement error
+statement error (0A000)
 CREATE INDEX ON integers(i)
 ----
 <REGEX>:.*provide an index name.*
 
 
-statement error
+statement error (0A000)
 CREATE INDEX i_index ON integers(i COLLATE "NOCASE")
 ----
 <REGEX>:.*Index with collation not supported yet.*
 
 
-statement error
+statement error (0A000)
 CREATE INDEX i_index ON integers(i COLLATE "de_DE")
 ----
 <REGEX>:.*Index with collation not supported yet.*
@@ -32,11 +32,11 @@ CREATE INDEX i_index ON integers using blabla(i)
 
 # DUCKDB_ERROR: <REGEX>:.*Unknown index type.*
 skipif duckdb
-statement error
+statement error (42704)
 CREATE INDEX i_index ON integers using blabla(i)
 
 
-statement error
+statement error (42703)
 CREATE INDEX i_index ON integers(f)
 ----
 <REGEX>:.*does not have a column.*
@@ -51,7 +51,7 @@ statement ok
 create index i_index on lists(l);
 
 # serened built i_index above
-statement error
+statement error (42P07)
 create index i_index on lists(id, l);
 ----
 db error: ERROR: relation "i_index" already exists
@@ -59,7 +59,7 @@ db error: ERROR: relation "i_index" already exists
 
 # index on constant columns
 # serened built i_index above
-statement error
+statement error (42P07)
 create index i_index on integers(('hello'));
 ----
 db error: ERROR: relation "i_index" already exists

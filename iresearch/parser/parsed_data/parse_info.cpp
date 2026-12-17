@@ -55,8 +55,9 @@ std::string_view ParseInfo::TypeToString(CatalogType type) {
 	case CatalogType::FOREIGN_DATA_WRAPPER_ENTRY:
 		return "FOREIGN DATA WRAPPER";
 	default:
-		throw InternalException("ParseInfo::TypeToString for CatalogType with type: %s not implemented",
-		                        magic_enum::enum_name(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ParseInfo::TypeToString for CatalogType with type: ", magic_enum::enum_name(type),
+		                        " not implemented"));
 	}
 }
 

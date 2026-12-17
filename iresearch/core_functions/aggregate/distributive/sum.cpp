@@ -258,7 +258,7 @@ struct HugeintSumOperation
 };
 
 std::unique_ptr<FunctionData> SumNoOverflowBind(BindAggregateFunctionInput &input) {
-	throw BinderException("sum_no_overflow is for internal use only!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("sum_no_overflow is for internal use only!"));
 }
 
 void SumNoOverflowSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
@@ -280,7 +280,7 @@ std::unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserialize
 	FunctionBinder binder(context);
 	auto logical = binder.ResolveFunction(entry.functions.GetFunctionByArguments(context, argument_types), arguments);
 	if (logical.second || (!return_type.IsAggregateState() && logical.first.GetReturnType() != return_type)) {
-		throw SerializationException("Cannot reconstruct the logical sum signature");
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Cannot reconstruct the logical sum signature"));
 	}
 	logical.first.ReplaceImplementation(function);
 	function = std::move(logical.first);
@@ -313,7 +313,7 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
 		return function;
 	}
 	default:
-		throw BinderException("Unsupported internal type for sum_no_overflow");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported internal type for sum_no_overflow"));
 	}
 }
 
@@ -361,7 +361,7 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundA
 		max_positive = NumericStats::GetMaxUnsafe<hugeint_t>(numeric_stats);
 		break;
 	default:
-		throw InternalException("Unsupported type for propagate sum stats");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for propagate sum stats"));
 	}
 
 	const auto max_card = Hugeint::Convert(input.node_stats->max_cardinality);
@@ -438,7 +438,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
 		return function;
 	}
 	default:
-		throw InternalException("Unimplemented sum aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented sum aggregate"));
 	}
 }
 

@@ -13,7 +13,7 @@ Serialization Error: Failed to deserialize query node: missing select list expre
 
 # DUCKDB_ERROR: Serialization Error: Failed to deserialize query node: missing select list expression
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[null,{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"value":{"type":{"id":"INTEGER","type_info":null},"is_null":false,"value":42}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);

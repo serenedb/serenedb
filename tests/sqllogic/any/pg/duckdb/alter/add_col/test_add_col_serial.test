@@ -26,16 +26,16 @@ id
 3
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO t VALUES (40, NULL)
 ----
 <REGEX>:.*(null value in column "id" of relation "t" violates not-null constraint|NOT NULL constraint failed: t\.id).*
 
 
-statement error multiple default values specified for column "bad" of table "t"
+statement error (42601) multiple default values specified for column "bad" of table "t"
 ALTER TABLE t ADD COLUMN bad serial DEFAULT 5
 
-statement error conflicting NULL/NOT NULL declarations for column "bad" of table "t"
+statement error (42601) conflicting NULL/NOT NULL declarations for column "bad" of table "t"
 ALTER TABLE t ADD COLUMN bad serial NULL
 
 statement ok

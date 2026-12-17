@@ -1,5 +1,5 @@
 #include "iresearch/execution/operator/csv_scanner/csv_file_handle.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -101,14 +101,13 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 	} else {
 		try {
 			bytes_read = encoder.Encode(*file_handle, static_cast<char *>(buffer), nr_bytes);
-		} catch (const InvalidInputException &ex) {
-			const ErrorData error(ex);
-			const auto reason = error.ExtraInfo().find("encoding_error");
-			if (reason == error.ExtraInfo().end()) {
+		} catch (const irs::SqlException &ex) {
+			const auto &error = ex.Error();
+			if (error.errcode != ERRCODE_CHARACTER_NOT_IN_REPERTOIRE || error.errdetail.empty()) {
 				throw;
 			}
 			ThrowCopyError("22021", absl::StrCat("invalid byte sequence for encoding \"",
-			                                     CopyEncodingTitle(encoder.encoding_name), "\": ", reason->second));
+			                                     CopyEncodingTitle(encoder.encoding_name), "\": ", error.errdetail));
 		}
 	}
 	if (!finished) {

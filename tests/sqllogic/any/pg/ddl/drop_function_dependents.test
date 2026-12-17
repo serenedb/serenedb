@@ -34,31 +34,31 @@ statement ok
 CREATE TABLE dfd_t (id int, a int);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error (42883) (?i)function.* dfd_missing.* does not exist
 CREATE INDEX dfd_missing_idx ON dfd_t ((dfd_missing(a)));
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error (42883) (?i)function.* dfd_missing.* does not exist
 CREATE INDEX dfd_missing_pidx ON dfd_t (a) WHERE dfd_missing(a) > 0;
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error (42883) (?i)function.* dfd_missing.* does not exist
 ALTER TABLE dfd_t ADD COLUMN b int DEFAULT dfd_missing(1);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error (42883) (?i)function.* dfd_missing.* does not exist
 ALTER TABLE dfd_t ALTER COLUMN a SET DEFAULT dfd_missing(1);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error (42883) (?i)function.* dfd_missing.* does not exist
 ALTER TABLE dfd_t ADD CONSTRAINT dfd_missing_chk CHECK (dfd_missing(a) > 0);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error (42883) (?i)function.* dfd_missing.* does not exist
 ALTER TABLE dfd_t ALTER COLUMN a TYPE bigint USING dfd_missing(a);
 
 
-statement error (?i)function.* dfd_missing.* does not exist
+statement error (42883) (?i)function.* dfd_missing.* does not exist
 CREATE TABLE dfd_t2 (a int DEFAULT dfd_missing(1));
 
 
@@ -94,7 +94,7 @@ statement ok
 ALTER TABLE dfd_d ALTER COLUMN c SET DEFAULT dfd_conv(3);
 
 
-statement error (?i)cannot drop .*dfd_conv.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*dfd_conv.* because .* depend on it
 DROP FUNCTION dfd_conv(int);
 
 
@@ -137,11 +137,11 @@ statement ok
 ALTER TABLE dfd_c ADD CONSTRAINT dfd_c_chk CHECK (dfd_pos(a));
 
 
-statement error (?i)cannot drop .*dfd_pos.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*dfd_pos.* because .* depend on it
 DROP FUNCTION dfd_pos(int);
 
 
-statement error (?i)check constraint
+statement error (23514) (?i)check constraint
 INSERT INTO dfd_c VALUES (1, -1);
 
 
@@ -168,7 +168,7 @@ statement ok
 INSERT INTO dfd_g (id, a) VALUES (1, 1);
 
 
-statement error (?i)cannot drop .*dfd_gen.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*dfd_gen.* because .* depend on it
 DROP FUNCTION dfd_gen(int);
 
 
@@ -195,11 +195,11 @@ statement ok
 CREATE INDEX dfd_i_pred ON dfd_i (a) WHERE dfd_pred(a) > 0;
 
 
-statement error (?i)cannot drop .*dfd_idx.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*dfd_idx.* because .* depend on it
 DROP FUNCTION dfd_idx(int);
 
 
-statement error (?i)cannot drop .*dfd_pred.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*dfd_pred.* because .* depend on it
 DROP FUNCTION dfd_pred(int);
 
 
@@ -253,11 +253,11 @@ statement ok
 RESET search_path;
 
 
-statement error (?i)cannot drop .*dfd_far.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*dfd_far.* because .* depend on it
 DROP FUNCTION dfd_s.dfd_far(int);
 
 
-statement error (?i)cannot drop .*dfd_s.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*dfd_s.* because .* depend on it
 DROP SCHEMA dfd_s;
 
 

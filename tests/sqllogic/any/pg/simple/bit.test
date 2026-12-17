@@ -69,7 +69,7 @@ bit_xor	int_xor	bigint_xor
 1100	6	-2
 
 
-statement error (cannot XOR bit strings of different sizes|Cannot XOR bit strings of different sizes)
+statement error (22026) (cannot XOR bit strings of different sizes|Cannot XOR bit strings of different sizes)
 SELECT B'10' # B'011';
 
 
@@ -89,13 +89,13 @@ as_int	ones	octets	hex_len	not_len	shift_len
 0	0	0	0	0	0
 
 
-statement error
+statement error (2202E)
 SELECT get_bit(B'', 0);
 ----
 db error: ERROR: bit index 0 out of valid range (0..-1)
 
 
-statement error
+statement error (2202E)
 SELECT set_bit(B'', 0, 1);
 ----
 db error: ERROR: bit index 0 out of valid range (0..-1)

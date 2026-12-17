@@ -33,7 +33,8 @@ PEGTransformerFactory::TransformCreateTypeComposite(PEGTransformer &transformer,
 	std::vector<std::unique_ptr<ParsedExpression>> struct_children;
 	for (auto &col : col_id_type_list) {
 		if (!seen.insert(col.first).second) {
-			throw ParserException("column \"%s\" specified more than once", col.first.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("column \"", col.first.GetIdentifierName(), "\" specified more than once"));
 		}
 		auto &type_expr = UnboundType::GetTypeExpression(col.second);
 		auto new_type_expr = type_expr->Copy();

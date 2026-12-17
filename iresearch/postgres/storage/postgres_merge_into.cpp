@@ -80,7 +80,7 @@ std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &
 	case MergeActionType::MERGE_DO_NOTHING:
 		break;
 	default:
-		throw InternalException("Unsupported merge action");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported merge action"));
 	}
 	return result;
 }
@@ -89,7 +89,8 @@ std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &
 PhysicalOperator &PostgresCatalog::PlanMergeInto(ClientContext &context, PhysicalPlanGenerator &planner,
                                                  LogicalMergeInto &op, PhysicalOperator &plan) {
 	if (op.return_chunk) {
-		throw NotImplementedException("RETURNING is not implemented for Postgres yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING is not implemented for Postgres yet"));
 	}
 	std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoOperator>>> actions;
 

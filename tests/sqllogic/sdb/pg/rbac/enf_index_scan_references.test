@@ -74,14 +74,14 @@ SET search_path TO eisr_hidden, public;
 
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
-statement error
+statement error (42P01)
 SELECT a FROM eisr_tucked_i;
 ----
 db error: ERROR: Table with name eisr_tucked_i does not exist!<slt:ignore>
 
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
-statement error
+statement error (42P01)
 SELECT body FROM eisr_docs_i;
 ----
 db error: ERROR: Table with name eisr_docs_i does not exist!<slt:ignore>
@@ -93,7 +93,7 @@ RESET search_path;
 
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
-statement error
+statement error (42P01)
 DESCRIBE eisr_hidden.eisr_tucked;
 ----
 db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist because schema "eisr_hidden" does not exist.

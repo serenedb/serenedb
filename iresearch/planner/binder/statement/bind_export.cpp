@@ -170,7 +170,8 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 	// lookup the format in the catalog
 	auto &copy_function = Catalog::GetBuiltinEntry<CopyFunctionCatalogEntry>(context, Identifier(stmt.info->format));
 	if (!copy_function.function.copy_to_bind && !copy_function.function.plan) {
-		throw NotImplementedException("COPY TO is not supported for FORMAT \"%s\"", stmt.info->format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("COPY TO is not supported for FORMAT \"", stmt.info->format, "\""));
 	}
 
 	// gather a list of all the tables
@@ -202,9 +203,10 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 			}
 			auto &fk = constraint->Cast<ForeignKeyConstraint>();
 			if (fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				throw BinderException("Failed to export database: table %s has a self-referencing foreign key "
-				                      "constraint which is currently not supported for exporting",
-				                      table.name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Failed to export database: table ", SQLQuotedIdentifier::ToString(table.name),
+				                        " has a self-referencing foreign key constraint which is currently not "
+				                        "supported for exporting"));
 			}
 		}
 	}

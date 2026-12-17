@@ -7,19 +7,19 @@ a	b	c	d	e	f	g	h	i	j	k	l	m	n	o	p	q
 $12.35	$12.34	-$12.35	-$1.50	$1,000.00	$1.00	-$1.00	-$1.00	$0.00	$0.00	$1.23	$7.00	$5.00	$5.00	$5.00	$0.01	$0.00
 
 
-statement error
+statement error (22P02)
 SELECT '1 USD'::money;
 ----
 db error: ERROR: invalid input syntax for type money: "1 USD"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT 'abc'::money;
 ----
 db error: ERROR: invalid input syntax for type money: "abc"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT '1e5'::money;
 ----
 db error: ERROR: invalid input syntax for type money: "1e5"<slt:ignore>
@@ -32,19 +32,19 @@ max	min
 $92,233,720,368,547,758.07	-$92,233,720,368,547,758.08
 
 
-statement error
+statement error (22003)
 SELECT '92233720368547758.08'::money;
 ----
 db error: ERROR: value "92233720368547758.08" is out of range for type money<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '-92233720368547758.09'::money;
 ----
 db error: ERROR: value "-92233720368547758.09" is out of range for type money<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '92233720368547758.075'::money;
 ----
 db error: ERROR: value "92233720368547758.075" is out of range for type money<slt:ignore>
@@ -75,61 +75,61 @@ a	b	c
 $2.50	$2.50	$0.40
 
 
-statement error
+statement error (22003)
 SELECT '92233720368547758.07'::money + '0.01'::money;
 ----
 db error: ERROR: money out of range<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '-92233720368547758.08'::money - '0.01'::money;
 ----
 db error: ERROR: money out of range<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '92233720368547758.07'::money * 2;
 ----
 db error: ERROR: money out of range<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '-92233720368547758.08'::money / -1;
 ----
 db error: ERROR: money out of range<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '1'::money * 'NaN'::float8;
 ----
 db error: ERROR: money out of range<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '1'::money * 'Infinity'::float8;
 ----
 db error: ERROR: money out of range<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '1'::money * 1e300::float8;
 ----
 db error: ERROR: money out of range<slt:ignore>
 
 
-statement error
+statement error (22012)
 SELECT '10'::money / 0;
 ----
 db error: ERROR: division by zero<slt:ignore>
 
 
-statement error
+statement error (22012)
 SELECT '10'::money / 0::float8;
 ----
 db error: ERROR: division by zero<slt:ignore>
 
 
-statement error
+statement error (22012)
 SELECT '10'::money / '0'::money;
 ----
 db error: ERROR: division by zero<slt:ignore>
@@ -144,20 +144,20 @@ a	b	c	d	e	f	g	h	i
 12.34	-92233720368547758.08	$12.35	-$12.35	$12.34	$5.00	$5.00	$1.00	$1.50
 
 
-statement error
+statement error (22003)
 SELECT 92233720368547759::int8::money;
 ----
 db error: ERROR: bigint out of range<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT 99999999999999999999.99::numeric(22,2)::money;
 ----
 db error: ERROR: bigint out of range<slt:ignore>
 
 
 skipif serenedb # money casts to json as a number
-statement error
+statement error (42846)
 SELECT '1'::money::json;
 ----
 db error: ERROR: cannot cast type money to json<slt:ignore>
@@ -216,7 +216,7 @@ s	mn	mx	c
 $3.00	-$0.30	$2.20	3
 
 
-statement error
+statement error (22003)
 SELECT sum(x) FROM (VALUES ('92233720368547758.07'::money), ('0.01'::money)) t(x);
 ----
 db error: ERROR: money out of range<slt:ignore>
@@ -323,55 +323,55 @@ a	b	c	d	e	f	g	h	i
 $2.00	$2.00	$2.00	$1.50	$1.50	-$1.00	-$1.00	-$1.00	$3.00
 
 
-statement error
+statement error (22003)
 SELECT '$1'::money * -1e30::float8;
 ----
 db error: ERROR: money out of range
 
 
-statement error
+statement error (22003)
 SELECT '$1'::money * 1e308::float8;
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT '$1'::money * 'Infinity'::float8;
 ----
 db error: ERROR: money out of range
 
 
-statement error
+statement error (22003)
 SELECT '-92233720368547758.08'::money / -1;
 ----
 db error: ERROR: money out of range
 
 
-statement error
+statement error (22003)
 SELECT '92233720368547758070'::money;
 ----
 db error: ERROR: value "92233720368547758070" is out of range for type money
 
 
-statement error
+statement error (22003)
 SELECT '92233720368547759'::money;
 ----
 db error: ERROR: value "92233720368547759" is out of range for type money
 
 
-statement error
+statement error (22003)
 SELECT '92233720368547758.085'::money;
 ----
 db error: ERROR: value "92233720368547758.085" is out of range for type money
 
 
-statement error
+statement error (22P02)
 SELECT '1.2.3'::money;
 ----
 db error: ERROR: invalid input syntax for type money: "1.2.3"
 
 
-statement error
+statement error (22P02)
 SELECT '1.23x'::money;
 ----
 db error: ERROR: invalid input syntax for type money: "1.23x"

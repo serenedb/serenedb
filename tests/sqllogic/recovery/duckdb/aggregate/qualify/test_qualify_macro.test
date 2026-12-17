@@ -43,7 +43,7 @@ SELECT plus1(5)
 statement ok
 DROP MACRO plus1
 
-statement error
+statement error (42883)
 SELECT plus1(2)
 
 # after recreating the macro we can use it again

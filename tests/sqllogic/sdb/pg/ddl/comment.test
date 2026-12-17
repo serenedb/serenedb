@@ -42,7 +42,7 @@ NULL
 
 
 # comment on a non-existent column errors
-statement error
+statement error (42703)
 COMMENT ON COLUMN cmt_t.nope IS 'x';
 ----
 db error: ERROR: Table "cmt_t" does not have a column with name "nope"

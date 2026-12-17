@@ -54,7 +54,7 @@ runs
 
 
 connection other
-statement error
+statement error (42704)
 EXECUTE JOB jtmp_every;
 ----
 db error: ERROR: Job with name jtmp_every does not exist!<slt:ignore>
@@ -104,7 +104,7 @@ session_database
 t
 
 
-statement error
+statement error (42P16)
 CREATE TEMPORARY JOB ${__DATABASE__}.public.jtmp_misplaced AFTER 1 HOUR AS SELECT 1;
 ----
 db error: ERROR: <slt:ignore>can *only* use the "temp" catalog<slt:ignore>

@@ -50,14 +50,14 @@ ALTER ROLE doc_worker RENAME TO doc_worker_renamed;
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: conflicting or redundant options
+statement error (42601) db error: ERROR: conflicting or redundant options
 ALTER ROLE doc_worker_renamed SUPERUSER NOSUPERUSER;
 
 # DOCS_TEST: example_008
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: role "doc_missing" does not exist
+statement error (42704) db error: ERROR: role "doc_missing" does not exist
 ALTER ROLE doc_missing LOGIN;
 
 # DOCS_TEST: example_009

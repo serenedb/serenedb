@@ -27,11 +27,11 @@ c	b	a	d
 3	2	1	4
 
 # column does not exist on left side of join
-statement error
+statement error (42703)
 SELECT * FROM t1 JOIN t2 USING (c)
 
 # column does not exist on right side of join
-statement error
+statement error (42703)
 SELECT * FROM t1 JOIN t2 USING (a)
 
 statement ok

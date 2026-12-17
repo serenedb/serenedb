@@ -60,7 +60,7 @@ static scalar_function_t GetScalarIntegerFunction(PhysicalType type) {
 	case PhysicalType::UINT128:
 		return &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetScalarBinaryFunction: %s", magic_enum::enum_name(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for GetScalarBinaryFunction: ", magic_enum::enum_name(type)));
 	}
 }
 
@@ -326,8 +326,8 @@ std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(BindScalarFunct
 		uint8_t width, scale;
 		auto can_convert = arguments[i]->GetReturnType().GetDecimalProperties(width, scale);
 		if (!can_convert) {
-			throw InternalException("Could not convert type %s to a decimal.",
-			                        arguments[i]->GetReturnType().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Could not convert type ", arguments[i]->GetReturnType().ToString(), " to a decimal."));
 		}
 		if (width > max_width) {
 			max_width = width;
@@ -650,8 +650,8 @@ ScalarFunction AddFunction::GetFunction(const LogicalType &left_type, const Logi
 		break;
 	}
 	// LCOV_EXCL_START
-	throw NotImplementedException("AddFunction for types %s, %s", magic_enum::enum_name(left_type.id()),
-	                              magic_enum::enum_name(right_type.id()));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AddFunction for types ", magic_enum::enum_name(left_type.id()), ", ",
+	                        magic_enum::enum_name(right_type.id())));
 	// LCOV_EXCL_STOP
 }
 
@@ -723,10 +723,14 @@ ScalarFunctionSet OperatorAddFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 template <>
 interval_t NegateOperator::Operation(interval_t input) {
+	if (input.months == NumericLimits<int32_t>::Minimum() || input.days == NumericLimits<int32_t>::Minimum() ||
+	    input.micros == NumericLimits<int64_t>::Minimum()) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("interval out of range"));
+	}
 	interval_t result;
-	result.months = NegateOperator::Operation<int32_t, int32_t>(input.months);
-	result.days = NegateOperator::Operation<int32_t, int32_t>(input.days);
-	result.micros = NegateOperator::Operation<int64_t, int64_t>(input.micros);
+	result.months = -input.months;
+	result.days = -input.days;
+	result.micros = -input.micros;
 	return result;
 }
 
@@ -953,8 +957,8 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &left_type, const
 		break;
 	}
 	// LCOV_EXCL_START
-	throw NotImplementedException("SubtractFun for types %s, %s", magic_enum::enum_name(left_type.id()),
-	                              magic_enum::enum_name(right_type.id()));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SubtractFun for types ", magic_enum::enum_name(left_type.id()), ", ",
+	                        magic_enum::enum_name(right_type.id())));
 	// LCOV_EXCL_STOP
 }
 
@@ -1045,8 +1049,8 @@ std::unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input
 		uint8_t width, scale;
 		auto can_convert = arguments[i]->GetReturnType().GetDecimalProperties(width, scale);
 		if (!can_convert) {
-			throw InternalException("Could not convert type %s to a decimal?",
-			                        arguments[i]->GetReturnType().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Could not convert type ", arguments[i]->GetReturnType().ToString(), " to a decimal?"));
 		}
 		max_width = MaxValue<uint8_t>(width, max_width);
 		result_width += width;
@@ -1054,11 +1058,13 @@ std::unique_ptr<FunctionData> BindDecimalMultiply(BindScalarFunctionInput &input
 	}
 	D_ASSERT(max_width > 0);
 	if (result_scale > Decimal::MAX_WIDTH_DECIMAL) {
-		throw OutOfRangeException(
-		    "Needed scale %d to accurately represent the multiplication result, but this is out of range of the "
-		    "DECIMAL type. Max scale is %d; could not perform an accurate multiplication. Either add a cast to DOUBLE, "
-		    "or add an explicit cast to a decimal with a lower scale.",
-		    result_scale, Decimal::MAX_WIDTH_DECIMAL);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Needed scale ", result_scale,
+		                        " to accurately represent the multiplication result, but this is out of range of the "
+		                        "DECIMAL type. Max scale is ",
+		                        Decimal::MAX_WIDTH_DECIMAL,
+		                        "; could not perform an accurate multiplication. Either add a cast to DOUBLE, or add "
+		                        "an explicit cast to a decimal with a lower scale."));
 	}
 	if (result_width > Decimal::MAX_WIDTH_INT64 && max_width <= Decimal::MAX_WIDTH_INT64 &&
 	    result_scale < Decimal::MAX_WIDTH_INT64) {
@@ -1162,7 +1168,7 @@ double DivideOperator::Operation(double left, double right) {
 template <>
 hugeint_t DivideOperator::Operation(hugeint_t left, hugeint_t right) {
 	if (right.lower == 0 && right.upper == 0) {
-		throw InternalException("Hugeint division by zero!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Hugeint division by zero!"));
 	}
 	return left / right;
 }
@@ -1171,7 +1177,7 @@ template <>
 interval_t DivideOperator::Operation(interval_t left, double right) {
 	interval_t result;
 	if (!TryMultiplyOperator::Operation<interval_t, double, interval_t>(left, 1.0 / right, result)) {
-		throw OutOfRangeException("Overflow in INTERVAL division");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in INTERVAL division"));
 	}
 
 	return result;
@@ -1180,20 +1186,18 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 namespace {
 
 [[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
-	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
-	                            ". Use TRY(...) to return NULL for this expression.");
-	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {
-		throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
-	}
-	throw InvalidInputException(message);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+	                ERR_MSG("Division by zero in expression ", state.expr.ToString(),
+	                        ". Use TRY(...) to return NULL for this expression."));
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left, int64_t right) {
-	throw OutOfRangeException("Overflow in division of %d / %d", left, right);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in division of ", left, " / ", right));
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(hugeint_t left, hugeint_t right) {
-	throw OutOfRangeException("Overflow in division of %s / %s", left.ToString(), right.ToString());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+	                ERR_MSG("Overflow in division of ", left.ToString(), " / ", right.ToString()));
 }
 
 struct BinaryNumericDivideWrapper {
@@ -1304,7 +1308,7 @@ scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
 	case PhysicalType::DOUBLE:
 		return BinaryFloatingPointZeroCheck<double, OP>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetBinaryFunctionZeroCheck");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for GetBinaryFunctionZeroCheck"));
 	}
 }
 
@@ -1512,7 +1516,7 @@ double ModuloOperator::Operation(double left, double right) {
 template <>
 hugeint_t ModuloOperator::Operation(hugeint_t left, hugeint_t right) {
 	if (right.lower == 0 && right.upper == 0) {
-		throw InternalException("Hugeint division by zero!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Hugeint division by zero!"));
 	}
 	return left % right;
 }

@@ -60,53 +60,53 @@ FROM generate_series(1, 5000) g(i);
 a	b	c
 12502500.000	12502500.0000000000	247500.0
 
-statement error (numeric field overflow|Could not cast value 32767 to DECIMAL\(4,0\))
+statement error (22003) (numeric field overflow|Could not cast value 32767 to DECIMAL\(4,0\))
 SELECT s::NUMERIC(4,0) FROM integer_numeric_casts WHERE id = 7;
 
-statement error (numeric field overflow|Could not cast value -32768 to DECIMAL\(4,0\))
+statement error (22003) (numeric field overflow|Could not cast value -32768 to DECIMAL\(4,0\))
 SELECT s::NUMERIC(4,0) FROM integer_numeric_casts WHERE id = 8;
 
-statement error (numeric field overflow|Could not cast value 2147483647 to DECIMAL\(9,0\))
+statement error (22003) (numeric field overflow|Could not cast value 2147483647 to DECIMAL\(9,0\))
 SELECT i::NUMERIC(9,0) FROM integer_numeric_casts WHERE id = 7;
 
-statement error (numeric field overflow|Could not cast value -2147483648 to DECIMAL\(9,0\))
+statement error (22003) (numeric field overflow|Could not cast value -2147483648 to DECIMAL\(9,0\))
 SELECT i::NUMERIC(9,0) FROM integer_numeric_casts WHERE id = 8;
 
-statement error (numeric field overflow|Could not cast value 9223372036854775807 to DECIMAL\(18,0\))
+statement error (22003) (numeric field overflow|Could not cast value 9223372036854775807 to DECIMAL\(18,0\))
 SELECT b::NUMERIC(18,0) FROM integer_numeric_casts WHERE id = 7;
 
-statement error (numeric field overflow|Could not cast value -9223372036854775808 to DECIMAL\(18,0\))
+statement error (22003) (numeric field overflow|Could not cast value -9223372036854775808 to DECIMAL\(18,0\))
 SELECT b::NUMERIC(18,0) FROM integer_numeric_casts WHERE id = 8;
 
-statement error (numeric field overflow|Could not cast value 32767 to DECIMAL\(6,2\))
+statement error (22003) (numeric field overflow|Could not cast value 32767 to DECIMAL\(6,2\))
 SELECT s::NUMERIC(6,2) FROM integer_numeric_casts WHERE id = 7;
 
-statement error (numeric field overflow|Could not cast value -2147483648 to DECIMAL\(12,3\))
+statement error (22003) (numeric field overflow|Could not cast value -2147483648 to DECIMAL\(12,3\))
 SELECT i::NUMERIC(12,3) FROM integer_numeric_casts WHERE id = 8;
 
-statement error (numeric field overflow|Could not cast value 9223372036854775807 to DECIMAL\(20,2\))
+statement error (22003) (numeric field overflow|Could not cast value 9223372036854775807 to DECIMAL\(20,2\))
 SELECT b::NUMERIC(20,2) FROM integer_numeric_casts ORDER BY id;
 
-statement error (numeric field overflow|Could not cast value 10000 to DECIMAL\(4,0\))
+statement error (22003) (numeric field overflow|Could not cast value 10000 to DECIMAL\(4,0\))
 SELECT 10000::SMALLINT::NUMERIC(4,0);
 
-statement error (numeric field overflow|Could not cast value -10000 to DECIMAL\(4,0\))
+statement error (22003) (numeric field overflow|Could not cast value -10000 to DECIMAL\(4,0\))
 SELECT (-10000)::SMALLINT::NUMERIC(4,0);
 
-statement error (numeric field overflow|Could not cast value 1000000000 to DECIMAL\(9,0\))
+statement error (22003) (numeric field overflow|Could not cast value 1000000000 to DECIMAL\(9,0\))
 SELECT 1000000000::INTEGER::NUMERIC(9,0);
 
-statement error (numeric field overflow|Could not cast value 1000000000000000000 to DECIMAL\(18,0\))
+statement error (22003) (numeric field overflow|Could not cast value 1000000000000000000 to DECIMAL\(18,0\))
 SELECT 1000000000000000000::BIGINT::NUMERIC(18,0);
 
-statement error (numeric field overflow|Could not cast value -1000000000000000000 to DECIMAL\(18,0\))
+statement error (22003) (numeric field overflow|Could not cast value -1000000000000000000 to DECIMAL\(18,0\))
 SELECT (-1000000000000000000)::BIGINT::NUMERIC(18,0);
 
-statement error (numeric field overflow|Could not cast value 100 to DECIMAL\(4,2\))
+statement error (22003) (numeric field overflow|Could not cast value 100 to DECIMAL\(4,2\))
 SELECT 100::SMALLINT::NUMERIC(4,2);
 
-statement error (numeric field overflow|Could not cast value -100 to DECIMAL\(4,2\))
+statement error (22003) (numeric field overflow|Could not cast value -100 to DECIMAL\(4,2\))
 SELECT (-100)::SMALLINT::NUMERIC(4,2);
 
-statement error (numeric field overflow|Could not cast value 1 to DECIMAL\(3,3\))
+statement error (22003) (numeric field overflow|Could not cast value 1 to DECIMAL\(3,3\))
 SELECT 1::SMALLINT::NUMERIC(3,3);

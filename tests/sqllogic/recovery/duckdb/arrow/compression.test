@@ -120,19 +120,19 @@ SELECT count(*) FROM (SELECT * FROM test EXCEPT ALL SELECT * FROM read_arrow('${
 endloop
 
 # Option errors
-statement error Unsupported COMPRESSION 'snappy' for Arrow IPC, expected one of: uncompressed, lz4_frame, lz4, zstd, zstandard
+statement error (22023) Unsupported COMPRESSION 'snappy' for Arrow IPC, expected one of: uncompressed, lz4_frame, lz4, zstd, zstandard
 COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'snappy');
 
-statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+statement error (0A000) COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
 COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION_LEVEL 3);
 
-statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+statement error (0A000) COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
 COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'uncompressed', COMPRESSION_LEVEL 3);
 
-statement error Compression level for zstd must be between
+statement error (22023) Compression level for zstd must be between
 COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'zstd', COMPRESSION_LEVEL 1000);
 
-statement error Compression level for lz4 must be between -65536 and 12
+statement error (22023) Compression level for lz4 must be between -65536 and 12
 COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'lz4', COMPRESSION_LEVEL 13);
 
 # Negative lz4 levels select an acceleration and are valid

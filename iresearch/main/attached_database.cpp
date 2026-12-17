@@ -132,12 +132,13 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
 	optional_ptr<StorageExtensionInfo> storage_info = storage_extension->storage_info.get();
 	catalog = storage_extension->attach(storage_info, context, *this, name.GetIdentifierName(), info, options);
 	if (!catalog) {
-		throw InternalException("AttachedDatabase - attach function did not return a catalog");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("AttachedDatabase - attach function did not return a catalog"));
 	}
 	transaction_manager = storage_extension->create_transaction_manager(storage_info, *this, *catalog);
 	if (!transaction_manager) {
-		throw InternalException(
-		    "AttachedDatabase - create_transaction_manager function did not return a transaction manager");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("AttachedDatabase - create_transaction_manager function did not return a transaction manager"));
 	}
 	attach_options = options.options;
 	internal = true;
@@ -227,7 +228,7 @@ void AttachedDatabase::FinalizeLoad(optional_ptr<ClientContext> context) {
 }
 
 static void ThrowNoCatalog() {
-	throw CatalogException("this instance has no catalog: it runs no SQL");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("this instance has no catalog: it runs no SQL"));
 }
 
 Catalog &AttachedDatabase::GetCatalog() {

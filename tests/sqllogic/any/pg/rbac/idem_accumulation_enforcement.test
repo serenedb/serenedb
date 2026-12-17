@@ -45,7 +45,7 @@ f	f
 
 onlyif postgres
 connection c_gul user=idem_gul password=idem_gul_pw
-statement error
+statement error (42501)
 SELECT * FROM idem_kostyatable;
 ----
 db error: ERROR: permission denied for table idem_kostyatable<slt:ignore>
@@ -53,7 +53,7 @@ db error: ERROR: permission denied for table idem_kostyatable<slt:ignore>
 
 skipif postgres
 connection c_gul user=idem_gul password=idem_gul_pw
-statement error
+statement error (42P01)
 SELECT * FROM idem_kostyatable;
 ----
 db error: ERROR: Table with name idem_kostyatable does not exist!<slt:ignore>
@@ -89,7 +89,7 @@ n
 
 
 connection c_gul user=idem_gul password=idem_gul_pw
-statement error
+statement error (42501)
 INSERT INTO idem_kostyatable VALUES (3, 'pudge');
 ----
 db error: ERROR: permission denied for table idem_kostyatable<slt:ignore>
@@ -127,7 +127,7 @@ n
 # DELETE was never granted: the real delete is denied even though SELECT and
 # INSERT accumulated.
 connection c_gul user=idem_gul password=idem_gul_pw
-statement error
+statement error (42501)
 DELETE FROM idem_kostyatable WHERE id = 1;
 ----
 db error: ERROR: permission denied for table idem_kostyatable<slt:ignore>
@@ -179,7 +179,7 @@ f	t
 
 
 connection c_gul user=idem_gul password=idem_gul_pw
-statement error
+statement error (42501)
 SELECT * FROM idem_kostyatable;
 ----
 db error: ERROR: permission denied for table idem_kostyatable<slt:ignore>

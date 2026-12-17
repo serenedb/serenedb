@@ -14,7 +14,8 @@
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name_set.hpp"
@@ -153,11 +154,14 @@ public:
 
 	//! Gets a binding of the specified name. Returns a nullptr and sets the out_error if the binding could not be
 	//! found.
-	optional_ptr<Binding> GetBinding(const Identifier &name, ErrorData &out_error);
+	optional_ptr<Binding> GetBinding(const Identifier &name, ErrorData &out_error,
+	                                 QueryLocation location = QueryLocation());
 
-	optional_ptr<Binding> GetBinding(const BindingAlias &alias, ErrorData &out_error);
+	optional_ptr<Binding> GetBinding(const BindingAlias &alias, ErrorData &out_error,
+	                                 QueryLocation location = QueryLocation());
 
-	optional_ptr<Binding> GetBinding(const BindingAlias &alias, const Identifier &column_name, ErrorData &out_error);
+	optional_ptr<Binding> GetBinding(const BindingAlias &alias, const Identifier &column_name, ErrorData &out_error,
+	                                 QueryLocation location = QueryLocation());
 
 	optional_ptr<Binding> GetBinding(TableIndex index);
 
@@ -166,7 +170,8 @@ public:
 
 private:
 	void AddBinding(std::unique_ptr<Binding> binding);
-	static std::string AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings);
+	static irs::pg::SqlErrorData AmbiguityError(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings,
+	                                            QueryLocation location);
 
 public:
 	//! Starts a new top-level FROM item (the operands of an implicit, i.e. comma, cross join). `SELECT *`

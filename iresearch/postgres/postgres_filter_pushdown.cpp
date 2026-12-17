@@ -20,7 +20,7 @@ static std::string WriteDistinctFrom(ExpressionType distinct_type, std::string_v
 	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 		return absl::StrCat(column_name, " IS NOT DISTINCT FROM ", constant_string);
 	default:
-		throw InvalidInputException("Unsupported DISTINCT FROM comparion type: %s", magic_enum::enum_name(distinct_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported DISTINCT FROM comparion type: ", magic_enum::enum_name(distinct_type)));
 	}
 }
 
@@ -244,10 +244,11 @@ std::string PostgresFilterPushdown::TransformFilters(const std::vector<column_t>
 			if (table_scan::FilterUtil::IsInternalFilter(filter)) {
 				continue;
 			}
-			throw NotImplementedException(
-			    "Unsupported filter pushdown, use 'pg_experimental_filter_pushdown=FALSE' to disable pushdowns."
-			    " Problematic filter: \"%s\"",
-			    table_scan::FilterUtil::ToString(filter));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			    ERR_MSG("Unsupported filter pushdown, use 'pg_experimental_filter_pushdown=FALSE' to disable pushdowns."
+			            " Problematic filter: \"",
+			            table_scan::FilterUtil::ToString(filter), "\""));
 		}
 		absl::StrAppend(&result, result.empty() ? "" : " AND ", filter_text);
 	}

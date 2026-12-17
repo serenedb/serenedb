@@ -11,7 +11,7 @@ query
 from sdb_logs
 ----
 
-statement error Pragma Function with name "enable_logging" does not exist, but a table function with the same name exists, try
+statement error (42809) Pragma Function with name "enable_logging" does not exist, but a table function with the same name exists, try
 PRAGMA enable_logging;
 
 statement ok

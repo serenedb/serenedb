@@ -224,7 +224,7 @@ void RegisterPositionFunctions(duckdb::BuiltinFunctions& loader) {
 void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
   // Pin GEOMETRY signatures to CRS84 so DuckDB's bind-time geo cast rules
   // apply: matching-CRS values pass through unchanged (CRS metadata
-  // preserved), cross-CRS values throw BinderException, bare-GEOMETRY values
+  // preserved), cross-CRS values are rejected, bare-GEOMETRY values
   // reinterpret to CRS84. Without the pin, the bind cast to bare GEOMETRY
   // would silently strip CRS metadata before the filter builder can
   // validate it.

@@ -42,7 +42,7 @@ int64_t PipeFile::WriteChunk(void *buffer, int64_t nr_bytes) {
 } // namespace
 
 void PipeFileSystem::Reset(FileHandle &handle) {
-	throw InternalException("Cannot reset pipe file system");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot reset pipe file system"));
 }
 
 int64_t PipeFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {

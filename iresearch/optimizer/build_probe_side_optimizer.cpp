@@ -96,7 +96,7 @@ static void FlipChildren(LogicalOperator &op) {
 		return;
 	}
 	default:
-		throw InternalException("Flipping children, but children were not flipped");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Flipping children, but children were not flipped"));
 	}
 }
 

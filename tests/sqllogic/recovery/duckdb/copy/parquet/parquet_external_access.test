@@ -13,54 +13,54 @@ statement ok
 SET enable_external_access=false;
 
 # we cannot read parquet files
-statement error
+statement error (42501)
 SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet'
 ----
 <REGEX>:.*Cannot access file.*
 
 
 # or their metadata
-statement error
+statement error (42501)
 SELECT * FROM parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet')
 ----
 <REGEX>:.*Cannot access file.*
 
 
-statement error
+statement error (42501)
 SELECT * FROM parquet_schema('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet')
 ----
 <REGEX>:.*Cannot access file.*
 
 
 # also not in a list
-statement error
+statement error (42501)
 SELECT * FROM parquet_scan(['${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet'])
 ----
 <REGEX>:.*Cannot access file.*
 
 
 # neither can we glob
-statement error
+statement error (42501)
 SELECT * FROM glob('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet')
 ----
 <REGEX>:.*Cannot access file.*
 
 
 # or copy to/from...
-statement error
+statement error (42501)
 COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet'
 ----
 <REGEX>:.*Cannot access file.*
 
 
-statement error
+statement error (42501)
 COPY lineitem TO '${__TEST_DIR__}/lineitem.parquet'
 ----
 <REGEX>:.*Cannot access file.*
 
 
 # we also can't just enable external access again
-statement error
+statement error (55P02)
 SET enable_external_access=true;
 ----
 <REGEX>:.*Cannot enable external access while database is running.*

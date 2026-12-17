@@ -14,25 +14,25 @@ BEGIN;
 
 
 # A real error aborts the block (the message itself differs across engines).
-statement error
+statement error (42P01)
 SELECT * FROM no_such_table_abort;
 
 
 # An ordinary statement is refused with 25P02.
-statement error
+statement error (25P02)
 SELECT 1;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 # PREPARE and DEALLOCATE are refused too (the regressed cases).
-statement error
+statement error (25P02)
 PREPARE pabort AS SELECT 1;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
-statement error
+statement error (25P02)
 DEALLOCATE ALL;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -55,7 +55,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (42P01)
 SELECT * FROM no_such_table_abort;
 
 

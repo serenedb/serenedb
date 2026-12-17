@@ -11,11 +11,13 @@ namespace duckdb {
 
 static void IcebergDeletesScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                         const BoundTableFunction &function) {
-	throw NotImplementedException("IcebergDeletesScan serialization not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("IcebergDeletesScan serialization not implemented"));
 }
 static std::unique_ptr<FunctionData> IcebergDeletesScanDeserialize(Deserializer &deserializer,
                                                               BoundTableFunction &function) {
-	throw NotImplementedException("IcebergDeletesScan deserialization not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("IcebergDeletesScan deserialization not implemented"));
 }
 
 TableFunctionSet IcebergFunctions::GetIcebergDeletesScanFunction(ClientContext &context) {
@@ -26,7 +28,7 @@ TableFunctionSet IcebergFunctions::GetIcebergDeletesScanFunction(ClientContext &
 	auto parquet_scan =
 	    Catalog::GetBuiltinEntry<TableFunctionCatalogEntry>(DatabaseInstance::GetDatabase(context), "parquet_scan");
 	if (!parquet_scan) {
-		throw InvalidInputException("Function with name \"parquet_scan\" not found!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Function with name \"parquet_scan\" not found!"));
 	}
 	auto parquet_scan_copy = parquet_scan->functions;
 
@@ -77,12 +79,13 @@ std::unique_ptr<MultiFileReader> IcebergDeleteFileReader::CreateInstance(const B
 std::shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(ClientContext &context, const std::vector<std::string> &paths,
                                                                   const FileGlobInput &glob_input) {
 	if (!function_info) {
-		throw NotImplementedException("IcebergDeleteFileReader must be called with function info");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergDeleteFileReader must be called with function info"));
 	}
 	auto &iceberg_delete_function_info = function_info->Cast<IcebergDeleteScanInfo>();
 	if (paths.size() != iceberg_delete_function_info.file_infos.size()) {
-		throw InternalException("Iceberg delete scan received %llu paths but %llu open-file entries", paths.size(),
-		                        iceberg_delete_function_info.file_infos.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Iceberg delete scan received ", paths.size(), " paths but ",
+		                        iceberg_delete_function_info.file_infos.size(), " open-file entries"));
 	}
 	auto open_files = iceberg_delete_function_info.file_infos;
 	auto res = std::make_unique<SimpleMultiFileList>(std::move(open_files));
@@ -92,11 +95,11 @@ std::shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(ClientCon
 bool IcebergDeleteFileReader::Bind(MultiFileOptions &options, MultiFileList &files, std::vector<LogicalType> &return_types,
                                    std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
 	if (!function_info) {
-		throw NotImplementedException("IcebergDeleteFileReader must be called with function info");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergDeleteFileReader must be called with function info"));
 	}
 	auto &scan_info = function_info->Cast<IcebergDeleteScanInfo>();
 	if (scan_info.schema.empty()) {
-		throw InternalException("Iceberg delete scan requires a global schema");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Iceberg delete scan requires a global schema"));
 	}
 
 	for (auto &column : scan_info.schema) {

@@ -21,11 +21,13 @@ PEGTransformerFactory::TransformExportStatement(PEGTransformer &transformer, con
 		for (const auto &option : *generic_copy_option_list) {
 			if (option.name == "format") {
 				if (option.expression) {
-					throw ParserException(
-					    "Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'");
+					THROW_SQL_ERROR(
+					    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+					    ERR_MSG("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'"));
 				}
 				if (option.children.empty()) {
-					throw ParserException("FORMAT requires a parameter, e.g. FORMAT 'csv' or FORMAT 'parquet'");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG("FORMAT requires a parameter, e.g. FORMAT 'csv' or FORMAT 'parquet'"));
 				}
 				info->format = absl::AsciiStrToLower(option.children[0].GetValue<std::string>());
 				info->is_format_auto_detected = false;

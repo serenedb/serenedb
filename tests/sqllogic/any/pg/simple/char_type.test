@@ -42,13 +42,13 @@ a	b	c	d	e	f
 65	-1	-128	0	97	NULL
 
 
-statement error
+statement error (22003)
 SELECT 128::"char";
 ----
 db error: ERROR: "char" out of range
 
 
-statement error
+statement error (22003)
 SELECT (-129)::"char";
 ----
 db error: ERROR: "char" out of range

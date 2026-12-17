@@ -212,26 +212,26 @@ id	t
 2	NULL
 3	{were,run}
 
-statement error must be a constant
+statement error (42P10) must be a constant
 SELECT split_text(v, case := c) FROM (VALUES ('A', 'lower')) AS t(v, c);
 
-statement error
+statement error (42601)
 SELECT split_text('a', locale := 'en');
 ----
 db error: ERROR: split_text(): unknown option "locale"
 HINT: known names: case, break
 
 
-statement error invalid value in "case" parameter
+statement error (22023) invalid value in "case" parameter
 SELECT split_text('a', case := 'weird');
 
-statement error invalid value in "input_type" parameter
+statement error (22023) invalid value in "input_type" parameter
 SELECT generate_ngrams('abcd', input_type := 'utf-8');
 
-statement error required parameter "delimiters" was not found
+statement error (42601) required parameter "delimiters" was not found
 SELECT split_by_delimiters('a,b', NULL);
 
-statement error stem_words: invalid locale
+statement error (22023) stem_words: invalid locale
 SELECT stem_words('running');
 
 statement ok
@@ -361,27 +361,27 @@ SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84')) = encode_geojson(
 same	from_struct	null_value
 t	t	t
 
-statement error
+statement error (22023)
 SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY);
 ----
 db error: ERROR: encode_geojson(): GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
 
 
-statement error
+statement error (0A000)
 SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'), coding := 's2latlngf64');
 ----
 db error: ERROR: encode_geojson: a LatLng coding does not take GEOMETRY
 HINT: Use the S2Point or the source coding.
 
 
-statement error
+statement error (42804)
 SELECT ts_lexize(encode_geopoint(), 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
 db error: ERROR: encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
 HINT: Use encode_geojson for GEOMETRY values.
 
 
-statement error
+statement error (42883)
 SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
 db error: ERROR: No function matches the given name and argument types 'encode_geopoint(GEOMETRY('OGC:CRS84'))'. You might need to add explicit type casts.
@@ -401,13 +401,13 @@ FROM (VALUES ('fn_geojson')) t(name);
 constant_name	name_per_row
 t	t
 
-statement error
+statement error (22023)
 SELECT ts_lexize('fn_geojson', 'POINT(2.5 1.5)'::GEOMETRY);
 ----
 db error: ERROR: ts_lexize(): GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
 
 
-statement error
+statement error (42804)
 SELECT ts_lexize('fn_collate', 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
 db error: ERROR: collate_tokens: takes text or bytes, not GEOMETRY
@@ -466,7 +466,7 @@ SELECT filter_tokens(['a', 'bb']::VARCHAR[2], lambda x: length(x) > 1) AS text_a
 text_array	bytes_array	null_tokens
 {bb}	{bb}	t
 
-statement error
+statement error (42804)
 SELECT filter_tokens([1, 22], lambda x: length(x) > 1);
 ----
 db error: ERROR: filter_tokens(): takes text or bytes, not INTEGER[]
@@ -483,7 +483,7 @@ SELECT split_text('Happy Sad'::tf_mood, case := 'lower') AS one,
 one	many
 {happy,sad}	{happy,sad,calm}
 
-statement error
+statement error (42804)
 SELECT split_text(42);
 ----
 db error: ERROR: split_text(): takes text or bytes, not INTEGER
@@ -525,7 +525,7 @@ t
 
 # Anything else fails to bind, and the candidates spell out both spellings.
 
-statement error
+statement error (42804)
 SELECT remove_stopwords(['a'], stopwords := 42);
 ----
 db error: ERROR: remove_stopwords(): option "stopwords" takes VARCHAR or VARCHAR[], not INTEGER

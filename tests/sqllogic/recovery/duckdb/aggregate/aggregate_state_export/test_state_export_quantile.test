@@ -132,7 +132,7 @@ SELECT finalize(combine(
 ----
 
 # combining two states with different quantiles is an error
-statement error different parameters
+statement error (42804) different parameters
 SELECT finalize(combine(
 	(SELECT quantile_disc(d, 0.5) EXPORT_STATE FROM dummy WHERE d < 50),
 	(SELECT quantile_disc(d, 0.25) EXPORT_STATE FROM dummy WHERE d >= 50)))
@@ -200,7 +200,7 @@ SELECT finalize(quantile_disc(s, [0.1, 0.5, 0.9]) EXPORT_STATE) FROM big;
 
 # the state (including the quantile parameter) can be persisted - finalize re-binds from the stored type
 # the import dropped DuckDB's load of a new database, so this part runs in the same database and finds the table above
-statement error
+statement error (42P07)
 create table dummy as select range % 10 g, range d from range(100);
 ----
 db error: ERROR: relation "dummy" already exists

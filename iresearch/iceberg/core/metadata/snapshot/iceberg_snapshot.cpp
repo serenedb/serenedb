@@ -31,7 +31,7 @@ static std::string OperationTypeToString(IcebergSnapshotOperationType type) {
 	case IcebergSnapshotOperationType::DELETE:
 		return "delete";
 	default:
-		throw InvalidConfigurationException("Operation type not implemented: %d", static_cast<uint8_t>(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Operation type not implemented: ", static_cast<uint8_t>(type)));
 	}
 }
 
@@ -39,12 +39,13 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject(const IcebergTableMetad
 	rest_api_objects::Snapshot res;
 
 	if (!snapshot_id) {
-		throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("snapshot.snapshot_id is not set"));
 	}
 	res.snapshot_id = *snapshot_id;
 	res.timestamp_ms = timestamp_ms.value;
 	if (manifest_list.empty()) {
-		throw InvalidConfigurationException("Writing snapshots without a manifest list is not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Writing snapshots without a manifest list is not supported"));
 	}
 	res.manifest_list = manifest_list;
 
@@ -66,7 +67,7 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject(const IcebergTableMetad
 	if (first_row_id) {
 		res.first_row_id = *first_row_id;
 	} else if (table_metadata.iceberg_version >= 3) {
-		throw InvalidConfigurationException("first-row-id required for V3 tables!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("first-row-id required for V3 tables!"));
 	}
 
 	return res;
@@ -75,7 +76,7 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject(const IcebergTableMetad
 IcebergSnapshot IcebergSnapshot::ParseSnapshot(const rest_api_objects::Snapshot &snapshot,
                                                IcebergTableMetadata &metadata) {
 	if (!snapshot.schema_id) {
-		throw InvalidConfigurationException("snapshot.schema_id is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("snapshot.schema_id is not set"));
 	}
 
 	IcebergSnapshot ret(*snapshot.schema_id);
@@ -94,7 +95,8 @@ IcebergSnapshot IcebergSnapshot::ParseSnapshot(const rest_api_objects::Snapshot 
 	} else if (snapshot.manifests) {
 		ret.manifests = *snapshot.manifests;
 	} else {
-		throw InvalidConfigurationException("Snapshot must contain either 'manifest-list' or 'manifests'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Snapshot must contain either 'manifest-list' or 'manifests'"));
 	}
 	ret.metrics = IcebergSnapshotMetrics(snapshot.summary.additional_properties);
 
@@ -112,7 +114,7 @@ IcebergSnapshot IcebergSnapshot::ParseSnapshot(const rest_api_objects::Snapshot 
 	} else if (op == "delete") {
 		ret.operation = IcebergSnapshotOperationType::DELETE;
 	} else {
-		throw InvalidConfigurationException("Unknown snapshot operation type: '%s'", op);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Unknown snapshot operation type: '", op, "'"));
 	}
 
 	if (snapshot.first_row_id) {

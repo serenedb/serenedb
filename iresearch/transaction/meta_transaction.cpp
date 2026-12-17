@@ -1,6 +1,6 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 
-#include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -57,7 +57,7 @@ Transaction &Transaction::Get(ClientContext &context, AttachedDatabase &db) {
 static void VerifyAllTransactionsUnique(AttachedDatabase &db, std::vector<std::reference_wrapper<AttachedDatabase>> &all_transactions) {
 	for (auto &tx : all_transactions) {
 		if (RefersToSameObject(db, tx.get())) {
-			throw InternalException("Database is already present in all_transactions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Database is already present in all_transactions"));
 		}
 	}
 }
@@ -112,7 +112,8 @@ Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 
 void MetaTransaction::SetReadOnly() {
 	if (modified_database) {
-		throw InternalException("Cannot set MetaTransaction to read only - modifications have already been made");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot set MetaTransaction to read only - modifications have already been made"));
 	}
 	this->is_read_only = true;
 }
@@ -135,13 +136,15 @@ ErrorData MetaTransaction::Commit() {
 		auto &db = all_transactions[i - 1].get();
 		auto entry = transactions.find(db);
 		if (entry == transactions.end()) {
-			throw InternalException("Could not find transaction corresponding to database in MetaTransaction");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Could not find transaction corresponding to database in MetaTransaction"));
 		}
 
 #ifdef DEBUG
 		auto already_committed = committed_tx.insert(db).second == false;
 		if (already_committed) {
-			throw InternalException("All databases inside all_transactions should be unique, invariant broken!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("All databases inside all_transactions should be unique, invariant broken!"));
 		}
 #endif
 
@@ -254,9 +257,9 @@ std::vector<std::shared_ptr<AttachedDatabase>> &MetaTransaction::GetStatementDat
 
 void MetaTransaction::ModifyDatabase(AttachedDatabase &db, DatabaseModificationType modification) {
 	if (IsReadOnly()) {
-		throw TransactionException(Exception::InitializeExtraInfo("READ_ONLY", optional_idx()),
-		                           "Cannot write to database %s - transaction is launched in read-only mode",
-		                           db.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+		                ERR_MSG("Cannot write to database ", SQLQuotedIdentifier::ToString(db.GetName()),
+		                        " - transaction is launched in read-only mode"));
 	}
 	auto &transaction = GetTransaction(db);
 	if (transaction.IsReadOnly()) {
@@ -273,11 +276,11 @@ void MetaTransaction::ModifyDatabase(AttachedDatabase &db, DatabaseModificationT
 	}
 	if (&db != modified_database.get() && !(db.GetTransactionManager().CommitsAcrossDatabases() &&
 	                                        modified_database->GetTransactionManager().CommitsAcrossDatabases())) {
-		throw TransactionException(
-		    Exception::InitializeExtraInfo("CROSS_DATABASE_WRITE", optional_idx()),
-		    "Attempting to write to database %s in a transaction that has already modified database %s - a "
-		    "single transaction can only write to a single attached database.",
-		    db.GetName(), modified_database->GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Attempting to write to database ", SQLQuotedIdentifier::ToString(db.GetName()),
+		                        " in a transaction that has already modified database ",
+		                        SQLQuotedIdentifier::ToString(modified_database->GetName()),
+		                        " - a single transaction can only write to a single attached database."));
 	}
 }
 

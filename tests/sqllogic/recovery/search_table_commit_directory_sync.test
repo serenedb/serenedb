@@ -14,7 +14,7 @@ statement ok
 INSERT INTO scds SELECT i, repeat('x', 100) FROM range(100000) t(i);
 
 
-statement error intentional debug error
+statement error (XX000) intentional debug error
 COMMIT;
 
 

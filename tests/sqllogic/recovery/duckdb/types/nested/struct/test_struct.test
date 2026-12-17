@@ -149,37 +149,37 @@ SELECT STRUCT_PACK() FROM struct_data
 ()
 ()
 
-statement error
+statement error (42883)
 SELECT STRUCT_PACK(e+1) FROM struct_data
 
-statement error
+statement error (42601)
 SELECT STRUCT_PACK(a := e, a := g) FROM struct_data
 
-statement error
+statement error (42601)
 SELECT STRUCT_PACK(e, e) FROM struct_data
 
-statement error
+statement error (42883)
 SELECT STRUCT_EXTRACT(e, 'e') FROM struct_data
 
-statement error
+statement error (42883)
 SELECT STRUCT_EXTRACT(e) FROM struct_data
 
-statement error
+statement error (42883)
 SELECT STRUCT_EXTRACT('e') FROM struct_data
 
-statement error
+statement error (42883)
 SELECT STRUCT_EXTRACT() FROM struct_data
 
-statement error
+statement error (42703)
 SELECT STRUCT_EXTRACT(STRUCT_PACK(xx := e, yy := g), 'zz') FROM struct_data
 
-statement error
+statement error (42883)
 SELECT STRUCT_EXTRACT(STRUCT_PACK(xx := e, yy := g)) FROM struct_data
 
-statement error
+statement error (42804)
 SELECT STRUCT_EXTRACT(STRUCT_PACK(xx := e, yy := g), g) FROM struct_data
 
-statement error
+statement error (42703)
 SELECT STRUCT_EXTRACT(STRUCT_PACK(xx := e, yy := g), '42') FROM struct_data
 
 statement ok

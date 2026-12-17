@@ -51,12 +51,12 @@ statement ok
 DROP MACRO probe_mem.public.probe_unused;
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot drop entry "probe_ignore" because there are entries that depend on it.*
-statement error
+statement error (2BP01)
 DROP MACRO probe_mem.public.probe_ignore;
 
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot drop entry "probe_callee2" because there are entries that depend on it.*
-statement error
+statement error (2BP01)
 DROP MACRO probe_mem.public.probe_callee2;
 
 
@@ -66,7 +66,7 @@ CREATE MACRO probe_mem.public.probe_keep(x) AS x;
 statement ok
 CREATE MACRO probe_mem.public.probe_callee3() AS probe_mem.public.probe_keep(probe_other.helper());
 
-statement error
+statement error (0A000)
 CREATE TRIGGER probe_tr3 AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee3());
 ----
 <REGEX>:.*cannot reference "helper" from a different catalog.*

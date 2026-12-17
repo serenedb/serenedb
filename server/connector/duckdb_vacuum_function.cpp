@@ -168,9 +168,10 @@ bool MayMaintain(ConnectionContext& conn_ctx,
                                                relation)) {
     return true;
   }
-  conn_ctx.AddNotice(SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_WARNING),
-    ERR_MSG("permission denied to ", verb, " \"", name, "\", skipping it")));
+  conn_ctx.AddNotice(irs::pg::NoticeLevel::Warning,
+                     SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
+                                    ERR_MSG("permission denied to ", verb,
+                                            " \"", name, "\", skipping it")));
   return false;
 }
 
@@ -221,7 +222,7 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
       inverted ? index.GetRelation(index.catalog.GetCatalogTransaction(context))
                : nullptr;
     if (!relation || (!inverted->Storage() && !inverted->SearchStore())) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                       ERR_MSG("relation \"", index.name.GetIdentifierName(),
                               "\" does not exist"));
     }

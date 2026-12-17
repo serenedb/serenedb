@@ -49,7 +49,9 @@ void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Express
 			payload_types_filters.push_back(aggr.GetFilter()->GetReturnType());
 		}
 		if (!aggr.Function().HasStateCombineCallback()) {
-			throw InternalException("Aggregate function %s is missing a combine method", aggr.Function().GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Aggregate function ", SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+			                        " is missing a combine method"));
 		}
 		aggregates.push_back(std::move(expr));
 	}
@@ -79,7 +81,9 @@ void GroupedAggregateData::InitializeDistinct(const std::unique_ptr<Expression> 
 		}
 	}
 	if (!aggr.Function().HasStateCombineCallback()) {
-		throw InternalException("Aggregate function %s is missing a combine method", aggr.Function().GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Aggregate function ", SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+		                        " is missing a combine method"));
 	}
 }
 

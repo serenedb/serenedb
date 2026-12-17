@@ -19,6 +19,7 @@ namespace duckdb {
 
 struct date_t; // NOLINT: literal casing
 struct TimestampComponents;
+struct CastParameters;
 
 class Serializer;
 class Deserializer;
@@ -134,7 +135,7 @@ public:
 	//! Convert a string to an interval object
 	static bool FromString(const std::string &str, interval_t &result);
 	//! Convert a string to an interval object
-	static bool FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict);
+	static bool FromCString(const char *str, idx_t len, interval_t &result, CastParameters &parameters);
 	//! Convert an interval object to a string
 	static std::string ToString(const interval_t &val);
 

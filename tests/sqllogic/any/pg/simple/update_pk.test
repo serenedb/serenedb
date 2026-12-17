@@ -48,14 +48,14 @@ UPDATE Table: single_pk; Row Ids: ASSUME_UNIQUE
         Term {Field: a(numeric); Value: 2}
 
 
-statement error
+statement error (42601)
 UPDATE single_pk SET a = 42, a = 100500 WHERE b = 10;
 ----
 db error: ERROR: <slt:ignore>ultiple assignments to same column "a"
 
 
 onlyif serenedb # native constraint error
-statement error
+statement error (23505)
 UPDATE single_pk SET a = 42;
 ----
 db error: ERROR: duplicate key value violates unique constraint "single_pk_pkey"
@@ -63,7 +63,7 @@ DETAIL: Key (a)=(42) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 UPDATE single_pk SET a = 42;
 ----
 db error: ERROR: duplicate key value violates unique constraint "single_pk_pkey"
@@ -233,7 +233,7 @@ statement count 2
 INSERT INTO dup_test VALUES (1, 10), (2, 20);
 
 onlyif serenedb # native constraint error
-statement error
+statement error (23505)
 UPDATE dup_test SET a = 2 WHERE a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "dup_test_pkey"
@@ -241,7 +241,7 @@ DETAIL: Key (a)=(2) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 UPDATE dup_test SET a = 2 WHERE a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "dup_test_pkey"
@@ -309,7 +309,7 @@ statement count 1
 INSERT INTO null_pk_test VALUES (1, 10);
 
 # TODO(mkornaukhov) proper error message for not null constraint
-statement error
+statement error (23502)
 UPDATE null_pk_test SET a = NULL WHERE a = 1;
 
 query
@@ -478,7 +478,7 @@ statement ok
 INSERT INTO multi_pk2 VALUES (1,1, 'a'), (1,2, 'b');
 
 onlyif serenedb # native constraint error
-statement error
+statement error (23505)
 UPDATE multi_pk2 SET a = 1, b = 2 WHERE a = 1 AND b = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "multi_pk2_pkey"
@@ -486,7 +486,7 @@ DETAIL: Key (a, b)=(1, 2) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 UPDATE multi_pk2 SET a = 1, b = 2 WHERE a = 1 AND b = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "multi_pk2_pkey"

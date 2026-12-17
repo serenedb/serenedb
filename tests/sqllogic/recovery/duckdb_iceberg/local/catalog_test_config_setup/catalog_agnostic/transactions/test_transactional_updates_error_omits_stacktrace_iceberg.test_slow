@@ -73,7 +73,7 @@ select * from my_datalake.default_${__DATABASE__}.multi_transaction_update;
 50	0
 
 connection con1
-statement error
+statement error (40001)
 commit;
 ----
 <REGEX>:.*Failed to commit.*

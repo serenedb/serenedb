@@ -162,19 +162,19 @@ CREATE TABLE compr_bad (
   txt VARCHAR
 );
 
-statement error
+statement error (22023)
 CREATE INDEX compr_unknown ON compr_bad USING inverted(txt compr_english)
   INCLUDE (pk, s included (compression = 'no_such_codec'));
 
 # --- 7. Unknown included option rejected --------------------------------
-statement error
+statement error (22023)
 CREATE INDEX compr_unknown_opt ON compr_bad USING inverted(txt compr_english)
   INCLUDE (pk, s included (sparse = true));
 
 # --- 8. Codec/type mismatch rejected synchronously at CREATE INDEX -------
 # ALP is FLOAT/DOUBLE only -- forcing it on VARCHAR must error here, not
 # later during the asynchronous segment commit.
-statement error
+statement error (0A000)
 CREATE INDEX compr_mismatch ON compr_bad USING inverted(txt compr_english)
   INCLUDE (pk, s included (compression = 'alp'));
 
@@ -182,7 +182,7 @@ CREATE INDEX compr_mismatch ON compr_bad USING inverted(txt compr_english)
 statement ok
 CREATE TABLE compr_bad_num (pk INTEGER PRIMARY KEY, n BIGINT, txt VARCHAR);
 
-statement error
+statement error (0A000)
 CREATE INDEX compr_mismatch_num ON compr_bad_num USING inverted(txt compr_english)
   INCLUDE (pk, n included (compression = 'fsst'));
 
@@ -202,7 +202,7 @@ SELECT pk, payload FROM compr_nested_idx WHERE txt @@ ts_phrase('two');
 pk	payload
 2	(20,y)
 
-statement error
+statement error (0A000)
 CREATE INDEX compr_nested_zstd ON compr_nested USING inverted(txt compr_english)
   INCLUDE (pk, payload included (compression = 'fsst'));
 ----
@@ -215,7 +215,7 @@ db error: ERROR: Can't compress column "payload" with type 'STRUCT(a INTEGER, b 
 statement ok
 CREATE TABLE ivf_comp (id INT PRIMARY KEY, emb FLOAT[3]);
 
-statement error ivf option 'compression' must be a boolean
+statement error (22023) ivf option 'compression' must be a boolean
 CREATE INDEX ivf_comp_bad ON ivf_comp
   USING inverted(emb ivf (metric = 'l2', compression = 'uncompressed'));
 
@@ -263,7 +263,7 @@ id	emb
 statement ok
 CREATE TABLE ivf_bad (id INT PRIMARY KEY, emb FLOAT[3]);
 
-statement error unknown ivf option 'row_group_size'
+statement error (22023) unknown ivf option 'row_group_size'
 CREATE INDEX ivf_bad_idx ON ivf_bad
   USING inverted(emb ivf (metric = 'l2', row_group_size = 8));
 

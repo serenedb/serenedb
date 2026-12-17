@@ -76,7 +76,8 @@ public:
 	T &GetEntry(AclMode use, const QualifiedName &name) {
 		auto entry = GetEntry(AclMode::NoRights, EntryLookupInfo(T::Type, name), OnEntryNotFound::THROW_EXCEPTION);
 		if (entry->type != T::Type) {
-			throw CatalogException("%s is not an %s", name.Name().GetIdentifierName(), T::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG(name.Name().GetIdentifierName(), " is not an ", T::Name));
 		}
 		CheckUse(*entry, use);
 		return entry->template Cast<T>();

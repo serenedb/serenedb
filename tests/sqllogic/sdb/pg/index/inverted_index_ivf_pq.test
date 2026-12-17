@@ -115,7 +115,7 @@ RESET sdb_ivf_search_nprobe
 statement ok
 CREATE TABLE pq_bad (pk INTEGER PRIMARY KEY, emb FLOAT[8])
 
-statement error
+statement error (22023)
 CREATE INDEX pq_bad_m ON pq_bad USING inverted(pk, emb ivf (metric = 'l2', quant = 'pq', pq_m = 3));
 ----
 db error: ERROR: Column 'emb': ivf option 'pq_m' (3) must divide the vector dimension 8

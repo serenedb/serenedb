@@ -19,7 +19,7 @@ CREATE ROLE prc_settings LOGIN PASSWORD 'prc_pw';
 
 
 connection c_settings user=prc_settings password=prc_pw
-statement error
+statement error (42501)
 SELECT current_setting('temp_directory');
 ----
 db error: ERROR: permission denied to examine "temp_directory"

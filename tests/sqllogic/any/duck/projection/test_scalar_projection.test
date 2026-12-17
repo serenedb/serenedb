@@ -43,10 +43,10 @@ SELECT 1 AS a, a * 2
 1	2
 
 # query without selection list
-statement error SELECT clause without selection list
+statement error (42601) SELECT clause without selection list
 SELECT
 
-statement error SELECT clause without selection list
+statement error (42601) SELECT clause without selection list
 SELECT FROM (SELECT 42) v1
 
 # Scalar query from SQLLogicTests

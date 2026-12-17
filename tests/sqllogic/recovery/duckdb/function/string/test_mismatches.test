@@ -73,7 +73,7 @@ NULL
 
 # special cases
 
-statement error
+statement error (22023)
 SELECT mismatches('', '')
 
 query
@@ -95,22 +95,22 @@ NULL
 NULL
 
 # incorrect usages
-statement error
+statement error (22023)
 SELECT mismatches('hoi', 'hallo')
 
-statement error
+statement error (22023)
 SELECT mismatches('hallo', 'hoi')
 
-statement error
+statement error (22023)
 SELECT mismatches('', 'hallo')
 
-statement error
+statement error (22023)
 SELECT mismatches('hi', '')
 
-statement error
+statement error (22023)
 SELECT mismatches('', s) FROM strings ORDER BY s
 
-statement error
+statement error (22023)
 SELECT mismatches(s, '') FROM strings ORDER BY s
 
 statement ok
@@ -124,10 +124,10 @@ INSERT INTO strings VALUES ('hello'), ('halo'), (NULL)
 
 # incorrect usage
 
-statement error
+statement error (22023)
 SELECT mismatches(s, 'hallo') FROM strings
 
-statement error
+statement error (22023)
 SELECT mismatches('hallo', s) FROM strings
 
 query
@@ -156,8 +156,8 @@ CREATE TABLE strings(s VARCHAR, t VARCHAR)
 statement ok
 INSERT INTO strings VALUES ('hello', 'world'), ('hallo', 'ola'), ('hello', ''), (NULL, NULL), ('', ''), ('bora', 'bora')
 
-statement error
+statement error (22023)
 SELECT s, t, hamming(s, t) hd FROM strings WHERE length(s) = length(t)
 
-statement error
+statement error (22023)
 SELECT hamming(s, t)  FROM strings

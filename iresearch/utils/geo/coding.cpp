@@ -27,6 +27,7 @@
 #include <s2/s2polygon.h>
 #include <s2/s2polyline.h>
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/utils/application_exit.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
@@ -175,7 +176,10 @@ bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
   if constexpr (P != Parsing::FromIndex) {
     try {
       parse();
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
       return false;
     }
   } else {
@@ -376,7 +380,8 @@ void GeoOptions::Validate(std::string_view analyzer) const {
                                       const T& value) {
     static_assert(std::is_arithmetic_v<T>, "Check supports only numerics");
     if (value < min || max < value) {
-      THROW_SQL_ERROR(ERR_MSG(analyzer, ": '", name, "' out of bounds: [", min,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(analyzer, ": '", name, "' out of bounds: [", min,
                               "..", max, "]."));
     }
   };
@@ -393,8 +398,10 @@ void GeoOptions::Validate(std::string_view analyzer) const {
   check_bounds("max_level", kMinLevel, kMaxLevel, max_level);
   check_bounds("level_mod", kMinLevelMod, kMaxLevelMod, level_mod);
   if (min_level > max_level) {
-    THROW_SQL_ERROR(ERR_MSG(
-      analyzer, ": 'min_level' should be less than or equal to 'max_level'."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(analyzer,
+              ": 'min_level' should be less than or equal to 'max_level'."));
   }
 }
 

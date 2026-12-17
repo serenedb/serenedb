@@ -148,7 +148,7 @@ bool VisitValueParser(const LogicalType &type, const ValueParseContext &context,
 		case PhysicalType::INT128:
 			return fn(ParsedAs<hugeint_t>(), DecimalParser<hugeint_t> {limit, separator, width, scale});
 		default:
-			throw InternalException("Invalid physical type for a decimal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid physical type for a decimal"));
 		}
 	}
 	default:
@@ -159,7 +159,7 @@ bool VisitValueParser(const LogicalType &type, const ValueParseContext &context,
 template <class FORM, class FN>
 bool WithValueParser(const LogicalType &type, const ValueParseContext &context, FN &&fn) {
 	return VisitValueParser<FORM>(type, context, std::forward<FN>(fn), [&]() -> bool {
-		throw InternalException("No value parser for %s", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No value parser for ", type.ToString()));
 	});
 }
 

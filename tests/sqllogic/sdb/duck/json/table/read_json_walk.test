@@ -43,7 +43,7 @@ SELECT count(*) FROM (
 endloop
 
 # serened fails an EXCEPT ALL whose sides both filter on j->>NULL: https://github.com/serenedb/serenedb/issues/3690
-statement error
+statement error (XX000)
 SELECT count(*) FROM (
 	(FROM read_ndjson('${__TEST_DIR__}/walk.ndjson', columns = walk_columns()) WHERE j->>(NULL::VARCHAR)='x' EXCEPT ALL FROM src WHERE j->>(NULL::VARCHAR)='x')
 	UNION ALL

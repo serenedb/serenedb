@@ -60,7 +60,7 @@ set logging_storage='stdout';
 statement ok
 set logging_storage='memory';
 
-statement error Log storage 'quack' is not yet registered
+statement error (22023) Log storage 'quack' is not yet registered
 set logging_storage='quack';
 
 # Storage is now cleared because switching storage will clear it

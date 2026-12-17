@@ -56,19 +56,19 @@ SELECT make_timestamptz(1, 1, 1, 0, 0, 0.0, 'UTC')::VARCHAR
 ----
 0001-01-01 00:00:00+00
 
-statement error
+statement error (0A000)
 SELECT '2024-06-15 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 MONTH
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT '2024-06-15 12:00:00+00'::TIMESTAMPTZ + INTERVAL 13 MONTH
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT '2024-06-15 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 YEAR
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
@@ -118,7 +118,7 @@ SELECT date_diff('month', '2023-06-15 12:00:00+00'::TIMESTAMPTZ, '2024-06-15 12:
 ----
 13
 
-statement error
+statement error (0A000)
 SELECT age('2024-06-15 12:00:00+00'::TIMESTAMPTZ, '1900-06-15 12:00:00+00'::TIMESTAMPTZ)
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
@@ -172,7 +172,7 @@ SELECT make_timestamptz(2016, 1, 1, 0, 0, 0.0, 'UTC')::VARCHAR
 ----
 2016-01-01 00:00:00+00
 
-statement error
+statement error (0A000)
 SELECT '2024-06-15 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 YEAR
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
@@ -228,7 +228,7 @@ SELECT make_timestamptz(7516, 1, 1, 0, 0, 0.0, 'UTC')::VARCHAR
 ----
 7516-01-01 00:00:00+00
 
-statement error
+statement error (0A000)
 SELECT '2024-06-15 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 YEAR
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>

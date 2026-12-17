@@ -110,7 +110,7 @@ COPY (
 	SELECT CASE WHEN i = 45000 THEN '{"id": tru}' ELSE to_json({'id': i})::VARCHAR END AS line FROM range(60000) t(i) ORDER BY i
 ) TO '${__TEST_DIR__}/bad_late.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error in line 45001: invalid literal, expected 'true'
+statement error (22P02) in line 45001: invalid literal, expected 'true'
 SELECT count(*) FROM read_ndjson('${__TEST_DIR__}/bad_late.ndjson', columns = {'id': 'BIGINT'});
 
 query
@@ -123,5 +123,5 @@ COPY (
 	SELECT CASE WHEN i = 45000 THEN '{"id": "x"}' ELSE to_json({'id': i})::VARCHAR END AS line FROM range(60000) t(i) ORDER BY i
 ) TO '${__TEST_DIR__}/bad_value.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error in line 45001: Could not convert string
+statement error (22P02) in line 45001: Could not convert string
 SELECT sum(id) FROM read_ndjson('${__TEST_DIR__}/bad_value.ndjson', columns = {'id': 'BIGINT'});

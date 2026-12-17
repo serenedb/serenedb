@@ -22,49 +22,53 @@ DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entr
 		auto lower_bound_it = data_file.lower_bounds.find(2147483546);
 		auto upper_bound_it = data_file.upper_bounds.find(2147483546);
 		if (lower_bound_it == data_file.lower_bounds.end() || upper_bound_it == data_file.upper_bounds.end()) {
-			throw InvalidInputException(
-			    "No lower/upper bounds are available for the Position Delete File for table %s, this is "
-			    "required for export to DuckLake",
-			    table_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("No lower/upper bounds are available for the Position Delete File for table ",
+			                        table_name, ", this is required for export to DuckLake"));
 		}
 
 		auto &lower_bound = lower_bound_it->second;
 		auto &upper_bound = upper_bound_it->second;
 
 		if (lower_bound.IsNull() || upper_bound.IsNull()) {
-			throw InvalidInputException("Lower and Upper bounds for a Position Delete File can not be NULL!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("Lower and Upper bounds for a Position Delete File can not be NULL!"));
 		}
 
 		if (lower_bound != upper_bound) {
-			throw InvalidInputException("For a Position Delete File to be eligible for conversion to DuckLake, it can "
-			                            "only reference a single data file");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("For a Position Delete File to be eligible for conversion to DuckLake, it can only "
+			                        "reference a single data file"));
 		}
 		data_file_path = lower_bound.GetValue<std::string>();
 	} else if (file_format == "puffin") {
 		if (!data_file.content_offset) {
-			throw InvalidConfigurationException("Puffin delete file is missing 'content_offset'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Puffin delete file is missing 'content_offset'"));
 		}
 		if (!data_file.content_size_in_bytes) {
-			throw InvalidConfigurationException("Puffin delete file is missing 'content_size_in_bytes'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Puffin delete file is missing 'content_size_in_bytes'"));
 		}
 		if (!data_file.referenced_data_file) {
-			throw InvalidConfigurationException("Puffin delete file is missing 'referenced_data_file'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Puffin delete file is missing 'referenced_data_file'"));
 		}
 		auto content_offset = *data_file.content_offset;
 		auto content_size_in_bytes = *data_file.content_size_in_bytes;
 		if (content_offset != 0) {
-			throw InvalidInputException(
-			    "Only deletion vectors that start at offset 0 can be converted to DuckLake currently");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Only deletion vectors that start at offset 0 can be converted to DuckLake currently"));
 		}
 		if (content_size_in_bytes != data_file.file_size_in_bytes) {
-			throw InvalidInputException("Only deletion vectors that have 'content_size_in_bytes' equal to "
-			                            "'file_size_in_bytes' can be converted to DuckLake currently");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Only deletion vectors that have 'content_size_in_bytes' equal to "
+			                        "'file_size_in_bytes' can be converted to DuckLake currently"));
 		}
 		data_file_path = *data_file.referenced_data_file;
 	} else {
-		throw InvalidInputException("Can't convert Iceberg table (name: %s) to DuckLake, as it contains a delete "
-		                            "files with file_format '%s'",
-		                            table_name, file_format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't convert Iceberg table (name: ", table_name,
+		                        ") to DuckLake, as it contains a delete files with file_format '", file_format, "'"));
 	}
 }
 

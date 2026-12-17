@@ -46,12 +46,12 @@ SELECT 1;
 
 # Both halves of the cycle survived; RESTRICT is blocked from either side.
 connection after_crash
-statement error (?i)cannot drop .*babsky_fn.* because other objects depend on it
+statement error (2BP01) (?i)cannot drop .*babsky_fn.* because other objects depend on it
 DROP FUNCTION babsky_fn;
 
 
 connection after_crash
-statement error (?i)cannot drop .*clickclack_v.* because other objects depend on it
+statement error (2BP01) (?i)cannot drop .*clickclack_v.* because other objects depend on it
 DROP VIEW clickclack_v;
 
 
@@ -62,7 +62,7 @@ DROP FUNCTION babsky_fn CASCADE;
 
 
 connection after_crash
-statement error (?i)(table|relation|view).*clickclack_v.*does not exist
+statement error (42P01) (?i)(table|relation|view).*clickclack_v.*does not exist
 SELECT * FROM clickclack_v;
 
 

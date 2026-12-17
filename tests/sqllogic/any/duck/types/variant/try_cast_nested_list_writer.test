@@ -40,5 +40,5 @@ NULL
 
 # a plain CAST still reports the failure rather than returning NULL
 
-statement error
+statement error (22P02)
 SELECT CAST([['bad'], ['2']]::variant AS INTEGER[][]);

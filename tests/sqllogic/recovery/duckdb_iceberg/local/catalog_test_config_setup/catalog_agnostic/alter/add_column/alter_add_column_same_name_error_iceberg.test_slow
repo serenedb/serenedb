@@ -27,7 +27,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.alter_add_column_same_t
 statement ok
 CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table AS (select range a FROM range(10));
 
-statement error Column with name "a" already exists!
+statement error (42701) Column with name "a" already exists!
 ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_column_same_txn_table ADD COLUMN a int;
 
 query rowsort

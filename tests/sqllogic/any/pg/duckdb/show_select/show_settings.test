@@ -5,31 +5,31 @@ CREATE TABLE my_table(i INTEGER, j INTEGER);
 
 # A name that is neither a table nor a setting is a table-not-found error (auto is table-first)
 # serened also suggests a setting with a similar name, which depends on its list of settings
-statement error unrecognized configuration parameter "this_does_not_exist"
+statement error (42704) unrecognized configuration parameter "this_does_not_exist"
 SHOW this_does_not_exist
 
 
 # A qualified name can never be a setting; a missing one is a table error
-statement error
+statement error (42704)
 SHOW main.threads
 ----
 db error: ERROR: unrecognized configuration parameter "main.threads"
 
 
 # A table name is not resolved - it errors as a missing setting
-statement error
+statement error (42704)
 SHOW my_table
 ----
 <REGEX>:.*unrecognized configuration parameter "my_table".*
 
 
-statement error
+statement error (42704)
 SHOW this_does_not_exist
 ----
 <REGEX>:.*unrecognized configuration parameter "this_does_not_exist".*
 
 
-statement error
+statement error (42704)
 SHOW main.my_table
 ----
 <REGEX>:.*unrecognized configuration parameter "main.my_table".*
@@ -37,7 +37,7 @@ SHOW main.my_table
 
 # A setting name is not resolved - it errors as a missing table
 onlyif postgres
-statement error
+statement error (42704)
 SHOW threads
 ----
 db error: ERROR: unrecognized configuration parameter "threads"

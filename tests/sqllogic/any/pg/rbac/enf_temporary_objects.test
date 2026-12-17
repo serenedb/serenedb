@@ -73,7 +73,7 @@ REVOKE TEMPORARY ON DATABASE ${__DATABASE__} FROM PUBLIC;
 
 onlyif postgres
 connection c_eto user=eto_vedernikoff password=eto_pw
-statement error
+statement error (42501)
 ALTER TABLE eto_kept OWNER TO eto_heir;
 ----
 db error: ERROR: permission denied for schema pg_temp_<slt:ignore>
@@ -81,7 +81,7 @@ db error: ERROR: permission denied for schema pg_temp_<slt:ignore>
 
 skipif postgres
 connection c_eto user=eto_vedernikoff password=eto_pw
-statement error
+statement error (42501)
 ALTER TABLE eto_kept OWNER TO eto_heir;
 ----
 db error: ERROR: permission denied for schema pg_temp

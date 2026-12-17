@@ -24,7 +24,7 @@ static const DefaultError internal_errors[] = {
 
 std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::vector<ExceptionFormatValue> &values) {
 	if (error_type >= ErrorType::ERROR_COUNT) {
-		throw InternalException("Invalid error type passed to ErrorManager::FormatError");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid error type passed to ErrorManager::FormatError"));
 	}
 	std::string error = internal_errors[int(error_type)].error;
 
@@ -42,13 +42,13 @@ std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::ve
 	return ExceptionFormatValue::Format(error, values);
 }
 
-InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, std::string_view context) {
+irs::pg::SqlErrorData ErrorManager::InvalidUnicodeError(std::string_view input, std::string_view context) {
 	UnicodeInvalidReason reason;
 	size_t pos;
 	auto unicode = Utf8Proc::Analyze(input.data(), input.size(), &reason, &pos);
 	if (unicode != UnicodeType::INVALID) {
-		return InvalidInputException(
-		    absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context));
+		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                      ERR_MSG("Invalid unicode error thrown but no invalid unicode detected in ", context));
 	}
 	const auto base_message = [&]() -> std::string_view {
 		switch (reason) {
@@ -60,15 +60,17 @@ InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, 
 			return {};
 		}
 	}();
-	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+	                      ERR_MSG(base_message, " detected in ", context));
 }
 
 FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
 	return FatalException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_DATABASE, invalidated_msg));
 }
 
-TransactionException ErrorManager::InvalidatedTransaction(ClientContext &context) {
-	return TransactionException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_TRANSACTION));
+irs::pg::SqlErrorData ErrorManager::InvalidatedTransaction(ClientContext &context) {
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
+	                      ERR_MSG(ErrorManager::FormatException(context, ErrorType::INVALIDATED_TRANSACTION)));
 }
 
 ErrorManager &ErrorManager::Get(ClientContext &context) {

@@ -12,7 +12,8 @@ static void BitStringFunction(DataChunk &args, ExpressionState &state, Vector &r
 	BinaryExecutor::Execute<string_t, int32_t, string_t>(
 	    args.data[0], args.data[1], result, [&](string_t input, int32_t n) {
 		    if (n < 0) {
-			    throw InvalidInputException("The bitstring length cannot be negative");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                    ERR_MSG("The bitstring length cannot be negative"));
 		    }
 		    idx_t input_length;
 		    if (FROM_STRING) {
@@ -21,7 +22,8 @@ static void BitStringFunction(DataChunk &args, ExpressionState &state, Vector &r
 			    input_length = Bit::BitLength(input);
 		    }
 		    if (idx_t(n) < input_length) {
-			    throw InvalidInputException("Length must be equal or larger than input string");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                    ERR_MSG("Length must be equal or larger than input string"));
 		    }
 
 		    idx_t len = Bit::ComputeBitstringLen(UnsafeNumericCast<idx_t>(n));
@@ -88,8 +90,9 @@ struct GetBitOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA input, TB n) {
 		if (n < 0 || (idx_t)n >= Bit::BitLength(input)) {
-			throw OutOfRangeException("bit index %s out of valid range (0..%s)", NumericHelper::ToString(n),
-			                          NumericHelper::ToString(static_cast<int64_t>(Bit::BitLength(input)) - 1));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+			                ERR_MSG("bit index ", NumericHelper::ToString(n), " out of valid range (0..",
+			                        NumericHelper::ToString(static_cast<int64_t>(Bit::BitLength(input)) - 1), ")"));
 		}
 		return UnsafeNumericCast<TR>(Bit::GetBit(input, UnsafeNumericCast<idx_t>(n)));
 	}
@@ -111,11 +114,12 @@ static void SetBitOperation(DataChunk &args, ExpressionState &state, Vector &res
 	TernaryExecutor::Execute<string_t, int32_t, int32_t, string_t>(
 	    args.data[0], args.data[1], args.data[2], result, [&](string_t input, int32_t n, int32_t new_value) {
 		    if (new_value != 0 && new_value != 1) {
-			    throw InvalidInputException("The new bit must be 1 or 0");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("The new bit must be 1 or 0"));
 		    }
 		    if (n < 0 || (idx_t)n >= Bit::BitLength(input)) {
-			    throw OutOfRangeException("bit index %s out of valid range (0..%s)", NumericHelper::ToString(n),
-			                              NumericHelper::ToString(static_cast<int64_t>(Bit::BitLength(input)) - 1));
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+			                    ERR_MSG("bit index ", NumericHelper::ToString(n), " out of valid range (0..",
+			                            NumericHelper::ToString(static_cast<int64_t>(Bit::BitLength(input)) - 1), ")"));
 		    }
 		    string_t target = StringVector::EmptyString(result, input.GetSize());
 		    memcpy(target.GetDataWriteable(), input.GetData(), input.GetSize());

@@ -14,7 +14,7 @@ CREATE TRIGGER tr AFTER INSERT ON t FOR EACH STATEMENT INSERT INTO log VALUES (1
 
 # DROP TABLE log RESTRICT must fail because the trigger body depends on it
 # DUCKDB_ERROR: <REGEX>:.*trigger "tr" on table "t" depends on table "log".*
-statement error
+statement error (2BP01)
 DROP TABLE log RESTRICT;
 
 
@@ -47,7 +47,7 @@ statement ok
 CREATE TRIGGER tr1b AFTER INSERT ON t1b FOR EACH STATEMENT INSERT INTO log1b VALUES (1);
 
 # DUCKDB_ERROR: <REGEX>:.*trigger "tr1b" on table "t1b" depends on table "log1b".*
-statement error
+statement error (2BP01)
 DROP TABLE log1b;
 
 
@@ -90,7 +90,7 @@ CREATE TABLE log3(i INT);
 statement ok
 CREATE TRIGGER tr3 AFTER INSERT ON t3 FOR EACH STATEMENT INSERT INTO log3 VALUES (1);
 
-statement error
+statement error (2BP01)
 DROP TABLE log3 RESTRICT;
 ----
 <REGEX>:.*depends on.*
@@ -133,7 +133,7 @@ DROP TABLE log_a RESTRICT;
 
 # b's trigger still exists, so its dependency must still block
 # DUCKDB_ERROR: <REGEX>:.*trigger "same" on table "b".*
-statement error
+statement error (2BP01)
 DROP TABLE log_b RESTRICT;
 
 
@@ -178,7 +178,7 @@ CREATE TABLE log5(i INT);
 statement ok
 CREATE TRIGGER tr5 AFTER INSERT ON t5 FOR EACH STATEMENT INSERT INTO log5 SELECT COUNT(*) FROM v5;
 
-statement error
+statement error (2BP01)
 DROP VIEW v5;
 ----
 <REGEX>:.*depends on.*
@@ -203,7 +203,7 @@ CREATE TABLE t6(i INT);
 statement ok
 CREATE TEMP TABLE log6(i INT);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER tr6 AFTER INSERT ON t6 FOR EACH STATEMENT INSERT INTO temp.log6 VALUES (1);
 ----
 <REGEX>:.*cannot reference.*different catalog.*
@@ -231,7 +231,7 @@ ALTER TABLE t7 RENAME TO t7b;
 
 # other alters on a table with a trigger are unaffected
 # t7 is now t7b
-statement error
+statement error (42P01)
 ALTER TABLE t7 ADD COLUMN j INT;
 ----
 db error: ERROR: Table with name t7 does not exist!
@@ -239,7 +239,7 @@ Did you mean "t7b"?
 
 
 # t7 is now t7b
-statement error
+statement error (42P01)
 ALTER TABLE t7 RENAME COLUMN j TO k;
 ----
 db error: ERROR: Table with name t7 does not exist!
@@ -247,7 +247,7 @@ Did you mean "t7b"?
 
 
 # t7 is now t7b
-statement error
+statement error (42P01)
 DROP TABLE t7 CASCADE;
 ----
 db error: ERROR: Table with name t7 does not exist!
@@ -255,7 +255,7 @@ Did you mean "t7b"?
 
 
 # t7b and its trigger, which writes to log7, are still there
-statement error
+statement error (2BP01)
 DROP TABLE log7;
 ----
 db error: ERROR: cannot drop table log7 because other objects depend on it
@@ -278,7 +278,7 @@ statement ok
 ALTER TABLE t8 RENAME TO t8b;
 
 # t8 is now t8b
-statement error
+statement error (42P01)
 DROP TABLE t8 CASCADE;
 ----
 db error: ERROR: Table with name t8 does not exist!
@@ -286,7 +286,7 @@ Did you mean "t8b"?
 
 
 # t8b and its trigger, which writes to log8, are still there
-statement error
+statement error (2BP01)
 DROP TABLE log8;
 ----
 db error: ERROR: cannot drop table log8 because other objects depend on it

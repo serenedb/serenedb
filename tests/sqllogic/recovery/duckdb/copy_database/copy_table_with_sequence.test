@@ -40,7 +40,7 @@ select * from backup.tbl;
 2
 
 # serened's currval needs a nextval of the sequence in the session first, as PostgreSQL's does
-query error
+query error (55000)
 select currval('backup.public.seq');
 ----
 db error: ERROR: currval: sequence is not yet defined in this session

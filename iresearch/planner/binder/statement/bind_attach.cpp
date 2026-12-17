@@ -35,7 +35,8 @@ BoundStatement Binder::Bind(AttachStatement &stmt) {
 		auto bound_path = path_binder.Bind(stmt.info->parsed_path);
 		auto path_val = ExpressionExecutor::EvaluateScalar(context, *bound_path);
 		if (path_val.IsNull()) {
-			throw BinderException("ATTACH path expression must not evaluate to NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("ATTACH path expression must not evaluate to NULL"));
 		}
 		stmt.info->path = path_val.ToString();
 		stmt.info->parsed_path.reset();
@@ -48,8 +49,8 @@ BoundStatement Binder::Bind(AttachStatement &stmt) {
 		auto bound_expr = option_binder.Bind(entry.second);
 		auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr);
 		if (val.IsNull()) {
-			throw BinderException(
-			    absl::StrCat("NULL is not supported as a valid option for ATTACH option \"", entry.first, "\""));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("NULL is not supported as a valid option for ATTACH option \"", entry.first, "\""));
 		}
 		stmt.info->options[entry.first] = std::move(val);
 	}

@@ -608,7 +608,7 @@ struct NumericCast {
 	static DST Operation(SRC input) {
 		DST result;
 		if (!NumericTryCast::Operation(input, result)) {
-			throw InvalidInputException(CastExceptionText<SRC, DST>(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG(CastExceptionText<SRC, DST>(input)));
 		}
 		return result;
 	}

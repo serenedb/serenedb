@@ -231,7 +231,7 @@ struct WindowQuantileState {
 		try {
 			return s->at(n).second;
 		} catch (const duckdb_skiplistlib::skip_list::IndexError &idx_err) {
-			throw InternalException(idx_err.message());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(idx_err.message()));
 		}
 	}
 
@@ -256,10 +256,10 @@ struct WindowQuantileState {
 				}
 				return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(dest.data(), result);
 			} catch (const duckdb_skiplistlib::skip_list::IndexError &idx_err) {
-				throw InternalException(idx_err.message());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(idx_err.message()));
 			}
 		} else {
-			throw InternalException("No accelerator for scalar QUANTILE");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No accelerator for scalar QUANTILE"));
 		}
 	}
 
@@ -353,7 +353,7 @@ inline Value QuantileNeg(const Value &v) {
 		case PhysicalType::INT128:
 			return Value::DECIMAL(QuantileNeg<hugeint_t>(integral), width, scale);
 		default:
-			throw InternalException("Unknown DECIMAL type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown DECIMAL type"));
 		}
 	}
 	default:

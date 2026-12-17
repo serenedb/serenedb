@@ -59,7 +59,7 @@ static std::unique_ptr<FunctionData> DsdgenBind(ClientContext &context, TableFun
 
 	for (auto &kv : input.named_parameters) {
 		if (kv.second.IsNull()) {
-			throw BinderException("Cannot use NULL as function argument");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as function argument"));
 		}
 		if (kv.first == "sf") {
 			result->sf = kv.second.GetValue<double>();
@@ -182,8 +182,9 @@ static void BindQueryScaleFactor(TableFunctionBindInput &input, const char *func
 	auto entry = input.named_parameters.find("sf");
 	if (entry != input.named_parameters.end()) {
 		if (bind_data.has_sf) {
-			throw BinderException("%s: the scale factor can be given as a positional argument or as \"sf\", not both",
-			                      function_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG(function_name,
+			                        ": the scale factor can be given as a positional argument or as \"sf\", not both"));
 		}
 		sf = entry->second;
 		bind_data.has_sf = true;
@@ -192,7 +193,8 @@ static void BindQueryScaleFactor(TableFunctionBindInput &input, const char *func
 		return;
 	}
 	if (sf.IsNull()) {
-		throw BinderException("%s: cannot use NULL as scale factor", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG(function_name, ": cannot use NULL as scale factor"));
 	}
 	bind_data.sf = sf.GetValue<double>();
 }
@@ -282,7 +284,8 @@ static void TPCDSQueryAnswerFunction(ClientContext &context, TableFunctionInput 
 
 static std::string PragmaTpcdsQuery(ClientContext &context, const FunctionParameters &parameters) {
 	if (parameters.values[0].IsNull()) {
-		throw InvalidInputException("Cannot use NULL as argument for the TPC-DS query number");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Cannot use NULL as argument for the TPC-DS query number"));
 	}
 	auto index = parameters.values[0].GetValue<int32_t>();
 	auto sf_entry = parameters.named_parameters.find("sf");
@@ -290,7 +293,8 @@ static std::string PragmaTpcdsQuery(ClientContext &context, const FunctionParame
 		return tpcds::DSDGenWrapper::GetQuery(index);
 	}
 	if (sf_entry->second.IsNull()) {
-		throw InvalidInputException("Cannot use NULL as scale factor for the TPC-DS query");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Cannot use NULL as scale factor for the TPC-DS query"));
 	}
 	return tpcds::DSDGenWrapper::GetQuery(index, sf_entry->second.GetValue<double>());
 }

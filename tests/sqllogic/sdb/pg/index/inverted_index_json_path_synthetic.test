@@ -92,7 +92,7 @@ CREATE TEXT SEARCH DICTIONARY js_norm AS
 
 # The norm grid is the index's one `row_group_size`, so a dictionary has no
 # norm-specific size to set.
-query error
+query error (42601)
 CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 256)
     WITH (frequency, norm);
@@ -104,7 +104,7 @@ HINT: known names: case, break
 # The option is gone whatever it is written next to: it used to require
 # `norm = true`, so both shapes that used to be rejected for that reason are
 # now rejected for the same one reason.
-query error
+query error (42601)
 CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 256);
 ----
@@ -112,7 +112,7 @@ db error: ERROR: split_text(): unknown option "norm_row_group_size"
 HINT: known names: case, break
 
 
-query error
+query error (42601)
 CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 256)
     WITH (norm = false);
@@ -122,7 +122,7 @@ HINT: known names: case, break
 
 
 # A value that used to be rejected on its own account is rejected by name now.
-query error
+query error (42601)
 CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 0)
     WITH (frequency, norm);

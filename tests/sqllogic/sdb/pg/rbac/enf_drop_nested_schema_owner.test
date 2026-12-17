@@ -27,7 +27,7 @@ statement ok
 SET ROLE repro_nested_drop_intruder;
 
 
-statement error
+statement error (3F000)
 DROP SCHEMA repro_nd_outer.repro_nd_inner CASCADE;
 ----
 db error: ERROR: Schema with name repro_nd_inner does not exist!

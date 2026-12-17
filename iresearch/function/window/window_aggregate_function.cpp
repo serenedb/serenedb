@@ -59,7 +59,8 @@ WindowAggregateExecutor::WindowAggregateExecutor(BoundWindowExpression &wexpr, C
 	// Force naive for SEPARATE mode or for (currently!) unsupported functionality
 	if (!Settings::Get<EnableOptimizerSetting>(client) || mode == WindowAggregationMode::SEPARATE) {
 		if (!WindowNaiveAggregator::CanAggregate(wexpr)) {
-			throw InvalidInputException("Cannot use non-aggregate window function with naive window executor!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Cannot use non-aggregate window function with naive window executor!"));
 		}
 		aggregator = std::make_unique<WindowNaiveAggregator>(*this, shared);
 	} else if (WindowDistinctAggregator::CanAggregate(wexpr)) {
@@ -81,7 +82,7 @@ WindowAggregateExecutor::WindowAggregateExecutor(BoundWindowExpression &wexpr, C
 		// This shouldn't happen, if we get here, the binder messed up
 		// Non-aggregate window functions that can't be handled by the WindowCustomAggregator due to e.g. a ORDER BY
 		// clause should have been caught in the binder.
-		throw InternalException("Could not create a window aggregator with the given parameters!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Could not create a window aggregator with the given parameters!"));
 	}
 
 	// Compute the FILTER with the other eval columns.
@@ -212,14 +213,15 @@ static void ApplyWindowStats(const WindowBoundary &boundary, FrameDelta &delta, 
 	case WindowBoundary::EXPR_FOLLOWING_GROUPS:
 		return;
 	case WindowBoundary::INVALID:
-		throw InternalException(is_start ? "Unknown window start boundary" : "Unknown window end boundary");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG(is_start ? "Unknown window start boundary" : "Unknown window end boundary"));
 		break;
 	}
 
 	if (is_start) {
-		throw InternalException("Unsupported window start boundary");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported window start boundary"));
 	} else {
-		throw InternalException("Unsupported window end boundary");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported window end boundary"));
 	}
 }
 

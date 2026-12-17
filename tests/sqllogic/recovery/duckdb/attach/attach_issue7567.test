@@ -15,7 +15,7 @@ create schema schema1;
 statement ok
 create table schema1.table1 as select 1 as a;
 
-statement error
+statement error (3F000)
 set schema='schema2';
 ----
 <slt:ignore>No catalog + schema named "schema2" found<slt:ignore>

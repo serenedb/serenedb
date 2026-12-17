@@ -21,10 +21,10 @@ VACUUM;
 statement ok
 VACUUM ANALYSE;
 
-statement error Table with name test does not exist
+statement error (42P01) Table with name test does not exist
 VACUUM test;
 
-statement error Table with name test does not exist
+statement error (42P01) Table with name test does not exist
 ANALYZE test;
 
 statement ok
@@ -39,7 +39,7 @@ ANALYSE test;
 statement ok
 CREATE VIEW testview AS SELECT * FROM test;
 
-statement error Can only vacuum or analyze base tables
+statement error (42809) Can only vacuum or analyze base tables
 ANALYZE testview;
 
 statement ok

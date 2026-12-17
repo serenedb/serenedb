@@ -66,31 +66,31 @@ statement ok
 SET ROLE epsr_reader_${__DATABASE__};
 
 
-statement error
+statement error (42P01)
 SELECT count(*) AS n FROM epsr_s;
 ----
 db error: ERROR: Table with name epsr_s does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 EXECUTE epsr_q1;
 ----
 db error: ERROR: Table with name epsr_s does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 EXECUTE epsr_q2;
 ----
 db error: ERROR: Table with name epsr_idx does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 EXECUTE epsr_q3;
 ----
 db error: ERROR: Table with name epsr_log does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 EXECUTE epsr_q4;
 ----
 db error: ERROR: Sequence with name epsr_seq does not exist!<slt:ignore>

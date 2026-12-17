@@ -1259,7 +1259,7 @@ id
 
 # DOCS_TEST: min_match_negated_nullable
 # DOCS_TEST_BODY
-statement error
+statement error (0A000)
 SELECT id
 FROM docs_idx
 WHERE NOT ((body @@ 'quick' OR dual IS NULL)::min_match(2) OR category = 'drama');

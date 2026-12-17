@@ -26,7 +26,7 @@ a	x
 42	41
 
 # too many aliases: fails
-statement error
+statement error (42P10)
 SELECT * FROM (SELECT 42, 41 AS x) v1(a, b, c);
 
 statement ok

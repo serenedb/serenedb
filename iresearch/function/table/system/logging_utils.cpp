@@ -48,7 +48,7 @@ static void EnableLogging(ClientContext &context, TableFunctionInput &data, Data
 static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableFunctionBindInput &input,
                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs.size() > 1) {
-		throw InvalidInputException("EnableLogging: expected 0 or 1 parameter");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("EnableLogging: expected 0 or 1 parameter"));
 	}
 
 	auto result = std::make_unique<EnableLoggingBindData>();
@@ -59,7 +59,7 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 		auto &key = param.first;
 		if (key == "level") {
 			if (param.second.IsNull()) {
-				throw InvalidInputException("EnableLogging: level cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("EnableLogging: level cannot be NULL"));
 			}
 			result->config.level = EnumFromString<LogLevel>(param.second.ToString());
 		} else if (key == "storage") {
@@ -67,7 +67,8 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 			result->config.storage = param.second.ToString();
 		} else if (key == "storage_config") {
 			if (param.second.type().id() != LogicalTypeId::STRUCT) {
-				throw InvalidInputException("EnableLogging: storage_config must be a struct");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("EnableLogging: storage_config must be a struct"));
 			}
 			auto &children = StructValue::GetChildren(param.second);
 			for (idx_t i = 0; i < children.size(); i++) {
@@ -81,7 +82,8 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 		} else if (key == "storage_buffer_size") {
 			result->storage_config["buffer_size"] = param.second;
 		} else {
-			throw InvalidInputException("EnableLogging: unknown named parameter: %s", param.first.c_str());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("EnableLogging: unknown named parameter: ", param.first.GetIdentifierName()));
 		}
 	}
 
@@ -107,9 +109,9 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 			bool has_usable_path = path_entry != result->storage_config.end() && !path_entry->second.IsNull() &&
 			                       !path_entry->second.ToString().empty();
 			if (!has_usable_path) {
-				throw InvalidInputException(
-				    "Cannot enable 'file' log storage without a valid path. Provide one via storage_path, "
-				    "e.g. CALL enable_logging(storage='file', storage_path='mylog.csv');");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot enable 'file' log storage without a valid path. Provide one via "
+				                        "storage_path, e.g. CALL enable_logging(storage='file', storage_path='mylog.csv');"));
 			}
 		}
 	}
@@ -123,7 +125,8 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 				result->log_types_to_set.push_back(child.GetValue<std::string>());
 			}
 		} else {
-			throw BinderException("Unexpected type positional parameter to enable_logging");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Unexpected type positional parameter to enable_logging"));
 		}
 	}
 

@@ -36,7 +36,8 @@ static ScanPlanningMode GetScanPlanningMode(optional_ptr<IcebergTableSchemaVersi
 	if (absl::EqualsIgnoreCase(mode, "server")) {
 		return ScanPlanningMode::SERVER_SIDE_ONLY;
 	}
-	throw InvalidConfigurationException("Table's config 'scan-planning-mode' has unrecognized option: %s", mode);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Table's config 'scan-planning-mode' has unrecognized option: ", mode));
 }
 
 } // namespace
@@ -110,9 +111,10 @@ std::unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(Iceberg
 						for (auto &manifest : plan.data_manifests) {
 							for (auto &entry : manifest.GetManifestEntries()) {
 								if (!entry.data_file.HasFirstRowId()) {
-									throw InvalidInputException("Server scan plan is missing first-row-id for file "
-									                            "'%s', but this scan requires row IDs",
-									                            entry.data_file.file_path);
+									THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+									                ERR_MSG("Server scan plan is missing first-row-id for file '",
+									                        entry.data_file.file_path,
+									                        "', but this scan requires row IDs"));
 								}
 							}
 						}
@@ -134,9 +136,9 @@ std::unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(Iceberg
 	}
 	if (!provider && scan_planning_mode == ScanPlanningMode::SERVER_SIDE_ONLY) {
 		D_ASSERT(table_entry);
-		throw BinderException(
-		    "Unable to plan scan for table %s, but table's config disabled non-server-side scan planning",
-		    table_entry->table_info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unable to plan scan for table ", table_entry->table_info.name,
+		                        ", but table's config disabled non-server-side scan planning"));
 	}
 	if (!provider) {
 		provider = std::make_unique<ClientSideScanPlanProvider>(shared_state, context);

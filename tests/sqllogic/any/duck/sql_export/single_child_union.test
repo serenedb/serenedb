@@ -88,7 +88,7 @@ SELECT currval('seq');
 ----
 3
 
-statement error
+statement error (22P02)
 SELECT CAST(CASE WHEN i=1 THEN 'bad' ELSE '0' END AS BIGINT) x FROM range(2)t(i) UNION ALL SELECT 0 WHERE false LIMIT 1;
 ----
 <REGEX>:.*Could not convert string 'bad' to INT64.*

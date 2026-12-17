@@ -40,7 +40,7 @@ JoinType InverseJoinType(JoinType type) {
 	case JoinType::RIGHT_ANTI:
 		return JoinType::ANTI;
 	default:
-		throw NotImplementedException("InverseJoinType for JoinType::%s", magic_enum::enum_name(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("InverseJoinType for JoinType::", magic_enum::enum_name(type)));
 	}
 }
 

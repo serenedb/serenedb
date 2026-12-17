@@ -7,7 +7,7 @@ CREATE TABLE frt_table (id int, d int DEFAULT frt_used());
 
 
 onlyif postgres
-statement error
+statement error (42P13)
 CREATE OR REPLACE FUNCTION frt_used() RETURNS text LANGUAGE sql AS 'SELECT ''x''';
 ----
 db error: ERROR: cannot change return type of existing function
@@ -15,7 +15,7 @@ HINT: Use DROP FUNCTION frt_used() first.
 
 
 skipif postgres
-statement error
+statement error (2BP01)
 CREATE OR REPLACE FUNCTION frt_used() RETURNS text LANGUAGE sql AS 'SELECT ''x''';
 ----
 db error: ERROR: Cannot alter entry "frt_used" because there are entries that depend on it.
@@ -43,7 +43,7 @@ CREATE FUNCTION frt_unused() RETURNS int LANGUAGE sql AS 'SELECT 1';
 
 
 onlyif postgres
-statement error
+statement error (42P13)
 CREATE OR REPLACE FUNCTION frt_unused() RETURNS text LANGUAGE sql AS 'SELECT ''x''';
 ----
 db error: ERROR: cannot change return type of existing function

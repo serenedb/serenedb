@@ -23,7 +23,7 @@ SELECT * FROM vw2
 100
 999
 
-statement error Table with name vw does not exist
+statement error (42P01) Table with name vw does not exist
 SELECT * FROM vw
 
 statement ok
@@ -35,7 +35,7 @@ SELECT * FROM vw;
 100
 999
 
-statement error Table with name vw2 does not exist
+statement error (42P01) Table with name vw2 does not exist
 SELECT * FROM vw2
 
 statement ok
@@ -53,7 +53,7 @@ SELECT * FROM vw2
 100
 999
 
-statement error Table with name vw does not exist
+statement error (42P01) Table with name vw does not exist
 SELECT * FROM vw
 
 statement ok
@@ -71,9 +71,9 @@ statement error Can not comment on System Catalog entries
 ALTER VIEW sqlite_master RENAME TO my_sqlite_master
 
 skipif duckdb
-statement error Can not comment on System Catalog entries
+statement error (42501) Can not comment on System Catalog entries
 ALTER VIEW sdb_tables RENAME TO my_sdb_tables
 
 # cannot rename a view that does not exist
-statement error View with name nonexistingview does not exist
+statement error (42P01) View with name nonexistingview does not exist
 ALTER VIEW nonexistingview RENAME TO my_new_view

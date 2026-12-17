@@ -20,9 +20,9 @@ namespace duckdb {
 
 static void AssertVariant(const BaseStatistics &stats) {
 	if (DUCKDB_UNLIKELY(stats.GetStatsType() != StatisticsType::VARIANT_STATS)) {
-		throw InternalException(
-		    "Calling a VariantStats method on BaseStatistics that are not of type VARIANT, but of type %s",
-		    magic_enum::enum_name(stats.GetStatsType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Calling a VariantStats method on BaseStatistics that are not of type VARIANT, but of type ",
+		                        magic_enum::enum_name(stats.GetStatsType())));
 	}
 }
 
@@ -114,19 +114,22 @@ static void AssertShreddedStats(const BaseStatistics &stats) {
 	}
 	auto &struct_children = StructType::GetChildTypes(stats_type);
 	if (struct_children.size() > 2 || struct_children[VariantStats::TYPED_VALUE_INDEX].first != "typed_value") {
-		throw InternalException("Shredded stats need to consist of 1 or 2 children, 'typed_value' and optionally "
-		                        "'untyped_value_index', not: %s",
-		                        stats.GetType().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Shredded stats need to consist of 1 or 2 children, 'typed_value' and optionally "
+		                        "'untyped_value_index', not: ",
+		                        stats.GetType().ToString()));
 	}
 
 	if (struct_children.size() == 2) {
 		auto &untyped_entry = struct_children[VariantStats::UNTYPED_VALUE_INDEX];
 		if (untyped_entry.first != "untyped_value_index") {
-			throw InternalException("Untyped value index entry should be called \"untyped_value_index\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Untyped value index entry should be called \"untyped_value_index\""));
 		}
 		if (untyped_entry.second.id() != LogicalTypeId::UINTEGER) {
-			throw InternalException("Shredded stats 'untyped_value_index' should be of type UINTEGER, not %s",
-			                        magic_enum::enum_name(untyped_entry.second.id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Shredded stats 'untyped_value_index' should be of type UINTEGER, not ",
+			                        magic_enum::enum_name(untyped_entry.second.id())));
 		}
 	}
 }
@@ -167,8 +170,9 @@ optional_ptr<const BaseStatistics> VariantShreddedStats::FindChildStats(const Ba
 		return nullptr;
 	}
 	default:
-		throw InternalException("VariantChildLookupMode::%s not implemented for FindShreddedStats",
-		                        magic_enum::enum_name(component.lookup_mode));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("VariantChildLookupMode::", magic_enum::enum_name(component.lookup_mode),
+		                        " not implemented for FindShreddedStats"));
 	}
 }
 

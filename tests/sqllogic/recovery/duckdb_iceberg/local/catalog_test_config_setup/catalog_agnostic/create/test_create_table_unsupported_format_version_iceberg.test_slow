@@ -17,13 +17,13 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 statement ok
 DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.unsupported_format_version;
 
-statement error
+statement error (22023)
 CREATE TABLE my_datalake.default_${__DATABASE__}.unsupported_format_version (a INTEGER) WITH ('format-version' = '4');
 ----
 <REGEX>:.*The highest supported iceberg version is 3.*
 
 
-statement error
+statement error (22023)
 CREATE TABLE my_datalake.default_${__DATABASE__}.unsupported_format_version WITH ('format-version' = '4') AS SELECT 1 AS a;
 ----
 <REGEX>:.*The highest supported iceberg version is 3.*

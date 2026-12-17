@@ -147,7 +147,7 @@ Value FunctionStabilityToValue(FunctionStability stability) {
 	case FunctionStability::CONSISTENT_WITHIN_QUERY:
 		return Value("CONSISTENT_WITHIN_QUERY");
 	default:
-		throw InternalException("Unsupported FunctionStability");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported FunctionStability"));
 	}
 }
 
@@ -833,7 +833,8 @@ void DuckDBFunctionsFunction(ClientContext &context, TableFunctionInput &data_p,
 			    context, schema, entry, data.offset_in_entry, output);
 			break;
 		default:
-			throw InternalException("FIXME: unrecognized function type in sdb_functions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("FIXME: unrecognized function type in sdb_functions"));
 		}
 		if (finished) {
 			// finished with this function, move to the next function

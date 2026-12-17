@@ -71,25 +71,25 @@ a	b
 3	0
 
 
-statement error
+statement error (42601)
 SELECT ROW(1, 2) = ROW(1, 2, 3);
 ----
 db error: ERROR: unequal number of entries in row expressions
 
 
-statement error
+statement error (42601)
 SELECT (1, 2) < (1, 2, 3);
 ----
 db error: ERROR: unequal number of entries in row expressions
 
 
-statement error
+statement error (0A000)
 SELECT ROW() < ROW();
 ----
 db error: ERROR: cannot compare rows of zero length
 
 
-statement error
+statement error (0A000)
 SELECT ROW() = ROW();
 ----
 db error: ERROR: cannot compare rows of zero length
@@ -102,11 +102,11 @@ distinct_rows
 f
 
 
-statement error (column "rc_missing" does not exist|Referenced column "rc_missing" not found)
+statement error (42703) (column "rc_missing" does not exist|Referenced column "rc_missing" not found)
 SELECT ROW(a, rc_missing) < ROW(1, 2) FROM (VALUES (1, 2)) t(a, b);
 
 
-statement error (operator does not exist: integer < integer\[\]|Cannot compare values of type INTEGER and type INTEGER\[\])
+statement error (42883) (operator does not exist: integer < integer\[\]|Cannot compare values of type INTEGER and type INTEGER\[\])
 SELECT ROW(a, b) < ROW(1, ARRAY[1]) FROM (VALUES (1, 2)) t(a, b);
 
 
@@ -310,7 +310,7 @@ DROP TABLE rc_many;
 
 
 skipif serenedb
-statement error collation "nocase"
+statement error (42704) collation "nocase"
 SELECT ROW('a' COLLATE NOCASE, 2) > ROW('A', 1) AS gt;
 
 
@@ -341,7 +341,7 @@ decided	tied_null	not_tied_null	above
 t	t	t	f
 
 
-statement error unequal number of entries in row expressions
+statement error (42601) unequal number of entries in row expressions
 SELECT ROW(1, 2) BETWEEN ROW(1, 1) AND ROW(2);
 
 
@@ -354,7 +354,7 @@ t	f
 
 
 skipif serenedb
-statement error
+statement error (42601)
 SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
 ----
 db error: ERROR: subquery has too few columns
@@ -391,11 +391,11 @@ statement ok
 INSERT INTO rc_div VALUES (1, 0);
 
 
-statement error (?i)division by zero
+statement error (22012) (?i)division by zero
 SELECT ROW(a, 10 / b) < ROW(1, 5) FROM rc_div;
 
 
-statement error (?i)division by zero
+statement error (22012) (?i)division by zero
 SELECT * FROM (SELECT a, 10 / b AS x FROM rc_div) s WHERE ROW(a, x) < ROW(1, 5);
 
 
@@ -403,11 +403,11 @@ statement ok
 CREATE VIEW rc_div_view AS SELECT a, 10 / b AS x FROM rc_div;
 
 
-statement error (?i)division by zero
+statement error (22012) (?i)division by zero
 SELECT * FROM rc_div_view WHERE ROW(a, x) < ROW(1, 5);
 
 
-statement error (?i)division by zero
+statement error (22012) (?i)division by zero
 WITH c AS (SELECT a, 10 / b AS x FROM rc_div) SELECT * FROM c WHERE ROW(a, x) < ROW(1, 5);
 
 

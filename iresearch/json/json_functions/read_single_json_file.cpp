@@ -91,7 +91,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
 			if (JSONScan::ParseOption(context, kv.first, kv.second, options)) {
 				continue;
 			}
-			throw NotImplementedException("Unimplemented option %s", kv.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unimplemented option ", SQLQuotedIdentifier::ToString(kv.first)));
 		}
 		if (options.auto_detect_specified && !options.auto_detect && !options.format_specified) {
 			// auto-detection was explicitly turned off - we do not detect the format either

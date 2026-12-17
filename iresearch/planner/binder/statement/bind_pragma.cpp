@@ -32,9 +32,10 @@ std::unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryError
 		    Catalog::GetBuiltinEntry<TableFunctionCatalogEntry>(context, info.name, OnEntryNotFound::RETURN_NULL);
 		if (table_entry) {
 			// there is a table entry with the same name, now throw more explicit error message
-			throw CatalogException("Pragma Function with name %s does not exist, but a table function with the same "
-			                       "name exists, try `CALL %s(...)`",
-			                       info.name, info.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Pragma Function with name ", SQLQuotedIdentifier::ToString(info.name),
+			                        " does not exist, but a table function with the same name exists, try `CALL ",
+			                        SQLQuotedIdentifier::ToString(info.name), "(...)`"));
 		}
 		// rebind to throw exception
 		entry =
@@ -63,7 +64,7 @@ BoundStatement Binder::Bind(PragmaStatement &stmt) {
 	QueryErrorContext error_context(stmt.stmt_location);
 	auto bound_info = BindPragma(*stmt.info, error_context);
 	if (!bound_info->function.function) {
-		throw BinderException("PRAGMA function does not have a function specified");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PRAGMA function does not have a function specified"));
 	}
 
 	BoundStatement result;

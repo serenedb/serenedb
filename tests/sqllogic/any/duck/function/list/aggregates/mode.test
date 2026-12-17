@@ -3,7 +3,7 @@ show-column-names false
 # description: Test the list_mode aggregate function
 
 # incorrect usage
-statement error
+statement error (42883)
 select list_mode()
 
 # integers

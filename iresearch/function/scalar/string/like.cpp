@@ -220,8 +220,8 @@ bool TemplatedLikeOperator(const char *sdata, idx_t slen, const char *pdata, idx
 			char schar = READER::Operation(sdata, sidx);
 			if (HAS_ESCAPE && pchar == escape) {
 				if (pidx + 1 == plen) {
-					throw SyntaxException(Exception::InitializeExtraInfo("INVALID_ESCAPE_SEQUENCE", optional_idx()),
-					                      "LIKE pattern must not end with escape character");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+					                ERR_MSG("LIKE pattern must not end with escape character"));
 				}
 				if (READER::Operation(pdata, pidx + 1) == schar) {
 					pidx += 2;
@@ -308,9 +308,8 @@ static void CheckEscapeString(const string_t &escape, bool bytes) {
 		Utf8Proc::UTF8ToCodepoint(escape.GetData(), length, escape.GetSize());
 	}
 	if (static_cast<idx_t>(length) != escape.GetSize()) {
-		auto extra_info = Exception::InitializeExtraInfo("INVALID_ESCAPE_SEQUENCE", optional_idx());
-		extra_info["hint"] = "Escape string must be empty or one character.";
-		throw SyntaxException(extra_info, "invalid escape string");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid escape string"),
+		                ERR_HINT("Escape string must be empty or one character."));
 	}
 }
 
@@ -995,9 +994,9 @@ static std::string SimilarToRegex(const string_t &pattern_str, std::string_view 
 				} else if (nquotes == 1) {
 					result += "){1,1}(?:";
 				} else {
-					throw InvalidInputException(
-					    Exception::InitializeExtraInfo("INVALID_USE_OF_ESCAPE_CHARACTER", optional_idx()),
-					    "SQL regular expression may not contain more than two escape-double-quote separators");
+					THROW_SQL_ERROR(
+					    ERR_CODE(ERRCODE_INVALID_USE_OF_ESCAPE_CHARACTER),
+					    ERR_MSG("SQL regular expression may not contain more than two escape-double-quote separators"));
 				}
 				nquotes++;
 			} else {

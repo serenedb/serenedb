@@ -45,7 +45,7 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type)
 		return "boolean";
 	case LogicalTypeId::VARCHAR: {
 		if (type.IsJSONType()) {
-			throw InvalidTypeException("Type JSON is not a valid Iceberg Type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Type JSON is not a valid Iceberg Type"));
 		}
 		return "string";
 	}
@@ -100,7 +100,8 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type)
 		return "unknown";
 	}
 	default:
-		throw InvalidInputException("Column type %s is not a valid Iceberg Type.", magic_enum::enum_name(type.id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Column type ", magic_enum::enum_name(type.id()), " is not a valid Iceberg Type."));
 	}
 }
 
@@ -158,12 +159,13 @@ rest_api_objects::PrimitiveTypeValue IcebergTypeHelper::PrimitiveTypeFromValue(c
 	rest_api_objects::PrimitiveTypeValue result;
 
 	if (value.IsNull()) {
-		throw InternalException("Can't produce a PrimitiveTypeValue from NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Can't produce a PrimitiveTypeValue from NULL"));
 	}
 	auto &type = value.type();
 	switch (type.id()) {
 	case LogicalTypeId::VARIANT: {
-		throw NotImplementedException("DEFAULT values for VARIANT are not supported yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DEFAULT values for VARIANT are not supported yet"));
 	}
 	//! BooleanTypeValue
 	case LogicalTypeId::BOOLEAN: {
@@ -244,7 +246,8 @@ rest_api_objects::PrimitiveTypeValue IcebergTypeHelper::PrimitiveTypeFromValue(c
 		return result;
 	}
 	default:
-		throw NotImplementedException("DEFAULT values for nested types (like %s) not implemented", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DEFAULT values for nested types (like ", type.ToString(), ") not implemented"));
 	}
 }
 
@@ -349,7 +352,8 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std
 		return result;
 	}
 	case LogicalTypeId::ARRAY: {
-		throw InvalidConfigurationException("Array type not supported in Iceberg type. Please cast to LIST");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Array type not supported in Iceberg type. Please cast to LIST"));
 	}
 	default:
 		rest_type.primitive_type = rest_api_objects::PrimitiveType();

@@ -62,8 +62,9 @@ ConfigurePool::BindData::BindData(const named_argument_map_t &map)
 	    !(acquire_mode.second && max_connections.second && wait_timeout_millis.second &&
 	      enable_thread_local_cache.second && max_lifetime_millis.second && idle_timeout_millis.second &&
 	      enable_reaper_thread.second && health_check_query.second)) {
-		throw BinderException("'catalog_name' argument must be specified to change any option value on the "
-		                      "connection pool of this catalog");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'catalog_name' argument must be specified to change any option value on the "
+		                        "connection pool of this catalog"));
 	}
 }
 

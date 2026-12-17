@@ -10,7 +10,7 @@ statement ok
 ALTER TABLE test ADD PRIMARY KEY (a)
 
 # the key on a is there
-statement error
+statement error (42P16)
 ALTER TABLE test ADD PRIMARY KEY (a, b)
 ----
 db error: ERROR: table "test" can have only one primary key: PRIMARY KEY(a)

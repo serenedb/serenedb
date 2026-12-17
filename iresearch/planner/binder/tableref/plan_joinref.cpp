@@ -262,8 +262,9 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type
 		case JoinType::OUTER:
 			//	We can't (yet) support arbitrary predicates with some ASOF joins
 			if (!non_comparison_conditions.empty()) {
-				throw NotImplementedException("Unsupported ASOF JOIN type (%s) with arbitrary predicate",
-				                              magic_enum::enum_name(type));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Unsupported ASOF JOIN type (", magic_enum::enum_name(type),
+				                        ") with arbitrary predicate"));
 			}
 			break;
 		case JoinType::SEMI:
@@ -288,16 +289,17 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type
 			case ExpressionType::COMPARE_LESSTHANOREQUALTO:
 			case ExpressionType::COMPARE_LESSTHAN:
 				if (asof_idx < comparison_conditions.size()) {
-					throw BinderException("Multiple ASOF JOIN inequalities");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Multiple ASOF JOIN inequalities"));
 				}
 				asof_idx = c;
 				break;
 			default:
-				throw BinderException("Invalid ASOF JOIN comparison");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Invalid ASOF JOIN comparison"));
 			}
 		}
 		if (asof_idx >= comparison_conditions.size()) {
-			throw BinderException("Missing ASOF JOIN inequality");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Missing ASOF JOIN inequality"));
 		}
 	}
 
@@ -385,7 +387,7 @@ static void PlanMarkJoin(LogicalOperator &op) {
 			return;
 		}
 	}
-	throw NotImplementedException("Unsupported explicit MARK join conditions");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported explicit MARK join conditions"));
 }
 
 std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
@@ -408,7 +410,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 
 	if (ref.lateral) {
 		if (ref.type == JoinType::MARK) {
-			throw NotImplementedException("Unsupported explicit MARK join conditions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported explicit MARK join conditions"));
 		}
 		auto new_plan = PlanLateralJoin(std::move(left), std::move(right), ref.correlated_columns, ref.type,
 		                                std::move(ref.condition));
@@ -447,7 +449,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 	}
 	if (has_dependent_condition) {
 		if (ref.type == JoinType::MARK) {
-			throw NotImplementedException("Unsupported explicit MARK join conditions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported explicit MARK join conditions"));
 		}
 		auto join = std::make_unique<LogicalAnyJoin>(ref.type);
 		join->children.push_back(std::move(left));

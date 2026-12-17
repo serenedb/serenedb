@@ -79,7 +79,7 @@ SELECT * FROM strings ORDER BY s COLLATE ja.NOCASE
 statement ok
 select icu_sort_key('Ş', 'ro');
 
-statement error
+statement error (22023)
 SELECT icu_sort_key('goose', 'DUCK_DUCK_ENUM');
 
 statement ok

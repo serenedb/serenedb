@@ -20,5 +20,5 @@ COPY (SELECT i AS id FROM range(60000) t(i)) TO '${__TEST_DIR__}/hang.parquet' (
 
 # id > 255 overflows UTINYINT -> Conversion Error during decode. The job's read-ahead slot must be
 # released regardless, or later produce attempts find no free slot and the scan hangs
-statement error
+statement error (22003)
 SELECT id::UTINYINT FROM '${__TEST_DIR__}/hang.parquet'

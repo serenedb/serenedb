@@ -354,26 +354,26 @@ lucene
 {"value":null,"description":"unexplained","details":[]}
 NULL
 
-statement error
+statement error (22023)
 SELECT ts_explain_json('[1]'::JSON::VARIANT);
 ----
 db error: ERROR: ts_explain_json() takes the result of ts_explain()
 
 
-statement error
+statement error (0A000)
 SELECT id, ts_explain(explain_idx.tableoid) FROM explain_idx WHERE body @@ 'fox';
 ----
 db error: ERROR: ts_explain() requires a scorer function on the same index in the query
 HINT: Add a scorer such as BM25(explain_idx.tableoid) to the select list or ORDER BY.
 
 
-statement error
+statement error (0A000)
 SELECT ts_explain(1);
 ----
 db error: ERROR: ts_explain() requires an inverted index scan in the same sub-query
 
 
-statement error
+statement error (0A000)
 SELECT ts_explain(pg_class.tableoid) FROM pg_class LIMIT 1;
 ----
 db error: ERROR: ts_explain() requires an inverted index scan in the same sub-query

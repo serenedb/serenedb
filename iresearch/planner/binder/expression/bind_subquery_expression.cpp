@@ -88,7 +88,8 @@ static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(Subquer
 
 BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t depth) {
 	if (inside_try) {
-		throw BinderException("TRY can not be used in combination with a scalar subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("TRY can not be used in combination with a scalar subquery"));
 	}
 	std::unique_ptr<Expression> bound_child;
 	if (auto parameter = UnnestedParameter(expr)) {
@@ -162,8 +163,9 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			}
 		}
 		if (bound_node.types.size() != expected_columns) {
-			throw BinderException(expr, "Subquery returns %zu columns - expected %d", bound_node.types.size(),
-			                      expected_columns);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Subquery returns ", bound_node.types.size(), " columns - expected ", expected_columns),
+			                CURSOR_POS(expr.GetQueryLocation()));
 		}
 	}
 	LogicalType return_type =
@@ -185,9 +187,10 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			auto subquery_type = LogicalType::TUPLE(bound_node.types);
 			LogicalType compare_type;
 			if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type, compare_type)) {
-				throw BinderException(
-				    expr, "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an explicit cast is required",
-				    child_type.ToString(), subquery_type);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+				                ERR_MSG("Cannot compare values of type ", child_type.ToString(), " and ",
+				                        subquery_type.ToString(), " in IN/ANY/ALL clause - an explicit cast is required"),
+				                CURSOR_POS(expr.GetQueryLocation()));
 			}
 			child = BoundCastExpression::AddCastToType(binder, std::move(child), compare_type);
 			result->GetChildrenMutable().push_back(std::move(child));
@@ -204,10 +207,11 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 				auto &subquery_type = bound_node.types[child_idx];
 				LogicalType compare_type;
 				if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type, compare_type)) {
-					throw BinderException(
-					    expr,
-					    "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an explicit cast is required",
-					    child_type.ToString(), subquery_type);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+					                ERR_MSG("Cannot compare values of type ", child_type.ToString(), " and ",
+					                        subquery_type.ToString(),
+					                        " in IN/ANY/ALL clause - an explicit cast is required"),
+					                CURSOR_POS(expr.GetQueryLocation()));
 				}
 				child = BoundCastExpression::AddCastToType(binder, std::move(child), compare_type);
 				result->ChildTypesMutable().push_back(subquery_type);

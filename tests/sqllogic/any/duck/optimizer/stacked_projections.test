@@ -13,10 +13,10 @@ statement ok
 SET disabled_optimizers TO 'compressed_materialization'
 
 # list_transform is not unrolled into its lambda when the lambda's TRY would take in an element that can throw
-statement error
+statement error (22P02)
 SELECT list_transform([('x' || v)::INTEGER], lambda x: TRY(x)) FROM sp
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM (SELECT list_transform([('x' || v)::INTEGER], lambda x: TRY(x)) AS l FROM sp) WHERE l[1] IS NOT NULL
 
 query

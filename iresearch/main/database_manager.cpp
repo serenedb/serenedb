@@ -13,7 +13,7 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 
 #include <absl/strings/match.h>
@@ -103,8 +103,9 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext 
 				auto existing_mode = existing_db->IsReadOnly() ? AccessMode::READ_ONLY : AccessMode::READ_WRITE;
 				auto existing_mode_str = magic_enum::enum_name(existing_mode);
 				auto attached_mode = magic_enum::enum_name(options.access_mode);
-				throw BinderException("Database %s is already attached in %s mode, cannot re-attach in %s mode",
-				                      info.name, existing_mode_str, attached_mode);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_DATABASE),
+				                ERR_MSG("Database ", SQLQuotedIdentifier::ToString(info.name), " is already attached in ",
+				                        existing_mode_str, " mode, cannot re-attach in ", attached_mode, " mode"));
 			}
 			if (!options.default_table.Name().empty()) {
 				existing_db->GetCatalog().SetDefaultTable(options.default_table.Schema(), options.default_table.Name());
@@ -125,7 +126,9 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext 
 		GetDatabaseType(context, info, config, options);
 	}
 	if (IsReservedName(info.name)) {
-		throw BinderException("Attached database name %s cannot be used because it is a reserved name", info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+		                ERR_MSG("Attached database name ", SQLQuotedIdentifier::ToString(info.name),
+		                        " cannot be used because it is a reserved name"));
 	}
 
 	// now create the attached database
@@ -165,7 +168,9 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::FinalizeAttach(ClientContext 
 				// way: another attach may have taken it since we looked
 				return entry.first->second;
 			} else {
-				throw BinderException("Failed to attach database: database with name %s already exists", name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_DATABASE),
+				                ERR_MSG("Failed to attach database: database with name ", SQLQuotedIdentifier::ToString(name),
+				                        " already exists"));
 			}
 		}
 	}
@@ -188,15 +193,18 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::FinalizeAttach(ClientContext 
 void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &name, OnEntryNotFound if_not_found,
                                      bool allow_default_database) {
 	if (!allow_default_database && TryGetDefaultDatabase(context) == name) {
-		throw BinderException("Cannot detach database %s because it is the default database. Select a different "
-		                      "database using `USE` to allow detaching this database",
-		                      name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
+		                ERR_MSG("Cannot detach database ", SQLQuotedIdentifier::ToString(name),
+		                        " because it is the default database. Select a different database using `USE` to allow "
+		                        "detaching this database"));
 	}
 
 	auto attached_db = DetachInternal(name);
 	if (!attached_db) {
 		if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			throw BinderException("Failed to detach database with name %s: database not found", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+			                ERR_MSG("Failed to detach database with name ", SQLQuotedIdentifier::ToString(name),
+			                        ": database not found"));
 		}
 		return;
 	}
@@ -253,19 +261,21 @@ void DatabaseManager::Alter(ClientContext &context, AlterInfo &info) {
 		break;
 	}
 	default:
-		throw InternalException("Unsupported ALTER DATABASE operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported ALTER DATABASE operation"));
 	}
 }
 
 void DatabaseManager::RenameDatabase(ClientContext &context, const Identifier &old_name, const Identifier &new_name,
                                      OnEntryNotFound if_not_found) {
 	if (IsReservedName(new_name)) {
-		throw BinderException("Database name %s cannot be used because it is a reserved name", new_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+		                ERR_MSG("Database name ", SQLQuotedIdentifier::ToString(new_name),
+		                        " cannot be used because it is a reserved name"));
 	}
 	if (GetDefaultDatabase(context) == old_name) {
 		// Renaming the connected database (e.g. the serenedb facade catalog) would
 		// leave every session routing to a name that no longer exists. Match PG.
-		throw BinderException("current database cannot be renamed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("current database cannot be renamed"));
 	}
 
 	std::shared_ptr<AttachedDatabase> attached_db;
@@ -274,15 +284,19 @@ void DatabaseManager::RenameDatabase(ClientContext &context, const Identifier &o
 		auto old_entry = databases.find(old_name);
 		if (old_entry == databases.end()) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw BinderException("Failed to rename database %s: database not found", old_name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+				                ERR_MSG("Failed to rename database ", SQLQuotedIdentifier::ToString(old_name),
+				                        ": database not found"));
 			}
 			return;
 		}
 
 		auto new_entry = databases.find(new_name);
 		if (new_entry != databases.end()) {
-			throw BinderException("Failed to rename database %s to %s: database with new name already exists", old_name,
-			                      new_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_DATABASE),
+			                ERR_MSG("Failed to rename database ", SQLQuotedIdentifier::ToString(old_name), " to ",
+			                        SQLQuotedIdentifier::ToString(new_name),
+			                        ": database with new name already exists"));
 		}
 
 		attached_db = old_entry->second;
@@ -397,7 +411,8 @@ void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, 
 	}
 
 	if (!StorageExtension::Find(options.db_type)) {
-		throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("Unrecognized storage type \"", options.db_type, "\""));
 	}
 }
 
@@ -408,11 +423,13 @@ Identifier DatabaseManager::GetDefaultDatabase(ClientContext &context) {
 	}
 	auto &connected_with = ClientData::Get(context).default_database;
 	if (!IsInvalidCatalog(connected_with)) {
-		throw CatalogException("The default database %s has been detached: select another database using `USE`",
-		                       connected_with);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("The default database ", SQLQuotedIdentifier::ToString(connected_with),
+		                        " has been detached: select another database using `USE`"));
 	}
 	// Reachable on an instance created without a database (DuckDB::CreateEmpty).
-	throw CatalogException("No database is attached: attach one with ATTACH before referring to a database");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+	                ERR_MSG("No database is attached: attach one with ATTACH before referring to a database"));
 }
 
 Identifier DatabaseManager::TryGetDefaultDatabase(ClientContext &context) {
@@ -451,7 +468,9 @@ Identifier DatabaseManager::GetDefaultDatabase() {
 void DatabaseManager::SetDefaultDatabase(const Identifier &name) {
 	absl::MutexLock guard(databases_lock);
 	if (!IsInvalidCatalog(name) && databases.find(name) == databases.end()) {
-		throw BinderException("Cannot make database %s the default database: it is not attached", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Cannot make database ", SQLQuotedIdentifier::ToString(name),
+		                        " the default database: it is not attached"));
 	}
 	default_database = name;
 }

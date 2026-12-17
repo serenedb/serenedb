@@ -32,7 +32,8 @@ namespace {
 static idx_t ReadVariableLengthLittleEndian(idx_t length_in_bytes, const_data_ptr_t ptr, idx_t &offset,
                                             const idx_t capacity) {
 	if (length_in_bytes > sizeof(idx_t)) {
-		throw NotImplementedException("Can't read little-endian value of %d bytes", length_in_bytes);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't read little-endian value of ", length_in_bytes, " bytes"));
 	}
 	if (offset + length_in_bytes > capacity) {
 		throw IOException("Data corruption detected, read of length_in_bytes (%d) would exceed buffer capacity",
@@ -53,8 +54,9 @@ VariantMetadataHeader VariantMetadataHeader::FromHeaderByte(uint8_t byte) {
 	header.offset_size = ((byte >> OFFSET_SIZE_MINUS_ONE_SHIFT) & OFFSET_SIZE_MINUS_ONE_MASK) + 1;
 
 	if (header.version != 1) {
-		throw NotImplementedException("Only version 1 of the Variant encoding scheme is supported, found version: %d",
-		                              header.version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Only version 1 of the Variant encoding scheme is supported, found version: ",
+		                        static_cast<int>(header.version)));
 	}
 
 	return header;
@@ -120,7 +122,8 @@ VariantValueMetadata VariantValueMetadata::FromHeaderByte(uint8_t byte) {
 		break;
 	}
 	default:
-		throw InternalException("VariantBasicType (%d) not handled", static_cast<uint8_t>(result.basic_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("VariantBasicType (", static_cast<uint8_t>(result.basic_type), ") not handled"));
 	}
 	return result;
 }

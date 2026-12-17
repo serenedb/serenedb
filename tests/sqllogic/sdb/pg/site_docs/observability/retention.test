@@ -137,7 +137,7 @@ CREATE VIEW otel_logs_archive AS
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true);
 
-statement error
+statement error (55000)
 DELETE FROM otel_logs_archive;
 ----
 db error: ERROR: Can only delete from base table

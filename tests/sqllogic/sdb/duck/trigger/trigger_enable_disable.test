@@ -102,8 +102,8 @@ SELECT name FROM log ORDER BY name;
 origin
 row
 
-statement error trigger "missing" for table "t" does not exist
+statement error (42704) trigger "missing" for table "t" does not exist
 ALTER TABLE t DISABLE TRIGGER missing;
 
-statement error
+statement error (42601)
 ALTER TABLE t ENABLE SOMETIMES TRIGGER t_origin;

@@ -7,7 +7,7 @@ control substitution on
 statement ok
 CREATE TABLE students (name VARCHAR CHECK (NOT contains(name, ' ')));
 
-statement error
+statement error (23514)
 INSERT INTO students VALUES ('this name contains spaces');
 ----
 db error: ERROR: CHECK constraint failed on table <slt:ignore>
@@ -26,7 +26,7 @@ DROP TABLE IF EXISTS students;
 statement ok
 CREATE TABLE students (name VARCHAR NOT NULL);
 
-statement error
+statement error (23502)
 INSERT INTO students VALUES (NULL);
 ----
 db error: ERROR: NOT NULL constraint failed: <slt:ignore>
@@ -48,7 +48,7 @@ CREATE TABLE students (id INTEGER PRIMARY KEY, name VARCHAR);
 statement ok
 INSERT INTO students VALUES (1, 'Student 1');
 
-statement error
+statement error (23505)
 INSERT INTO students VALUES (1, 'Student 2');
 ----
 db error: ERROR: duplicate key value violates unique constraint "students_pkey"
@@ -74,7 +74,7 @@ INSERT INTO students VALUES (1, 'Student 1');
 statement ok
 INSERT INTO students VALUES (1, 'Student 2');
 
-statement error
+statement error (23505)
 INSERT INTO students VALUES (1, 'Student 1');
 ----
 db error: ERROR: duplicate key value violates unique constraint "students_pkey"
@@ -97,7 +97,7 @@ CREATE TABLE students (id INTEGER PRIMARY KEY, name VARCHAR, email VARCHAR UNIQU
 statement ok
 INSERT INTO students VALUES (1, 'Student 1', 'student1@uni.com');
 
-statement error
+statement error (23505)
 INSERT INTO students VALUES (2, 'Student 2', 'student1@uni.com');
 ----
 db error: ERROR: duplicate key value violates unique constraint "students_email_key"
@@ -111,7 +111,7 @@ DETAIL: Key (email)=(student1@uni.com) already exists.
 statement ok
 INSERT INTO students (id, name) VALUES (3, 'Student 3');
 
-statement error
+statement error (23502)
 INSERT INTO students (name, email) VALUES ('Student 3', 'student3@uni.com');
 ----
 db error: ERROR: NOT NULL constraint failed: <slt:ignore>
@@ -130,7 +130,7 @@ INSERT INTO integers VALUES (1, 2, 3);
 statement ok
 INSERT INTO integers VALUES (1, 4, 5);
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 2, 5);
 ----
 db error: ERROR: duplicate key value violates unique constraint "integers_i_j_key"
@@ -170,7 +170,7 @@ INSERT INTO subjects VALUES (1, 'CS 101');
 statement ok
 INSERT INTO exams VALUES (1, 1, 1, 10);
 
-statement error
+statement error (23503)
 INSERT INTO exams VALUES (2, 1, 2, 10);
 ----
 db error: ERROR: insert or update on table "exams" violates foreign key constraint "exams_student_id_fkey"
@@ -211,7 +211,7 @@ BEGIN;
 statement ok
 INSERT INTO accounts VALUES (3, 'd');
 
-statement error
+statement error (23505)
 COMMIT;
 ----
 db error: ERROR: duplicate key value violates unique constraint "accounts_pkey"

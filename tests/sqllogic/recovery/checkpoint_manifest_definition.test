@@ -112,7 +112,7 @@ n
 # Each constraint found the index data that belongs to it: the primary key, the
 # unique declared with the table, and the unique added after the checkpoint.
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO cmd_parent VALUES (1, 30, 'c');
 ----
 db error: ERROR: duplicate key value violates unique constraint "cmd_parent_pkey"
@@ -120,7 +120,7 @@ DETAIL: Key (id)=(1) already exists.
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO cmd_parent VALUES (3, 10, 'c');
 ----
 db error: ERROR: duplicate key value violates unique constraint "cmd_parent_code_key"
@@ -150,7 +150,7 @@ cmd_late_tag_key
 
 # The foreign key survives in both directions.
 connection after_crash
-statement error
+statement error (23503)
 INSERT INTO cmd_child VALUES (300, 999);
 ----
 db error: ERROR: insert or update on table "cmd_child" violates foreign key constraint "cmd_child_parent_fkey"
@@ -158,7 +158,7 @@ DETAIL: Key (parent)=(999) is not present in table "cmd_parent".
 
 
 connection after_crash
-statement error
+statement error (23503)
 DELETE FROM cmd_parent WHERE id = 1;
 ----
 db error: ERROR: update or delete on table "cmd_parent" violates foreign key constraint "cmd_child_parent_fkey" on table "cmd_child"

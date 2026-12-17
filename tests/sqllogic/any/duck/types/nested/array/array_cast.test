@@ -41,11 +41,11 @@ SELECT array_value('1.0', '2.0', '3.0')::DOUBLE[3]
 {1,2,3}
 
 # Should not be able to cast arrays of different lengths
-statement error Cannot cast array of size 3 to array of size 2
+statement error (22P02) Cannot cast array of size 3 to array of size 2
 SELECT array_value(1, 2, 3)::INT[2]
 
 # Should not be able to cast arrays of different lengths
-statement error Cannot cast array of size 3 to array of size 4
+statement error (22P02) Cannot cast array of size 3 to array of size 4
 SELECT array_value(1, 2, 3)::INT[4]
 
 # Should be able to cast from list to array
@@ -61,7 +61,7 @@ SELECT ['1.0', '2.0', '3.0']::DOUBLE[3]
 {1,2,3}
 
 # Should not be able to cast from list to array if child types are not castable
-statement error
+statement error (42846)
 SELECT [1, 2, 3]::BLOB[3]
 ----
 <slt:ignore>Unimplemented type for cast (INTEGER -> BLOB)<slt:ignore>
@@ -94,10 +94,10 @@ NULL
 {7,8,9}
 
 # Should not be able to cast from list if all elements do not have the same length
-statement error Cannot cast list with length 3 to array with length 2
+statement error (2202E) Cannot cast list with length 3 to array with length 2
 SELECT [1,2,3]::INT[2]
 
-statement error Cannot cast list with length 4 to array with length 3
+statement error (2202E) Cannot cast list with length 4 to array with length 3
 SELECT [[1, 2, 3], [4, 5, 6, 7]]::INT[3][2]
 
 # Should be able to implict cast arrays if the elements are castable
@@ -122,11 +122,11 @@ SELECT (NULL::INT[3])::VARCHAR
 NULL
 
 # Should not be able to cast if the elements are not castable
-statement error Could not convert string 'abc' to INT32
+statement error (22P02) Could not convert string 'abc' to INT32
 SELECT (['2', 'abc', '3']::VARCHAR[3])::INT[]
 
 # Should not be able to cast to unrelated type
-statement error
+statement error (42846)
 SELECT ([1,2,3]::INT[3])::INT;
 ----
 <slt:ignore>Unimplemented type for cast (INTEGER[3] -> INTEGER)<slt:ignore>

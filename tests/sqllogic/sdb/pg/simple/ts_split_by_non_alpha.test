@@ -152,7 +152,7 @@ same
 t
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY non_alpha_bad_break AS
     split_by_non_alpha(break := 'word')
 ----
@@ -160,7 +160,7 @@ db error: ERROR: invalid value in "break" parameter
 HINT: Token boundary mode: ascii, ascii_bytes, alnum, letters, whitespace
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY non_alpha_old_option AS
     split_by_non_alpha(keep_non_ascii := true)
 ----

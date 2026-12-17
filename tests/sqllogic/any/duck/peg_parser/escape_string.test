@@ -37,7 +37,7 @@ SELECT e'\7' = chr(7);
 ----
 t
 
-statement error Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
+statement error (22021) Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
 SELECT e'\xFF' = chr(255);
 
 query
@@ -75,8 +75,8 @@ SELECT e'\1012' = 'A2';
 ----
 t
 
-statement error Null character not permitted in escape string literal
+statement error (22021) Null character not permitted in escape string literal
 SELECT e'\400';
 
-statement error Null character not permitted in escape string literal
+statement error (22021) Null character not permitted in escape string literal
 SELECT e'\000';

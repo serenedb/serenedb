@@ -39,13 +39,13 @@ SELECT regexp_extract('foobarbaz', '(b..)(b..)', 2)
 ----
 baz
 
-statement error
+statement error (22023)
 SELECT regexp_extract('foobarbaz', '(b..)(b..)', -1)
 ----
 <REGEX>:.*Group index must be.*
 
 
-statement error
+statement error (22023)
 SELECT regexp_extract('foobarbaz', '(b..)(b..)', 42)
 ----
 <REGEX>:.*Group index must be.*
@@ -62,7 +62,7 @@ INSERT INTO test VALUES
     ('foobarbaz', '(b..)(b..)', 1),
     ('foobarbaz', '(b..)(b..)', 2)
 
-statement error
+statement error (42P10)
 SELECT regexp_extract(s, p, i) FROM test
 ----
 <REGEX>:.*must be a constant.*
@@ -86,7 +86,7 @@ bar
 bar
 bar
 
-statement error
+statement error (42P10)
 SELECT regexp_extract(s, '(b..)(b..)', i) FROM test
 ----
 <REGEX>:.*must be a constant.*
@@ -108,7 +108,7 @@ SELECT regexp_extract(NULL, 'b..')
 ----
 NULL
 
-statement error Unrecognized Regex option 1
+statement error (22023) Unrecognized Regex option 1
 SELECT regexp_extract('foobarbaz', 'b..', '1')
 
 query
@@ -126,7 +126,7 @@ SELECT regexp_extract('bibitybobbitybarbazity', '(b..)(b..)', 'i')
 ----
 bobbit
 
-statement error
+statement error (22023)
 SELECT regexp_extract('to quack or not to quack', 'lalalala', 'g')
 ----
 <slt:ignore>Option 'g' (global replace) is only valid for regexp_replace<slt:ignore>
@@ -138,7 +138,7 @@ CREATE TABLE test_opts (s VARCHAR, p VARCHAR, o VARCHAR)
 statement ok
 INSERT INTO test_opts VALUES ('foobarbaz', 'b..', 'i'), ('FOOBARBAZ', 'b..', 'i')
 
-statement error
+statement error (42P10)
 SELECT regexp_extract(s, p, o) FROM test_opts
 ----
 <REGEX>:.*must be a constant.*
@@ -159,10 +159,10 @@ SELECT regexp_extract('how much good would a good duck duck if a good duck could
 ----
 goo
 
-statement error must not be NULL
+statement error (22004) must not be NULL
 SELECT regexp_extract('foobarbaz', 'B..', CAST(NULL as CHAR))
 
-statement error Could not convert string 'i' to INT32
+statement error (22P02) Could not convert string 'i' to INT32
 SELECT regexp_extract('abcdefg', 'A..', 'i', 'c');
 
 # 'k' option: keep (return) the input on no match instead of an empty string

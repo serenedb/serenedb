@@ -25,7 +25,8 @@ static void FillFunctionParameters(FunctionDescription &function_description, co
 			function_description.parameter_names.push_back(std::move(parameter_name_type[0]));
 			function_description.parameter_types.push_back(DBConfig::ParseLogicalType(parameter_name_type[1]));
 		} else {
-			throw InternalException("Ill formed function variant for function '%s'", function_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Ill formed function variant for function '", function_name, "'"));
 		}
 	}
 }
@@ -84,7 +85,8 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 		} else if (descriptions.size() == 1) {
 			function_description.description = descriptions[0];
 		} else if (!descriptions.empty()) {
-			throw InternalException("Incorrect number of function descriptions for function '%s'", function.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Incorrect number of function descriptions for function '", function.name, "'"));
 		}
 		// examples
 		std::vector<std::string> variant_examples;
@@ -93,7 +95,8 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 		} else if (examples.size() == 1) {
 			variant_examples = StringUtil::Split(examples[0], '\2');
 		} else if (!examples.empty()) {
-			throw InternalException("Incorrect number of function examples for function '%s'", function.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Incorrect number of function examples for function '", function.name, "'"));
 		}
 		function_description.examples = GetExamplesForFunctionAlias(function.name, info.alias_of, variant_examples);
 		// categories

@@ -33,13 +33,13 @@ UPDATE test SET x=0 WHERE x = 1 RETURNING *;
 0	100
 0	100
 
-statement error
+statement error (42809)
 INSERT INTO test VALUES(1) RETURNING y.y;
 ----
 <REGEX>:.*Cannot extract field.*from expression.*
 
 
-statement error
+statement error (42809)
 INSERT INTO test VALUES(1) RETURNING y.*;
 ----
 <REGEX>:.*Cannot extract field.*from expression.*

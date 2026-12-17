@@ -163,7 +163,7 @@ static std::unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientConte
 	case MergeActionType::MERGE_DO_NOTHING:
 		break;
 	default:
-		throw InternalException("Unsupported merge action");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported merge action"));
 	}
 	return result;
 }

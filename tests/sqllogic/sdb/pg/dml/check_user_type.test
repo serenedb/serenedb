@@ -23,7 +23,7 @@ INSERT INTO ct VALUES (1, 'y'), (2, 'y'), (3, 'y')
 statement ok
 INSERT INTO ct VALUES (10, 'y')
 
-statement error
+statement error (23514)
 INSERT INTO ct VALUES (11, 'n')
 ----
 db error: ERROR: CHECK constraint failed on table <slt:ignore>
@@ -34,7 +34,7 @@ db error: ERROR: CHECK constraint failed on table <slt:ignore>
 statement ok
 UPDATE ct SET s = 'y' WHERE id = 1
 
-statement error
+statement error (23514)
 UPDATE ct SET s = 'n' WHERE id = 1
 ----
 db error: ERROR: CHECK constraint failed on table <slt:ignore>
@@ -51,7 +51,7 @@ DELETE FROM ct WHERE id = 10
 statement ok
 INSERT INTO ct VALUES (2, 'y') ON CONFLICT (id) DO UPDATE SET s = 'y'
 
-statement error
+statement error (23514)
 INSERT INTO ct VALUES (2, 'y') ON CONFLICT (id) DO UPDATE SET s = 'n'
 ----
 db error: ERROR: CHECK constraint failed on table <slt:ignore>
@@ -59,7 +59,7 @@ db error: ERROR: CHECK constraint failed on table <slt:ignore>
 
 # upsert still checks the INSERT arm's incoming row, even with DO NOTHING
 
-statement error
+statement error (23514)
 INSERT INTO ct VALUES (12, 'n') ON CONFLICT (id) DO NOTHING
 ----
 db error: ERROR: CHECK constraint failed on table <slt:ignore>
@@ -71,7 +71,7 @@ statement ok
 MERGE INTO ct USING (SELECT 1 AS id, 'y' AS s) src ON ct.id = src.id
   WHEN MATCHED THEN UPDATE SET s = src.s
 
-statement error
+statement error (23514)
 MERGE INTO ct USING (SELECT 1 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN MATCHED THEN UPDATE SET s = src.s
 ----
@@ -84,7 +84,7 @@ statement ok
 MERGE INTO ct USING (SELECT 20 AS id, 'y' AS s) src ON ct.id = src.id
   WHEN NOT MATCHED THEN INSERT (id, s) VALUES (src.id, src.s)
 
-statement error
+statement error (23514)
 MERGE INTO ct USING (SELECT 21 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN NOT MATCHED THEN INSERT (id, s) VALUES (src.id, src.s)
 ----
@@ -93,7 +93,7 @@ db error: ERROR: CHECK constraint failed on table <slt:ignore>
 
 # --- MERGE: matched AND <condition> -> UPDATE ---
 
-statement error
+statement error (23514)
 MERGE INTO ct USING (SELECT 1 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN MATCHED AND ct.id = 1 THEN UPDATE SET s = src.s
 ----
@@ -102,7 +102,7 @@ db error: ERROR: CHECK constraint failed on table <slt:ignore>
 
 # --- MERGE: not matched AND <condition> -> INSERT ---
 
-statement error
+statement error (23514)
 MERGE INTO ct USING (SELECT 31 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN NOT MATCHED AND src.id > 0 THEN INSERT (id, s) VALUES (src.id, src.s)
 ----
@@ -111,7 +111,7 @@ db error: ERROR: CHECK constraint failed on table <slt:ignore>
 
 # --- MERGE: not matched by source -> UPDATE ---
 
-statement error
+statement error (23514)
 MERGE INTO ct USING (SELECT 1 AS id) src ON ct.id = src.id
   WHEN NOT MATCHED BY SOURCE THEN UPDATE SET s = 'n'
 ----
@@ -120,7 +120,7 @@ db error: ERROR: CHECK constraint failed on table <slt:ignore>
 
 # --- MERGE: multi-clause, the INSERT arm carries the invalid value ---
 
-statement error
+statement error (23514)
 MERGE INTO ct USING (SELECT 40 AS id, 'n' AS s) src ON ct.id = src.id
   WHEN MATCHED THEN UPDATE SET s = src.s
   WHEN NOT MATCHED THEN INSERT (id, s) VALUES (src.id, src.s)
@@ -162,7 +162,7 @@ statement ok
 INSERT INTO uq_col VALUES (1, 'y')
 
 
-statement error
+statement error (23505)
 INSERT INTO uq_col VALUES (2, 'y')
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_col_k"
@@ -181,14 +181,14 @@ statement ok
 INSERT INTO uq_expr VALUES (1, 'y'), (2, 'n')
 
 
-statement error
+statement error (23505)
 INSERT INTO uq_expr VALUES (3, 'y')
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_expr_k"
 DETAIL: Key (CAST(s AS chk_kind))=(y) already exists.
 
 
-statement error
+statement error (23505)
 UPDATE uq_expr SET s = 'y' WHERE id = 2
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_expr_k"

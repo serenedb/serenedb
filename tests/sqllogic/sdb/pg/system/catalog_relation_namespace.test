@@ -18,31 +18,31 @@ statement ok
 CREATE INDEX crn_i ON crn_t(a)
 
 
-statement error
+statement error (42P07)
 CREATE INDEX crn_t ON crn_t(a)
 ----
 db error: ERROR: relation "crn_t" already exists
 
 
-statement error
+statement error (42P07)
 CREATE SEQUENCE crn_t
 ----
 db error: ERROR: relation "crn_t" already exists
 
 
-statement error
+statement error (42P07)
 CREATE TABLE crn_s(a INTEGER)
 ----
 db error: ERROR: relation "crn_s" already exists
 
 
-statement error
+statement error (42P07)
 CREATE VIEW crn_s AS SELECT 1 AS x
 ----
 db error: ERROR: relation "crn_s" already exists
 
 
-statement error
+statement error (42P07)
 CREATE TABLE crn_i(a INTEGER)
 ----
 db error: ERROR: relation "crn_i" already exists
@@ -56,19 +56,19 @@ statement ok
 CREATE SEQUENCE IF NOT EXISTS crn_t
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW crn_i AS SELECT 1 AS x
 ----
 db error: ERROR: Existing object "crn_i" is of type Index, trying to replace with type View
 
 
-statement error
+statement error (42P07)
 ALTER TABLE crn_t RENAME TO crn_s
 ----
 db error: ERROR: relation "crn_s" already exists
 
 
-statement error
+statement error (42P07)
 ALTER INDEX crn_i RENAME TO crn_t
 ----
 db error: ERROR: relation "crn_t" already exists
@@ -96,7 +96,7 @@ CREATE TABLE crn_x(a INTEGER)
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE INDEX crn_x ON crn_t(a)
 ----
 db error: ERROR: could not serialize access due to concurrent update of "crn_x"
@@ -117,7 +117,7 @@ COMMIT
 
 
 connection s2
-statement error
+statement error (42P07)
 CREATE INDEX crn_x ON crn_t(a)
 ----
 db error: ERROR: relation "crn_x" already exists
@@ -135,7 +135,7 @@ CREATE SEQUENCE crn_y
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE TABLE crn_y(a INTEGER)
 ----
 db error: ERROR: could not serialize access due to concurrent update of "crn_y"
@@ -163,7 +163,7 @@ CREATE SEQUENCE crn_z
 
 
 connection s2
-statement error
+statement error (40001)
 ALTER TABLE crn_y RENAME TO crn_z
 ----
 db error: ERROR: could not serialize access due to concurrent update of "crn_z"
@@ -175,7 +175,7 @@ COMMIT
 
 
 connection s2
-statement error
+statement error (42P07)
 ALTER TABLE crn_y RENAME TO crn_z
 ----
 db error: ERROR: relation "crn_z" already exists

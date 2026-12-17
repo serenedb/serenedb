@@ -111,7 +111,10 @@ BoundCastInfo DefaultCasts::TupleCastSwitch(BindCastInput &input, const LogicalT
 	}
 	case LogicalTypeId::MAP:
 		// a TUPLE is unnamed, so (unlike a named STRUCT) it cannot be cast to a MAP
-		throw TypeMismatchException(input.query_location, source, target, "Cannot cast unnamed STRUCTs to MAP");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Type ", source.ToString(), " does not match with ", target.ToString(),
+		                        ". Cannot cast unnamed STRUCTs to MAP"),
+		                CURSOR_POS(input.query_location));
 	default:
 		return TryVectorNullCast;
 	}

@@ -63,12 +63,12 @@ count
 
 
 connection after_crash
-statement error vedernikoff
+statement error (42P01) vedernikoff
 SELECT count(*) FROM ch_older.vedernikoff;
 
 
 connection after_crash
-statement error ch_newer
+statement error (42P01) ch_newer
 SELECT count(*) FROM ch_newer.chtest.vedernikoff;
 
 

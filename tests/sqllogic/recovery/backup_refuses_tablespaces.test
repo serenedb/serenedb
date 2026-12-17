@@ -6,7 +6,7 @@ control substitution on
 statement ok
 CREATE TABLESPACE brt_space LOCATION '${__TEST_DIR__}/brt';
 
-statement error
+statement error (0A000)
 SELECT pg_backup_start('with a tablespace');
 ----
 db error: ERROR: cannot start a backup: tablespace "brt_space" keeps its files outside the server directory

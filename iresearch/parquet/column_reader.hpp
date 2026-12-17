@@ -230,7 +230,8 @@ protected:
 	}
 	virtual void PlainFilter(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
 	                         Vector &result, SelectionVector &sel, idx_t &approved_tuple_count) {
-		throw InternalException("PlainFilter called on a column reader that does not filter plain pages");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PlainFilter called on a column reader that does not filter plain pages"));
 	}
 	void DirectFilter(ColumnReaderInput &input, Vector &result, const TableFilter &filter,
 	                  TableFilterState &filter_state, SelectionVector &sel, idx_t &approved_tuple_count);
@@ -412,7 +413,8 @@ public:
 	template <class TARGET>
 	TARGET &Cast() {
 		if (TARGET::TYPE != PhysicalType::INVALID && Type().InternalType() != TARGET::TYPE) {
-			throw InternalException("Failed to cast column reader to type - type mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to cast column reader to type - type mismatch"));
 		}
 		return reinterpret_cast<TARGET &>(*this);
 	}
@@ -420,7 +422,8 @@ public:
 	template <class TARGET>
 	const TARGET &Cast() const {
 		if (TARGET::TYPE != PhysicalType::INVALID && Type().InternalType() != TARGET::TYPE) {
-			throw InternalException("Failed to cast column reader to type - type mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to cast column reader to type - type mismatch"));
 		}
 		return reinterpret_cast<const TARGET &>(*this);
 	}

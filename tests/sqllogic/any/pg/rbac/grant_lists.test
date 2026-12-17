@@ -79,14 +79,14 @@ f	f	f	f
 
 
 onlyif postgres
-statement error
+statement error (42P01)
 GRANT SELECT ON gl_t1, gl_nosuch TO gl_alice;
 ----
 db error: ERROR: relation "gl_nosuch" does not exist
 
 
 skipif postgres
-statement error
+statement error (42P01)
 GRANT SELECT ON gl_t1, gl_nosuch TO gl_alice;
 ----
 db error: ERROR: Table with name gl_nosuch does not exist!

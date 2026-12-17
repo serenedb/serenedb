@@ -208,7 +208,7 @@ timestamp
 2026-09-08 12:00:10
 2026-09-08 12:00:13
 
-statement error
+statement error (22023)
 SELECT unnest(ts_dict_agg((log_attributes ->> 'error.type'))) AS error_type
 FROM otel_logs;
 ----

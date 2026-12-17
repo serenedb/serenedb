@@ -8,7 +8,7 @@ CREATE TABLE T1 (name VARCHAR);
 foreach header true false
 
 # serened's COPY takes COMPRESSION and the options of read_csv, which PostgreSQL's COPY refuses, and fails on the long line as DuckDB's own test expects
-statement error
+statement error (54000)
 COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
 ----
 db error: ERROR: CSV Error on Line: 1
@@ -20,7 +20,7 @@ Possible Solution: Change the maximum length size, e.g., max_line_size=2097164
 
 
 # as above
-statement error
+statement error (54000)
 COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long_with_newline.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
 ----
 db error: ERROR: CSV Error on Line: 1
@@ -32,7 +32,7 @@ Possible Solution: Change the maximum length size, e.g., max_line_size=2097165
 
 
 # as above
-statement error
+statement error (54000)
 COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/multiple_line_too_long.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
 ----
 db error: ERROR: CSV Error on Line: 1

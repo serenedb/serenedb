@@ -89,7 +89,7 @@ t	t	t	f
 
 onlyif postgres
 connection c_reader user=prr_reader password=prr_pw
-statement error
+statement error (42501)
 SELECT v FROM prr_s.prr_t;
 ----
 db error: ERROR: permission denied for schema prr_s
@@ -97,7 +97,7 @@ db error: ERROR: permission denied for schema prr_s
 
 skipif postgres
 connection c_reader user=prr_reader password=prr_pw
-statement error
+statement error (42P01)
 SELECT v FROM prr_s.prr_t;
 ----
 db error: ERROR: Table with name "prr_s.prr_t" does not exist because schema "prr_s" does not exist.<slt:ignore>
@@ -116,7 +116,7 @@ v
 
 
 connection c_reader user=prr_reader password=prr_pw
-statement error
+statement error (42501)
 INSERT INTO prr_s.prr_t VALUES (2);
 ----
 db error: ERROR: permission denied for table prr_t
@@ -186,7 +186,7 @@ UPDATE prr_s.prr_t SET v = 3;
 
 
 connection c_writer user=prr_writer password=prr_pw
-statement error
+statement error (42501)
 SELECT v FROM prr_s.prr_t;
 ----
 db error: ERROR: permission denied for table prr_t
@@ -205,7 +205,7 @@ left_over
 
 
 connection c_reader user=prr_reader password=prr_pw
-statement error
+statement error (42501)
 CHECKPOINT;
 ----
 db error: ERROR: permission denied to execute CHECKPOINT command
@@ -233,7 +233,7 @@ GRANT CREATE ON DATABASE ${__DATABASE__} TO prr_admin;
 
 
 connection c_admin user=prr_admin password=prr_pw
-statement error
+statement error (42501)
 CREATE SUBSCRIPTION prr_sub CONNECTION 'host=127.0.0.1 port=1 dbname=prr password=prr_pw' PUBLICATION prr_pub WITH (connect = false, slot_name = NONE);
 ----
 db error: ERROR: permission denied to create subscription
@@ -254,27 +254,27 @@ statement ok
 DROP SUBSCRIPTION prr_sub;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE pg_monitor;
 ----
 db error: ERROR: cannot drop role pg_monitor because it is required by the database system
 
 
-statement error
+statement error (42939)
 ALTER ROLE pg_read_all_data LOGIN;
 ----
 db error: ERROR: role name "pg_read_all_data" is reserved
 DETAIL: Cannot alter reserved roles.
 
 
-statement error
+statement error (42939)
 ALTER ROLE pg_read_all_data IN DATABASE ${__DATABASE__} SET work_mem = '1MB';
 ----
 db error: ERROR: role name "pg_read_all_data" is reserved
 DETAIL: Cannot alter reserved roles.
 
 
-statement error
+statement error (42939)
 ALTER ROLE pg_read_all_data RENAME TO prr_renamed;
 ----
 db error: ERROR: role name "pg_read_all_data" is reserved
@@ -282,7 +282,7 @@ DETAIL: Role names starting with "pg_" are reserved.
 
 
 connection c_admin user=prr_admin password=prr_pw
-statement error
+statement error (42501)
 GRANT pg_read_all_data TO prr_writer;
 ----
 db error: ERROR: permission denied to grant role "pg_read_all_data"

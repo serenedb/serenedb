@@ -30,7 +30,7 @@ CREATE TABLE s.test(i INTEGER);
 statement ok
 ROLLBACK
 
-statement error does not exist
+statement error (42P01) does not exist
 SELECT * FROM s.test
 
 statement ok

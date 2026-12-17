@@ -30,15 +30,18 @@ int64_t ParseTargetFileSizeProperty(const std::string &value, const std::string 
 	if (!TryCast::Operation<string_t, idx_t>(string_t(value), parsed_value)) {
 		auto error = StringUtil::TryParseFormattedBytes(value, parsed_value);
 		if (!error.empty()) {
-			throw InvalidInputException("iceberg_rewrite_data_files: invalid '%s': %s", property, error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("iceberg_rewrite_data_files: invalid '", property, "': ", error));
 		}
 	}
 	if (parsed_value < static_cast<idx_t>(MIN_TARGET_FILE_SIZE_BYTES)) {
-		throw InvalidInputException("iceberg_rewrite_data_files: '%s' must be >= %lld bytes, got %llu", property,
-		                            MIN_TARGET_FILE_SIZE_BYTES, static_cast<unsigned long long>(parsed_value));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_rewrite_data_files: '", property, "' must be >= ", MIN_TARGET_FILE_SIZE_BYTES,
+		                        " bytes, got ", parsed_value));
 	}
 	if (parsed_value > static_cast<idx_t>(NumericLimits<int64_t>::Maximum())) {
-		throw InvalidInputException("iceberg_rewrite_data_files: '%s' is too large", property);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_rewrite_data_files: '", property, "' is too large"));
 	}
 	return static_cast<int64_t>(parsed_value);
 }
@@ -159,10 +162,10 @@ void SelectCandidates(RewritePlan &plan, const RewriteDataFilesPlanInput &input,
 void AssertCurrentPartitionSpec(const IcebergManifestListEntry &list_entry, int32_t default_spec_id) {
 	//! Guard against partition spec evolution: reject until multi-spec support is implemented.
 	if (list_entry.file.partition_spec_id != default_spec_id) {
-		throw NotImplementedException(
-		    "iceberg_rewrite_data_files: table has data files written under partition spec %d "
-		    "but current default spec is %d; partition spec evolution is not yet supported",
-		    list_entry.file.partition_spec_id, default_spec_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("iceberg_rewrite_data_files: table has data files written under partition spec ",
+		                        list_entry.file.partition_spec_id, " but current default spec is ", default_spec_id,
+		                        "; partition spec evolution is not yet supported"));
 	}
 }
 
@@ -260,21 +263,23 @@ RewritePlan PlanRewrite(ClientContext &context, RewriteDataFilesPlanInput input)
 	auto &table_info = *table_info_ptr;
 	auto &table_metadata = table_info.table_metadata;
 	if (table_metadata.iceberg_version < 2) {
-		throw NotImplementedException("iceberg_rewrite_data_files on Iceberg V%d tables",
-		                              table_metadata.iceberg_version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("iceberg_rewrite_data_files on Iceberg V", table_metadata.iceberg_version, " tables"));
 	}
 	plan.target_file_size_bytes = ResolveTargetFileSizeBytes(input, table_metadata);
 	input.min_file_size_bytes = ResolveMinFileSizeBytes(input, plan.target_file_size_bytes);
 	input.max_file_size_bytes = ResolveMaxFileSizeBytes(input, plan.target_file_size_bytes);
 	if (input.min_file_size_bytes.value() > input.max_file_size_bytes.value()) {
-		throw InvalidInputException("iceberg_rewrite_data_files: resolved 'min_file_size_bytes' (%lld) must be <= "
-		                            "'max_file_size_bytes' (%lld)",
-		                            input.min_file_size_bytes.value(), input.max_file_size_bytes.value());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_rewrite_data_files: resolved 'min_file_size_bytes' (",
+		                        input.min_file_size_bytes.value(), ") must be <= 'max_file_size_bytes' (",
+		                        input.max_file_size_bytes.value(), ")"));
 	}
 	plan.table_info = std::move(table_info_ptr);
 
 	if (table_metadata.iceberg_version >= 3) {
-		throw NotImplementedException("iceberg_rewrite_data_files does not yet support V3 tables");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("iceberg_rewrite_data_files does not yet support V3 tables"));
 	}
 
 	auto latest_snapshot = table_metadata.GetLatestSnapshot();
@@ -285,10 +290,10 @@ RewritePlan PlanRewrite(ClientContext &context, RewriteDataFilesPlanInput input)
 	}
 
 	if (!latest_snapshot->snapshot_id) {
-		throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("snapshot.snapshot_id is not set"));
 	}
 	if (!latest_snapshot->sequence_number) {
-		throw InvalidConfigurationException("snapshot.sequence_number is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("snapshot.sequence_number is not set"));
 	}
 	plan.starting_snapshot_id = *latest_snapshot->snapshot_id;
 	//! Rewritten files use the sequence number of the snapshot being compacted.

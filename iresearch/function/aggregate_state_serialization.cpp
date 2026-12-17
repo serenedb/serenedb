@@ -62,8 +62,9 @@ void TemplateDispatch(PhysicalType type, ARGS &&... args) {
 		OP::template Operation<interval_t>(std::forward<ARGS>(args)...);
 		break;
 	default:
-		throw NotImplementedException("Unsupported physical type for default aggregate state export: %s",
-		                              magic_enum::enum_name(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported physical type for default aggregate state export: ",
+		                        magic_enum::enum_name(type)));
 	}
 }
 

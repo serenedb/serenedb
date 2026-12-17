@@ -23,7 +23,7 @@ s
 9
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_square(INT);
 ----
 db error: ERROR: cannot drop function ml_square(integer) because other objects depend on it
@@ -32,7 +32,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_square;
 ----
 db error: ERROR: cannot drop function ml_square(integer) because other objects depend on it
@@ -45,7 +45,7 @@ statement ok
 DROP FUNCTION ml_square(INT) CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_ml_square.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_square.*does not exist
 SELECT * FROM v_ml_square;
 
 
@@ -84,7 +84,7 @@ statement ok
 CREATE VIEW v_ml_cube3 AS SELECT ml_cube(ml_cube(n)) AS c FROM ml_nums;
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_cube(INT);
 ----
 db error: ERROR: cannot drop function ml_cube(integer) because other objects depend on it
@@ -96,15 +96,15 @@ statement ok
 DROP FUNCTION ml_cube(INT) CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_ml_cube1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_cube1.*does not exist
 SELECT * FROM v_ml_cube1;
 
 
-statement error (?i)(table|relation|view).*v_ml_cube2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_cube2.*does not exist
 SELECT * FROM v_ml_cube2;
 
 
-statement error (?i)(table|relation|view).*v_ml_cube3.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_cube3.*does not exist
 SELECT * FROM v_ml_cube3;
 
 
@@ -136,7 +136,7 @@ statement ok
 CREATE VIEW v_ml_double3 AS SELECT x + 1 AS y FROM v_ml_double2;
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_double_it(INT);
 ----
 db error: ERROR: cannot drop function ml_double_it(integer) because other objects depend on it
@@ -148,15 +148,15 @@ statement ok
 DROP FUNCTION ml_double_it(INT) CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_ml_double1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_double1.*does not exist
 SELECT * FROM v_ml_double1;
 
 
-statement error (?i)(table|relation|view).*v_ml_double2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_double2.*does not exist
 SELECT * FROM v_ml_double2;
 
 
-statement error (?i)(table|relation|view).*v_ml_double3.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_double3.*does not exist
 SELECT * FROM v_ml_double3;
 
 
@@ -216,7 +216,7 @@ n	u
 5	HELLO
 
 
-statement error
+statement error (2BP01)
 DROP TABLE ml_builtin_t;
 ----
 db error: ERROR: cannot drop table ml_builtin_t because other objects depend on it
@@ -249,7 +249,7 @@ statement ok
 CREATE VIEW v_ml_mix7 AS SELECT ml_mix7(id) AS r FROM ml_t7;
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_mix7(INT);
 ----
 db error: ERROR: cannot drop function ml_mix7(integer) because other objects depend on it
@@ -258,7 +258,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE ml_t7;
 ----
 db error: ERROR: cannot drop table ml_t7 because other objects depend on it
@@ -271,7 +271,7 @@ statement ok
 DROP FUNCTION ml_mix7(INT) CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_ml_mix7.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_mix7.*does not exist
 SELECT * FROM v_ml_mix7;
 
 
@@ -314,7 +314,7 @@ y
 12
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_fn_sch.ml_times3(INT);
 ----
 db error: ERROR: cannot drop function ml_fn_sch.ml_times3(integer) because other objects depend on it
@@ -327,7 +327,7 @@ statement ok
 DROP FUNCTION ml_fn_sch.ml_times3(INT) CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_ml_outputs.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_ml_outputs.*does not exist
 SELECT * FROM ml_vw_sch.v_ml_outputs;
 
 

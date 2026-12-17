@@ -18,32 +18,32 @@ SELECT unistr('\E000') = chr(57344) AS a, unistr('\+00E000') = chr(57344) AS b;
 a	b
 t	t
 
-statement error
+statement error (42601)
 SELECT unistr('\DC00');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (42601)
 SELECT unistr('\D800x');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (42601)
 SELECT unistr('\D800\\');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (42601)
 SELECT unistr('\12x4');
 ----
 db error: ERROR: invalid Unicode escape
 HINT: Unicode escapes must be \XXXX, \+XXXXXX, \uXXXX, or \UXXXXXXXX.
 
 
-statement error
+statement error (42601)
 SELECT unistr('\u12x4');
 ----
 db error: ERROR: invalid Unicode escape

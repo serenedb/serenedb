@@ -12,31 +12,31 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/dialect_newline.csv';
 
-statement error
+statement error (22023)
 FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', delim = E'\n');
 ----
 <slt:ignore>The delimiter option cannot contain a newline character.<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', delim = E'|\r');
 ----
 <slt:ignore>The delimiter option cannot contain a newline character.<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', quote = E'\r');
 ----
 <slt:ignore>The quote option cannot be a newline character.<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', escape = E'\n');
 ----
 <slt:ignore>The escape option cannot be a newline character.<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', comment = E'\n');
 ----
 <slt:ignore>The comment option cannot be a newline character.<slt:ignore>

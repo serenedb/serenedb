@@ -58,19 +58,19 @@ CREATE TABLE explicit_y (id INT) TABLESPACE def_y_${__DATABASE__};
 statement ok
 CREATE INDEX explicit_y_index ON view_src USING inverted(id, body def_words) TABLESPACE def_y_${__DATABASE__};
 
-statement error
+statement error (0A000)
 CREATE INDEX explicit_y_table_index ON implicit_table (body) TABLESPACE def_y_${__DATABASE__};
 ----
 db error: ERROR: an index on a table is stored with the table and cannot be placed in a tablespace
 
 
-statement error
+statement error (0A000)
 CREATE INDEX explicit_default_table_index ON implicit_table (body) TABLESPACE pg_default;
 ----
 db error: ERROR: an index on a table is stored with the table and cannot be placed in a tablespace
 
 
-statement error
+statement error (0A000)
 CREATE TEMP TABLE explicit_default_temp (id INT) TABLESPACE pg_default;
 ----
 db error: ERROR: temporary objects cannot be placed in a tablespace
@@ -210,7 +210,7 @@ local_y	def_y
 statement ok
 SET default_tablespace = 'pg_global';
 
-statement error
+statement error (22023)
 CREATE TABLE in_global (id INT);
 ----
 db error: ERROR: only shared relations can be placed in pg_global tablespace
@@ -285,7 +285,7 @@ SET ROLE def_user_${__DATABASE__};
 statement ok
 SET default_tablespace = 'def_x_${__DATABASE__}';
 
-statement error
+statement error (42501)
 CREATE TABLE denied (id INT);
 ----
 db error: ERROR: permission denied for tablespace <slt:ignore>

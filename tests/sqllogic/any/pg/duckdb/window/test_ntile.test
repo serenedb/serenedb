@@ -123,7 +123,7 @@ Simpsons	Marge	990	NULL
 Simpsons	Bart	2010	NULL
 
 # incorrect number of parameters for ntile
-statement error
+statement error (42883)
 SELECT
   TeamName,
   Player,
@@ -132,7 +132,7 @@ SELECT
 FROM ScoreBoard s
 ORDER BY TeamName, Score;
 
-statement error
+statement error (42883)
 SELECT
   TeamName,
   Player,
@@ -141,7 +141,7 @@ SELECT
 FROM ScoreBoard s
 ORDER BY TeamName, Score;
 
-statement error
+statement error (42883)
 SELECT
   TeamName,
   Player,
@@ -150,7 +150,7 @@ SELECT
 FROM ScoreBoard s
 ORDER BY TeamName, Score;
 
-statement error
+statement error (42883)
 SELECT
   TeamName,
   Player,
@@ -159,7 +159,7 @@ SELECT
 FROM ScoreBoard s
 ORDER BY TeamName, Score;
 
-statement error
+statement error (22014)
 SELECT
   TeamName,
   Player,
@@ -168,7 +168,7 @@ SELECT
 FROM ScoreBoard s
 ORDER BY TeamName, Score;
 
-statement error
+statement error (22014)
 SELECT
   TeamName,
   Player,

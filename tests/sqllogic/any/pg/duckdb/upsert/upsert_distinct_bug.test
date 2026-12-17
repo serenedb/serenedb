@@ -15,7 +15,7 @@ statement ok
 CREATE TABLE test_table(id VARCHAR PRIMARY KEY, name VARCHAR);
 
 # Insert aggregated data
-statement error
+statement error (23505)
 INSERT INTO test_table
 SELECT
   DISTINCT(id) as id,
@@ -23,7 +23,7 @@ SELECT
 FROM test_table_raw;
 
 # Insert aggregated data
-statement error
+statement error (23505)
 INSERT INTO test_table
 SELECT
   DISTINCT(id) as id,

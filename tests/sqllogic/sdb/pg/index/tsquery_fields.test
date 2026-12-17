@@ -34,13 +34,13 @@ SELECT a FROM tsf_idx WHERE title @@ to_tsquery('fox') ORDER BY a;
 a
 1
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE title @@ to_tsquery('body:fox');
 ----
 db error: ERROR: to_tsquery parse error: field prefixes need a whole-index operand<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE title @@ to_tsquery('title:fox');
 ----
 db error: ERROR: to_tsquery parse error: field prefixes need a whole-index operand<slt:ignore>
@@ -149,19 +149,19 @@ SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:fn:maxgaps(0 fn:
 count
 0
 
-query error
+query error (22003)
 SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:fn:maxgaps(4294967296 fn:ordered(quick runs))');
 ----
 db error: ERROR: number out of range: 4294967296
 
 
-query error
+query error (22003)
 SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:(quick runs fox)@4294967298');
 ----
 db error: ERROR: number out of range: 4294967298
 
 
-query error
+query error (22003)
 SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:quick^999999999999999999999999999999999999999.5');
 ----
 db error: ERROR: number out of range: 999999999999999999999999999999999999999.5
@@ -222,43 +222,43 @@ count
 
 # Every term needs a field: the operand is the whole index, so a bare term has
 # nowhere to go.
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ to_tsquery('fox');
 ----
 db error: ERROR: every term must name a field: there is no default field<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ to_tsquery('title:fox OR dog');
 ----
 db error: ERROR: every term must name a field: there is no default field<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ to_tsquery('fn:or(fox)');
 ----
 db error: ERROR: every term must name a field: there is no default field<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ plainto_tsquery('fox');
 ----
 db error: ERROR: plainto_tsquery needs a column operand: a whole-index operand takes only to_tsquery<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ ts_phrase('fox');
 ----
 db error: ERROR: ts_phrase needs a column operand: a whole-index operand takes only to_tsquery<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ 'fox'::tsquery;
 ----
 db error: ERROR: a bare string needs a column operand: a whole-index operand takes only to_tsquery<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ (to_tsquery('title:fox') || plainto_tsquery('dog'));
 ----
 db error: ERROR: plainto_tsquery needs a column operand: a whole-index operand takes only to_tsquery<slt:ignore>
@@ -274,21 +274,21 @@ a
 2
 
 # A field named inside a group ends with the group.
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ to_tsquery('(title:dog body:sleeps) turtle');
 ----
 db error: ERROR: every term must name a field: there is no default field<slt:ignore>
 
 
 # A name that is not an indexed column of this relation.
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ to_tsquery('nosuch:fox');
 ----
 db error: ERROR: to_tsquery parse error: unknown field 'nosuch'<slt:ignore>
 
 
 # A column that exists but carries no term dictionary.
-statement error
+statement error (22023)
 SELECT a FROM tsf_idx WHERE tableoid @@ to_tsquery('a:1');
 ----
 db error: ERROR: to_tsquery parse error: unknown field 'a'<slt:ignore>

@@ -22,7 +22,7 @@ CREATE ROLE ddb_vedernikoff LOGIN PASSWORD 'ddb_vedernikoff_pw';
 
 # Non-owner DROP DATABASE is refused (PG: "must be owner of database ...").
 connection c_ved user=ddb_vedernikoff password=ddb_vedernikoff_pw
-statement error
+statement error (42501)
 DROP DATABASE ddb_clickclack;
 ----
 db error: ERROR: must be owner of database ddb_clickclack<slt:ignore>

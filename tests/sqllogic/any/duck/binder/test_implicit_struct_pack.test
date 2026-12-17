@@ -39,10 +39,10 @@ select t from (SELECT * FROM test) AS t
 ----
 
 # shouldn't work
-statement error
+statement error (42P01)
 select main.test from main.test t
 
-statement error
+statement error (42P01)
 select main.t from main.test t
 
 # example query in feature request

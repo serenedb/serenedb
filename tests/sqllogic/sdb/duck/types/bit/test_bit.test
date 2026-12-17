@@ -43,7 +43,7 @@ SELECT bitstring('111100001111000010101010'::${cast}, 36);
 ----
 000000000000111100001111000010101010
 
-statement error
+statement error (22023)
 SELECT bitstring('0101011'::${cast}, 3);
 ----
 <REGEX>:.*Length must be equal or larger than input string.*
@@ -57,13 +57,13 @@ SELECT bitstring('', 0), bitstring('', 3);
 ----
 (empty)	000
 
-statement error
+statement error (22P02)
 SELECT bitstring('5', 10);
 ----
 <REGEX>:.*Invalid character encountered.*
 
 
-statement error
+statement error (42883)
 SELECT bitstring('0101011');
 ----
 <REGEX>:.*No function matches.*

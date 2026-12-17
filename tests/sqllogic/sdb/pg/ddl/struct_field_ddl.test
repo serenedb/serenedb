@@ -46,7 +46,7 @@ xx	w
 
 
 # the dropped field is gone
-statement error
+statement error (42703)
 SELECT b.y FROM sfd;
 
 

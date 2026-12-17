@@ -37,17 +37,17 @@ select m('c', b := 'd')
 cd
 
 # 'a' is already supplied as positional, so cannot be used as named
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m('c', a:= 'd')
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m('c', 'd', b := 'e')
 
 # now without default arguments
 statement ok
 create or replace macro m(a, b) as a || b
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m()
 
 query
@@ -60,7 +60,7 @@ select m(a := 'b', b := 'a')
 ----
 ba
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m('c')
 
 query
@@ -111,16 +111,16 @@ select * from m('c', b := 'd')
 ----
 cd
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select * from m('c', a:= 'd')
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select * from m('c', 'd', b := 'e')
 
 statement ok
 create or replace macro m(a, b) as table (select a || b)
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select * from m()
 
 query
@@ -133,7 +133,7 @@ select * from m(a := 'b', b := 'a')
 ----
 ba
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select * from m('c')
 
 query

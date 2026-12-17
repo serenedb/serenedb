@@ -8,7 +8,7 @@ SET debug_verify_column_bindings=true;
 
 # The two join inputs share one lexical scope even when pair-dependent
 # decorrelation represents one input as a lateral correlation.
-statement error
+statement error (42702)
 SELECT *
 FROM (VALUES (1)) l(a)
 LEFT JOIN (VALUES (2)) r(a)
@@ -22,7 +22,7 @@ ON EXISTS (
 
 
 # The same ambiguity applies to references directly in the join condition.
-statement error
+statement error (42702)
 SELECT *
 FROM (VALUES (1)) l(a)
 LEFT JOIN (VALUES (2)) r(a)
@@ -36,7 +36,7 @@ AND EXISTS (
 
 
 # Qualification through function arguments and dotted calls uses the same scope.
-statement error
+statement error (42702)
 SELECT *
 FROM (VALUES ('a')) l(v)
 LEFT JOIN (VALUES ('A')) r(v)
@@ -131,7 +131,7 @@ AND EXISTS (
 ----
 1	1	2	1
 
-statement error
+statement error (42P10)
 SELECT *
 FROM (VALUES (1, 1)) l(a, x)
 LEFT JOIN (VALUES (2, 1)) r(b, y)
@@ -146,7 +146,7 @@ AND EXISTS (
 
 # A dotted reference can be an unqualified struct path and follows the same
 # join-scope ambiguity rules.
-statement error
+statement error (42702)
 SELECT *
 FROM (VALUES ({'v': 1})) l(s)
 LEFT JOIN (VALUES ({'v': 2})) r(s)
@@ -209,7 +209,7 @@ ON EXISTS (
 1	1
 
 # Distinct USING outputs with the same name are ambiguous in the combined scope.
-statement error
+statement error (42702)
 SELECT *
 FROM ((VALUES (1)) a(x) JOIN (VALUES (1)) b(x) USING (x))
 LEFT JOIN ((VALUES (1)) c(x) JOIN (VALUES (1)) d(x) USING (x))

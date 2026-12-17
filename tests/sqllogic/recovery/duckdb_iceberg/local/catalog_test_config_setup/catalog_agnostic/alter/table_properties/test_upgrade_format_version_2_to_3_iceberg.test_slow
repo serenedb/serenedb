@@ -52,13 +52,13 @@ SELECT id, val FROM my_datalake.default_${__DATABASE__}.v2_to_v3_upgrade ORDER B
 9	row_9
 
 # V2 table: row lineage columns only exist from V3
-statement error
+statement error (42703)
 SELECT _row_id FROM my_datalake.default_${__DATABASE__}.v2_to_v3_upgrade ORDER BY id;
 ----
 <REGEX>:.*Referenced column "_row_id" not found.*
 
 
-statement error
+statement error (42703)
 SELECT _last_updated_sequence_number FROM my_datalake.default_${__DATABASE__}.v2_to_v3_upgrade ORDER BY id;
 ----
 <REGEX>:.*Referenced column "_last_updated_sequence_number" not found.*
@@ -85,7 +85,7 @@ SELECT id, val FROM my_datalake.default_${__DATABASE__}.v2_to_v3_upgrade ORDER B
 9	row_9
 
 # Surviving V2 rows: still no row lineage columns on a V2 table
-statement error
+statement error (42703)
 SELECT _last_updated_sequence_number, _row_id, id FROM my_datalake.default_${__DATABASE__}.v2_to_v3_upgrade ORDER BY id;
 ----
 <REGEX>:.*not found.*

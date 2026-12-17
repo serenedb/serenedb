@@ -78,7 +78,7 @@ t	f	t	f
 
 onlyif postgres
 connection c2 user=xmb_eoc_mop password=xmb_eoc_mop_pw
-statement error
+statement error (42501)
 SELECT * FROM xmb_eoc_clickclack;
 ----
 db error: ERROR: permission denied for table xmb_eoc_clickclack<slt:ignore>
@@ -86,7 +86,7 @@ db error: ERROR: permission denied for table xmb_eoc_clickclack<slt:ignore>
 
 skipif postgres
 connection c2 user=xmb_eoc_mop password=xmb_eoc_mop_pw
-statement error
+statement error (42P01)
 SELECT * FROM xmb_eoc_clickclack;
 ----
 db error: ERROR: Table with name xmb_eoc_clickclack does not exist!<slt:ignore>

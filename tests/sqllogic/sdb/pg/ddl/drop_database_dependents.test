@@ -28,7 +28,7 @@ statement ok
 CREATE TABLE ddd_two (c BIGINT DEFAULT nextval('ddd_dependents.public.s'), d BIGINT DEFAULT nextval('ddd_dependents.public.s'), x ddd_dependents.public.e);
 
 
-statement error
+statement error (2BP01)
 DROP DATABASE ddd_dependents;
 ----
 db error: ERROR: cannot drop database ddd_dependents because other objects depend on it
@@ -91,7 +91,7 @@ statement ok
 CREATE VIEW ddd_reader.public.v AS SELECT a FROM ${__DATABASE__}.public.ddd_source;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE ddd_source;
 ----
 db error: ERROR: cannot drop table ddd_source because other objects depend on it

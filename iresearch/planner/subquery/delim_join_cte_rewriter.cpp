@@ -38,10 +38,10 @@ static void VerifyNoDelim(LogicalOperator &op) {
 	// Verify that there are no delim joins or delim scans in the plan, as these should have been rewritten to CTEs at
 	// this point.
 	if (op.type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
-		throw InternalException("Found DELIM_JOIN after flattening dependent joins");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Found DELIM_JOIN after flattening dependent joins"));
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_DELIM_GET) {
-		throw InternalException("Found DELIM_GET after flattening dependent joins");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Found DELIM_GET after flattening dependent joins"));
 	}
 	for (auto &child : op.children) {
 		VerifyNoDelim(*child);
@@ -2732,7 +2732,8 @@ BindingReplacementGraph DelimJoinCTERewriter::MaterializeDelimJoinAsCTE(std::uni
 	{
 		auto &join = plan->Cast<LogicalComparisonJoin>();
 		if (join.delim_flipped) {
-			throw InternalException("Flatten dependent joins - flipped delim join CTE rewrite not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Flatten dependent joins - flipped delim join CTE rewrite not supported"));
 		}
 	}
 

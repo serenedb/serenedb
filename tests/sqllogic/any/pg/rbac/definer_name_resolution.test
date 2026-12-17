@@ -78,14 +78,14 @@ dnr_s.t	dnr_s.t	t
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT 'dnr_s.t'::regclass;
 ----
 db error: ERROR: permission denied for schema dnr_s
 
 
 skipif postgres
-statement error
+statement error (42P01)
 SELECT 'dnr_s.t'::regclass;
 ----
 db error: ERROR: relation "dnr_s.t" does not exist<slt:ignore>

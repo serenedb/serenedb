@@ -27,7 +27,7 @@ struct ICUTableRange {
 			auto tz = TimeZone::TryCreate(tz_setting);
 			calendar = Calendar::TryCreate(cal_setting, tz ? std::move(tz) : TimeZone::TryCreate("UTC"));
 			if (!calendar) {
-				throw InternalException("Unable to create calendar.");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unable to create calendar."));
 			}
 			if (inputs.size() != 3) {
 				return;
@@ -134,16 +134,18 @@ struct ICUTableRange {
 
 		// Infinities either cause errors or infinite loops, so just ban them
 		if (!result.start.IsFinite() || !result.end.IsFinite()) {
-			throw BinderException("RANGE with infinite bounds is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("RANGE with infinite bounds is not supported"));
 		}
 
 		if (result.increment.months == 0 && result.increment.days == 0 && result.increment.micros == 0) {
-			throw BinderException("interval cannot be 0!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("interval cannot be 0!"));
 		}
 		// all elements should point in the same direction
 		if (result.increment.months > 0 || result.increment.days > 0 || result.increment.micros > 0) {
 			if (result.increment.months < 0 || result.increment.days < 0 || result.increment.micros < 0) {
-				throw BinderException("RANGE with composite interval that has mixed signs is not supported");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("RANGE with composite interval that has mixed signs is not supported"));
 			}
 			result.greater_than_check = true;
 			if (result.start > result.end) {

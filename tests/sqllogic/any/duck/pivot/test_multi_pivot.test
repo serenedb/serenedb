@@ -28,7 +28,7 @@ statement ok
 SET pivot_limit=10000
 
 # too many pivots
-statement error Pivot column limit of 10000 exceeded
+statement error (54011) Pivot column limit of 10000 exceeded
 SELECT *
   FROM sales
     PIVOT(

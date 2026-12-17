@@ -127,7 +127,7 @@ t	t
 
 
 # A non-existent table raises (not a silent true).
-statement error
+statement error (42P01)
 SELECT has_any_column_privilege('acp_vedernikoff', 'acp_nosuch', 'SELECT');
 ----
 db error: ERROR: relation "acp_nosuch" does not exist<slt:ignore>

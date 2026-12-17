@@ -217,7 +217,7 @@ bool PerfectHashJoinExecutor::FillSelectionVectorSwitchBuild(const Vector &sourc
 	case PhysicalType::UINT128:
 		return TemplatedFillSelectionVectorBuild<uhugeint_t>(source, sel_vec, seq_sel_vec, count);
 	default:
-		throw NotImplementedException("Type not supported for perfect hash join");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Type not supported for perfect hash join"));
 	}
 }
 
@@ -365,7 +365,7 @@ void PerfectHashJoinExecutor::FillSelectionVectorSwitchProbe(const Vector &sourc
 		                                                             build_sel_vec);
 		break;
 	default:
-		throw NotImplementedException("Type not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Type not supported"));
 	}
 }
 

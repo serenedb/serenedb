@@ -113,5 +113,5 @@ SELECT l_partkey, RTRIM(l_comment) FROM lineitem WHERE l_orderkey=1 ORDER BY l_l
 
 # test incorrect usage of read_csv function
 # wrong argument type
-statement error read_csv requires a type specification as string
+statement error (22023) read_csv requires a type specification as string
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', sep='|', columns=STRUCT_PACK(l_orderkey := 5))

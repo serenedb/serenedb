@@ -107,37 +107,37 @@ est	tes	es
 hleisen	mühleise	hleise
 
 # test incorrect usage of ltrim/rtrim/trim
-statement error
+statement error (42883)
 select LTRIM()
 ----
 <REGEX>:.*No function matches.*ltrim().*
 
 
-statement error
+statement error (42883)
 select LTRIM('hello', 'world', 'aaa')
 ----
 <REGEX>:.*No function matches.*ltrim().*
 
 
-statement error
+statement error (42883)
 select RTRIM()
 ----
 <REGEX>:.*No function matches.*rtrim().*
 
 
-statement error
+statement error (42883)
 select RTRIM('hello', 'world', 'aaa')
 ----
 <REGEX>:.*No function matches.*rtrim().*
 
 
-statement error
+statement error (42601)
 select TRIM()
 ----
 <slt:ignore>syntax error at or near ")"<slt:ignore>
 
 
-statement error
+statement error (42883)
 select TRIM('hello', 'world', 'aaa')
 ----
 <REGEX>:.*No function matches.*trim().*

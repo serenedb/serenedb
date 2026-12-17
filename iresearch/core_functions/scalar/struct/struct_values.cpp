@@ -58,7 +58,7 @@ static std::unique_ptr<FunctionData> StructValuesBind(BindScalarFunctionInput &i
 	auto &arguments = input.GetArguments();
 	const auto arg_type = arguments[0]->GetReturnType();
 	if (arg_type == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	// Since the type of the argument we declared of in `GetFunction` doesn't contain the inner STRUCT type,

@@ -100,25 +100,25 @@ select current_setting('external_file_cache_remote_max_block_size');
 4194304
 
 # invalid values are rejected
-statement error value must be positive
+statement error (22023) value must be positive
 set external_file_cache_remote_min_block_size=0;
 
-statement error block size must be a power of two
+statement error (22023) block size must be a power of two
 set external_file_cache_remote_min_block_size=100000;
 
-statement error block size must be between 32768 and 262144 bytes
+statement error (22023) block size must be between 32768 and 262144 bytes
 set external_file_cache_remote_min_block_size=16384;
 
-statement error block size must be between 32768 and 262144 bytes
+statement error (22023) block size must be between 32768 and 262144 bytes
 set external_file_cache_remote_min_block_size=524288;
 
-statement error value must be positive
+statement error (22023) value must be positive
 set external_file_cache_local_max_block_size=0;
 
-statement error value must be positive
+statement error (22023) value must be positive
 set external_file_cache_remote_max_block_size=0;
 
-statement error block size must be a power of two
+statement error (22023) block size must be a power of two
 set external_file_cache_remote_max_block_size=3000000;
 
 # evicted blocks of remote files keep a copy unless spilling is off

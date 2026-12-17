@@ -118,7 +118,8 @@ TEST_P(DirectoryTestCase, rename) {
   ASSERT_TRUE(_dir->Has("foo"));
   ASSERT_TRUE(_dir->Has("bar"));
   if (_dir->Kind() == ::tests::StorageKind::Memory) {
-    ASSERT_THROW(_dir->Rename("foo", "foo1"), duckdb::NotImplementedException);
+    ASSERT_SQL_ERROR(_dir->Rename("foo", "foo1"),
+                     ERRCODE_FEATURE_NOT_SUPPORTED);
     return;
   }
 
@@ -4578,8 +4579,8 @@ TEST_P(DirectoryTestCase, write_whole) {
     return irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
   };
   if (_dir->Kind() == ::tests::StorageKind::Memory) {
-    ASSERT_THROW(irs::WriteWhole(fs, path, "file", false),
-                 duckdb::NotImplementedException);
+    ASSERT_SQL_ERROR(irs::WriteWhole(fs, path, "file", false),
+                     ERRCODE_FEATURE_NOT_SUPPORTED);
     return;
   }
 
@@ -4922,8 +4923,8 @@ TEST(DirectoryTest, private_memory) {
   EXPECT_EQ(data, Bytes(other_stable));
   EXPECT_EQ(data, Bytes(stable));
 
-  ASSERT_THROW(files.Rename("file", "renamed"),
-               duckdb::NotImplementedException);
+  ASSERT_SQL_ERROR(files.Rename("file", "renamed"),
+                   ERRCODE_FEATURE_NOT_SUPPORTED);
   ASSERT_TRUE(files.Remove("file"));
   ASSERT_FALSE(files.Has("file"));
   ASSERT_FALSE(files.Remove("file"));

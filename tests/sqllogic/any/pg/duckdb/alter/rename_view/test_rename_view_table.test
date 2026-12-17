@@ -9,7 +9,7 @@ INSERT INTO tbl VALUES (999), (100)
 statement ok
 CREATE VIEW v1 AS SELECT * FROM tbl
 
-statement error
+statement error (42809)
 ALTER VIEW tbl RENAME TO tbl2
 
 query rowsort

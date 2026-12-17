@@ -87,8 +87,9 @@ idx_t DataChunk::DeriveSize() const {
 		// a column-less chunk has nothing to derive a cardinality from; without an explicit count it is empty
 		return 0;
 	}
-	throw InternalException(
-	    "DataChunk::size() called but neither count was set, nor any vectors with valid counts were set");
+	THROW_SQL_ERROR(
+	    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	    ERR_MSG("DataChunk::size() called but neither count was set, nor any vectors with valid counts were set"));
 }
 
 idx_t DataChunk::GetCapacity() const {
@@ -125,7 +126,7 @@ void DataChunk::Reset() {
 		return;
 	}
 	if (vector_caches.size() != data.size()) {
-		throw InternalException("VectorCache and column count mismatch in DataChunk::Reset");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VectorCache and column count mismatch in DataChunk::Reset"));
 	}
 	for (idx_t i = 0; i < ColumnCount(); i++) {
 		data[i].ResetFromCache(vector_caches[i]);
@@ -160,8 +161,9 @@ bool DataChunk::AllConstant() const {
 void DataChunk::CheckCardinality(idx_t count_p) {
 	for (auto &v : data) {
 		if (v.size() != count_p) {
-			throw InternalException("DataChunk::CheckCardinality - vector has size %d but expected size %d", v.size(),
-			                        count_p);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DataChunk::CheckCardinality - vector has size ", v.size(), " but expected size ",
+			                        count_p));
 		}
 	}
 	this->count = optional_idx();
@@ -177,9 +179,11 @@ void DataChunk::SetChildCardinality(idx_t count_p) {
 		if (vtype == VectorType::FLAT_VECTOR || vtype == VectorType::CONSTANT_VECTOR) {
 			FlatVector::SetSize(v, count_p);
 		} else if (v.size() != count_p) {
-			throw InternalException("DataChunk::SetChildCardinality - vector has size %d but expected size %d - and "
-			                        "cannot change vector size because it is not a flat or constant vector",
-			                        v.size(), count_p);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DataChunk::SetChildCardinality - vector has size ", v.size(), " but expected size ",
+			                        count_p,
+			                        " - and "
+			                        "cannot change vector size because it is not a flat or constant vector"));
 		}
 	}
 	this->count = count_p;
@@ -275,14 +279,15 @@ void DataChunk::Append(const DataChunk &other, const SelectionVector &sel, idx_t
 		return;
 	}
 	if (ColumnCount() != other.ColumnCount()) {
-		throw InternalException("Column counts of appending chunk doesn't match!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Column counts of appending chunk doesn't match!"));
 	}
 	idx_t current_size = size();
 	for (idx_t i = 0; i < ColumnCount(); i++) {
 		// ensure data[i] has the chunk's current size so the append computes new_size = current + append_size
 		if (data[i].size() != current_size) {
-			throw InternalException("DataChunk::Append size mismatch - child has count %d but chunk has size %d",
-			                        data[i].size(), current_size);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DataChunk::Append size mismatch - child has count ", data[i].size(),
+			                        " but chunk has size ", current_size));
 		}
 		if (sel.IsSet()) {
 			data[i].Append(other.data[i], sel, sel_count, append_mode);
@@ -374,7 +379,7 @@ void DataChunk::Slice(const SelectionVector &sel_vector, idx_t count_p) {
 
 void DataChunk::Slice(const DataChunk &other, idx_t offset, idx_t end) {
 	if (end < offset) {
-		throw InternalException("end is smaller than offset");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("end is smaller than offset"));
 	}
 	for (idx_t c = 0; c < other.ColumnCount(); c++) {
 		data[c].Slice(other.data[c], offset, end);
@@ -467,9 +472,9 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<Database
 		// verify all vectors have the same size as the chunk
 		for (idx_t i = 0; i < ColumnCount(); i++) {
 			if (data[i].size() != size()) {
-				throw InternalException(
-				    "DataChunk::Verify - size mismatch: vector %d (%s) has size %d but chunk has size %d", i,
-				    data[i].GetType().ToString(), data[i].size(), size());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("DataChunk::Verify - size mismatch: vector ", i, " (", data[i].GetType().ToString(),
+				                        ") has size ", data[i].size(), " but chunk has size ", size()));
 			}
 		}
 		// verify internal consistency of the chunk
@@ -521,7 +526,7 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<Database
 		deserializer.End();
 
 		if (size() != new_chunk.size()) {
-			throw InternalException("Data Chunk Verification: Serialization size mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Data Chunk Verification: Serialization size mismatch"));
 		}
 	}
 #endif

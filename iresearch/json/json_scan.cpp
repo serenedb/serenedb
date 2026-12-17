@@ -64,11 +64,11 @@ void JSONScanData::InitializeFormats(bool auto_detect_p) {
 
 void JSONScan::Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
                          const BoundTableFunction &) {
-	throw NotImplementedException("JSONScan Serialize not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("JSONScan Serialize not implemented"));
 }
 
 std::unique_ptr<FunctionData> JSONScan::Deserialize(Deserializer &deserializer, BoundTableFunction &) {
-	throw NotImplementedException("JSONScan Deserialize not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("JSONScan Deserialize not implemented"));
 }
 
 void JSONScan::TableFunctionDefaults(TableFunction &table_function) {
@@ -119,7 +119,8 @@ void JSONScan::AddAutoDetectParameters(TableFunction &table_function) {
 bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const Value &value,
                            JSONReaderOptions &options) {
 	if (value.IsNull()) {
-		throw BinderException("Cannot use NULL as argument to key %s", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Cannot use NULL as argument to key ", SQLQuotedIdentifier::ToString(key)));
 	}
 	if (key == "ignore_errors") {
 		options.ignore_errors = BooleanValue::Get(value);
@@ -151,12 +152,13 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		                                        {"array", JSONFormat::ARRAY}};
 		auto lookup = FORMAT_OPTIONS.find(arg);
 		if (lookup == FORMAT_OPTIONS.end()) {
-			throw BinderException("format must be one of [%s], not '%s'",
-			                      absl::StrJoin(FORMAT_OPTIONS, ", ",
-			                                    [](std::string *out, const auto &pair) {
-				                                    absl::StrAppend(out, "'", pair.first, "'");
-			                                    }),
-			                      arg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("format must be one of [",
+			                        absl::StrJoin(FORMAT_OPTIONS, ", ",
+			                                      [](std::string *out, const auto &pair) {
+				                                      absl::StrAppend(out, "'", pair.first, "'");
+			                                      }),
+			                        "], not '", arg, "'"));
 		}
 		options.format = lookup->second;
 		options.format_specified = true;
@@ -193,8 +195,9 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 			options.sample_size = arg;
 		} else {
 			// LCOV_EXCL_START
-			throw BinderException("read_json \"sample_size\" parameter must be positive, or -1 to sample all input "
-			                      "files entirely, up to \"maximum_sample_files\" files.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_json \"sample_size\" parameter must be positive, or -1 to sample all input "
+			                        "files entirely, up to \"maximum_sample_files\" files."));
 			// LCOV_EXCL_STOP
 		}
 		return true;
@@ -211,7 +214,8 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "field_appearance_threshold") {
 		auto arg = DoubleValue::Get(value);
 		if (arg < 0 || arg > 1) {
-			throw BinderException("read_json_auto \"field_appearance_threshold\" parameter must be between 0 and 1");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_json_auto \"field_appearance_threshold\" parameter must be between 0 and 1"));
 		}
 		options.field_appearance_threshold = arg;
 		return true;
@@ -224,8 +228,9 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 			options.map_inference_threshold = arg;
 		} else {
 			// LCOV_EXCL_START
-			throw BinderException("read_json_auto \"map_inference_threshold\" parameter must be 0 or positive, "
-			                      "or -1 to disable map inference for consistent objects.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_json_auto \"map_inference_threshold\" parameter must be 0 or positive, or -1 "
+			                        "to disable map inference for consistent objects."));
 			// LCOV_EXCL_STOP
 		}
 		return true;
@@ -236,7 +241,8 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 			StrpTimeFormat format;
 			auto error = StrTimeFormat::ParseFormatSpecifier(options.date_format, format);
 			if (!error.empty()) {
-				throw BinderException("read_json could not parse \"dateformat\": '%s'.", error.c_str());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+				                ERR_MSG("read_json could not parse \"dateformat\": '", error, "'."));
 			}
 		}
 		return true;
@@ -247,7 +253,8 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 			StrpTimeFormat format;
 			auto error = StrTimeFormat::ParseFormatSpecifier(options.timestamp_format, format);
 			if (!error.empty()) {
-				throw BinderException("read_json could not parse \"timestampformat\": '%s'.", error.c_str());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+				                ERR_MSG("read_json could not parse \"timestampformat\": '", error, "'."));
 			}
 		}
 		return true;
@@ -265,7 +272,8 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		} else if (arg == "false") {
 			options.record_type = JSONRecordType::VALUES;
 		} else {
-			throw BinderException("read_json requires \"records\" to be one of ['auto', 'true', 'false'].");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_json requires \"records\" to be one of ['auto', 'true', 'false']."));
 		}
 		return true;
 	}
@@ -277,8 +285,9 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 			options.maximum_sample_files = arg;
 		} else {
 			// LCOV_EXCL_START
-			throw BinderException("read_json \"maximum_sample_files\" parameter must be positive, or -1 to remove "
-			                      "the limit on the number of files used to sample \"sample_size\" rows.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_json \"maximum_sample_files\" parameter must be positive, or -1 to remove the "
+			                        "limit on the number of files used to sample \"sample_size\" rows."));
 			// LCOV_EXCL_STOP
 		}
 		return true;
@@ -310,15 +319,17 @@ void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, Multi
 		// Need to specify columns if RECORDS and not auto-detecting
 		if (return_types.empty()) {
 			// LCOV_EXCL_START
-			throw BinderException("When auto_detect=false, read_json requires columns to be specified through the "
-			                      "\"columns\" parameter.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("When auto_detect=false, read_json requires columns to be specified through the "
+			                        "\"columns\" parameter."));
 			// LCOV_EXCL_STOP
 		}
 		// If we are reading VALUES, we can only have one column
 		if (options.record_type == JSONRecordType::VALUES && return_types.size() != 1) {
 			// LCOV_EXCL_START
-			throw BinderException("read_json requires a single column to be specified through the \"columns\" "
-			                      "parameter when \"records\" is set to 'false'.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_json requires a single column to be specified through the \"columns\" "
+			                        "parameter when \"records\" is set to 'false'."));
 			// LCOV_EXCL_STOP
 		}
 	}

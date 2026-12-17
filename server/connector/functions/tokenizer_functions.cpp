@@ -357,7 +357,7 @@ std::vector<GivenOption> GatherOptions(duckdb::BindScalarFunctionInput& input,
     auto& arg = *input.GetArguments()[first + i];
     if (arg.HasParameter() || !arg.IsFoldable()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
         ERR_MSG(name, "(): option \"", flat[i].name, "\" must be a constant"));
     }
     auto read = input.TryGetConstant(first + i);
@@ -896,7 +896,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
     return value;
   }
   if (expr->HasParameter() || !expr->IsFoldable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
                             " must be a constant"));
   }

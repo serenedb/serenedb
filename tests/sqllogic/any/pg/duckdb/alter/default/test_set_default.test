@@ -72,8 +72,8 @@ i	j
 2	3
 
 # fail when column does not exist
-statement error
+statement error (42703)
 ALTER TABLE test ALTER blabla SET DEFAULT 3
 
-statement error
+statement error (42703)
 ALTER TABLE test ALTER blabla DROP DEFAULT

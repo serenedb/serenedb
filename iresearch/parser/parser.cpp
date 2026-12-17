@@ -86,8 +86,6 @@ static bool IsValidDollarQuotedStringTagSubsequentChar(const unsigned char &c) {
 	return IsValidDollarQuotedStringTagFirstChar(c) || (c >= '0' && c <= '9');
 }
 
-//! Throw a ParserException if `query` contains invalid UTF-8, so the tokenizer never reads past
-//! bad bytes (a bad-byte query can otherwise recurse the tokenizer — see ossfuzz clusterfuzz-test-24).
 static UnicodeType ValidateUTF8Query(std::string_view query) {
 	UnicodeInvalidReason reason = UnicodeInvalidReason::INVALID_UNICODE;
 	size_t invalid_pos = 0;
@@ -97,8 +95,8 @@ static UnicodeType ValidateUTF8Query(std::string_view query) {
 	}
 	const char *reason_str =
 	    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte sequence mismatch" : "invalid unicode";
-	throw ParserException::SyntaxError(query, absl::StrCat("Invalid UTF-8 in query (", reason_str, ")"),
-	                                   optional_idx(NumericCast<idx_t>(invalid_pos)));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+	                ERR_MSG("Invalid UTF-8 in query (", reason_str, ")"), CURSOR_POS(QueryLocation(invalid_pos, 0)));
 }
 
 // This function strips unicode space characters from the query and replaces them with regular spaces
@@ -572,7 +570,7 @@ std::unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {
 	Parser parser(options);
 	parser.ParseQuery(query);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw InternalException("Expected a single select statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a single select statement"));
 	}
 	return std::move(parser.statements[0]->Cast<SelectStatement>().node);
 }
@@ -585,30 +583,32 @@ std::vector<std::unique_ptr<ParsedExpression>> Parser::ParseExpressionList(std::
 	parser.ParseQuery(mock_query);
 	// check the statements
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a single SELECT statement"));
 	}
 	auto &select = parser.statements[0]->Cast<SelectStatement>();
 	if (select.node->type != QueryNodeType::SELECT_NODE) {
-		throw ParserException("Expected a single SELECT node");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a single SELECT node"));
 	}
 	auto &select_node = select.node->Cast<SelectNode>();
 	if (!select_node.modifiers.empty()) {
-		throw ParserException("Cannot have any modifiers in the expression list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot have any modifiers in the expression list"));
 	}
 	if (select_node.where_clause) {
-		throw ParserException("Cannot have a WHERE clause in the expression list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot have a WHERE clause in the expression list"));
 	}
 	if (!select_node.groups.group_expressions.empty()) {
-		throw ParserException("Cannot have a GROUP BY clause in the expression list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Cannot have a GROUP BY clause in the expression list"));
 	}
 	if (select_node.having) {
-		throw ParserException("Cannot have a HAVING clause in the expression list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot have a HAVING clause in the expression list"));
 	}
 	if (select_node.qualify) {
-		throw ParserException("Cannot have a QUALIFY clause in the expression list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Cannot have a QUALIFY clause in the expression list"));
 	}
 	if (select_node.sample) {
-		throw ParserException("Cannot have a SAMPLE clause in the expression list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot have a SAMPLE clause in the expression list"));
 	}
 	return std::move(select_node.select_list);
 }
@@ -616,7 +616,7 @@ std::vector<std::unique_ptr<ParsedExpression>> Parser::ParseExpressionList(std::
 std::unique_ptr<ParsedExpression> Parser::ParseSingleExpression(std::string_view expression) {
 	auto expressions = ParseExpressionList(expression);
 	if (expressions.size() != 1) {
-		throw InternalException("Expected a single expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a single expression"));
 	}
 	return std::move(expressions[0]);
 }
@@ -629,14 +629,14 @@ std::vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
 	parser.ParseQuery(mock_query);
 	// check the statements
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a single SELECT statement"));
 	}
 	auto &select = parser.statements[0]->Cast<SelectStatement>();
 	D_ASSERT(select.node->type == QueryNodeType::SELECT_NODE);
 	auto &select_node = select.node->Cast<SelectNode>();
 	if (select_node.modifiers.empty() || select_node.modifiers[0]->type != ResultModifierType::ORDER_MODIFIER ||
 	    select_node.modifiers.size() != 1) {
-		throw ParserException("Expected a single ORDER clause");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a single ORDER clause"));
 	}
 	auto &order = select_node.modifiers[0]->Cast<OrderModifier>();
 	return std::move(order.orders);
@@ -647,11 +647,11 @@ ColumnList Parser::ParseColumnList(std::string_view column_list) {
 	Parser parser(options);
 	parser.ParseQuery(mock_query);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::CREATE_STATEMENT) {
-		throw ParserException("Expected a single CREATE statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a single CREATE statement"));
 	}
 	auto &create = parser.statements[0]->Cast<CreateStatement>();
 	if (create.info->type != CatalogType::TABLE_ENTRY) {
-		throw InternalException("Expected a single CREATE TABLE statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a single CREATE TABLE statement"));
 	}
 	auto &info = create.info->Cast<CreateTableInfo>();
 	return std::move(info.columns);

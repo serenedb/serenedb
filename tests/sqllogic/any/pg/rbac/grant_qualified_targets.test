@@ -6,63 +6,63 @@ statement ok
 CREATE ROLE gqt_r;
 
 
-statement error
+statement error (42601)
 GRANT CONNECT ON DATABASE gqt_nosuch.postgres TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
-statement error
+statement error (42601)
 REVOKE CONNECT ON DATABASE gqt_nosuch.postgres FROM gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
-statement error
+statement error (42601)
 GRANT CREATE ON TABLESPACE gqt_nosuch.pg_default TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
-statement error
+statement error (42601)
 GRANT USAGE ON FOREIGN DATA WRAPPER gqt_nosuch.postgres_fdw TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
-statement error
+statement error (42601)
 GRANT USAGE ON FOREIGN SERVER gqt_nosuch.gqt_srv TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
-statement error
+statement error (42601)
 ALTER DATABASE gqt_nosuch.postgres OWNER TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
-statement error
+statement error (42601)
 ALTER TABLESPACE gqt_nosuch.pg_default OWNER TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
-statement error
+statement error (42601)
 ALTER SERVER gqt_nosuch.gqt_srv OWNER TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
 onlyif postgres
-statement error
+statement error (42601)
 GRANT USAGE ON SCHEMA gqt_nosuch.public TO gqt_r;
 ----
 db error: ERROR: syntax error at or near "."
 
 
 skipif postgres
-statement error
+statement error (3F000)
 GRANT USAGE ON SCHEMA gqt_nosuch.public TO gqt_r;
 ----
 db error: ERROR: Schema with name gqt_nosuch does not exist!

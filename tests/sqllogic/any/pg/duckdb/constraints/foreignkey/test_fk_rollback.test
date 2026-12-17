@@ -13,7 +13,7 @@ statement ok
 CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
 
 # can't delete the primary table because of dependency
-statement error
+statement error (2BP01)
 DROP TABLE pk_integers
 ----
 db error: ERROR: cannot drop table pk_integers because other objects depend on it
@@ -49,21 +49,21 @@ DROP TABLE fk_integers
 statement ok
 ROLLBACK
 
-statement error
+statement error (23503)
 DELETE FROM pk_integers WHERE i=2;
 ----
 db error: ERROR: update or delete on table "pk_integers" violates foreign key constraint "fk_integers_j_fkey" on table "fk_integers"
 DETAIL: Key (i)=(2) is still referenced from table "fk_integers".
 
 
-statement error
+statement error (23503)
 INSERT INTO fk_integers VALUES (3);
 ----
 db error: ERROR: insert or update on table "fk_integers" violates foreign key constraint "fk_integers_j_fkey"
 DETAIL: Key (j)=(3) is not present in table "pk_integers".
 
 
-statement error
+statement error (2BP01)
 DROP TABLE pk_integers
 ----
 db error: ERROR: cannot drop table pk_integers because other objects depend on it

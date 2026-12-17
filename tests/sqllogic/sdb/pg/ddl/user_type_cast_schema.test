@@ -40,7 +40,7 @@ a	b	same
 y	y	t
 
 
-statement error
+statement error (22P02)
 INSERT INTO utc_g (a) VALUES ('other');
 ----
 db error: ERROR: Could not convert string 'other' to mood

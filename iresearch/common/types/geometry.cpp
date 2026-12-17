@@ -64,7 +64,7 @@ public:
 	template <class T>
 	void Write(const T &value) {
 		if (pos + sizeof(T) > end) {
-			throw InvalidInputException("Writing beyond end of binary data at position %zu", pos - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Writing beyond end of binary data at position ", pos - beg));
 		}
 		auto le_value = BSwapIfBE(value);
 		memcpy(pos, &le_value, sizeof(T));
@@ -76,7 +76,7 @@ public:
 			return; // nothing to write
 		}
 		if (pos + size > end) {
-			throw InvalidInputException("Writing beyond end of binary data at position %zu", pos - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Writing beyond end of binary data at position ", pos - beg));
 		}
 		memcpy(pos, data, size);
 		pos += size;
@@ -84,7 +84,7 @@ public:
 
 	void Skip(size_t size) {
 		if (pos + size > end) {
-			throw InvalidInputException("Skipping beyond end of binary data at position %zu", pos - beg);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Skipping beyond end of binary data at position ", pos - beg));
 		}
 		pos += size;
 	}
@@ -208,13 +208,13 @@ public:
 		return absl::StrCat("Failed to parse geometry: ", error_message, " at offset ", error_offset);
 	}
 
-	InvalidInputException MakeError() const {
-		if (query_location.IsValid()) {
-			// point at the specific byte within the WKT literal where parsing failed
-			const QueryLocation expr_location(query_location.Start() + error_offset, 0);
-			return InvalidInputException(Exception::InitializeExtraInfo(expr_location), GetErrorMessage());
-		}
-		return InvalidInputException(GetErrorMessage());
+	irs::pg::SqlErrorData MakeError() const {
+		// point at the specific byte within the WKT literal where parsing failed
+		const auto location = query_location.IsValid()
+		                          ? QueryLocation(query_location.Start() + error_offset, 0)
+		                          : QueryLocation();
+		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(GetErrorMessage()),
+		                      CURSOR_POS(location));
 	}
 
 	void SetQueryLocation(QueryLocation location) {
@@ -553,7 +553,7 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 	// Read the byte order (should always be 1 for little-endian)
 	auto byte_order = reader.Read<uint8_t>();
 	if (byte_order != 1) {
-		throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported byte order ", byte_order, " in WKB"));
 	}
 
 	const auto meta = reader.Read<uint32_t>();
@@ -563,8 +563,7 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 	const auto has_m = (flag & 0x02) != 0;
 
 	if ((depth != 0) && ((parent_has_z != has_z) || (parent_has_m != has_m))) {
-		throw InvalidInputException("Geometry has inconsistent Z/M dimensions, starting at position %zu",
-		                            reader.GetPosition());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Geometry has inconsistent Z/M dimensions, starting at position ", reader.GetPosition()));
 	}
 
 	const uint32_t dims = 2 + (has_z ? 1 : 0) + (has_m ? 1 : 0);
@@ -666,7 +665,7 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 		for (uint32_t part_idx = 0; part_idx < part_count; part_idx++) {
 			const auto part_byte_order = reader.Read<uint8_t>();
 			if (part_byte_order != 1) {
-				throw InvalidInputException("Unsupported byte order %d in WKB", part_byte_order);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported byte order ", part_byte_order, " in WKB"));
 			}
 			const auto part_meta = reader.Read<uint32_t>();
 			const auto part_type = static_cast<GeometryType>((part_meta & 0x0000FFFF) % 1000);
@@ -675,13 +674,11 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 			const auto part_has_m = (part_flag & 0x02) != 0;
 
 			if (part_type != GeometryType::POINT) {
-				throw InvalidInputException("Expected POINT in MULTIPOINT but got %d", static_cast<int>(part_type));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Expected POINT in MULTIPOINT but got ", static_cast<int>(part_type)));
 			}
 
 			if ((has_z != part_has_z) || (has_m != part_has_m)) {
-				throw InvalidInputException(
-				    "Geometry has inconsistent Z/M dimensions in MULTIPOINT, starting at position %zu",
-				    reader.GetPosition());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Geometry has inconsistent Z/M dimensions in MULTIPOINT, starting at position ", reader.GetPosition()));
 			}
 			if (part_idx > 0) {
 				writer.Write(", ");
@@ -720,7 +717,7 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 		for (uint32_t part_idx = 0; part_idx < part_count; part_idx++) {
 			const auto part_byte_order = reader.Read<uint8_t>();
 			if (part_byte_order != 1) {
-				throw InvalidInputException("Unsupported byte order %d in WKB", part_byte_order);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported byte order ", part_byte_order, " in WKB"));
 			}
 			const auto part_meta = reader.Read<uint32_t>();
 			const auto part_type = static_cast<GeometryType>((part_meta & 0x0000FFFF) % 1000);
@@ -729,13 +726,10 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 			const auto part_has_m = (part_flag & 0x02) != 0;
 
 			if (part_type != GeometryType::LINESTRING) {
-				throw InvalidInputException("Expected LINESTRING in MULTILINESTRING but got %d",
-				                            static_cast<int>(part_type));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Expected LINESTRING in MULTILINESTRING but got ", static_cast<int>(part_type)));
 			}
 			if ((has_z != part_has_z) || (has_m != part_has_m)) {
-				throw InvalidInputException(
-				    "Geometry has inconsistent Z/M dimensions in MULTILINESTRING, starting at position %zu",
-				    reader.GetPosition());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Geometry has inconsistent Z/M dimensions in MULTILINESTRING, starting at position ", reader.GetPosition()));
 			}
 			if (part_idx > 0) {
 				writer.Write(", ");
@@ -778,7 +772,7 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 
 			const auto part_byte_order = reader.Read<uint8_t>();
 			if (part_byte_order != 1) {
-				throw InvalidInputException("Unsupported byte order %d in WKB", part_byte_order);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported byte order ", part_byte_order, " in WKB"));
 			}
 			const auto part_meta = reader.Read<uint32_t>();
 			const auto part_type = static_cast<GeometryType>((part_meta & 0x0000FFFF) % 1000);
@@ -786,12 +780,10 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 			const auto part_has_z = (part_flag & 0x01) != 0;
 			const auto part_has_m = (part_flag & 0x02) != 0;
 			if (part_type != GeometryType::POLYGON) {
-				throw InvalidInputException("Expected POLYGON in MULTIPOLYGON but got %d", static_cast<int>(part_type));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Expected POLYGON in MULTIPOLYGON but got ", static_cast<int>(part_type)));
 			}
 			if ((has_z != part_has_z) || (has_m != part_has_m)) {
-				throw InvalidInputException(
-				    "Geometry has inconsistent Z/M dimensions in MULTIPOLYGON, starting at position %zu",
-				    reader.GetPosition());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Geometry has inconsistent Z/M dimensions in MULTIPOLYGON, starting at position ", reader.GetPosition()));
 			}
 
 			const auto ring_count = reader.Read<uint32_t>();
@@ -847,7 +839,7 @@ void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool 
 		writer.Write(')');
 	} break;
 	default:
-		throw InvalidInputException("Unsupported geometry type %d in WKB", static_cast<int>(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported geometry type ", static_cast<int>(type), " in WKB"));
 	}
 }
 
@@ -1022,23 +1014,23 @@ static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, boo
 	WKBAnalysis analysis;
 	try {
 		analysis = AnalyzeWKB(reader);
-	} catch (InvalidInputException &) {
+	} catch (const irs::SqlException &ex) {
 		// Truncated input (e.g. a collection declaring more children than are present) must
 		// uphold the non-strict contract: report failure instead of throwing.
-		if (strict) {
+		if (strict || ex.Error().errcode != ERRCODE_INVALID_BINARY_REPRESENTATION) {
 			throw;
 		}
 		return false;
 	}
 	if (analysis.has_trailing_data) {
 		if (strict) {
-			throw InvalidInputException("Unexpected trailing data at position %zu", reader.GetPosition());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unexpected trailing data at position ", reader.GetPosition()));
 		}
 		return false;
 	}
 	if (analysis.any_unknown) {
 		if (strict) {
-			throw InvalidInputException("Unsupported geometry type in WKB");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported geometry type in WKB"));
 		}
 		return false;
 	}
@@ -1157,7 +1149,7 @@ bool Geometry::FromString(const string_t &wkt_text, string_t &result, StringHeap
 	if (trailing_text && !strict) {
 		return false;
 	}
-	throw reader.MakeError();
+	THROW_SQL_ERROR_FROM_DATA(reader.MakeError());
 }
 
 bool Geometry::FromString(const string_t &wkt_text, string_t &result, Vector &result_vector, bool strict) {
@@ -1231,7 +1223,7 @@ static uint32_t ParseVertices(WKBReader &reader, GeometryExtent &extent, uint32_
 	case VertexType::XYZM:
 		return ParseVerticesInternal<VertexXYZM>(reader, extent, vert_count, check_nan);
 	default:
-		throw InvalidInputException("Unsupported vertex type %d in WKB", static_cast<int>(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported vertex type ", static_cast<int>(type), " in WKB"));
 	}
 }
 
@@ -1248,16 +1240,16 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 	while (!reader.IsAtEnd()) {
 		const auto byte_order = reader.Read<uint8_t>();
 		if (byte_order != 1) {
-			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported byte order ", byte_order, " in WKB"));
 		}
 		const auto meta = reader.Read<uint32_t>();
 		const auto type_id = (meta & 0x0000FFFF) % 1000;
 		const auto flag_id = (meta & 0x0000FFFF) / 1000;
 		if (type_id < 1 || type_id > 7) {
-			throw InvalidInputException("Unsupported geometry type %d in WKB", type_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported geometry type ", type_id, " in WKB"));
 		}
 		if (flag_id > 3) {
-			throw InvalidInputException("Unsupported geometry flag %d in WKB", flag_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported geometry flag ", flag_id, " in WKB"));
 		}
 		const auto geom_type = static_cast<GeometryType>(type_id);
 		const auto vert_type = static_cast<VertexType>(flag_id);
@@ -1304,7 +1296,7 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 			}
 		} break;
 		default:
-			throw InvalidInputException("Unsupported geometry type %d in WKB", static_cast<int>(geom_type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Unsupported geometry type ", static_cast<int>(geom_type), " in WKB"));
 		}
 	}
 	return vertex_count;
@@ -1725,7 +1717,8 @@ static void ToVectorizedFormatInternal(const Vector &source, Vector &target, idx
 		ToMultiPolygons<V>(source, target, count);
 		break;
 	default:
-		throw NotImplementedException("Unsupported geometry type %d", static_cast<int>(geom_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported geometry type ", static_cast<int>(geom_type)));
 	}
 }
 
@@ -1752,7 +1745,8 @@ static void FromVectorizedFormatInternal(const Vector &source, Vector &target, i
 		FromMultiPolygons<V>(source, target, count, result_offset);
 		break;
 	default:
-		throw NotImplementedException("Unsupported geometry type %d", static_cast<int>(geom_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported geometry type ", static_cast<int>(geom_type)));
 	}
 }
 

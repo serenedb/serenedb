@@ -24,12 +24,13 @@ namespace duckdb {
 
 int64_t IcebergUtils::AddFileSizeChecked(int64_t total, int64_t file_size_in_bytes) {
 	if (file_size_in_bytes < 0) {
-		throw InvalidConfigurationException("Iceberg content file has negative 'file_size_in_bytes': %lld",
-		                                    file_size_in_bytes);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Iceberg content file has negative 'file_size_in_bytes': ", file_size_in_bytes));
 	}
 	int64_t updated;
 	if (!TryAddOperator::Operation(total, file_size_in_bytes, updated)) {
-		throw InvalidConfigurationException("Iceberg content file sizes exceed the supported BIGINT range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Iceberg content file sizes exceed the supported BIGINT range"));
 	}
 	return updated;
 }
@@ -52,8 +53,8 @@ idx_t IcebergUtils::ParseByteSizeOptionallyFormatted(const std::string &input) {
 	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
 	                                                               fast_float::chars_format::skip_white_space})
 	        .ec != std::errc {}) {
-		throw InvalidConfigurationException("Invalid format for 'write.target-file-size-bytes' (%s), error: %s", input,
-		                                    error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Invalid format for 'write.target-file-size-bytes' (", input, "), error: ", error));
 	}
 	return parsed;
 }
@@ -62,7 +63,8 @@ CopyFunctionCatalogEntry &IcebergUtils::GetCopyFunction(ClientContext &context, 
 	D_ASSERT(!name.empty());
 	auto entry = Catalog::GetBuiltinEntry<CopyFunctionCatalogEntry>(context, name, OnEntryNotFound::RETURN_NULL);
 	if (!entry) {
-		throw NotImplementedException("Writing \"%s\" files is not supported", name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Writing \"", name.GetIdentifierName(), "\" files is not supported"));
 	}
 	return *entry;
 }
@@ -115,12 +117,13 @@ static std::string ExtractIcebergScanPath(const std::string &sql) {
 	auto lower_sql = absl::AsciiStrToLower(sql);
 	auto start = lower_sql.find("iceberg_scan('");
 	if (start == std::string::npos) {
-		throw InvalidInputException("Could not find ICEBERG_SCAN in referenced view");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Could not find ICEBERG_SCAN in referenced view"));
 	}
 	start += 14;
 	auto end = sql.find("\'", start);
 	if (end == std::string::npos) {
-		throw InvalidInputException("Could not find end of the ICEBERG_SCAN in referenced view");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Could not find end of the ICEBERG_SCAN in referenced view"));
 	}
 	return sql.substr(start, end - start);
 }
@@ -147,16 +150,17 @@ optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &re
 	case 1: {
 		auto schema = catalog.GetDefaultSchema();
 		if (!schema) {
-			throw InvalidInputException(
-			    "Cannot resolve table name %s - catalog %s has no default schema, qualify the name with a schema",
-			    input_string, catalog.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+			                ERR_MSG("Cannot resolve table name ", input_string, " - catalog ",
+			                        SQLQuotedIdentifier::ToString(catalog.GetName()),
+			                        " has no default schema, qualify the name with a schema"));
 		}
 		auto lookup_info = EntryLookupInfo(
 		    CatalogType::TABLE_ENTRY, QualifiedName(Identifier(default_db), *schema, Identifier(qualified_name[0])));
 		return retriever.GetEntry(use, lookup_info, OnEntryNotFound::THROW_EXCEPTION);
 	}
 	default:
-		throw InvalidInputException("Too many identifiers in table name %s", input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Too many identifiers in table name ", input_string));
 	}
 }
 
@@ -214,7 +218,7 @@ std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, c
 			//! This is a IRCTableEntry, set up the scan from this
 			auto &table = catalog_entry->Cast<TableCatalogEntry>();
 			if (table.catalog.GetCatalogType() != "iceberg") {
-				throw InvalidInputException("Table %s is not an Iceberg table", input);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Table ", input, " is not an Iceberg table"));
 			}
 			auto &table_entry = catalog_entry->Cast<IcebergTableSchemaVersion>();
 			storage_location = table_entry.table_info.table_metadata.GetLocation();
@@ -238,7 +242,7 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever
 		if (catalog_entry && catalog_entry->type == CatalogType::TABLE_ENTRY) {
 			auto &table = catalog_entry->Cast<TableCatalogEntry>();
 			if (table.catalog.GetCatalogType() != "iceberg") {
-				throw InvalidInputException("Table %s is not an Iceberg table", input);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Table ", input, " is not an Iceberg table"));
 			}
 
 			auto &iceberg_table = catalog_entry->Cast<IcebergTableSchemaVersion>();
@@ -279,8 +283,9 @@ std::string IcebergUtils::GetFullPath(const std::string &iceberg_path, const std
 		return fs.JoinPath(iceberg_path, relative_file_path);
 	}
 
-	throw InvalidConfigurationException("Could not create full path from Iceberg Path (%s) and the relative path (%s)",
-	                                    iceberg_path, relative_file_path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+	                ERR_MSG("Could not create full path from Iceberg Path (", iceberg_path, ") and the relative path (",
+	                        relative_file_path, ")"));
 }
 
 } // namespace duckdb

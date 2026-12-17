@@ -210,7 +210,7 @@ id	av
 
 
 connection c_cte_inv user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evcb_cte_inv ORDER BY id, av;
 ----
 db error: ERROR: permission denied for table evcb_mop_a<slt:ignore>
@@ -237,7 +237,7 @@ id	av
 # The invoker UNION view reads two bases the caller holds neither of; the
 # planner may name either in the denial, so the table name is wildcarded.
 connection c_union_inv user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evcb_union_inv ORDER BY id, av;
 ----
 db error: ERROR: permission denied for table <slt:ignore>
@@ -254,7 +254,7 @@ id	total
 
 
 connection c_agg_inv user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, total FROM evcb_agg_inv ORDER BY id;
 ----
 db error: ERROR: permission denied for table evcb_mop_a<slt:ignore>
@@ -272,7 +272,7 @@ id	av
 
 
 connection c_subq_inv user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evcb_subq_inv ORDER BY id, av;
 ----
 db error: ERROR: permission denied for table evcb_mop_a<slt:ignore>
@@ -282,7 +282,7 @@ db error: ERROR: permission denied for table evcb_mop_a<slt:ignore>
 # connections -- never reuse a connection that already read an ALLOWing view).
 onlyif postgres
 connection c_base_a user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evcb_mop_a;
 ----
 db error: ERROR: permission denied for table evcb_mop_a<slt:ignore>
@@ -290,7 +290,7 @@ db error: ERROR: permission denied for table evcb_mop_a<slt:ignore>
 
 skipif postgres
 connection c_base_a user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id FROM evcb_mop_a;
 ----
 db error: ERROR: Table with name evcb_mop_a does not exist!<slt:ignore>
@@ -298,7 +298,7 @@ db error: ERROR: Table with name evcb_mop_a does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_base_b user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evcb_mop_b;
 ----
 db error: ERROR: permission denied for table evcb_mop_b<slt:ignore>
@@ -306,7 +306,7 @@ db error: ERROR: permission denied for table evcb_mop_b<slt:ignore>
 
 skipif postgres
 connection c_base_b user=evcb_vedernikoff password=evcb_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id FROM evcb_mop_b;
 ----
 db error: ERROR: Table with name evcb_mop_b does not exist!<slt:ignore>

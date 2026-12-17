@@ -8,17 +8,17 @@ namespace duckdb {
 // transform throws.
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformListenStatement(PEGTransformer &transformer,
                                                                          ParseResult &parse_result) {
-	throw NotImplementedException("LISTEN is not supported by SereneDB yet");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("LISTEN is not supported by SereneDB yet"));
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformNotifyStatement(PEGTransformer &transformer,
                                                                          ParseResult &parse_result) {
-	throw NotImplementedException("NOTIFY is not supported by SereneDB yet");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("NOTIFY is not supported by SereneDB yet"));
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUnlistenStatement(PEGTransformer &transformer,
                                                                            ParseResult &parse_result) {
-	throw NotImplementedException("UNLISTEN is not supported by SereneDB yet");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UNLISTEN is not supported by SereneDB yet"));
 }
 
 } // namespace duckdb

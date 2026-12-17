@@ -60,7 +60,7 @@ select trim(sql, chr(10)) from sdb_views() where internal = false;
 CREATE VIEW public.vw (a, b) AS SELECT * FROM public.tbl;
 
 # serened, as PostgreSQL, can't rename a column of a view it replaces
-statement error
+statement error (42P16)
 create or replace view vw (c1, c2) as select * from tbl;
 ----
 db error: ERROR: cannot change name of view column "a" to "c1"

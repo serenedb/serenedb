@@ -127,7 +127,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # serened words the key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO parent.child.pk VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_pkey"
@@ -150,7 +150,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23503)
 INSERT INTO parent.child.fk VALUES (2);
 ----
 <REGEX>:.*foreign key constraint.*
@@ -168,7 +168,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23503)
 INSERT INTO parent.child.fk VALUES (2);
 ----
 <REGEX>:.*foreign key constraint.*
@@ -252,7 +252,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (42P01)
 SELECT * FROM parent.child.v;
 ----
 <REGEX>:.*does not exist.*

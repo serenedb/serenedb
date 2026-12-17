@@ -29,10 +29,10 @@ FROM Stock ORDER BY ALL
 20	100
 
 # column mismatches
-statement error not match column count
+statement error (42601) not match column count
 MERGE INTO Stock USING (VALUES (10)) new_accounts(item_id) USING (item_id)
 WHEN MATCHED THEN UPDATE SET *
 
-statement error balance
+statement error (42703) balance
 MERGE INTO Stock USING (VALUES (10, 20)) new_accounts(item_id, balanc) USING (item_id)
 WHEN MATCHED THEN UPDATE BY NAME

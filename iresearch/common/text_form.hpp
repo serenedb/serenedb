@@ -27,6 +27,7 @@ enum class TextFailure : uint8_t {
 	RANGE,
 	MONTH,
 	OFFSET,
+	DISPLACEMENT,
 	HEX_DIGIT,
 	ODD_DIGITS,
 	ESCAPE,

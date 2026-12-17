@@ -10,11 +10,11 @@ COPY (SELECT (string_agg(CASE WHEN i = 1000 THEN 'x,y,z,w' ELSE i::TEXT || ',' |
 TO '${__TEST_DIR__}/count_long_row.csv' (FORMAT BLOB);
 
 
-statement error Expected Number of Columns: 3 Found: 2
+statement error (22P04) Expected Number of Columns: 3 Found: 2
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/count_short_row.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER', 'c': 'INTEGER'}, header = false, auto_detect = false, delim = ',', quote = '"', new_line = '\n');
 
 
-statement error Expected Number of Columns: 3 Found: 4
+statement error (22P04) Expected Number of Columns: 3 Found: 4
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/count_long_row.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER', 'c': 'INTEGER'}, header = false, auto_detect = false, delim = ',', quote = '"', new_line = '\n');
 
 

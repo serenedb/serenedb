@@ -138,13 +138,13 @@ statement ok
 CREATE TABLE cbb_utf8_dst (id INTEGER, t TEXT);
 
 
-statement error
+statement error (22021)
 COPY cbb_utf8_dst FROM '${__TEST_DIR__}/copy_binary_bad_utf8.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbb_utf8_dst FROM '${__TEST_DIR__}/copy_binary_bad_utf8_first.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -181,7 +181,7 @@ statement ok
 CREATE TABLE cbb_order_dst (a INTEGER, b TEXT);
 
 
-statement error
+statement error (22P03)
 COPY cbb_order_dst FROM '${__TEST_DIR__}/copy_binary_order.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -199,14 +199,14 @@ statement ok
 CREATE TABLE cbb_where_dst (id INTEGER, t TEXT);
 
 
-statement error
+statement error (22021)
 COPY cbb_where_dst FROM '${__TEST_DIR__}/copy_binary_bad_utf8.bin' (FORMAT binary) WHERE id = 2;
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
 skipif serenedb
-statement error
+statement error (22021)
 COPY cbb_where_dst FROM '${__TEST_DIR__}/copy_binary_bad_utf8.bin' (FORMAT binary) WHERE id = 1;
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

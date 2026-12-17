@@ -49,7 +49,7 @@ CREATE ROLE rcr_minted;
 
 # A role without CREATEROLE cannot create a role.
 connection c_intern user=rcr_intern password=rcr_intern_pw
-statement error
+statement error (42501)
 CREATE ROLE rcr_blocked;
 ----
 db error: ERROR: permission denied to create role<slt:ignore>
@@ -57,7 +57,7 @@ db error: ERROR: permission denied to create role<slt:ignore>
 
 # A role without CREATEDB cannot create a database.
 connection c_intern user=rcr_intern password=rcr_intern_pw
-statement error
+statement error (42501)
 CREATE DATABASE rcr_blocked_db;
 ----
 db error: ERROR: permission denied to create database<slt:ignore>

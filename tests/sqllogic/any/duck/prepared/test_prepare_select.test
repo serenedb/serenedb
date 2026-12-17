@@ -24,11 +24,21 @@ statement ok
 DEALLOCATE ps3
 
 # can't run a query with a param without PREPARE
-statement error
+skipif pg-wire-extended
+statement error (42P02)
+SELECT * FROM a WHERE i=$1
+
+onlyif pg-wire-extended
+statement error expected 1 parameters but got 0
 SELECT * FROM a WHERE i=$1
 
 # also can't run a query with a param when casting
-statement error
+skipif pg-wire-extended
+statement error (42P02)
+SELECT * FROM a WHERE i=CAST($1 AS VARCHAR)
+
+onlyif pg-wire-extended
+statement error expected 1 parameters but got 0
 SELECT * FROM a WHERE i=CAST($1 AS VARCHAR)
 
 # issue that swallows an UNKNOWN type, if not explicitly setting the rebind-flag

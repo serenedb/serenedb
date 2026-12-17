@@ -76,14 +76,14 @@ SELECT str ILIKE pat ESCAPE NULL FROM tbl
 NULL
 
 # multi-byte escape not supported
-statement error
+statement error (22025)
 select 'a%c' ilike 'a$%C' escape '///';
 ----
 <REGEX>:.*invalid escape string.*
 
 
 # escape must be a constant
-statement error
+statement error (22025)
 SELECT str ILIKE pat ESCAPE str FROM tbl
 ----
 <REGEX>:.*invalid escape string.*

@@ -82,7 +82,7 @@ void ExpressionExecutor::Execute(const BoundConjunctionExpression &expr, Express
 				VectorOperations::Or(current_result, result, intermediate);
 				break;
 			default:
-				throw InternalException("Unknown conjunction type!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown conjunction type!"));
 			}
 			result.Reference(intermediate);
 		}

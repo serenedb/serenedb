@@ -41,7 +41,7 @@ id
 1
 
 
-statement error
+statement error (42501)
 SELECT id FROM esa_idx WHERE (body @@ to_tsquery('quick'))::score('constant(length(json_serialize_plan(''SELECT 1'')))') ORDER BY id;
 ----
 db error: ERROR: permission denied for function json_serialize_plan

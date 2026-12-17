@@ -10,7 +10,7 @@ SELECT gamma(NULL)
 ----
 NULL
 
-statement error
+statement error (22003)
 SELECT gamma(0)
 ----
 <REGEX>:.*cannot take gamma.*
@@ -51,7 +51,7 @@ SELECT gamma(2::hugeint)
 ----
 1
 
-statement error
+statement error (22P02)
 SELECT gamma('asdf')
 ----
 <REGEX>:.*Could not convert string.*
@@ -62,7 +62,7 @@ SELECT lgamma(NULL)
 ----
 NULL
 
-statement error
+statement error (22003)
 SELECT lgamma(0)
 ----
 <REGEX>:.*cannot take.*
@@ -112,7 +112,7 @@ SELECT lgamma(2::hugeint)
 ----
 0
 
-statement error
+statement error (22P02)
 SELECT lgamma('asdf')
 ----
 <REGEX>:.*Could not convert string.*

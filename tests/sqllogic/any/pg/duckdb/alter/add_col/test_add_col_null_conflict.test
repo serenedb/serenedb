@@ -3,13 +3,13 @@
 statement ok
 CREATE TABLE t(i INTEGER)
 
-statement error conflicting NULL/NOT NULL declarations for column "a" of table "t"
+statement error (42601) conflicting NULL/NOT NULL declarations for column "a" of table "t"
 ALTER TABLE t ADD COLUMN a INTEGER NOT NULL NULL
 
-statement error conflicting NULL/NOT NULL declarations for column "b" of table "t"
+statement error (42601) conflicting NULL/NOT NULL declarations for column "b" of table "t"
 ALTER TABLE t ADD COLUMN b INTEGER NULL NOT NULL
 
-statement error conflicting NULL/NOT NULL declarations for column "c" of table "t"
+statement error (42601) conflicting NULL/NOT NULL declarations for column "c" of table "t"
 ALTER TABLE t ADD COLUMN c INTEGER NULL PRIMARY KEY
 
 statement ok

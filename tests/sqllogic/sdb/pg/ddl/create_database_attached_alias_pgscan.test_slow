@@ -5,7 +5,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS cdaa_${__DATABASE__} (TYPE postgres);
 
 
-statement error
+statement error (42P04)
 CREATE DATABASE cdaa_${__DATABASE__};
 ----
 db error: ERROR: database "cdaa_<slt:ignore>" already exists

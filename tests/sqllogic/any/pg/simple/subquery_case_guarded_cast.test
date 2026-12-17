@@ -22,7 +22,7 @@ NULL
 3
 
 skipif postgres
-statement error
+statement error (22P02)
 SELECT CASE WHEN ok THEN x END AS r FROM (SELECT s::INT AS x, s ~ '^[0-9]+$' AS ok, v FROM prc) q ORDER BY v
 ----
 db error: ERROR: Could not convert string 'x' to INT32 when casting from source column s

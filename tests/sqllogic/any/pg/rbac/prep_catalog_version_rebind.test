@@ -63,7 +63,7 @@ REVOKE SELECT ON pcv_ledger FROM pcv_vedernikoff;
 
 
 connection c_ved user=pcv_vedernikoff password=pcv_vedernikoff_pw
-statement error
+statement error (42501)
 EXECUTE pcv_sel;
 ----
 db error: ERROR: permission denied for table pcv_ledger<slt:ignore>
@@ -100,7 +100,7 @@ REVOKE INSERT ON pcv_ledger FROM pcv_vedernikoff;
 
 
 connection c_ved2 user=pcv_vedernikoff password=pcv_vedernikoff_pw
-statement error
+statement error (42501)
 EXECUTE pcv_ins(3, 30, 300);
 ----
 db error: ERROR: permission denied for table pcv_ledger<slt:ignore>
@@ -136,7 +136,7 @@ ALTER TABLE pcv_ledger DROP COLUMN mop;
 # error -- the point is that the prepared plan is NOT served stale.)
 skipif serenedb
 connection c_ved3 user=pcv_vedernikoff password=pcv_vedernikoff_pw
-statement error
+statement error (42703)
 EXECUTE pcv_selmop;
 ----
 db error: ERROR: column "mop" does not exist<slt:ignore>
@@ -144,7 +144,7 @@ db error: ERROR: column "mop" does not exist<slt:ignore>
 
 onlyif serenedb
 connection c_ved3 user=pcv_vedernikoff password=pcv_vedernikoff_pw
-statement error
+statement error (42703)
 EXECUTE pcv_selmop;
 ----
 db error: ERROR: Referenced column "mop" not found in FROM clause!<slt:ignore>
@@ -209,7 +209,7 @@ clickclack
 
 
 connection c_ved5 user=pcv_vedernikoff password=pcv_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT secret FROM pcv_ledger;
 ----
 db error: ERROR: permission denied for table pcv_ledger<slt:ignore>

@@ -104,7 +104,7 @@ idx_t Blob::GetBlobSize(string_t str, CastParameters &parameters) {
 	idx_t str_len;
 	auto result = Blob::TryGetBlobSize(str, str_len, parameters);
 	if (!result) {
-		throw InternalException("Blob::TryGetBlobSize failed but no exception was thrown!?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Blob::TryGetBlobSize failed but no exception was thrown!?"));
 	}
 	return str_len;
 }
@@ -113,7 +113,7 @@ void Blob::ToBlob(string_t str, data_ptr_t output) {
 	idx_t written = 0;
 	const auto parsed = TextParse::Blob<TextForm::DuckDB>(str.GetData(), str.GetSize(), char_ptr_cast(output), written);
 	if (!parsed.Ok()) {
-		throw ConversionException(BlobTextError(str, parsed));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(BlobTextError(str, parsed)));
 	}
 }
 
@@ -177,7 +177,8 @@ std::string Blob::FromBase64(string_t blob) {
 		return success ? size : 0;
 	});
 	if (!success) {
-		throw ConversionException("Could not decode string \"%s\" as base64", blob.AsView());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Could not decode string \"", blob.AsView(), "\" as base64"));
 	}
 	return result;
 }
@@ -189,7 +190,8 @@ idx_t Blob::FromBase64Size(string_t str) {
 idx_t Blob::FromBase64(string_t str, data_ptr_t output, idx_t output_size) {
 	size_t decoded_size = output_size;
 	if (!TryFromBase64(str, char_ptr_cast(output), decoded_size)) {
-		throw ConversionException("Could not decode string \"%s\" as base64", str.AsView());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Could not decode string \"", str.AsView(), "\" as base64"));
 	}
 	return decoded_size;
 }

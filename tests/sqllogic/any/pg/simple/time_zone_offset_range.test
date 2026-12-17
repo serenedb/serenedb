@@ -1,16 +1,16 @@
-statement error invalid value for parameter "TimeZone"
+statement error (22023) invalid value for parameter "TimeZone"
 SET TIME ZONE 200
 
 
-statement error invalid value for parameter "TimeZone"
+statement error (22023) invalid value for parameter "TimeZone"
 SET TIME ZONE 'nan'
 
 
-statement error invalid value for parameter "TimeZone"
+statement error (22023) invalid value for parameter "TimeZone"
 SELECT set_config('TimeZone', '-200', false)
 
 
-statement error (invalid value for parameter "TimeZone"|UTC timezone offset is out of range)
+statement error (22023) (invalid value for parameter "TimeZone"|UTC timezone offset is out of range)
 SET TIME ZONE INTERVAL '200' HOUR
 
 
@@ -20,7 +20,7 @@ SET TIME ZONE 25
 
 
 onlyif serenedb
-statement error invalid value for parameter "TimeZone"
+statement error (22023) invalid value for parameter "TimeZone"
 SET TIME ZONE 25
 
 
@@ -30,7 +30,7 @@ SET TIME ZONE 24
 
 
 onlyif serenedb
-statement error invalid value for parameter "TimeZone"
+statement error (22023) invalid value for parameter "TimeZone"
 SET TIME ZONE 24
 
 
@@ -40,7 +40,7 @@ SET TIME ZONE -24
 
 
 onlyif serenedb
-statement error invalid value for parameter "TimeZone"
+statement error (22023) invalid value for parameter "TimeZone"
 SET TIME ZONE -24
 
 

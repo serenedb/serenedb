@@ -14,7 +14,7 @@ statement ok
 CREATE TABLE db1.tbl(i INTEGER)
 
 # DUCKDB_ERROR: Cannot detach database "db1"
-statement error
+statement error (25001)
 DROP DATABASE db1;
 
 statement ok
@@ -32,7 +32,7 @@ SELECT * FROM db1.tbl
 ----
 
 # DUCKDB_ERROR: Cannot detach database "db1"
-statement error
+statement error (0A000)
 DETACH db1
 
 statement ok

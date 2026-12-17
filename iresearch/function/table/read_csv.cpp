@@ -101,7 +101,7 @@ void ReadCSVTableFunction::ReadCSVAddNamedParameters(TableFunction &table_functi
 
 static void CSVReaderSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
                                const BoundTableFunction &function) {
-	throw NotImplementedException("CSVReaderSerialize not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("CSVReaderSerialize not implemented"));
 	// auto &bind_data = bind_data_p->Cast<MultiFileBindData>();
 	// auto &csv_data = bind_data.bind_data->Cast<ReadCSVData>();
 	// serializer.WriteProperty(100, "extra_info", function.extra_info);
@@ -118,7 +118,7 @@ static void CSVReaderSerialize(Serializer &serializer, const optional_ptr<Functi
 }
 
 static std::unique_ptr<FunctionData> CSVReaderDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
-	throw NotImplementedException("CSVReaderDeserialize not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("CSVReaderDeserialize not implemented"));
 	// auto &context = deserializer.Get<ClientContext &>();
 	// SerializedReadCSVData serialized_data;
 	// deserializer.ReadProperty(100, "extra_info", function.extra_info);

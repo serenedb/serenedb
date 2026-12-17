@@ -32,7 +32,8 @@ public:
 	LogType(std::string_view name_p, const LogLevel &level_p, LogicalType structured_type)
 	    : name(name_p), level(level_p), is_structured(true), type(std::move(structured_type)) {
 		if (!type.IsNested()) {
-			throw InternalException("LogType must be nested if the type is explicitly set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("LogType must be nested if the type is explicitly set"));
 		}
 	}
 

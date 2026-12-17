@@ -8,10 +8,10 @@ CREATE TABLE t1(i INTEGER)
 statement ok
 CREATE TABLE t2(i INTEGER PRIMARY KEY)
 
-statement error Adding columns with CHECK constraints is not supported yet
+statement error (0A000) Adding columns with CHECK constraints is not supported yet
 ALTER TABLE t1 ADD COLUMN j INTEGER CHECK (j > 0)
 
-statement error Adding columns with FOREIGN KEY constraints is not supported yet
+statement error (0A000) Adding columns with FOREIGN KEY constraints is not supported yet
 ALTER TABLE t1 ADD COLUMN j INTEGER REFERENCES t2(i)
 
 onlyif duckdb

@@ -31,7 +31,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # the key added before the restart is still there
-statement error
+statement error (42P16)
 ALTER TABLE tbl ADD PRIMARY KEY (i);
 ----
 db error: ERROR: table "tbl" can have only one primary key: PRIMARY KEY(i)

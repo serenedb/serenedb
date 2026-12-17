@@ -18,7 +18,7 @@ select mod(a, 40) from modme
 control comparemode exact
 
 # mod 0 is an error
-statement error
+statement error (22012)
 select mod(42, 0)
 ----
 <REGEX>:.*Division by zero.*
@@ -36,7 +36,7 @@ select mod(42, 0)
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 select mod(42, 0)
 ----
 db error: ERROR: Division by zero in expression mod(42, 0). Use TRY(...) to return NULL for this expression.

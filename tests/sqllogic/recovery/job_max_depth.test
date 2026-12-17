@@ -45,7 +45,7 @@ sdb_job_max_depth
 
 
 connection default
-statement error
+statement error (54000)
 EXECUTE JOB jmd_first;
 ----
 db error: ERROR: <slt:ignore>Max job depth limit of 2 exceeded. Use "SET sdb_job_max_depth TO x" to increase the maximum job depth.<slt:ignore>

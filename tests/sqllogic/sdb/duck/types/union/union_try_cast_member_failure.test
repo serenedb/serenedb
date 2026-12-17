@@ -61,5 +61,5 @@ FROM (SELECT try_cast(u AS UNION(a INT, b VARCHAR, c VARCHAR)) x FROM mixed, ran
 ----
 9000	5000	0
 
-statement error Could not convert string 'q1' to INT32
+statement error (22P02) Could not convert string 'q1' to INT32
 SELECT CAST(u AS UNION(a INT, b VARCHAR)) FROM mixed;

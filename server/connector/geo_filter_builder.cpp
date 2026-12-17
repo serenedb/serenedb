@@ -184,14 +184,15 @@ std::pair<irs::GeoDistanceFilter*, double> PrepareGeoDistanceFilter(
     TryGetConstant(PeelSameTypeIdCast(*geo_call.GetChildren()[centroid_idx]));
   if (!centroid_val) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("Geo distance: centroid argument must be a constant"));
   }
 
   const auto* dist_val = TryGetConstant(dist_expr);
   if (!dist_val || dist_val->type().id() != duckdb::LogicalTypeId::DOUBLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(dist_val ? ERRCODE_DATATYPE_MISMATCH
+                        : ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("Geo distance: comparison value must be a constant DOUBLE"));
   }
   const double distance = dist_val->GetValue<double>();
@@ -255,14 +256,15 @@ void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
   const auto* centroid_val =
     TryGetConstant(PeelSameTypeIdCast(*func.GetChildren()[1]));
   if (!centroid_val) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("ST_Distance_Between centroid must be a constant"));
   }
 
   const auto* min_val = TryGetConstant(*func.GetChildren()[2]);
   if (!min_val || min_val->type().id() != duckdb::LogicalTypeId::DOUBLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(min_val ? ERRCODE_DATATYPE_MISMATCH
+                       : ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("ST_Distance_Between min_distance must be a constant DOUBLE"));
   }
   const double min_distance = min_val->GetValue<double>();
@@ -270,7 +272,8 @@ void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
   const auto* max_val = TryGetConstant(*func.GetChildren()[3]);
   if (!max_val || max_val->type().id() != duckdb::LogicalTypeId::DOUBLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(max_val ? ERRCODE_DATATYPE_MISMATCH
+                       : ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("ST_Distance_Between max_distance must be a constant DOUBLE"));
   }
   const double max_distance = max_val->GetValue<double>();
@@ -280,7 +283,8 @@ void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
     const auto* v = TryGetConstant(*func.GetChildren()[4]);
     if (!v || v->type().id() != duckdb::LogicalTypeId::BOOLEAN) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(v ? ERRCODE_DATATYPE_MISMATCH
+                   : ERRCODE_INVALID_COLUMN_REFERENCE),
         ERR_MSG("ST_Distance_Between include_min must be a constant BOOLEAN"));
     }
     include_min = v->GetValue<bool>();
@@ -290,7 +294,8 @@ void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
     const auto* v = TryGetConstant(*func.GetChildren()[5]);
     if (!v || v->type().id() != duckdb::LogicalTypeId::BOOLEAN) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(v ? ERRCODE_DATATYPE_MISMATCH
+                   : ERRCODE_INVALID_COLUMN_REFERENCE),
         ERR_MSG("ST_Distance_Between include_max must be a constant BOOLEAN"));
     }
     include_max = v->GetValue<bool>();

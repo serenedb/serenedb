@@ -12,7 +12,6 @@
 #include "iresearch/catalog/permissions.hpp"
 #include <chrono>
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/time_point.hpp"
@@ -97,33 +96,36 @@ struct DebugClientContextState : public ClientContextState {
 
 	void QueryBegin(ClientContext &context) override {
 		if (active_query) {
-			throw InternalException("DebugClientContextState::QueryBegin called when a query is already active");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DebugClientContextState::QueryBegin called when a query is already active"));
 		}
 		active_query = true;
 	}
 	void QueryEnd(ClientContext &context) override {
 		if (!active_query) {
-			throw InternalException("DebugClientContextState::QueryEnd called when no query is active");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DebugClientContextState::QueryEnd called when no query is active"));
 		}
 		active_query = false;
 	}
 	void TransactionBegin(MetaTransaction &transaction, ClientContext &context) override {
 		if (active_transaction) {
-			throw InternalException(
-			    "DebugClientContextState::TransactionBegin called when a transaction is already active");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DebugClientContextState::TransactionBegin called when a transaction is already active"));
 		}
 		active_transaction = true;
 	}
 	void TransactionCommit(MetaTransaction &transaction, ClientContext &context) override {
 		if (!active_transaction) {
-			throw InternalException("DebugClientContextState::TransactionCommit called when no transaction is active");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DebugClientContextState::TransactionCommit called when no transaction is active"));
 		}
 		active_transaction = false;
 	}
 	void TransactionRollback(MetaTransaction &transaction, ClientContext &context) override {
 		if (!active_transaction) {
-			throw InternalException(
-			    "DebugClientContextState::TransactionRollback called when no transaction is active");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DebugClientContextState::TransactionRollback called when no transaction is active"));
 		}
 		active_transaction = false;
 	}
@@ -176,7 +178,8 @@ void ClientContext::ConnectToCatalog(const std::shared_ptr<AttachedDatabase> &ta
 	// return true MUST implement RemoteExecute(string). Validation runs before mutation so a throw
 	// leaves the client unbound.
 	if (!target->GetCatalog().Supports(RemoteCapability::CONNECT)) {
-		throw InvalidInputException("Database %s does not support CONNECT", target->GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Database ", SQLQuotedIdentifier::ToString(target->GetName()), " does not support CONNECT"));
 	}
 	connected_to_database = target;
 	is_connected = true;
@@ -234,7 +237,7 @@ void ClientContext::ProcessError(ErrorData &error, std::string_view query) const
 template <class T>
 std::unique_ptr<T> ClientContext::ErrorResult(ErrorData error, std::string_view query) {
 	bool invalidates_transaction = true;
-	if (!ErrorInvalidatesTransaction(error.Type())) {
+	if (!ErrorInvalidatesTransaction(error.Code())) {
 		// standard exceptions don't invalidate the transaction
 		invalidates_transaction = false;
 	} else if (Exception::InvalidatesDatabase(error.Type())) {
@@ -355,7 +358,7 @@ QueryProgress ClientContext::GetQueryProgress() {
 
 void ClientContext::CheckIfPreparedStatementIsExecutable(PreparedStatementData &statement) {
 	if (ValidChecker::IsInvalidated(ActiveTransaction()) && statement.properties.requires_valid_transaction) {
-		throw ErrorManager::InvalidatedTransaction(*this);
+		THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidatedTransaction(*this));
 	}
 
 	auto &meta_transaction = MetaTransaction::Get(*this);
@@ -365,24 +368,26 @@ void ClientContext::CheckIfPreparedStatementIsExecutable(PreparedStatementData &
 		auto entry = manager.GetDatabase(*this, modified_database);
 		if (!entry) {
 			// database has been detached
-			throw InvalidInputException("Database %s not found", modified_database);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+			                ERR_MSG("Database ", SQLQuotedIdentifier::ToString(modified_database), " not found"));
 		}
 		if (entry->IsReadOnly()) {
-			throw InvalidInputException(
-			    "Cannot execute statement of type \"%s\" on database %s which is attached in read-only mode!",
-			    StatementTypeToString(statement.statement_type), modified_database);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+			                ERR_MSG("Cannot execute statement of type \"", StatementTypeToString(statement.statement_type),
+			                        "\" on database ", SQLQuotedIdentifier::ToString(modified_database),
+			                        " which is attached in read-only mode!"));
 		}
 		meta_transaction.ModifyDatabase(*entry, it.second.modifications);
 	}
 }
 
-bool ClientContext::ErrorInvalidatesTransaction(ExceptionType type) {
+bool ClientContext::ErrorInvalidatesTransaction(int sqlstate) {
 	switch (transaction.GetInvalidationPolicy()) {
 	case TransactionInvalidationPolicy::STANDARD_POLICY:
 	case TransactionInvalidationPolicy::ALL_ERRORS_INVALIDATE_TRANSACTION:
 		return true;
 	default:
-		return Exception::InvalidatesTransaction(type);
+		return Exception::InvalidatesTransaction(sqlstate);
 	}
 }
 
@@ -437,7 +442,7 @@ std::unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view que
 
 	auto statements = ParseStatementsInternal(*lock, query);
 	if (statements.size() != 1) {
-		throw InvalidInputException("ExtractPlan can only prepare a single statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("ExtractPlan can only prepare a single statement"));
 	}
 
 	std::unique_ptr<LogicalOperator> plan;
@@ -508,12 +513,14 @@ ClientContext::PrepareInternal(ClientContextLock &lock, std::unique_ptr<SQLState
 	auto &statements = client_data->prepared_statements;
 	auto entry = statements.find(handle);
 	if (entry == statements.end()) {
-		throw InternalException("PREPARE succeeded but the prepared statement was not registered");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PREPARE succeeded but the prepared statement was not registered"));
 	}
 	auto prepared = entry->second;
 	if (name && !statements.try_emplace(*name, prepared).second) {
 		statements.erase(handle);
-		throw CatalogException::DuplicatePreparedStatement(*name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
+		                ERR_MSG("prepared statement \"", name->GetIdentifierName(), "\" already exists"));
 	}
 	return std::make_unique<PreparedStatement>(shared_from_this(), handle.GetIdentifierName(), std::move(statement_query),
 	                                    GetPreparedStatementInfo(*prepared->plan));
@@ -566,7 +573,8 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::RegisterPreparedStatement
 	prepared->properties.always_require_rebind = true;
 	auto entry = std::make_shared<PreparedStatementEntry>(std::move(prepared));
 	if (!client_data->prepared_statements.try_emplace(name, entry).second) {
-		throw CatalogException::DuplicatePreparedStatement(name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
+		                ERR_MSG("prepared statement \"", name.GetIdentifierName(), "\" already exists"));
 	}
 	return entry;
 }
@@ -599,10 +607,10 @@ ClientContext::Prepare(std::string_view query,
 		// first parse the query
 		auto statements = ParseStatementsInternal(*lock, query);
 		if (statements.empty()) {
-			throw InvalidInputException("No statement to prepare!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("No statement to prepare!"));
 		}
 		if (statements.size() > 1) {
-			throw InvalidInputException("Cannot prepare multiple statements at once!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot prepare multiple statements at once!"));
 		}
 		return PrepareInternal(*lock, std::move(statements[0]), parameter_type_hints);
 	} catch (std::exception &ex) {
@@ -624,7 +632,8 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatementInternal(ClientContex
 	auto prepared = CreatePreparedStatement(lock, std::move(statement), parameters);
 
 	if (!prepared->properties.bound_all_parameters) {
-		return ErrorResult<QueryResult>(InvalidInputException("Not all parameters were bound"));
+		return ErrorResult<QueryResult>(
+		    ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("Not all parameters were bound")));
 	}
 	// execute the prepared statement
 	CheckIfPreparedStatementIsExecutable(*prepared);
@@ -658,18 +667,19 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 			// No-param prepared statements have a fully-resolved `query` already, route them.
 			if (HasBoundParameterValues(*statement)) {
 				return ErrorResult<QueryResult>(
-				    ErrorData(InvalidInputException("Parameterized prepared statements cannot be executed while "
-				                                    "CONNECT-ed; DISCONNECT first, or run the SQL as a fresh "
-				                                    "statement to route through the CONNECT binding")),
+				    ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				               ERR_MSG("Parameterized prepared statements cannot be executed while "
+				                       "CONNECT-ed; DISCONNECT first, or run the SQL as a fresh "
+				                       "statement to route through the CONNECT binding")),
 				    statement->query);
 			}
 			auto live = TryGetConnectedCatalog();
 			if (!live) {
 				// Target was detached elsewhere; user must explicitly DISCONNECT to clear is_connected.
 				return ErrorResult<QueryResult>(
-				    ErrorData(InvalidInputException(
-				        "The connected database has been detached out from under this connection. Issue "
-				        "DISCONNECT to clear the connection before running further SQL.")),
+				    ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+				               ERR_MSG("The connected database has been detached out from under this connection. Issue "
+				                       "DISCONNECT to clear the connection before running further SQL.")),
 				    statement->query);
 			}
 			// Dispatch via the catalog — Supports(CONNECT) was validated at CONNECT time, so RemoteExecute
@@ -702,7 +712,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 		result = SubmitStatementInternal(lock, std::move(statement), parameters);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		if (!ErrorInvalidatesTransaction(error.Type())) {
+		if (!ErrorInvalidatesTransaction(error.Code())) {
 			// standard exceptions do not invalidate the current transaction
 			invalidate_query = false;
 		} else if (Exception::InvalidatesDatabase(error.Type())) {
@@ -807,7 +817,8 @@ std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryP
 
 		if (has_next && query_parameters.statement_args && !query_parameters.statement_args->empty()) {
 			return ErrorResult<QueryResult>(
-			    ErrorData(InvalidInputException("Cannot prepare multiple statements at once!")), query);
+			    ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot prepare multiple statements at once!")),
+			    query);
 		}
 		if (statement) {
 			auto parameters = query_parameters;
@@ -858,10 +869,10 @@ std::unique_ptr<QueryResult> ClientContext::Submit(std::string_view query, const
 
 		auto statements = ParseStatementsInternal(*lock, query);
 		if (statements.empty()) {
-			throw InvalidInputException("No statement to prepare!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("No statement to prepare!"));
 		}
 		if (statements.size() > 1) {
-			throw InvalidInputException("Cannot prepare multiple statements at once!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot prepare multiple statements at once!"));
 		}
 
 		return SubmitInternal(*lock, std::move(statements[0]), parameters, true);
@@ -920,9 +931,15 @@ std::unique_ptr<QueryResult> ClientContext::SubmitInternal(ClientContextLock &lo
 	return SubmitStatement(lock, std::move(statement), parameters);
 }
 
-void ClientContext::WarnUser(const std::string &message, std::string_view subtype) {
-	if (!EmitWarning(message.c_str(), subtype)) {
+void ClientContext::WarnUser(const std::string &message, int sqlstate) {
+	if (!EmitNotice(irs::pg::NoticeLevel::Warning, SQL_ERROR_DATA(ERR_CODE(sqlstate), ERR_MSG(message)))) {
 		DUCKDB_LOG_WARNING(*this, message);
+	}
+}
+
+void ClientContext::NoticeUser(int sqlstate, const std::string &message) {
+	if (!EmitNotice(irs::pg::NoticeLevel::Notice, SQL_ERROR_DATA(ERR_CODE(sqlstate), ERR_MSG(message)))) {
+		DUCKDB_LOG_INFO(*this, message);
 	}
 }
 
@@ -1002,11 +1019,13 @@ void ClientContext::CheckFileAccess(const std::string &requested, RoleCapability
 		allowed = properties && (stored(*properties) || absl::c_any_of(properties->file_grants, granted));
 	}
 	if (!allowed) {
-		throw PermissionException::WithDetail(
-		    sufficient == RoleCapability::WriteServerFiles
-		        ? "Only roles with privileges of the \"pg_write_server_files\" role may write to server files and URLs."
-		        : "Only roles with privileges of the \"pg_read_server_files\" role may read server files and URLs.",
-		    "permission denied to access \"%s\"", requested);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied to access \"", requested, "\""),
+		    ERR_DETAIL(sufficient == RoleCapability::WriteServerFiles
+		                   ? "Only roles with privileges of the \"pg_write_server_files\" role may write to server "
+		                     "files and URLs."
+		                   : "Only roles with privileges of the \"pg_read_server_files\" role may read server files "
+		                     "and URLs."));
 	}
 }
 
@@ -1056,10 +1075,10 @@ static bool DeadlinePassed(const optional_idx &deadline) {
 
 void ClientContext::InterruptCheck() const {
 	if (IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	if (DeadlinePassed(query_deadline)) {
-		throw InterruptException("Query exceeded maximum execution time");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to statement timeout"));
 	}
 }
 
@@ -1077,10 +1096,13 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 	switch (type) {
 	case TransactionType::BEGIN_TRANSACTION: {
 		if (!transaction.IsAutoCommit()) {
-			if (EmitWarning("there is already a transaction in progress", "ACTIVE_SQL_TRANSACTION")) {
+			if (EmitNotice(irs::pg::NoticeLevel::Warning,
+			               SQL_ERROR_DATA(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+			                              ERR_MSG("there is already a transaction in progress")))) {
 				break;
 			}
-			throw TransactionException("cannot start a transaction within a transaction");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+			                ERR_MSG("cannot start a transaction within a transaction"));
 		}
 		// Resolve effective isolation level and read-only mode from defaults,
 		// then override with explicit BEGIN options if specified.
@@ -1114,10 +1136,13 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 	}
 	case TransactionType::COMMIT:
 		if (transaction.IsAutoCommit()) {
-			if (EmitWarning("there is no transaction in progress", "NO_ACTIVE_SQL_TRANSACTION")) {
+			if (EmitNotice(irs::pg::NoticeLevel::Warning,
+			               SQL_ERROR_DATA(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+			                              ERR_MSG("there is no transaction in progress")))) {
 				break;
 			}
-			throw TransactionException("cannot commit - no transaction is active");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+			                ERR_MSG("cannot commit - no transaction is active"));
 		}
 		transaction.Commit();
 		// The commit is irreversible, so ignore interrupts until the next query.
@@ -1125,14 +1150,18 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 		break;
 	case TransactionType::ROLLBACK: {
 		if (transaction.IsAutoCommit()) {
-			if (EmitWarning("there is no transaction in progress", "NO_ACTIVE_SQL_TRANSACTION")) {
+			if (EmitNotice(irs::pg::NoticeLevel::Warning,
+			               SQL_ERROR_DATA(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+			                              ERR_MSG("there is no transaction in progress")))) {
 				break;
 			}
-			throw TransactionException("cannot rollback - no transaction is active");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+			                ERR_MSG("cannot rollback - no transaction is active"));
 		}
 		auto &valid_checker = ValidChecker::Get(transaction.ActiveTransaction());
 		if (valid_checker.IsInvalidated()) {
-			ErrorData error(ExceptionType::TRANSACTION, valid_checker.InvalidatedMessage());
+			ErrorData error(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
+			                               ERR_MSG(valid_checker.InvalidatedMessage())));
 			transaction.Rollback(error);
 		} else {
 			transaction.Rollback(nullptr);
@@ -1140,7 +1169,7 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 		break;
 	}
 	default:
-		throw NotImplementedException("Unrecognized transaction type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized transaction type!"));
 	}
 }
 
@@ -1173,7 +1202,7 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
                                                      bool requires_valid_transaction) {
 	if (requires_valid_transaction && transaction.HasActiveTransaction() &&
 	    ValidChecker::IsInvalidated(ActiveTransaction())) {
-		throw TransactionException(ErrorManager::FormatException(*this, ErrorType::INVALIDATED_TRANSACTION));
+		THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidatedTransaction(*this));
 	}
 
 	// check if we are on AutoCommit. In this case we should start a transaction
@@ -1188,7 +1217,7 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
 		bool invalidates_transaction = true;
-		if (!ErrorInvalidatesTransaction(error.Type())) {
+		if (!ErrorInvalidatesTransaction(error.Code())) {
 			// standard exceptions don't invalidate the transaction
 			invalidates_transaction = false;
 		} else if (Exception::InvalidatesDatabase(error.Type())) {

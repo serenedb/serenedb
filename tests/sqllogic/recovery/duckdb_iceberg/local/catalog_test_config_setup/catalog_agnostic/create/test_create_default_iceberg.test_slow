@@ -30,7 +30,7 @@ DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.struct_tbl;
 statement ok
 DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl_multi;
 
-statement error non-null DEFAULT values are not supported for <V3 tables
+statement error (0A000) non-null DEFAULT values are not supported for <V3 tables
 CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
 	item_id int,
 	balance int DEFAULT 0
@@ -44,7 +44,7 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.struct_tbl(
 ) WITH ('format-version'='3');
 
 # MAP default not supported yet
-statement error
+statement error (0A000)
 CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
 	item_id int,
 	balance MAP(VARCHAR, VARCHAR) DEFAULT {'a':'hello', 'b':'world'}
@@ -54,7 +54,7 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
 
 
 # LIST default not supported yet
-statement error
+statement error (0A000)
 CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
 	item_id int,
 	balance VARCHAR[] DEFAULT ['hello', 'world']
@@ -64,7 +64,7 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
 
 
 # VARIANT DEFAULT that is non-null is not allowed
-statement error Non-null DEFAULT values are not accepted for columns of type variant
+statement error (0A000) Non-null DEFAULT values are not accepted for columns of type variant
 CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
 	item_id int,
 	balance VARIANT DEFAULT [42, 'hello'::VARIANT, 'world', {'a': true}]
@@ -84,7 +84,7 @@ statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.tbl_variant_null;
 
 # DEFAULT value of unsupported type
-statement error
+statement error (22023)
 CREATE TABLE my_datalake.default_${__DATABASE__}.tbl_types(
 	id int,
 	blob_col BLOB DEFAULT 42

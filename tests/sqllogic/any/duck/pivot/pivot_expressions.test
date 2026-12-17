@@ -71,24 +71,24 @@ PIVOT Cities ON Country || '_' || Name USING SUM(Population) + 42 GROUP BY Year;
 2020	1200	8814	780
 
 # we cannot have multiple aggregates
-statement error Pivot expression must contain exactly one aggregate
+statement error (42601) Pivot expression must contain exactly one aggregate
 PIVOT Cities ON Country || '_' || Name USING SUM(Population) + COUNT(*) GROUP BY Year;
 
 # columns can only be referenced within the aggregate
-statement error Columns can only be referenced within the aggregate of a PIVOT expression
+statement error (42803) Columns can only be referenced within the aggregate of a PIVOT expression
 PIVOT Cities ON Country || '_' || Name USING SUM(Population) + Population GROUP BY Year;
 
-statement error cannot contain window functions
+statement error (42P20) cannot contain window functions
 PIVOT Cities ON min(Country) over () USING SUM(Population) GROUP BY Year;
 
-statement error cannot contain aggregates
+statement error (42803) cannot contain aggregates
 PIVOT Cities ON min(Country) USING SUM(Population) GROUP BY Year;
 
-statement error Cannot pivot on constant value
+statement error (42601) Cannot pivot on constant value
 PIVOT Cities ON NULL USING SUM(Population) GROUP BY Year;
 
-statement error Cannot pivot on constant value
+statement error (42601) Cannot pivot on constant value
 PIVOT Cities ON 'hello world' USING SUM(Population) GROUP BY Year;
 
-statement error Cannot pivot on subquery
+statement error (0A000) Cannot pivot on subquery
 PIVOT Cities ON (SELECT COUNTRY) USING SUM(Population) GROUP BY Year;

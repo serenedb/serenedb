@@ -95,7 +95,7 @@ SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago  '::TEXT;
 text
 -2 years -4 days -00:01:03.020016
 
-statement error
+statement error (22015)
 SELECT interval '-2147483648 months' AS without_ago,
        interval '-2147483648 months ago' AS with_ago,
        interval '-2147483648 months' = interval '-2147483648 months ago' AS are_equal;
@@ -105,10 +105,18 @@ SELECT interval '-2147483648 months' AS without_ago,
 
 # Issue #25072: negating INT64_MIN with ago is out of range
 # serened reports the value out of range, where PostgreSQL reports invalid input syntax
-statement error
+onlyif postgres
+statement error (22007)
 SELECT '-9223372036854775800 microseconds -8 microseconds ago'::INTERVAL;
 ----
-<REGEX>:.*(invalid input syntax for type interval|interval field value out of range): "-9223372036854775800 microseconds -8 microseconds ago".*
+<REGEX>:.*invalid input syntax for type interval: "-9223372036854775800 microseconds -8 microseconds ago".*
+
+
+skipif postgres
+statement error (22015)
+SELECT '-9223372036854775800 microseconds -8 microseconds ago'::INTERVAL;
+----
+<REGEX>:.*interval field value out of range: "-9223372036854775800 microseconds -8 microseconds ago".*
 
 
 query
@@ -161,15 +169,14 @@ interval	interval
 999999999:54:32.101234	-999999999:54:32.101234
 
 # Ten digits (hour is signed 32 bits internally)
-# serened words this error as DuckDB does
-statement error
+statement error (22015)
 select '9999999999:54:32.101234'::INTERVAL;
 ----
-<REGEX>:.*(interval field value out of range: "9999999999:54:32.101234"|Could not convert string '9999999999:54:32.101234' to INTERVAL).*
+<REGEX>:.*interval field value out of range: "9999999999:54:32.101234".*
 
 
-# as above
-statement error
+# serened words this error as DuckDB does
+statement error (22007)
 select '-9999999999:54:32.101234'::INTERVAL;
 ----
 <REGEX>:.*(invalid input syntax for type interval: "-9999999999:54:32.101234"|Could not convert string '-9999999999:54:32.101234' to INTERVAL).*
@@ -219,14 +226,14 @@ SELECT INTERVAL '1 year 2 days 2 seconds' / 2;
 # invalid intervals
 # empty interval
 # serened words this error as DuckDB does
-statement error
+statement error (22007)
 SELECT INTERVAL '';
 ----
 <REGEX>:.*(invalid input syntax for type interval: ""|Could not convert string '' to INTERVAL).*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL '   	';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "   \t"|Could not convert string '   \t' to INTERVAL).*
@@ -234,14 +241,14 @@ SELECT INTERVAL '   	';
 
 # no number
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL 'years';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "years"|Could not convert string 'years' to INTERVAL).*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL '-years';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "-years"|Could not convert string '-years' to INTERVAL).*
@@ -249,27 +256,27 @@ SELECT INTERVAL '-years';
 
 # gibberish
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL 'aergjaerghiuaehrgiuhaerg';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "aergjaerghiuaehrgiuhaerg"|Could not convert string 'aergjaerghiuaehrgiuhaerg' to INTERVAL).*
 
 
 # overflow in year
-statement error
+statement error (22015)
 SELECT INTERVAL '100000000000000000year';
 ----
 <REGEX>:.*interval field value out of range.*
 
 
 # overflow in days
-statement error
+statement error (22015)
 SELECT INTERVAL '100000000000000000days';
 ----
 <REGEX>:.*interval field value out of range.*
 
 
-statement error
+statement error (22015)
 SELECT INTERVAL '1294967296days 1294967296days';
 ----
 <REGEX>:.*interval field value out of range.*

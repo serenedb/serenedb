@@ -784,8 +784,10 @@ void ScanSerialize(duckdb::Serializer& serializer,
                    const duckdb::BoundTableFunction&) {
   const auto& bind = bind_data->Cast<ScanBindData>();
   if (bind.HasPushdowns()) {
-    throw duckdb::NotImplementedException(
-      "iresearch_scan serialization of pushed-down search not implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(
+        "iresearch_scan serialization of pushed-down search not implemented"));
   }
   const auto& relation = bind.relation;
   const duckdb::InCatalogEntry& entry =

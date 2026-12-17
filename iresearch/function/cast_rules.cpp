@@ -460,7 +460,8 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 			// to avoid ties we prefer BIGINT, INT, ...
 			auto target_cost = TargetTypeCost(to);
 			if (target_cost < 100) {
-				throw InternalException("Integer literal implicit cast - TargetTypeCost should be >= 100");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Integer literal implicit cast - TargetTypeCost should be >= 100"));
 			}
 			return target_cost - 90;
 		}

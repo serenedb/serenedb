@@ -40,11 +40,11 @@ with cte1 as MATERIALIZED (select i as j from a), cte2 as MATERIALIZED (select r
 43
 
 # duplicate CTE alias
-statement error
+statement error (42712)
 with cte1 as MATERIALIZED (select 42), cte1 as MATERIALIZED (select 42) select * FROM cte1;
 
 # reference to CTE before its actually defined
-statement error
+statement error (42P01)
 with cte3 as MATERIALIZED (select ref2.j as i from cte1 as ref2), cte1 as MATERIALIZED (Select i as j from a), cte2 as MATERIALIZED (select ref.j+1 as k from cte1 as ref) select * from cte2 union all select * FROM cte3;
 
 # multiple uses of same CTE

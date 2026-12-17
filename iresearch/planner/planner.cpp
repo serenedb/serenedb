@@ -193,7 +193,8 @@ static void CheckParameterGaps(const SQLStatement &statement) {
 	while (parameters.contains(absl::StrCat(unused))) {
 		unused++;
 	}
-	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+	                ERR_MSG("could not determine data type of parameter $", unused));
 }
 
 void Planner::CreatePlan(SQLStatement &statement) {
@@ -216,17 +217,14 @@ void Planner::CreatePlan(SQLStatement &statement) {
 		this->names = bound_statement.names;
 		this->types = bound_statement.types;
 		this->plan = std::move(bound_statement.plan);
-	} catch (const std::exception &ex) {
-		ErrorData error(ex);
-		this->plan = nullptr;
-		if (error.Type() == ExceptionType::PARAMETER_NOT_RESOLVED) {
-			// parameter types could not be resolved
-			this->names = {"unknown"};
-			this->types = {LogicalTypeId::UNKNOWN};
-			parameters_resolved = false;
-		} else {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_INDETERMINATE_DATATYPE || statement.named_param_map.empty()) {
 			throw;
 		}
+		this->plan = nullptr;
+		this->names = {"unknown"};
+		this->types = {LogicalTypeId::UNKNOWN};
+		parameters_resolved = false;
 	}
 	CheckParameterGaps(statement);
 	if (this->plan) {
@@ -314,7 +312,8 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
 		CreatePlan(*statement);
 		break;
 	default:
-		throw NotImplementedException("Cannot plan statement of type %s!", StatementTypeToString(statement->type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot plan statement of type ", StatementTypeToString(statement->type), "!"));
 	}
 }
 
@@ -358,12 +357,8 @@ void Planner::VerifyPlan(ClientContext &context, std::unique_ptr<LogicalOperator
 			*map = std::move(parameters);
 		}
 		op = std::move(new_plan);
-	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		switch (error.Type()) {
-		case ExceptionType::NOT_IMPLEMENTED: // NOLINT: explicitly allowing these errors (for now)
-			break;                           // pass
-		default:
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
 			throw;
 		}
 	}

@@ -1,5 +1,5 @@
 skipif serenedb # TODO(Pasha) better column naming
-query error
+query error (42702)
 SELECT *
 FROM
 (
@@ -15,7 +15,7 @@ db error: ERROR: common column name "name" appears more than once in left table
 
 
 skipif serenedb # TODO(Pasha) Fix some strange error
-query error
+query error (42702)
 SELECT *
 FROM
 (
@@ -30,7 +30,7 @@ USING (name);
 db error: ERROR: common column name "name" appears more than once in right table
 
 
-query error
+query error (42703)
 SELECT *
 FROM
 (
@@ -43,7 +43,7 @@ JOIN
 USING (gladvalasas);
 
 
-query error
+query error (42703)
 SELECT *
 FROM
 (
@@ -57,7 +57,7 @@ USING (gladvalasas);
 
 
 skipif serenedb # TODO(Pasha) better column names
-query error
+query error (42702)
 SELECT *
 FROM
 (
@@ -72,7 +72,7 @@ db error: ERROR: common column name "iq" appears more than once in left table
 
 
 skipif serenedb # TODO(Pasha) better column names
-query error
+query error (42702)
 SELECT *
 FROM
 (

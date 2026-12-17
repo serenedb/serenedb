@@ -82,7 +82,7 @@ private:
 //! A query result. The format is fixed at submission; calling Materialize, Collection, TakeCollection, Fetch or
 //! RowCount will materialize the result's data into that format's collection. If instead the caller wants a
 //! streaming interface, it can be moved into a QueryResultStream<FORMAT>.
-//! An accessor taking FORMAT throws InvalidInputException when FORMAT is not the result's format
+//! An accessor taking FORMAT throws when FORMAT is not the result's format
 class QueryResult : public BaseQueryResult {
 	friend class BufferedData;
 	friend class ClientContext;

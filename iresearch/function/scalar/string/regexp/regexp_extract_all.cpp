@@ -70,7 +70,8 @@ idx_t ExtractAllMatches(ExpressionState &state, const string_t &string, duckdb_r
 	for (idx_t iteration = 0;
 	     ExtractAll(input, pattern, &startpos, args.group_buffer, UnsafeNumericCast<int>(args.size)); iteration++) {
 		if (!iteration && throw_on_group_found) {
-			throw InvalidInputException("Pattern has %d groups. Cannot access group %d", args.size, group);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Pattern has ", args.size, " groups. Cannot access group ", group));
 		}
 		emit(args.group_buffer[group]);
 		if (++count % REGEXP_EXTRACT_CHECK_MATCHES == 0) {
@@ -285,7 +286,8 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(BindScalarFunctionInp
 
 	// arguments: string, pattern, LIST<VARCHAR> group_names [, options]
 	if (arguments.size() < 3) {
-		throw BinderException("regexp_extract_all struct variant requires at least 3 arguments");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("regexp_extract_all struct variant requires at least 3 arguments"));
 	}
 	duckdb_re2::RE2::Options options;
 	options.set_thread_safe(false);
@@ -293,7 +295,8 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(BindScalarFunctionInp
 	std::string constant_string;
 	bool constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
 	if (!constant_pattern) {
-		throw BinderException("%s with LIST requires a constant pattern", function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function.GetName()), " with LIST requires a constant pattern"));
 	}
 	if (arguments.size() >= 4) {
 		ParseRegexOptions(input.GetConstant(3), options);

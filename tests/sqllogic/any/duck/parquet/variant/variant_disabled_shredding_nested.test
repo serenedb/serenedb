@@ -16,42 +16,42 @@ endloop
 # Internal and unrecognized type names must fail during binding, including when quoted.
 foreach invalid_type UNKNOWN SQLNULL INVALID NOT_A_TYPE "ANY"
 
-statement error
+statement error (42704)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(kept INTEGER, raw ${invalid_type})'});
 ----
 <REGEX>:.*Type with name .* does not exist!.*
 
 
-statement error
+statement error (42704)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: '${invalid_type}[]'});
 ----
 <REGEX>:.*Type with name .* does not exist!.*
 
 
-statement error
+statement error (42704)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(nested STRUCT(raw ${invalid_type}))'});
 ----
 <REGEX>:.*Type with name .* does not exist!.*
 
 
-statement error
+statement error (42704)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: '${invalid_type}[][]'});
 ----
 <REGEX>:.*Type with name .* does not exist!.*
 
 
-statement error
+statement error (42704)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(raw ${invalid_type})[]'});
 ----
 <REGEX>:.*Type with name .* does not exist!.*
 
 
-statement error
+statement error (42704)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(items STRUCT(raw ${invalid_type}[])[])'});
 ----

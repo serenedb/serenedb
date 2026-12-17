@@ -15,7 +15,7 @@ statement ok
 ALTER TABLE test ADD PRIMARY KEY (j);
 
 # serened checks the key at the INSERT, as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO test VALUES (2, 1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"
@@ -45,7 +45,7 @@ statement ok
 INSERT INTO other VALUES (1, 1), (2, 1);
 
 # serened checks the rows at the ALTER TABLE, as PostgreSQL does
-statement error
+statement error (23505)
 ALTER TABLE other ADD PRIMARY KEY (j);
 ----
 db error: ERROR: could not create unique index "other_pkey"

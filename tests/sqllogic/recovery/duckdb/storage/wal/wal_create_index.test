@@ -21,7 +21,7 @@ SELECT i, j FROM integers WHERE i = 1;
 ----
 1	1
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -41,7 +41,7 @@ SELECT i, j FROM integers WHERE i = 1;
 ----
 1	1
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -90,7 +90,7 @@ SELECT i, j FROM integers WHERE i + j = 2;
 ----
 1	1
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -110,7 +110,7 @@ SELECT i, j FROM integers WHERE i + j = 2;
 ----
 1	1
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -150,7 +150,7 @@ SELECT i, j FROM integers WHERE j + i = 2;
 ----
 1	1
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -170,7 +170,7 @@ SELECT i, j FROM integers WHERE j + i = 2;
 ----
 1	1
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -214,7 +214,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*

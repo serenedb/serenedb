@@ -28,17 +28,17 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_errors (
 	val VARCHAR
 );
 
-statement error
+statement error (22023)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_errors SET SORTED BY (upper(val));
 ----
 <REGEX>:.*Unrecognized transform \(\'upper\'\).*
 
 
-statement error
+statement error (42703)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_errors SET SORTED BY (missing_col);
 ----
 <REGEX>:.*No column by the name \'missing_col\' exists in the current schema.*
 
 
-statement error Multi-argument transforms are not supported yet!
+statement error (0A000) Multi-argument transforms are not supported yet!
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_errors SET SORTED BY (truncate(2, a, b));

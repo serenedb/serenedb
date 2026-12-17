@@ -18,7 +18,7 @@ INSERT INTO mark_boundary_l VALUES (NULL,(1,NULL)),(1,(2,3));
 statement ok
 INSERT INTO mark_boundary_r VALUES (NULL,(1,2)),(2,(3,4));
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT __mark_join_marker FROM mark_boundary_l l JOIN BY (TYPE MARK) mark_boundary_r r ON l.i IS DISTINCT FROM r.i;
 ----
 <REGEX>:.*MARK DISTINCT FROM comparisons cannot preserve NULL semantics.*
@@ -26,7 +26,7 @@ EXPLAIN (SQL) SELECT __mark_join_marker FROM mark_boundary_l l JOIN BY (TYPE MAR
 
 foreach comparison < > <= >=
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT __mark_join_marker FROM mark_boundary_l l JOIN BY (TYPE MARK) mark_boundary_r r ON l.t${comparison}r.t;
 ----
 <REGEX>:.*MARK ordering comparisons on nested types cannot preserve NULL semantics.*

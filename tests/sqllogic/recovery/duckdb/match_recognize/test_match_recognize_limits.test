@@ -10,7 +10,7 @@ pragma threads=1
 statement ok
 SET memory_limit='20MB';
 
-statement error
+statement error (53200)
 FROM range(700) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n PATTERN (((A?){700}){700})
  DEFINE A AS true)
@@ -22,12 +22,12 @@ RESET memory_limit;
 statement ok
 SET max_execution_time=50;
 
-statement error
+statement error (57014)
 FROM range(15000) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n PATTERN (A+ B) DEFINE B AS MATCH_NUMBER() < 0
 )
 
-statement error
+statement error (57014)
 FROM range(15000) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n PATTERN (A+ B) DEFINE B AS FIRST(x) < 0
 )
@@ -41,7 +41,7 @@ SET max_execution_time=0;
 statement ok
 SET memory_limit='20MB';
 
-statement error
+statement error (53200)
 SELECT count(*) FROM range(1500) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n
     AFTER MATCH SKIP TO NEXT ROW PATTERN (A+)
@@ -60,7 +60,7 @@ SELECT count(*) FROM range(1500) t(x) MATCH_RECOGNIZE (
 
 # A DEFINE condition that reads the match tells two ways of reaching the same row apart, so nothing can
 # be memoised and overlapping alternatives multiply. The search is refused rather than run to the end.
-statement error
+statement error (54000)
 SELECT count(*) FROM (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10)) t(price)
 MATCH_RECOGNIZE (
   ORDER BY price
@@ -76,7 +76,7 @@ MATCH_RECOGNIZE (
 statement ok
 SET match_recognize_max_states=8192;
 
-statement error
+statement error (54000)
 SELECT count(*) FROM (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10)) t(price)
 MATCH_RECOGNIZE (
   ORDER BY price
@@ -106,7 +106,7 @@ SET match_recognize_max_states=0;
 statement ok
 SET max_execution_time=1000;
 
-statement error
+statement error (57014)
 SELECT count(*) FROM (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10)) t(price)
 MATCH_RECOGNIZE (
   ORDER BY price

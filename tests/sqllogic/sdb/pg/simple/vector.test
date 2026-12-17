@@ -110,13 +110,13 @@ l2_norm
 0
 
 
-query error
+query error (22004)
 SELECT l2_norm([1.0, 2.0, NULL]::FLOAT[3]);
 ----
 db error: ERROR: l2_norm: argument can not contain NULL values
 
 
-query error
+query error (22004)
 SELECT l1_norm([1.0, 2.0, NULL]::FLOAT[3]);
 ----
 db error: ERROR: l1_norm: argument can not contain NULL values
@@ -206,13 +206,13 @@ x
 {0,-0.42<slt:ignore>,0.57<slt:ignore>}
 
 
-query error
+query error (22004)
 SELECT l2_normalize([1.0, 2.0, NULL]::FLOAT[3]);
 ----
 db error: ERROR: l2_normalize: argument can not contain NULL values
 
 
-query error
+query error (22004)
 SELECT l1_normalize([1.0, 2.0, NULL]::FLOAT[3]);
 ----
 db error: ERROR: l1_normalize: argument can not contain NULL values
@@ -295,55 +295,55 @@ l2_norm
 1
 
 
-query error
+query error (42804)
 SELECT [0.0, 1.0, 2.0, 4.0]::FLOAT[4] <=> [2.0, 1.0, 0.0]::FLOAT[3];
 ----
 db error: ERROR: "<=>": Array arguments must be of the same size
 
 
-query error
+query error (42804)
 SELECT [0.0, 1.0, 2.0, 4.0]::FLOAT[4] <-> [2.0, 1.0, 0.0]::FLOAT[3];
 ----
 db error: ERROR: "<->": Array arguments must be of the same size
 
 
-query error
+query error (42804)
 SELECT [0.0, 1.0, 2.0, 4.0]::FLOAT[4] <+> [2.0, 1.0, 0.0]::FLOAT[3];
 ----
 db error: ERROR: "<+>": Array arguments must be of the same size
 
 
-query error
+query error (42804)
 SELECT [0.0, 1.0, 2.0, 4.0]::FLOAT[4] <#> [2.0, 1.0, 0.0]::FLOAT[3];
 ----
 db error: ERROR: "<#>": Array arguments must be of the same size
 
 
-query error
+query error (2202E)
 SELECT [0.0, 1.0, 2.0, 4.0] <-> [2.0, 1.0, 0.0];
 ----
 db error: ERROR: "<->": list dimensions must be equal, got left length '4' and right length '3'
 
 
-query error
+query error (22004)
 SELECT [0.0, 1.0, 2.0, 4.0]::FLOAT[4] <=> [2.0, 1.0, 0.0, NULL]::FLOAT[4];
 ----
 db error: ERROR: "<=>": right argument can not contain NULL values
 
 
-query error
+query error (22004)
 SELECT [0.0, 1.0, 2.0, 4.0]::FLOAT[4] <-> [2.0, 1.0, 0.0, NULL]::FLOAT[4];
 ----
 db error: ERROR: "<->": right argument can not contain NULL values
 
 
-query error
+query error (22004)
 SELECT [0.0, 1.0, 2.0, NULL]::FLOAT[4] <+> [2.0, 1.0, 0.0, 4.0]::FLOAT[4];
 ----
 db error: ERROR: "<+>": left argument can not contain NULL values
 
 
-query error
+query error (22004)
 SELECT [0.0, 1.0, 2.0, 4.0] <#> [2.0, 1.0, 0.0, NULL];
 ----
 db error: ERROR: "<#>": right argument can not contain NULL values
@@ -416,7 +416,7 @@ statement ok
 CREATE TABLE t(name TEXT, emb REAL[2]);
 
 
-statement error
+statement error (42703)
 INSERT INTO t VALUES ("pablo", [6.5, 1.101]::REAL[2]), ("vedernikoff", ARRAY[1.002, 8.098]);
 ----
 db error: ERROR: Referenced column "pablo" was not found because the FROM clause is missing
@@ -426,7 +426,7 @@ statement ok
 INSERT INTO t VALUES ('pablo', [6.5, 1.101]::REAL[2]), ('vedernikoff', ARRAY[1.002, 8.098]);
 
 
-query error
+query error (42804)
 SELECT * FROM t ORDER BY t.emb <-> [1.0, 1.0, 1.0]::REAL[3];
 ----
 db error: ERROR: "<->": Array arguments must be of the same size

@@ -23,7 +23,7 @@ std::string SubqueryExpression::ToString() const {
 	case SubqueryType::SCALAR:
 		return absl::StrCat("(", subquery->ToString(), ")");
 	default:
-		throw InternalException("Unrecognized type for subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized type for subquery"));
 	}
 }
 

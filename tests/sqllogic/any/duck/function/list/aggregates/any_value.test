@@ -10,7 +10,7 @@ SELECT list_aggr([NULL, 1, 2], 'any_value')
 1
 
 # incorrect usage
-statement error
+statement error (42883)
 SELECT list_any_value()
 
 # different types

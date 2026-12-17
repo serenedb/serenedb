@@ -40,7 +40,7 @@ CALL postgres_query('s', 'SELECT 1')
 ----
 1
 
-statement error Execution without a Transaction is not possible if a Transaction already started
+statement error (25001) Execution without a Transaction is not possible if a Transaction already started
 CALL postgres_query('s', 'SELECT 1', use_transaction=false)
 
 statement ok
@@ -54,5 +54,5 @@ CALL postgres_query('s', 'SELECT 1', use_transaction=false)
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s2 (TYPE POSTGRES, READ_ONLY)
 
-statement error Execution without a Transaction is not possible in Read Only Mode
+statement error (25006) Execution without a Transaction is not possible in Read Only Mode
 CALL postgres_query('s2', 'SELECT 1', use_transaction=false)

@@ -121,9 +121,9 @@ TEST(SimulatedObjectStoreTest, writes_are_sequential_and_unclosed_ones_vanish) {
                              duckdb::FileFlags::FILE_FLAGS_FILE_CREATE);
     std::string bytes = "abc";
     writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
-    EXPECT_THROW(
+    ASSERT_SQL_ERROR(
       writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 10),
-      duckdb::NotImplementedException);
+      ERRCODE_FEATURE_NOT_SUPPORTED);
   }
   EXPECT_FALSE(Vfs().FileExists(path));
 }

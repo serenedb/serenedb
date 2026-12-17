@@ -110,13 +110,13 @@ t
 # ---- An unknown name must still be rejected. Without this, every assertion
 # ---- above would pass just as well if the reader accepted ANY named parameter
 # ---- and ignored it -- which is exactly what a broken kwargs bag looks like.
-statement error
+statement error (42883)
 SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', no_such_parameter := true);
 
-statement error
+statement error (42883)
 SELECT count(*) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', no_such_parameter := true);
 
-statement error
+statement error (42883)
 SELECT count(*) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', no_such_parameter := true);
 
 # filename names no other column: a column name is a binder error, never a cast of the name to BOOLEAN
@@ -132,7 +132,7 @@ LINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');
 
 # DUCKDB_ERROR: Invalid Input Error: Could not cast value 'col' to named parameter "filename" of type BOOLEAN: Could not convert string 'col' to BOOL\n\nLINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');\n                                                                      ^^^^^
 skipif duckdb
-statement error
+statement error (22023)
 SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
 
 
@@ -148,7 +148,7 @@ LINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');
 
 # DUCKDB_ERROR: Invalid Input Error: Could not cast value 'col' to named parameter "filename" of type BOOLEAN: Could not convert string 'col' to BOOL\n\nLINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');\n                                                                      ^^^^^
 skipif duckdb
-statement error
+statement error (22023)
 SELECT * FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
 
 

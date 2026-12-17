@@ -71,7 +71,7 @@ struct HeapEntry<string_t> {
 			auto new_size = UnsafeNumericCast<uint32_t>(new_val.GetSize());
 			auto new_capacity = NextPowerOfTwo(new_size);
 			if (new_capacity > string_t::MAX_STRING_SIZE) {
-				throw ObjectSizeException("Resulting string/blob too large!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Resulting string/blob too large!"));
 			}
 			capacity = UnsafeNumericCast<uint32_t>(new_capacity);
 			allocated_data = allocator.Allocate(capacity);
@@ -86,7 +86,7 @@ struct HeapEntry<string_t> {
 			auto new_size = UnsafeNumericCast<uint32_t>(new_val.GetSize());
 			auto new_capacity = NextPowerOfTwo(new_size);
 			if (new_capacity > string_t::MAX_STRING_SIZE) {
-				throw ObjectSizeException("Resulting string/blob too large!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Resulting string/blob too large!"));
 			}
 			do {
 				capacity *= 2;
@@ -263,14 +263,16 @@ private:
 			allocated_capacity = capacity;
 		} else {
 			if (!TryMultiplyOperator::Operation(allocated_capacity, static_cast<idx_t>(2), allocated_capacity)) {
-				throw OutOfRangeException("Overflow of 'allocated_capacity' in BinaryAggregateHeap::Grow");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				                ERR_MSG("Overflow of 'allocated_capacity' in BinaryAggregateHeap::Grow"));
 			}
 		}
 
 		const auto old_size = old_allocated_capacity * sizeof(STORAGE_TYPE);
 		idx_t new_size;
 		if (!TryMultiplyOperator::Operation(allocated_capacity, static_cast<idx_t>(sizeof(STORAGE_TYPE)), new_size)) {
-			throw OutOfRangeException("Overflow of 'new_size' in BinaryAggregateHeap::Grow");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("Overflow of 'new_size' in BinaryAggregateHeap::Grow"));
 		}
 		auto ptr = heap ? allocator.ReallocateAligned(reinterpret_cast<data_ptr_t>(heap), old_size, new_size)
 		                : allocator.AllocateAligned(new_size);
@@ -489,7 +491,8 @@ struct MinMaxWidenedValue {
 			Widen<uint64_t>(input, extra_state);
 			break;
 		default:
-			throw InternalException("MinMaxWidenedValue: unsupported type %s", input.GetType().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("MinMaxWidenedValue: unsupported type ", input.GetType().ToString()));
 		}
 		extra_state.ToUnifiedFormat(format);
 	}
@@ -538,7 +541,8 @@ struct MinMaxNOperation {
 		if (!target.is_initialized) {
 			target.Initialize(aggr_input.allocator, source.heap.Capacity());
 		} else if (source.heap.Capacity() != target.heap.Capacity()) {
-			throw InvalidInputException("Mismatched n values in min/max/arg_min/arg_max");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Mismatched n values in min/max/arg_min/arg_max"));
 		}
 
 		// Merge the heaps

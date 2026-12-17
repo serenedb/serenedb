@@ -11,10 +11,13 @@ BindResult ReturningBinder::BindExpression(std::unique_ptr<ParsedExpression> &ex
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::SUBQUERY:
-		return BindResult(BinderException::Unsupported(expr, "SUBQUERY is not supported in returning statements"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                             ERR_MSG("SUBQUERY is not supported in returning statements"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::BOUND_SUBQUERY:
-		return BindResult(
-		    BinderException::Unsupported(expr, "BOUND SUBQUERY is not supported in returning statements"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                             ERR_MSG("BOUND SUBQUERY is not supported in returning statements"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::COLUMN_REF:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	default:

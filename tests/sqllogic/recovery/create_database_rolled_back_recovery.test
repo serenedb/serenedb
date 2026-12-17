@@ -20,7 +20,7 @@ statement ok
 INSERT INTO cdd_db.public.t VALUES (1);
 
 
-statement error
+statement error (25001)
 DROP DATABASE cdd_db;
 ----
 db error: ERROR: DROP DATABASE cannot run inside a transaction block

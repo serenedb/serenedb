@@ -7,7 +7,7 @@ statement ok
 CALL dsdgen(sf=0)
 
 # tables already exist
-statement error
+statement error (42P07)
 CALL dsdgen(sf=0)
 
 # overwrite should work
@@ -48,31 +48,31 @@ CALL dsdgen(sf=0.01, catalog='db1', schema='test_schema');
 statement ok
 SELECT COUNT(*) FROM db1.test_schema.call_center
 
-statement error
+statement error (22004)
 Call dsdgen(sf=NULL);
 ----
 <REGEX>:.*Cannot use NULL.*
 
 
-statement error
+statement error (22004)
 Call dsdgen(catalog=NULL);
 ----
 <REGEX>:.*Cannot use NULL.*
 
 
-statement error
+statement error (22004)
 Call dsdgen(sf=1, suffix=NULL);
 ----
 <REGEX>:.*Cannot use NULL.*
 
 
-statement error
+statement error (22023)
 CALL dsdgen(sf='nan'::DOUBLE, suffix='_nan');
 ----
 <REGEX>:.*DSDGen requires a valid scale factor.*
 
 
-statement error
+statement error (22023)
 CALL dsdgen(sf='inf'::DOUBLE, suffix='_inf');
 ----
 <REGEX>:.*does not support a scale factor exceeding 100000.*

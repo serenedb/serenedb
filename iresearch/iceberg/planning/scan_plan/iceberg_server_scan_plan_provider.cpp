@@ -26,7 +26,8 @@ std::vector<IcebergDeleteFileReference> ServerSideScanPlanProvider::GetDeleteFil
 	std::vector<IcebergDeleteFileReference> result;
 	for (auto manifest_idx : manifest_indexes) {
 		if (manifest_idx >= plan.delete_manifests.size()) {
-			throw InternalException("Selected server-side delete manifest index %llu is out of bounds", manifest_idx);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Selected server-side delete manifest index ", manifest_idx, " is out of bounds"));
 		}
 		auto &manifest_list_entry = plan.delete_manifests[manifest_idx];
 		auto &manifest_entries = manifest_list_entry.GetManifestEntries();

@@ -63,7 +63,7 @@ eslr_login
 
 onlyif postgres
 connection c_eslr user=eslr_login password=eslr_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM eslr_secret;
 ----
 db error: ERROR: permission denied for table eslr_secret
@@ -71,7 +71,7 @@ db error: ERROR: permission denied for table eslr_secret
 
 skipif postgres
 connection c_eslr user=eslr_login password=eslr_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM eslr_secret;
 ----
 db error: ERROR: Table with name eslr_secret does not exist!<slt:ignore>
@@ -102,7 +102,7 @@ eslr_login
 
 onlyif postgres
 connection c_eslr user=eslr_login password=eslr_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM eslr_secret;
 ----
 db error: ERROR: permission denied for table eslr_secret
@@ -110,7 +110,7 @@ db error: ERROR: permission denied for table eslr_secret
 
 skipif postgres
 connection c_eslr user=eslr_login password=eslr_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM eslr_secret;
 ----
 db error: ERROR: Table with name eslr_secret does not exist!<slt:ignore>

@@ -30,7 +30,7 @@ ALTER TABLE t RENAME COLUMN j TO k;
 
 # the rename committed first, so con2's trigger can't commit
 connection con2
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "t" were changed by another transaction
@@ -39,7 +39,7 @@ db error: ERROR: Failed to commit: Could not commit creation of dependency, colu
 # After con2's trigger is committed, con1's rename succeeds and updates the trigger
 # j is already k
 connection con1
-statement error
+statement error (42703)
 ALTER TABLE t RENAME COLUMN j TO k;
 ----
 db error: ERROR: Table "t" does not have a column with name "j"
@@ -66,7 +66,7 @@ SELECT count(*) FROM audit;
 0
 
 # con2's trigger was never created
-statement error
+statement error (42704)
 DROP TRIGGER tr ON t;
 ----
 db error: ERROR: Trigger with name "tr" does not exist on table "t"
@@ -97,7 +97,7 @@ CREATE TRIGGER tr AFTER UPDATE OF j ON t INSERT INTO audit VALUES (1);
 
 # con2's trigger committed first, so con1's rename can't commit
 connection con1
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit ALTER of "t" because a dependency was created after the transaction started
@@ -110,7 +110,7 @@ db error: ERROR: Failed to commit: Could not commit ALTER of "t" because a depen
 # the table while an UPDATE OF trigger is being created must conflict.
 # ---------------------------------------------------------------------------
 # con1's rename in scenario B did not commit, so the column is still j
-statement error
+statement error (42703)
 ALTER TABLE t RENAME COLUMN k TO j;
 ----
 db error: ERROR: Table "t" does not have a column with name "k"
@@ -132,7 +132,7 @@ ALTER TABLE t ADD COLUMN j INTEGER;
 
 # tr exists since scenario B, and con1's uncommitted rename has changed it
 connection con2
-statement error
+statement error (40001)
 CREATE TRIGGER tr AFTER UPDATE OF j ON t INSERT INTO audit VALUES (1);
 ----
 db error: ERROR: could not serialize access due to concurrent update of "tr"
@@ -156,7 +156,7 @@ statement ok
 ALTER TABLE t RENAME COLUMN j TO k;
 
 # tr exists since scenario B
-statement error
+statement error (42710)
 CREATE TRIGGER tr AFTER UPDATE OF k ON t INSERT INTO audit VALUES (1);
 ----
 db error: ERROR: trigger "tr" for relation "t" already exists
@@ -169,7 +169,7 @@ statement ok
 DELETE FROM audit;
 
 # the failed CREATE TRIGGER aborted the transaction, so its COMMIT rolled the rename back
-statement error
+statement error (42703)
 UPDATE t SET k = 3;
 ----
 db error: ERROR: Referenced update column k not found in table!

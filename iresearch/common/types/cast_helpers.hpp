@@ -224,7 +224,8 @@ struct TimeToStringCast {
 
 	static void FormatTwoDigits(char *ptr, int32_t value) {
 		if (value < 0 || value > 99) {
-			throw InternalException("FormatTwoDigits called with out-of-range value %d", value);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("FormatTwoDigits called with out-of-range value ", value));
 		}
 		memcpy(ptr, fmt::detail::digits2(UnsafeNumericCast<size_t>(value)), 2);
 	}

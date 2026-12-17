@@ -9,7 +9,7 @@ BEGIN;
 statement ok
 INSERT INTO keys VALUES (1);
 
-statement error
+statement error (23505)
 INSERT INTO keys VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "keys_pkey"
@@ -32,14 +32,14 @@ BEGIN;
 statement ok
 INSERT INTO keys VALUES (1);
 
-statement error
+statement error (23505)
 INSERT INTO keys VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "keys_pkey"
 DETAIL: Key (i)=(1) already exists.
 
 
-statement error
+statement error (25P02)
 SELECT 42;
 ----
 <REGEX>:.*transaction is aborted.*

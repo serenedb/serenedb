@@ -13,21 +13,21 @@ CREATE INDEX beast_idx ON beast_t USING inverted (id, w beast_wild, c beast_coll
 statement ok
 INSERT INTO beast_t VALUES (6, '67', 'six', 'mrbeast'), (7, '67', 'seven', 'feastables')
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(w) FROM beast_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
 HINT: its terms are BLOB, which ts_dict_raw_agg returns
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_max(w) FROM beast_idx
 ----
 db error: ERROR: ts_dict_max(): column has no text term dictionary
 HINT: its terms are BLOB, which ts_dict_raw_agg returns
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(c) FROM beast_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
@@ -48,7 +48,7 @@ SELECT list_sort(ts_dict_count(w)) AS counts FROM beast_idx
 counts
 {2,2,2}
 
-statement error
+statement error (0A000)
 SELECT ts_dict_count(w) FROM beast_idx WHERE length(w) = 3
 ----
 db error: ERROR: ts_dict_agg() WHERE evaluates scalar post-filters over text terms only
@@ -99,70 +99,70 @@ SELECT list_sort(ts_dict_count(g)) AS grams FROM beast_b_idx
 grams
 {1,1,1}
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(g) FROM beast_b_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
 HINT: its terms are BLOB, which ts_dict_raw_agg returns
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(b) FROM beast_b_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
 HINT: its terms are BLOB, which ts_dict_raw_agg returns
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(m) FROM beast_b_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
 HINT: its terms are BLOB, which ts_dict_raw_agg returns
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(h) FROM beast_b_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
 HINT: its terms are BLOB, which ts_dict_raw_agg returns
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(u) FROM beast_b_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
 HINT: its terms are BLOB, which ts_dict_raw_agg returns
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_count(g) FROM beast_b_idx WHERE octet_length(g) = 2
 ----
 db error: ERROR: ts_dict_agg() WHERE evaluates scalar post-filters over text terms only
 HINT: the column's dictionary produces BLOB tokens
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_count(b) FROM beast_b_idx WHERE octet_length(b) = 1
 ----
 db error: ERROR: ts_dict_agg() WHERE evaluates scalar post-filters over text terms only
 HINT: the column's dictionary produces BLOB tokens
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_count(m) FROM beast_b_idx WHERE octet_length(m) = 16
 ----
 db error: ERROR: ts_dict_agg() WHERE evaluates scalar post-filters over text terms only
 HINT: the column's dictionary produces BLOB tokens
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_count(h) FROM beast_b_idx WHERE octet_length(h) = 16
 ----
 db error: ERROR: ts_dict_agg() WHERE evaluates scalar post-filters over text terms only
 HINT: the column's dictionary produces BLOB tokens
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_count(u) FROM beast_b_idx WHERE octet_length(u) = 16
 ----
 db error: ERROR: ts_dict_agg() WHERE evaluates scalar post-filters over text terms only

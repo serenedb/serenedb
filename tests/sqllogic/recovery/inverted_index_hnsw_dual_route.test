@@ -44,7 +44,7 @@ statement ok
 SET sdb_faults = 'irs::HnswReadsColumns';
 
 
-statement error
+statement error (XX000)
 SELECT id FROM route_docs WHERE half = 0
   ORDER BY emb <-> route_vec(123456) LIMIT 5;
 ----
@@ -63,7 +63,7 @@ count
 # A range over 15/16 of the rows runs as all rows but the ones it leaves out;
 # folding that writes every word of the segment's doc set, so the walk reads
 # the columns.
-statement error
+statement error (XX000)
 SELECT id FROM route_docs WHERE id BETWEEN 0 AND 18749
   ORDER BY emb <-> route_vec(123456) LIMIT 5;
 ----
@@ -96,7 +96,7 @@ count
 5
 
 
-statement error
+statement error (XX000)
 SELECT id FROM route_docs WHERE far = 1
   ORDER BY emb <-> list_transform(range(16), lambda j: 0.0)::FLOAT[16] LIMIT 5;
 ----
@@ -141,7 +141,7 @@ statement ok
 SET sdb_hnsw_filter_mode = 'walk';
 
 
-statement error
+statement error (XX000)
 SELECT id FROM route_docs WHERE rare = 1
   ORDER BY emb <-> route_vec(123456) LIMIT 5;
 ----

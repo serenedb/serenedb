@@ -12,7 +12,7 @@ CREATE TABLE t1 (a INTEGER DEFAULT nextval('seq'))
 statement ok
 CREATE TABLE t2 (a INTEGER DEFAULT nextval('seq'))
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE seq
 ----
 <slt:ignore>table t3 depends on sequence seq

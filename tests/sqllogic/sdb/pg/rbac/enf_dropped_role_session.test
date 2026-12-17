@@ -35,21 +35,21 @@ DROP ROLE edr_gone;
 
 
 connection c_edr user=edr_gone password=edr_pw
-statement error
+statement error (42704)
 CREATE TABLE edr_open.edr_orphan (a INTEGER);
 ----
 db error: ERROR: role <slt:ignore> was concurrently dropped
 
 
 connection c_edr user=edr_gone password=edr_pw
-statement error
+statement error (42704)
 CREATE VIEW edr_open.edr_orphan_view AS SELECT 1 AS a;
 ----
 db error: ERROR: role <slt:ignore> was concurrently dropped
 
 
 connection c_edr user=edr_gone password=edr_pw
-statement error
+statement error (42704)
 ALTER DEFAULT PRIVILEGES IN SCHEMA edr_open GRANT SELECT ON TABLES TO PUBLIC;
 ----
 db error: ERROR: role <slt:ignore> was concurrently dropped

@@ -2,13 +2,13 @@ show-column-names false
 
 # description: Test try_cast for uhugeint
 
-statement error
+statement error (22003)
 SELECT CAST('340282366920938463463374607431768211456' AS UHUGEINT)
 
-statement error
+statement error (22003)
 SELECT CAST('340282366920938463463374607431768211456'::DOUBLE AS UHUGEINT)
 
-statement error
+statement error (22P02)
 SELECT CAST('-1' AS UHUGEINT)
 
 query

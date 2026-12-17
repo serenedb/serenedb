@@ -25,8 +25,9 @@ public:
 	template <typename T>
 	void GetBatch(data_ptr_t values_target_ptr, uint32_t batch_size) {
 		if (buffer_.len % sizeof(T) != 0) {
-			throw std::runtime_error(absl::StrCat("Data buffer size for the BYTE_STREAM_SPLIT encoding (", buffer_.len,
-			                                      ") should be a multiple of the type size (", sizeof(T), ")"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Data buffer size for the BYTE_STREAM_SPLIT encoding (", buffer_.len,
+			                        ") should be a multiple of the type size (", sizeof(T), ")"));
 		}
 		uint32_t num_buffer_values = buffer_.len / sizeof(T);
 
@@ -44,8 +45,9 @@ public:
 	template <typename T>
 	void Skip(uint32_t batch_size) {
 		if (buffer_.len % sizeof(T) != 0) {
-			throw std::runtime_error(absl::StrCat("Data buffer size for the BYTE_STREAM_SPLIT encoding (", buffer_.len,
-			                                      ") should be a multiple of the type size (", sizeof(T), ")"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Data buffer size for the BYTE_STREAM_SPLIT encoding (", buffer_.len,
+			                        ") should be a multiple of the type size (", sizeof(T), ")"));
 		}
 		buffer_.available((value_offset_ + batch_size) * sizeof(T));
 		value_offset_ += batch_size;

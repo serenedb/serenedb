@@ -99,7 +99,7 @@ id	note
 
 # The primary key's ART came back with the rows, not empty.
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO cdm_pk VALUES (1, 'dup');
 ----
 db error: ERROR: duplicate key value violates unique constraint "cdm_pk_pkey"

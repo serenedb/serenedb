@@ -9,7 +9,7 @@ statement ok
 INSERT INTO df VALUES (0, 2), (1, NULL), (2, 4), (3, 5), (4, NULL);
 
 # serened computes the subquery for every row, also where y is not NULL and COALESCE doesn't need it, and its division by zero fails: https://github.com/serenedb/serenedb/issues/1899
-statement error
+statement error (22012)
 SELECT
   x,
   COALESCE(

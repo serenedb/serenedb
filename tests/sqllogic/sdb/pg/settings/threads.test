@@ -160,7 +160,7 @@ threads
 
 
 connection default
-statement error
+statement error (22023)
 SET threads = 0;
 ----
 db error: ERROR: <slt:ignore>

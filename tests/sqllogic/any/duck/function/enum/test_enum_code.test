@@ -19,7 +19,7 @@ SELECT enum_code(x) FROM test
 2
 3
 
-statement error
+statement error (42883)
 SELECT enum_code('bla')
 
 statement ok

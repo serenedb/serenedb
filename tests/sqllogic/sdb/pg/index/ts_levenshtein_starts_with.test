@@ -544,7 +544,7 @@ id
 2
 5
 
-statement error
+statement error (22023)
 SELECT id FROM swp_idx WHERE body @@ to_tsquery('fn:fuzzyTerm(brwn 4)')
 ----
 db error: ERROR: `fn:fuzzyTerm` allows at most 3 edits, got 4
@@ -702,7 +702,7 @@ id
 1
 3
 
-statement error
+statement error (0A000)
 SELECT id FROM swp_idx WHERE body @@ to_tsquery('brwn~1*')
 ----
 db error: ERROR: field existence queries (`field:*`) are not supported
@@ -1358,14 +1358,14 @@ SELECT id FROM sw_idx WHERE body @@ ts_levenshtein('quik', 1, starts_with := NUL
 ----
 id
 
-statement error
+statement error (22023)
 SELECT id FROM sw_idx WHERE body @@ ts_levenshtein('quik', 1, starts_with := 'maybe')
 ----
 db error: ERROR: ts_levenshtein starts_with must be a BOOLEAN constant
 HINT: Example: ts_levenshtein('test', 1, prefix := 'pre'). Distance must be 0-4 (0-3 with transpositions). `transpositions := false` counts swapping two adjacent characters as two edits, `prefix` must match exactly, and `starts_with := true` matches the terms that start within the distance of the text; `transpositions` and `prefix` may also follow the distance by position. If distance is omitted (ts_levenshtein('test')), it is picked automatically from the term length (0 for <=2 chars, 1 for 3-5, 2 for >=6).
 
 
-statement error
+statement error (22023)
 SELECT id FROM sw_idx WHERE body @@ ts_levenshtein('quik', 1, startswith := true)
 ----
 db error: ERROR: ts_levenshtein has no argument named startswith

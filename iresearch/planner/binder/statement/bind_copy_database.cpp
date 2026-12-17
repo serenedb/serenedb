@@ -142,8 +142,9 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_ca
 BoundStatement Binder::Bind(CopyDatabaseStatement &stmt) {
 	Check<StatementRule::CopyDatabase>(CheckAs()).Require();
 	if (stmt.copy_type == CopyDatabaseType::COPY_SCHEMA_AND_DATA) {
-		throw BinderException(
-		    "COPY FROM DATABASE without (SCHEMA) or (DATA) runs as two statements and cannot be explained");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("COPY FROM DATABASE without (SCHEMA) or (DATA) runs as two statements and cannot be explained"));
 	}
 	BoundStatement result;
 
@@ -151,8 +152,10 @@ BoundStatement Binder::Bind(CopyDatabaseStatement &stmt) {
 	auto &source_catalog = Catalog::GetCatalog(context, stmt.from_database);
 	auto &target_catalog = Catalog::GetCatalog(context, stmt.to_database);
 	if (&source_catalog == &target_catalog) {
-		throw BinderException("Cannot copy from %s to %s - FROM and TO databases are the same", stmt.from_database,
-		                      stmt.to_database);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot copy from ", SQLQuotedIdentifier::ToString(stmt.from_database), " to ",
+		                        SQLQuotedIdentifier::ToString(stmt.to_database),
+		                        " - FROM and TO databases are the same"));
 	}
 	if (stmt.copy_type == CopyDatabaseType::COPY_SCHEMA) {
 		result.types = {LogicalType::BOOLEAN};

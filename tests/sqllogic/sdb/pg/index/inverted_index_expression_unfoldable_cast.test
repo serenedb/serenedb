@@ -39,19 +39,19 @@ statement ok
 CREATE TABLE iuc_keys (id INTEGER PRIMARY KEY, n INTEGER)
 
 
-statement error
+statement error (22003)
 CREATE INDEX iuc_keys_bad_idx ON iuc_keys USING inverted (id, (CASE WHEN n > 1000 THEN CAST(300 AS TINYINT) ELSE 0 END) included())
 ----
 db error: ERROR: Type INT32 with value 300 can't be cast because the value is out of range for the destination type INT8
 
 
-statement error
+statement error (22003)
 CREATE INDEX iuc_keys_nested_idx ON iuc_keys USING inverted (id, (CASE WHEN n > 1000 THEN CAST(CAST(300 AS BIGINT) AS TINYINT) ELSE 0 END) included())
 ----
 db error: ERROR: Type INT64 with value 300 can't be cast because the value is out of range for the destination type INT8
 
 
-statement error
+statement error (22023)
 CREATE INDEX iuc_keys_chr_idx ON iuc_keys USING inverted (id, (CASE WHEN n > 1000 THEN chr(-1) ELSE 'a' END) included())
 ----
 db error: ERROR: Invalid UTF8 Codepoint -1

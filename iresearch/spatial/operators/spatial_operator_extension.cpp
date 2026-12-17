@@ -18,7 +18,7 @@ std::unique_ptr<LogicalExtensionOperator> DeserializeSpatialOperator(Deserialize
 		return LogicalSpatialJoin::Deserialize(reader);
 	}
 
-	throw SerializationException("Unknown spatial operator type '%s'", operator_type);
+	THROW_SQL_ERROR(ERR_CODE(reader.CorruptInputCode()), ERR_MSG("Unknown spatial operator type '", operator_type, "'"));
 }
 
 } // namespace duckdb

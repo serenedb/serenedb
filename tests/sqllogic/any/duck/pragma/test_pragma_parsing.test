@@ -13,7 +13,7 @@ PRAG
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near "PRAG".*|.*Catalog Error: Table with name PRAG does not exist!.*)
 skipif duckdb
-statement error
+statement error (42P01)
 PRAG
 
 
@@ -30,12 +30,12 @@ LINE 1: PRAGMA
 
 # DUCKDB_ERROR: Parser Error: syntax error at or near "PRAGMA"\n\nLINE 1: PRAGMA \n        ^^^^^^
 skipif duckdb
-statement error
+statement error (42P01)
 PRAGMA 
 
 
 # Unknown pragma error
-statement error
+statement error (42883)
 PRAGMA random_unknown_pragma
 
 # Call pragma in wrong way
@@ -44,7 +44,7 @@ statement error
 PRAGMA table_info = 3
 
 skipif duckdb
-statement error
+statement error (42704)
 PRAGMA storage_info = 3
 
 statement ok

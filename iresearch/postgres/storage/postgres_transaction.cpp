@@ -82,7 +82,7 @@ std::string PostgresTransaction::GetBeginTransactionQuery(PostgresIsolationLevel
 		case PostgresIsolationLevel::SERIALIZABLE:
 			return "SERIALIZABLE";
 		default:
-			throw InternalException("Unsupported isolation level");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported isolation level"));
 		}
 	}();
 	return absl::StrCat("BEGIN TRANSACTION ISOLATION LEVEL ", level,
@@ -91,10 +91,12 @@ std::string PostgresTransaction::GetBeginTransactionQuery(PostgresIsolationLevel
 
 PostgresConnection &PostgresTransaction::GetConnectionWithoutTransaction() {
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
-		throw std::runtime_error("Execution without a Transaction is not possible if a Transaction already started");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+		                ERR_MSG("Execution without a Transaction is not possible if a Transaction already started"));
 	}
 	if (access_mode == AccessMode::READ_ONLY) {
-		throw std::runtime_error("Execution without a Transaction is not possible in Read Only Mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+		                ERR_MSG("Execution without a Transaction is not possible in Read Only Mode"));
 	}
 	return connection.GetConnection();
 }
@@ -141,10 +143,12 @@ std::unique_ptr<PostgresResult> PostgresTransaction::QueryWithoutTransaction(con
                                                                         const PostgresParameters &params) {
 	auto &con = GetConnectionRaw();
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
-		throw std::runtime_error("Execution without a Transaction is not possible if a Transaction already started");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+		                ERR_MSG("Execution without a Transaction is not possible if a Transaction already started"));
 	}
 	if (access_mode == AccessMode::READ_ONLY) {
-		throw std::runtime_error("Execution without a Transaction is not possible in Read Only Mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+		                ERR_MSG("Execution without a Transaction is not possible in Read Only Mode"));
 	}
 	return con.Query(GetContext(), query, params);
 }
@@ -179,7 +183,7 @@ std::string PostgresTransaction::GetTemporarySchema() {
 			Query("CREATE TEMPORARY TABLE __internal_temporary_table(i INTEGER)");
 			result = Query("SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema();");
 			if (result->Count() < 1) {
-				throw BinderException("Could not find temporary schema pg_temp_NNN for this connection");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Could not find temporary schema pg_temp_NNN for this connection"));
 			}
 		}
 		temporary_schema = result->GetString(0, 0);

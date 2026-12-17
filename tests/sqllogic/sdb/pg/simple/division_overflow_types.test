@@ -17,31 +17,31 @@ id	i8	i16	i32	i64	i128
 2	3	3	3	3	3
 3	-64	-16384	-1073741824	-4611686018427387904	-85070591730234615865843651857942052864
 
-statement error
+statement error (22003)
 SELECT i8 / divisor::TINYINT FROM division_overflow_types;
 ----
 db error: ERROR: Overflow in division of -128 / -1
 
 
-statement error
+statement error (22003)
 SELECT i16 / divisor::SMALLINT FROM division_overflow_types;
 ----
 db error: ERROR: Overflow in division of -32768 / -1
 
 
-statement error
+statement error (22003)
 SELECT i32 / divisor FROM division_overflow_types;
 ----
 db error: ERROR: Overflow in division of -2147483648 / -1
 
 
-statement error
+statement error (22003)
 SELECT i64 / divisor::BIGINT FROM division_overflow_types;
 ----
 db error: ERROR: Overflow in division of -9223372036854775808 / -1
 
 
-statement error
+statement error (22003)
 SELECT i128 / divisor::HUGEINT FROM division_overflow_types;
 ----
 db error: ERROR: Overflow in division of -170141183460469231731687303715884105728 / -1
@@ -67,20 +67,20 @@ id	i8	i16	i32	i64	i128
 2	3	3	3	3	3
 3	-64	-16384	-1073741824	-4611686018427387904	-85070591730234615865843651857942052864
 
-statement error
+statement error (22012)
 SELECT i32 / (divisor + 1) FROM division_overflow_types;
 ----
 db error: ERROR: Division by zero in expression (i32 // (divisor + 1)). Use TRY(...) to return NULL for this expression.
 
 
-statement error
+statement error (22008)
 SELECT t - iv
 FROM (VALUES (TIME '12:00:00', INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond')) v(t, iv);
 ----
 db error: ERROR: Interval micros value out of range
 
 
-statement error
+statement error (22008)
 SELECT t - iv
 FROM (VALUES (TIMETZ '12:00:00+00', INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond')) v(t, iv);
 ----

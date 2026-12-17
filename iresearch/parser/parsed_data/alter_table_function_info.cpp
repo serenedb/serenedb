@@ -33,7 +33,7 @@ std::unique_ptr<AlterInfo> AddTableFunctionOverloadInfo::Copy() const {
 }
 
 std::string AddTableFunctionOverloadInfo::ToString() const {
-	throw NotImplementedException("NOT PARSABLE");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("NOT PARSABLE"));
 }
 
 } // namespace duckdb

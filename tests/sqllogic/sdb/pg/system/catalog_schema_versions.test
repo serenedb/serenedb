@@ -250,28 +250,28 @@ GRANT USAGE ON SCHEMA csv_s TO csv_r2
 
 
 connection s2
-statement error
+statement error (40001)
 REVOKE USAGE ON SCHEMA csv_s FROM csv_r1
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csv_s"
 
 
 connection s3
-statement error
+statement error (40001)
 ALTER SCHEMA csv_s OWNER TO csv_owner
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csv_s"
 
 
 connection s4
-statement error
+statement error (40001)
 GRANT CREATE ON SCHEMA csv_s TO csv_r3
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csv_s"
 
 
 connection s5
-statement error
+statement error (40001)
 DROP SCHEMA csv_s CASCADE
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
@@ -437,7 +437,7 @@ DROP SCHEMA csv_s CASCADE
 
 
 connection s2
-statement error
+statement error (40001)
 GRANT USAGE ON SCHEMA csv_s TO csv_r2
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csv_s"
@@ -517,7 +517,7 @@ n
 
 
 connection s2
-statement error
+statement error (42P01)
 SELECT count(*) FROM csv_new.t
 ----
 db error: ERROR: Table with name "csv_new.t" does not exist because schema "csv_new" does not exist.

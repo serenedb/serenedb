@@ -231,86 +231,86 @@ SELECT SUM(ue) FROM (SELECT UNNEST(le) ue FROM (SELECT g, LIST(e) le from list_d
 21
 
 # this is technically equivalent but is not supported
-statement error
+statement error (0A000)
 SELECT SUM(UNNEST(le)) FROM ( SELECT g, LIST(e) le from list_data  GROUP BY g ORDER BY g) xx
 ----
 <REGEX>:.*UNNEST not supported here.*
 
 
 # you're holding it wrong
-statement error
+statement error (42803)
 SELECT LIST(LIST(42))
 ----
 <REGEX>:.*aggregate function calls cannot be nested.*
 
 
-statement error
+statement error (42601)
 SELECT UNNEST(UNNEST(LIST(42))
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (42883)
 SELECT LIST()
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 SELECT LIST() FROM list_data
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 SELECT LIST(e, g) FROM list_data
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 SELECT g, UNNEST(l+1) u FROM (SELECT g, LIST(e) l FROM list_data GROUP BY g) u1
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 SELECT g, UNNEST(g) u FROM (SELECT g, LIST(e) l FROM list_data GROUP BY g) u1
 ----
 <REGEX>:.*can only be applied to lists.*
 
 
-statement error
+statement error (42883)
 SELECT g, UNNEST() u FROM (SELECT g, LIST(e) l FROM list_data GROUP BY g) u1
 ----
 <REGEX>:.*requires at least one argument.*
 
 
-statement error
+statement error (42883)
 SELECT UNNEST(42)
 ----
 <REGEX>:.*can only be applied to lists.*
 
 
-statement error
+statement error (42883)
 SELECT UNNEST()
 ----
 <REGEX>:.*requires at least one argument.*
 
 
-statement error
+statement error (42883)
 SELECT UNNEST(42) from list_data
 ----
 <REGEX>:.*can only be applied to lists.*
 
 
-statement error
+statement error (42883)
 SELECT UNNEST() from list_data
 ----
 <REGEX>:.*requires at least one argument.*
 
 
-statement error
+statement error (0A000)
 SELECT g FROM (SELECT g, LIST(e) l FROM list_data GROUP BY g) u1 where UNNEST(l) > 42
 ----
 <REGEX>:.*UNNEST not supported here.*

@@ -135,13 +135,13 @@ std::string SignRs256(std::string_view private_key_pem,
     PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr),
     &EVP_PKEY_free};
   if (!key) {
-    throw duckdb::InvalidConfigurationException(
-      "Could not parse the private key (%s); expected a PEM private key",
-      OpenSslError());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Could not parse the private key (", OpenSslError(),
+                            "); expected a PEM private key"));
   }
   if (EVP_PKEY_base_id(key.get()) != EVP_PKEY_RSA) {
-    throw duckdb::InvalidConfigurationException(
-      "The private key is not an RSA key");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The private key is not an RSA key"));
   }
   std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context{
     EVP_MD_CTX_new(), &EVP_MD_CTX_free};
@@ -152,15 +152,15 @@ std::string SignRs256(std::string_view private_key_pem,
                          key.get()) != 1 ||
       EVP_DigestSign(context.get(), nullptr, &size, data, message.size()) !=
         1) {
-    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
-                                                OpenSslError());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not sign a JWT (", OpenSslError(), ")"));
   }
   std::string signature(size, '\0');
   if (EVP_DigestSign(context.get(),
                      reinterpret_cast<unsigned char*>(signature.data()), &size,
                      data, message.size()) != 1) {
-    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
-                                                OpenSslError());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not sign a JWT (", OpenSslError(), ")"));
   }
   signature.resize(size);
   return signature;

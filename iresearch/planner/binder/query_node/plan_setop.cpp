@@ -85,7 +85,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSetOperationNode &node)
 		logical_type = LogicalOperatorType::LOGICAL_INTERSECT;
 		break;
 	default:
-		throw InternalException("Unsupported logical operator type for set-operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported logical operator type for set-operation"));
 	}
 	// Generate the logical plan for the children of the set operation
 

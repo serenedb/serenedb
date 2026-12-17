@@ -117,19 +117,19 @@ SELECT len(md_blocks_to_sections([{kind: 'block', element_type: 'blockquote', co
 # ---- 101 nested Emph (depth 202): the cap fires, and it must surface as
 # ---- Invalid Input on every line, on all three marked surfaces.
 
-statement error
+statement error (54000)
 SELECT md_blocks_to_md([{kind: 'block', element_type: 'blockquote', content: '[' || repeat('{"t":"Emph","c":[', 101) || '{"t":"Str","c":"x"}' || repeat(']}', 101) || ']', level: 1, encoding: 'json', attributes: MAP{}, element_order: 0}]);
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>
 
 
-statement error
+statement error (54000)
 SELECT md_block_to_md({kind: 'block', element_type: 'blockquote', content: '[' || repeat('{"t":"Emph","c":[', 101) || '{"t":"Str","c":"x"}' || repeat(']}', 101) || ']', level: 1, encoding: 'json', attributes: MAP{}, element_order: 0});
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>
 
 
-statement error
+statement error (54000)
 SELECT md_blocks_to_sections([{kind: 'block', element_type: 'blockquote', content: '[' || repeat('{"t":"Emph","c":[', 101) || '{"t":"Str","c":"x"}' || repeat(']}', 101) || ']', level: 1, encoding: 'json', attributes: MAP{}, element_order: 0}]);
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>
@@ -155,19 +155,19 @@ SELECT len(md_blocks_to_sections([{kind: 'block', element_type: 'blockquote', co
 # ---- be well beyond the boundary while the throw happens at depth 201, so only
 # ---- ~200 frames are ever on the stack -- this case cannot itself overflow.
 
-statement error
+statement error (54000)
 SELECT md_blocks_to_md([{kind: 'block', element_type: 'blockquote', content: repeat('[', 5000) || '{"t":"Str","c":"x"}' || repeat(']', 5000), level: 1, encoding: 'json', attributes: MAP{}, element_order: 0}]);
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>
 
 
-statement error
+statement error (54000)
 SELECT md_block_to_md({kind: 'block', element_type: 'blockquote', content: repeat('[', 5000) || '{"t":"Str","c":"x"}' || repeat(']', 5000), level: 1, encoding: 'json', attributes: MAP{}, element_order: 0});
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>
 
 
-statement error
+statement error (54000)
 SELECT md_blocks_to_sections([{kind: 'block', element_type: 'blockquote', content: repeat('[', 5000) || '{"t":"Str","c":"x"}' || repeat(']', 5000), level: 1, encoding: 'json', attributes: MAP{}, element_order: 0}]);
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>
@@ -182,7 +182,7 @@ SELECT md_blocks_to_md([{kind: 'block', element_type: 'blockquote', content: rep
 ----
 t
 
-statement error
+statement error (54000)
 SELECT md_blocks_to_md([{kind: 'block', element_type: 'blockquote', content: repeat('[', 202) || '{"t":"Str","c":"x"}' || repeat(']', 202), level: 1, encoding: 'json', attributes: MAP{}, element_order: 0}]);
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>
@@ -226,7 +226,7 @@ SELECT md_blocks_to_md([{kind: 'block', element_type: 'deflist', content: '[[' |
 ----
 t
 
-statement error
+statement error (54000)
 SELECT md_blocks_to_md([{kind: 'block', element_type: 'deflist', content: '[[' || repeat('[', 5000) || '{"t":"Str","c":"x"}' || repeat(']', 5000) || ',[]]]', level: 1, encoding: 'json', attributes: MAP{}, element_order: 0}]);
 ----
 <slt:ignore>Pandoc inline nesting exceeds maximum supported depth (200)<slt:ignore>

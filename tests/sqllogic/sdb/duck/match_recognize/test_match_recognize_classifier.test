@@ -203,7 +203,7 @@ SELECT rn, c FROM (VALUES (1, 1), (2, 2)) v(rn, x) MATCH_RECOGNIZE(
 # the variable in front of CLASSIFIER is used the way a column's qualifier is, so it cannot be
 # combined with a reference to a different set of rows (5.9)
 # serened folds an unquoted name to lower case, as PostgreSQL does
-statement error
+statement error (42601)
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES NEXT(CLASSIFIER(A) || p) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 )
@@ -212,7 +212,7 @@ db error: ERROR: NEXT() reads the rows of "a", so "p" cannot also read the whole
 
 
 # serened folds an unquoted name to lower case, as PostgreSQL does
-statement error
+statement error (42601)
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES NEXT(CLASSIFIER() || A.p) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 )
@@ -221,7 +221,7 @@ db error: ERROR: NEXT() reads the rows of "a", so CLASSIFIER() cannot also read 
 
 
 # serened folds an unquoted name to lower case, as PostgreSQL does
-statement error
+statement error (42601)
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES array_agg(CLASSIFIER() || A.p) AS c ONE ROW PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 )
@@ -230,7 +230,7 @@ db error: ERROR: array_agg() reads the rows of "a", so CLASSIFIER() cannot also 
 
 
 # what a step over CLASSIFIER() reads is the classifier of the row it lands on, and nothing else
-statement error
+statement error (42601)
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES NEXT(CLASSIFIER() || p) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 )
@@ -238,7 +238,7 @@ SELECT 1 FROM t MATCH_RECOGNIZE(
 <REGEX>:.*NEXT\(\) over CLASSIFIER\(\) reads the classifier of the row it steps to.*
 
 
-statement error
+statement error (42601)
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES count(*) AS n ONE ROW PER MATCH PATTERN (A B) DEFINE A AS true, B AS count(CLASSIFIER(A)) > 0
 )
@@ -247,7 +247,7 @@ SELECT 1 FROM t MATCH_RECOGNIZE(
 
 
 # a name that is no pattern variable is looked for as a column of the input, and is not one either
-statement error
+statement error (42703)
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER(nope) AS c ONE ROW PER MATCH PATTERN (A B) DEFINE A AS true
 )

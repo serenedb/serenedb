@@ -91,7 +91,7 @@ favorite_color	VARCHAR
 favorite_number	INTEGER
 name	VARCHAR
 
-statement error schema mismatch in glob
+statement error (22P04) schema mismatch in glob
 from read_avro(['${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro', '${TEST_RESOURCES}/duckdb/data/avro/users.avro'])
 
 # example from readme

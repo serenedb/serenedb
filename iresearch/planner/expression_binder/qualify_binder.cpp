@@ -29,8 +29,10 @@ BindResult QualifyBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_
 		return alias_result;
 	}
 
-	return BindResult(BinderException(
-	    *expr_ptr, "Referenced column %s not found in FROM clause and can't find in alias map.", expr_string));
+	return BindResult(ERROR_DATA(
+	    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	    ERR_MSG("Referenced column ", expr_string, " not found in FROM clause and can't find in alias map."),
+	    CURSOR_POS(expr_ptr->GetQueryLocation())));
 }
 
 bool QualifyBinder::ClaimsAlias(ColumnRefExpression &colref) {

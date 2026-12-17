@@ -2,5 +2,5 @@ show-column-names false
 
 # description: Issue #10099: Incorrect query result when using random value in where clause
 
-statement error expression has side effects
+statement error (0A000) expression has side effects
 select count(*) from (select random() as num from range(20) where num > 0.9) where num <= 0.9

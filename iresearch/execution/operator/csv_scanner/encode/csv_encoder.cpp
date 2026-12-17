@@ -46,12 +46,13 @@ CSVEncoder::CSVEncoder(ClientContext &context_p, const std::string &encoding_nam
 	encoding_name = encoding_name_to_find;
 	auto function = FindEncodingFunction(encoding_name);
 	if (!function) {
-		throw InvalidInputException(absl::StrCat(
-		    "The CSV Reader does not support the encoding: \"", encoding_name_to_find,
-		    "\"\nThe currently supported encodings are: \n",
-		    absl::StrJoin(EncodingFunctions(), "", [](std::string *out, const EncodingFunction &encoding_function) {
-			    absl::StrAppend(out, "*  ", encoding_function.GetName(), "\n");
-		    })));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The CSV Reader does not support the encoding: \"", encoding_name_to_find,
+		                        "\"\nThe currently supported encodings are: \n",
+		                        absl::StrJoin(EncodingFunctions(), "",
+		                                      [](std::string *out, const EncodingFunction &encoding_function) {
+			                                      absl::StrAppend(out, "*  ", encoding_function.GetName(), "\n");
+		                                      })));
 	}
 
 	const idx_t lookup_bytes = function->GetLookupBytes();

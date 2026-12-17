@@ -56,7 +56,7 @@ GRANT SELECT ON ccso_t TO ccso_grantee
 
 
 connection s2
-statement error
+statement error (40001)
 ALTER TABLE ccso_t OWNER TO ccso_owner
 ----
 db error: ERROR: could not serialize access due to concurrent update of "ccso_t"
@@ -114,7 +114,7 @@ ALTER TABLE ccso_u OWNER TO ccso_owner
 
 
 connection s4
-statement error
+statement error (40001)
 GRANT SELECT ON ccso_u TO ccso_grantee
 ----
 db error: ERROR: could not serialize access due to concurrent update of "ccso_u"
@@ -152,7 +152,7 @@ COMMENT ON TABLE ccso_v IS 'kept'
 
 
 connection s6
-statement error
+statement error (40001)
 ALTER TABLE ccso_v RENAME TO ccso_v2
 ----
 db error: ERROR: could not serialize access due to concurrent update of "ccso_v"
@@ -188,7 +188,7 @@ COMMENT ON TABLE ccso_r IS 'discarded'
 
 
 connection s10
-statement error
+statement error (40001)
 ALTER TABLE ccso_r RENAME TO ccso_r2
 ----
 db error: ERROR: could not serialize access due to concurrent update of "ccso_r"
@@ -233,7 +233,7 @@ ALTER TABLE ccso_n RENAME TO ccso_n1
 
 
 connection s12
-statement error
+statement error (55006)
 ALTER TABLE ccso_n RENAME TO ccso_n2
 ----
 db error: ERROR: table "ccso_n" is being changed by another transaction

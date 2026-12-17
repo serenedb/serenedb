@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test storing structs in in-memory tables.
 
-statement error
+statement error (42601)
 UPDATE t0 SET (c0) = ROW();
 ----
 <REGEX>:.*expected 1 values, got 0.*

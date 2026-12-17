@@ -11,7 +11,7 @@ INSERT INTO t VALUES (1, 10), (2, 20);
 
 # the UPDATE deletes both rows and inserts key 1 twice
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 UPDATE t SET i = 1;
 
 query rowsort
@@ -30,7 +30,7 @@ statement ok
 INSERT INTO t VALUES (1, 11), (1, 12);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 # the key is inserted again in separate statements
@@ -47,7 +47,7 @@ statement ok
 INSERT INTO t VALUES (1, 12);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 # the database is still usable, and the failed commits left no index entries behind

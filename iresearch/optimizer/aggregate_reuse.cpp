@@ -298,7 +298,7 @@ static std::optional<ColumnBinding> PromoteAggregateBinding(LogicalOperator &op,
 		auto bindings = filter.children[0]->GetColumnBindings();
 		auto entry = absl::c_find(bindings, *child_binding);
 		if (entry == bindings.end()) {
-			throw InternalException("Aggregate state is not exposed by the filter child");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Aggregate state is not exposed by the filter child"));
 		}
 		filter.projection_map.push_back(ProjectionIndex(NumericCast<idx_t>(entry - bindings.begin())));
 		filter.ResolveOperatorTypes();
@@ -408,7 +408,8 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimize
 			child_bindings = filter.children[0]->GetColumnBindings();
 			auto payload_entry = absl::c_find(child_bindings, *payload);
 			if (payload_entry == child_bindings.end()) {
-				throw InternalException("Validated aggregate payload is not exposed by its child plan");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Validated aggregate payload is not exposed by its child plan"));
 			}
 			filter.projection_map.push_back(
 			    ProjectionIndex(NumericCast<idx_t>(payload_entry - child_bindings.begin())));
@@ -480,7 +481,8 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimize
 		if (apply) {
 			if (!FinalizeAggregateConsumers(*right_projection.children[0], *inner_aggregate, aggregate_binding,
 			                                state_type, optimizer)) {
-				throw InternalException("Validated aggregate consumers can no longer be finalized");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Validated aggregate consumers can no longer be finalized"));
 			}
 			inner_aggregate->expressions[aggregate_idx] = std::move(exported);
 			inner_aggregate->ResolveOperatorTypes();
@@ -584,7 +586,7 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(std::unique_ptr<LogicalOpera
 	auto payload_binding = PromoteReusableAggregate(optimizer, owner, owner_bindings[candidate->owner_key], *probe,
 	                                                *outer_key_origin, outer_aggregate, state_type, true);
 	if (!payload_binding || *payload_binding != *planned_payload) {
-		throw InternalException("Aggregate payload changed after validating the owner plan");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Aggregate payload changed after validating the owner plan"));
 	}
 	owner_bindings = owner->GetColumnBindings();
 	std::vector<std::unique_ptr<Expression>> upper_groups;
@@ -592,7 +594,7 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(std::unique_ptr<LogicalOpera
 	for (idx_t group_idx = 0; group_idx < candidate->owner_groups.size(); group_idx++) {
 		auto owner_entry = absl::c_find(owner_bindings, candidate->owner_groups[group_idx]);
 		if (owner_entry == owner_bindings.end()) {
-			throw InternalException("Aggregate owner group changed after validation");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Aggregate owner group changed after validation"));
 		}
 		auto owner_idx = NumericCast<idx_t>(owner_entry - owner_bindings.begin());
 		upper_groups.push_back(std::make_unique<BoundColumnRefExpression>(aggregate.groups[group_idx]->GetAlias(),
@@ -606,7 +608,8 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(std::unique_ptr<LogicalOpera
 	auto combined_state =
 	    function_binder.BindAggregateFunction(std::move(combine_function), std::move(combine_arguments));
 	if (combined_state->GetReturnType() != state_type) {
-		throw InternalException("Aggregate state changed while binding aggregate reuse combination");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Aggregate state changed while binding aggregate reuse combination"));
 	}
 	std::vector<std::unique_ptr<Expression>> upper_aggregates;
 	upper_aggregates.push_back(std::move(combined_state));
@@ -634,7 +637,8 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(std::unique_ptr<LogicalOpera
 	    std::make_unique<BoundColumnRefExpression>(state_type, ColumnBinding(upper_aggregate_index, ProjectionIndex(0)));
 	auto finalized = optimizer.BindScalarFunction("finalize", std::move(state_ref));
 	if (finalized->GetReturnType() != outer_aggregate.GetReturnType()) {
-		throw InternalException("Aggregate return type changed while binding aggregate reuse finalization");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Aggregate return type changed while binding aggregate reuse finalization"));
 	}
 	finalized->SetAlias(outer_aggregate.GetAlias());
 	expressions.push_back(std::move(finalized));

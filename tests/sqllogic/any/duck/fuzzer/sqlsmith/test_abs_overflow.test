@@ -11,7 +11,7 @@ CREATE TABLE numerics AS SELECT tinyint, smallint, int, bigint, hugeint FROM tes
 
 foreach type tinyint smallint int bigint hugeint
 
-statement error Overflow on abs
+statement error (22003) Overflow on abs
 SELECT abs(${type}) FROM numerics;
 
 statement ok

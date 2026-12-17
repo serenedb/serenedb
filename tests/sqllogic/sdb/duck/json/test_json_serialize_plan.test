@@ -1,12 +1,12 @@
 show-column-names false
 
-statement error
+statement error (42883)
 SELECT json_copy_to_json({'d': DATE '2026-01-02'}, '%d/%m/%Y', NULL);
 ----
 <REGEX>:.*json_copy_to_json.*
 
 
-statement error
+statement error (0A000)
 SELECT __internal_json_copy_to_json({'d': DATE '2026-01-02'}, '%d/%m/%Y', NULL);
 ----
 <REGEX>:.*internal use only.*

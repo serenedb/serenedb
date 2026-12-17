@@ -90,7 +90,8 @@ struct ParsedRange {
 std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,
                                                 ParsedRange& range);
 
-bool FinishRange(duckdb::Vector& range, duckdb::idx_t row, uint8_t flags);
+bool FinishRange(duckdb::Vector& range, duckdb::idx_t row, uint8_t flags,
+                 std::optional<irs::pg::SqlErrorData>& error);
 
 std::optional<irs::pg::SqlErrorData> SplitMultirange(
   std::string_view text, std::vector<std::string_view>& ranges);

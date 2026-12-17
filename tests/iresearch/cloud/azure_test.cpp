@@ -43,6 +43,7 @@
 
 #include "cloud/environment.hpp"
 #include "network/http_server.hpp"
+#include "tests_shared.hpp"
 
 namespace irs::azure {
 namespace {
@@ -211,9 +212,9 @@ TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {
   env.Set("AZURE_AUTHORITY_HOST", server.Url(""));
   EXPECT_EQ(ClientCertificate("tenant-2", "client-3", path)->Current()->value,
             "certificate-token");
-  EXPECT_THROW(ClientCertificate("tenant-2", "client-3",
-                                 directory.Write("empty.pem", "nothing")),
-               duckdb::InvalidConfigurationException);
+  ASSERT_SQL_ERROR(ClientCertificate("tenant-2", "client-3",
+                                     directory.Write("empty.pem", "nothing")),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
 }
 
 TEST_F(AzureCredentialsTest, AsksManagedIdentityEndpoints) {
@@ -286,8 +287,8 @@ TEST_F(AzureCredentialsTest, ChainsCliAfterUnavailableSources) {
   ::chmod(az.c_str(), 0755);
   env.Set("PATH", absl::StrCat(bin, ":", cloud::Env("PATH")));
   EXPECT_EQ(Value(Chain("env; workload_identity ;cli")), "cli-token");
-  EXPECT_THROW(Chain("cli;nonsense"), duckdb::InvalidInputException);
-  EXPECT_THROW(Chain(" ; "), duckdb::InvalidInputException);
+  ASSERT_SQL_ERROR(Chain("cli;nonsense"), ERRCODE_INVALID_PARAMETER_VALUE);
+  ASSERT_SQL_ERROR(Chain(" ; "), ERRCODE_INVALID_PARAMETER_VALUE);
   directory.Write("bin/az",
                   "#!/bin/sh\necho 'Please run az login' >&2\nexit 1\n");
   try {
@@ -338,8 +339,8 @@ TEST(AzureConfigTest, ParsesUrlsAndConnectionStrings) {
   EXPECT_EQ(connection.blob, "https://acct.blob.core.windows.net");
   EXPECT_EQ(connection.dfs, "https://acct.dfs.core.windows.net");
   EXPECT_EQ(connection.sas, "sv=2020&sig=abc%3D");
-  EXPECT_THROW(ConnectionString::Parse("Nothing=here"),
-               duckdb::InvalidInputException);
+  ASSERT_SQL_ERROR(ConnectionString::Parse("Nothing=here"),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
 }
 
 TEST(AzureStoreTest, SpeaksTheDataLakeProtocol) {

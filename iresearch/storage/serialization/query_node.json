@@ -99,10 +99,15 @@
         "type": "std::vector<QueryNode*>"
       }
     ],
-    "constructor": [
-      "setop_type",
-      "children",
-      "setop_all"
+    "finalize_deserialization": [
+      "if (result->children.size() < 2) {",
+      "\tTHROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG(\"SetOperationNode must have at least two children\"));",
+      "}",
+      "for (auto &child : result->children) {",
+      "\tif (!child) {",
+      "\t\tTHROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG(\"SetOperationNode children cannot be NULL\"));",
+      "\t}",
+      "}"
     ]
   },
   {

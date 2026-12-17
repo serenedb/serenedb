@@ -8,7 +8,7 @@ CREATE TABLE people (id INTEGER, name VARCHAR, salary FLOAT);
 statement ok
 INSERT INTO people VALUES (1, 'John', 92_000.0), (2, 'Anna', 100_000.0);
 
-statement error has 3 columns but 2 values were supplied
+statement error (42601) has 3 columns but 2 values were supplied
 MERGE INTO people
 USING (
 	SELECT

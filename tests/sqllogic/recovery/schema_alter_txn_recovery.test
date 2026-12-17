@@ -33,7 +33,7 @@ statement ok
 GRANT USAGE ON SCHEMA satr_s TO satr_r1;
 
 connection w2
-statement error
+statement error (40001)
 GRANT USAGE ON SCHEMA satr_s TO satr_r2;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "satr_s"

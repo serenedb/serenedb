@@ -357,7 +357,8 @@ Value IcebergHash::TruncateValue(const Value &v, idx_t width) {
 		return Value(s.substr(0, length));
 	}
 	default:
-		throw NotImplementedException("iceberg_truncate: unsupported type %s", v.type().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("iceberg_truncate: unsupported type ", v.type().ToString()));
 	}
 }
 

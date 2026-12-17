@@ -159,10 +159,11 @@ const Identifier &QueryResult::ColumnName(idx_t index) const {
 //===--------------------------------------------------------------------===//
 std::unique_ptr<ClientContextLock> QueryResult::LockContext() {
 	if (!context) {
-		const bool has_error = HasError();
-		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
-		                                         has_error ? "\nError: " : "",
-		                                         has_error ? GetError() : std::string_view {}));
+		if (HasError()) {
+			GetErrorObject().Throw("Attempting to execute an unsuccessful or closed query result\nError: ");
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Attempting to execute an unsuccessful or closed query result"));
 	}
 	return context->LockContext();
 }
@@ -176,18 +177,19 @@ bool QueryResult::IsOpenInternal(ClientContextLock &lock) {
 
 void QueryResult::CheckExecutableInternal(ClientContextLock &lock) {
 	if (!IsOpenInternal(lock)) {
-		const bool has_error = HasError();
-		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
-		                                         has_error ? "\nError: " : "",
-		                                         has_error ? GetError() : std::string_view {}));
+		if (HasError()) {
+			GetErrorObject().Throw("Attempting to execute an unsuccessful or closed query result\nError: ");
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Attempting to execute an unsuccessful or closed query result"));
 	}
 }
 
 QueryResultState QueryResult::Cancelled() {
 	if (!HasError()) {
-		SetError(ErrorData(ExceptionType::INTERRUPT,
-		                   "The execution of the query was cancelled before it could finish, likely caused by "
-		                   "executing a different query"));
+		SetError(ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"),
+		                    ERR_DETAIL("The execution of the query was cancelled before it could finish, likely "
+		                               "caused by executing a different query")));
 	}
 	return QueryResultState::EXECUTION_ERROR;
 }
@@ -247,15 +249,15 @@ void QueryResult::AdoptCollected(QueryResult &produced) {
 }
 
 void QueryResult::ThrowFormatMismatch(const char *expected) const {
-	throw InvalidInputException("This query result is in the \"%s\" format, but it was asked for the \"%s\" format",
-	                            Format().Name(), expected);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+	                ERR_MSG("This query result is in the \"", Format().Name(), "\" format, but it was asked for the \"",
+	                        expected, "\" format"));
 }
 
 void QueryResult::PrepareCollected(const char *expected) {
 	Complete();
 	if (HasError()) {
-		throw InvalidInputException("Attempting to get collection from an unsuccessful query result\n: Error %s",
-		                            GetError());
+		GetErrorObject().Throw("Attempting to get collection from an unsuccessful query result\n: Error ");
 	}
 	if (!StringUtil::Equals(Format().Name(), expected)) {
 		ThrowFormatMismatch(expected);
@@ -309,8 +311,9 @@ void QueryResult::CompleteInternal(ClientContextLock &lock) {
 }
 
 void QueryResult::ThrowNoCollection() const {
-	throw InvalidInputException("This query result no longer holds a collection: it was taken with TakeCollection, or "
-	                            "the result was closed before it was collected");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+	                ERR_MSG("This query result no longer holds a collection: it was taken with TakeCollection, or the "
+	                        "result was closed before it was collected"));
 }
 
 idx_t QueryResult::RowCount() {
@@ -333,7 +336,7 @@ void QueryResult::EndQuery(ClientContextLock &lock, bool invalidate_transaction)
 
 void QueryResult::HandleFetchFailure(ClientContextLock &lock, ErrorData error) {
 	bool invalidate_query = true;
-	if (!context->ErrorInvalidatesTransaction(error.Type())) {
+	if (!context->ErrorInvalidatesTransaction(error.Code())) {
 		// standard exceptions do not invalidate the current transaction
 		invalidate_query = false;
 	} else if (Exception::InvalidatesDatabase(error.Type())) {
@@ -349,7 +352,7 @@ void QueryResult::HandleFetchFailure(ClientContextLock &lock, ErrorData error) {
 std::unique_ptr<DataChunk> QueryResult::FetchRaw() {
 	Complete();
 	if (HasError()) {
-		throw InvalidInputException("Attempting to fetch from an unsuccessful query result\nError: %s", GetError());
+		GetErrorObject().Throw("Attempting to fetch from an unsuccessful query result\nError: ");
 	}
 	if (!Format().Is<ChunkFormat>()) {
 		ThrowFormatMismatch(ChunkFormat::NAME);

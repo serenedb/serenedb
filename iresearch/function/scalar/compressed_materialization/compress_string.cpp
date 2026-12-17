@@ -105,7 +105,7 @@ scalar_function_t GetStringCompressFunctionSwitch(const LogicalType &result_type
 	case LogicalTypeId::UHUGEINT:
 		return GetStringCompressFunction<uhugeint_t>(result_type);
 	default:
-		throw InternalException("Unexpected type in GetStringCompressFunctionSwitch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected type in GetStringCompressFunctionSwitch"));
 	}
 }
 
@@ -202,7 +202,7 @@ scalar_function_t GetStringDecompressFunctionSwitch(const LogicalType &input_typ
 	case LogicalTypeId::UHUGEINT:
 		return GetStringDecompressFunction<uhugeint_t>(input_type);
 	default:
-		throw InternalException("Unexpected type in GetStringDecompressFunctionSwitch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected type in GetStringDecompressFunctionSwitch"));
 	}
 }
 

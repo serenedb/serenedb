@@ -20,7 +20,7 @@ CREATE INDEX aaci_idx ON aaci USING inverted (id, body);
 
 
 connection aaci_bulk
-statement error
+statement error (40001)
 ALTER TABLE aaci ADD COLUMN extra INT;
 ----
 db error: ERROR: could not serialize access due to concurrent update

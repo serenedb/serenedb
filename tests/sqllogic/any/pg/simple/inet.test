@@ -271,19 +271,19 @@ shorter	full_v4	v6	full_v6	zero
 192.168.1.5/16	192.168.1.5	2001:db8::1/48	2001:db8::1	192.168.1.5/0
 
 
-statement error
+statement error (22023)
 SELECT set_masklen('192.168.1.5/24'::inet, 33);
 ----
 db error: ERROR: invalid mask length: 33
 
 
-statement error
+statement error (22023)
 SELECT set_masklen('::1'::inet, 129);
 ----
 db error: ERROR: invalid mask length: 129
 
 
-statement error
+statement error (22023)
 SELECT set_masklen('10.0.0.1'::inet, -2);
 ----
 db error: ERROR: invalid mask length: -2
@@ -411,17 +411,17 @@ mask	mask8	mask_v6	mask0	mask32
 255.255.255.0	255.0.0.0	ffff:ffff::	0.0.0.0	255.255.255.255
 
 
-statement error (result is out of range|Cannot add to IPv4 Address: result out of range)
+statement error (22003) (result is out of range|Cannot add to IPv4 Address: result out of range)
 SELECT '255.255.255.255'::inet + 1;
 
 
-statement error (result is out of range|Underflow in UHUGEINT subtraction: 0 - 1)
+statement error (22003) (result is out of range|Underflow in UHUGEINT subtraction: 0 - 1)
 SELECT '0.0.0.0'::inet - 1;
 
-statement error (result is out of range|Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 \+ 1)
+statement error (22003) (result is out of range|Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 \+ 1)
 SELECT 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'::inet + 1;
 
-statement error (result is out of range|Underflow in UHUGEINT subtraction: 0 - 5)
+statement error (22003) (result is out of range|Underflow in UHUGEINT subtraction: 0 - 5)
 SELECT '::'::inet - 5;
 
 query
@@ -431,25 +431,25 @@ last	first
 ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff	::
 
 
-statement error
+statement error (22023)
 SELECT '10.1.2.3'::inet & '::1'::inet;
 ----
 db error: ERROR: cannot AND inet values of different sizes
 
 
-statement error
+statement error (22023)
 SELECT '10.1.2.3'::inet | '::1'::inet;
 ----
 db error: ERROR: cannot OR inet values of different sizes
 
 
-statement error
+statement error (22023)
 SELECT '10.1.2.3'::inet - '::1'::inet;
 ----
 db error: ERROR: cannot subtract inet values of different sizes
 
 
-statement error
+statement error (22023)
 SELECT inet_merge('10.1.2.3'::inet, '::1'::inet);
 ----
 db error: ERROR: cannot merge addresses from different families

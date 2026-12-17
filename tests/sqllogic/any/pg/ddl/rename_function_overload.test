@@ -6,7 +6,7 @@ statement ok
 CREATE FUNCTION rof_f(x TEXT) RETURNS TEXT LANGUAGE SQL AS 'SELECT x || x';
 
 
-statement error
+statement error (42725)
 ALTER FUNCTION rof_f RENAME TO rof_g;
 ----
 db error: ERROR: function name "rof_f" is not unique
@@ -72,14 +72,14 @@ g	t
 
 
 onlyif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_g(text) RENAME TO rof_g;
 ----
 db error: ERROR: function rof_g(text) already exists in schema "public"
 
 
 skipif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_g(text) RENAME TO rof_g;
 ----
 db error: ERROR: function rof_g(VARCHAR) already exists in schema "public"
@@ -102,14 +102,14 @@ rof_u(text)
 
 
 onlyif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_u RENAME TO rof_u;
 ----
 db error: ERROR: function rof_u(text) already exists in schema "public"
 
 
 skipif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_u RENAME TO rof_u;
 ----
 db error: ERROR: function rof_u(VARCHAR) already exists in schema "public"
@@ -120,14 +120,14 @@ CREATE FUNCTION rof_h(x INT) RETURNS INT LANGUAGE SQL AS 'SELECT x';
 
 
 onlyif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_g(integer) RENAME TO rof_h;
 ----
 db error: ERROR: function rof_h(integer) already exists in schema "public"
 
 
 skipif postgres
-statement error
+statement error (42723)
 ALTER FUNCTION rof_g(integer) RENAME TO rof_h;
 ----
 db error: ERROR: function rof_h(INTEGER) already exists in schema "public"
@@ -157,28 +157,28 @@ statement ok
 CREATE PROCEDURE rof_proc() LANGUAGE SQL AS 'SELECT 1';
 
 
-statement error
+statement error (42723)
 ALTER PROCEDURE rof_proc() RENAME TO rof_kind;
 ----
 db error: ERROR: function rof_kind() already exists in schema "public"
 
 
 onlyif postgres
-statement error
+statement error (42723)
 CREATE PROCEDURE rof_kind() LANGUAGE SQL AS 'SELECT 1';
 ----
 db error: ERROR: function "rof_kind" already exists with same argument types
 
 
 skipif postgres
-statement error
+statement error (42723)
 CREATE PROCEDURE rof_kind() LANGUAGE SQL AS 'SELECT 1';
 ----
 db error: ERROR: function rof_kind() already exists in schema "public"
 
 
 onlyif postgres
-statement error
+statement error (42809)
 CREATE OR REPLACE PROCEDURE rof_kind() LANGUAGE SQL AS 'SELECT 1';
 ----
 db error: ERROR: cannot change routine kind
@@ -186,7 +186,7 @@ DETAIL: "rof_kind" is a function.
 
 
 skipif postgres
-statement error
+statement error (42723)
 CREATE OR REPLACE PROCEDURE rof_kind() LANGUAGE SQL AS 'SELECT 1';
 ----
 db error: ERROR: function rof_kind() already exists in schema "public"
@@ -200,7 +200,7 @@ statement ok
 CREATE PROCEDURE rof_s.rof_kind() LANGUAGE SQL AS 'SELECT 1';
 
 
-statement error
+statement error (42723)
 ALTER FUNCTION rof_kind SET SCHEMA rof_s;
 ----
 db error: ERROR: function rof_kind() already exists in schema "rof_s"

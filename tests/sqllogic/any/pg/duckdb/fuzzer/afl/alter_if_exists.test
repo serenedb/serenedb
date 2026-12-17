@@ -4,7 +4,7 @@ statement ok
 ALTER TABLE IF EXISTS t0 ADD COLUMN c1 INT;
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P01)
 ALTER TABLE t0 ADD COLUMN c1 INT;
 ----
 <REGEX>:.*(relation "t0" does not exist|Table with name t0 does not exist!).*

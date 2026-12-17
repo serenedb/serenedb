@@ -31,8 +31,8 @@ std::unique_ptr<LogicalOperator> LogicalExtensionOperator::Deserialize(Deseriali
 }
 
 std::string LogicalExtensionOperator::GetExtensionName() const {
-	throw SerializationException("LogicalExtensionOperator::GetExtensionName not implemented which is required for "
-	                             "serializing extension operators");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LogicalExtensionOperator::GetExtensionName not implemented which is required for "
+	                        "serializing extension operators"));
 }
 
 } // namespace duckdb

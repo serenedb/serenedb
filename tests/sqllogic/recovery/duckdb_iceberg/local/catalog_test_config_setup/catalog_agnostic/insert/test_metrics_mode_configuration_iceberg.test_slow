@@ -160,7 +160,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.metrics_invalid_test;
 statement ok
 create table my_datalake.default_${__DATABASE__}.metrics_invalid_test (a varchar) WITH ('write.metadata.metrics.default'='banana');
 
-statement error
+statement error (22023)
 insert into my_datalake.default_${__DATABASE__}.metrics_invalid_test values ('x');
 ----
 <slt:ignore>Invalid write.metadata.metrics mode<slt:ignore>
@@ -172,5 +172,5 @@ drop table if exists my_datalake.default_${__DATABASE__}.metrics_invalid_test;
 statement ok
 create table my_datalake.default_${__DATABASE__}.metrics_invalid_test (a varchar) WITH ('write.metadata.metrics.column.a'='truncate(0)');
 
-statement error truncate length must be a positive integer
+statement error (22023) truncate length must be a positive integer
 insert into my_datalake.default_${__DATABASE__}.metrics_invalid_test values ('x');

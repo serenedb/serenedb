@@ -62,7 +62,7 @@ CREATE MACRO walk_bad() AS {'id': 'BIGINT', 'st': 'STRUCT(a BIGINT, f BOOLEAN, v
 statement ok
 COPY (SELECT '{"id":1,"st":{"v":"\q"}}' AS line) TO '${__TEST_DIR__}/walk_bad_escape.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT id FROM read_ndjson('${__TEST_DIR__}/walk_bad_escape.ndjson', columns = walk_bad()) WHERE st.v = 'x';
 ----
 <REGEX>:.*Malformed JSON in file.*in line 1: invalid escaped sequence in string.*
@@ -71,7 +71,7 @@ SELECT id FROM read_ndjson('${__TEST_DIR__}/walk_bad_escape.ndjson', columns = w
 statement ok
 COPY (SELECT '{"id":1,"st":{"f":tru}}' AS line) TO '${__TEST_DIR__}/walk_bad_true.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT id FROM read_ndjson('${__TEST_DIR__}/walk_bad_true.ndjson', columns = walk_bad()) WHERE st.f = true;
 ----
 <REGEX>:.*Malformed JSON in file.*in line 1: invalid literal, expected 'true'.*
@@ -80,7 +80,7 @@ SELECT id FROM read_ndjson('${__TEST_DIR__}/walk_bad_true.ndjson', columns = wal
 statement ok
 COPY (SELECT '{"id":1,"st":{"a":nul}}' AS line) TO '${__TEST_DIR__}/walk_bad_null.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT id FROM read_ndjson('${__TEST_DIR__}/walk_bad_null.ndjson', columns = walk_bad()) WHERE st.a = 7;
 ----
 <REGEX>:.*Malformed JSON in file.*in line 1: invalid literal, expected 'null'.*
@@ -91,7 +91,7 @@ foreach record {"id":1,"st":{"a"7}} {"id":1,"st":{"a":1]} {"id":1,"st":{"a":{"b"
 statement ok
 COPY (SELECT '${record}' AS line) TO '${__TEST_DIR__}/walk_bad_shape.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT id FROM read_ndjson('${__TEST_DIR__}/walk_bad_shape.ndjson', columns = walk_bad()) WHERE st.a = 7;
 ----
 <REGEX>:.*Malformed JSON in file.*in line 1: .*
@@ -136,7 +136,7 @@ SELECT id, x, y FROM read_ndjson('${__TEST_DIR__}/optional_filter.ndjson', colum
 statement ok
 COPY (SELECT '{"id":6,"j":{"a":1]}' AS line) TO '${__TEST_DIR__}/late_bad_json.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT id, j FROM read_ndjson('${__TEST_DIR__}/late_bad_json.ndjson', columns = {'id': 'BIGINT', 'j': 'JSON'}) WHERE id > 5;
 ----
 <REGEX>:.*Malformed JSON in file.*in line 1: .*

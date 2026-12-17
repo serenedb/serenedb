@@ -52,8 +52,9 @@ TupleDataCollection::~TupleDataCollection() {
 void TupleDataCollection::Initialize() {
 	D_ASSERT(!layout.GetTypes().empty());
 	if (TuplesPerBlock() == 0) {
-		throw NotImplementedException("Too many columns: tuple width exceeds block size of %llu",
-		                              allocator->GetBufferManager().GetBlockSize());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Too many columns: tuple width exceeds block size of ",
+		                        allocator->GetBufferManager().GetBlockSize()));
 	}
 	this->count = 0;
 	this->data_size = 0;
@@ -560,7 +561,8 @@ void TupleDataCollection::Combine(TupleDataCollection &other) {
 		return;
 	}
 	if (this->layout.GetTypes() != other.GetLayout().GetTypes()) {
-		throw InternalException("Attempting to combine TupleDataCollection with mismatching types");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempting to combine TupleDataCollection with mismatching types"));
 	}
 	this->segments.reserve(this->segments.size() + other.segments.size());
 	for (auto &other_seg : other.segments) {
@@ -683,7 +685,7 @@ idx_t TupleDataCollection::FetchChunk(TupleDataScanState &state, idx_t chunk_idx
 		}
 		chunk_idx -= segment.ChunkCount();
 	}
-	throw InternalException("Chunk index out of in TupleDataCollection::FetchChunk");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Chunk index out of in TupleDataCollection::FetchChunk"));
 }
 
 bool TupleDataCollection::Scan(TupleDataScanState &state, DataChunk &result) {

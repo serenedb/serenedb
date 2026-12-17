@@ -19,7 +19,7 @@
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/parallel/async_result.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/enums/order_preservation_type.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
 

@@ -17,11 +17,21 @@ SELECT i FROM UNNEST(NULL::INT[]) AS tbl(i);
 i
 
 # FIXME: NULL without cast (should this work?)
-statement error
+skipif postgres
+statement error (42883)
+SELECT i FROM UNNEST(NULL) AS tbl(i);
+
+onlyif postgres
+statement error (42725)
 SELECT i FROM UNNEST(NULL) AS tbl(i);
 
 # not a list
-statement error
+skipif postgres
+statement error (42883)
+SELECT i FROM UNNEST(1) AS tbl(i);
+
+onlyif postgres
+statement error (42883)
 SELECT i FROM UNNEST(1) AS tbl(i);
 
 # issue 7927

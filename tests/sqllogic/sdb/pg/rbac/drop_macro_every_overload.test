@@ -42,7 +42,7 @@ statement ok
 SET ROLE dmo_a;
 
 
-statement error
+statement error (42501)
 DROP MACRO dmo_f;
 ----
 db error: ERROR: must be owner of function dmo_f

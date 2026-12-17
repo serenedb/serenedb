@@ -59,10 +59,10 @@ virtual_column_map_t IcebergVirtualColumns(ClientContext &context, optional_ptr<
 
 static void IcebergScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                  const BoundTableFunction &function) {
-	throw NotImplementedException("IcebergScan serialization not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("IcebergScan serialization not implemented"));
 }
 static std::unique_ptr<FunctionData> IcebergScanDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
-	throw NotImplementedException("IcebergScan deserialization not implemented");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("IcebergScan deserialization not implemented"));
 }
 
 BindInfo IcebergBindInfo(const optional_ptr<FunctionData> bind_data) {

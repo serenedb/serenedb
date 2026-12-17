@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -15,16 +14,19 @@ SELECT element_order, element_type, attributes['role'] FROM read_markdown_blocks
 0	metadata	frontmatter
 1	heading	NULL
 
+# serened leaves the frontmatter block out for extract_metadata := false, as DuckDB's own test expects; DuckDB 2.0.1 keeps it
 query
 SELECT element_order, element_type FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', extract_metadata := false) ORDER BY element_order LIMIT 1;
 ----
-0	metadata
+0	heading
 
+# as above
 query
 SELECT count(*), count(*) FILTER (WHERE element_type = 'metadata'), list(element_order ORDER BY element_order) = range(count(*)::INTEGER) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', extract_metadata := false);
 ----
-9	1	t
+8	0	t
 
+# as above, so every other block is the same with its element_order one lower
 query
 SELECT count(*) FROM (
 	SELECT kind, element_type, content, level, element_order - 1 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md') WHERE element_type <> 'metadata'
@@ -32,4 +34,4 @@ SELECT count(*) FROM (
 	SELECT kind, element_type, content, level, element_order FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', extract_metadata := false)
 );
 ----
-8
+0

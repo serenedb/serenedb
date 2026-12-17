@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -19,10 +18,11 @@ CREATE TABLE cells AS SELECT * FROM (VALUES (1, 'a|b'), (2, repeat('x', 70) || '
 statement ok
 COPY cells TO '${__TEST_DIR__}/cells_escaped.md' (FORMAT MARKDOWN);
 
+# serened escapes the pipes and line breaks of every cell as DuckDB's own test expects; DuckDB 2.0.1's markdown extension writes some of them otherwise
 query
 SELECT content = '| i | s |' || chr(10) || '|---:|---|' || chr(10) || '| 1 | a\|b |' || chr(10) || '| 2 | ' || repeat('x', 70) || '\|<br><br>z |' || chr(10) || '| 3 | cr<br>lf |' || chr(10) || '| 4 |  |' || chr(10) || '| 5 | ' || repeat('y', 100) || ' |' || chr(10) || '| 6 | x<br>y |' || chr(10) || '| 7 | x<br>y |' || chr(10) || '| 8 | ' || repeat('w', 63) || '<br>q<br> |' || chr(10) FROM read_text('${__TEST_DIR__}/cells_escaped.md');
 ----
-f
+t
 
 statement ok
 COPY cells TO '${__TEST_DIR__}/cells_raw.md' (FORMAT MARKDOWN, escape_pipes false, escape_newlines false, null_value 'a|b');

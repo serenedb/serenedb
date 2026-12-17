@@ -14,7 +14,6 @@
 
 #include <openssl/err.h>
 #include <openssl/evp.h>
-#include <openssl/hmac.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
 #include <openssl/rand.h>
@@ -330,24 +329,6 @@ void AESStateSSLFactory::Hash(duckdb::CryptoHashFunction function, duckdb::const
 	CheckOpenSSLHashLength(function, output_size);
 }
 
-void AESStateSSLFactory::Hmac(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t key, duckdb::idx_t key_len,
-                              duckdb::const_data_ptr_t input, duckdb::idx_t input_len,
-                              duckdb::data_ptr_t output) const {
-	if (function != duckdb::CryptoHashFunction::SHA256) {
-		throw duckdb::NotImplementedException("OpenSSL HMAC currently only supports SHA256");
-	}
-	if (key_len > duckdb::NumericLimits<int>::Maximum()) {
-		throw duckdb::InvalidInputException("HMAC key length exceeds OpenSSL limit");
-	}
-
-	unsigned int output_size = 0;
-	if (!HMAC(GetOpenSSLHashFunction(function), key, duckdb::NumericCast<int>(key_len), input, input_len, output,
-	          &output_size)) {
-		throw duckdb::InternalException("OpenSSL failed to compute HMAC");
-	}
-	CheckOpenSSLHashLength(function, output_size);
-}
-
 bool AESStateSSLFactory::SupportsHash(duckdb::CryptoHashFunction function) const {
 	switch (function) {
 	case duckdb::CryptoHashFunction::MD5:
@@ -357,10 +338,6 @@ bool AESStateSSLFactory::SupportsHash(duckdb::CryptoHashFunction function) const
 	default:
 		return false;
 	}
-}
-
-bool AESStateSSLFactory::SupportsHmac(duckdb::CryptoHashFunction function) const {
-	return function == duckdb::CryptoHashFunction::SHA256;
 }
 
 AESStateSSLFactory::~AESStateSSLFactory() {

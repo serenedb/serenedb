@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -162,6 +161,7 @@ FROM evt MATCH_RECOGNIZE (
 3	1	1
 
 # alternation prefers left
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, cls
 FROM evt MATCH_RECOGNIZE (
@@ -172,17 +172,18 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE X AS c IN ('a','b','c'), Y AS c IN ('a','b','c')
 ) ORDER BY g, seq
 ----
-1	1	X
-1	2	X
-1	3	X
-1	4	X
-1	5	X
-2	1	X
-2	2	X
-2	3	X
-3	1	X
+1	1	x
+1	2	x
+1	3	x
+1	4	x
+1	5	x
+2	1	x
+2	2	x
+2	3	x
+3	1	x
 
 # alternation prefers right
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, cls
 FROM evt MATCH_RECOGNIZE (
@@ -193,15 +194,15 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE X AS c IN ('a','b','c'), Y AS c IN ('a','b','c')
 ) ORDER BY g, seq
 ----
-1	1	Y
-1	2	Y
-1	3	Y
-1	4	Y
-1	5	Y
-2	1	Y
-2	2	Y
-2	3	Y
-3	1	Y
+1	1	y
+1	2	y
+1	3	y
+1	4	y
+1	5	y
+2	1	y
+2	2	y
+2	3	y
+3	1	y
 
 # skip past last row
 query
@@ -360,6 +361,7 @@ BBB	4	1
 BBB	6	1
 
 # classifier all rows
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT sym, ts, mno, cls
 FROM ticks MATCH_RECOGNIZE (
@@ -370,20 +372,21 @@ FROM ticks MATCH_RECOGNIZE (
   DEFINE DOWN AS price < PREV(price), UP AS price > PREV(price)
 ) ORDER BY sym, ts
 ----
-AAA	1	1	STRT
-AAA	2	1	DOWN
-AAA	3	1	DOWN
-AAA	4	1	UP
-AAA	5	1	UP
-AAA	6	2	STRT
-AAA	7	2	DOWN
-AAA	8	2	DOWN
-AAA	9	2	UP
-AAA	10	3	STRT
-AAA	11	3	DOWN
-AAA	12	3	UP
+AAA	1	1	strt
+AAA	2	1	down
+AAA	3	1	down
+AAA	4	1	up
+AAA	5	1	up
+AAA	6	2	strt
+AAA	7	2	down
+AAA	8	2	down
+AAA	9	2	up
+AAA	10	3	strt
+AAA	11	3	down
+AAA	12	3	up
 
 # exclusion
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT sym, ts, mno, cls, fin_cnt
 FROM ticks MATCH_RECOGNIZE (
@@ -394,15 +397,15 @@ FROM ticks MATCH_RECOGNIZE (
   DEFINE DOWN AS price < PREV(price), UP AS price > PREV(price)
 ) ORDER BY sym, ts
 ----
-AAA	2	1	DOWN	5
-AAA	3	1	DOWN	5
-AAA	4	1	UP	5
-AAA	5	1	UP	5
-AAA	7	2	DOWN	4
-AAA	8	2	DOWN	4
-AAA	9	2	UP	4
-AAA	11	3	DOWN	3
-AAA	12	3	UP	3
+AAA	2	1	down	5
+AAA	3	1	down	5
+AAA	4	1	up	5
+AAA	5	1	up	5
+AAA	7	2	down	4
+AAA	8	2	down	4
+AAA	9	2	up	4
+AAA	11	3	down	3
+AAA	12	3	up	3
 
 # subset measure
 query
@@ -512,6 +515,7 @@ FROM evt MATCH_RECOGNIZE (
 1	1	2	2
 
 # permute preference
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, cls
 FROM evt MATCH_RECOGNIZE (
@@ -522,14 +526,15 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE X AS c IN ('a','b','c'), Y AS c IN ('a','b','c')
 ) ORDER BY g, seq
 ----
-1	1	X
-1	2	Y
-1	3	X
-1	4	Y
-2	1	X
-2	2	Y
+1	1	x
+1	2	y
+1	3	x
+1	4	y
+2	1	x
+2	2	y
 
 # permute three
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, cls
 FROM evt MATCH_RECOGNIZE (
@@ -540,9 +545,9 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE A AS c = 'a', B AS c = 'b', C AS c = 'c'
 ) ORDER BY g, seq
 ----
-1	3	B
-1	4	A
-1	5	C
+1	3	b
+1	4	a
+1	5	c
 
 # anchor start
 query
@@ -710,6 +715,7 @@ AAA	6	5	7
 AAA	10	3	NULL
 
 # empty match numbering
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, mno, cls, len
 FROM evt MATCH_RECOGNIZE (
@@ -722,12 +728,12 @@ FROM evt MATCH_RECOGNIZE (
 ----
 1	1	1	NULL	0
 1	2	2	NULL	0
-1	3	3	B	1
+1	3	3	b	1
 1	4	4	NULL	0
 1	5	5	NULL	0
-2	1	1	B	1
-2	2	1	B	2
-2	3	1	B	3
+2	1	1	b	1
+2	2	1	b	2
+2	3	1	b	3
 3	1	1	NULL	0
 
 # empty match aggregates
@@ -826,6 +832,7 @@ FROM evt MATCH_RECOGNIZE (
 ----
 
 # exclusion then tail
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, mno, cls
 FROM evt MATCH_RECOGNIZE (
@@ -836,8 +843,8 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE A AS c = 'a', B AS c = 'b'
 ) ORDER BY g, seq
 ----
-1	2	1	A
-1	4	1	A
+1	2	1	a
+1	4	1	a
 
 # subset of one
 query
@@ -872,6 +879,7 @@ FROM evt MATCH_RECOGNIZE (
 3	1	1	NULL
 
 # overlapping matches all rows
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, mno, cls
 FROM evt MATCH_RECOGNIZE (
@@ -882,18 +890,18 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE A AS 1 = 1
 ) ORDER BY g, mno, seq
 ----
-1	1	1	A
-1	2	1	A
-1	2	2	A
-1	3	2	A
-1	3	3	A
-1	4	3	A
-1	4	4	A
-1	5	4	A
-2	1	1	A
-2	2	1	A
-2	2	2	A
-2	3	2	A
+1	1	1	a
+1	2	1	a
+1	2	2	a
+1	3	2	a
+1	3	3	a
+1	4	3	a
+1	4	4	a
+1	5	4	a
+2	1	1	a
+2	2	1	a
+2	2	2	a
+2	3	2	a
 
 # navigation far offsets
 query
@@ -966,6 +974,7 @@ FROM evt MATCH_RECOGNIZE (
 3	1	1	1
 
 # classifier reports the variable
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, cls
 FROM evt MATCH_RECOGNIZE (
@@ -977,14 +986,14 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE A AS c = 'a', B AS c = 'b'
 ) ORDER BY g, seq
 ----
-1	1	A
-1	2	A
-1	3	B
-1	4	A
-2	1	B
-2	2	B
-2	3	B
-3	1	A
+1	1	a
+1	2	a
+1	3	b
+1	4	a
+2	1	b
+2	2	b
+2	3	b
+3	1	a
 
 # match number per partition
 query
@@ -1008,6 +1017,7 @@ FROM evt MATCH_RECOGNIZE (
 3	1	1
 
 # alternation same variable
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, cls
 FROM evt MATCH_RECOGNIZE (
@@ -1018,17 +1028,18 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE A AS 1 = 1
 ) ORDER BY g, seq
 ----
-1	1	A
-1	2	A
-1	3	A
-1	4	A
-1	5	A
-2	1	A
-2	2	A
-2	3	A
-3	1	A
+1	1	a
+1	2	a
+1	3	a
+1	4	a
+1	5	a
+2	1	a
+2	2	a
+2	3	a
+3	1	a
 
 # exclusion inside quantifier
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, mno, cls
 FROM evt MATCH_RECOGNIZE (
@@ -1039,10 +1050,11 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE A AS c = 'a', B AS c = 'b'
 ) ORDER BY g, seq
 ----
-1	2	1	A
-1	4	1	A
+1	2	1	a
+1	4	1	a
 
 # exclusion at the end
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT g, seq, mno, cls, fin
 FROM evt MATCH_RECOGNIZE (
@@ -1053,8 +1065,8 @@ FROM evt MATCH_RECOGNIZE (
   DEFINE A AS c = 'a', B AS c = 'b'
 ) ORDER BY g, seq
 ----
-1	1	1	A	3
-1	2	1	A	3
+1	1	1	a	3
+1	2	1	a	3
 
 # permute repeated argument
 query

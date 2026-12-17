@@ -96,9 +96,10 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
   SDB_ENSURE(log, "cannot start a backup of a server without a WAL");
   const auto& layout = catalog::ClusterOf().Layout();
   auto& fs = catalog::StorageFileSystem();
-  fs.CreateDirectoryExtended(
-    layout.BackupsDir(),
-    {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+  fs.CreateDirectoryExtended(layout.BackupsDir(),
+                             {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                              .sync = true,
+                              .owner_only = true});
 
   auto& pins = catalog::Pins::Get();
   if (!pins.Reserve(std::string{name})) {
@@ -170,18 +171,14 @@ BackupSession& BackupSession::Instance() {
   return gSession;
 }
 
-uint64_t BackupSession::Begin(duckdb::ClientContext& context, BackupOwner owner,
-                              std::string_view label,
-                              pg::ProgressMetrics& progress) {
+StartedBackup BackupSession::Begin(duckdb::ClientContext& context, int32_t pid,
+                                   std::string_view label,
+                                   pg::ProgressMetrics& progress) {
   progress.SetCommand(pg::ProgressCommand::BaseBackup);
   progress.SetPhase(pg::progress_phase::BaseBackup::Initializing);
   absl::MutexLock lock{&_mutex};
-  if (_active && _owner.session == owner.session) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("a backup is already in progress in this session"));
-  }
   if (_active) {
-    const auto holder = _owner.pid;
+    const auto holder = _owner_pid;
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("a backup is already in progress"),
@@ -193,32 +190,31 @@ uint64_t BackupSession::Begin(duckdb::ClientContext& context, BackupOwner owner,
 
   // Noexcept committing of backup start
   _name = std::move(name);
-  _owner = owner;
+  _owner_pid = pid;
   _label_file = std::move(created.label_file);
   _active = true;
-  return created.start_lsn;
+  return {Lease{this}, created.start_lsn};
 }
 
-FinishedBackup BackupSession::Finish(const void* session) {
-  absl::MutexLock lock{&_mutex};
-  if (!_active || _owner.session != session) {
+FinishedBackup BackupSession::Finish(Lease lease) {
+  if (!lease) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                     ERR_MSG("backup is not in progress"),
                     ERR_HINT("Did you call pg_backup_start()?"));
   }
+  absl::MutexLock lock{&_mutex};
   FinishedBackup finished{PositionSource::Instance().Issue(),
                           std::move(_label_file)};
+  lease.release();
   Stop();
   return finished;
 }
 
-void BackupSession::AbortIfOwnedBy(const void* session) noexcept {
+void BackupSession::Abort() noexcept {
   absl::MutexLock lock{&_mutex};
-  if (_active && _owner.session == session) {
-    SDB_WARN(GENERAL, "aborting the backup of the closed session with PID ",
-             _owner.pid);
-    Stop();
-  }
+  SDB_WARN(GENERAL, "aborting the backup of the closed session with PID ",
+           _owner_pid);
+  Stop();
 }
 
 void BackupSession::End() noexcept {
@@ -236,7 +232,7 @@ void BackupSession::Stop() noexcept {
              "\": ", duckdb::ErrorData{e}.RawMessage());
   }
   _name.clear();
-  _owner = {};
+  _owner_pid = 0;
   _label_file.clear();
   _active = false;
 }

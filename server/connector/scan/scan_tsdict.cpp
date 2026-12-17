@@ -89,6 +89,7 @@ struct TsDictLocalState final : public ScanLocalState {
   irs::count::TermCounts* _term_counts = nullptr;
   std::vector<irs::count::TermCounts::ptr> _term_counts_cache;
   irs::QueryBuilder::ptr _all_query;
+  irs::doc_id_t _reach = 0;
   bool _null_pending = false;
   const TsDictField* _field = nullptr;
   const TsDictField* _next_field = nullptr;
@@ -143,10 +144,6 @@ class MinMaxTermsIterator : public irs::TermIterator {
   irs::bytes_view value() const noexcept final { return _terms[_next - 1]; }
 
   const irs::PostingMeta& cookie() const noexcept final { SDB_UNREACHABLE(); }
-
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
 
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
@@ -275,7 +272,7 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
   if (!_live) {
     const auto& query = where_query ? *where_query : *_all_query;
     SDB_ASSERT(!irs::QueryBuilder::IsEmpty(query));
-    auto node = irs::fill::MakeRoot(query);
+    auto node = irs::fill::MakeRoot(query, _reach);
     EnsurePlanned(node != nullptr);
     if (auto* folded = node->Folded()) {
       _live = std::make_unique<irs::detail::LazyBitset>(
@@ -284,6 +281,7 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
       _live = std::make_unique<irs::detail::LazyBitset>(
         std::move(node), _seg->Docs(), irs::MakeGenericDocsMask(*_seg));
     }
+    _live->SkipTo(_range.begin);
   }
   return *_live;
 }
@@ -369,6 +367,7 @@ void TsDictLocalState::StartUnit(ScanGlobalState& g) {
   if (resume) {
     _next_field = _segment_live && !fields.empty() ? fields.data() : nullptr;
   } else {
+    _reach = g.UnitSpan(unit);
     StartSegment(g.reader[unit.seg], unit.seg, g);
     _bound_seg = unit.seg;
   }
@@ -385,6 +384,12 @@ void TsDictLocalState::StartUnit(ScanGlobalState& g) {
 void TsDictLocalState::CountUnit(ScanGlobalState& g) {
   if (_live) {
     _live->SkipTo(_range.begin);
+  }
+  _range.begin = Live().Probe(_range.begin, _range.end);
+  if (irs::doc_limits::eof(_range.begin)) {
+    SDB_ASSERT(!_cursor && !_null_pending);
+    _next_field = nullptr;
+    return;
   }
   while (NextField()) {
     auto* slot = CountsFor(g);
@@ -515,7 +520,7 @@ irs::TermIterator::ptr TsDictLocalState::MakeTermSource(
     }
     if (count != 0) {
       _cursor_mode = CountMode::Meta;
-      return irs::memory::make_managed<MinMaxTermsIterator>(terms, count);
+      return std::make_unique<MinMaxTermsIterator>(terms, count);
     }
   }
   return MakeDictSource(field, reader);

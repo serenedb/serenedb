@@ -1,0 +1,106 @@
+show-column-names false
+
+# description: BLOB tests
+
+statement ok
+CREATE TABLE blobs (b BYTEA);
+
+# Insert valid hex strings
+# serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits, so the strings are written that way
+statement ok
+INSERT INTO blobs VALUES('\xaaffaa'), ('\xAAFFAAAAFFAA'), ('\xAAFFAAAAFFAAAAFFAA')
+
+query rowsort
+SELECT * FROM blobs
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+# Insert valid hex strings, lower case
+statement ok
+DELETE FROM blobs
+
+# as above
+statement ok
+INSERT INTO blobs VALUES('\xaaffaa'), ('\xaaffaaaaffaa'), ('\xaaffaaaaffaaaaffaa')
+
+query rowsort
+SELECT * FROM blobs
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+# Insert valid hex strings with number and letters
+statement ok
+DELETE FROM blobs
+
+statement ok
+INSERT INTO blobs VALUES('\xaa1199'), ('\xaa1199aa1199'), ('\xaa1199aa1199aa1199')
+
+# serened reads every character after \x as a hex digit, as PostgreSQL does
+query rowsort
+SELECT * FROM blobs
+----
+\\xaa1199
+\\xaa1199aa1199
+\\xaa1199aa1199aa1199
+
+# Insert invalid hex strings (invalid hex chars: G, H, I)
+statement error
+INSERT INTO blobs VALUES('\xGA\xFF\xAA')
+
+# Insert invalid hex strings (odd # of chars)
+statement error
+INSERT INTO blobs VALUES('\xA')
+
+statement error
+INSERT INTO blobs VALUES('\xAA\xA')
+
+statement error
+INSERT INTO blobs VALUES('blablabla\x')
+
+# BLOB with “non-printable” octets
+# serened reads a string without a leading \x as PostgreSQL's escape format, where each character gives its UTF-8 bytes
+statement ok
+SELECT 'abc �'::BYTEA;
+
+# BLOB null and empty values
+query
+SELECT ''::BLOB
+----
+\\x
+
+query
+SELECT NULL::BLOB
+----
+NULL
+
+statement ok
+CREATE TABLE blob_empty (b BYTEA);
+
+statement ok
+INSERT INTO blob_empty VALUES(''), (''::BLOB)
+
+statement ok
+INSERT INTO blob_empty VALUES(NULL), (NULL::BLOB)
+
+query rowsort
+SELECT * FROM blob_empty
+----
+NULL
+NULL
+\\x
+\\x
+
+# convert non-ascii string to blob using cat
+# as above
+statement ok
+select 'ü'::blob;
+
+# Test PR 6633
+query
+SELECT from_hex('7F')::BLOB;
+----
+\\x7f

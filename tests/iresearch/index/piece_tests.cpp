@@ -27,11 +27,12 @@
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <string>
@@ -211,13 +212,16 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
   const auto features = expected.meta().index_features;
   auto e = expected.iterator();
   auto a = actual.iterator();
+  auto ep = OpenPostings(expected, features);
+  auto ap = OpenPostings(actual, features);
   while (e->next()) {
     ASSERT_TRUE(a->next());
     ASSERT_EQ(e->value(), a->value());
     EXPECT_EQ(e->cookie().docs_count, a->cookie().docs_count);
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
-    EXPECT_EQ(ReadPostings(*e->postings(features), features),
-              ReadPostings(*a->postings(features), features));
+    ep->Reset(e->cookie());
+    ap->Reset(a->cookie());
+    EXPECT_EQ(ReadPostings(*ep, features), ReadPostings(*ap, features));
     EXPECT_EQ(expected.Lookup(e->value()).docs_count,
               actual.Lookup(e->value()).docs_count);
     std::vector<doc_id_t> expected_docs;
@@ -269,7 +273,7 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
   constexpr uint32_t kPieceDocs = 100;
 
-  ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
                                 TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
@@ -279,8 +283,7 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-                              TestEnv::MemoryRoot()};
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   for (uint32_t first = 0; first != kDocs; first += kPieceDocs) {
     auto trx = piece_dir.Session();
@@ -296,7 +299,7 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
 
   ::tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir written_dir{DuckDBEngine::Instance().instance(),
+  ::tests::IndexDir written_dir{irs::Runtime::Get().Db(),
                                 TestEnv::MemoryRoot()};
   const ::tests::IndexOptions options;
   MergeWriter writer{written_dir.Directory(), options.Writer()};
@@ -311,7 +314,7 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   constexpr std::array<uint32_t, 5> kPieceDocs{1, 1, 37, 100, 161};
   constexpr uint32_t kDocs = 300;
 
-  ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
                                 TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
@@ -321,8 +324,7 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-                              TestEnv::MemoryRoot()};
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   uint32_t first = 0;
   for (const auto docs : kPieceDocs) {
@@ -339,8 +341,7 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
 
   ::tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir merged_dir{DuckDBEngine::Instance().instance(),
-                               TestEnv::MemoryRoot()};
+  ::tests::IndexDir merged_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const ::tests::IndexOptions options;
   MergeWriter writer{merged_dir.Directory(), options.Writer()};
   writer.Reset(source);
@@ -354,7 +355,7 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
 TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
 
-  ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
                                 TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
@@ -365,8 +366,7 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   ASSERT_EQ(1, flushed.size());
   const auto& expected = flushed[0];
 
-  ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-                              TestEnv::MemoryRoot()};
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   WrittenSegment sealed;
   {
     auto trx = piece_dir.Session();
@@ -408,8 +408,7 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
 }
 
 TEST(PieceTest, AbortedPieceRemovesItsFiles) {
-  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto trx = dir.Session();
     trx.SetHot(1);
@@ -430,8 +429,7 @@ TEST(PieceTest, AbortedPieceRemovesItsFiles) {
 }
 
 TEST(PieceTest, SealsSingleDocumentPieces) {
-  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   for (uint64_t id = 1; id != 4; ++id) {
     auto trx = dir.Session();
     trx.SetHot(id);
@@ -455,7 +453,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
 
 TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   constexpr uint32_t kDocs = 50;
-  ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
                                 TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
@@ -465,8 +463,7 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-                              TestEnv::MemoryRoot()};
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   auto trx = piece_dir.Session();
   trx.SetHot(9);
   InsertDocs(trx, kDocs);
@@ -507,8 +504,7 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
 }
 
 TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
-  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(7);
   InsertDocs(trx, 50);

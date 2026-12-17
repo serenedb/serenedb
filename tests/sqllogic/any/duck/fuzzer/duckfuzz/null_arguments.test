@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 control substitution on
@@ -48,8 +47,12 @@ SELECT NULL FROM read_csv('${__TEST_DIR__}/test_null_args.csv', names=NULL);
 <REGEX>:.*read_csv "names" cannot be NULL.*
 
 
+# the query names DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and the tables in it
 statement ok
-call dbgen(sf=0.01);
+CREATE SCHEMA IF NOT EXISTS main;
+
+statement ok
+call dbgen(sf=0.01, schema='main');
 
 #https://github.com/duckdb/duckdb-fuzzer/issues/2703
 statement ok

@@ -4,13 +4,7 @@
 
 namespace duckdb {
 
-template <>
-bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, bool &result) const {
-	auto entry = options.find(name);
-	if (entry == options.end()) {
-		return false;
-	}
-	auto &value = entry->second;
+static bool OptionAsBoolean(const std::string &name, const Value &value) {
 	std::string error_message;
 	auto bool_value = value.DefaultTryCastAs(LogicalType::BOOLEAN, &error_message);
 	if (!bool_value || bool_value->IsNull()) {
@@ -18,7 +12,67 @@ bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, bool &result) c
 		    "Invalid value for file option \"%s\" - expected a BOOLEAN, but \"%s\" was provided", name,
 		    value.ToString());
 	}
-	result = BooleanValue::Get(*bool_value);
+	return BooleanValue::Get(*bool_value);
+}
+
+static std::string OptionAsVarchar(const std::string &name, const Value &value) {
+	if (value.IsNull()) {
+		throw InvalidInputException(
+		    "Invalid value for file option \"%s\" - expected a VARCHAR, but \"%s\" was provided", name,
+		    value.ToString());
+	}
+	// VARCHAR and BLOB are read back as-is - casting a BLOB to VARCHAR would escape the bytes it holds
+	if (value.type().InternalType() == PhysicalType::VARCHAR) {
+		return StringValue::Get(value);
+	}
+	return value.ToString();
+}
+
+static idx_t OptionAsUBigint(const std::string &name, const Value &value) {
+	if (!value.IsNull()) {
+		switch (value.type().id()) {
+		case LogicalTypeId::UBIGINT:
+			return UBigIntValue::Get(value);
+		case LogicalTypeId::BIGINT:
+			if (BigIntValue::Get(value) >= 0) {
+				return UnsafeNumericCast<idx_t>(BigIntValue::Get(value));
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	std::string error_message;
+	auto ubigint_value = value.DefaultTryCastAs(LogicalType::UBIGINT, &error_message);
+	if (!ubigint_value || ubigint_value->IsNull()) {
+		throw InvalidInputException(
+		    "Invalid value for file option \"%s\" - expected a UBIGINT, but \"%s\" was provided", name,
+		    value.ToString());
+	}
+	return UBigIntValue::Get(*ubigint_value);
+}
+
+static timestamp_t OptionAsTimestamp(const std::string &name, const Value &value) {
+	if (!value.IsNull() && value.type().id() == LogicalTypeId::TIMESTAMP) {
+		return TimestampValue::Get(value);
+	}
+	std::string error_message;
+	auto timestamp_value = value.DefaultTryCastAs(LogicalType::TIMESTAMP, &error_message);
+	if (!timestamp_value || timestamp_value->IsNull()) {
+		throw InvalidInputException(
+		    "Invalid value for file option \"%s\" - expected a TIMESTAMP, but \"%s\" was provided", name,
+		    value.ToString());
+	}
+	return TimestampValue::Get(*timestamp_value);
+}
+
+template <>
+bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, bool &result) const {
+	auto entry = options.find(name);
+	if (entry == options.end()) {
+		return false;
+	}
+	result = OptionAsBoolean(name, entry->second);
 	return true;
 }
 
@@ -28,18 +82,7 @@ bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, std::string &re
 	if (entry == options.end()) {
 		return false;
 	}
-	auto &value = entry->second;
-	if (value.IsNull()) {
-		throw InvalidInputException(
-		    "Invalid value for file option \"%s\" - expected a VARCHAR, but \"%s\" was provided", name,
-		    value.ToString());
-	}
-	// VARCHAR and BLOB are read back as-is - casting a BLOB to VARCHAR would escape the bytes it holds
-	if (value.type().InternalType() == PhysicalType::VARCHAR) {
-		result = StringValue::Get(value);
-		return true;
-	}
-	result = value.ToString();
+	result = OptionAsVarchar(name, entry->second);
 	return true;
 }
 
@@ -49,15 +92,7 @@ bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, idx_t &result) 
 	if (entry == options.end()) {
 		return false;
 	}
-	auto &value = entry->second;
-	std::string error_message;
-	auto ubigint_value = value.DefaultTryCastAs(LogicalType::UBIGINT, &error_message);
-	if (!ubigint_value || ubigint_value->IsNull()) {
-		throw InvalidInputException(
-		    "Invalid value for file option \"%s\" - expected a UBIGINT, but \"%s\" was provided", name,
-		    value.ToString());
-	}
-	result = UBigIntValue::Get(*ubigint_value);
+	result = OptionAsUBigint(name, entry->second);
 	return true;
 }
 
@@ -67,16 +102,22 @@ bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, timestamp_t &re
 	if (entry == options.end()) {
 		return false;
 	}
-	auto &value = entry->second;
-	std::string error_message;
-	auto timestamp_value = value.DefaultTryCastAs(LogicalType::TIMESTAMP, &error_message);
-	if (!timestamp_value || timestamp_value->IsNull()) {
-		throw InvalidInputException(
-		    "Invalid value for file option \"%s\" - expected a TIMESTAMP, but \"%s\" was provided", name,
-		    value.ToString());
-	}
-	result = TimestampValue::Get(*timestamp_value);
+	result = OptionAsTimestamp(name, entry->second);
 	return true;
+}
+
+void ExtendedOpenFileInfo::SetOption(const std::string &name, const Value &value) {
+	if (name == "file_size") {
+		file_size = OptionAsUBigint(name, value);
+	} else if (name == "last_modified") {
+		last_modified = OptionAsTimestamp(name, value);
+	} else if (name == "etag") {
+		etag = OptionAsVarchar(name, value);
+	} else if (name == "type") {
+		directory = OptionAsVarchar(name, value) == "directory";
+	} else {
+		options[name] = value;
+	}
 }
 
 } // namespace duckdb

@@ -25,6 +25,7 @@
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/function/replacement_scan.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
@@ -41,8 +42,7 @@ namespace sdb::connector {
 namespace {
 
 std::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
-  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input,
-  duckdb::optional_ptr<duckdb::ReplacementScanData> /*data*/) {
+  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
   const auto found = input.retriever.GetEntry(
     duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
@@ -97,10 +97,6 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
 
 }  // namespace
 
-void RegisterIResearchReplacementScan(duckdb::DBConfig& config) {
-  config.replacement_scans.emplace_back(IResearchReplacementScan);
-}
-
 void FilterPartialIndexScans(duckdb::ClientContext& context,
                              duckdb::LogicalOperator& plan) {
   for (auto& child : plan.children) {
@@ -112,3 +108,8 @@ void FilterPartialIndexScans(duckdb::ClientContext& context,
 }
 
 }  // namespace sdb::connector
+
+std::unique_ptr<duckdb::TableRef> duckdb::ScanSearchIndex(
+  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
+  return sdb::connector::IResearchReplacementScan(context, input);
+}

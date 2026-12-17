@@ -34,7 +34,7 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -47,7 +47,7 @@
 namespace irs::tests {
 
 // Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
-// to the process-wide DuckDBEngine instance.
+// to the process-wide irs::Runtime.
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name);
 

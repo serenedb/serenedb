@@ -70,10 +70,10 @@ public:
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
+	bool macro_argument = false;
 	//! The stack of names in order of which they appear (column_names[0].column_names[1].column_names[2]....)
 	std::vector<Identifier> column_names;
 	optional_idx macro_parameter;
-	bool macro_argument = false;
 
 private:
 	ColumnRefExpression();

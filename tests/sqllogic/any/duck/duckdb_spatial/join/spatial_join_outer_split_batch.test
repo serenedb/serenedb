@@ -45,8 +45,13 @@ INSERT INTO tris SELECT 1000 + i, NULL FROM range(5000) r(i);
 #-----------------------------------------------------------------------------------------------------------------------
 # Reference results using the blockwise NL join
 #-----------------------------------------------------------------------------------------------------------------------
+onlyif duckdb
 statement ok
 PRAGMA disabled_optimizers='extension';
+
+skipif duckdb
+statement ok
+PRAGMA disabled_optimizers='spatial_join';
 
 #-----------------------------------------------------------------------------------------------------------------------
 # Now with the spatial join

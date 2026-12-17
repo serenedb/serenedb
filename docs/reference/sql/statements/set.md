@@ -100,7 +100,7 @@ Configuration options can have different scopes:
 
 When not specified, the default scope for the configuration option is used; the Scope column of [All settings](../../settings.md#configuration-reference) gives it for each option. The `sdb_` search settings and `integer_division` default to the session. Engine options such as `default_null_order` and `preserve_insertion_order` default to `GLOBAL`, so a plain `SET` changes them for every session on the server; write `SET SESSION` to keep the change to your own. A few options, such as `memory_limit`, exist only globally: `SET SESSION` and `SET LOCAL` refuse them with `option "<name>" cannot be set locally`. `threads` and `async_threads` take all three scopes, see [Threads](#threads) and [Async threads](#async-threads).
 
-Only a superuser may change an option at the `GLOBAL` scope, whether written explicitly or taken as the option's default; anyone else gets `permission denied to set parameter "<name>"`. The Context column of [All settings](../../settings.md#configuration-reference) gives the options that require a superuser at every scope.
+Only a superuser may change an option at the `GLOBAL` scope, whether written explicitly or taken as the option's default; anyone else gets `permission denied to set parameter "<name>"`. The Context column of [All settings](../../settings.md#configuration-reference) gives the options that require a superuser at every scope. To give sessions a starting value, store it for a role or a database, as [Defaults for roles and databases](../../../operate/configure.md#defaults-for-roles-and-databases) shows.
 
 ## Custom parameters
 

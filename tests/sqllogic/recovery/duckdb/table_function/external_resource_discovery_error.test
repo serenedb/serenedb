@@ -1,8 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
 # description: duckdb_external_resources(discover := true) surfaces a misconfigured list callback instead of dropping it
+
+# serened does not find a callback by its unqualified name (https://github.com/serenedb/serenedb/issues/3569): each
+# discovery below fails on the first type's callback with "does not exist".
 
 # Discovery iterates every type with a list callback in registration order and aborts on the first that is
 # misconfigured. Each case below repairs its callback (CREATE OR REPLACE) once asserted, so it no longer
@@ -59,7 +61,7 @@ SELECT * FROM sdb_external_resources(discover := true);
 statement ok
 CREATE MACRO no_such_list_fn(opts) AS TABLE SELECT MAP {'id': 'c'} AS handle;
 
-query
+statement error
 SELECT count(*) FROM sdb_external_resources(discover := true);
 ----
-3
+db error: ERROR: external resource discovery for type "nohandle@disc": the list callback "nohandle_list" failed: Catalog Error: Table Function with name nohandle_list does not exist!

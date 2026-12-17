@@ -62,6 +62,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "connector/full_scanner.h"
@@ -688,9 +689,9 @@ struct ColScanLocalState final : public ScanLocalState {
   duckdb::SelectionVector live_sel;
 };
 
+template<bool Scored>
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
-  irs::memory::managed_ptr<irs::memory::Managed> root;
-  bool scored = false;
+  std::conditional_t<Scored, irs::hits::Root::ptr, irs::docs::Root::ptr> root;
   irs::ColumnArgsFetcher score_fetcher;
   uint64_t next_row = 0;
   uint64_t stop_row = 0;
@@ -824,9 +825,10 @@ void RunCountScan(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 void RunColScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output);
+template<bool Scored>
 void RunStreamScan(duckdb::ClientContext& ctx,
                    duckdb::TableFunctionInput& input, ScanGlobalState& g,
-                   StreamLocalState& l, duckdb::DataChunk& output);
+                   StreamLocalState<Scored>& l, duckdb::DataChunk& output);
 
 struct BetterScore {
   bool operator()(const irs::ScoreDoc& l,

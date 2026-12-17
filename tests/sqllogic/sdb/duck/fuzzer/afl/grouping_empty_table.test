@@ -1,0 +1,11 @@
+# description: Grouping on empty table assertion error
+
+statement ok
+CREATE TABLE t0(c1 INT);
+
+# serened names a GROUPING() column ?column?: https://github.com/serenedb/serenedb/issues/3677
+query
+SELECT GROUPING(c1) FROM t0 GROUP BY CUBE(c1) ORDER BY 1;
+----
+?column?
+1

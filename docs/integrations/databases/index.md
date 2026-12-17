@@ -37,3 +37,7 @@ A server with `iceberg_fdw` opens an Iceberg REST catalog, and you query its tab
 ## SereneDB databases
 
 A server with `serenedb_fdw` opens a database from the server directory of another SereneDB server, read-only. See [Read-only SereneDB databases](../../reference/sql/statements/create-server.md#read-only-serenedb-databases).
+
+## MySQL and SQLite
+
+SereneDB doesn't connect to MySQL databases or open SQLite files. `ATTACH ... (TYPE mysql)` and `ATTACH ... (TYPE sqlite)` fail with `Unrecognized storage type`, and `sqlite_scan` doesn't exist. Export their tables to CSV or Parquet files and [load the files](../../data/index.md#query-and-load-files).

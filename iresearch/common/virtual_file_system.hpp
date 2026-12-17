@@ -38,7 +38,8 @@ public:
 	std::unique_ptr<MemoryMappedFile> MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
 	                                           const MMapOptions &options,
 	                                           optional_ptr<FileOpener> opener = nullptr) override;
-	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path) override;
+	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
+	                                    optional_ptr<const WrittenFile> written = nullptr) override;
 	std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override;
 	void Compact(const std::vector<std::string> &paths) override;
 

@@ -30,9 +30,12 @@
 #include "search/engine.h"
 #include "server/utils/lockfile.h"
 
-namespace sdb {
+namespace irs {
 
 class Runtime;
+
+}  // namespace irs
+namespace sdb {
 
 struct StorageConfig {
   catalog::ServerDirectory layout;
@@ -48,7 +51,7 @@ StorageConfig ReadStorageConfig();
 
 class Storage final {
  public:
-  Storage(Runtime& runtime, const StorageConfig& config);
+  Storage(irs::Runtime& runtime, const StorageConfig& config);
   ~Storage();
 
   bool Close() noexcept;
@@ -62,7 +65,7 @@ class Storage final {
 
   void Lock(const catalog::ServerDirectory& layout);
 
-  Runtime& _runtime;
+  irs::Runtime& _runtime;
   FileLock _lock;
   std::optional<catalog::LockedOwner> _wal_owner;
   std::optional<catalog::LockedOwner> _temp_owner;

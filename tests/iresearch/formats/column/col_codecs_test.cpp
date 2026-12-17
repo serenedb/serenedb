@@ -1012,6 +1012,55 @@ TEST_F(ColCodecsTest, SegmentsExceedTheBlock) {
   Verify(dir, COMPRESSION_LZ4, 4096, value);
 }
 
+TEST_F(ColCodecsTest, MappedFileBlocksArePinnedInPlace) {
+  struct Arm {
+    duckdb::CompressionType codec;
+    uint64_t rows;
+    const Value* value;
+  };
+  const Arm arms[] = {
+    {COMPRESSION_UNCOMPRESSED, 1, &kUniqueShort},
+    {COMPRESSION_DICT_LZ4, 5000, &kLowCardinalityWithNulls},
+    {COMPRESSION_LZ4, 3000, &kLongTextWithNulls},
+  };
+  auto& buffers = Db().GetBufferManager();
+  for (const auto& arm : arms) {
+    SCOPED_TRACE(duckdb::CompressionTypeToString(arm.codec));
+    const auto path =
+      test_dir() / absl::StrCat("col_codecs_mmap_in_place_",
+                                duckdb::CompressionTypeToString(arm.codec));
+    std::filesystem::create_directories(path);
+    tests::IndexDir dir{Db(), path.string()};
+    Write(dir, arm.codec, {}, arm.rows, 2048, *arm.value);
+    {
+      irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+      const auto* file = r.File();
+      ASSERT_TRUE(file->IsMapped());
+      const auto* col = r.Column(kField);
+      ASSERT_NE(col, nullptr);
+      for (const auto* reader : {col, col->Validity()}) {
+        if (!reader) {
+          continue;
+        }
+        for (const auto& block : reader->DataBlocks()) {
+          if (block.byte_size == 0) {
+            continue;
+          }
+          auto handle =
+            r.Ctx().RegisterColBlock(block.file_offset, block.byte_size);
+          auto pin = buffers.Pin(handle);
+          EXPECT_EQ(pin.Ptr(), file->Data() + block.file_offset)
+            << "block of " << block.byte_size << " bytes at "
+            << block.file_offset << " in a file of " << file->GetSize();
+          EXPECT_EQ(pin.GetFileBuffer().Size(), block.byte_size);
+          EXPECT_EQ(pin.GetFileBuffer().AllocSize(), block.byte_size);
+        }
+      }
+    }
+    Verify(dir, arm.codec, arm.rows, *arm.value);
+  }
+}
+
 TEST_F(ColCodecsTest, SegmentTargetCutsRowGroups) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_DICT_LZ4, {.segment_target = 16 * 1024}, 30000,
@@ -4338,7 +4387,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4432,7 +4481,7 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4532,7 +4581,7 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4693,7 +4742,7 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4766,7 +4815,7 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);

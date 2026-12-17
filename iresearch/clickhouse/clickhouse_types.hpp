@@ -1,60 +1,93 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// clickhouse_types.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-
-#include <clickhouse/columns/column.h>
-#include <clickhouse/types/types.h>
-
+#include <cstdint>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace duckdb {
-LogicalType ClickHouseTypeStringToLogicalType(const std::string &type_str);
 
-void ClickHouseColumnToVector(const clickhouse::Column &col, Vector &out, idx_t src_offset, idx_t count,
-                              idx_t dst_offset = 0);
+class ClientContext;
 
-//! Quote a ClickHouse identifier with backticks, backslash-escaping any embedded backtick or
-//! backslash (the shared renderer's BACKSLASH style). Behaviour is identical to raw `name`
-//! wrapping for normal names. Used wherever a column/table/PK name is interpolated into SQL.
+enum class ClickHouseTime : uint8_t {
+  None,
+  Date,
+  Date32,
+  DateTime,
+  DateTime64,
+};
+
+struct ClickHouseEnum {
+  explicit ClickHouseEnum(std::vector<std::pair<int16_t, std::string>> entries);
+
+  std::vector<int16_t> values;
+  Vector labels;
+};
+
+struct ClickHouseType {
+  LogicalType type;
+  std::string wire;
+  ClickHouseTime time = ClickHouseTime::None;
+  std::shared_ptr<const ClickHouseEnum> labels;
+  std::vector<ClickHouseType> children;
+};
+
+std::optional<ClickHouseType> ParseClickHouseType(std::string_view text);
+
+struct ClickHouseColumns {
+  std::vector<std::string> names;
+  std::vector<LogicalType> types;
+  std::vector<std::string> selects;
+  std::vector<std::optional<ClickHouseType>> parsed;
+  std::vector<std::string> clickhouse_types;
+
+  void Add(std::string name, std::string type, bool binary_as_blob);
+  bool PushdownUnsafe(idx_t column) const;
+};
+
+void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
+                       Vector& source, Vector& target, idx_t count);
+
+LogicalType ClickHouseSendType(const LogicalType& type);
+
+void CheckClickHouseRange(const ClickHouseType& type, Vector& vector,
+                          idx_t count);
+
 std::string ClickHouseQuoteIdentifier(std::string_view name);
 
-//! A fully-quoted ClickHouse string literal: single quotes, backslash-escaped
-//! (delegates to the shared dbconnector QueryWriter). For value literals.
 std::string ClickHouseStringLiteral(std::string_view value);
 
-//! Render a scalar DuckDB Value as an EXACT ClickHouse SQL literal: NULL -> NULL;
-//! HUGEINT/UHUGEINT/DECIMAL via to*() casts (ClickHouse parses their bare literals as
-//! Float64, losing precision); other scalar types as a quoted string ClickHouse casts
-//! to the target type. Shared by filter pushdown, UPDATE assignments and DEFAULT
-//! rendering so their exactness rules cannot drift apart. Throws
-//! NotImplementedException for nested types.
-std::string ClickHouseValueLiteral(const Value &value);
+std::string ClickHouseValueLiteral(const Value& value);
 
-//! Reverse type map: a DuckDB LogicalType rendered as a ClickHouse column type for DDL
-//! (CREATE TABLE / CREATE TABLE AS). When `nullable` is set the result is wrapped in
-//! Nullable(...). Throws NotImplementedException for types with no ClickHouse equivalent.
-std::string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable);
+std::string LogicalTypeToClickHouseType(const LogicalType& type, bool nullable);
 
-//! Build a ClickHouse column of the given (server-declared) type string and append the
-//! first `count` rows of `vec` (which must already be flattened and carry the matching
-//! DuckDB type). Used by the INSERT sink to turn a DataChunk into a clickhouse::Block.
-clickhouse::ColumnRef ClickHouseColumnFromVector(const std::string &ch_type, Vector &vec, idx_t count);
+bool ClickHouseComparisonUnsafe(const LogicalType& type,
+                                std::string_view clickhouse_type);
 
-//! True when pushing a COMPARISON on a column of this type to ClickHouse can return a
-//! different row set than DuckDB's own evaluation, so the filter must stay local:
-//! FLOAT/DOUBLE (NaN semantics + Float32 literal round-trip), DATE (Date32 saturation /
-//! ±infinity abort), TIMESTAMP*/TIME* (server-timezone literal parsing), UUID (internal
-//! vs canonical order), and -- via `ch_type` -- Enum (ordinal vs label, unknown-label
-//! abort) and IPv4/IPv6 (address vs text). `ch_type` is the server-declared type string.
-bool ClickHouseComparisonUnsafe(const LogicalType &duckdb_type, std::string_view ch_type);
-
-} // namespace duckdb
+}  // namespace duckdb

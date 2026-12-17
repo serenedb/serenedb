@@ -159,7 +159,8 @@ void ReadSingleAvroFileFunction(ClientContext &context, TableFunctionInput &inpu
 			return;
 		}
 		scan.UseFilterOrder(input.filter_order);
-		if (scan.Scan(output) != 0 || local.claimed_externally) {
+		if (scan.Scan(output, input) != 0 || local.claimed_externally ||
+		    input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 	}
@@ -222,8 +223,7 @@ TableFunctionMultiFileSettings ReadAvro::GetMultiFileSettings() {
 	return settings;
 }
 
-std::unique_ptr<TableRef> ReadAvro::Replacement(ClientContext &context, ReplacementScanInput &input,
-                                           optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> ReadAvro::Replacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"avro"})) {
 		return nullptr;

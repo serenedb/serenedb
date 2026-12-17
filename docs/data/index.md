@@ -157,6 +157,10 @@ The [Markdown page](formats/markdown.md) has the details.
 
 <a id="returning-the-filename"></a>
 
+### Excel
+
+SereneDB doesn't read or write Excel files. `read_xlsx` doesn't exist, and `COPY ... TO 'out.xlsx'` fails with `Copy Function with name xlsx does not exist!`. Excel opens and saves [CSV](formats/csv.md) files, so exchange data with Excel as CSV.
+
 ### The `filename` column
 
 The CSV, JSON, Parquet, Arrow and Avro readers have a `filename` column that holds the path of the file each row came from. `SELECT *` leaves it out, so name it to get it:
@@ -246,6 +250,18 @@ If the file system can't report the size or the change time of a file, the value
 ### Read only the metadata
 
 SereneDB reads a file's content only when the query uses the `content` column. A query that selects `filename`, `size` and `last_modified` of a whole directory of large files returns quickly, because it never reads their data.
+
+Conditions on `filename`, `size` and `last_modified` are checked before a file's content is read, so only the content of the files that pass them is read:
+
+<SqlLogicTest id="data/index/read_file_skip" />
+
+A query with `LIMIT` reads only as many files as it returns. A query that keeps the first rows of an `ORDER BY` on `filename`, `size` or `last_modified`, such as the five largest files, reads the content of only those rows.
+
+### Read many files
+
+SereneDB reads several files at the same time, so their rows come back in any order. To get them in the order of the file list, turn on `preserve_insertion_order` (see [Insertion order](../reference/postgresql-compatibility/behavior-differences.md#insertion-order)), or sort them with `ORDER BY`.
+
+A file's content stays in memory while its row is processed. When the files being read at the same time would take more than a quarter of the [memory limit](../reference/settings.md#memory-limit), SereneDB reads fewer of them at a time, down to one.
 
 <a id="insert-statements"></a>
 

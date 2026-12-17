@@ -49,7 +49,7 @@
 #include <iresearch/parser/parsed_data/create_role_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -96,7 +96,8 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
   std::vector<std::pair<duckdb::idx_t, size_t>> remote;
   size_t hidden = 0;
   const auto current = DefaultSereneDBCatalog(context);
-  const auto local = current ? current->GetAttached().oid : pg::kInvalidOid;
+  const auto local =
+    current ? current->GetAttached().oid : irs::pg::kInvalidOid;
   pg::VisitRoleReferences(
     context, role.oid, duckdb::Role(context),
     [&](const pg::RoleReference& reference,
@@ -105,7 +106,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
         ++hidden;
         return;
       }
-      if (reference.dbid != pg::kInvalidOid && reference.dbid != local) {
+      if (reference.dbid != irs::pg::kInvalidOid && reference.dbid != local) {
         if (remote.empty() || remote.back().first != reference.dbid) {
           remote.emplace_back(reference.dbid, 0);
         }
@@ -220,11 +221,13 @@ void CreateTablespaceDirectory(const std::string& location) {
   fs.CreateDirectoryExtended(
     location, {.mode = remote ? duckdb::CreateDirectoryMode::SINGLE
                               : duckdb::CreateDirectoryMode::RECURSIVE,
-               .sync = true});
+               .sync = true,
+               .owner_only = true});
   ClaimLocation(location);
-  fs.CreateDirectoryExtended(
-    StoreDirOf(location),
-    {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
+  fs.CreateDirectoryExtended(StoreDirOf(location),
+                             {.mode = duckdb::CreateDirectoryMode::SINGLE,
+                              .sync = true,
+                              .owner_only = true});
 }
 
 class BuiltinTablespaces final : public duckdb::DefaultGenerator {
@@ -402,7 +405,6 @@ void ClusterCatalog::Initialize(bool load_builtin) {
   }
   duckdb::BuiltinFunctions builtin{data, *this};
   builtin.Initialize();
-  duckdb::FunctionList::RegisterFunctions(*this, data);
 }
 
 EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {
@@ -1229,9 +1231,7 @@ ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db) {
   return duckdb::Catalog::GetSystemCatalog(db).Cast<ClusterCatalog>();
 }
 
-ClusterCatalog& ClusterOf() {
-  return ClusterOf(irs::DuckDBEngine::Instance().instance());
-}
+ClusterCatalog& ClusterOf() { return ClusterOf(irs::Runtime::Get().Db()); }
 
 std::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
   duckdb::ClientContext* context) {

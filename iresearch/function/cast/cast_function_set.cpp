@@ -4,10 +4,10 @@
 #include <array>
 #include <bitset>
 #include <utility>
+#include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/function/cast_rules.hpp"
-#include "iresearch/planner/collation_binding.hpp"
 #include "iresearch/main/config.hpp"
 
 namespace duckdb {
@@ -40,16 +40,8 @@ const CastFunctionSet &CastFunctionSet::Get(const ClientContext &context) {
 	return DBConfig::GetConfig(context).GetCastFunctions();
 }
 
-CollationBinding &CollationBinding::Get(ClientContext &context) {
-	return DBConfig::GetConfig(context).GetCollationBinding();
-}
-
 CastFunctionSet &CastFunctionSet::Get(DatabaseInstance &db) {
 	return DBConfig::GetConfig(db).GetCastFunctions();
-}
-
-CollationBinding &CollationBinding::Get(DatabaseInstance &db) {
-	return DBConfig::GetConfig(db).GetCollationBinding();
 }
 
 BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const LogicalType &target,
@@ -324,6 +316,9 @@ int64_t CastFunctionSet::ImplicitCastCost(const LogicalType &source, const Logic
 	if (registration_probe && registration_probe->HasRegisteredCast(source, target)) {
 		registered_cast_found = true;
 	}
+	if (source.HasExtensionInfo() && source.WithExtensionInfo(nullptr) == target) {
+		return 0;
+	}
 	// check if a cast has been registered - a type never casts to itself, so none applies to it
 	if (map_info && source != target) {
 		auto entry = map_info->GetEntry(source, target);
@@ -365,6 +360,10 @@ void CastFunctionSet::RegisterCastFunction(const LogicalType &source, const Logi
 void CastFunctionSet::RegisterCastFunction(const LogicalType &source, const LogicalType &target,
                                            bind_cast_function_t bind_function, int64_t implicit_cast_cost) {
 	RegisterCastFunction(source, target, MapCastNode(bind_function, implicit_cast_cost));
+}
+
+void CastFunctionSet::RegisterBindCastFunction(BindCastFunction function) {
+	registered_bind_functions.push_back(std::move(function));
 }
 
 void CastFunctionSet::RegisterCastFunction(const LogicalType &source, const LogicalType &target, MapCastNode node) {

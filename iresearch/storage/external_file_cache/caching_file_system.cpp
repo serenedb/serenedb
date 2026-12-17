@@ -15,8 +15,6 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t MAPPED_READ_MIN_BYTES = idx_t(1) << 20;
-
 FileBufferHandleGroup OnePin(FilePin pin) {
 	std::vector<FilePin> pins;
 	pins.push_back(std::move(pin));
@@ -108,8 +106,8 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 	auto new_extended_info = std::make_shared<ExtendedOpenFileInfo>();
 	*new_extended_info = extended_info;
 	new_extended_info->options.erase("force_full_download");
-	if (!new_extended_info->options.count("file_size")) {
-		new_extended_info->options["file_size"] = Value::UBIGINT(GetFileSize());
+	if (!new_extended_info->file_size.IsValid()) {
+		new_extended_info->file_size = GetFileSize();
 	}
 	path.extended_info = new_extended_info;
 	return force_full_download;
@@ -186,7 +184,7 @@ FileBufferHandleGroup CachingFileHandle::ReadUncached(idx_t nr_bytes, idx_t loca
 	return OnePin(std::move(buf));
 }
 
-void CachingFileHandle::MapLocalFile() {
+void CachingFileHandle::Map() {
 	auto client = context.GetClientContext();
 	if (!client || CacheAllowed() || !OnDiskFile()) {
 		return;
@@ -197,10 +195,9 @@ void CachingFileHandle::MapLocalFile() {
 	}
 }
 
-FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t location) {
+FileBufferHandleGroup CachingFileHandle::PinMapped(idx_t nr_bytes, idx_t location) {
 	const auto &mapping = rows->Mapping();
 	const auto data = mapping->GetData(location, nr_bytes);
-	rows->Want(location, location + nr_bytes);
 	GetFileHandle()->ReadInPlace(context, nr_bytes, location);
 	std::vector<FilePin> pins;
 	pins.emplace_back(std::make_shared<MappedRange>(mapping, location, location + nr_bytes), data, nr_bytes);
@@ -213,6 +210,32 @@ int64_t CachingFileHandle::ReadSequential(void *buffer, idx_t nr_bytes) {
 	return count;
 }
 
+FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t location) {
+	const auto &mapping = rows->Mapping();
+	if (!mapping->IsCached(location, nr_bytes)) {
+		mapping->Populate(location, nr_bytes);
+	}
+	return PinMapped(nr_bytes, location);
+}
+
+std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr_bytes, idx_t location) {
+	absl::call_once(mapped, [this] { Map(); });
+	if (rows) {
+		if (!rows->Mapping()->IsCached(location, nr_bytes)) {
+			return std::nullopt;
+		}
+		return PinMapped(nr_bytes, location);
+	}
+	if (CacheAllowed()) {
+		return std::nullopt;
+	}
+	auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
+	if (!GetFileHandle()->TryReadWithoutWaiting(context, buf.GetDataMutable(), nr_bytes, location)) {
+		return std::nullopt;
+	}
+	return OnePin(std::move(buf));
+}
+
 FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t location) {
 	if (!CanSeek()) {
 		throw IOException("Positional read requires a seekable file: %s", path.path);
@@ -220,7 +243,8 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t 
 	if (nr_bytes == 0) {
 		return FileBufferHandleGroup();
 	}
-	if (rows && nr_bytes >= MAPPED_READ_MIN_BYTES) {
+	absl::call_once(mapped, [this] { Map(); });
+	if (rows) {
 		return ReadMapped(nr_bytes, location);
 	}
 	auto file = GetInputFile();

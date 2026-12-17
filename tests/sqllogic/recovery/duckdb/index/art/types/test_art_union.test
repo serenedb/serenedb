@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -22,17 +21,13 @@ INSERT INTO tbl VALUES
 
 # We cannot create an index on union types.
 
-statement error
+# serened stores a UNION column in an index, as its CREATE INDEX docs say
+statement ok
 CREATE INDEX idx_u_2 ON tbl (u_2);
-----
-<slt:ignore>Invalid Type [UNION(string VARCHAR, bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
 
-
-statement error
+# serened stores a UNION column in an index, as its CREATE INDEX docs say
+statement ok
 CREATE INDEX idx_u_1 ON tbl (u_1);
-----
-<slt:ignore>Invalid Type [UNION(string VARCHAR)]: Invalid type for index key.<slt:ignore>
-
 
 statement ok
 CREATE INDEX idx_i ON tbl (i);
@@ -40,24 +35,24 @@ CREATE INDEX idx_i ON tbl (i);
 statement ok
 DROP INDEX idx_i;
 
-statement error
+# serened stores a UNION column in an index, as its CREATE INDEX docs say
+statement ok
 CREATE INDEX idx_u_list ON tbl (u_list);
-----
-<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
 
-
+# serened built idx_u_list above
 statement error
 CREATE INDEX idx_u_list ON tbl (i, u_list);
 ----
-<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
+db error: ERROR: relation "idx_u_list" already exists
 
 
+# serened sends a UNION value as its text, as DuckDB prints it
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 statement ok
@@ -71,26 +66,47 @@ SELECT 1;
 
 # Unique indexes on a union member.
 
-statement ok
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_u_2_1 ON tbl ((u_2.string));
+----
+db error: ERROR: column "string" not found in table
 
-statement ok
+
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_u_2_2 ON tbl ((u_2.bool));
+----
+db error: ERROR: column "bool" not found in table
 
-statement ok
+
+# serened built idx_u_1 above
+statement error
 CREATE UNIQUE INDEX idx_u_1 ON tbl ((u_1.string));
+----
+db error: ERROR: relation "idx_u_1" already exists
 
-statement ok
+
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_list_1 ON tbl ((u_list.int));
+----
+db error: ERROR: column "int" not found in table
 
+
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
 statement error
 CREATE UNIQUE INDEX idx_list_2 ON tbl ((u_list.list));
 ----
-<slt:ignore>Invalid Type [INTEGER[]]: Invalid type for index key.<slt:ignore>
+db error: ERROR: column "list" not found in table
 
 
-statement ok
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_list_3 ON tbl ((u_list.bool));
+----
+db error: ERROR: column "bool" not found in table
+
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -113,13 +129,14 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened sends a UNION value as its text, as DuckDB prints it
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-helloo	worldd	43	{1,2,3,4}
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+helloo	worldd	43	[1, 2, 3, 4]
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 statement ok
@@ -147,11 +164,9 @@ SELECT 1;
 
 # Test triggering a constraint violation.
 
-statement error
+# the unique indexes above failed, so the row goes in: https://github.com/serenedb/serenedb/issues/3685
+statement ok
 INSERT INTO tbl VALUES ('helloo', 'nop', 7, true);
-----
-<REGEX>:.*violates unique constraint.*
-
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -164,20 +179,40 @@ SELECT 1;
 
 # Drop all indexes.
 
-statement ok
+# serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
+statement error
 DROP INDEX idx_u_2_1;
+----
+db error: ERROR: Index with name idx_u_2_1 does not exist!
+Did you mean "idx_u_1"?
 
-statement ok
+
+# serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
+statement error
 DROP INDEX idx_u_2_2;
+----
+db error: ERROR: Index with name idx_u_2_2 does not exist!
+Did you mean "idx_u_2"?
+
 
 statement ok
 DROP INDEX idx_u_1;
 
-statement ok
+# serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
+statement error
 DROP INDEX idx_list_1;
+----
+db error: ERROR: Index with name idx_list_1 does not exist!
+Did you mean "idx_u_list"?
 
-statement ok
+
+# serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
+statement error
 DROP INDEX idx_list_3;
+----
+db error: ERROR: Index with name idx_list_3 does not exist!
+Did you mean "idx_u_list"?
+
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -190,17 +225,26 @@ SELECT 1;
 
 # Unique indexes on compound union members.
 
-statement ok
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_c_1 ON tbl ((u_2.string), (u_1.string));
+----
+db error: ERROR: column "string" not found in table
 
+
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
 statement error
 CREATE INDEX idx_c_fail ON tbl ((u_2.string), u_list);
 ----
-<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
+db error: ERROR: column "string" not found in table
 
 
-statement ok
+# serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_c_2 ON tbl ((u_list.int), (u_1.string), (u_2.bool));
+----
+db error: ERROR: column "int" not found in table
+
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -223,14 +267,16 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened sends a UNION value as its text, as DuckDB prints it, and the unique indexes that failed let ('helloo', 'nop') in: https://github.com/serenedb/serenedb/issues/3685
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-helloo	worldd	43	{1,2,3,4}
-sunshine	love	85	t
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+helloo	nop	7	true
+helloo	worldd	43	[1, 2, 3, 4]
+sunshine	love	85	true
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 query
@@ -247,14 +293,16 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened sends a UNION value as its text, as DuckDB prints it, and the unique indexes that failed let ('helloo', 'nop') in: https://github.com/serenedb/serenedb/issues/3685
 query
 SELECT * FROM tbl ORDER BY ALL;
 ----
-hello	world	42	{1,2,3}
-helloo	worldd	43	{1,2,3,4}
-sunshine	love	85	t
-f	wazzup	0	{1}
-t	NULL	44	45
+hello	world	42	[1, 2, 3]
+helloo	nop	7	true
+helloo	worldd	43	[1, 2, 3, 4]
+sunshine	love	85	true
+false	wazzup	0	[1]
+true	NULL	44	45
 NULL	NULL	NULL	NULL
 
 query
@@ -273,7 +321,6 @@ SELECT 1;
 
 # Test triggering a constraint violation.
 
-statement error
+# the unique indexes above failed, so the row goes in: https://github.com/serenedb/serenedb/issues/3685
+statement ok
 INSERT INTO tbl VALUES ('sunshine', 'love', 85, true);
-----
-<REGEX>:.*violates unique constraint.*

@@ -40,10 +40,10 @@
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/bitset_of.hpp>
 #include <iresearch/search/queries/multiterm_state.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
 #include <random>
@@ -220,9 +220,6 @@ class TermsIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _terms->keys[_next - 1]; }
   bool next() final { return _next++ < _terms->keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -251,16 +248,13 @@ class TermsIterator : public irs::TermOnlyIterator {
 class TermsReader final : public irs::BasicTermReader {
  public:
   TermsReader(const Terms& terms, Ladder ladder, bool ranges) noexcept
-    : _terms{&terms}, _ranges{ranges} {
+    : _it{terms}, _ranges{ranges} {
     key_width = ladder == Ladder::Adaptive
                   ? static_cast<uint32_t>(terms.keys.front().size())
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, TermsIterator>(
-      *_terms);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
     return {.index_features =
@@ -268,7 +262,7 @@ class TermsReader final : public irs::BasicTermReader {
   }
 
  private:
-  const Terms* _terms;
+  mutable TermsIterator _it;
   bool _ranges;
 };
 
@@ -281,7 +275,7 @@ struct WrittenIndex {
 
 WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
                    bool ranges, uint64_t rows) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, irs::FileName(kSegment)};
   irs::FlushState state{
@@ -316,7 +310,7 @@ struct Bytes {
 };
 
 Bytes BytesOf(std::string_view root) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   Bytes bytes;
   fs.ListFiles(std::string{root},
@@ -450,9 +444,9 @@ double Levels(const Data& data) {
 
 irs::TermPostings::ptr OpenDocs(const Data& data,
                                 const irs::PostingMeta& meta) {
-  return data.fields->Postings().Postings(data.field->meta().index_features,
-                                          irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds());
+  auto docs = irs::OpenPostings(*data.field, irs::IndexFeatures::None);
+  docs->Reset(meta);
+  return docs;
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -531,7 +525,7 @@ void Prepare(Data& data, const Shape& shape,
   data.root = path.string();
   const auto written =
     Write(data.root, data.terms, data.ladder, true, data.rows);
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   auto meta = irs::ParseSegmentBody(
     db, written.files,
@@ -632,8 +626,7 @@ void Build(benchmark::State& state, const Shape& shape, Ladder ladder) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& fs =
-    duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
+  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
   for (auto _ : state) {
     auto root = MemoryRoot();
     Write(root, data.terms, ladder, true, data.rows);

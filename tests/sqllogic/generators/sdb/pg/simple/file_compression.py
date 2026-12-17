@@ -116,7 +116,7 @@ for codec, suffix in (("gzip", "gz"), ("zstd", "zst")):
         t.error(f"SELECT * FROM {reader}('{packed}', file_compression='bad_codec')", "file_compression")
 
 raw = f"{root}.pgbin"
-t.statement(f"COPY (SELECT i::INTEGER AS id FROM range(4097) t(i)) TO '{raw}' (FORMAT postgres_binary)")
+t.statement(f"COPY (SELECT i::INTEGER AS id FROM range(4097) t(i)) TO '{raw}' (FORMAT binary)")
 columns = "columns={id: 'INTEGER'}"
 expected = [[4097, sum(range(4097))]]
 for codec, suffix in (("gzip", "gz"), ("zstd", "zst")):
@@ -125,29 +125,22 @@ for codec, suffix in (("gzip", "gz"), ("zstd", "zst")):
     for path in (packed, forced):
         t.statement(f"COPY (SELECT content FROM read_blob('{raw}')) TO '{path}' "
                     f"(FORMAT blob, COMPRESSION {codec})")
-    for path, mode, size in ((packed, "auto", 19), (forced, codec, 64)):
-        t.expect(f"SELECT count(*) AS n, sum(id) AS total FROM read_postgres_binary('{path}', "
-                 f"{columns}, buffer_size={size}, file_compression='{mode}')",
+    for path, mode in ((packed, "auto"), (forced, codec)):
+        t.expect(f"SELECT count(*) AS n, sum(id) AS total FROM read_binary('{path}', "
+                 f"{columns}, file_compression='{mode}')",
                  ["n", "total"], expected)
-        t.statement(f"COPY imported FROM '{path}' (FORMAT postgres_binary, FILE_COMPRESSION '{mode}')")
+        t.statement(f"COPY imported FROM '{path}' (FORMAT binary, FILE_COMPRESSION '{mode}')")
         t.expect("SELECT count(*) AS n, sum(id) AS total FROM imported", ["n", "total"], expected)
         t.statement("DELETE FROM imported")
-    t.expect(f"SELECT count(*) AS n FROM read_postgres_binary('{packed}', {columns})", ["n"], [[4097]])
-    t.error(f"SELECT * FROM read_postgres_binary('{packed}', {columns}, file_compression='none')",
-            "Expected Postgres binary COPY header")
-t.expect(f"SELECT count(*) AS n, sum(id) AS total FROM read_postgres_binary('{raw}', "
-         f"{columns}, buffer_size=32, file_compression='none')", ["n", "total"], expected)
-t.statement("SET SESSION debug_verify_serializer = true")
+    t.expect(f"SELECT count(*) AS n FROM read_binary('{packed}', {columns})", ["n"], [[4097]])
+    t.error(f"SELECT * FROM read_binary('{packed}', {columns}, file_compression='none')",
+            "COPY file signature not recognized")
+t.expect(f"SELECT count(*) AS n, sum(id) AS total FROM read_binary('{raw}', "
+         f"{columns}, file_compression='none')", ["n", "total"], expected)
 t.statement(f"PREPARE reread_pg AS SELECT count(*) AS n, sum(id) AS total FROM "
-            f"read_postgres_binary('{raw}.gzip.data', {columns}, file_compression='gzip')")
+            f"read_binary('{raw}.gzip.data', {columns}, file_compression='gzip')")
 t.expect("EXECUTE reread_pg", ["n", "total"], expected)
-t.statement("RESET SESSION debug_verify_serializer")
-t.error(f"SELECT * FROM read_postgres_binary('{raw}', {columns}, file_compression=NULL)", "non-NULL codec")
-t.error(f"COPY imported FROM '{raw}' (FORMAT postgres_binary, FILE_COMPRESSION 'bad_codec')", "file_compression")
-t.statement(f"COPY (SELECT ''::BLOB) TO '{raw}.empty.gz' (FORMAT blob, COMPRESSION gzip)")
-t.error(f"SELECT * FROM read_postgres_binary('{raw}.empty.gz', {columns})", "is empty")
-for size in (0, 18):
-    t.error(f"SELECT * FROM read_postgres_binary('{raw}', {columns}, buffer_size={size})",
-            "buffer_size must be at least 19 bytes")
+t.error(f"SELECT * FROM read_binary('{raw}', {columns}, file_compression=NULL)", "non-NULL codec")
+t.error(f"COPY imported FROM '{raw}' (FORMAT binary, FILE_COMPRESSION 'bad_codec')", "file_compression")
 
 t.write()

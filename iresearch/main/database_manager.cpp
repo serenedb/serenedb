@@ -83,10 +83,7 @@ bool DatabaseManager::IsReservedName(const Identifier &name) const {
 
 std::shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &context, AttachInfo &info,
                                                              AttachOptions &options) {
-	// a storage extension named by an explicit TYPE interprets the path itself (e.g. as a connection URI)
-	// so a remote-looking path only implies a remote file (read-only) otherwise
-	bool explicit_storage_type = !options.db_type.empty() && !absl::EqualsIgnoreCase(options.db_type, "duckdb");
-	if (!explicit_storage_type && FileSystem::IsRemoteFile(info.path)) {
+	if (options.db_type.empty() && FileSystem::IsRemoteFile(info.path)) {
 		if (options.access_mode == AccessMode::AUTOMATIC) {
 			// Attaching of remote files gets bumped to READ_ONLY
 			// This is due to the fact that on most (all?) remote files writes to DB are not available
@@ -208,7 +205,7 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 	attached_db->OnDetach(context);
 
 	// DetachInternal removes the AttachedDatabase from the list of databases that can be referenced.
-	AttachedDatabase::InvokeCloseIfLastReference(attached_db, context);
+	attached_db.reset();
 
 	// Tear down the owned external resource last (runs SQL): the detach itself is complete either way,
 	// and a teardown failure surfaces with instructions to retry it manually.
@@ -369,11 +366,6 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, Attach
 	}
 }
 
-idx_t DatabaseManager::ApproxDatabaseCount() {
-	absl::MutexLock guard(databases_lock);
-	return databases.size();
-}
-
 std::vector<std::string> DatabaseManager::GetAttachedDatabasePaths() {
 	std::vector<std::string> result;
 	absl::MutexLock guard(databases_lock);
@@ -394,12 +386,6 @@ std::vector<std::string> DatabaseManager::GetAttachedDatabasePaths() {
 
 void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, const DBConfig &config,
                                       AttachOptions &options) {
-	// Test if the database is a DuckDB database file.
-	if (absl::EqualsIgnoreCase(options.db_type, "duckdb")) {
-		options.db_type = "";
-		return;
-	}
-
 	// Try to extract the database type from the path.
 	if (options.db_type.empty()) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -410,7 +396,7 @@ void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, 
 		return;
 	}
 
-	if (!StorageExtension::Find(config, options.db_type)) {
+	if (!StorageExtension::Find(options.db_type)) {
 		throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
 	}
 }

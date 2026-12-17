@@ -17,7 +17,9 @@ namespace duckdb {
 //! The BoundCastExpression has been moved to a function expression (the __cast scalar function).
 //! This class exists only as a set of helper methods.
 struct BoundCastExpression {
-	//! Whether or not the given expression is a bound cast (a function expression of type OPERATOR_CAST)
+	//! Whether or not the given expression is a bound cast (a function expression of type OPERATOR_CAST) that callers
+	//! may look through: a cast to a domain, bound with the casts of the context, checks the values it converts, so it
+	//! is not one
 	static bool IsCast(const Expression &expr);
 
 	//! Create a bound cast function expression around the given child using the provided bound cast

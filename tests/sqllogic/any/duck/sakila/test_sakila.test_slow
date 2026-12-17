@@ -1,13 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3088
 show-column-names false
 
 control substitution on
 
 # description: Run Sakila test queries
 
+# a bare numeric is DECIMAL(18,3) in DuckDB and DECIMAL(38,10) in serened, so DuckDB's width is spelled out
 statement ok
 CREATE TABLE actor (
-    actor_id numeric NOT NULL,
+    actor_id numeric(18,3) NOT NULL,
     first_name VARCHAR(45) NOT NULL,
     last_name VARCHAR(45) NOT NULL,
     last_update TIMESTAMP NOT NULL --,

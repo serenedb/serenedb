@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 # description: Test natural joins
 
 # create tables
@@ -119,13 +118,6 @@ select * from (select 42) tbl(a) natural join (select 42) tbl2(a)
 a
 42
 
-# uncorrelated scalar subquery
-query
-select (select * from (select 42) tbl(a) natural join (select 42) tbl2(a))
-----
-a
-42
-
 # Multiple 8-bit bitmasks
 query
 select *
@@ -138,24 +130,27 @@ a1	a2	a3	a4	a5	a6	a7	a8	a9	a10	a11
 42	43	44	45	46	47	48	49	50	51	52
 
 # error: duplicate table alias on both sides
+# serened words this error as DuckDB does
 statement error
 select (select * from (select 42) tbl(a) natural join (select 42) tbl(a))
 ----
-db error: ERROR: table name "tbl" specified more than once
+<REGEX>:.*(table name "tbl" specified more than once|Ambiguous reference to table "tbl").*
 
 
 statement ok
 DROP TABLE t1
 
 # column name appears more than once on left side of the natural join
+# serened words this error as DuckDB does
 statement error
 select * from (values (1)) t1(i) join (values (1)) t2(i) on (t1.i=t2.i) natural join (values (1)) t3(i);
 ----
-db error: ERROR: common column name "i" appears more than once in left table
+<REGEX>:.*(common column name "i" appears more than once in left table|Ambiguous reference to column name "i").*
 
 
 # column name appears more than once on right side of the natural join
+# serened words this error as DuckDB does
 statement error
 select * from (values (1)) t1(i) natural join ((values (1)) t2(i)  join (values (1)) t3(i) on (t2.i=t3.i))
 ----
-db error: ERROR: common column name "i" appears more than once in right table
+<REGEX>:.*(common column name "i" appears more than once in right table|Column name "i" is ambiguous: it exists more than once on right side of join).*

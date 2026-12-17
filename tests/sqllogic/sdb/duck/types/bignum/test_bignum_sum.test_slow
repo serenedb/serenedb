@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -22,12 +21,14 @@ mode unskip
 statement ok
 CALL dbgen(sf=1)
 
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
-select sum(l_orderkey::bignum) as l_orderkey from lineitem
+select sum(l_orderkey::bignum)::TEXT as l_orderkey from lineitem
 ----
 18005322964949
 
+# as above
 query
-select sum((select sum(l_orderkey::bignum) from lineitem)) from lineitem;
+select sum((select sum(l_orderkey::bignum) from lineitem))::TEXT from lineitem;
 ----
 108053814257096413035

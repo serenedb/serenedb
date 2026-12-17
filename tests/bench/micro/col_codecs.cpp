@@ -40,8 +40,8 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -84,9 +84,7 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Arm {
   const char* name;
@@ -215,7 +213,7 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     slot->reader = std::make_unique<irs::SegmentReader>(
       CsDb(),
       irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                   tracker.Written(0).Size(irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile), {},
                                    duckdb::MappedFileAccess::RANDOM),
       std::move(meta));
     slot->col = slot->reader->Column(kField);

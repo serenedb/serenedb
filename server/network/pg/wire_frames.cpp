@@ -20,45 +20,96 @@
 
 #include "network/pg/wire_frames.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
 #include <iresearch/common/number_text.hpp>
+#include <iresearch/common/swar.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/pg/copy_binary.hpp>
+#include <iresearch/pg/protocol.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/pg/wire.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <utility>
 #include <vector>
 
 #include "connector/duckdb_pg_text_copy.h"
 #include "pg/command_tag.h"
-#include "pg/copy_binary.h"
-#include "pg/protocol.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::network::pg {
 namespace {
 
-constexpr std::string_view kNull{"\0", 1};
+using irs::pg::kFrameHeader;
+using irs::pg::kFrameTag;
+using irs::pg::kInt16;
+using irs::pg::kInt32;
+using irs::pg::kNull;
+using irs::pg::WriteFrame;
 
-// Backend frame layout: [type:1][length:int32][body]. The int32 length counts
-// itself plus the body but never the type tag, so a length backpatch is
-// uncommitted-size - frame-start - kFrameTag.
-constexpr size_t kFrameTag = 1;  // leading message-type byte
-constexpr size_t kInt16 = 2;     // a big-endian int16 wire field
-constexpr size_t kInt32 = 4;     // a big-endian int32 wire field
-constexpr size_t kFrameHeader = kFrameTag + kInt32;  // type byte + length
+constexpr std::string_view kEscapedNul{"\\x00"};
 
 constexpr size_t kMaxShortMessage = 30000;
 constexpr size_t kMaxCopyColumns =
   (kMaxShortMessage - kInt32 - 1 - kInt16) / kInt16;
 
+bool HasNul(std::string_view value) {
+  const auto* data = value.data();
+  const auto size = value.size();
+  if (size > 2 * sizeof(uint64_t)) {
+    return value.find('\0') != std::string_view::npos;
+  }
+  if (size >= sizeof(uint64_t)) {
+    return (duckdb::SwarWord::MaybeZeroBytes(
+              absl::little_endian::Load64(data)) |
+            duckdb::SwarWord::MaybeZeroBytes(absl::little_endian::Load64(
+              data + size - sizeof(uint64_t)))) != 0;
+  }
+  if (size >= sizeof(uint32_t)) {
+    const uint64_t head = absl::little_endian::Load32(data);
+    const uint64_t tail =
+      absl::little_endian::Load32(data + size - sizeof(uint32_t));
+    return duckdb::SwarWord::MaybeZeroBytes(head | tail << 32) != 0;
+  }
+  return size != 0 && !(data[0] && data[size / 2] && data[size - 1]);
+}
+
+void WriteEscaped(message::Writer& w, std::string_view value) {
+  w.Write(kEscapedNul.size() * value.size(), [&](uint8_t* begin) {
+    auto* out = begin;
+    for (auto nul = value.find('\0'); nul != std::string_view::npos;
+         nul = value.find('\0')) {
+      out = absl::c_copy(value.substr(0, nul), out);
+      out = absl::c_copy(kEscapedNul, out);
+      value.remove_prefix(nul + 1);
+    }
+    return static_cast<size_t>(absl::c_copy(value, out) - begin);
+  });
+}
+
+IRS_FORCE_INLINE void WriteCString(message::Writer& w, std::string_view value) {
+  if (HasNul(value)) [[unlikely]] {
+    WriteEscaped(w, value);
+  } else {
+    w.Write(value);
+  }
+  w.Write(kNull);
+}
+
+template<typename... T>
+IRS_FORCE_INLINE void WriteBigEndian(message::Writer& w, T... values) {
+  auto* data = w.Alloc((sizeof(T) + ...));
+  ((absl::big_endian::Store(data, values), data += sizeof(T)), ...);
+}
+
 void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
   w.Write({&tag, 1});
-  w.Write(value);
-  w.Write(kNull);
+  WriteCString(w, value);
 }
 
 void WriteCopyResponse(message::Buffer& out, char type, bool binary,
@@ -85,31 +136,31 @@ void WriteCopyResponse(message::Buffer& out, char type, bool binary,
 }  // namespace
 
 void CheckCopyColumns(size_t columns) {
-  sdb::pg::CheckColumnCount(columns, kMaxCopyColumns);
+  irs::pg::CheckColumnCount(columns, kMaxCopyColumns);
 }
 
 void WriteDataChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    sdb::pg::ChunkSerializer& serializer,
-                    sdb::pg::SerializationContext& context, duckdb::idx_t begin,
+                    irs::pg::ChunkSerializer& serializer,
+                    irs::pg::SerializationContext& context, duckdb::idx_t begin,
                     duckdb::idx_t end) {
-  sdb::pg::CheckColumnCount(chunk.ColumnCount());
+  irs::pg::CheckColumnCount(chunk.ColumnCount());
   serializer.Write(out, context, chunk, begin, end,
                    {.tag = PQ_MSG_DATA_ROW, .field_count = true});
 }
 
 template<RowEncoding Encoding>
 void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    sdb::pg::ChunkSerializer& serializer,
-                    sdb::pg::SerializationContext& context,
+                    irs::pg::ChunkSerializer& serializer,
+                    irs::pg::SerializationContext& context,
                     bool binary_header) {
-  sdb::pg::CheckColumnCount(chunk.ColumnCount());
+  irs::pg::CheckColumnCount(chunk.ColumnCount());
   if constexpr (Encoding == RowEncoding::CopyBinary) {
     serializer.Write(
       out, context, chunk, 0, chunk.size(),
       {
         .tag = PQ_MSG_COPY_DATA,
         .field_count = true,
-        .first = binary_header ? sdb::pg::kPgCopyHeader : std::string_view{},
+        .first = binary_header ? irs::pg::kPgCopyHeader : std::string_view{},
       });
   } else {
     static_assert(Encoding == RowEncoding::CopyText,
@@ -124,11 +175,11 @@ void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
 }
 
 template void WriteCopyChunk<RowEncoding::CopyBinary>(
-  message::Buffer&, const duckdb::DataChunk&, sdb::pg::ChunkSerializer&,
-  sdb::pg::SerializationContext&, bool);
+  message::Buffer&, const duckdb::DataChunk&, irs::pg::ChunkSerializer&,
+  irs::pg::SerializationContext&, bool);
 template void WriteCopyChunk<RowEncoding::CopyText>(
-  message::Buffer&, const duckdb::DataChunk&, sdb::pg::ChunkSerializer&,
-  sdb::pg::SerializationContext&, bool);
+  message::Buffer&, const duckdb::DataChunk&, irs::pg::ChunkSerializer&,
+  irs::pg::SerializationContext&, bool);
 
 void WriteCopyOutResponse(message::Buffer& out, bool binary, size_t columns) {
   WriteCopyResponse(out, PQ_MSG_COPY_OUT_RESPONSE, binary, columns);
@@ -147,8 +198,8 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first) {
   prefix[0] = PQ_MSG_COPY_DATA;
   absl::big_endian::Store32(prefix + kFrameTag,
                             absl::big_endian::Load32(frame + kFrameTag) +
-                              sdb::pg::kPgCopyHeader.size());
-  w.Write(sdb::pg::kPgCopyHeader);
+                              irs::pg::kPgCopyHeader.size());
+  w.Write(irs::pg::kPgCopyHeader);
   w.Commit(false);
   head.SetBegin(head.GetBegin() + kFrameHeader);
   first.bytes -= kFrameHeader;
@@ -156,259 +207,100 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first) {
 
 void WriteCopyHeader(message::Buffer& out,
                      std::span<const duckdb::Identifier> names,
-                     sdb::pg::SerializationContext& context,
+                     irs::pg::SerializationContext& context,
                      const duckdb::CopyFormatOptions& options) {
-  message::Writer w{out};
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader);
-  auto* const writer = std::exchange(context.writer, &w);
-  sdb::connector::SerializeCopyHeader(context, options, names);
-  context.writer = writer;
-  prefix[0] = PQ_MSG_COPY_DATA;
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  w.Commit(false);
+  WriteFrame(out, PQ_MSG_COPY_DATA, [&](message::Writer& w) {
+    auto* const writer = std::exchange(context.writer, &w);
+    sdb::connector::SerializeCopyHeader(context, options, names);
+    context.writer = writer;
+  });
 }
 
 void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header) {
-  message::Writer w{out};
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader);
-  if (binary_header) {
-    w.Write(sdb::pg::kPgCopyHeader);
-  }
-  absl::big_endian::Store16(w.Alloc(kInt16), sdb::pg::kPgCopyTrailer);
-  prefix[0] = PQ_MSG_COPY_DATA;
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  w.Commit(false);
-}
-
-void WriteCopyDone(message::Buffer& out) {
-  message::Writer w{out};
-  auto* data = w.Alloc(kFrameHeader);
-  data[0] = PQ_MSG_COPY_DONE;
-  absl::big_endian::Store32(data + kFrameTag, kInt32);
-  w.Commit(false);
-}
-
-namespace {
-
-template<typename Body>
-void WriteFrame(message::Buffer& out, char type, Body&& body) {
-  message::Writer w{out};
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader);
-  std::forward<Body>(body)(w);
-  prefix[0] = static_cast<uint8_t>(type);
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  w.Commit(false);
-}
-
-template<typename Body>
-void WriteUntypedFrame(message::Buffer& out, Body&& body) {
-  message::Writer w{out};
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kInt32);
-  std::forward<Body>(body)(w);
-  absl::big_endian::Store32(prefix, static_cast<int32_t>(w.Written() - start));
-  w.Commit(false);
-}
-
-}  // namespace
-
-void WriteSslRequest(message::Buffer& out) {
-  WriteUntypedFrame(out, [](message::Writer& w) {
-    absl::big_endian::Store32(w.Alloc(kInt32), NEGOTIATE_SSL_CODE);
-  });
-}
-
-void WriteStartupMessage(
-  message::Buffer& out,
-  std::span<const std::pair<std::string_view, std::string_view>> parameters) {
-  WriteUntypedFrame(out, [&](message::Writer& w) {
-    absl::big_endian::Store32(w.Alloc(kInt32), PG_PROTOCOL_LATEST);
-    for (const auto& [name, value] : parameters) {
-      w.Write(name);
-      w.Write(kNull);
-      w.Write(value);
-      w.Write(kNull);
+  WriteFrame(out, PQ_MSG_COPY_DATA, [&](message::Writer& w) {
+    if (binary_header) {
+      w.Write(irs::pg::kPgCopyHeader);
     }
-    w.Write(kNull);
+    absl::big_endian::Store16(w.Alloc(kInt16), irs::pg::kPgCopyTrailer);
   });
-}
-
-void WriteQuery(message::Buffer& out, std::string_view query) {
-  WriteFrame(out, PQ_MSG_QUERY, [&](message::Writer& w) {
-    w.Write(query);
-    w.Write(kNull);
-  });
-}
-
-void WritePasswordMessage(message::Buffer& out, std::string_view password) {
-  WriteFrame(out, PQ_MSG_PASSWORD_MESSAGE, [&](message::Writer& w) {
-    w.Write(password);
-    w.Write(kNull);
-  });
-}
-
-void WriteSaslInitialResponse(message::Buffer& out, std::string_view mechanism,
-                              std::string_view data) {
-  WriteFrame(out, PQ_MSG_SASL_INITIAL_RESPONSE, [&](message::Writer& w) {
-    w.Write(mechanism);
-    w.Write(kNull);
-    absl::big_endian::Store32(w.Alloc(kInt32),
-                              static_cast<int32_t>(data.size()));
-    w.Write(data);
-  });
-}
-
-void WriteSaslResponse(message::Buffer& out, std::string_view data) {
-  WriteFrame(out, PQ_MSG_SASL_RESPONSE,
-             [&](message::Writer& w) { w.Write(data); });
-}
-
-void WriteCopyData(message::Buffer& out, std::string_view data) {
-  WriteFrame(out, PQ_MSG_COPY_DATA, [&](message::Writer& w) { w.Write(data); });
 }
 
 void WriteParameterStatus(message::Buffer& out, std::string_view name,
                           std::string_view value) {
-  message::Writer w{out};
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader);
-  w.Write(name);
-  w.Write(kNull);
-  w.Write(value);
-  w.Write(kNull);
-  prefix[0] = PQ_MSG_PARAMETER_STATUS;
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  w.Commit(false);
+  WriteFrame(out, PQ_MSG_PARAMETER_STATUS, [&](message::Writer& w) {
+    WriteCString(w, name);
+    WriteCString(w, value);
+  });
 }
 
 void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::LogicalType> types,
                          std::span<const duckdb::Identifier> names,
-                         std::span<const sdb::pg::VarFormat> formats) {
-  sdb::pg::CheckColumnCount(types.size());
-  message::Writer w{out};
+                         std::span<const irs::pg::VarFormat> formats) {
+  irs::pg::CheckColumnCount(types.size());
   const auto num_fields = static_cast<uint16_t>(types.size());
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader + kInt16);
   const auto default_format =
-    formats.empty() ? sdb::pg::VarFormat::Text : formats[0];
-  for (uint16_t i = 0; i < num_fields; ++i) {
-    w.Write(names[i].GetIdentifierName());
-    w.Write(kNull);
-    absl::big_endian::Store32(w.Alloc(kInt32), 0);
-    absl::big_endian::Store16(w.Alloc(kInt16), 0);
-    const auto type_info = sdb::pg::Logical2Pg(types[i]);
-    absl::big_endian::Store32(w.Alloc(kInt32), sdb::pg::WireOid(type_info.oid));
-    absl::big_endian::Store16(w.Alloc(kInt16), type_info.typlen);
-    absl::big_endian::Store32(w.Alloc(kInt32), type_info.typmod);
-    const auto format = i < formats.size() ? formats[i] : default_format;
-    absl::big_endian::Store16(w.Alloc(kInt16), std::to_underlying(format));
-  }
-  prefix[0] = PQ_MSG_ROW_DESCRIPTION;
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  absl::big_endian::Store16(prefix + kFrameHeader, num_fields);
-  w.Commit(false);
+    formats.empty() ? irs::pg::VarFormat::Text : formats[0];
+  WriteFrame(out, PQ_MSG_ROW_DESCRIPTION, [&](message::Writer& w) {
+    absl::big_endian::Store16(w.Alloc(kInt16), num_fields);
+    for (uint16_t i = 0; i < num_fields; ++i) {
+      WriteCString(w, names[i].GetIdentifierName());
+      const auto type_info = irs::pg::Logical2Pg(types[i]);
+      const auto format = i < formats.size() ? formats[i] : default_format;
+      WriteBigEndian(w, uint32_t{0}, int16_t{0},
+                     irs::pg::WireOid(type_info.oid), type_info.typlen,
+                     type_info.typmod, std::to_underlying(format));
+    }
+  });
 }
 
 void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
                           uint64_t rows) {
-  message::Writer w{out};
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader);
-  w.Write(tag.tag);
-  if (tag.rowcount) {
-    // PG appends the affected/returned count straight into the frame: " 0 <n>"
-    // for INSERT (the legacy oid field, always 0), " <n>" for the rest.
-    w.Write(sdb::pg::kIntStrMaxLen + 3, [&](auto* data) {
-      char* buf = reinterpret_cast<char*>(data);
-      char* ptr = buf;
-      *ptr++ = ' ';
-      if (tag.effective_type == duckdb::StatementType::INSERT_STATEMENT) {
-        *ptr++ = '0';
+  WriteFrame(out, PQ_MSG_COMMAND_COMPLETE, [&](message::Writer& w) {
+    w.Write(tag.tag);
+    if (tag.rowcount) {
+      // PG appends the affected/returned count straight into the frame:
+      // " 0 <n>" for INSERT (the legacy oid field, always 0), " <n>" for the
+      // rest.
+      w.Write(irs::pg::kIntStrMaxLen + 3, [&](auto* data) {
+        char* buf = reinterpret_cast<char*>(data);
+        char* ptr = buf;
         *ptr++ = ' ';
-      }
-      ptr = duckdb::NumberText::WriteUnsigned(rows, ptr);
-      return static_cast<size_t>(ptr - buf);
-    });
-  }
-  w.Write(kNull);
-  prefix[0] = PQ_MSG_COMMAND_COMPLETE;
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  w.Commit(false);
+        if (tag.effective_type == duckdb::StatementType::INSERT_STATEMENT) {
+          *ptr++ = '0';
+          *ptr++ = ' ';
+        }
+        ptr = duckdb::NumberText::WriteUnsigned(rows, ptr);
+        return static_cast<size_t>(ptr - buf);
+      });
+    }
+    w.Write(kNull);
+  });
 }
 
 void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
                      const irs::pg::SqlErrorData& data) {
-  message::Writer w{out};
-  char sql_state[sdb::pg::kSqlStateSize];
-  sdb::pg::UnpackSqlState(sql_state, data.errcode);
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader);
-  WriteNoticeField(w, 'S', severity);
-  WriteNoticeField(w, 'V', severity);
-  WriteNoticeField(w, 'C', {sql_state, sdb::pg::kSqlStateSize});
-  WriteNoticeField(w, 'M', data.errmsg);
-  if (!data.errdetail.empty()) {
-    WriteNoticeField(w, 'D', data.errdetail);
-  }
-  if (!data.errhint.empty()) {
-    WriteNoticeField(w, 'H', data.errhint);
-  }
-  if (!data.context.empty()) {
-    WriteNoticeField(w, 'W', data.context);
-  }
-  if (data.cursorpos > 0) {
-    WriteNoticeField(w, 'P', absl::StrCat(data.cursorpos));
-  }
-  w.Write(kNull);
-  prefix[0] = static_cast<uint8_t>(type);
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  w.Commit(false);
-}
-
-irs::pg::SqlErrorData ParseErrorResponse(std::string_view body) {
-  irs::pg::SqlErrorData error;
-  error.errcode = ERRCODE_INTERNAL_ERROR;
-  while (body.size() > 1) {
-    const char field = body.front();
-    body.remove_prefix(1);
-    const auto end = body.find('\0');
-    const auto value = body.substr(0, end);
-    body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
-    switch (field) {
-      case 'C':
-        if (value.size() == 5) {
-          error.errcode =
-            MAKE_SQLSTATE(value[0], value[1], value[2], value[3], value[4]);
-        }
-        break;
-      case 'M':
-        error.errmsg = value;
-        break;
-      case 'D':
-        error.errdetail = value;
-        break;
-      case 'H':
-        error.errhint = value;
-        break;
-      case 'W':
-        error.context = value;
-        break;
-      default:
-        break;
+  char sql_state[irs::pg::kSqlStateSize];
+  irs::pg::UnpackSqlState(sql_state, data.errcode);
+  WriteFrame(out, type, [&](message::Writer& w) {
+    WriteNoticeField(w, 'S', severity);
+    WriteNoticeField(w, 'V', severity);
+    WriteNoticeField(w, 'C', {sql_state, irs::pg::kSqlStateSize});
+    WriteNoticeField(w, 'M', data.errmsg);
+    if (!data.errdetail.empty()) {
+      WriteNoticeField(w, 'D', data.errdetail);
     }
-  }
-  return error;
+    if (!data.errhint.empty()) {
+      WriteNoticeField(w, 'H', data.errhint);
+    }
+    if (!data.context.empty()) {
+      WriteNoticeField(w, 'W', data.context);
+    }
+    if (data.cursorpos > 0) {
+      WriteNoticeField(w, 'P', absl::StrCat(data.cursorpos));
+    }
+    w.Write(kNull);
+  });
 }
 
 void WriteErrorResponse(message::Buffer& out,
@@ -429,17 +321,9 @@ void WriteNoticeResponse(message::Buffer& out,
     notice);
 }
 
-void WriteEmptyFrame(message::Buffer& out, char type) {
-  message::Writer w{out};
-  auto* data = w.Alloc(kFrameHeader);
-  data[0] = static_cast<uint8_t>(type);
-  absl::big_endian::Store32(data + kFrameTag, kInt32);
-  w.Commit(false);
-}
-
 void WriteParameterDescription(message::Buffer& out,
                                std::span<const uint64_t> oids) {
-  sdb::pg::CheckParameterCount(oids.size());
+  irs::pg::CheckParameterCount(oids.size());
   message::Writer w{out};
   const auto count = static_cast<uint16_t>(oids.size());
   auto* prefix = w.Alloc(kFrameHeader + kInt16);
@@ -448,7 +332,7 @@ void WriteParameterDescription(message::Buffer& out,
     prefix + kFrameTag, static_cast<int32_t>(kInt32 + kInt16 + kInt32 * count));
   absl::big_endian::Store16(prefix + kFrameHeader, count);
   for (const auto oid : oids) {
-    absl::big_endian::Store32(w.Alloc(kInt32), sdb::pg::WireOid(oid));
+    absl::big_endian::Store32(w.Alloc(kInt32), irs::pg::WireOid(oid));
   }
   w.Commit(false);
 }
@@ -482,20 +366,13 @@ void WriteReadyForQuery(message::Buffer& out, char txn_status) {
 void WriteNegotiateProtocolVersion(
   message::Buffer& out, int32_t protocol_version,
   std::span<const std::string> unrecognized_options) {
-  message::Writer w{out};
-  const auto start = w.Written();
-  auto* prefix = w.Alloc(kFrameHeader + kInt32);
-  absl::big_endian::Store32(prefix + kFrameHeader, protocol_version);
-  absl::big_endian::Store32(w.Alloc(kInt32),
-                            static_cast<int32_t>(unrecognized_options.size()));
-  for (const auto& option : unrecognized_options) {
-    w.Write(option);
-    w.Write(kNull);
-  }
-  prefix[0] = PQ_MSG_NEGOTIATE_PROTOCOL_VERSION;
-  absl::big_endian::Store32(
-    prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
-  w.Commit(false);
+  WriteFrame(out, PQ_MSG_NEGOTIATE_PROTOCOL_VERSION, [&](message::Writer& w) {
+    WriteBigEndian(w, protocol_version,
+                   static_cast<int32_t>(unrecognized_options.size()));
+    for (const auto& option : unrecognized_options) {
+      WriteCString(w, option);
+    }
+  });
 }
 
 }  // namespace sdb::network::pg

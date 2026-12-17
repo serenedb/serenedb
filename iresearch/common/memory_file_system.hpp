@@ -71,7 +71,8 @@ public:
 	std::string PathSeparator(const std::string &path) override;
 
 	//! Null for a heap or compacted file
-	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path) override;
+	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
+	                                    optional_ptr<const WrittenFile> written = nullptr) override;
 	std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override;
 	void Compact(const std::vector<std::string> &paths) override;
 	void AddFile(const std::string &path, data_ptr_t data, idx_t size);

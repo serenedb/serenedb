@@ -1,8 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 control comparemode duckdb
 
 # description: Test preserve_identifier_case setting
+
+# serened lowercases unquoted names by default, as PostgreSQL does, so this part sets preserve_case
+statement ok
+SET preserve_identifier_case TO 'preserve_case';
 
 # 'preserve_case' keeps the case as written
 statement ok

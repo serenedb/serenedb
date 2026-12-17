@@ -228,6 +228,8 @@ private:
 
 	//! The last pending execution result (if any)
 	QueryResultState execution_result;
+	bool caller_drives = false;
+	bool driver_only = false;
 	//! The current task in process (if any)
 	std::shared_ptr<Task> task;
 	//! Driver-bypass slot (TrySubmitInlineTask). Own lock: submission happens
@@ -236,11 +238,10 @@ private:
 	absl::Mutex inline_task_lock;
 	std::shared_ptr<Task> inline_task;
 	std::vector<std::thread::id> drivers;
-	bool caller_drives = false;
-	bool driver_only = false;
 
 	//! Task that have been descheduled
 	reference_map_t<Task, std::shared_ptr<Task>> to_be_rescheduled_tasks;
+	reference_map_t<Task, std::shared_ptr<Task>> rescheduled_early;
 
 	//! Currently alive executor tasks
 	std::atomic<idx_t> executor_tasks;

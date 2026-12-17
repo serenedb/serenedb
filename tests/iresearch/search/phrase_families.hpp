@@ -27,6 +27,7 @@
 #include <functional>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -37,7 +38,6 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/top/root.hpp>
 #include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <map>
 #include <span>
@@ -137,8 +137,7 @@ class FamilyIndex {
 
   std::map<irs::doc_id_t, irs::score_t> ScoresBy(
     const irs::Scorer& scorer, const irs::Filter& filter) const {
-    MaxMemoryCounter counter;
-    PreparedFilter prepared{filter, _reader, &scorer, counter};
+    PreparedFilter prepared{filter, _reader, &scorer};
     std::map<irs::doc_id_t, irs::score_t> out;
     for (size_t i = 0; i != prepared.size(); ++i) {
       irs::ColumnArgsFetcher fetcher;
@@ -200,8 +199,7 @@ class FamilyIndex {
       }
     }
 
-    MaxMemoryCounter counter;
-    PreparedFilter prepared{filter, _reader, &scorer, counter};
+    PreparedFilter prepared{filter, _reader, &scorer};
     for (size_t i = 0; i != prepared.size(); ++i) {
       const auto* query = prepared.Query(i);
       if (!query || irs::QueryBuilder::IsEmpty(*query)) {
@@ -279,8 +277,7 @@ class FamilyIndex {
  protected:
   void Open() { _reader = _dir.Read(); }
 
-  IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
-                TestEnv::MemoryRoot()};
+  IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
  private:
   irs::doc_id_t End(size_t segment) const {

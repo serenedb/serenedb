@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: Test JSON sqlite tests
@@ -20,12 +19,12 @@ SELECT count(*) FROM j1 WHERE json_type(x) IN ('OBJECT','ARRAY');
 ----
 4
 
+# serened's json_extract keeps the number 34.5e+6 as written, as DuckDB's own test expects, so no array differs from its text
 query
   SELECT x FROM j1
    WHERE json_extract(x,'$')<>x
      AND json_type(x) IN ('OBJECT','ARRAY');
 ----
-[true,false,null,123,-234,34.5e+6,{},[]]
 
 statement ok
 CREATE TABLE j2(id INTEGER PRIMARY KEY, json VARCHAR, src VARCHAR);

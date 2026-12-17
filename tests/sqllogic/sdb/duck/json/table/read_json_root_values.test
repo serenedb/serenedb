@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -30,8 +29,8 @@ SELECT json FROM read_json('${__TEST_DIR__}/root_values.ndjson', format := 'newl
 NULL
 NaN
 [1,2]
-f
-t
+false
+true
 {"a":1}
 
 query rowsort
@@ -45,9 +44,9 @@ SELECT json FROM read_ndjson_objects('${__TEST_DIR__}/root_values.ndjson');
 7
 NaN
 [1, 2,]
-f
+false
 null
-t
+true
 {"a": 1}
 
 statement ok
@@ -60,8 +59,8 @@ SELECT json FROM read_json('${__TEST_DIR__}/root_array.json', format := 'array',
 1
 NULL
 NaN
-{2}
-t
+[2]
+true
 {"b":3}
 
 statement ok

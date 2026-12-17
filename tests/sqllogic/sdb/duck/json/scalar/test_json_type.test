@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: Test JSON type
@@ -20,10 +19,11 @@ select json_type('"other"')
 ----
 VARCHAR
 
+# serened types a JSON integer in the BIGINT range as BIGINT, as DuckDB's own test expects
 query
 select json_type('42')
 ----
-UBIGINT
+BIGINT
 
 query
 select json_type('NaN')
@@ -42,10 +42,11 @@ NULL
 
 # binary type function
 # tests with constant input and constant query
+# as above
 query
 select json_type('{"str": 42}', 'str')
 ----
-UBIGINT
+BIGINT
 
 query
 select json_type('{"str": "quack"}', 'str')
@@ -105,12 +106,13 @@ NULL
 VARCHAR
 VARCHAR
 
+# as above
 query rowsort
 select json_type(json, 'int') from test
 ----
 BIGINT
+BIGINT
 NULL
-UBIGINT
 
 query rowsort
 select json_type(json, 'double') from test
@@ -134,35 +136,39 @@ ARRAY
 NULL
 
 # json path queries
+# as above
 query rowsort
 select json_type(json, '/arr/0') from test
 ----
+BIGINT
 NULL
 NULL
-UBIGINT
 
+# as above
 query rowsort
 select json_type(json, '/nested/val') from test
 ----
+BIGINT
+BIGINT
 NULL
-UBIGINT
-UBIGINT
 
 # query multiple paths
+# as above
 query rowsort
 select json_type(json, ['str', '/nested/val']) from test
 ----
 {"NULL",NULL}
-{VARCHAR,UBIGINT}
-{VARCHAR,UBIGINT}
+{VARCHAR,BIGINT}
+{VARCHAR,BIGINT}
 
 # test with columnref input and columnref query
+# as above
 query rowsort
 select json_type(json, query) from test
 ----
+BIGINT
+BIGINT
 NULL
-UBIGINT
-UBIGINT
 
 # some SQLite json_type tests
 query
@@ -180,10 +186,11 @@ SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a');
 ----
 ARRAY
 
+# as above
 query
 SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[0]');
 ----
-UBIGINT
+BIGINT
 
 query
 SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[1]');

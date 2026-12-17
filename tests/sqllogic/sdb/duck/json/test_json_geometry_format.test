@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -39,10 +38,11 @@ SELECT to_json(['POINT(1 2)'::GEOMETRY, NULL::GEOMETRY]);
 ----
 [{"type":"Point","coordinates":[1.0,2.0]},null]
 
+# serened writes a GEOMETRY inside a tuple as GeoJSON, as DuckDB's own test expects
 query
 SELECT to_json(row(1, 'POINT(3 4)'::GEOMETRY));
 ----
-[1,"POINT (3 4)"]
+[1,{"type":"Point","coordinates":[3.0,4.0]}]
 
 query
 SELECT json_object('g', 'LINESTRING(0 0, 1 1)'::GEOMETRY);

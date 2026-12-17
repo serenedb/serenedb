@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -33,20 +32,23 @@ select json_structure('{"id":9223372036854775808}')
 ----
 {"id":"UBIGINT"}
 
+# serened types a JSON integer in the BIGINT range as BIGINT, as DuckDB's own test expects
 query
 select json_structure('{"id":42}')
 ----
-{"id":"UBIGINT"}
+{"id":"BIGINT"}
 
+# as above
 query
 select json_type('42'), json_type('-42'), json_type('9223372036854775807'), json_type('9223372036854775808')
 ----
-UBIGINT	BIGINT	UBIGINT	UBIGINT
+BIGINT	BIGINT	BIGINT	UBIGINT
 
+# as above
 query
 select json_structure('[42, -5]')
 ----
-["HUGEINT"]
+["BIGINT"]
 
 # small positive integers should still be BIGINT from read_json
 statement ok

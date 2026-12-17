@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -27,6 +26,16 @@ SET threads=2
 # let's do 50k to be safe
 statement ok
 copy (select 42 this_is_a_very_long_field_name_yes_very_much_so from range(50000)) to '${__TEST_DIR__}/my_file.json' (array true)
+
+# the check below counts what this read leaves in serened's external file cache, so both run in this file
+query rowsort
+select * from read_json_auto('https://github.com/duckdb/duckdb-data/releases/download/v1.0/example_rn.ndjson');
+----
+1	O Brother, Where Art Thou?
+2	Home for the Holidays
+3	The Firm
+4	Broadcast News
+5	Raising Arizona
 
 # Verify the remote JSON file is in the cache
 query

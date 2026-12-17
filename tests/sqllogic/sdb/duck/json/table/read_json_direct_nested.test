@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -18,11 +17,12 @@ COPY (SELECT * FROM (VALUES
   ('{"id": 5, "s": {"b": "q\u0021\"", "j": [1, {"z": null}]}, "ls": [{"x": 3}]}')
 ) t(line)) TO '${__TEST_DIR__}/nested.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+# ll is read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold a ragged list
 query
-SELECT id, s, ls, ll FROM read_ndjson('${__TEST_DIR__}/nested.ndjson', columns := {id: 'BIGINT', s: 'STRUCT(a BIGINT, b VARCHAR, t TIMESTAMP, l INTEGER[], j JSON)', ls: 'STRUCT(x BIGINT, y DOUBLE[])[]', ll: 'INTEGER[][]'}) ORDER BY id;
+SELECT id, s, ls, ll::TEXT[] FROM read_ndjson('${__TEST_DIR__}/nested.ndjson', columns := {id: 'BIGINT', s: 'STRUCT(a BIGINT, b VARCHAR, t TIMESTAMP, l INTEGER[], j JSON)', ls: 'STRUCT(x BIGINT, y DOUBLE[])[]', ll: 'INTEGER[][]'}) ORDER BY id;
 ----
-1	(1,x,"2024-01-02 03:04:05","{1,2,3}","{""k"":[true]}")	{"(1,{1.5})","(2,{})"}	{{1},{2,3},{}}
-2	NULL	NULL	{{},NULL}
+1	(1,x,"2024-01-02 03:04:05","{1,2,3}","{""k"":[true]}")	{"(1,{1.5})","(2,{})"}	{[1],"[2, 3]",[]}
+2	NULL	NULL	{[],NULL}
 3	(,y,,,)	{NULL,"(,\\"{2.5,NULL}\\")"}	NULL
 4	(,,,,)	{}	NULL
 5	(,"q!""",,,"[1,{""z"":null}]")	{"(3,)"}	NULL
@@ -61,12 +61,13 @@ COPY (SELECT * FROM (VALUES
   ('{"s": {"b": "plain"}}')
 ) t(line)) TO '${__TEST_DIR__}/keys.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+# serened matches a key to a field name in any case (docs/data/formats/json.md), as DuckDB's own test expects
 query rowsort
 SELECT s.b FROM read_ndjson('${__TEST_DIR__}/keys.ndjson', columns := {s: 'STRUCT(b VARCHAR)'});
 ----
-NULL
 escaped
 plain
+upper
 
 # an unknown nested key is an error when every child is read, and is ignored when the struct is projected
 statement ok

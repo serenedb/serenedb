@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: from_json, json_transform and casts of JSON to structs and lists decode documents directly, with the results and errors of the node tree transform
@@ -119,10 +118,11 @@ SELECT from_json(NULL, '{"a": "INTEGER"}') IS NULL;
 ----
 t
 
+# serened matches a key to a field name in any case (docs/data/formats/json.md), as DuckDB's own test expects
 query
 SELECT from_json('{"A": 1}', '{"a": "INTEGER"}').a;
 ----
-NULL
+1
 
 query
 SELECT r.d, r.e, r.u FROM (SELECT from_json('{"d": 12.345, "e": "2024-01-02", "u": "00000000-0000-0000-0000-000000000001"}', '{"d": "DECIMAL(10,2)", "e": "DATE", "u": "UUID"}') AS r);
@@ -139,10 +139,11 @@ SELECT from_json('{"a": 99999999999}', '{"a": "INTEGER"}').a, from_json('{"a": "
 ----
 NULL	NULL
 
+# serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error
 SELECT json_transform_strict('{"a": 99999999999}', '{"a": "INTEGER"}');
 ----
-Invalid Input Error: Failed to cast value to numerical: 99999999999
+db error: ERROR: Could not convert string '99999999999' to INTEGER
 
 
 query
@@ -225,10 +226,11 @@ SELECT from_json('{"a": [1, 2', '{"a": ["INTEGER"]}');
 statement error Malformed JSON at byte 60 of input: unexpected end of data
 SELECT from_json('{"a": "unclosed string that is longer than thirty-two bytes}', '{"a": "VARCHAR"}');
 
+# serened's message names the literal it expected, as DuckDB's own test expects
 statement error
 SELECT from_json('{"a": {"x": tru}}', '{"a": "JSON"}');
 ----
-Invalid Input Error: Malformed JSON at byte 12 of input: invalid literal.  Input: "{"a": {"x": tru}}"
+db error: ERROR: Malformed JSON at byte 12 of input: invalid literal, expected 'true'.  Input: "{"a": {"x": tru}}"
 
 
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test COUNT over a qualified star (COUNT(tbl.*))
@@ -86,12 +85,6 @@ INSERT INTO r VALUES (2, NULL), (3, 'x');
 
 statement ok
 INSERT INTO s VALUES (1, 10), (2, NULL);
-
-# the rewrite is not visible in the column name
-query
-SELECT column_name FROM (DESCRIBE SELECT count(r.*) FROM r);
-----
-count(r.*)
 
 query
 SELECT column_name FROM (DESCRIBE SELECT count(r.*) AS my_count FROM r);

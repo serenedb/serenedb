@@ -146,7 +146,8 @@ void ArrowStreamWriter::InitOutputFile(FileSystem &fs, const std::string &file_p
 	file = std::make_unique<CopyFileWriter>(*options.client_context, fs, file_path, FileCompressionType::UNCOMPRESSED,
 	                                 std::string(), std::nullopt, true);
 	if (size_metadata && !file->OverwritesInPlace()) {
-		throw IOException("SIZE_METADATA requires a seekable local output to update the schema");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("SIZE_METADATA requires a seekable local output to update the schema"));
 	}
 	if (file_format) {
 		file->WriteFrame(const_data_ptr_cast(kArrowIPCFileMagic), kArrowIPCFileHeaderSize);

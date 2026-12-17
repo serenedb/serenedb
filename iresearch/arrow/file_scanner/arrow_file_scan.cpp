@@ -192,7 +192,9 @@ void ArrowFile::ReadBatchPart(ArrowFileLocalState &lstate, ArrowArray &out) {
 		if (!shared.batch) {
 			auto decoded = std::make_shared<ArrowArrayWrapper>();
 			if (!lstate.block_reader->GetNextBatch(&decoded->arrow_array)) {
-				throw IOException("Arrow IPC file \"%s\" ended before a record batch its footer names", GetFileName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("Arrow IPC file \"", GetFileName(),
+				                        "\" ended before a record batch its footer names"));
 			}
 			shared.batch = std::move(decoded);
 		}
@@ -518,8 +520,9 @@ const std::vector<idx_t> &ArrowFile::BatchStarts() {
 		}
 	}
 	if (starts.size() != blocks.size() + 1) {
-		throw IOException("Arrow IPC file \"%s\" has %llu record batches, its footer names %llu", GetFileName(),
-		                  starts.size() - 1, blocks.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Arrow IPC file \"", GetFileName(), "\" has ", starts.size() - 1,
+		                        " record batches, its footer names ", blocks.size()));
 	}
 	batch_starts = std::move(starts);
 	return batch_starts;
@@ -646,7 +649,9 @@ void ArrowFile::Lookup(ClientContext &context, ArrowFileLocalState &lstate, opti
 			const auto batch_start = *(absl::c_upper_bound(starts, row) - 1);
 			auto batch = std::make_shared<ArrowArrayWrapper>();
 			if (!lstate.block_reader->GetNextBatch(&batch->arrow_array)) {
-				throw IOException("Arrow IPC file \"%s\" ended before a record batch its footer names", GetFileName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("Arrow IPC file \"", GetFileName(),
+				                        "\" ended before a record batch its footer names"));
 			}
 			found = LookupBatch(lstate, std::move(batch), batch_start, rows, i, lstate.lookup_ends[b], survivors, chunk,
 			                    found);

@@ -40,7 +40,7 @@ const char *ArrowIpcCodecName(ArrowIpcCodec codec) {
 namespace {
 
 [[noreturn]] void ThrowIpc(std::string_view message) {
-	throw IOException("Arrow IPC: %s", message);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Arrow IPC: ", message));
 }
 
 enum MessageField : idx_t { MESSAGE_VERSION, MESSAGE_HEADER_TYPE, MESSAGE_HEADER, MESSAGE_BODY_LENGTH };

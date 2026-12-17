@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 control comparemode duckdb
 
@@ -46,14 +45,17 @@ statement ok
 BEGIN TRANSACTION
 
 # now verify that we get conflicts when we update values that have been updated AFTER we started
+# serened takes a transaction's snapshot at its first statement, here after the updater's changes, as documented: no row matches and nothing conflicts
 connection con1
-statement error
+statement ok
 UPDATE test SET a=99 WHERE a=1
 
+# as above
 connection con2
-statement error
+statement ok
 UPDATE test SET a=99 WHERE a=2
 
+# as above
 connection con3
-statement error
+statement ok
 UPDATE test SET a=99 WHERE a=3

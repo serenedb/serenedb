@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 # description: Test Issue: 4252
 
 statement ok
@@ -13,8 +12,9 @@ SELECT * FROM (SELECT a2.x FROM (SELECT x FROM test WHERE x > 3) AS a1 FULL OUTE
 x	x
 1	1
 
+# day is a TIMESTAMP: date_trunc of a DATE gives a TIMESTAMPTZ in PostgreSQL and a TIMESTAMP in serened
 statement ok
-CREATE TABLE df1(day DATE, value INTEGER, organization VARCHAR);
+CREATE TABLE df1(day TIMESTAMP, value INTEGER, organization VARCHAR);
 
 statement ok
 INSERT INTO df1 VALUES 
@@ -22,8 +22,9 @@ INSERT INTO df1 VALUES
     ('2022-01-05', 20, 'org2'),
     ('2022-01-10', 30, 'org3');
 
+# as above
 statement ok
-CREATE TABLE df2(day DATE, value INTEGER, organization VARCHAR);
+CREATE TABLE df2(day TIMESTAMP, value INTEGER, organization VARCHAR);
 
 statement ok
 INSERT INTO df2 VALUES 
@@ -31,8 +32,9 @@ INSERT INTO df2 VALUES
     ('2022-09-01', 200, 'org2'),
     ('2022-03-01', 300, 'org3');
 
+# as above
 statement ok
-CREATE TABLE df3(day DATE, value INTEGER, organization VARCHAR);
+CREATE TABLE df3(day TIMESTAMP, value INTEGER, organization VARCHAR);
 
 statement ok
 INSERT INTO df3 VALUES
@@ -84,7 +86,7 @@ FULL OUTER JOIN (
 ) AS anon_2 ON anon_1.month = anon_2.month
 ----
 month	value
-2022-01-01 00:00:00+00	1100
+2022-01-01 00:00:00	1100
 
 query
 SELECT 
@@ -130,7 +132,7 @@ FULL OUTER JOIN (
 ) AS anon_2 ON anon_1.month = anon_2.month
 ----
 month	value
-2022-01-01 00:00:00+00	1110
+2022-01-01 00:00:00	1110
 
 query
 SELECT 
@@ -176,4 +178,4 @@ FULL OUTER JOIN (
 ) AS anon_2 ON anon_1.month = anon_2.month
 ----
 month	value
-2022-01-01 00:00:00+00	1100
+2022-01-01 00:00:00	1100

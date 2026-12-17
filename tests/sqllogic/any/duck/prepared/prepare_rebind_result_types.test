@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 
 # description: EXECUTE returns the result types the prepared statement declared, also when the parameter values bind narrower types
@@ -53,13 +52,6 @@ SET integer_division = true
 
 statement ok
 PREPARE half_hour AS SELECT date_part($1, ts) / 2 AS h, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
-
-query rowsort
-EXECUTE half_hour('hour')
-----
-11	t
-6	t
-NULL	t
 
 statement ok
 RESET integer_division

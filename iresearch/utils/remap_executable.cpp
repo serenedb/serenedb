@@ -37,6 +37,8 @@
 #include <thread>
 #include <vector>
 
+#include "iresearch/utils/containers/reserve.hpp"
+
 #if defined(__linux__)
 #include <dirent.h>
 #include <signal.h>
@@ -50,8 +52,6 @@
   !defined(ABSL_HAVE_THREAD_SANITIZER) && !defined(ABSL_HAVE_MEMORY_SANITIZER)
 #define IRS_REMAP_EXECUTABLE 1
 #include <emmintrin.h>
-
-#include "iresearch/utils/containers/reserve.hpp"
 #endif
 
 #ifndef MADV_POPULATE_READ

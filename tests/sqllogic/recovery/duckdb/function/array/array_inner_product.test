@@ -56,6 +56,11 @@ CREATE TABLE array_fold_db.inputs AS
 SELECT NULL::DOUBLE[2] AS a, [1::DOUBLE, 1]::DOUBLE[2] AS b
 FROM range(6144) tbl(i)
 
+# serened writes a table's rows out a few seconds after its last write, and the optimizer's statistics before that are
+# less exact (https://github.com/serenedb/serenedb/issues/3745), so the file writes the table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) array_fold_db.inputs;
+
 query
 SELECT count(*) FROM array_fold_db.inputs WHERE array_inner_product(a, b) IS NOT NULL;
 ----
@@ -64,9 +69,8 @@ SELECT count(*) FROM array_fold_db.inputs WHERE array_inner_product(a, b) IS NOT
 statement ok
 SET explain_output_format = 'CLI'
 
-# an all-NULL ARRAY column's statistics say it may hold non-NULL values, so the filter stays: https://github.com/serenedb/serenedb/issues/3726
 query
 EXPLAIN ANALYZE
 SELECT count(*) FROM array_fold_db.inputs WHERE array_inner_product(a, b) IS NOT NULL;
 ----
-analyzed_plan	<!REGEX>:.*EMPTY_RESULT.*
+analyzed_plan	<REGEX>:.*EMPTY_RESULT.*

@@ -9,6 +9,17 @@ CREATE TABLE valid (v VARCHAR);
 statement ok
 INSERT INTO valid VALUES ('x0'), ('x04'), ('x0F0'), ('xFFFF'), ('xABCDE'), ('xabcdef');
 
+# serened ignores the length of a BIT, as DuckDB does, so the cast keeps every bit; PostgreSQL's BIT is one bit long (https://github.com/serenedb/serenedb/issues/1434)
+query rowsort
+SELECT v::BIT FROM valid;
+----
+0000
+00000100
+000011110000
+10101011110011011110
+101010111100110111101111
+1111111111111111
+
 statement ok
 CREATE TABLE invalid (v VARCHAR);
 

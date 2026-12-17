@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 control substitution on
@@ -6,6 +5,10 @@ control substitution on
 # description: Do not push auxiliary window filters through decreasing partition expressions
 
 foreach type INTEGER BIGINT FLOAT DOUBLE DECIMAL(10,2)
+
+# serened keeps a table that a view reads, as PostgreSQL does, so the view goes before the table is replaced
+statement ok
+DROP VIEW IF EXISTS v;
 
 statement ok
 CREATE OR REPLACE TABLE t(id INTEGER, x ${type});
@@ -101,6 +104,10 @@ SELECT id, rn FROM v WHERE x IS NOT DISTINCT FROM NULL ORDER BY id;
 endloop
 
 # Negation preserves NaN, which sorts above finite values and infinity.
+# as above, the view goes before the table is replaced
+statement ok
+DROP VIEW v;
+
 statement ok
 CREATE OR REPLACE TABLE t(id INTEGER, x DOUBLE);
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -22,11 +21,13 @@ CREATE TABLE src AS SELECT
     [i, i + 1] AS l
 FROM range(12000) t(i);
 
+# serened's tables keep no insertion order (https://github.com/serenedb/serenedb/issues/2105): ORDER BY writes the file in the order of id, as DuckDB does
 statement ok
-COPY (FROM src WHERE id < 5000) TO '${__TEST_DIR__}/lj_files_1.parquet' (ROW_GROUP_SIZE 2048);
+COPY (FROM src WHERE id < 5000 ORDER BY id) TO '${__TEST_DIR__}/lj_files_1.parquet' (ROW_GROUP_SIZE 2048);
 
+# as above
 statement ok
-COPY (FROM src WHERE id >= 5000 AND id < 9000) TO '${__TEST_DIR__}/lj_files_2.parquet' (ROW_GROUP_SIZE 2048);
+COPY (FROM src WHERE id >= 5000 AND id < 9000 ORDER BY id) TO '${__TEST_DIR__}/lj_files_2.parquet' (ROW_GROUP_SIZE 2048);
 
 statement ok
 COPY (FROM src WHERE id >= 9000) TO '${__TEST_DIR__}/lj_files_3.parquet';

@@ -22,12 +22,12 @@
 
 #include "term_query.hpp"
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs {
 
@@ -49,8 +49,7 @@ void TermQuery::Visit(PreparedStateVisitor& visitor, score_t boost) const {
   visitor.Visit(_state, boost * _boost);
 }
 
-QueryBuilder::ptr MakeTermQuery(IResourceManager& memory,
-                                const SegmentView& segment,
+QueryBuilder::ptr MakeTermQuery(const SegmentView& segment,
                                 const TermReader* reader,
                                 const PostingMeta& meta, score_t boost,
                                 detail::StatsRecord stats, bool range_posting,
@@ -58,8 +57,8 @@ QueryBuilder::ptr MakeTermQuery(IResourceManager& memory,
   if (meta.docs_count == 0) {
     return QueryBuilder::Empty();
   }
-  return memory::make_tracked<TermQuery>(memory, segment, reader, meta, boost,
-                                         stats, range_posting, positions);
+  return std::make_unique<TermQuery>(segment, reader, meta, boost, stats,
+                                     range_posting, positions);
 }
 
 }  // namespace irs

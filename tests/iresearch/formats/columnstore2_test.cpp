@@ -505,9 +505,7 @@ TEST_P(Columnstore2TestCase, sparse_mask_column) {
   }
 }
 
-// Sparse column with per-doc string payload. The old `_m` suffix was the
-// "managed resource" variant -- TestResourceManager hooks; new cs has no
-// equivalent, so the scenario reduces to "round-trips sparse + payload".
+// Sparse column with per-doc string payload: round-trips sparse + payload.
 // Covers (a) stateful per-doc reads, (b) stateless strided reads, and
 // (c) iterate-all consistency, (d) random-order point access (reverse +
 // scrambled, x2 readers), (e) boundary docs (min / last_valid / past-end),

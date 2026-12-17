@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 
 #include "iresearch/search/detail/bitset_of.hpp"
@@ -69,8 +70,8 @@ template<typename Musts, typename Optional, typename Excludes, typename Score,
          typename... Args>
 Node::ptr MakeSparse(Score score, Args&&... args) {
   using Node = BooleanSparse<Musts, Optional, Excludes, Score>;
-  return memory::make_managed<Impl<Node>>(std::piecewise_construct,
-                                          std::forward<Args>(args)..., score);
+  return std::make_unique<Impl<Node>>(std::piecewise_construct,
+                                      std::forward<Args>(args)..., score);
 }
 
 template<typename Term, typename Scoring>
@@ -114,7 +115,7 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
     terms, field, doc, rest, scoring,
     [&]<typename Set>(auto&&... args) -> Node::ptr {
       using Node = BooleanWindow<detail::OrGroup<Set>, detail::Scored>;
-      return memory::make_managed<Impl<Node>>(
+      return std::make_unique<Impl<Node>>(
         std::piecewise_construct,
         std::forward_as_tuple(std::forward<decltype(args)>(args)...),
         detail::Scored{scoring.merge, absorbed});

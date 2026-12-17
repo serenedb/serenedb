@@ -145,13 +145,6 @@ void WriteSegmentColumns(duckdb::BinarySerializer& out,
 
 namespace term_dict {
 
-inline TermPostings::ptr TermReaderImpl::PostingsOf(
-  IndexFeatures features, const PostingMeta& meta,
-  const PostingPositions& positions, TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     positions, std::move(reuse));
-}
-
 inline const BlockStore& TermReaderImpl::Store() const noexcept {
   return _owner->Store();
 }

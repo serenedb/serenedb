@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 
 control substitution on
@@ -52,10 +51,12 @@ SELECT my_cool_filename FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet
 ----
 <slt:ignore>data/parquet-testing/enum.parquet
 
-query
+# a bare name in a table function's arguments is a column in serened, which dropped DuckDB's deprecated conversion to a string
+statement error
 SELECT my_cool_filename FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/enum.parquet', filename=my_cool_filename) LIMIT 1
 ----
-<slt:ignore>data/parquet-testing/enum.parquet
+db error: ERROR: Referenced column "my_cool_filename" not found in FROM clause!
+
 
 query rowsort
 SELECT parse_filename(file_name), row_group_id, bloom_filter_excludes FROM parquet_bloom_probe('${TEST_RESOURCES}/duckdb/data/parquet-testing/multi_bloom_*.parquet', 'a', 1)

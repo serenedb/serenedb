@@ -21,6 +21,7 @@
 #pragma once
 
 #include <iresearch/utils/assert.hpp>
+#include <memory>
 
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/posting/common.hpp"
@@ -28,7 +29,6 @@
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 
@@ -50,11 +50,13 @@ class PostingsReader final {
   static size_t decode(const byte_type* in, IndexFeatures field_features,
                        PostingRecord& state);
 
-  TermPostings::ptr Postings(IndexFeatures field_features,
-                             IndexFeatures required_features,
-                             const PostingMeta& meta,
-                             const PostingPositions& positions,
-                             TermPostings::ptr reuse = {}) const;
+  static PostingsCursor::ptr Open(PostingsHandles handles,
+                                  IndexFeatures field_features,
+                                  IndexFeatures required_features);
+
+  static void ForEachDoc(PostingsHandles handles, IndexFeatures field_features,
+                         const PostingMeta& meta,
+                         TermReader::Acceptor acceptor);
 
  private:
   template<typename FieldTraits, typename Factory>
@@ -196,28 +198,68 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
   }
 }
 
-inline TermPostings::ptr PostingsReader::Postings(
-  IndexFeatures field_features, IndexFeatures required_features,
-  const PostingMeta& meta, const PostingPositions& positions,
-  TermPostings::ptr reuse) const {
-  if (meta.docs_count == 0) {
-    return TermPostings::empty();
-  }
-
+inline PostingsCursor::ptr PostingsReader::Open(
+  PostingsHandles handles, IndexFeatures field_features,
+  IndexFeatures required_features) {
   return IteratorImpl(
     field_features, required_features,
-    [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings::ptr {
+    [&]<typename IteratorTraits, typename FieldTraits> -> PostingsCursor::ptr {
       return Resolve(
-        _doc_file.get(), [&]<typename InputType> -> TermPostings::ptr {
-          using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
-          if (!reuse) {
-            reuse = memory::make_managed<Stream>();
-          }
-          utils::downCast<Stream>(*reuse).Prepare(
-            meta, positions, _doc_file.get(), _pos_file.get(), _pay_file.get());
-          return std::move(reuse);
+        handles.doc, [&]<typename InputType> -> PostingsCursor::ptr {
+          return std::make_unique<
+            PostingsStream<IteratorTraits, FieldTraits, InputType>>(
+            handles.doc, handles.pos, handles.pay);
         });
     });
+}
+
+inline void PostingsReader::ForEachDoc(PostingsHandles handles,
+                                       IndexFeatures field_features,
+                                       const PostingMeta& meta,
+                                       TermReader::Acceptor acceptor) {
+  IteratorImpl(
+    field_features, IndexFeatures::None,
+    [&]<typename IteratorTraits, typename FieldTraits> {
+      Resolve(handles.doc, [&]<typename InputType> {
+        PostingsStream<IteratorTraits, FieldTraits, InputType> stream{
+          handles.doc, handles.pos, handles.pay};
+        stream.Reset(meta, {});
+        doc_id_t docs[doc_limits::kBlockSize];
+        while (const auto n = stream.NextDocs(docs, nullptr)) {
+          for (uint32_t i = 0; i != n; ++i) {
+            SDB_ASSERT(doc_limits::valid(docs[i]));
+            if (!acceptor(docs[i])) {
+              return;
+            }
+          }
+        }
+      });
+    });
+}
+
+inline PostingsCursor::ptr OpenPostings(const TermReader& reader,
+                                        IndexFeatures required) {
+  return PostingsReader::Open(reader.Handles(), reader.meta().index_features,
+                              required);
+}
+
+inline void ReadPostingDocs(const TermReader& field, const PostingMeta& meta,
+                            TermReader::Acceptor acceptor) {
+  if (meta.docs_count == 0) {
+    return;
+  }
+  if (IsInline(meta)) {
+    const auto span = InlineSpan::Of(meta);
+    for (auto doc = span.first; !doc_limits::eof(doc);
+         doc = span.Seek(doc + 1)) {
+      if (!acceptor(doc)) {
+        return;
+      }
+    }
+    return;
+  }
+  PostingsReader::ForEachDoc(field.Handles(), field.meta().index_features, meta,
+                             acceptor);
 }
 
 }  // namespace irs

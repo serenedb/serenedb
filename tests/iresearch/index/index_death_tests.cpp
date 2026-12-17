@@ -209,7 +209,8 @@ void IndexDeathTest::OpenReader(
   ASSERT_NE(nullptr, terms);
   auto term_itr = terms->iterator();
   ASSERT_TRUE(term_itr->next());
-  auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+  auto docs_itr =
+    tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
   for (const auto name : kNames) {
     ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
     ASSERT_EQ(name, irs::tests::ReadStoredStr<std::string_view>(

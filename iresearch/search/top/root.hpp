@@ -22,11 +22,11 @@
 
 #include <cstdint>
 #include <limits>
+#include <memory>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/scorers/root_window.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::top {
 
@@ -52,8 +52,10 @@ inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {
   };
 }
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root {
+  using ptr = std::unique_ptr<Root>;
+
+  virtual ~Root() = default;
 
   virtual void Run(doc_id_t min, doc_id_t max,
                    LoserScoreCollector& collector) = 0;

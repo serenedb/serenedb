@@ -20,6 +20,7 @@
 
 #include "iresearch/search/top/make.hpp"
 
+#include <memory>
 #include <span>
 #include <typeinfo>
 
@@ -193,15 +194,15 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   if (irs::detail::TakeBitset<irs::detail::LeadNode::ptr>(terms, doc,
                                                           docs_count)) {
     auto buckets = irs::detail::DisjunctionBuckets(terms, field);
-    return memory::make_managed<ConstantUnionMember<lead::BitsetDocs>>(
+    return std::make_unique<ConstantUnionMember<lead::BitsetDocs>>(
       score, irs::detail::BuildBitset(buckets, doc, docs_count));
   }
   auto docs = multi.PlanLead({});
   if (!docs) {
     return {};
   }
-  return memory::make_managed<ConstantUnionMember<lead::Erased>>(
-    score, std::move(docs));
+  return std::make_unique<ConstantUnionMember<lead::Erased>>(score,
+                                                             std::move(docs));
 }
 
 }  // namespace
@@ -229,7 +230,7 @@ PrunedClause::ptr MakeConjunctionClause(const QueryBuilder& query,
              }));
 }
 
-Root::ptr MakeEmpty() { return memory::make_managed<Empty>(); }
+Root::ptr MakeEmpty() { return std::make_unique<Empty>(); }
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {

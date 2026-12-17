@@ -37,7 +37,7 @@
 namespace irs::count {
 
 Root::ptr MakeConstant(uint64_t count) {
-  return memory::make_managed<Constant>(count);
+  return std::make_unique<Constant>(count);
 }
 
 namespace {
@@ -246,15 +246,15 @@ class Sum : public Root {
 }  // namespace
 
 Root::ptr MakeAllCount(doc_id_t count) {
-  return memory::make_managed<AllCount>(count);
+  return std::make_unique<AllCount>(count);
 }
 
 Root::ptr MakeTermCount(const detail::PostingClause& posting, bool partial) {
-  return memory::make_managed<TermCount>(posting, partial);
+  return std::make_unique<TermCount>(posting, partial);
 }
 
 Root::ptr MakeSum(std::vector<Root::ptr> parts) {
-  return memory::make_managed<Sum>(std::move(parts));
+  return std::make_unique<Sum>(std::move(parts));
 }
 
 Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs) {
@@ -277,8 +277,7 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
 Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t) {
   if (!ctx.table && segment.LiveDocs() == segment.Docs()) {
-    return memory::make_managed<AllCount>(
-      static_cast<doc_id_t>(segment.Docs()));
+    return std::make_unique<AllCount>(static_cast<doc_id_t>(segment.Docs()));
   }
   return MakeShape<Walk, lead::AllDocs>(ctx, segment);
 }

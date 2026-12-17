@@ -31,6 +31,7 @@
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
@@ -103,19 +104,6 @@ class TermIteratorImpl : public SeekTermIterator {
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
   PostingPositions positions() const final { return _cursor.Positions(); }
-
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      IsSubsetOf(IndexFeatures::Pos, features)
-                                        ? _cursor.Positions()
-                                        : PostingPositions{},
-                                      std::move(reuse));
-  }
 
  private:
   SeekResult Seek(bytes_view term) {
@@ -261,11 +249,11 @@ const byte_type* TermReaderImpl::PinBlock(size_t block,
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator() const {
-  return memory::make_managed<TermIteratorImpl>(*this);
+  return std::make_unique<TermIteratorImpl>(*this);
 }
 
 SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
-  auto it = memory::make_managed<TermIteratorImpl>(*this);
+  auto it = std::make_unique<TermIteratorImpl>(*this);
   if (!upper.empty() && !OneBlock()) {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }
@@ -398,6 +386,15 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
       found(probe.index, meta, [&] { return records.Positions(); });
     }
   }
+}
+
+void TermReaderImpl::ReadDocs(bytes_view term, Acceptor acceptor) const {
+  ReadPostingDocs(*this, Lookup(term), acceptor);
+}
+
+void TermReaderImpl::ReadDocs(const PostingMeta& meta,
+                              Acceptor acceptor) const {
+  ReadPostingDocs(*this, meta, acceptor);
 }
 
 PostingsHandles TermReaderImpl::Handles() const noexcept {

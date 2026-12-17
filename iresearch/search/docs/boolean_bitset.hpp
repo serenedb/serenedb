@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/detail/bitset_build.hpp"
@@ -82,7 +83,7 @@ struct BitsetNode<docs::Root::ptr> {
   static docs::Root::ptr Make(BitsetBuckets&& buckets,
                               const duckdb::InputFile* doc, doc_id_t docs_count,
                               TableFilter*) {
-    return memory::make_managed<docs::BooleanBitset>(
+    return std::make_unique<docs::BooleanBitset>(
       BuildBitset<P>(buckets, doc, docs_count));
   }
 };

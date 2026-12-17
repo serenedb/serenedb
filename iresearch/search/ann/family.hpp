@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -135,8 +136,8 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Scored(const Context& ctx, Args&&... args) {
-    return memory::make_managed<Walk<Node>>(ctx.table, ctx.fetcher,
-                                            std::forward<Args>(args)...);
+    return std::make_unique<Walk<Node>>(ctx.table, ctx.fetcher,
+                                        std::forward<Args>(args)...);
   }
 };
 

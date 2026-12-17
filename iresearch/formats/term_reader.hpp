@@ -145,32 +145,4 @@ struct TermReader : public AttributeProvider {
   bool single_valued = false;
 };
 
-template<typename Field>
-void ReadPostingDocs(const Field& field, const PostingMeta& meta,
-                     TermReader::Acceptor acceptor) {
-  if (meta.docs_count == 0) {
-    return;
-  }
-  if (IsInline(meta)) {
-    const auto span = InlineSpan::Of(meta);
-    for (auto doc = span.first; !doc_limits::eof(doc);
-         doc = span.Seek(doc + 1)) {
-      if (!acceptor(doc)) {
-        return;
-      }
-    }
-    return;
-  }
-  auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {}, {});
-  doc_id_t docs[doc_limits::kBlockSize];
-  while (const auto n = docs_it->NextDocs(docs, nullptr)) {
-    for (uint32_t i = 0; i != n; ++i) {
-      SDB_ASSERT(doc_limits::valid(docs[i]));
-      if (!acceptor(docs[i])) {
-        return;
-      }
-    }
-  }
-}
-
 }  // namespace irs

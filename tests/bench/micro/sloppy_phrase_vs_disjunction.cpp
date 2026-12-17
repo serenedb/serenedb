@@ -829,24 +829,6 @@ irs::BooleanFilter MakeDisjunctionEquivalentN(
   return q;
 }
 
-// Tracks peak allocated bytes; reset between iterations.
-struct MaxMemoryCounter final : irs::IResourceManager {
-  void Reset() noexcept {
-    current = 0;
-    max = 0;
-  }
-
-  void Increase(size_t value) final {
-    current += value;
-    max = std::max(max, current);
-  }
-
-  void Decrease(size_t value) noexcept final { current -= value; }
-
-  size_t current{0};
-  size_t max{0};
-};
-
 // Per-segment prepared queries for unscored execution: the NoCollector shape
 // of tests::PreparedFilter, inlined here because the bench target has no
 // access to the test helpers.
@@ -859,15 +841,12 @@ struct BenchPrepared {
 };
 
 template<typename Filter>
-BenchPrepared Prepare(
-  const Filter& q, const tests::Reader& rdr,
-  irs::IResourceManager& memory = irs::IResourceManager::gNoop) {
+BenchPrepared Prepare(const Filter& q, const tests::Reader& rdr) {
   BenchPrepared out;
   out.queries.reserve(rdr.size());
   for (const auto& sub : rdr) {
     out.queries.emplace_back(q.PrepareSegment(sub, {
                                                      .collector = nullptr,
-                                                     .memory = memory,
                                                    }));
   }
   return out;
@@ -885,15 +864,11 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
     }
   }
 
-  MaxMemoryCounter counter;
   for (auto _ : state) {
-    counter.Reset();
     auto q = make();
-    auto prepared = Prepare(q, rdr, counter);
+    auto prepared = Prepare(q, rdr);
     benchmark::DoNotOptimize(prepared);
   }
-
-  state.counters["prepare_mem_bytes"] = static_cast<double>(counter.max);
 }
 
 template<typename MakeFn>

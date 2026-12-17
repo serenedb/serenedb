@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -88,8 +89,7 @@ Node::ptr Family::Make(const HnswQuery& query, const detail::ScoredCtx& ctx) {
                                .stats = record.stats,
                                .fetcher = ctx.fetcher,
                                .boost = query.Boost()};
-  return memory::make_managed<HnswHits>(query.RunSearch(), query.Segment(),
-                                        args);
+  return std::make_unique<HnswHits>(query.RunSearch(), query.Segment(), args);
 }
 
 }  // namespace irs::lead

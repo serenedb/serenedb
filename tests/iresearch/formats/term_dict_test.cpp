@@ -78,7 +78,7 @@ bool IsNumbers(irs::DictRef dict) {
   return dict.member == irs::DictMember::Numbers;
 }
 
-class OracleTerms final : public irs::TermIterator {
+class OracleTerms final : public tests::MockTerms {
  public:
   explicit OracleTerms(const std::vector<Entry>& entries)
     : _entries{&entries} {}
@@ -93,12 +93,8 @@ class OracleTerms final : public irs::TermIterator {
 
   irs::bytes_view value() const noexcept final { return _value; }
 
-  const irs::PostingMeta& cookie() const noexcept final { return _meta; }
-
-  irs::PostingPositions positions() const noexcept final { return {}; }
-
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::memory::make_managed<tests::FormatTestCase::TestPostings>(
+  irs::TermPostings::ptr MakePostings(irs::IndexFeatures) const final {
+    return std::make_unique<tests::FormatTestCase::TestPostings>(
       (*_entries)[_next - 1].docs);
   }
 
@@ -109,7 +105,6 @@ class OracleTerms final : public irs::TermIterator {
  private:
   const std::vector<Entry>* _entries;
   irs::bytes_view _value;
-  irs::PostingMeta _meta;
   size_t _next = 0;
 };
 
@@ -316,9 +311,7 @@ class EntriesReader final : public irs::BasicTermReader {
     key_width = KeyWidth(field.entries);
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return _field->id; }
   irs::FieldProperties properties() const final {
     return {.index_features = IsNumbers(_field->dict)
@@ -605,8 +598,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       docs.push_back(meta.first);
       return docs;
     }
-    auto it = _reader->Postings().Postings(reader.meta().index_features,
-                                           irs::IndexFeatures::None, meta, {});
+    auto it = tests::PostingsOf(reader, meta);
     irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
     while (const auto n = it->NextDocs(buffer, nullptr)) {
       docs.insert(docs.end(), buffer, buffer + n);

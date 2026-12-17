@@ -43,7 +43,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -229,15 +229,13 @@ class IvfTermIterator final : public TermOnlyIterator {
       return false;
     }
     _cur = _next++;
-    return true;
-  }
-
-  TermPostings::ptr postings(IndexFeatures /*features*/) const final {
     const doc_id_t* p = _cluster_docs.data() + _cluster_offsets[_cur];
     const size_t len = _cluster_offsets[_cur + 1] - _cluster_offsets[_cur];
     _doc_itr.Reset({p, len});
-    return memory::to_managed<TermPostings>(_doc_itr);
+    return true;
   }
+
+  TermPostings& postings() noexcept final { return _doc_itr; }
 
   Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
 
@@ -286,9 +284,9 @@ class IvfTermIterator final : public TermOnlyIterator {
   std::span<const uint64_t> _cluster_offsets;
   size_t _count;
   std::vector<byte_type> _terms;
+  DocIter _doc_itr;
   size_t _cur = 0;
   size_t _next = 0;
-  mutable DocIter _doc_itr;
 };
 
 IvfTermReader::IvfTermReader(
@@ -307,17 +305,15 @@ IvfTermReader::IvfTermReader(
     _cluster_centroids{cluster_centroids},
     _normalize{normalize},
     _count{cluster_offsets.empty() ? 0 : cluster_offsets.size() - 1},
-    _meta{postings_id, IndexFeatures::Vec} {
+    _meta{postings_id, IndexFeatures::Vec},
+    _it{std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets)} {
   SDB_ASSERT(qw->BlockSetting().record_size != 0);
   key_width = kCentroidTermWidth;
 }
 
 IvfTermReader::~IvfTermReader() = default;
 
-TermOnlyIterator::ptr IvfTermReader::iterator() const {
-  _it = std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets);
-  return memory::to_managed<TermOnlyIterator>(*_it);
-}
+TermOnlyIterator& IvfTermReader::iterator() const { return *_it; }
 
 void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
                                      std::span<const doc_id_t> docs) {

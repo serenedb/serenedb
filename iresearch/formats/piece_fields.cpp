@@ -24,9 +24,11 @@
 
 #include <array>
 #include <limits>
+#include <memory>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_reader.hpp"
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
@@ -111,16 +113,6 @@ class PieceTermIterator : public SeekTermIterator {
     return _field->PositionsAt(Entry());
   }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->MetaAt(Entry()),
-                              _field->PositionsAt(Entry()), std::move(reuse));
-  }
-
  private:
   bool Filtered() const noexcept { return !_matches.empty(); }
   size_t Entry() const noexcept { return Filtered() ? _matches[_at] : _at; }
@@ -168,7 +160,7 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
   if (matches.empty()) {
     return SeekTermIterator::empty();
   }
-  return memory::make_managed<PieceTermIterator<A::kHasPayload>>(
+  return std::make_unique<PieceTermIterator<A::kHasPayload>>(
     field, std::move(matches), std::move(payloads));
 }
 
@@ -216,7 +208,7 @@ size_t PieceTermReader::Find(bytes_view term) const noexcept {
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator() const {
-  return memory::make_managed<PieceTermIterator<false>>(*this);
+  return std::make_unique<PieceTermIterator<false>>(*this);
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a) const {
@@ -309,14 +301,6 @@ Attribute* PieceTermReader::GetMutable(TypeInfo::type_id type) noexcept {
            : nullptr;
 }
 
-TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,
-                                              const PostingMeta& meta,
-                                              const PostingPositions& positions,
-                                              TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     positions, std::move(reuse));
-}
-
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
   SDB_ASSERT(state.clusters.empty());
   _pw.Prepare(state);
@@ -339,19 +323,18 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
       field.Add(term, posting);
     }
   };
-  auto terms = reader.iterator();
-  SDB_ASSERT(terms);
+  auto& terms = reader.iterator();
   if (_compaction) {
-    while (terms->next()) {
+    while (terms.next()) {
       PostingRecord posting;
-      _pw.Write(*terms->postings(props.index_features), posting);
-      consume(terms->value(), posting);
+      _pw.Write(terms.postings(), posting);
+      consume(terms.value(), posting);
     }
   } else {
     constexpr size_t kTermBatch = 128;
     bytes_view term_batch[kTermBatch];
     PostingRows posting_batch[kTermBatch];
-    while (const size_t n = terms->NextTermsWithPostings(
+    while (const size_t n = terms.NextTermsWithPostings(
              term_batch, posting_batch, props.index_features)) {
       for (size_t i = 0; i != n; ++i) {
         PostingRecord posting;

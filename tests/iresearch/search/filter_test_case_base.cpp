@@ -33,10 +33,8 @@ namespace tests {
 PreparedFilter::PreparedFilter(const irs::Filter& filter,
                                std::span<const irs::SegmentView> index,
                                const irs::Scorer* scorer,
-                               irs::IResourceManager& memory,
                                const irs::AttributeProvider* ctx,
-                               CollectMode mode, irs::IResourceManager*,
-                               bool needs_terms)
+                               CollectMode mode, bool needs_terms)
   : _scorer{scorer} {
   _queries.reserve(index.size());
 
@@ -51,7 +49,6 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
       _queries.emplace_back(
         filter.PrepareSegment(sub, {
                                      .collector = nullptr,
-                                     .memory = memory,
                                      .ctx = ctx,
                                      .needs_terms = needs_terms,
                                    }));
@@ -78,7 +75,6 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
     _queries.emplace_back(
       filter.PrepareSegment(sub, {
                                    .collector = _collector->Get(),
-                                   .memory = memory,
                                    .ctx = ctx,
                                    .thread = seg++ % threads,
                                    .needs_terms = needs_terms,

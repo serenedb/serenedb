@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -460,7 +461,7 @@ struct BitsetNode<FillNode::ptr> {
   static FillNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return memory::make_managed<fill::Impl<fill::BitsetDocs>>(
+    return std::make_unique<fill::Impl<fill::BitsetDocs>>(
       BuildBitset<P>(buckets, doc, docs_count));
   }
 };
@@ -471,7 +472,7 @@ struct BitsetNode<ProbeNode::ptr> {
   static ProbeNode::ptr Make(BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              TableFilter*) {
-    return memory::make_managed<probe::Impl<probe::BitsetDocs>>(
+    return std::make_unique<probe::Impl<probe::BitsetDocs>>(
       BuildBitset<P>(buckets, doc, docs_count));
   }
 };
@@ -482,7 +483,7 @@ struct BitsetNode<LeadNode::ptr> {
   static LeadNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return memory::make_managed<lead::Impl<lead::BitsetDocs>>(
+    return std::make_unique<lead::Impl<lead::BitsetDocs>>(
       BuildBitset<P>(buckets, doc, docs_count));
   }
 };
@@ -526,7 +527,7 @@ struct ConstantBitsetNode<ProbeNode::ptr> {
   static ProbeNode::ptr Make(BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              score_t value) {
-    return memory::make_managed<probe::ConstantScoredImpl<probe::BitsetDocs>>(
+    return std::make_unique<probe::ConstantScoredImpl<probe::BitsetDocs>>(
       value, BuildBitset<P>(buckets, doc, docs_count));
   }
 };
@@ -537,7 +538,7 @@ struct ConstantBitsetNode<LeadNode::ptr> {
   static LeadNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             score_t value) {
-    return memory::make_managed<lead::ConstantScoredImpl<lead::BitsetDocs>>(
+    return std::make_unique<lead::ConstantScoredImpl<lead::BitsetDocs>>(
       value, BuildBitset<P>(buckets, doc, docs_count));
   }
 };

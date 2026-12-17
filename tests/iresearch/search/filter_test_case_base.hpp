@@ -34,7 +34,6 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/tfidf.hpp>
 #include <iresearch/types.hpp>
-#include <iresearch/utils/memory.hpp>
 #include <iresearch/utils/singleton.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <optional>
@@ -176,8 +175,8 @@ class QueryWrapper : public irs::QueryBuilder {
     if (!it || !_query->Scores() || !ctx.fetcher) {
       return it;
     }
-    return irs::memory::make_managed<ScoredWrapper>(std::move(it), Segment(),
-                                                    ctx, _query->Stats(ctx));
+    return std::make_unique<ScoredWrapper>(std::move(it), Segment(), ctx,
+                                           _query->Stats(ctx));
   }
 
   irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
@@ -205,13 +204,10 @@ class FilterWrapper : public irs::Filter {
     if (!query) {
       return nullptr;
     }
-    // One object stands for every empty query, so there is nothing here to
-    // wrap: a wrapper around it would be a second one.
     if (irs::QueryBuilder::IsEmpty(*query)) {
       return query;
     }
-    return irs::memory::make_tracked<QueryWrapper>(ctx.memory, segment,
-                                                   std::move(query));
+    return std::make_unique<QueryWrapper>(segment, std::move(query));
   }
 
   // Only ever reached through `Filter::MakeCollector`, which has already
@@ -485,21 +481,15 @@ class PreparedFilter {
   PreparedFilter(const irs::Filter& filter,
                  std::span<const irs::SegmentView> index,
                  const irs::Scorer* scorer = nullptr,
-                 irs::IResourceManager& memory = irs::IResourceManager::gNoop,
                  const irs::AttributeProvider* ctx = nullptr,
                  CollectMode mode = CollectMode::Single,
-                 irs::IResourceManager* exec_memory = nullptr,
                  bool needs_terms = false);
 
   PreparedFilter(const irs::Filter& filter, const irs::SegmentView& segment,
                  const irs::Scorer* scorer = nullptr,
-                 irs::IResourceManager& memory = irs::IResourceManager::gNoop,
                  const irs::AttributeProvider* ctx = nullptr,
-                 CollectMode mode = CollectMode::Single,
-                 irs::IResourceManager* exec_memory = nullptr)
-    : PreparedFilter{
-        filter,     std::span{&segment, 1}, scorer, memory, ctx, mode,
-        exec_memory} {}
+                 CollectMode mode = CollectMode::Single)
+    : PreparedFilter{filter, std::span{&segment, 1}, scorer, ctx, mode} {}
 
   size_t size() const noexcept { return _queries.size(); }
 
@@ -526,8 +516,7 @@ class PreparedFilter {
   std::unique_ptr<LeadCursor> Execute(size_t i) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
-      return std::make_unique<LeadCursor>(
-        irs::memory::make_managed<LeadEmpty>());
+      return std::make_unique<LeadCursor>(std::make_unique<LeadEmpty>());
     }
     auto node = query->PlanLead({});
     if (!node) {
@@ -540,8 +529,7 @@ class PreparedFilter {
     size_t i, irs::ColumnArgsFetcher& fetcher) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
-      return std::make_unique<LeadCursor>(
-        irs::memory::make_managed<ScoredEmpty>());
+      return std::make_unique<LeadCursor>(std::make_unique<ScoredEmpty>());
     }
     auto node = query->PlanLead({
       .scorer = _scorer,

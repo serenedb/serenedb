@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -38,7 +39,6 @@
 #include "iresearch/search/offsets/root.hpp"
 #include "iresearch/search/queries/ngram_similarity_query.hpp"
 #include "iresearch/search/queries/phrase_query.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::offsets {
 
@@ -50,7 +50,7 @@ Root::ptr PhraseMaker<M, Query>::Make(const Query& query) {
   static constexpr bool kCount = detail::IsScaled(M);
   return detail::BuildPhrase<M, kCount, true, false>(
     query, [&]<typename Slots>(auto&&... args) -> Root::ptr {
-      return memory::make_managed<Impl<Phrase<Slots>>>(
+      return std::make_unique<Impl<Phrase<Slots>>>(
         std::forward<decltype(args)>(args)...);
     });
 }
@@ -70,12 +70,12 @@ Root::ptr NGramMaker<M>::Make(const NGramSimilarityQuery& query) {
       if constexpr (M == detail::NGramMatch::All) {
         using Slots = detail::NGramAllSlots<Leaf, 0, false, true>;
         using Node = Impl<NGram<Slots>>;
-        return memory::make_managed<Node>(metas, positions, h.doc, h.Layout(),
-                                          *h.pos, h.pay, query.TotalTerms());
+        return std::make_unique<Node>(metas, positions, h.doc, h.Layout(),
+                                      *h.pos, h.pay, query.TotalTerms());
       } else {
         using Slots = detail::NGramSlots<Leaf, false, true>;
         using Node = Impl<NGram<Slots>>;
-        return memory::make_managed<Node>(
+        return std::make_unique<Node>(
           metas.size(),
           [&](Leaf& leaf, size_t i) {
             leaf.Prepare(metas[i], positions[i], h.doc, h.Layout(), *h.pos,
@@ -100,8 +100,8 @@ inline offsets::Root::ptr MakePostingOffsets(const PostingMeta& meta,
     return Resolve(h.doc, [&]<typename Input> -> offsets::Root::ptr {
       using Leaf = detail::PostingPos<Input, Bounds, true>;
       using Impl = offsets::Impl<offsets::Posting<Leaf>>;
-      return memory::make_managed<Impl>(meta, positions, h.doc, h.Layout(),
-                                        *h.pos, h.pay);
+      return std::make_unique<Impl>(meta, positions, h.doc, h.Layout(), *h.pos,
+                                    h.pay);
     });
   });
 }

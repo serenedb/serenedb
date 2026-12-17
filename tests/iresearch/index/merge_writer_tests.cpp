@@ -94,8 +94,9 @@ void ValidateTerms(
 
     ASSERT_NE(expected_terms.end(), itr);
 
-    for (auto docs_itr = tests::MaskPostings(
-           segment, term_itr->postings(index_features), index_features);
+    for (auto docs_itr =
+           tests::MaskPostings(segment, terms, term_itr->cookie(),
+                               index_features, term_itr->positions());
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1, itr->second.erase(docs_itr->Value()));
 
@@ -2109,7 +2110,8 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     }
     auto it = terms->iterator();
     while (it->next()) {
-      auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
+      auto postings =
+        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
            doc = postings->Next()) {
         docs.push_back(doc);
@@ -2217,7 +2219,8 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     }
     auto it = terms->iterator();
     while (it->next()) {
-      auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
+      auto postings =
+        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
            doc = postings->Next()) {
         docs.push_back(doc);

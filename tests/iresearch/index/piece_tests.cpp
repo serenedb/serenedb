@@ -27,6 +27,7 @@
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -211,13 +212,16 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
   const auto features = expected.meta().index_features;
   auto e = expected.iterator();
   auto a = actual.iterator();
+  auto ep = OpenPostings(expected, features);
+  auto ap = OpenPostings(actual, features);
   while (e->next()) {
     ASSERT_TRUE(a->next());
     ASSERT_EQ(e->value(), a->value());
     EXPECT_EQ(e->cookie().docs_count, a->cookie().docs_count);
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
-    EXPECT_EQ(ReadPostings(*e->postings(features), features),
-              ReadPostings(*a->postings(features), features));
+    ep->Reset(e->cookie(), e->positions());
+    ap->Reset(a->cookie(), a->positions());
+    EXPECT_EQ(ReadPostings(*ep, features), ReadPostings(*ap, features));
     EXPECT_EQ(expected.Lookup(e->value()).docs_count,
               actual.Lookup(e->value()).docs_count);
     std::vector<doc_id_t> expected_docs;

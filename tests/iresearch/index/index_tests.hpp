@@ -113,6 +113,15 @@ inline std::unique_ptr<PostingsCursor> MaskPostings(
                                           segment.Deleted());
 }
 
+inline std::unique_ptr<PostingsCursor> MaskPostings(
+  const irs::SegmentView& segment, const irs::TermReader& field,
+  const irs::PostingMeta& meta,
+  irs::IndexFeatures features = irs::IndexFeatures::None,
+  const irs::PostingPositions& positions = {}) {
+  return MaskPostings(segment, PostingsOf(field, meta, features, positions),
+                      features);
+}
+
 class IndexTestBase : public virtual TestParamBase<index_test_context> {
  public:
   static std::string to_string(

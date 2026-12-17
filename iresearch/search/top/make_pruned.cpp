@@ -96,8 +96,8 @@ Root::ptr SeedByBestBlocks(const BooleanQuery& query, const Context& ctx) {
   }
   const auto need =
     kBestBlocksDepth * ((ctx.k + kBestBlocksSpan - 1) / kBestBlocksSpan + 1);
-  return memory::make_managed<ThresholdSeeded>(std::move(root), [&query, ctx,
-                                                                 need] {
+  return std::make_unique<ThresholdSeeded>(std::move(root), [&query, ctx,
+                                                             need] {
     constexpr auto kNone = std::numeric_limits<score_t>::lowest();
     const auto& segment = query.Segment();
     const std::span should = query.Terms(Occur::Should);
@@ -173,9 +173,9 @@ Root::ptr SeedUnion(const BooleanQuery& query, const Context& ctx) {
   if (!exact) {
     return SeedByBestBlocks(query, ctx);
   }
-  return memory::make_managed<Seeded>(
-    ctx.k, std::move(exact),
-    [&query, ctx, rare] { return MakeSeedRest(query, ctx, rare); });
+  return std::make_unique<Seeded>(ctx.k, std::move(exact), [&query, ctx, rare] {
+    return MakeSeedRest(query, ctx, rare);
+  });
 }
 
 Root::ptr PinnedConjunction(const BooleanQuery& query, const Context& ctx) {

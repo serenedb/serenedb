@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -58,8 +59,8 @@ void PrefetchPostings(const TermReader& reader,
 
 }  // namespace
 
-QueryBuilder::ptr MultiTermQuery::Finish(
-  memory::managed_ptr<MultiTermQuery> query, const PrepareContext& ctx) {
+QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
+                                         const PrepareContext& ctx) {
   auto& terms = query->_state.Terms();
   const auto* const scorer = ctx.Record().scorer;
   if (IsConstantScore(scorer)) {
@@ -93,12 +94,12 @@ QueryBuilder::ptr MultiTermQuery::Finish(
     const auto& entry = terms.front();
     if (!ctx.KeepsTerms() &&
         entry.cookie.docs_count == query->_segment.Docs()) {
-      return memory::make_tracked<AllQuery>(ctx.memory, query->_segment,
-                                            entry.boost * query->_boost);
+      return std::make_unique<AllQuery>(query->_segment,
+                                        entry.boost * query->_boost);
     }
     const auto* positions = query->_state.PositionsAt(0);
     return MakeTermQuery(
-      ctx.memory, query->_segment, query->_state.Reader(), entry.cookie,
+      query->_segment, query->_state.Reader(), entry.cookie,
       entry.boost * query->_boost, detail::StatsRecord{entry.stats, scorer},
       query->_state.HasRangePostings(),
       positions != nullptr ? *positions : PostingPositions{});

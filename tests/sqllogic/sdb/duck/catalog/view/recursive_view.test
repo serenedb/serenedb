@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: Issue #3017: Querying View of a View Crashes
 
 statement ok
@@ -27,10 +26,13 @@ CREATE OR REPLACE VIEW foo AS (SELECT * FROM test);
 statement ok
 CREATE OR REPLACE VIEW foo2 AS (SELECT * FROM foo);
 
-statement ok
-CREATE OR REPLACE VIEW foo AS (SELECT (SELECT * FROM foo2));
-
+# serened names the scalar subquery's column ?column?, so the view would rename val: https://github.com/serenedb/serenedb/issues/3641
 statement error
-SELECT * FROM foo;
+CREATE OR REPLACE VIEW foo AS (SELECT (SELECT * FROM foo2));
 ----
-<REGEX>:.*infinite recursion detected.*
+db error: ERROR: cannot change name of view column "val" to "?column?"
+
+
+# foo still reads test: CREATE OR REPLACE VIEW failed above
+statement ok
+SELECT * FROM foo;

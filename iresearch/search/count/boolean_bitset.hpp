@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/count/root.hpp"
@@ -107,10 +108,10 @@ struct BitsetNode<count::Root::ptr> {
                                const duckdb::InputFile* doc,
                                doc_id_t docs_count, TableFilter* table) {
     if (table != nullptr) {
-      return memory::make_managed<count::BooleanBitset<TableFilter*>>(
+      return std::make_unique<count::BooleanBitset<TableFilter*>>(
         std::move(buckets), doc, docs_count, table);
     }
-    return memory::make_managed<count::BooleanBitset<utils::Empty>>(
+    return std::make_unique<count::BooleanBitset<utils::Empty>>(
       std::move(buckets), doc, docs_count, utils::Empty{});
   }
 };

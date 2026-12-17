@@ -47,12 +47,8 @@ class SingleTermReader final : public TermReader {
     return term == min() ? _single.meta : PostingMeta{};
   }
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, Lookup(term), acceptor);
-  }
-  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, meta, acceptor);
-  }
+  void ReadDocs(bytes_view term, Acceptor acceptor) const final;
+  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
   bool CoverRange(bytes_view from, bytes_view to,
                   TermVisitor visit) const final;
 
@@ -72,9 +68,6 @@ class SingleTermReader final : public TermReader {
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               const PostingPositions& positions,
-                               TermPostings::ptr reuse) const;
   const PostingMeta& SingleMeta() const noexcept { return _single.meta; }
   const PostingPositions& SinglePositions() const noexcept {
     return _single.pos;

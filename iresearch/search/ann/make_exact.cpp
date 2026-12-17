@@ -23,6 +23,7 @@
 #include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <limits>
+#include <memory>
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
@@ -213,8 +214,8 @@ ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
                                 .stats = record.stats,
                                 .fetcher = &ctx.fetcher,
                                 .boost = Boost()};
-  return memory::make_managed<ann::ExactChain>(*this, score,
-                                               ann::ExactRouteOf(*this, ctx));
+  return std::make_unique<ann::ExactChain>(*this, score,
+                                           ann::ExactRouteOf(*this, ctx));
 }
 
 }  // namespace irs

@@ -45,9 +45,6 @@ class MultiTermState {
     const byte_type* stats = nullptr;
   };
 
-  explicit MultiTermState(IResourceManager& memory) noexcept
-    : _terms{{memory}}, _positions{{memory}} {}
-
   void Prepare(const TermReader* reader) {
     SDB_ASSERT(reader);
     SDB_ASSERT(!_reader || _reader == reader);
@@ -107,8 +104,8 @@ class MultiTermState {
  private:
   const TermReader* _reader = nullptr;
 
-  ManagedVector<Entry> _terms;
-  ManagedVector<PostingPositions> _positions;
+  std::vector<Entry> _terms;
+  std::vector<PostingPositions> _positions;
   bool _range_postings = false;
 };
 

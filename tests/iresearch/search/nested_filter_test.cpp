@@ -219,8 +219,7 @@ auto MakeParentProvider(irs::field_id id) {
                                   parents.push_back(doc);
                                   return true;
                                 });
-    return irs::memory::make_managed<irs::ParentDocs, ParentDocIterator>(
-      std::move(parents));
+    return std::make_unique<ParentDocIterator>(std::move(parents));
   };
 }
 
@@ -652,31 +651,26 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
   InitDataSet();
   auto reader = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
   opts.match = [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
     const irs::All all;
-    tests::PreparedFilter prepared{all, segment, nullptr, counter};
-    return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
+    tests::PreparedFilter prepared{all, segment};
+    return std::make_unique<ChildIterator>(
       prepared.Execute(0), std::set<irs::doc_id_t>{5, 12, 14, 19});
   };
 
   {
     CheckQuery(filter, Docs{12, 19}, Costs{20}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   auto make_match = [&]() -> irs::ByNestedOptions::MatchType {
     return [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
       const irs::All all;
-      tests::PreparedFilter prepared{all, segment, nullptr, counter};
-      return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
+      tests::PreparedFilter prepared{all, segment};
+      return std::make_unique<ChildIterator>(
         prepared.Execute(0), std::set<irs::doc_id_t>{5, 12, 14, 19});
     };
   };
@@ -696,9 +690,6 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   if constexpr (false) {
@@ -714,9 +705,6 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   {
@@ -734,9 +722,6 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 }
 
@@ -1383,9 +1368,8 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
   opts.child = std::make_unique<irs::Empty>();
 
   opts.parent = [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
-    return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
-      irs::memory::make_managed<irs::lead::Node, VectorDocs>(
-        std::vector<irs::doc_id_t>{5, 7, 12, 19}));
+    return std::make_unique<PrevDocWrapper>(
+      std::make_unique<VectorDocs>(std::vector<irs::doc_id_t>{5, 7, 12, 19}));
   };
 
   MakeParentProvider(kParent);
@@ -1397,9 +1381,8 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
 
   auto make_parent = []() -> irs::ParentProvider {
     return [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
-      return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
-        irs::memory::make_managed<irs::lead::Node, VectorDocs>(
-          std::vector<irs::doc_id_t>{5, 7, 12, 19}));
+      return std::make_unique<PrevDocWrapper>(
+        std::make_unique<VectorDocs>(std::vector<irs::doc_id_t>{5, 7, 12, 19}));
     };
   };
 

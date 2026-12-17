@@ -182,22 +182,20 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
     }
   };
 
-  auto terms = reader.iterator();
-  SDB_ASSERT(terms);
+  auto& terms = reader.iterator();
 
   const auto tee = _ranges.Tee();
   if (_compaction) {
-    while (terms->next()) {
+    while (terms.next()) {
       PostingRecord record;
-      auto postings = terms->postings(props.index_features);
-      _pw.Write(*postings, record, tee);
-      consume(terms->value(), record);
+      _pw.Write(terms.postings(), record, tee);
+      consume(terms.value(), record);
     }
   } else {
     constexpr size_t kTermBatch = 128;
     bytes_view term_batch[kTermBatch];
     PostingRows posting_batch[kTermBatch];
-    while (const size_t n = terms->NextTermsWithPostings(
+    while (const size_t n = terms.NextTermsWithPostings(
              term_batch, posting_batch, props.index_features)) {
       for (size_t i = 0; i != n; ++i) {
         PostingRecord record;

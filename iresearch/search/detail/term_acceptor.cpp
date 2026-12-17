@@ -57,10 +57,6 @@ class LiteralSetIterator : public SeekTermIterator {
   const PostingMeta& cookie() const final { return _impl->cookie(); }
   PostingPositions positions() const final { return _impl->positions(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
-
   bool next() final {
     while (_next != _literals.size()) {
       if (_impl->seek(_literals[_next++])) {
@@ -105,8 +101,7 @@ class LiteralSetSource final : public TermAcceptorSource {
     if (_acceptor->Literals().empty()) {
       return SeekTermIterator::empty();
     }
-    return memory::make_managed<LiteralSetIterator>(reader.iterator(),
-                                                    _acceptor);
+    return std::make_unique<LiteralSetIterator>(reader.iterator(), _acceptor);
   }
 
   TermPredicate::ptr Predicate() const final {
@@ -269,7 +264,7 @@ class ConjunctionSource final : public TermAcceptorSource {
     if (!_residual && _bounds.lower.empty() && _bounds.upper.empty()) {
       return it;
     }
-    return memory::make_managed<BoundedTermIterator>(
+    return std::make_unique<BoundedTermIterator>(
       std::move(it), _bounds.lower, _bounds.upper,
       _residual ? _residual->predicate.get() : nullptr);
   }

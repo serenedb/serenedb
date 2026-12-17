@@ -146,6 +146,32 @@ def test_drafts_are_left_out_of_the_links(check, monkeypatch):
     ]
 
 
+def test_a_link_to_a_page_that_does_not_exist_fails_the_check(check, monkeypatch):
+    root = check.ROOT
+    monkeypatch.setattr(check, "duckdb_pages", lambda: {})
+    monkeypatch.setattr(check, "postgres_pages", lambda: {})
+    # A page moved since the link was written, as #3383 moved docs/sql/statements/ under docs/reference/.
+    write(root, "docs/index.md", "---\ntitle: Home\n---\n\nRead [the guide](guide.md) and "
+                                 "[CREATE SUBSCRIPTION](sql/statements/create_subscription/index.md#create-subscription)."
+                                 " Another site's page is no page of ours: [the spec]"
+                                 "(https://github.com/apache/parquet-format/blob/master/Encryption.md)."
+                                 "\n\n```md\nA link in a code block is text: [example](nowhere.md)\n```\n")
+    write(root, "docs/guide.md", "---\ntitle: Guide\n---\n\nBack to [the home page](./index.md) and "
+                                 "[the statement](reference/sql/statements/create-subscription.md).\n")
+    write(root, "docs/reference/sql/statements/create-subscription.md",
+          "---\ntitle: CREATE SUBSCRIPTION\n---\n\nSee [the guide](../../../guide.md).\n")
+    # The site leaves a draft out, so its links cannot fail the build.
+    write(root, "docs/plans/draft.md", "---\ntitle: Draft\ndraft: true\n---\n\nRead [the page](../gone.md).\n")
+    write(root, "scripts/check_docs.txt", "")
+    assert problems_of(check, check.check_pages) == [
+        "docs/index.md: links to docs/sql/statements/create_subscription/index.md, which does not exist, and the "
+        "site's build fails on it: link the page where it is now",
+    ]
+    write(root, "docs/index.md", "---\ntitle: Home\n---\n\nRead [the guide](guide.md) and [CREATE SUBSCRIPTION]"
+                                 "(reference/sql/statements/create-subscription.md#create-subscription).\n")
+    assert problems_of(check, check.check_pages) == []
+
+
 def test_corpora_come_from_the_pinned_commits(check, monkeypatch, tmp_path):
     fetched = []
 

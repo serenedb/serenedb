@@ -58,14 +58,13 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
   }
   if (collector) {
     collector->Term(ctx.thread, 0).Collect(meta);
-    return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost,
-                         collector->Record(0), false, positions);
+    return MakeTermQuery(segment, reader, meta, ctx.boost, collector->Record(0),
+                         false, positions);
   }
   if (meta.docs_count == segment.Docs() && !ctx.needs_terms) {
     return MakeAllQuery(segment, ctx, kNoBoost);
   }
-  return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost, {}, false,
-                       positions);
+  return MakeTermQuery(segment, reader, meta, ctx.boost, {}, false, positions);
 }
 
 bool ByTerm::Prefetch(const SegmentView& segment) const {
@@ -91,7 +90,7 @@ TermPredicate::ptr ByTerm::CompileTermPredicate() const {
 }
 
 TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByTermIterator>(reader, options().term);
+  return std::make_unique<ByTermIterator>(reader, options().term);
 }
 
 }  // namespace irs

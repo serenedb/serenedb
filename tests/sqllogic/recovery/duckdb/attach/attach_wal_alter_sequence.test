@@ -1,6 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
+
+control substitution on
 
 # description: Test binding of a WAL with a sequence entry in it
 
@@ -29,15 +30,24 @@ SELECT * FROM db1.blubb
 1	1	1
 2	10	2
 
+# DuckDB attaches its file again as db2: a restart, after which our database is there again as db1, since serened doesn't rename databases (sdb/pg/ddl/alter_database.test)
 statement ok
-CREATE DATABASE db2;
+SET sdb_faults = 'shutdown_on_packet';
 
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# as above
 statement ok
-INSERT INTO db2.blubb (b) VALUES (100);
+INSERT INTO db1.blubb (b) VALUES (100);
 
+# as above, and a clean restart skips the 32 values the sequence reserved ahead: https://github.com/serenedb/serenedb/issues/3600
 query rowsort
-SELECT * FROM db2.blubb
+SELECT * FROM db1.blubb
 ----
 1	1	1
 2	10	2
-3	100	3
+34	100	34

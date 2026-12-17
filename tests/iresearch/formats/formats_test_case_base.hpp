@@ -71,7 +71,7 @@ inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
 
 class SeekPostings : public irs::lead::Node {
  public:
-  using ptr = irs::memory::managed_ptr<SeekPostings>;
+  using ptr = std::unique_ptr<SeekPostings>;
 
   irs::doc_id_t Value() const noexcept { return _doc; }
 
@@ -143,7 +143,7 @@ inline SeekPostings::ptr MakeSeekPostings(const irs::PostingRecord& record,
   return irs::Resolve<irs::InputAxis>(
     handles.doc, [&]<typename Input> -> SeekPostings::ptr {
       if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
-        return irs::memory::make_managed<
+        return std::make_unique<
           SeekPostingsImpl<irs::detail::PostingLead<Input>>>(
           meta, handles.doc, layout, has_score_bounds);
       }
@@ -151,11 +151,11 @@ inline SeekPostings::ptr MakeSeekPostings(const irs::PostingRecord& record,
         has_score_bounds, [&]<bool Bounds> -> SeekPostings::ptr {
           if (irs::IndexFeatures::None !=
               (required & irs::IndexFeatures::Offs)) {
-            return irs::memory::make_managed<
+            return std::make_unique<
               SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
               meta, record.pos, handles.doc, layout, *handles.pos, handles.pay);
           }
-          return irs::memory::make_managed<
+          return std::make_unique<
             SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
             meta, record.pos, handles.doc, layout, *handles.pos, handles.pay);
         });
@@ -213,17 +213,26 @@ class MockPostingsSpans {
 };
 
 // Adapts a classic mock TermIterator to the flush writer's batched span
-// contract: each batch drains the mock's per-term postings into flat rows
-// (one row per position occurrence; freq-only docs replicate the row).
+struct MockTerms : irs::TermOnlyIterator {
+  [[nodiscard]] virtual irs::TermPostings::ptr MakePostings(
+    irs::IndexFeatures features) const = 0;
+};
+
 class BatchingTermIterator final : public irs::TermOnlyIterator {
  public:
-  explicit BatchingTermIterator(irs::TermIterator& it) : _it{&it} {}
+  explicit BatchingTermIterator(
+    MockTerms& it, irs::IndexFeatures features = irs::IndexFeatures::None)
+    : _it{&it}, _features{features} {}
 
   irs::bytes_view value() const noexcept final { return _it->value(); }
-  bool next() final { return _it->next(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures features) const final {
-    return _it->postings(features);
+  bool next() final {
+    if (!_it->next()) {
+      return false;
+    }
+    _postings = _it->MakePostings(_features);
+    return true;
   }
+  irs::TermPostings& postings() noexcept final { return *_postings; }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id type) noexcept final {
     return _it->GetMutable(type);
   }
@@ -237,7 +246,7 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
     size_t n = 0;
     while (n < std::min(terms.size(), postings.size()) && _it->next()) {
       _terms.emplace_back(_it->value());
-      auto docs = Docs(_it->postings(features), features);
+      auto docs = Docs(_it->MakePostings(features), features);
       auto* pos = docs->Positions();
       const auto* offs =
         pos != nullptr ? irs::get<irs::OffsAttr>(*pos) : nullptr;
@@ -268,20 +277,20 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
   }
 
  private:
-  irs::TermIterator* _it;
+  MockTerms* _it;
+  irs::IndexFeatures _features;
+  irs::TermPostings::ptr _postings;
   MockPostingsSpans _spans;
   std::deque<irs::bstring> _terms;
 };
 
 class MockTermReader final : public irs::BasicTermReader {
  public:
-  MockTermReader(irs::TermIterator& it, irs::FieldMeta meta)
-    : _it{it}, _meta{std::move(meta)} {}
+  MockTermReader(MockTerms& it, irs::FieldMeta meta)
+    : _it{it, meta.index_features}, _meta{std::move(meta)} {}
 
  private:
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   const irs::FieldMeta& meta() const { return _meta; }
   irs::field_id id() const final { return meta().id; }
   irs::FieldProperties properties() const final { return meta(); }
@@ -425,7 +434,7 @@ class FormatTestCase : public IndexTestBase {
   bool supports_columnstore_headers() const noexcept { return true; }
 
   template<typename It>
-  class Terms : public irs::TermIterator {
+  class Terms : public MockTerms {
    public:
     using docs_type = std::vector<std::pair<irs::doc_id_t, uint32_t>>;
 
@@ -452,15 +461,9 @@ class FormatTestCase : public IndexTestBase {
 
     irs::bytes_view value() const noexcept final { return _val; }
 
-    // Every term in this source carries the same doc list, so its record is
-    // the same too.
-    const irs::PostingMeta& cookie() const noexcept final { return _meta; }
-
-    irs::PostingPositions positions() const noexcept final { return {}; }
-
-    irs::TermPostings::ptr postings(
+    irs::TermPostings::ptr MakePostings(
       irs::IndexFeatures /*features*/) const final {
-      return irs::memory::make_managed<FormatTestCase::TestPostings>(_docs);
+      return std::make_unique<FormatTestCase::TestPostings>(_docs);
     }
 
     irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -469,7 +472,6 @@ class FormatTestCase : public IndexTestBase {
 
    private:
     irs::bytes_view _val;
-    irs::PostingMeta _meta;
     docs_type _docs;
     It _next;
     It _end;

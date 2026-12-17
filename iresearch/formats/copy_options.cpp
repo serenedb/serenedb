@@ -754,16 +754,7 @@ void CheckPostgres(const CopyDialect &dialect, const CopyFormatOptions &options)
 	if (csv && options.quote != '\0' && options.delimiter == options.quote) {
 		ThrowInvalid("COPY delimiter and quote must be different");
 	}
-	const auto check_columns = [&](const CopyColumns &columns, std::string_view option, bool allowed_from,
-	                               std::string_view sqlstate) {
-		if ((columns.all || !columns.names.empty()) && from != allowed_from) {
-			ThrowCopyError(sqlstate,
-			               absl::StrCat("COPY ", option, " cannot be used with ", from ? "COPY FROM" : "COPY TO"));
-		}
-	};
-	check_columns(options.force_quote, "FORCE_QUOTE", false, SQLSTATE_FEATURE_NOT_SUPPORTED);
-	check_columns(options.force_not_null, "FORCE_NOT_NULL", true, SQLSTATE_INVALID_PARAMETER_VALUE);
-	check_columns(options.force_null, "FORCE_NULL", true, SQLSTATE_INVALID_PARAMETER_VALUE);
+	CheckCopyForceDirection(options, from);
 	if (options.null_str.find(options.delimiter) != std::string::npos) {
 		ThrowInvalid("COPY delimiter character must not appear in the NULL specification");
 	}
@@ -1155,6 +1146,19 @@ void CheckCopyFormatOptions(const CopyFormatOptions &options, bool from) {
 	CopyOptionView view;
 	view.postgres = &options;
 	CheckCopyOptions(CopyDialect::ForPostgres(options.format, from), view);
+}
+
+void CheckCopyForceDirection(const CopyFormatOptions &options, bool from) {
+	const auto check_columns = [&](const CopyColumns &columns, std::string_view option, bool allowed_from,
+	                               std::string_view sqlstate) {
+		if ((columns.all || !columns.names.empty()) && from != allowed_from) {
+			ThrowCopyError(sqlstate,
+			               absl::StrCat("COPY ", option, " cannot be used with ", from ? "COPY FROM" : "COPY TO"));
+		}
+	};
+	check_columns(options.force_quote, "FORCE_QUOTE", false, SQLSTATE_FEATURE_NOT_SUPPORTED);
+	check_columns(options.force_not_null, "FORCE_NOT_NULL", true, SQLSTATE_INVALID_PARAMETER_VALUE);
+	check_columns(options.force_null, "FORCE_NULL", true, SQLSTATE_INVALID_PARAMETER_VALUE);
 }
 
 void NormalizeCopyErrorOptions(identifier_map_t<std::vector<Value>> &options) {

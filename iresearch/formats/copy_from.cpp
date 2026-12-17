@@ -58,6 +58,7 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyF
 	input.tf.get_partition_data = nullptr;
 	input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
 	if (!options.foreign.empty() || (format == CopyFormat::CSV && input.info.is_format_auto_detected)) {
+		CheckCopyForceDirection(options, true);
 		auto info = input.info.Copy();
 		DuckDBDefaults(*info);
 		CopyFromFunctionBindInput duckdb_input(*info, input.tf, input.table);

@@ -204,6 +204,8 @@ CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const ide
 
 void CheckCopyFormatOptions(const CopyFormatOptions &options, bool from);
 
+void CheckCopyForceDirection(const CopyFormatOptions &options, bool from);
+
 void NormalizeCopyErrorOptions(identifier_map_t<std::vector<Value>> &options);
 
 bool IsCopyFormatOption(const Identifier &key);

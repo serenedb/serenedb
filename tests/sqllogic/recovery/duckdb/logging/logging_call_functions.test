@@ -165,7 +165,7 @@ CALL enable_logging(storage='memory')
 # Some invalid invocations throw nice errors
 ###
 
-statement error Invalid named parameter "hocus_pocus" for function enable_logging
+statement error (42883) Invalid named parameter "hocus_pocus" for function enable_logging
 CALL enable_logging(hocus_pocus='this is bogus');
 
 # enable_logging is currently not atomic TODO: fix this
@@ -180,7 +180,7 @@ logging_mode	LEVEL_ONLY
 logging_storage	memory
 
 # Unknown storage option: this error is thrown by the log storage, because not all log storages implement the same params
-statement error Unrecognized log storage config option for storage: 'FileLogStorage': 'hocus_pocus'
+statement error (22023) Unrecognized log storage config option for storage: 'FileLogStorage': 'hocus_pocus'
 CALL enable_logging(storage='file', level='DEBUG', storage_config={'hocus_pocus': 'this is bogus', 'path': '${__TEST_DIR__}/hi.csv'});
 
 # enable_logging is currently not atomic TODO: fix this
@@ -198,11 +198,11 @@ statement ok
 CALL disable_logging();
 
 # The path param does not exist for the memory storage
-statement error Unrecognized log storage config option for storage: 'InMemoryLogStorage': 'path'
+statement error (22023) Unrecognized log storage config option for storage: 'InMemoryLogStorage': 'path'
 CALL enable_logging(storage='memory', storage_config={'path': 'bla'});
 
 # storage_config should be a struct
-statement error EnableLogging: storage_config must be a struct
+statement error (42804) EnableLogging: storage_config must be a struct
 CALL enable_logging(storage_config='hi')
 
 # Logging config remains untouched TODO: fix
@@ -270,5 +270,5 @@ statement ok
 RESET logging_storage
 
 # storage_config keys that no storage recognises must error, not silently pass.
-statement error Unrecognized log storage config option
+statement error (22023) Unrecognized log storage config option
 CALL enable_logging(storage_config:={aaaargh:'blaargh'})

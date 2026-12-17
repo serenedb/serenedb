@@ -132,7 +132,7 @@ std::unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctio
 
 	if (bind_data->size_metadata) {
 		if (!bind_data->file_format) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 			                ERR_MSG("SIZE_METADATA requires the Arrow IPC file format, use FORMAT ARROW or the .arrow "
 			                        "extension"));
 		}

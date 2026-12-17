@@ -67,7 +67,8 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 			result->config.storage = param.second.ToString();
 		} else if (key == "storage_config") {
 			if (param.second.type().id() != LogicalTypeId::STRUCT) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("EnableLogging: storage_config must be a struct"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("EnableLogging: storage_config must be a struct"));
 			}
 			auto &children = StructValue::GetChildren(param.second);
 			for (idx_t i = 0; i < children.size(); i++) {

@@ -15,19 +15,19 @@ PRAGMA tpcds(${i})
 endloop
 
 # out of range
-statement error
+statement error (22023)
 PRAGMA tpcds(-1)
 
-statement error
+statement error (22003)
 PRAGMA tpcds(3290819023812038903)
 
-statement error
+statement error (22003)
 PRAGMA tpcds(32908301298)
 
-statement error
+statement error (42883)
 PRAGMA tpcds(1.1)
 
-statement error
+statement error (22004)
 PRAGMA tpcds(NULL)
 ----
 <REGEX>:.*Cannot use NULL as argument for the TPC-DS query number.*

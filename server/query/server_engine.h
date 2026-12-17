@@ -21,6 +21,8 @@
 #pragma once
 
 #include <iresearch/main/database.hpp>
+#include <iresearch/utils/registry.hpp>
+#include <string_view>
 
 namespace duckdb {
 
@@ -35,4 +37,13 @@ void ConfigureShellDBConfig(duckdb::DBConfig& config);
 
 void RegisterServerExtensions(duckdb::DatabaseInstance& db);
 
+struct SqlFunctions {
+  static constexpr std::string_view kKind = "sql functions";
+
+  void (*register_functions)(duckdb::DatabaseInstance& db);
+};
+
 }  // namespace sdb::server::query
+
+#define SDB_SQL_FUNCTIONS \
+  const ::irs::Registry<::sdb::server::query::SqlFunctions>::Register

@@ -217,6 +217,10 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   pg::RegisterSystemTableScanFunction(db);
 
+  for (const auto name : irs::Registry<SqlFunctions>::Names()) {
+    irs::Registry<SqlFunctions>::Find(name)->register_functions(db);
+  }
+
   // Parse and cache system functions/views for serving from our attached
   // catalog.
   auto parser = duckdb::Parser::GetBuiltinParser();

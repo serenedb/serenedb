@@ -23,6 +23,16 @@
 
 namespace duckdb {
 
+namespace {
+
+struct BlockFileSizes {
+	idx_t block_size;
+	idx_t block_header_size;
+	idx_t stored_size;
+};
+
+} // namespace
+
 static FileBufferType FileBufferTypeOf(MemoryTag tag) {
 	return tag == MemoryTag::EXTERNAL_FILE_CACHE ? FileBufferType::EXTERNAL_FILE : FileBufferType::MANAGED_BUFFER;
 }
@@ -650,26 +660,28 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	// These files are .block, and variable sized (larger then 256kb), as opposed to .tmp
 	auto path = GetTemporaryPath(block_id);
 
-	idx_t header_size = sizeof(idx_t) * 2;
+	const idx_t block_header_size = buffer.GetHeaderSize();
+	idx_t stored_size = buffer.AllocSize();
+	if (used_size.IsValid()) {
+		memset(buffer.InternalBuffer(), 0, block_header_size);
+		stored_size = MinValue(block_header_size + used_size.GetIndex(), stored_size);
+	}
+	BlockFileSizes sizes {buffer.Size(), block_header_size, stored_size};
+	const idx_t file_size = sizeof(sizes) + stored_size;
 
-	// Create the file and write the size followed by the buffer contents.
 	auto &fs = FileSystem::GetFileSystem(db);
 	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE |
 	                                    FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 	bool size_on_disk_increased = false;
 	try {
-		temporary_directory.handle->GetTempFile().IncreaseSizeOnDisk(buffer.AllocSize() + header_size);
+		temporary_directory.handle->GetTempFile().IncreaseSizeOnDisk(file_size);
 		size_on_disk_increased = true;
-		//! for very large buffers, we store the size of the buffer in plaintext.
-		idx_t block_header_size = buffer.GetHeaderSize();
-		auto user_size = buffer.Size();
-		handle->Write(context, &user_size, sizeof(idx_t), 0);
-		handle->Write(context, &block_header_size, sizeof(idx_t), sizeof(idx_t));
-		buffer.Write(context, *handle, header_size);
+		handle->Write(context, &sizes, sizeof(sizes), 0);
+		handle->Write(context, buffer.InternalBuffer(), stored_size, sizeof(sizes));
 	} catch (...) {
 		// roll back the accounting and remove the partially written file
 		if (size_on_disk_increased) {
-			temporary_directory.handle->GetTempFile().DecreaseSizeOnDisk(buffer.AllocSize() + header_size);
+			temporary_directory.handle->GetTempFile().DecreaseSizeOnDisk(file_size);
 		}
 		handle.reset();
 		fs.RemoveFile(path);
@@ -678,7 +690,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	buffer_pool.evicted_data_per_tag[uint8_t(tag)].fetch_add(buffer.AllocSize(), std::memory_order_relaxed);
 	buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 	if (context.GetClientContext()) {
-		QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(buffer.AllocSize() + header_size);
+		QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(file_size);
 	}
 }
 
@@ -746,34 +758,36 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	}
 
 	// This block contains data of variable size so we need to open it and read it to get its size.
-	idx_t block_size;
-	idx_t block_header_size;
+	BlockFileSizes sizes {};
 	auto path = GetTemporaryPath(id);
 	auto &fs = FileSystem::GetFileSystem(db);
 	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_DISABLE_LOGGING);
-	handle->Read(context, &block_size, sizeof(idx_t), 0);
-	handle->Read(context, &block_header_size, sizeof(idx_t), sizeof(idx_t));
+	handle->Read(context, &sizes, sizeof(sizes), 0);
+	const auto [block_size, block_header_size, stored_size] = sizes;
 
-	idx_t offset = sizeof(idx_t) * 2;
+	idx_t offset = sizeof(sizes);
 
-	// block_size and block_header_size are read off disk: validate them against the physical file before
-	// using them to size an allocation or to offset into the buffer. WriteTemporaryBuffer lays out the file
-	// as [size][header_size][payload], where the payload is GetAllocSize(header + size).
+	// The sizes are read off disk: validate them before using them to size an allocation or to offset into the buffer.
 	auto file_size = handle->GetFileSize();
-	if (block_header_size > file_size || block_size > file_size) {
+	const auto memory_usage = block.GetMemory().GetMemoryUsage();
+	if (block_header_size > memory_usage || block_size > memory_usage) {
 		throw IOException(
-		    "Corrupt temporary file \"%s\": block header size (%llu) or block size (%llu) exceeds file size %llu", path,
-		    block_header_size, block_size, file_size);
+		    "Corrupt temporary file \"%s\": block header size (%llu) or block size (%llu) exceeds the block's %llu bytes",
+		    path, block_header_size, block_size, memory_usage);
 	}
-	if (offset + GetAllocSize(block_header_size + block_size) != file_size) {
+	if (stored_size < block_header_size || stored_size > GetAllocSize(block_header_size + block_size)) {
+		throw IOException("Corrupt temporary file \"%s\": it stores %llu bytes of a %llu-byte block", path,
+		                  stored_size, GetAllocSize(block_header_size + block_size));
+	}
+	if (offset + stored_size != file_size) {
 		throw IOException("Corrupt temporary file \"%s\": header describes %llu bytes but file is %llu", path,
-		                  offset + GetAllocSize(block_header_size + block_size), file_size);
+		                  offset + stored_size, file_size);
 	}
 
 	// Allocate a buffer of the file's size and read the data into that buffer.
 	auto buffer = ConstructManagedBuffer(block_size, block_header_size, std::move(reusable_buffer),
 	                                     block.GetMemory().GetBufferType());
-	buffer->Read(context, *handle, offset);
+	handle->Read(context, buffer->InternalBuffer(), stored_size, offset);
 
 	handle.reset();
 	buffer_pool.temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);

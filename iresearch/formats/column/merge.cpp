@@ -914,7 +914,7 @@ class ColumnMerger::PartItem final : public MergeItem {
   }
 
   bool Step() final {
-    if (!_run) {
+    if (std::holds_alternative<std::monostate>(_run)) {
       if (_next == _ranges.size()) {
         _distinct.Finish(*_cw);
         _output->CloseColumnPart(_column, _part);
@@ -922,16 +922,16 @@ class ColumnMerger::PartItem final : public MergeItem {
       }
       const auto& range = _ranges[_next++];
       if (range.input == ColumnRange::kEncode) {
-        _run.emplace(std::in_place_type<Filler>,
-                     _merger->RangeCursor(_column, range.begin, range.end),
-                     *_cw, range.end, _distinct);
+        _run.emplace<Filler>(
+          _merger->RangeCursor(_column, range.begin, range.end), *_cw,
+          range.end, _distinct);
       } else {
-        _run.emplace(std::in_place_type<Copier>, *_merger, _column, range,
-                     *_cw);
+        _run.emplace<Copier>(*_merger, _column, range, *_cw);
       }
     }
-    if (!std::visit([](auto& run) { return run.Step(); }, *_run)) {
-      _run.reset();
+    auto* fill = std::get_if<Filler>(&_run);
+    if (!(fill ? fill->Step() : std::get<Copier>(_run).Step())) {
+      _run.emplace<std::monostate>();
     }
     return true;
   }
@@ -944,7 +944,7 @@ class ColumnMerger::PartItem final : public MergeItem {
   ColWriter* _output;
   ColumnWriter* _cw;
   DistinctMerger _distinct;
-  std::optional<std::variant<Filler, Copier>> _run;
+  std::variant<std::monostate, Filler, Copier> _run;
   size_t _next = 0;
 };
 

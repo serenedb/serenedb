@@ -562,12 +562,11 @@ void Executor::SetListener(Listener kind, std::function<void()> callback) {
 }
 
 std::function<void()> Executor::TakeListener(Listener kind) {
-	std::function<void()> wake;
-	if (listener == kind) {
-		listener = Listener::None;
-		wake.swap(on_wake);
+	if (listener == Listener::None || listener != kind) {
+		return {};
 	}
-	return wake;
+	listener = Listener::None;
+	return std::move(on_wake);
 }
 
 void Executor::NotifyFinished() {

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: BLOB with Functions
@@ -53,10 +52,11 @@ SELECT b || from_hex('5A5A')::BYTEA FROM blobs
 \\xff5a5a
 
 # BLOB || VARCHAR is not allowed, should fail
+# serened writes the BYTEA as text in PostgreSQL's hex format, with lower-case digits, before it joins the strings
 query
 SELECT b || '5A5A'::VARCHAR FROM blobs
 ----
-\\xFF5A5A
+\\xff5A5A
 
 # Octet Length tests
 statement ok

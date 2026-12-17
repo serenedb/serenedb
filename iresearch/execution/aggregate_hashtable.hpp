@@ -71,25 +71,36 @@ public:
 
 class GroupedAggregateHashTable : public BaseAggregateHashTable {
 public:
-	class InPlaceCombine {
+	class PartitionChunks {
 	public:
-		InPlaceCombine(GroupedAggregateHashTable &ht, std::unique_ptr<TupleDataCollection> &data, ValidityMask &alive,
-		               bool keep_pinned = false);
-		~InPlaceCombine();
+		PartitionChunks(GroupedAggregateHashTable &ht, std::unique_ptr<TupleDataCollection> &data, ValidityMask &alive,
+		                bool keep_pinned = false);
+		~PartitionChunks();
 
-		void Slice(idx_t slice_bits, idx_t radix_bits);
-		void Filter(const RowBins &bins) {
-			D_ASSERT(!filter);
-			filter = &bins;
-		}
-		void CountAndFilter(RowBins &bins);
-		void DropFilter() {
-			filter = nullptr;
-		}
+		void Slice(idx_t slice_bits, idx_t radix_bits, optional_ptr<const RowBins> bins = nullptr);
+		void AddUnfinished(RowBins &bins);
 		bool Next();
 		void NextRound();
 		idx_t Finish();
 
+		void LocateRows() {
+			current->LocateRows(scan_state);
+		}
+		TupleDataCollection &Collection() {
+			return *current;
+		}
+		Vector &RowLocations() {
+			return scan_state.chunk_state.row_locations;
+		}
+		const data_ptr_t *Rows() const {
+			return FlatVector::GetData<data_ptr_t>(scan_state.chunk_state.row_locations);
+		}
+		idx_t Count() const {
+			return chunk_count;
+		}
+		idx_t Offset() const {
+			return row_offset - chunk_count;
+		}
 		bool Sliced() const {
 			return slices != nullptr;
 		}
@@ -105,22 +116,10 @@ public:
 		idx_t FinishedGroups() const {
 			return group_count;
 		}
-		const data_ptr_t *ChunkGroups() const {
-			return FlatVector::GetData<data_ptr_t>(addresses);
-		}
-		const data_ptr_t *ChunkRows() const {
-			return chunk_rows;
-		}
-		idx_t ChunkSize() const {
-			return chunk_count;
-		}
 
 	private:
 		idx_t RowCount() const {
 			return slices ? slices->Count() : data->Count();
-		}
-		idx_t HashColumn() const {
-			return group_column_ids.size();
 		}
 		idx_t SliceCount() const {
 			return slices ? slices->PartitionCount() : 1;
@@ -131,37 +130,14 @@ public:
 		void ClearTable();
 		bool StartSlice();
 		void EndSlice();
-		void CombineChunk(idx_t count);
-		void GatherRows(const SelectionVector &sel, idx_t count);
-		template <bool SPARSE>
-		void CombineRows(const data_ptr_t rows[], idx_t count, const sel_t positions[]);
-		void DropRows(const data_ptr_t rows[], idx_t count);
-		static idx_t SelectRows(const validity_t mask[], idx_t count, const data_ptr_t rows[], SelectionVector &sel,
-		                        data_ptr_t selected[]);
-		void DestroySources(idx_t count);
 
 		GroupedAggregateHashTable &ht;
 		std::unique_ptr<TupleDataCollection> &data;
 		ValidityMask &alive;
 		const bool keep_pinned;
-		const std::vector<column_t> group_column_ids;
 		std::unique_ptr<PartitionedTupleData> slices;
 		optional_ptr<TupleDataCollection> current;
-		optional_ptr<const RowBins> filter;
 		TupleDataScanState scan_state;
-		TupleDataChunkState gather_state;
-		DataChunk groups;
-		Vector hashes;
-		Vector addresses;
-		Vector sources;
-		Vector targets;
-		SelectionVector new_groups_sel;
-		SelectionVector merge_sel;
-		SelectionVector drop_sel;
-		validity_t kept[ValidityMask::STANDARD_ENTRY_COUNT];
-		validity_t dropped[ValidityMask::STANDARD_ENTRY_COUNT];
-		data_ptr_t merge_rows[STANDARD_VECTOR_SIZE];
-		const data_ptr_t *chunk_rows = nullptr;
 		idx_t chunk_count = 0;
 		idx_t slice_idx = 0;
 		idx_t row_offset = 0;
@@ -290,6 +266,15 @@ public:
 	//! Combines the data into this HT - combined_chunks (if set) is incremented for every combined chunk
 	void Combine(TupleDataCollection &other_data, optional_ptr<std::atomic<idx_t>> combined_chunks = nullptr);
 	void AdoptAllocators(GroupedAggregateHashTable &other);
+	void CombineRows(TupleDataCollection &source, Vector &row_locations, const SelectionVector &sel, idx_t count,
+	                 ValidityMask &alive, idx_t offset);
+	void DropRows(const data_ptr_t rows[], const validity_t dropped[], idx_t count, ValidityMask &alive, idx_t offset);
+	const data_ptr_t *CombinedGroups() const {
+		return FlatVector::GetData<data_ptr_t>(merge_buffers->addresses);
+	}
+	const data_ptr_t *CombinedRows() const {
+		return merge_buffers->combined_rows;
+	}
 	static void DestroyStates(RowOperationsState &row_state, TupleDataCollection &data, idx_t chunk_from,
 	                          idx_t row_offset, optional_ptr<const ValidityMask> alive);
 	static void DestroyStates(PartitionedTupleData &data);
@@ -401,6 +386,29 @@ private:
 	//! Apply bitmask to get the entry in the HT
 	inline idx_t ApplyBitMask(hash_t hash) const;
 	void InsertRow(data_ptr_t row_location);
+	struct MergeBuffers {
+		explicit MergeBuffers(const TupleDataLayout &layout);
+
+		std::vector<column_t> group_columns;
+		DataChunk groups;
+		TupleDataChunkState gather_state;
+		Vector hashes;
+		Vector addresses;
+		Vector sources;
+		Vector targets;
+		SelectionVector new_groups;
+		SelectionVector selected;
+		data_ptr_t rows[STANDARD_VECTOR_SIZE];
+		const data_ptr_t *combined_rows = nullptr;
+	};
+	std::unique_ptr<MergeBuffers> merge_buffers;
+	MergeBuffers &Buffers();
+	template <bool SPARSE>
+	void CombineRowsAt(const data_ptr_t rows[], idx_t count, const sel_t positions[], ValidityMask &alive,
+	                   idx_t offset);
+	void DestroySources(idx_t count);
+	static idx_t SelectRows(const validity_t mask[], idx_t count, const data_ptr_t rows[], SelectionVector &sel,
+	                        data_ptr_t selected[]);
 	//! Reinserts tuples (triggered by Resize)
 	void ReinsertTuples(PartitionedTupleData &data);
 	void ReinsertEntries(const ht_entry_t *old_entries, idx_t old_capacity);

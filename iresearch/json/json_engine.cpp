@@ -731,7 +731,7 @@ JsonScan::~JsonScan() {
 }
 
 bool JsonScan::Park(TableFunctionInput &input) {
-	return claimed && !loaded && global.ranges->Intake() && global.ranges->Park(unit, input);
+	return claimed && !loaded && !intake && global.ranges->Intake() && global.ranges->Park(unit, input);
 }
 
 bool JsonScan::Claim() {
@@ -747,15 +747,29 @@ bool JsonScan::Claim() {
 	return true;
 }
 
-void JsonScan::Load() {
+void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
 	auto &ranges = *global.ranges;
 	if (ranges.Intake()) {
-		RowIntake intake(window);
-		if (!intake.Start(unit, global.stream_bytes)) {
+		if (!intake) {
+			intake.emplace(window);
+			if (!intake->Read(unit, global.stream_bytes)) {
+				intake.reset();
+				claimed = false;
+				return;
+			}
+		}
+		const auto turn = intake->Claim(input);
+		if (turn == RowTurn::PARKED) {
+			return;
+		}
+		absl::Cleanup done_intake = [this] {
+			intake.reset();
+		};
+		if (turn == RowTurn::ENDED) {
 			claimed = false;
 			return;
 		}
-		const auto &claim = intake.claim;
+		const auto &claim = intake->claim;
 		begin = claim.begin;
 		first = begin == 0;
 		data = window.bytes->data;
@@ -767,12 +781,12 @@ void JsonScan::Load() {
 		search.searched_to = claim.resumed ? claim.search.searched_to : begin;
 		limit = CutRecords(search.searched_to);
 		if (limit == DConstants::INVALID_INDEX) {
-			intake.CarryOn(search);
+			intake->CarryOn(search);
 			global.Finish(unit, 0);
 			claimed = false;
 			return;
 		}
-		intake.Cut(limit);
+		intake->Cut(limit);
 		Begin();
 		return;
 	}
@@ -1167,19 +1181,22 @@ void JsonScan::TransformError(idx_t record, const std::string &message) {
 	stopped = true;
 }
 
-idx_t JsonScan::Scan(DataChunk &output) {
+idx_t JsonScan::Scan(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	absl::Cleanup fail = [&] {
 		global.ranges->FailIntake();
 	};
-	const idx_t rows = ScanUnit(output);
+	const idx_t rows = ScanUnit(output, input);
 	std::move(fail).Cancel();
 	return rows;
 }
 
-idx_t JsonScan::ScanUnit(DataChunk &output) {
+idx_t JsonScan::ScanUnit(DataChunk &output, optional_ptr<TableFunctionInput> input) {
 	output.Reset();
 	if (claimed && !loaded) {
-		Load();
+		Load(input);
+		if (!loaded) {
+			return 0;
+		}
 	}
 	while (claimed && !stopped) {
 		if (!NextRecords()) {

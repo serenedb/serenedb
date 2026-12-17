@@ -275,10 +275,6 @@ class SelectedTermsIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
-
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {
     if (irs::Type<TermBoost>::id() == id) {
       return &_boost;
@@ -319,8 +315,8 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost * boost, options.merge);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost * boost, options.merge);
   auto* collector =
     ctx.collector ? &irs::utils::downCast<BlendedTermsCollector>(*ctx.collector)
                   : nullptr;
@@ -489,15 +485,15 @@ TermIterator::ptr LevenshteinAutomatonFilter::CompileTermIterator(
   }
   const auto limit = options().max_terms;
   if (limit == 0) {
-    return memory::make_managed<LevenshteinIterator>(reader, options());
+    return std::make_unique<LevenshteinIterator>(reader, options());
   }
   auto selected = options().with_ties
                     ? SelectTerms<TiedTermsSelector<TopTerm<score_t>>>(
                         reader, options(), limit)
                     : SelectTerms<TopTermsSelector<TopTerm<score_t>>>(
                         reader, options(), limit);
-  return memory::make_managed<SelectedTermsIterator>(reader.iterator(),
-                                                     std::move(selected));
+  return std::make_unique<SelectedTermsIterator>(reader.iterator(),
+                                                 std::move(selected));
 }
 
 }  // namespace irs

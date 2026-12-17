@@ -551,8 +551,8 @@ static void ReadSingleCSVFileFunction(ClientContext &context, TableFunctionInput
 			return;
 		}
 		lstate.scan->UseFilterOrder(input.filter_order);
-		const bool file_done = lstate.scan->Scan(output);
-		if (output.size() != 0) {
+		const bool file_done = lstate.scan->Scan(output, STANDARD_VECTOR_SIZE, input);
+		if (output.size() != 0 || input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 		lstate.scanning = false;

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/segment_view.hpp"
@@ -30,7 +31,7 @@ namespace irs::probe {
 
 Node::ptr MakeAllScored(const SegmentView& segment, score_t score) {
   using Node = ConstantScored<AllDocs>;
-  return memory::make_managed<Impl<Node>>(score, segment);
+  return std::make_unique<Impl<Node>>(score, segment);
 }
 
 }  // namespace irs::probe

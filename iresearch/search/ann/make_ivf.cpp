@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iresearch/common/fault_points.hpp>
+#include <memory>
 
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/route.hpp"
@@ -222,7 +223,7 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
     *this,
     [&]<typename Cluster>(size_t count,
                           const detail::ClusterFeed& feed) -> ann::Root::ptr {
-      return memory::make_managed<ann::VectorChain<Cluster>>(
+      return std::make_unique<ann::VectorChain<Cluster>>(
         routed.fetcher, Segment(), field, score, routed.table, count, State(),
         feed);
     });

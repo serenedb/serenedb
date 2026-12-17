@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test Issue 18927 - Dot operator (function chaining) fails with macros
+
+statement ok
+CREATE OR REPLACE MACRO my(s) AS s.lower().split(NULL).aggregate('count');
+
+# DuckDB's own test expects 2, as serened answers; DuckDB 2.0.1 answers 1
+query
+SELECT my('AA');
+----
+2

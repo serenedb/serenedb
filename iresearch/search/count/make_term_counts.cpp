@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/segment_view.hpp"
@@ -36,9 +37,9 @@ TermCounts::ptr MakeTermCounts(detail::LazyBitset& set, const TermReader& field,
   }
   return Resolve(detail::DocOf(field), [&]<typename Input> -> TermCounts::ptr {
     using Shape = TermCountsOf<Input>;
-    return memory::make_managed<TermCounts, Shape>(set, detail::DocOf(field),
-                                                   detail::LayoutOf(field),
-                                                   detail::BoundsOf(field));
+    return std::make_unique<Shape>(set, detail::DocOf(field),
+                                   detail::LayoutOf(field),
+                                   detail::BoundsOf(field));
   });
 }
 

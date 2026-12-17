@@ -52,8 +52,7 @@ class ColFilterVerify : public irs::detail::TableFilter {
     if (_chain.Empty()) {
       return doc;
     }
-    const uint32_t row = doc;
-    const auto dead = _chain.DeadUntil(row);
+    const auto dead = _chain.DeadUntil(doc);
     return dead == 0 ? doc : dead;
   }
 

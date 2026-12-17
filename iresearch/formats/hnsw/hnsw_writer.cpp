@@ -737,7 +737,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
     const auto alive = mask.FillLive(window, count, live);
     const auto base = donor.out_base + rank;
     if (base + alive <= rows) {
-      auto* out = remap.data() + (window);
+      auto* out = remap.data() + window;
       for (uint32_t i = 0; i != alive; ++i) {
         out[live[i]] = static_cast<uint32_t>(base + i);
       }

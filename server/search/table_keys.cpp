@@ -390,8 +390,7 @@ void KeyProbe::ForEach(std::string_view key,
   }
   for (const auto& hot : _hots) {
     hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
-      const auto row = doc;
-      if (row >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
+      if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }
       more = visit({.segment = hot.id, .doc = doc});

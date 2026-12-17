@@ -379,17 +379,11 @@ class ColumnReader {
       }
       return Bytes(buf, 0);
     }
-    bytes_view FetchDoc(doc_id_t doc) {
-      const uint32_t row = doc;
-      return FetchRow(row);
-    }
+    bytes_view FetchDoc(doc_id_t doc) { return FetchRow(doc); }
     bool IsNullRow(uint64_t row) {
       return !PointReader::FetchRow(row, _buf.Reset(), 0);
     }
-    bool IsNullDoc(doc_id_t doc) {
-      const uint32_t row = doc;
-      return IsNullRow(row);
-    }
+    bool IsNullDoc(doc_id_t doc) { return IsNullRow(doc); }
 
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);

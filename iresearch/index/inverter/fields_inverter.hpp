@@ -699,8 +699,7 @@ class FieldInverter : util::Noncopyable {
     if (!_norm_writer) {
       _norm_writer = &_norms->Open(_meta.norm, _norm_row_group_size);
     }
-    const uint32_t row = _state.last_doc;
-    _norm_writer->Append(row, _state.stats.len);
+    _norm_writer->Append(_state.last_doc, _state.stats.len);
   }
 
   struct DocState {

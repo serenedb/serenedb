@@ -58,10 +58,7 @@ struct DocRowView {
   const doc_id_t* docs;
   size_t n;
   size_t size() const noexcept { return n; }
-  uint64_t operator[](size_t i) const noexcept {
-    const uint32_t row = docs[i];
-    return row;
-  }
+  uint32_t operator[](size_t i) const noexcept { return docs[i]; }
 };
 
 }  // namespace

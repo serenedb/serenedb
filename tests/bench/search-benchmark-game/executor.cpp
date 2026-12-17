@@ -170,19 +170,30 @@ Executor::Executor(tests::Reader reader)
 }
 
 void Executor::LoadSeeds() {
-  if (const char* out = std::getenv("SBG_SEED_OUT"); out != nullptr) {
-    _seed_out = std::fopen(out, "a");
-  }
-  if (const char* seeding = std::getenv("SBG_SEEDING"); seeding != nullptr) {
-    _seeding = std::string_view{seeding} != "0";
-  }
-  const char* in = std::getenv("SBG_SEEDS");
-  if (in == nullptr) {
+  const char* mode = std::getenv("IRS_SEEDING");
+  const std::string_view seeding = mode == nullptr ? "on" : mode;
+  if (seeding == "on") {
     return;
   }
-  std::FILE* file = std::fopen(in, "r");
+  if (seeding == "off") {
+    _seeding = false;
+    return;
+  }
+  if (seeding != "read" && seeding != "write") {
+    throw std::runtime_error{"IRS_SEEDING is on, off, read or write"};
+  }
+  const char* path = std::getenv("IRS_SEEDING_FILE");
+  if (path == nullptr) {
+    throw std::runtime_error{
+      "IRS_SEEDING=read and write need IRS_SEEDING_FILE"};
+  }
+  std::FILE* file = std::fopen(path, seeding == "write" ? "a" : "r");
   if (file == nullptr) {
-    throw std::runtime_error{"cannot open SBG_SEEDS"};
+    throw std::runtime_error{"cannot open IRS_SEEDING_FILE"};
+  }
+  if (seeding == "write") {
+    _seed_out = file;
+    return;
   }
   char* line = nullptr;
   size_t capacity = 0;

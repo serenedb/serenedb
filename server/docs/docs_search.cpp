@@ -333,8 +333,7 @@ class BlobScanner {
   BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
-  irs::bytes_view FetchDoc(irs::doc_id_t doc) {
-    const uint32_t row = doc;
+  irs::bytes_view FetchDoc(uint64_t row) {
     if (row != _row) {
       if (const auto cursor = _column->GatherCursor(_state); row > cursor) {
         _column->Skip(_state, row - cursor);

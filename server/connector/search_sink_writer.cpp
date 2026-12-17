@@ -964,8 +964,7 @@ void SearchSinkInsertBaseImpl::AppendPkColumn(const duckdb::Vector& pk,
 void SearchSinkInsertBaseImpl::AppendBlobAt(irs::ColumnWriter& writer,
                                             irs::doc_id_t doc,
                                             duckdb::string_t bytes) {
-  const uint64_t row = doc;
-  writer.PushInStaging(row, [bytes](duckdb::Vector& staging,
+  writer.PushInStaging(doc, [bytes](duckdb::Vector& staging,
                                     duckdb::idx_t slot) {
     auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(staging);
     slots[slot] = duckdb::StringVector::AddStringOrBlob(

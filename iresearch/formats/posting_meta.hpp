@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 #include "iresearch/types.hpp"
@@ -48,8 +49,7 @@ inline constexpr uint32_t kBestFreqMax = 0xFFFF;
 inline constexpr uint32_t kBestNormMax = 0xFFFF;
 
 constexpr uint32_t PackBest(uint32_t freq, uint32_t norm) noexcept {
-  return (freq < kBestFreqMax ? freq : kBestFreqMax) << 16 |
-         (norm < kBestNormMax ? norm : kBestNormMax);
+  return std::min(freq, kBestFreqMax) << 16 | std::min(norm, kBestNormMax);
 }
 
 constexpr uint32_t BestFreq(uint32_t best) noexcept { return best >> 16; }

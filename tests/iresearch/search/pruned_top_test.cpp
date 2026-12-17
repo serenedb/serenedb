@@ -87,9 +87,7 @@ uint32_t Freq(uint64_t salt, doc_id_t i) noexcept {
                std::countr_zero(Mix(~salt * kDocs + i) | (uint64_t{1} << 11)));
 }
 
-uint32_t Padding(doc_id_t i) noexcept {
-  return static_cast<uint32_t>(Mix(static_cast<uint64_t>(i) * 7919 + 13) % 48);
-}
+uint32_t Padding(doc_id_t i) noexcept { return Mix(i * 7919ull + 13) % 48; }
 
 struct Spec {
   std::string_view term;
@@ -131,7 +129,7 @@ bool AlmostEqual(irs::score_t lhs, irs::score_t rhs) {
 bool HasExpansion(doc_id_t i) noexcept { return Chance(7, i, 300); }
 
 std::string ExpansionTerm(doc_id_t i) {
-  return absl::StrCat("pfx", Mix(static_cast<uint64_t>(i) * 31 + 7) % 200);
+  return absl::StrCat("pfx", Mix(i * 31ull + 7) % 200);
 }
 
 std::string TermsText(doc_id_t i) {
@@ -179,12 +177,10 @@ std::string PhrasesText(doc_id_t i) {
   repeat(46, 200, "beta");
   repeat(47, 10, "omega alpha");
   if (Chance(37, i, 3)) {
-    absl::StrAppend(&text, " visit port",
-                    Mix(static_cast<uint64_t>(i) * 13 + 5) % 40);
+    absl::StrAppend(&text, " visit port", Mix(i * 13ull + 5) % 40);
   }
   if (Chance(38, i, 500)) {
-    absl::StrAppend(&text, " port",
-                    Mix(static_cast<uint64_t>(i) * 17 + 3) % 40);
+    absl::StrAppend(&text, " port", Mix(i * 17ull + 3) % 40);
   }
   for (auto n = Padding(i); n != 0; --n) {
     absl::StrAppend(&text, " pad");
@@ -211,7 +207,7 @@ std::string HintText(doc_id_t i) {
     absl::StrAppend(&text,
                     " kilo lima mike november oscar papa quebec romeo sierra"
                     " tango whiskey uniform xray victor yankee",
-                    Mix(static_cast<uint64_t>(i) * 7 + n) % 9);
+                    Mix(i * 7ull + n) % 9);
   }
   return text;
 }
@@ -514,8 +510,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     }
     const auto end = _docs;
     const auto kept_end = [&](doc_id_t from) {
-      return static_cast<doc_id_t>(
-        std::min<uint64_t>(static_cast<uint64_t>(from) + kGapSpan, end));
+      return from + std::min(kGapSpan, end - from);
     };
     DropCaches();
     auto count = queries[0]->PlanCount(
@@ -585,9 +580,8 @@ class PrunedTopTest : public tests::IndexTestBase {
         if (!plan) {
           break;
         }
-        const auto to =
-          std::min<uint64_t>(static_cast<uint64_t>(from) + span, end);
-        plan->Run(from, static_cast<doc_id_t>(to), collector);
+        const doc_id_t to = from + std::min(span, end - from);
+        plan->Run(from, to, collector);
       }
     }
     collector.SortHits();

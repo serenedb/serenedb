@@ -261,7 +261,8 @@ TEST_P(RegexpFilterTestCase, term_a_block_is_named_by) {
 
   auto rdr = open_reader();
 
-  const Docs both{0, irs::doc_id_t(terms.size()) - 1};  // hello, hellp
+  const irs::doc_id_t last = terms.size() - 1;
+  const Docs both{0, last};  // hello, hellp
   CheckQuery(*MakeRegexp("name", "hell."), both, Costs{both.size()}, rdr);
   CheckQuery(*MakeRegexp("name", "hel(l|p)o"), Docs{0}, Costs{1}, rdr);
   CheckQuery(*MakeRegexp("name", "(hello)"), Docs{0}, Costs{1}, rdr);
@@ -663,7 +664,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_match_all) {
   auto rdr = open_reader();
   Docs all;
   for (size_t i = 0; i < 32; ++i) {
-    all.push_back(irs::doc_id_t(i));
+    all.push_back(i);
   }
   Costs all_costs{all.size()};
   CheckQuery(*MakeRegexp("same", ".*"), all, all_costs, rdr);
@@ -797,7 +798,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_filter_reuse) {
   {
     Docs all;
     for (size_t i = 0; i < 32; ++i) {
-      all.push_back(irs::doc_id_t(i));
+      all.push_back(i);
     }
     CheckQuery(*q, all, Costs{32}, rdr);
   }
@@ -1042,7 +1043,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_two_segments) {
   {
     Docs all;
     for (size_t i = 0; i < 32; ++i) {
-      all.push_back(irs::doc_id_t(i));
+      all.push_back(i);
     }
     CheckQuery(*MakeRegexp("same", ".*"), all, rdr);
   }
@@ -1068,7 +1069,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_compaction) {
     ASSERT_EQ(2, rdr.size());
     Docs all;
     for (size_t i = 0; i < 32; ++i) {
-      all.push_back(irs::doc_id_t(i));
+      all.push_back(i);
     }
     CheckQuery(*MakeRegexp("same", ".*"), all, rdr);
   }

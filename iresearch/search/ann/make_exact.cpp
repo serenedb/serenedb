@@ -75,7 +75,7 @@ class ExactChain : public Root {
       _boost{score.boost},
       _k{route.ctx.k},
       _ranked{_codes.bound && !_table && score.boost > 0.f && _k != 0 &&
-              _k < static_cast<uint32_t>(query.Segment().LiveDocs())} {
+              std::cmp_less(_k, query.Segment().LiveDocs())} {
     _score = irs::detail::PrepareBlockScorer(
       score, query.Segment(), irs::detail::NoField(), _provider, _block);
   }
@@ -142,7 +142,7 @@ class ExactChain : public Root {
   uint32_t Prune(Batch& batch, uint32_t n, const Collector& collector) {
     uint32_t coded = 0;
     for (uint32_t i = 0; i < n; ++i) {
-      const auto node = static_cast<uint32_t>(batch.docs[i]);
+      const uint32_t node = batch.docs[i];
       if (node < _codes.levels.size() && _codes.levels[node] != 0) {
         batch.nodes[coded] = node;
         batch.slots[coded] = i;

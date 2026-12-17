@@ -1425,8 +1425,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
       irs::tests::BstringDataOutput out{buf};
       const auto s = std::string{"row_"} + std::to_string(i);
       tests::WriteStr(out, s);
-      irs::tests::AppendBlob(cw_str, static_cast<irs::doc_id_t>(i),
-                             {buf.data(), buf.size()});
+      irs::tests::AppendBlob(cw_str, i, {buf.data(), buf.size()});
     }
 
     w.Commit(kRowCount);
@@ -1484,7 +1483,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
     uint64_t i = 0;
     const bool ok = irs::tests::VisitBlobColumn(
       r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
-        EXPECT_EQ(doc, static_cast<irs::doc_id_t>(i));
+        EXPECT_EQ(doc, i);
         const auto s = irs::ToString<std::string>(v.data());
         EXPECT_EQ(s, std::string{"row_"} + std::to_string(i));
         ++i;
@@ -1613,8 +1612,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
       irs::tests::BstringDataOutput out{buf};
       const auto s = std::string{"row_"} + std::to_string(i);
       tests::WriteStr(out, s);
-      irs::tests::AppendBlob(cw_str, static_cast<irs::doc_id_t>(i),
-                             {buf.data(), buf.size()});
+      irs::tests::AppendBlob(cw_str, i, {buf.data(), buf.size()});
     }
     w.Commit(kRgRowCount);
     dir.Seal("columns_rw_typed_rg", *w.TakeReader());
@@ -1678,7 +1676,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
       auto& cw = irs::tests::OpenBlobColumn(w, /*id=*/3);
       size_t live_i = 0;
       for (uint64_t i = 0; i < kRowCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (live_i < kLiveDocs.size() && kLiveDocs[live_i] == doc) {
           irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
           ++live_i;
@@ -1723,7 +1721,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
         irs::ColumnReader::BlobPointReader pr{r, *col};
         size_t live_i = 0;
         for (uint64_t i = 0; i < kRowCount; ++i) {
-          const auto doc = static_cast<irs::doc_id_t>(i);
+          const irs::doc_id_t doc = i;
           const bool expect_live =
             live_i < kLiveDocs.size() && kLiveDocs[live_i] == doc;
           EXPECT_EQ(pr.IsNullDoc(doc), !expect_live) << "doc=" << doc;
@@ -1765,7 +1763,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
         // Prime-stepped probes over [0..kRowCount). 3 is coprime to 10.
         for (uint64_t k = 0; k < 10; ++k) {
           const uint64_t i = (k * 3) % kRowCount;
-          const auto doc = static_cast<irs::doc_id_t>(i);
+          const irs::doc_id_t doc = i;
           irs::ColumnReader::BlobPointReader pr{r, *col};
           const bool expect_live = std::find(kLiveDocs.begin(), kLiveDocs.end(),
                                              doc) != kLiveDocs.end();
@@ -1806,7 +1804,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (i % 11 == 0) {
         irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
       } else {
@@ -1885,8 +1883,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
     [&](irs::ColWriter& w) {
       auto& cw = irs::tests::OpenBlobColumn(w, /*id=*/4);
       for (uint64_t i = 0; i < kRowCount; ++i) {
-        irs::tests::AppendBlob(cw, static_cast<irs::doc_id_t>(i),
-                               irs::bytes_view{});
+        irs::tests::AppendBlob(cw, i, irs::bytes_view{});
       }
     },
     [&](const irs::SegmentReader& r) {
@@ -1917,7 +1914,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
         uint64_t i = 0;
         const bool ok = irs::tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
-            EXPECT_EQ(doc, static_cast<irs::doc_id_t>(i));
+            EXPECT_EQ(doc, i);
             EXPECT_TRUE(v.empty()) << "i=" << i;
             ++i;
             return true;
@@ -1975,8 +1972,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
-      irs::tests::AppendBlob(cw, static_cast<irs::doc_id_t>(i),
-                             irs::bytes_view{});
+      irs::tests::AppendBlob(cw, i, irs::bytes_view{});
     }
     w.Commit(kBigRows);
     dir.Seal("columns_rw_dense_mask_rg", *w.TakeReader());
@@ -2012,7 +2008,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
       uint64_t i = 0;
       const bool ok = irs::tests::VisitBlobColumn(
         r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
-          EXPECT_EQ(doc, static_cast<irs::doc_id_t>(i));
+          EXPECT_EQ(doc, i);
           EXPECT_TRUE(v.empty()) << "i=" << i;
           ++i;
           return true;
@@ -2041,7 +2037,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
         std::fill(payload.begin(), payload.end(),
                   static_cast<char>('A' + (i % 26)));
         irs::tests::AppendBlob(
-          cw, static_cast<irs::doc_id_t>(i),
+          cw, i,
           irs::bytes_view{
             reinterpret_cast<const irs::byte_type*>(payload.data()),
             payload.size()});
@@ -2089,7 +2085,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
         uint64_t i = 0;
         const bool ok = irs::tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
-            EXPECT_EQ(doc, static_cast<irs::doc_id_t>(i));
+            EXPECT_EQ(doc, i);
             EXPECT_EQ(v.size(), kPayloadSize) << "i=" << i;
             EXPECT_EQ(v[0], static_cast<irs::byte_type>('A' + (i % 26)));
             ++i;
@@ -2172,7 +2168,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
       std::fill(payload.begin(), payload.end(),
                 static_cast<char>('A' + (i % 26)));
       irs::tests::AppendBlob(
-        cw, static_cast<irs::doc_id_t>(i),
+        cw, i,
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(payload.data()),
                         payload.size()});
     }
@@ -2242,7 +2238,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     auto& id_w = irs::tests::OpenBlobColumn(w, kIdCol);
     auto& name_w = irs::tests::OpenBlobColumn(w, kNameCol);
     for (uint64_t i = 0; i < seg.row_count; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       irs::bstring id_buf;
       irs::bstring name_buf;
       {
@@ -2293,13 +2289,9 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     for (uint64_t i = 0; i < seg.row_count; ++i) {
       const auto exp_id = std::to_string(prefix + i);
       const auto exp_name = std::string{"name_"} + std::to_string(prefix + i);
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(
-                  id_pr, static_cast<irs::doc_id_t>(i)),
-                exp_id)
+      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr, i), exp_id)
         << "seg=" << seg.name << " i=" << i;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(
-                  name_pr, static_cast<irs::doc_id_t>(i)),
-                exp_name)
+      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(name_pr, i), exp_name)
         << "seg=" << seg.name << " i=" << i;
     }
 
@@ -2310,7 +2302,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     for (uint64_t r_i = seg.row_count; r_i-- > 0;) {
       irs::ColumnReader::BlobPointReader id_pr2{r, *id_col};
       irs::ColumnReader::BlobPointReader name_pr2{r, *name_col};
-      const auto doc = static_cast<irs::doc_id_t>(r_i);
+      const irs::doc_id_t doc = r_i;
       EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr2, doc),
                 std::to_string(prefix + r_i))
         << "seg=" << seg.name << " r_i=" << r_i;
@@ -2330,7 +2322,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
         irs::tests::ReadStoredStr<std::string>(name_pr2, irs::doc_limits::kMin),
         std::string{"name_"} + std::to_string(prefix));
       irs::ColumnReader::BlobPointReader id_pr3{r, *id_col};
-      const auto last_doc = static_cast<irs::doc_id_t>(seg.row_count - 1);
+      const irs::doc_id_t last_doc = seg.row_count - 1;
       EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr3, last_doc),
                 std::to_string(prefix + seg.row_count - 1));
     }
@@ -2349,7 +2341,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     auto& name_w = w.OpenColumn(kNameCol, duckdb::LogicalType::BLOB,
                                 {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       irs::bstring id_buf;
       irs::bstring name_buf;
       {
@@ -2382,7 +2374,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     for (auto i : boundary_rows) {
       irs::ColumnReader::BlobPointReader id_pr{r, *id_col};
       irs::ColumnReader::BlobPointReader name_pr{r, *name_col};
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr, doc),
                 std::to_string(3000 + i))
         << "i=" << i;
@@ -2394,7 +2386,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     {
       irs::ColumnReader::BlobPointReader id_pr{r, *id_col};
       for (uint64_t i = 510; i <= 515; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr, doc),
                   std::to_string(3000 + i))
           << "i=" << i;
@@ -2417,7 +2409,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
       auto& id_w = irs::tests::OpenBlobColumn(w, kIdCol);
       auto& name_w = irs::tests::OpenBlobColumn(w, kNameCol);
       for (uint64_t i = 0; i < kRowCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         // Length 0 or 1 per doc.
         const bool with_byte = (i % 2 == 0);
         irs::bstring id_buf;
@@ -2452,7 +2444,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
       irs::ColumnReader::BlobPointReader id_pr{r, *id_col};
       irs::ColumnReader::BlobPointReader name_pr{r, *name_col};
       for (uint64_t i = 0; i < kRowCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         const bool with_byte = (i % 2 == 0);
         const auto exp_id =
           with_byte ? std::string_view{"x", 1} : std::string_view{};
@@ -2470,7 +2462,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
       // for both columns at the same doc -- result of one must not bleed
       // into the other.
       for (uint64_t i : {0u, 17u, 32u, 49u, 66u, 99u}) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         irs::ColumnReader::BlobPointReader id_pr2{r, *id_col};
         irs::ColumnReader::BlobPointReader name_pr2{r, *name_col};
         const bool with_byte = (i % 2 == 0);
@@ -2490,7 +2482,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
 
       // Random-order point access (reversed) on the same id column.
       for (uint64_t r_i = kRowCount; r_i-- > 0;) {
-        const auto doc = static_cast<irs::doc_id_t>(r_i);
+        const irs::doc_id_t doc = r_i;
         irs::ColumnReader::BlobPointReader id_pr2{r, *id_col};
         const bool with_byte = (r_i % 2 == 0);
         const auto exp_id =
@@ -2508,7 +2500,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
                     id_pr2, irs::doc_limits::kMin),
                   exp_id_min);
         irs::ColumnReader::BlobPointReader id_pr3{r, *id_col};
-        const auto last_doc = static_cast<irs::doc_id_t>(kRowCount - 1);
+        const irs::doc_id_t last_doc = kRowCount - 1;
         const bool with_byte = ((kRowCount - 1) % 2 == 0);
         const auto exp_id =
           with_byte ? std::string_view{"x", 1} : std::string_view{};
@@ -2539,7 +2531,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
     auto& name_w = w.OpenColumn(kBigNameCol, duckdb::LogicalType::BLOB,
                                 {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       const bool with_byte = (i % 2 == 0);
       irs::bstring id_buf;
       irs::bstring name_buf;
@@ -2575,7 +2567,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
     const std::vector<uint64_t> boundary_rows = {
       0, 1, 511, 512, 513, 1023, 1024, 1025, 1535, 1536, 1537, kBigRows - 1};
     for (auto i : boundary_rows) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       const bool with_byte = (i % 2 == 0);
       const auto exp_id =
         with_byte ? std::string_view{"x", 1} : std::string_view{};
@@ -2611,7 +2603,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
     [&](irs::ColWriter& w) {
       auto& cw = irs::tests::OpenBlobColumn(w, /*id=*/13);
       for (uint64_t i = 0; i < kRowCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (live(i)) {
           irs::tests::AppendBlob(cw, doc, payload);
         } else {
@@ -2652,8 +2644,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
             while (!live(expected_row)) {
               ++expected_row;
             }
-            EXPECT_EQ(doc, static_cast<irs::doc_id_t>(expected_row))
-              << "expected_row=" << expected_row;
+            EXPECT_EQ(doc, expected_row) << "expected_row=" << expected_row;
             EXPECT_EQ(v.size(), payload.size()) << "row=" << expected_row;
             ++expected_row;
             ++seen;
@@ -2731,7 +2722,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       // Two gaps: at rg boundary (1024) and mid-rg (1500).
       if (i == 1024 || i == 1500) {
         irs::tests::AppendNullBlob(cw, doc);
@@ -2973,13 +2964,13 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
                                 {.row_group_size = 512});
     // Dense: first half live.
     for (uint64_t i = 0; i < 1024; ++i) {
-      irs::tests::AppendBlob(dense, static_cast<irs::doc_id_t>(i), keys_ref);
+      irs::tests::AppendBlob(dense, i, keys_ref);
     }
     dense.PadNullsTo(kBigRows);
 
     // Sparse: every 137th row live.
     for (uint64_t i = 0; i < kBigRows; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (i % 137 == 0) {
         irs::tests::AppendBlob(sparse, doc, keys_ref);
       } else {
@@ -3040,7 +3031,7 @@ TEST_P(FormatTestCase, columns_issue700) {
         // per-row offset bookkeeping across the row-group boundary.
         std::string payload(1 + (i % 5), '0' + static_cast<char>(i % 10));
         irs::tests::AppendBlob(
-          cw, static_cast<irs::doc_id_t>(i),
+          cw, i,
           irs::bytes_view{
             reinterpret_cast<const irs::byte_type*>(payload.data()),
             payload.size()});
@@ -3068,7 +3059,7 @@ TEST_P(FormatTestCase, columns_issue700) {
         uint64_t i = 0;
         const bool ok = irs::tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
-            EXPECT_EQ(doc, static_cast<irs::doc_id_t>(i));
+            EXPECT_EQ(doc, i);
             EXPECT_EQ(v.size(), 1u + (i % 5));
             EXPECT_EQ(v[0], static_cast<irs::byte_type>('0' + (i % 10)));
             ++i;
@@ -3168,7 +3159,7 @@ TEST_P(FormatTestCase, columns_issue700) {
     for (uint64_t i = 0; i < kBigRows; ++i) {
       std::string payload(1 + (i % 5), '0' + static_cast<char>(i % 10));
       irs::tests::AppendBlob(
-        cw, static_cast<irs::doc_id_t>(i),
+        cw, i,
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(payload.data()),
                         payload.size()});
     }

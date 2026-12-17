@@ -398,8 +398,7 @@ std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
     const auto end = groups.End(groups.Of(hits[i].doc));
     uint32_t j = i + 1;
     while (j < hits.size() && j - i < STANDARD_VECTOR_SIZE &&
-           hits[j].segment_idx == seg &&
-           static_cast<uint64_t>(hits[j].doc) < end) {
+           hits[j].segment_idx == seg && std::cmp_less(hits[j].doc, end)) {
       ++j;
     }
     units.push_back({.seg = seg, .first = i, .count = j - i});

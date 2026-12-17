@@ -88,7 +88,7 @@ constexpr uint32_t TokenBitsetWords(uint32_t token) noexcept {
 }
 
 constexpr doc_id_t BitsetBase(doc_id_t prev) noexcept {
-  return (prev + 1) & ~static_cast<doc_id_t>(BitsRequired<uint64_t>() - 1);
+  return (prev + 1) & ~(BitsRequired<uint64_t>() - 1);
 }
 
 struct BitsetView {

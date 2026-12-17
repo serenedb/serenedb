@@ -54,9 +54,9 @@ class Runs {
     }
   }
 
-  uint64_t SkipBefore(doc_id_t doc) {
+  uint64_t SkipBefore(uint32_t doc) {
     uint64_t skipped = 0;
-    while (!Empty() && Front().max < static_cast<uint32_t>(doc)) {
+    while (!Empty() && Front().max < doc) {
       skipped += uint64_t{Front().max} - Front().min + 1;
       Pop();
     }
@@ -177,7 +177,7 @@ bool MapDocs(const DocMap& map, const DocumentMask& docs,
                      static_cast<doc_id_t>(map.base + (to - map.rank_begin)));
         mapped = true;
       }
-      if (end >= static_cast<uint64_t>(map.rank_end)) {
+      if (std::cmp_greater_equal(end, map.rank_end)) {
         return mapped;
       }
     }
@@ -191,16 +191,15 @@ void MapRows(const DocMap& map, std::span<const uint64_t> rows,
   uint64_t masked = 0;
   for (size_t i = 0; i < rows.size(); ++i) {
     SDB_ASSERT(i == 0 || rows[i - 1] <= rows[i]);
-    const auto doc = static_cast<doc_id_t>(rows[i]);
-    masked += holes.SkipBefore(doc);
+    masked += holes.SkipBefore(rows[i]);
     if (!holes.Empty() && holes.Front().min <= rows[i]) {
       continue;
     }
     const uint64_t rank = rows[i] - masked;
-    if (rank < static_cast<uint64_t>(map.rank_begin)) {
+    if (std::cmp_less(rank, map.rank_begin)) {
       continue;
     }
-    if (rank >= static_cast<uint64_t>(map.rank_end)) {
+    if (std::cmp_greater_equal(rank, map.rank_end)) {
       return;
     }
     out.push_back({.index = i, .row = map.base + (rank - map.rank_begin)});

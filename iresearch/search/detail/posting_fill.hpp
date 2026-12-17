@@ -84,7 +84,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
         IRS_FORCE_INLINE { roaring::internal::bitset_set_range(mask, lo, hi); },
       [&] {
         if (Inside(min, max)) {
-          OrBlock(mask, static_cast<uint32_t>(Origin() - min), _bitset, _words);
+          OrBlock(mask, Origin() - min, _bitset, _words);
           return;
         }
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
@@ -95,32 +95,30 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
 
   uint64_t CountIn(doc_id_t min, doc_id_t max,
                    const uint64_t* IRS_RESTRICT live) {
-    const auto from = static_cast<uint64_t>(min);
+    const uint32_t from = min;
     uint64_t total = 0;
     Walk(
       min, max,
       [&](uint32_t offset) IRS_FORCE_INLINE {
         const auto bit = from + offset;
-        total +=
-          static_cast<uint64_t>(CheckBit(live[bit / kBits], bit % kBits));
+        total += CheckBit(live[bit / kBits], bit % kBits);
       },
       [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
         total += CountBitRange(live, from + lo, from + hi);
       },
       [&] {
         if (Inside(min, max)) {
-          total += CountBlock(live, static_cast<uint64_t>(Origin()), _bitset,
-                              _words);
+          total += CountBlock(live, Origin(), _bitset, _words);
           return;
         }
         const auto* const head = live + from / kBits;
-        const auto shift = static_cast<uint32_t>(from % kBits);
+        const auto shift = from % kBits;
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
           auto word = head[w] >> shift;
           if (shift != 0 && (bits >> (kBits - shift)) != 0) {
             word |= head[w + 1] << (kBits - shift);
           }
-          total += static_cast<uint64_t>(std::popcount(word & bits));
+          total += std::popcount(word & bits);
         });
       });
     return total;
@@ -136,8 +134,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       },
       [&] {
         if (Inside(min, max)) {
-          ClearBlock(mask, static_cast<uint32_t>(Origin() - min), _bitset,
-                     _words);
+          ClearBlock(mask, Origin() - min, _bitset, _words);
           return;
         }
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
@@ -181,17 +178,20 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     if (!Reach(min, min)) {
       return false;
     }
+    const uint32_t width = max - min;
     if (block_io::IsDocs(_kind)) {
-      return (cost + 1) * static_cast<uint32_t>(this->LeafSpan()) <=
-             uint64_t{_len} * static_cast<uint32_t>(max - min);
+      const uint32_t span = this->LeafSpan();
+      return (cost + 1) * span <= uint64_t{_len} * width;
     }
-    return cost < (static_cast<uint32_t>(max - min) + kBits - 1) / kBits;
+    return cost < (width + kBits - 1) / kBits;
   }
 
   IRS_FORCE_INLINE bool Batches() const noexcept {
-    return _batches && block_io::IsDocs(_kind) &&
-           (_len < kSparseWindow || uint64_t{_len} * kBatchInverse <
-                                      static_cast<uint32_t>(this->LeafSpan()));
+    if (!_batches || !block_io::IsDocs(_kind)) {
+      return false;
+    }
+    const uint32_t span = this->LeafSpan();
+    return _len < kSparseWindow || uint64_t{_len} * kBatchInverse < span;
   }
 
   IRS_FORCE_INLINE std::span<const doc_id_t> Rest(doc_id_t end) const noexcept {
@@ -257,7 +257,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     for (;; at += 8) {
       if (const auto found = NotBelowLanes(_docs.data() + at, target);
           found != 0) {
-        return at + static_cast<uint32_t>(std::countr_zero(found));
+        return at + std::countr_zero(found);
       }
     }
 #else
@@ -273,7 +273,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   doc_id_t NextBit(doc_id_t target) const noexcept {
     const auto origin = Origin();
     const uint32_t bit = target > origin ? target - origin : 0;
-    return origin + static_cast<doc_id_t>(NextSetBit(_bitset, bit, _words));
+    return origin + NextSetBit(_bitset, bit, _words);
   }
 
   template<typename Mark, typename OnRun, typename OnBits>
@@ -331,7 +331,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
                       Write&& write) {
     return Walk(
       min, max,
-      [&](size_t offset) IRS_FORCE_INLINE {
+      [&](uint32_t offset) IRS_FORCE_INLINE {
         SetBit(mask[offset / kBits], offset % kBits);
         write(offset);
       },
@@ -358,7 +358,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       return MarkRun(at, min, max, mark);
     }
     for (auto doc = _docs[at]; doc < max; doc = _docs[++at]) {
-      mark(static_cast<uint32_t>(doc - min));
+      mark(doc - min);
     }
     return at;
   }
@@ -381,7 +381,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       return;
     }
     for (uint32_t i = 0; i != n; ++i) {
-      mark(static_cast<uint32_t>(docs[i] - min));
+      mark(docs[i] - min);
     }
   }
 
@@ -393,18 +393,18 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     const auto stride = n / kStreams;
     for (uint32_t i = 0; i != stride; ++i) {
       for (uint32_t s = 0; s != kStreams; ++s) {
-        mark(static_cast<uint32_t>(docs[s * stride + i] - min));
+        mark(docs[s * stride + i] - min);
       }
     }
     for (auto i = kStreams * stride; i != n; ++i) {
-      mark(static_cast<uint32_t>(docs[i] - min));
+      mark(docs[i] - min);
     }
   }
 
   IRS_FORCE_INLINE bool Inside(doc_id_t min, doc_id_t max) const noexcept {
     const auto origin = Origin();
-    return origin >= min &&
-           origin + static_cast<doc_id_t>(_words * kBits) <= max;
+    const doc_id_t end = origin + _words * kBits;
+    return origin >= min && end <= max;
   }
 
   IRS_FORCE_INLINE uint64_t LeafWord(int64_t i) const noexcept {
@@ -418,14 +418,13 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   IRS_FORCE_INLINE void Bits(doc_id_t min, doc_id_t max,
                              Visit&& visit) const noexcept {
     const auto base = _cursor.base;
-    const auto lo = static_cast<uint32_t>(std::max(min, base + 1) - min);
-    const auto hi = static_cast<uint32_t>(std::min(_last + 1, max) - min);
+    const uint32_t lo = std::max(min, base + 1) - min;
+    const uint32_t hi = std::min(_last + 1, max) - min;
     SDB_ASSERT(lo < hi);
     const auto first = lo / kBits;
     const auto last = (hi - 1) / kBits;
-    const auto at = static_cast<int64_t>(uint64_t{first} * kBits) +
-                    static_cast<int64_t>(min) - Origin();
-    const auto shift = static_cast<uint32_t>(at & (kBits - 1));
+    const int64_t at = int64_t{first} * kBits + min - Origin();
+    const uint32_t shift = at & (kBits - 1);
     auto i = at >> 6;
     const auto head = ~uint64_t{0} << (lo % kBits);
     const auto tail = ~uint64_t{0} >> (kBits - 1 - (hi - 1) % kBits);
@@ -473,7 +472,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
         do {
           const auto doc = in[i];
           out[kept] = doc;
-          kept += static_cast<uint32_t>(contains(doc) == Keep);
+          kept += contains(doc) == Keep;
         } while (++i != n && in[i] <= last);
       };
       if (_kind == Kind::DocsBlock) [[likely]] {
@@ -484,7 +483,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
           if (_docs[(group + 1) * kLowerBoundGroup - 1] < doc) {
             group = LowerBoundGroup<kBlock>(_docs.data(), doc);
           }
-          const auto base = static_cast<uint32_t>(group * kLowerBoundGroup);
+          const uint32_t base = group * kLowerBoundGroup;
           at = base + CountLess<kLowerBoundGroup>(_docs.data() + base, doc);
           return _docs[at] == doc;
         });
@@ -500,15 +499,15 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
         if (const auto base = _cursor.base; in[i] <= base) [[unlikely]] {
           do {
             out[kept] = in[i];
-            kept += static_cast<uint32_t>(!Keep);
+            kept += !Keep;
           } while (++i != n && in[i] <= base);
           continue;
         }
         const auto origin = Origin();
         const auto* const bitset = _bitset;
-        SDB_ASSERT(static_cast<uint32_t>(last - origin) < _words * kBits);
+        SDB_ASSERT(std::cmp_less(last - origin, _words * kBits));
         sweep([&](doc_id_t doc) IRS_FORCE_INLINE {
-          const auto bit = static_cast<uint32_t>(doc - origin);
+          const uint32_t bit = doc - origin;
           return ((bitset[bit / kBits] >> (bit % kBits)) & 1) != 0;
         });
       } else {

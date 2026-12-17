@@ -111,7 +111,7 @@ void VisitAndExpect(const irs::SegmentReader& reader,
   // is codec-dependent and verified per-doc below.
   uint64_t present_count = 0;
   for (uint64_t i = 0; i < docs_count; ++i) {
-    const auto doc = static_cast<irs::doc_id_t>(i);
+    const irs::doc_id_t doc = i;
     if (is_present(doc)) {
       ++present_count;
     }
@@ -133,7 +133,7 @@ void FetchAndExpect(const irs::SegmentReader& reader,
                     Present is_present, Payload expected_payload) {
   irs::ColumnReader::BlobPointReader cursor{reader, column};
   for (uint64_t i = 0; i < docs_count; ++i) {
-    const auto doc = static_cast<irs::doc_id_t>(i);
+    const irs::doc_id_t doc = i;
     if (is_present(doc)) {
       ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
       const auto expected = expected_payload(doc);
@@ -218,10 +218,9 @@ void CheckBoundaries(const irs::SegmentReader& reader,
                      Present is_present, Payload expected_payload) {
   irs::ColumnReader::BlobPointReader cursor{reader, column};
   const auto first = irs::doc_limits::kMin;
-  const auto last = static_cast<irs::doc_id_t>(docs_count - 1);
+  const irs::doc_id_t last = docs_count - 1;
 
-  // Below the begin: an invalid doc maps to row=uint64_t::max() -> out of
-  // range.
+  // Below the begin: an invalid doc is out of range.
   EXPECT_TRUE(cursor.IsNullDoc(irs::doc_limits::kInvalid)) << "doc=invalid";
 
   // Begin: matches the is_present/expected_payload predicates.
@@ -375,7 +374,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
   // doc 0 -> "abcd", doc 3 -> "abcde"; docs 1/2 absent on the prefix column.
   const std::vector<std::pair<irs::doc_id_t, std::string_view>> kPrefixValues =
     {{0, "abcd"}, {3, "abcde"}};
-  constexpr auto kEnd = static_cast<irs::doc_id_t>(kDocsCount);
+  constexpr irs::doc_id_t kEnd = kDocsCount;
 
   // Write
   {
@@ -426,7 +425,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
         });
       ASSERT_EQ(kDocsCount, seen.size());
       for (size_t i = 0; i < kNameValues.size(); ++i) {
-        EXPECT_EQ(static_cast<irs::doc_id_t>(i), seen[i].first);
+        EXPECT_EQ(i, seen[i].first);
         EXPECT_EQ(std::string{kNameValues[i]}, seen[i].second);
       }
     }
@@ -435,7 +434,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *name_col};
       for (size_t i = 0; i < kNameValues.size(); ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
         EXPECT_EQ(std::string{kNameValues[i]}, ReadStr(cursor.FetchDoc(doc)));
       }
@@ -547,7 +546,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
     auto& id_cw = irs::tests::OpenBlobColumn(*writer, kIdId);
     auto& label_cw = irs::tests::OpenBlobColumn(*writer, kLabelId);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       const auto id_enc = EncodeStr(IdValue(doc));
       const auto label_enc = EncodeStr(LabelValue(doc));
       irs::tests::AppendBlob(id_cw, doc, AsBytes(id_enc));
@@ -578,14 +577,14 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
             return true;
           });
         EXPECT_EQ(kDocsCount, visited);
-        EXPECT_EQ(static_cast<irs::doc_id_t>(kDocsCount), expected_doc);
+        EXPECT_EQ(kDocsCount, expected_doc);
       }
 
       // Per-doc fetch path.
       {
         irs::ColumnReader::BlobPointReader cursor{reader, *col};
         for (uint64_t i = 0; i < kDocsCount; ++i) {
-          const auto doc = static_cast<irs::doc_id_t>(i);
+          const irs::doc_id_t doc = i;
           ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
           EXPECT_EQ(value_of(doc), ReadStr(cursor.FetchDoc(doc)))
             << "doc=" << doc;
@@ -606,7 +605,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
     irs::ColumnReader::BlobPointReader id_cursor{reader, *id_col};
     irs::ColumnReader::BlobPointReader label_cursor{reader, *label_col};
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       ASSERT_FALSE(id_cursor.IsNullDoc(doc));
       ASSERT_FALSE(label_cursor.IsNullDoc(doc));
       EXPECT_EQ(IdValue(doc), ReadStr(id_cursor.FetchDoc(doc)));
@@ -640,13 +639,11 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
     SeekAndNextFive(reader, *id_col, kDocsCount,
                     static_cast<irs::doc_id_t>(2048), always_present,
                     IdPayload);
-    SeekAndNextFive(reader, *id_col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 1), always_present,
+    SeekAndNextFive(reader, *id_col, kDocsCount, kDocsCount - 1, always_present,
                     IdPayload);
 
     // Backwards jump.
-    SeekBackwardsAndNextFive(reader, *label_col, kDocsCount,
-                             static_cast<irs::doc_id_t>(kDocsCount - 100),
+    SeekBackwardsAndNextFive(reader, *label_col, kDocsCount, kDocsCount - 100,
                              static_cast<irs::doc_id_t>(50), always_present,
                              LabelPayload);
   };
@@ -685,7 +682,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
     }
     writer->Commit(kDocsCount);
@@ -723,7 +720,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
         EXPECT_EQ(0u, cursor.FetchDoc(doc).size()) << "doc=" << doc;
       }
@@ -746,9 +743,9 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
                     always_present, empty_payload);
 
     // Backwards jump from near the end to near the start.
-    SeekBackwardsAndNextFive(
-      reader, *col, kDocsCount, static_cast<irs::doc_id_t>(kDocsCount - 5),
-      static_cast<irs::doc_id_t>(7), always_present, empty_payload);
+    SeekBackwardsAndNextFive(reader, *col, kDocsCount, kDocsCount - 5,
+                             static_cast<irs::doc_id_t>(7), always_present,
+                             empty_payload);
   };
 
   {
@@ -787,7 +784,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       const auto payload = MakePayload(doc);
       irs::tests::AppendBlob(cw, doc, AsBytes(payload));
     }
@@ -810,7 +807,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; i += 257) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         EXPECT_EQ(8u, cursor.FetchDoc(doc).size()) << "doc=" << doc;
       }
     }
@@ -829,14 +826,13 @@ TEST_P(IndexColumnTestCase,
                     always_present, MakePayload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(2048),
                     always_present, MakePayload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 3), always_present,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 3, always_present,
                     MakePayload);
 
     // seek backwards via a fresh BlobPointReader.
-    SeekBackwardsAndNextFive(
-      reader, *col, kDocsCount, static_cast<irs::doc_id_t>(kDocsCount - 10),
-      static_cast<irs::doc_id_t>(100), always_present, MakePayload);
+    SeekBackwardsAndNextFive(reader, *col, kDocsCount, kDocsCount - 10,
+                             static_cast<irs::doc_id_t>(100), always_present,
+                             MakePayload);
 
     // Decode the 8-byte payload back into a uint64_t at a handful of doc
     // ids to confirm the byte-level shape is preserved exactly (legacy
@@ -858,7 +854,7 @@ TEST_P(IndexColumnTestCase,
                                             kDocsCount - 2,
                                             kDocsCount - 1};
       for (uint64_t i : sample) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         const auto bytes = cursor.FetchDoc(doc);
         ASSERT_EQ(8u, bytes.size()) << "doc=" << doc;
         // Little-endian decode (matches WriteU64).
@@ -907,7 +903,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       irs::tests::AppendBlob(cw, doc, AsBytes(kPayload));
     }
     writer->Commit(kDocsCount);
@@ -942,20 +938,19 @@ TEST_P(IndexColumnTestCase,
                     always_present, same_payload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(3071),
                     always_present, same_payload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 6), always_present,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 6, always_present,
                     same_payload);
 
     // Backwards jump on a fresh cursor.
-    SeekBackwardsAndNextFive(
-      reader, *col, kDocsCount, static_cast<irs::doc_id_t>(kDocsCount - 7),
-      static_cast<irs::doc_id_t>(42), always_present, same_payload);
+    SeekBackwardsAndNextFive(reader, *col, kDocsCount, kDocsCount - 7,
+                             static_cast<irs::doc_id_t>(42), always_present,
+                             same_payload);
 
     // Spot-check the 4-byte payload width across row-group boundaries.
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; i += 521) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         EXPECT_EQ(4u, cursor.FetchDoc(doc).size()) << "doc=" << doc;
       }
     }
@@ -966,7 +961,7 @@ TEST_P(IndexColumnTestCase,
       irs::ColumnReader::BlobPointReader a{reader, *col};
       irs::ColumnReader::BlobPointReader b{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; i += 311) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         EXPECT_EQ(a.FetchDoc(doc), b.FetchDoc(doc)) << "doc=" << doc;
       }
     }
@@ -1012,7 +1007,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       const auto enc = MakePayload(doc);
       irs::tests::AppendBlob(cw, doc, AsBytes(enc));
     }
@@ -1046,7 +1041,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
         EXPECT_EQ(Value(doc), ReadStr(cursor.FetchDoc(doc))) << "doc=" << doc;
       }
@@ -1064,8 +1059,7 @@ TEST_P(IndexColumnTestCase,
                     always_present, MakePayload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(1024),
                     always_present, MakePayload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 6), always_present,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 6, always_present,
                     MakePayload);
 
     // Backwards jump.
@@ -1108,7 +1102,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         const auto payload = MakePayload(doc);
         irs::tests::AppendBlob(cw, doc, AsBytes(payload));
@@ -1144,8 +1138,7 @@ TEST_P(IndexColumnTestCase,
                     IsPresent, MakePayload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(2048),
                     IsPresent, MakePayload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 4), IsPresent,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 4, IsPresent,
                     MakePayload);
 
     // Backwards jump on a fresh cursor.
@@ -1178,7 +1171,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; i += 257) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           EXPECT_EQ(8u, cursor.FetchDoc(doc).size()) << "doc=" << doc;
         }
@@ -1221,7 +1214,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         irs::tests::AppendBlob(cw, doc, AsBytes(kPayload));
       } else {
@@ -1254,14 +1247,13 @@ TEST_P(IndexColumnTestCase,
                     same_payload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(1023),
                     IsPresent, same_payload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 6), IsPresent,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 6, IsPresent,
                     same_payload);
 
     // Backwards.
-    SeekBackwardsAndNextFive(
-      reader, *col, kDocsCount, static_cast<irs::doc_id_t>(kDocsCount - 20),
-      static_cast<irs::doc_id_t>(50), IsPresent, same_payload);
+    SeekBackwardsAndNextFive(reader, *col, kDocsCount, kDocsCount - 20,
+                             static_cast<irs::doc_id_t>(50), IsPresent,
+                             same_payload);
 
     // seek "to gap" (a null doc) then forward.
     {
@@ -1285,7 +1277,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; i += 313) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           EXPECT_EQ(4u, cursor.FetchDoc(doc).size()) << "doc=" << doc;
         }
@@ -1329,7 +1321,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         const auto enc = MakePayload(doc);
         irs::tests::AppendBlob(cw, doc, AsBytes(enc));
@@ -1365,7 +1357,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
           EXPECT_EQ(Value(doc), ReadStr(cursor.FetchDoc(doc))) << "doc=" << doc;
@@ -1387,8 +1379,7 @@ TEST_P(IndexColumnTestCase,
                     MakePayload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(1024),
                     IsPresent, MakePayload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 5), IsPresent,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 5, IsPresent,
                     MakePayload);
 
     // Backwards.
@@ -1427,7 +1418,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
       } else {
@@ -1456,7 +1447,7 @@ TEST_P(IndexColumnTestCase,
         });
       uint64_t expected_visits = 0;
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           ++expected_visits;
         }
@@ -1468,7 +1459,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
           EXPECT_EQ(0u, cursor.FetchDoc(doc).size()) << "doc=" << doc;
@@ -1492,8 +1483,7 @@ TEST_P(IndexColumnTestCase,
                     empty_payload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(1024),
                     IsPresent, empty_payload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 5), IsPresent,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 5, IsPresent,
                     empty_payload);
 
     // Backwards.
@@ -1532,7 +1522,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
       } else {
@@ -1561,7 +1551,7 @@ TEST_P(IndexColumnTestCase,
         });
       uint64_t expected_visits = 0;
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           ++expected_visits;
         }
@@ -1573,7 +1563,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
           EXPECT_EQ(0u, cursor.FetchDoc(doc).size()) << "doc=" << doc;
@@ -1596,14 +1586,13 @@ TEST_P(IndexColumnTestCase,
                     empty_payload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(1023),
                     IsPresent, empty_payload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 4), IsPresent,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 4, IsPresent,
                     empty_payload);
 
     // Backwards.
-    SeekBackwardsAndNextFive(
-      reader, *col, kDocsCount, static_cast<irs::doc_id_t>(kDocsCount - 20),
-      static_cast<irs::doc_id_t>(60), IsPresent, empty_payload);
+    SeekBackwardsAndNextFive(reader, *col, kDocsCount, kDocsCount - 20,
+                             static_cast<irs::doc_id_t>(60), IsPresent,
+                             empty_payload);
   };
 
   {
@@ -1645,7 +1634,7 @@ TEST_P(IndexColumnTestCase,
     auto writer = irs::tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         const auto enc = MakePayload(doc);
         irs::tests::AppendBlob(cw, doc, AsBytes(enc));
@@ -1675,7 +1664,7 @@ TEST_P(IndexColumnTestCase,
         });
       uint64_t expected_visits = 0;
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           ++expected_visits;
         }
@@ -1687,7 +1676,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::ColumnReader::BlobPointReader cursor{reader, *col};
       for (uint64_t i = 0; i < kDocsCount; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         if (IsPresent(doc)) {
           ASSERT_FALSE(cursor.IsNullDoc(doc)) << "doc=" << doc;
           EXPECT_EQ(Value(doc), ReadStr(cursor.FetchDoc(doc))) << "doc=" << doc;
@@ -1710,14 +1699,13 @@ TEST_P(IndexColumnTestCase,
                     MakePayload);
     SeekAndNextFive(reader, *col, kDocsCount, static_cast<irs::doc_id_t>(1023),
                     IsPresent, MakePayload);
-    SeekAndNextFive(reader, *col, kDocsCount,
-                    static_cast<irs::doc_id_t>(kDocsCount - 6), IsPresent,
+    SeekAndNextFive(reader, *col, kDocsCount, kDocsCount - 6, IsPresent,
                     MakePayload);
 
     // Backwards.
-    SeekBackwardsAndNextFive(
-      reader, *col, kDocsCount, static_cast<irs::doc_id_t>(kDocsCount - 30),
-      static_cast<irs::doc_id_t>(11), IsPresent, MakePayload);
+    SeekBackwardsAndNextFive(reader, *col, kDocsCount, kDocsCount - 30,
+                             static_cast<irs::doc_id_t>(11), IsPresent,
+                             MakePayload);
   };
 
   {

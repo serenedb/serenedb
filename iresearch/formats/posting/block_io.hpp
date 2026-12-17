@@ -220,7 +220,7 @@ IRS_FORCE_INLINE inline bool HoleToken(uint32_t token) noexcept {
 }
 
 template<bool Bytes>
-inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
+inline uint32_t HolesToBitset(const byte_type* in, uint32_t len,
                               uint32_t offset,
                               uint64_t* IRS_RESTRICT bitset) noexcept {
   const uint32_t n = in[1];
@@ -268,7 +268,7 @@ inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
   return span;
 }
 
-inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
+inline uint32_t HolesToBitset(const byte_type* in, uint32_t len,
                               uint32_t offset,
                               uint64_t* IRS_RESTRICT bitset) noexcept {
   return Resolve(
@@ -306,21 +306,20 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
   }
   if (token == block_codec::Code(block_codec::DeltaEncoding::Run)) {
     end = begin + 1;
-    return {nullptr, 0, prev + static_cast<doc_id_t>(len), FillLeaf::Kind::Run};
+    const doc_id_t last = prev + len;
+    return {nullptr, 0, last, FillLeaf::Kind::Run};
   }
   if (holes != nullptr && HoleToken(token)) {
     auto* const bitset = holes;
-    const auto offset =
-      static_cast<uint32_t>(prev + 1 - block_codec::BitsetBase(prev));
+    const uint32_t offset = prev + 1 - block_codec::BitsetBase(prev);
     if (const auto span = HolesToBitset(begin, len, offset, bitset);
         span != 0) {
       end = begin + (full ? Codec::DeltaBlockSize(begin)
                           : Codec::DeltaTailSize(begin, len));
-      return {
-        bitset,
-        static_cast<uint32_t>((offset + span + BitsRequired<uint64_t>() - 1) /
-                              BitsRequired<uint64_t>()),
-        static_cast<doc_id_t>(prev + span), FillLeaf::Kind::Bitset};
+      constexpr auto kBits = BitsRequired<uint64_t>();
+      const doc_id_t last = prev + span;
+      return {bitset, (offset + span + kBits - 1) / kBits, last,
+              FillLeaf::Kind::Bitset};
     }
   }
   auto* const at = out + (kBlock - len);

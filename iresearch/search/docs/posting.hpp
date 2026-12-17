@@ -115,7 +115,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       _next = doc_limits::kEOF;
       return emitted;
     }
-    const auto capacity = static_cast<uint32_t>(max - min);
+    const uint32_t capacity = max - min;
     while (_left_in_list != 0) {
       const auto len = std::min(_left_in_list, kBlock);
       if (_wide || emitted + kBlock > capacity) [[unlikely]] {
@@ -123,7 +123,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
         _at = 0;
         ReadDocs(_block.data(), _len);
         SkipFreqs(_len);
-        _wide = static_cast<uint32_t>(_block[_len - 1] - _block[0]) >= capacity;
+        _wide = _block[_len - 1] - _block[0] >= max - min;
         _next = _block[0];
         emitted += Drain(out + emitted, min, max);
         if (_at != _len) {
@@ -134,7 +134,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       auto* const dest = out + emitted;
       ReadDocs(dest, len);
       SkipFreqs(len);
-      _wide = static_cast<uint32_t>(dest[len - 1] - dest[0]) >= capacity;
+      _wide = dest[len - 1] - dest[0] >= max - min;
       auto keep = len;
       if (dest[0] < min) [[unlikely]] {
         const auto below = static_cast<uint32_t>(

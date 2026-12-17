@@ -55,7 +55,7 @@ class MaskedLeaf {
     auto rank = kBlock - len;
     for (uint32_t w = 0; w != _words; ++w) {
       _ranks[w] = static_cast<uint8_t>(rank);
-      rank += static_cast<uint32_t>(std::popcount(bitset[w]));
+      rank += std::popcount(bitset[w]);
     }
   }
 
@@ -95,13 +95,13 @@ class MaskedLeaf {
     if (_kind == Kind::DocsBlock) [[likely]] {
       const auto* const it = BranchlessLowerBound<kBlock>(docs, target);
       const auto doc = *it;
-      _index = static_cast<uint32_t>(it - docs);
+      _index = it - docs;
       return doc;
     }
     if (_kind == Kind::DocsTail) {
       const auto* const it = ScanNotBelow(docs + _at, target);
       const auto doc = *it;
-      _at = _index = static_cast<uint32_t>(it - docs);
+      _at = _index = it - docs;
       return doc;
     }
     return FindMasked(base, target);
@@ -116,17 +116,16 @@ class MaskedLeaf {
     const auto lowest = base + 1;
     if (_kind == Kind::Run) {
       next = std::max(target, lowest);
-      _index = kBlock - _len + static_cast<uint32_t>(next - lowest);
+      _index = kBlock - _len + (next - lowest);
       return next == target;
     }
-    const auto bit = static_cast<uint32_t>(std::max(target, lowest) -
-                                           block_codec::BitsetBase(base));
+    const uint32_t bit =
+      std::max(target, lowest) - block_codec::BitsetBase(base);
     SDB_ASSERT(bit / kBits < _words);
     const uint64_t word = _bitset[bit / kBits];
     const auto shift = bit % kBits;
     _index =
-      _ranks[bit / kBits] +
-      static_cast<uint32_t>(std::popcount(word & ((uint64_t{1} << shift) - 1)));
+      _ranks[bit / kBits] + std::popcount(word & ((uint64_t{1} << shift) - 1));
     next = target;
     return ((word >> shift) & uint64_t{target >= lowest}) != 0;
   }
@@ -174,31 +173,29 @@ class MaskedLeaf {
       for (auto i = first; i != end; ++i) {
         const auto offset = std::max(targets[i], lowest) - lowest;
         hits |= static_cast<Mask>(targets[i] >= lowest) << i;
-        index[i] = rank + static_cast<uint32_t>(offset);
+        index[i] = rank + offset;
       }
       return;
     }
     SDB_ASSERT(_kind == Kind::Bitset);
     const auto origin = block_codec::BitsetBase(base);
     for (auto i = first; i != end; ++i) {
-      const auto bit =
-        static_cast<uint32_t>(std::max(targets[i], lowest) - origin);
+      const uint32_t bit = std::max(targets[i], lowest) - origin;
       SDB_ASSERT(bit / kBits < _words);
       const uint64_t word = _bitset[bit / kBits];
       const auto shift = bit % kBits;
       const auto member = (word >> shift) & uint64_t{targets[i] >= lowest};
       hits |= static_cast<Mask>(member & 1) << i;
-      index[i] = _ranks[bit / kBits] + static_cast<uint32_t>(std::popcount(
-                                         word & ((uint64_t{1} << shift) - 1)));
+      index[i] = _ranks[bit / kBits] +
+                 std::popcount(word & ((uint64_t{1} << shift) - 1));
     }
   }
 
   IRS_FORCE_INLINE uint32_t LowerBound(const doc_id_t* docs, uint32_t from,
                                        doc_id_t target) const noexcept {
-    return static_cast<uint32_t>(LeafLowerBound<kBlock>(docs + kBlock - _len,
-                                                        docs + kBlock,
-                                                        docs + from, target) -
-                                 docs);
+    return LeafLowerBound<kBlock>(docs + kBlock - _len, docs + kBlock,
+                                  docs + from, target) -
+           docs;
   }
 
   IRS_NO_INLINE doc_id_t FindMasked(doc_id_t base, doc_id_t target) noexcept {
@@ -209,19 +206,17 @@ class MaskedLeaf {
       return first + bit;
     }
     const auto origin = block_codec::BitsetBase(base);
-    const auto bit = static_cast<uint32_t>(std::max(target, first) - origin);
+    const uint32_t bit = std::max(target, first) - origin;
     auto w = bit / kBits;
     const uint64_t word = _bitset[w];
     const auto shift = bit % kBits;
-    _index = _ranks[w] + static_cast<uint32_t>(
-                           std::popcount(word & ((uint64_t{1} << shift) - 1)));
+    _index = _ranks[w] + std::popcount(word & ((uint64_t{1} << shift) - 1));
     if (const auto rest = word >> shift; rest != 0) [[likely]] {
-      return origin + bit + static_cast<uint32_t>(std::countr_zero(rest));
+      return origin + bit + std::countr_zero(rest);
     }
     while (++w != _words) {
       if (const uint64_t next = _bitset[w]; next != 0) {
-        return static_cast<doc_id_t>(origin + w * kBits +
-                                     std::countr_zero(next));
+        return origin + w * kBits + std::countr_zero(next);
       }
     }
     return doc_limits::kEOF;

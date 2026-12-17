@@ -60,18 +60,16 @@ struct NormRegion {
   size_t page = 0;
   uintptr_t first_page = 0;
 
-  IRS_FORCE_INLINE uint32_t Slot(doc_id_t doc) const noexcept {
+  IRS_FORCE_INLINE uint32_t Slot(uint32_t doc) const noexcept {
     switch (bits) {
       case 0:
         return value;
       case 8:
-        return base[static_cast<uint32_t>(doc)];
+        return base[doc];
       case 16:
-        return absl::little_endian::Load16(
-          base + size_t{static_cast<uint32_t>(doc)} * 2);
+        return absl::little_endian::Load16(base + size_t{doc} * 2);
       default:
-        return absl::little_endian::Load32(
-          base + size_t{static_cast<uint32_t>(doc)} * 4);
+        return absl::little_endian::Load32(base + size_t{doc} * 4);
     }
   }
 

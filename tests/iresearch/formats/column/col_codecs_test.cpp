@@ -284,7 +284,7 @@ class ColCodecsTest : public TestBase {
       for (const uint64_t step : {uint64_t{1}, uint64_t{7}, uint64_t{97}}) {
         std::vector<irs::doc_id_t> batch;
         for (uint64_t g = step / 2; g < rows + 3; g += step) {
-          batch.push_back(static_cast<irs::doc_id_t>(g));
+          batch.push_back(g);
           if (batch.size() + kOffset < STANDARD_VECTOR_SIZE &&
               g + step < rows) {
             continue;
@@ -293,7 +293,7 @@ class ColCodecsTest : public TestBase {
                              STANDARD_VECTOR_SIZE};
           cursor.FetchRows(batch, out, kOffset);
           for (size_t k = 0; k < batch.size(); ++k) {
-            if (static_cast<uint64_t>(batch[k]) >= rows) {
+            if (std::cmp_greater_equal(batch[k], rows)) {
               EXPECT_FALSE(
                 duckdb::FlatVector::Validity(out).RowIsValid(kOffset + k));
               continue;
@@ -1878,7 +1878,7 @@ TEST_F(ColCodecsTest, RowReadsDecodeTheSharedBytesOfEarlierEntries) {
     {
       irs::ColumnReader::PointReader cursor{r, *col};
       for (uint32_t g = 3; g < kRows; g += 41) {
-        const auto doc = static_cast<irs::doc_id_t>(g);
+        const irs::doc_id_t doc = g;
         duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         cursor.FetchRows(std::span<const irs::doc_id_t>{&doc, 1}, out, 0);
         ExpectRow(out, 0, g, value);
@@ -2016,7 +2016,7 @@ TEST_F(ColCodecsTest, TwelveBitSymbolTablesAreStoredOncePerRowGroup) {
     }
     irs::ColumnReader::PointReader cursor{dst, *copied};
     for (uint64_t row = 5; row < kRows + kCount; row += 997) {
-      const auto doc = static_cast<irs::doc_id_t>(row);
+      const irs::doc_id_t doc = row;
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       cursor.FetchRows(std::span<const irs::doc_id_t>{&doc, 1}, out, 0);
       ExpectRow(out, 0, row < kRows ? row : kFirst + (row - kRows), value);
@@ -6436,12 +6436,12 @@ TEST_F(ColCodecsTest,
   const absl::Cleanup restore = [&] { cache.SetMaxMemory(room); };
   std::vector<irs::doc_id_t> spread;
   for (uint32_t g = 7; g < kRows * 6 / 10; g += 79) {
-    spread.push_back(static_cast<irs::doc_id_t>(g));
+    spread.push_back(g);
   }
   ASSERT_LT(spread.size(), 64u);
   std::vector<irs::doc_id_t> paired;
   for (uint32_t g = 3; g < kRows; g += 100) {
-    paired.push_back(static_cast<irs::doc_id_t>(g));
+    paired.push_back(g);
   }
   for (const auto codec :
        {COMPRESSION_DICT_ZSTD, COMPRESSION_COL_DICT_FSST12,

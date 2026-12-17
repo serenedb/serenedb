@@ -57,8 +57,7 @@ IRS_FORCE_INLINE uint32_t CountLess(const T* begin,
         lanes, _mm256_set1_epi32(std::numeric_limits<int32_t>::min()));
     }
   };
-  const __m256i target =
-    ordered(_mm256_set1_epi32(static_cast<int32_t>(value)));
+  const __m256i target = ordered(_mm256_set1_epi32(value));
   const auto less = [&](size_t j) IRS_FORCE_INLINE {
     return _mm256_cmpgt_epi32(
       target,
@@ -102,11 +101,11 @@ LowerBoundGroup(const T* begin, std::type_identity_t<T> value) noexcept {
   if constexpr (std::is_signed_v<T>) {
     SDB_ASSERT(value >= 0);
   }
-  const auto key = static_cast<uint32_t>(value);
+  const uint32_t key = value;
   size_t group = 0;
   for (size_t g = 1; g != N / kLowerBoundGroup; ++g) {
-    group += static_cast<size_t>(
-      static_cast<uint32_t>(begin[g * kLowerBoundGroup - 1]) < key);
+    const uint32_t last = begin[g * kLowerBoundGroup - 1];
+    group += last < key;
   }
   return group;
 }

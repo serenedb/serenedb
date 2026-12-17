@@ -111,7 +111,7 @@ void CheckVerticalDelta(std::mt19937& rng) {
   std::array<irs::doc_id_t, bc::kBlock> expected;
   auto doc = prev;
   for (uint32_t i = 0; i != expected.size(); ++i) {
-    doc += static_cast<irs::doc_id_t>(gaps[i]) + 1;
+    doc += gaps[i] + 1;
     expected[i] = doc;
   }
   std::array<irs::doc_id_t, bc::kBlock> out;

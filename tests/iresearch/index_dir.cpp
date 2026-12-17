@@ -146,7 +146,7 @@ void Reader::Remove(const irs::DocRemoval& removal) {
     if (it->deleted) {
       deleted.Merge(*it->deleted);
     }
-    if (deleted.Count() >= static_cast<size_t>(it->segment->Docs())) {
+    if (std::cmp_greater_equal(deleted.Count(), it->segment->Docs())) {
       _segments.erase(it);
       continue;
     }

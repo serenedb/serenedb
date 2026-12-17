@@ -64,7 +64,7 @@ template<typename T>
 using WindowBuf = SlackBuf<T, kWindowDocs, 0>;
 
 IRS_FORCE_INLINE constexpr doc_id_t WindowStart(doc_id_t doc) noexcept {
-  return doc & ~static_cast<doc_id_t>(kWindowBits - 1);
+  return doc & ~(kWindowBits - 1);
 }
 
 IRS_FORCE_INLINE constexpr size_t WindowWords(doc_id_t min,

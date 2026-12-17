@@ -109,8 +109,7 @@ class TermCountsOf : public TermCounts {
       return 0;
     }
     _set.Reach(hi);
-    return CountBitRange(_set.Words(), static_cast<uint64_t>(lo),
-                         static_cast<uint64_t>(hi));
+    return CountBitRange(_set.Words(), lo, hi);
   }
 
   bool AnyInline(const PostingMeta& term, doc_id_t min, doc_id_t max) {

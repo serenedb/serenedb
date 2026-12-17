@@ -51,8 +51,8 @@ inline constexpr doc_id_t kNormWindow = Bytes == sizeof(uint32_t) ? 32 : 64;
 
 template<uint32_t Bytes>
 IRS_FORCE_INLINE inline uint32_t LoadNormSlot(const byte_type* base,
-                                              doc_id_t doc) noexcept {
-  const auto* const at = base + size_t{static_cast<uint32_t>(doc)} * Bytes;
+                                              uint32_t doc) noexcept {
+  const auto* const at = base + size_t{doc} * Bytes;
   if constexpr (Bytes == sizeof(uint8_t)) {
     return *at;
   } else if constexpr (Bytes == sizeof(uint16_t)) {
@@ -77,7 +77,8 @@ IRS_TARGET_AVX512 void ReadNormWindows(const byte_type* IRS_RESTRICT base,
       }
       continue;
     }
-    const auto* const at = base + size_t{static_cast<uint32_t>(first)} * Bytes;
+    const uint32_t offset = first;
+    const auto* const at = base + size_t{offset} * Bytes;
     const auto rel =
       _mm512_sub_epi32(_mm512_loadu_si512(docs + i), _mm512_set1_epi32(first));
     __m512i picked;
@@ -115,12 +116,14 @@ IRS_FORCE_INLINE inline void ReadNormSlotsOf(const NormRegion& region,
                                              size_t n) noexcept {
   const auto* const base = region.base;
 #ifdef __AVX2__
-  if (HasAvx512() && n >= kNormChunk &&
-      docs[n - 1] - docs[0] <
-        static_cast<doc_id_t>(n / kNormChunk) * kNormWindow<Bytes> &&
-      docs[n - 1] + kNormWindow<Bytes> <= region.end_doc) {
-    ReadNormWindows<Bytes>(base, docs, values, n);
-    return;
+  if (HasAvx512() && n >= kNormChunk) {
+    const doc_id_t last = docs[n - 1];
+    const uint32_t spread = last - docs[0];
+    if (spread < n / kNormChunk * kNormWindow<Bytes> &&
+        last + kNormWindow<Bytes> <= region.end_doc) {
+      ReadNormWindows<Bytes>(base, docs, values, n);
+      return;
+    }
   }
 #endif
   for (size_t i = 0; i != n; ++i) {
@@ -162,7 +165,8 @@ IRS_TARGET_AVX512_VBMI2 void ReadNormBitsOf(
   constexpr uint32_t kLane = sizeof(__m512i) / Bytes;
   static_assert(kLane <= kPostingNormSlack);
   auto* out = values;
-  const auto* at = base + size_t{static_cast<uint32_t>(bits.origin)} * Bytes;
+  const uint32_t origin = bits.origin;
+  const auto* at = base + size_t{origin} * Bytes;
   for (uint32_t w = 0; w != bits.count; ++w) {
     const auto word =
       absl::little_endian::Load64(bits.words + w * sizeof(uint64_t));
@@ -204,11 +208,9 @@ IRS_FORCE_INLINE inline bool ReadNormBits(
   const NormRegion& region, PostingBits bits,
   uint32_t* IRS_RESTRICT values) noexcept {
 #ifdef __AVX2__
+  const doc_id_t end = bits.origin + bits.count * BitsRequired<uint64_t>();
   if (bits.count == 0 || bits.count > kNormBitsWords || region.bits == 0 ||
-      bits.origin < region.first_doc ||
-      bits.origin +
-          static_cast<doc_id_t>(bits.count * BitsRequired<uint64_t>()) >
-        region.end_doc ||
+      bits.origin < region.first_doc || end > region.end_doc ||
       !HasAvx512Vbmi2()) {
     return false;
   }
@@ -290,8 +292,8 @@ class NormReaderBase : public NormReader {
   static constexpr uint32_t kPageShift =
     static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::PAGE_SIZE));
 
-  IRS_FORCE_INLINE const byte_type* At(doc_id_t doc) const noexcept {
-    return _region->base + uint64_t{static_cast<uint32_t>(doc)} * _bytes;
+  IRS_FORCE_INLINE const byte_type* At(uint32_t doc) const noexcept {
+    return _region->base + uint64_t{doc} * _bytes;
   }
 
   IRS_FORCE_INLINE const byte_type* End(doc_id_t doc) const noexcept {
@@ -442,13 +444,14 @@ class NormReaderBase : public NormReader {
     Set(_probed_at + _window);
     _probe = _window == _probe_end ? std::min(_probe * 2, kMaxProbe) : 1;
     auto last = _window + _probe - 1;
-    if (n > 1 &&
-        (uint64_t{static_cast<uint32_t>(docs[n - 1] - docs[0])} + 1) * _bytes <=
+    if (n > 1) {
+      const uint32_t spread = docs[n - 1] - docs[0];
+      if ((spread + uint64_t{1}) * _bytes <=
           uint64_t{n} * duckdb::PageResidency::PAGE_SIZE) {
-      last = std::max<size_t>(
-        last, _region->window +
-                (static_cast<uint32_t>(docs[n - 1] - _region->first_doc) >>
-                 kNormWindowShift));
+        const uint32_t offset = docs[n - 1] - _region->first_doc;
+        last = std::max<size_t>(last,
+                                _region->window + (offset >> kNormWindowShift));
+      }
     }
     last = std::min(
       {last, _window + kMaxProbe - 1, _region->window + _region->windows - 1});
@@ -525,11 +528,10 @@ class NormReaderBase : public NormReader {
 
   void Enter(doc_id_t doc) noexcept {
     const auto& r = *_region;
-    const auto local =
-      static_cast<uint32_t>(doc - r.first_doc) >> kNormWindowShift;
+    const uint32_t offset = doc - r.first_doc;
+    const auto local = offset >> kNormWindowShift;
     _window = r.window + local;
-    _window_first =
-      r.first_doc + static_cast<doc_id_t>(local << kNormWindowShift);
+    _window_first = r.first_doc + (local << kNormWindowShift);
     _window_end = std::min(_window_first + kNormWindowDocs, r.end_doc);
     _window_done = !_seen.empty() && Test(_window);
     if (_dense) {
@@ -590,10 +592,9 @@ class NormReaderBase : public NormReader {
         auto word =
           absl::little_endian::Load64(bits.words + w * sizeof(uint64_t));
         for (; word != 0; word &= word - 1, ++i) {
-          if (i == n ||
-              docs[i] != bits.origin +
-                           static_cast<doc_id_t>(w * BitsRequired<uint64_t>() +
-                                                 std::countr_zero(word))) {
+          const doc_id_t doc =
+            bits.origin + w * BitsRequired<uint64_t>() + std::countr_zero(word);
+          if (i == n || docs[i] != doc) {
             return false;
           }
         }

@@ -59,7 +59,7 @@ class InlineDocs {
       return _doc;
     }
     if (_doc >= min) {
-      const auto offset = static_cast<uint32_t>(_doc - min);
+      const uint32_t offset = _doc - min;
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       Merge<M>(scores[offset], constant);
     }
@@ -88,12 +88,12 @@ class InlineDocs {
     const auto from = std::max(min, _doc);
     if (_span.pair) {
       for (auto doc = _span.Seek(from); doc < max; doc = _span.Seek(doc + 1)) {
-        bit(static_cast<uint32_t>(doc - min));
+        bit(doc - min);
       }
     } else if (const auto hi = std::min(max, _span.last + 1); from + 1 == hi) {
-      bit(static_cast<uint32_t>(from - min));
+      bit(from - min);
     } else if (from < hi) {
-      range(static_cast<uint32_t>(from - min), static_cast<uint32_t>(hi - min));
+      range(from - min, hi - min);
     }
     return _doc = _span.Seek(max);
   }

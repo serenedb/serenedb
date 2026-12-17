@@ -266,7 +266,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   {
     Docs result;
     for (size_t i = 0; i < 32; ++i) {
-      result.push_back(irs::doc_id_t(i));
+      result.push_back(i);
     }
 
     Costs costs{result.size()};
@@ -321,7 +321,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   {
     Docs result;
     for (size_t i = 0; i < 32; ++i) {
-      result.push_back(irs::doc_id_t(i));
+      result.push_back(i);
     }
 
     Costs costs{result.size()};
@@ -558,7 +558,8 @@ TEST_P(WildcardFilterTestCase, term_a_block_is_named_by) {
   CheckQuery(*MakeWildcard(kNameId, "hello"), Docs{0}, Costs{1}, rdr);
 
   // and a pattern that ends where the block begins must find it
-  const Docs expected{0, irs::doc_id_t(terms.size()) - 1};  // hello, hellp
+  const irs::doc_id_t last = terms.size() - 1;
+  const Docs expected{0, last};  // hello, hellp
   CheckQuery(*MakeWildcard(kNameId, "hell_"), expected, Costs{expected.size()},
              rdr);
   CheckQuery(*MakeWildcard(kNameId, "_ello"), Docs{0}, Costs{1}, rdr);

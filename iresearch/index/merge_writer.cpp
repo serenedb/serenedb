@@ -660,7 +660,7 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
       }
       continue;
     }
-    SDB_ASSERT(reader->RowCount() == static_cast<uint64_t>(src.reader->Docs()));
+    SDB_ASSERT(std::cmp_equal(reader->RowCount(), src.reader->Docs()));
     any_source_has_norm = true;
     for (size_t r = 0; r != reader->RegionCount(); ++r) {
       pieces.push_back({&src, reader, r, reader->Stats(r)});
@@ -874,7 +874,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
       .tracker = tracker,
       .norms = &norms.norms,
       .scorer = _scorer,
-      .doc_count = static_cast<size_t>(docs),
+      .doc_count = docs,
       .index_features = index_features,
       .index = &idx,
       .clusters = idx.Clusters(),
@@ -925,7 +925,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   PieceFieldWriter field_writer{*reader, /*compaction=*/true};
   const FlushState state{
     .tracker = tracker,
-    .doc_count = static_cast<size_t>(docs),
+    .doc_count = docs,
     .index_features = index_features,
   };
   if (!WriteFields(field_writer, state, fields_itr, merged_norm_ids,

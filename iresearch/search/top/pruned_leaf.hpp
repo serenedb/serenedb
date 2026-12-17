@@ -582,9 +582,8 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
 
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     if (!_walk.Armed() || n < 2 || in[n - 1] <= _last ||
-        (!_needs_reposition &&
-         static_cast<uint32_t>(in[n - 1] - in[0]) / (n - 1) <=
-           static_cast<uint32_t>(this->LeafSpan()))) {
+        (!_needs_reposition && (in[n - 1] - in[0]) / (n - 1) <=
+                                 static_cast<uint32_t>(this->LeafSpan()))) {
       return 0;
     }
     const auto& index = _walk.Index();

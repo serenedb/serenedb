@@ -55,8 +55,7 @@ class RunLog {
   IRS_FORCE_INLINE void BeginDoc(doc_id_t doc) {
     if (!_runs.empty()) {
       auto& run = _runs.back();
-      const auto last_doc =
-        run.first_doc + static_cast<doc_id_t>(run.ndocs) - 1;
+      const doc_id_t last_doc = run.first_doc + run.ndocs - 1;
       if (doc == last_doc) {
         return;
       }

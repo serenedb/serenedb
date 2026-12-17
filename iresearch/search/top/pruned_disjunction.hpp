@@ -454,7 +454,7 @@ class PrunedDisjunction : public Root {
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       postings += _sorted[i]->cost;
     }
-    return postings >= static_cast<uint32_t>(_docs_end);
+    return std::cmp_greater_equal(postings, _docs_end);
   }
 
   doc_id_t ComputeOuterWindow(doc_id_t min) {
@@ -631,21 +631,20 @@ class PrunedDisjunction : public Root {
     size_t count = 0;
     ForEachSetBit(live, [&](uint32_t i) IRS_FORCE_INLINE {
       auto word = std::exchange(_mask[i], 0);
-      const auto base = static_cast<doc_id_t>(i * kBits);
+      const uint32_t base = i * kBits;
       auto* const scores = _scores + base;
       auto* const docs_out = _cand_docs + count;
       auto* const scores_out = _cand_scores + count;
-      const auto bits = static_cast<uint32_t>(std::popcount(word));
+      const uint32_t bits = std::popcount(word);
       for (uint32_t j = 0; j != kDrainBits; ++j) {
-        const auto bit =
-          std::min(static_cast<uint32_t>(std::countr_zero(word)), kBits - 1);
-        docs_out[j] = min + base + static_cast<doc_id_t>(bit);
+        const auto bit = std::min<uint32_t>(std::countr_zero(word), kBits - 1);
+        docs_out[j] = min + base + bit;
         scores_out[j] = scores[bit];
         word &= word - 1;
       }
       for (uint32_t j = kDrainBits; word != 0; ++j) {
-        const auto bit = static_cast<uint32_t>(std::countr_zero(word));
-        docs_out[j] = min + base + static_cast<doc_id_t>(bit);
+        const uint32_t bit = std::countr_zero(word);
+        docs_out[j] = min + base + bit;
         scores_out[j] = scores[bit];
         word &= word - 1;
       }
@@ -660,7 +659,7 @@ class PrunedDisjunction : public Root {
 
 #ifdef __AVX2__
   static bool DenseDrain(size_t count, uint64_t live) noexcept {
-    return count > kDrainBits * static_cast<size_t>(std::popcount(live));
+    return count > kDrainBits * std::popcount(live);
   }
 
   IRS_TARGET_AVX512 size_t DrainCompress(doc_id_t min, uint64_t live) {
@@ -669,7 +668,7 @@ class PrunedDisjunction : public Root {
       _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
     size_t count = 0;
     for (; live != 0; live = PopBit(live)) {
-      const auto i = static_cast<uint32_t>(std::countr_zero(live));
+      const uint32_t i = std::countr_zero(live);
       const auto word = std::exchange(_mask[i], 0);
       const auto base = i * kBits;
       for (uint32_t q = 0; q != kBits / kDrainLanes; ++q) {
@@ -678,13 +677,12 @@ class PrunedDisjunction : public Root {
         _mm512_storeu_si512(
           _cand_docs + count,
           _mm512_maskz_compress_epi32(
-            keep, _mm512_add_epi32(lanes, _mm512_set1_epi32(static_cast<int>(
-                                            min + base + q * kDrainLanes)))));
+            keep, _mm512_add_epi32(
+                    lanes, _mm512_set1_epi32(min + base + q * kDrainLanes))));
         _mm512_storeu_ps(_cand_scores + count, _mm512_maskz_compress_ps(
                                                  keep, _mm512_load_ps(scores)));
         _mm512_store_ps(scores, _mm512_setzero_ps());
-        count +=
-          static_cast<uint32_t>(std::popcount(static_cast<uint32_t>(keep)));
+        count += std::popcount(keep);
       }
     }
     return count;

@@ -116,7 +116,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
               : nullptr;
     uint32_t t = 0;
     for (const auto& run : runs) {
-      const auto v = static_cast<uint32_t>(run.doc);
+      const uint32_t v = run.doc;
       const auto row = RowOf(v);
       if (row != _row) {
         _row = row;
@@ -147,7 +147,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
 
   void OnReject(irs::doc_id_t doc) final {
     if (_reject_rows) {
-      _validity.SetInvalid(RowOf(static_cast<uint32_t>(doc)));
+      _validity.SetInvalid(RowOf(doc));
     }
   }
 

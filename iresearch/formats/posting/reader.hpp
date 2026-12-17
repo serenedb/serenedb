@@ -87,7 +87,7 @@ inline size_t PostingsReader::decode(const byte_type* in,
   const auto payload = head >> RecordPayloadShift(has_freq);
   if (single) {
     posting_meta.docs_count = 1;
-    posting_meta.first = static_cast<doc_id_t>(payload);
+    posting_meta.first = payload;
     posting_meta.last = posting_meta.first;
   } else {
     posting_meta.docs_count = static_cast<uint32_t>(payload);
@@ -98,10 +98,9 @@ inline size_t PostingsReader::decode(const byte_type* in,
   }
 
   if (!single) {
-    posting_meta.first = static_cast<doc_id_t>(vread<uint32_t>(p));
+    posting_meta.first = vread<uint32_t>(p);
     posting_meta.last =
-      static_cast<doc_id_t>(static_cast<uint32_t>(posting_meta.first) +
-                            vread<uint32_t>(p) + (posting_meta.docs_count - 1));
+      posting_meta.first + vread<uint32_t>(p) + (posting_meta.docs_count - 1);
     posting_meta.best = vread<uint32_t>(p);
     switch (ShapeOf(posting_meta)) {
       case PostingShape::Stream:

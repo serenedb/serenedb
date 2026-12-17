@@ -165,8 +165,7 @@ Root::ptr SeedUnion(const BooleanQuery& query, const Context& ctx) {
   for (size_t i = 0; i != should.size(); ++i) {
     much_rarer &= i == rare || docs(i) / kRareLedRatio >= docs(rare);
   }
-  if (!much_rarer || docs(rare) > kRareLedMaxDocs ||
-      static_cast<uint32_t>(docs(rare)) < ctx.k) {
+  if (!much_rarer || docs(rare) > kRareLedMaxDocs || docs(rare) < ctx.k) {
     return SeedByBestBlocks(query, ctx);
   }
   auto exact = MakePrunedReqOpt(should[rare], OthersOf(should, rare),

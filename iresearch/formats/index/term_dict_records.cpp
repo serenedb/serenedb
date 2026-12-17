@@ -39,9 +39,9 @@ uint64_t Anchors(uint64_t count) noexcept {
 }
 
 uint64_t Holes(const PostingMeta& meta) noexcept {
-  SDB_ASSERT(meta.last - meta.first >=
-             static_cast<doc_id_t>(meta.docs_count - 1));
-  return static_cast<uint32_t>(meta.last - meta.first) - (meta.docs_count - 1);
+  const uint32_t span = meta.last - meta.first;
+  SDB_ASSERT(span >= meta.docs_count - 1);
+  return span - (meta.docs_count - 1);
 }
 
 uint64_t InlineSpanOf(const PostingMeta& meta) noexcept {

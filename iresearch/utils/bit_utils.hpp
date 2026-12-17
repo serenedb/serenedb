@@ -137,18 +137,17 @@ inline uint64_t CountBits(const uint64_t* IRS_RESTRICT words,
 }
 
 inline IRS_FORCE_INLINE uint64_t CountBitRange(
-  const uint64_t* IRS_RESTRICT words, uint64_t begin, uint64_t end) noexcept {
+  const uint64_t* IRS_RESTRICT words, uint32_t begin, uint32_t end) noexcept {
   constexpr auto kBits = BitsRequired<uint64_t>();
   SDB_ASSERT(begin < end);
   const auto first = begin / kBits;
   const auto last = (end - 1) / kBits;
   if (first == last) {
-    return static_cast<uint64_t>(
-      std::popcount(words[first] & HeadMask(begin) & TailMask(end)));
+    return std::popcount(words[first] & HeadMask(begin) & TailMask(end));
   }
-  return static_cast<uint64_t>(std::popcount(words[first] & HeadMask(begin))) +
+  return std::popcount(words[first] & HeadMask(begin)) +
          CountBits(words + first + 1, last - first - 1) +
-         static_cast<uint64_t>(std::popcount(words[last] & TailMask(end)));
+         std::popcount(words[last] & TailMask(end));
 }
 
 inline IRS_FORCE_INLINE uint64_t
@@ -168,13 +167,13 @@ NextSetBit(const UnalignedWord* IRS_RESTRICT words, uint64_t from,
 }
 
 template<typename Word, typename Apply>
-IRS_FORCE_INLINE void ApplyShifted(Word* IRS_RESTRICT dst, uint64_t begin,
+IRS_FORCE_INLINE void ApplyShifted(Word* IRS_RESTRICT dst, uint32_t begin,
                                    const UnalignedWord* IRS_RESTRICT src,
                                    uint32_t words, Apply&& apply) noexcept {
   constexpr auto kBits = BitsRequired<uint64_t>();
   SDB_ASSERT(words != 0);
   dst += begin / kBits;
-  const auto shift = static_cast<uint32_t>(begin % kBits);
+  const auto shift = begin % kBits;
   if (shift == 0) {
     for (uint32_t i = 0; i != words; ++i) {
       apply(dst[i], src[i]);
@@ -190,7 +189,7 @@ IRS_FORCE_INLINE void ApplyShifted(Word* IRS_RESTRICT dst, uint64_t begin,
   apply(dst[words], carry);
 }
 
-inline IRS_FORCE_INLINE void OrBlock(uint64_t* IRS_RESTRICT dst, uint64_t begin,
+inline IRS_FORCE_INLINE void OrBlock(uint64_t* IRS_RESTRICT dst, uint32_t begin,
                                      const UnalignedWord* IRS_RESTRICT src,
                                      uint32_t words) noexcept {
   ApplyShifted(dst, begin, src, words,
@@ -199,7 +198,7 @@ inline IRS_FORCE_INLINE void OrBlock(uint64_t* IRS_RESTRICT dst, uint64_t begin,
 }
 
 inline IRS_FORCE_INLINE void ClearBlock(uint64_t* IRS_RESTRICT dst,
-                                        uint64_t begin,
+                                        uint32_t begin,
                                         const UnalignedWord* IRS_RESTRICT src,
                                         uint32_t words) noexcept {
   ApplyShifted(dst, begin, src, words,
@@ -208,13 +207,12 @@ inline IRS_FORCE_INLINE void ClearBlock(uint64_t* IRS_RESTRICT dst,
 }
 
 inline IRS_FORCE_INLINE uint64_t
-CountBlock(const uint64_t* IRS_RESTRICT dst, uint64_t begin,
+CountBlock(const uint64_t* IRS_RESTRICT dst, uint32_t begin,
            const UnalignedWord* IRS_RESTRICT src, uint32_t words) noexcept {
   uint64_t total = 0;
   ApplyShifted(dst, begin, src, words,
-               [&](uint64_t word, uint64_t bits) IRS_FORCE_INLINE {
-                 total += static_cast<uint64_t>(std::popcount(word & bits));
-               });
+               [&](uint64_t word, uint64_t bits)
+                 IRS_FORCE_INLINE { total += std::popcount(word & bits); });
   return total;
 }
 
@@ -445,8 +443,7 @@ IRS_TARGET_AVX512 T* MaterializeCompressWords(
     if constexpr (Clear) {
       words[w] = 0;
     }
-    out = MaterializeWord16(static_cast<T>(base + BitsRequired<uint64_t>(w)),
-                            word, out);
+    out = MaterializeWord16(base + BitsRequired<uint64_t>(w), word, out);
   };
   for (size_t at = 0; at < count; at += kBits) {
     const auto n = std::min<size_t>(count - at, kBits);
@@ -458,7 +455,7 @@ IRS_TARGET_AVX512 T* MaterializeCompressWords(
       continue;
     }
     for (auto held = live; held != 0; held = PopBit(held)) {
-      emit(at + static_cast<size_t>(std::countr_zero(held)));
+      emit(at + std::countr_zero(held));
     }
   }
   return out;
@@ -483,7 +480,7 @@ IRS_FORCE_INLINE T* MaterializeRange(std::type_identity_t<T> offset,
       if constexpr (Clear) {
         words[w] = 0;
       }
-      const auto base = static_cast<T>(offset + w * kBits);
+      const T base = offset + w * kBits;
 #if defined(__POPCNT__)
       out = MaterializeBytes(Opaque(base), word, out);
 #else
@@ -500,7 +497,7 @@ IRS_FORCE_INLINE T* MaterializeRange(std::type_identity_t<T> offset,
         continue;
       }
       for (auto held = live; held != 0; held = PopBit(held)) {
-        emit(at + static_cast<size_t>(std::countr_zero(held)));
+        emit(at + std::countr_zero(held));
       }
     }
   }

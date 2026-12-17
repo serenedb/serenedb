@@ -1413,7 +1413,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
       irs::tests::BlobPointReader text_reader{segment, *text_col};
 
       for (size_t local = 0; local < 2; ++local) {
-        const auto doc = static_cast<irs::doc_id_t>(local);
+        const irs::doc_id_t doc = local;
         const size_t global = s * 2 + local;
         SCOPED_TRACE(testing::Message("doc ") << doc << " global=" << global);
 
@@ -1562,7 +1562,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
     std::set<int32_t> walked_ints;
     std::set<std::string> walked_texts;
     for (size_t i = 0; i < 4; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       SCOPED_TRACE(testing::Message("merged doc ") << doc);
 
       ASSERT_FALSE(str_reader.IsNull(doc));
@@ -1716,7 +1716,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
       irs::tests::BlobPointReader ir{segment, *int_col};
       std::unordered_map<std::string, int32_t> seen;
       for (size_t i = 0; i < 2; ++i) {
-        const auto doc = static_cast<irs::doc_id_t>(i);
+        const irs::doc_id_t doc = i;
         const auto sb = sr.Get(doc);
         const auto* p = sb.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1807,7 +1807,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     irs::tests::BlobPointReader ir{merged, *int_col};
     std::unordered_map<std::string, int32_t> seen;
     for (size_t i = 0; i < 3; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       SCOPED_TRACE(testing::Message("merged doc ") << doc);
 
       ASSERT_FALSE(sr.IsNull(doc));
@@ -1867,7 +1867,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   if (const auto* another = merged.Column(kAnotherId); another != nullptr) {
     irs::tests::BlobPointReader vals{merged, *another};
     for (size_t i = 0; i < 3; ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(i);
+      const irs::doc_id_t doc = i;
       EXPECT_TRUE(vals.IsNull(doc)) << "doc=" << doc;
     }
     size_t calls = 0;

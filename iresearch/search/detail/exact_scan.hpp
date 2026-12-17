@@ -115,8 +115,7 @@ class ExactScanner {
       }
       uint32_t kept = 0;
       for (uint32_t i = 0; i < n; ++i) {
-        if (_validity->reader.ValidRow(static_cast<uint64_t>(docs[i]),
-                                       _validity->scratch)) {
+        if (_validity->reader.ValidRow(docs[i], _validity->scratch)) {
           docs[kept++] = docs[i];
         }
       }
@@ -134,8 +133,7 @@ class ExactScanner {
     auto& present = _validity->present;
     uint32_t count = 0;
     for (uint32_t i = 0; i < docs.size(); ++i) {
-      if (_validity->reader.ValidRow(static_cast<uint64_t>(docs[i]),
-                                     _validity->scratch)) {
+      if (_validity->reader.ValidRow(docs[i], _validity->scratch)) {
         present.docs[count] = docs[i];
         present.slots[count] = i;
         ++count;

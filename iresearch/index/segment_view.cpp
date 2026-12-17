@@ -70,7 +70,7 @@ lead::Node::ptr SegmentView::DocsIterator() const {
     return memory::make_managed<SegmentAllDocs>(Docs());
   }
   SDB_ASSERT(!_deleted->Empty());
-  const auto live_end = static_cast<doc_id_t>(Docs());
+  const auto live_end = Docs();
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
       return memory::make_managed<lead::Impl<detail::LiveDocs<Mask>>>(

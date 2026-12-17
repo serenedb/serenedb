@@ -313,8 +313,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
         if (const auto* patches = new_view.Patches()) {
           for (const auto& [field, patch] : patches->Fields()) {
             const auto* before = old_view.Column(field);
-            if (before &&
-                patch->Count() == static_cast<uint64_t>(new_view.Docs())) {
+            if (before && std::cmp_equal(patch->Count(), new_view.Docs())) {
               replaced.push_back({before, new_view.Column(field)});
             }
           }
@@ -515,7 +514,7 @@ void StoreVersion::RemoveColumns(Columns& columns,
   for (const auto* column : segment.Columns()) {
     const auto it = columns.find(column->Id());
     SDB_ASSERT(it != columns.end() &&
-               it->second.docs >= static_cast<uint64_t>(segment.Docs()));
+               std::cmp_greater_equal(it->second.docs, segment.Docs()));
     auto& stats = it->second;
     stats.docs -= segment.Docs();
     stats.merged->SubtractAdditiveStatistics(column->MergedStatistics());

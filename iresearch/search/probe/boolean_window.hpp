@@ -120,7 +120,7 @@ class BooleanWindow
     requires kScored
   {
     SDB_ASSERT(slot < kScoreBlock);
-    const auto offset = static_cast<uint32_t>(_doc - _min);
+    const uint32_t offset = _doc - _min;
     _gathered[slot] =
       offset < detail::kWindowDocs ? _window[offset] : score_t{0};
   }

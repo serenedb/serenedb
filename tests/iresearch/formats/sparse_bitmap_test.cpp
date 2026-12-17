@@ -255,7 +255,7 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
     // doc_limits::kMin. Step in chunks so we don't pay SCOPED_TRACE
     // setup per call.
     for (uint64_t row = 0; row < col->RowCount(); ++row) {
-      const auto doc = static_cast<irs::doc_id_t>(row);
+      const irs::doc_id_t doc = row;
       const bool in_range = DocInRanges(ranges, doc);
       if (in_range) {
         ASSERT_FALSE(reader.IsNullDoc(doc)) << "doc " << doc;
@@ -290,7 +290,7 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
     }
   }
   // Past-end IsNullDoc returns true (legacy "next() past eof").
-  const irs::doc_id_t past_end = static_cast<irs::doc_id_t>(col->RowCount());
+  const irs::doc_id_t past_end = col->RowCount();
   EXPECT_TRUE(reader.IsNullDoc(past_end));
   // Legacy did `next()` past eof twice -- the second call still
   // returned eof. Cs analogue: a second `IsNullDoc(past_end)` on
@@ -343,7 +343,7 @@ void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
     }
     // Past-end behaviour: IsNullDoc on a row beyond RowCount returns
     // true (legacy `seek(N) -> eof`).
-    const irs::doc_id_t past_end = static_cast<irs::doc_id_t>(col->RowCount());
+    const irs::doc_id_t past_end = col->RowCount();
     EXPECT_TRUE(reader.IsNullDoc(past_end));
     // Legacy did `next() == eof` *and* `seek(N) == eof`; both branches
     // collapse to a repeat IsNullDoc on the cs. Idempotency check.
@@ -444,7 +444,7 @@ void TestRwSeekNext(duckdb::DatabaseInstance& db,
       }
     }
     // Past-end IsNullDoc returns true (legacy `next() == eof`).
-    const irs::doc_id_t past_end = static_cast<irs::doc_id_t>(col->RowCount());
+    const irs::doc_id_t past_end = col->RowCount();
     EXPECT_TRUE(reader.IsNullDoc(past_end));
     // Legacy did `next() == eof` followed by `seek(N) == eof`. Cs
     // analogue: a repeat IsNullDoc on the same warm reader.
@@ -671,7 +671,7 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
   EXPECT_TRUE(reader.IsNullDoc(1000));
   size_t visited = 0;
   for (uint64_t row = 0; row < col->RowCount(); ++row) {
-    const auto doc = static_cast<irs::doc_id_t>(row);
+    const irs::doc_id_t doc = row;
     if (!reader.IsNullDoc(doc)) {
       ++visited;
     }
@@ -786,7 +786,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(s.data()),
                         s.size()});
     }
-    const uint64_t target_row = static_cast<uint64_t>(valid_docs.back()) + 1;
+    const uint64_t target_row = valid_docs.back() + 1;
     w.Commit(target_row);
     dir.Seal(kName, *w.TakeReader());
   }
@@ -797,7 +797,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
   // structure), so no separate validity sub-reader is materialised; the
   // reads below verify null handling directly.
   EXPECT_FALSE(col->HasValidity());
-  EXPECT_EQ(col->RowCount(), static_cast<uint64_t>(valid_docs.back()) + 1);
+  EXPECT_EQ(col->RowCount(), valid_docs.back() + 1);
   // Sanity check the scale-down: row count divided by row-group size
   // must produce many row groups, otherwise this test isn't testing
   // cross-row-group seeks at all.
@@ -902,7 +902,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
   // still in the column (it was auto-padded as null up to row
   // count); doc one past the end of the column is past-end.
   irs::ColumnReader::BlobPointReader past{r, *col};
-  const irs::doc_id_t past_end = static_cast<irs::doc_id_t>(col->RowCount());
+  const irs::doc_id_t past_end = col->RowCount();
   EXPECT_TRUE(past.IsNullDoc(past_end));
   EXPECT_TRUE(past.IsNullDoc(past_end));  // idempotent.
 }
@@ -1095,7 +1095,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
   EXPECT_TRUE(reader.IsNullDoc(60000));  // mid deep gap
   EXPECT_TRUE(reader.IsNullDoc(69999));  // just before survivor
   // Past-end is null (legacy "next() past eof").
-  const irs::doc_id_t past_end = static_cast<irs::doc_id_t>(col->RowCount());
+  const irs::doc_id_t past_end = col->RowCount();
   EXPECT_TRUE(reader.IsNullDoc(past_end));
   // Idempotent: legacy iterators returned eof twice past the end.
   EXPECT_TRUE(reader.IsNullDoc(past_end));
@@ -1108,7 +1108,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
     irs::ColumnReader::BlobPointReader sweep{r, *col};
     std::vector<irs::doc_id_t> seen;
     for (uint64_t row = 0; row < col->RowCount(); ++row) {
-      const auto doc = static_cast<irs::doc_id_t>(row);
+      const irs::doc_id_t doc = row;
       if (!sweep.IsNullDoc(doc)) {
         ExpectPayloadEq(sweep.FetchDoc(doc), doc);
         seen.push_back(doc);

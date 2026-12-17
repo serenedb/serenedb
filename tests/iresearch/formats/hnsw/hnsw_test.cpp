@@ -120,8 +120,7 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc,
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(vec.size());
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc), v,
-            /*count=*/1);
+  cw.Append(doc, v, /*count=*/1);
 }
 
 void WriteNullAt(irs::ColWriter& cs, irs::doc_id_t doc, float payload) {
@@ -136,8 +135,7 @@ void WriteNullAt(irs::ColWriter& cs, irs::doc_id_t doc, float payload) {
   duckdb::FlatVector::ValidityMutable(v).SetInvalid(0);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(kDim);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc), v,
-            /*count=*/1);
+  cw.Append(doc, v, /*count=*/1);
 }
 
 tests::Reader BuildIndex(const tests::IndexDir& dir,
@@ -183,7 +181,7 @@ std::vector<irs::doc_id_t> BruteForceTopK(
       s = irs::ComputeDistance<M>(query.data(), vecs[i].data(),
                                   static_cast<uint16_t>(query.size()));
     });
-    scored.emplace_back(s, static_cast<irs::doc_id_t>(i));
+    scored.emplace_back(s, i);
   }
   std::ranges::sort(
     scored, [](const auto& l, const auto& r) { return l.first > r.first; });
@@ -429,7 +427,7 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   };
   std::vector<irs::doc_id_t> docs(vecs.size());
   for (size_t i = 0; i < vecs.size(); ++i) {
-    docs[i] = static_cast<irs::doc_id_t>((i / kRows + 1) * kNulls + i);
+    docs[i] = (i / kRows + 1) * kNulls + i;
   }
 
   const auto queries = MakeVectors(20, 43);
@@ -562,7 +560,7 @@ TEST_P(HnswIndexTest, QueryVectorFindsItself) {
   for (size_t i = 0; i < vecs.size(); i += 25) {
     auto filter = MakeKnnFilter(vecs[i], metric, Quant(), 64);
     const auto got = RunKnn(reader, filter);
-    const auto self = static_cast<irs::doc_id_t>(i);
+    const irs::doc_id_t self = i;
     found += std::ranges::find(got, self) != got.end() ? 1 : 0;
   }
   EXPECT_EQ(12U, found);
@@ -1925,7 +1923,7 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
           continue;
         }
         ++links;
-        const auto doc = static_cast<irs::doc_id_t>(peer);
+        const irs::doc_id_t doc = peer;
         near += std::ranges::find(want, doc) != want.end() ? 1 : 0;
       }
     }

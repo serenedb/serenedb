@@ -203,7 +203,7 @@ void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
     return;
   }
   auto& bucket = _clauses[OccurIndex(occur)];
-  const auto docs = static_cast<uint32_t>(_segment.Docs());
+  const uint32_t docs = _segment.Docs();
   const auto keeps = KeepsTerms();
   const auto kind = meta.docs_count == 0                ? QueryKind::Empty
                     : meta.docs_count == docs && !keeps ? QueryKind::All

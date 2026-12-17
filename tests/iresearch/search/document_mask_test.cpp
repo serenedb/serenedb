@@ -860,7 +860,7 @@ TEST(document_mask_test, builder_counts_the_docs_ranges_add) {
     }
     const auto mask = std::move(builder).Finish();
     ASSERT_EQ(count, mask.Count());
-    for (doc_id_t doc = 1; static_cast<size_t>(doc) < model.size(); doc += 7) {
+    for (doc_id_t doc = 1; std::cmp_less(doc, model.size()); doc += 7) {
       ASSERT_EQ(model[doc], mask.Contains(doc)) << doc;
     }
   }

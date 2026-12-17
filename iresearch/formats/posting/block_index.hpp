@@ -148,7 +148,7 @@ class BlockIndex {
     _pay_at = _index_at + sizeof(uint16_t);
     _narrow_bounds = (flags & kNarrowBounds) != 0;
     if (_narrow) {
-      _base = static_cast<doc_id_t>(absl::little_endian::Load32(data));
+      _base = absl::little_endian::Load32(data);
       data += sizeof(uint32_t);
       _run_last = reinterpret_cast<const doc_id_t*>(data);
       _run_end = reinterpret_cast<const uint32_t*>(_run_last + r);
@@ -288,7 +288,7 @@ class BlockIndex {
       }
     }
     const auto base = RunBase(r);
-    const auto rel = static_cast<uint32_t>(target > base ? target - base : 0);
+    const uint32_t rel = target > base ? target - base : 0;
     SDB_ASSERT(rel <= kNarrowSpan);
     return std::max(from, r * kRun + CountLess<kRun>(_last16 + r * kRun, rel));
   }
@@ -624,8 +624,8 @@ class BlockIndexWriter {
     const auto n = Size();
     for (uint32_t first = 0; first < n; first += BlockIndex::kRun) {
       const auto last = std::min(n, first + BlockIndex::kRun) - 1;
-      if (static_cast<uint32_t>(_last[last] - RunBase(first)) >
-          BlockIndex::kNarrowSpan) {
+      const uint32_t span = _last[last] - RunBase(first);
+      if (span > BlockIndex::kNarrowSpan) {
         return false;
       }
       if (first + 1 < n && _end[std::min(last, n - 2)] - RunEnd(first) >

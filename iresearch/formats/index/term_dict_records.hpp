@@ -263,7 +263,7 @@ class RecordDecoder {
     meta.clear();
     _was_multi = view.Multi(_i);
     _was_stream = false;
-    meta.first = static_cast<doc_id_t>(view.first_base + view.firsts.At(_i));
+    meta.first = view.first_base + view.firsts.At(_i);
     if (!_was_multi) {
       meta.docs_count = 1;
       meta.last = meta.first;
@@ -308,9 +308,8 @@ class RecordDecoder {
     if (freqs) {
       meta.freq = meta.docs_count + static_cast<uint32_t>(excess);
     }
-    meta.last = static_cast<doc_id_t>(static_cast<uint64_t>(meta.first) +
-                                      (meta.docs_count - 1) +
-                                      view.stream_holes.At(_stream));
+    meta.last =
+      meta.first + (meta.docs_count - 1) + view.stream_holes.At(_stream);
     meta.doc_start = view.start_base + view.starts.At(_stream);
     if (IsInline(meta)) [[unlikely]] {
       Corrupted("posting record");
@@ -327,15 +326,14 @@ class RecordDecoder {
         Corrupted("posting record");
       }
       meta.docs_count = static_cast<uint32_t>(extra) + kStreamMinDocs;
-      meta.last = meta.first + static_cast<doc_id_t>(meta.docs_count - 1);
+      meta.last = meta.first + meta.docs_count - 1;
       if (IsSubsetOf(IndexFeatures::Freq, _features)) {
         meta.freq = meta.docs_count;
       }
       return;
     }
     meta.docs_count = 2;
-    meta.last = static_cast<doc_id_t>(static_cast<uint64_t>(meta.first) + 1 +
-                                      (span >> 1));
+    meta.last = meta.first + 1 + (span >> 1);
     if (IsSubsetOf(IndexFeatures::Freq, _features)) {
       meta.freq = 2 + static_cast<uint32_t>(view.inline_excess.At(at));
       meta.index = meta.freq > 2

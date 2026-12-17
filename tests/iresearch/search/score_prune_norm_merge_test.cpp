@@ -348,7 +348,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgInOneSegment) {
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
   for (size_t i = 0; i < std::size(kCounts); ++i) {
-    exp.emplace_back(static_cast<irs::doc_id_t>(i), kCounts[i]);
+    exp.emplace_back(i, kCounts[i]);
   }
   AssertNorms(seg, kBody, exp);
 
@@ -623,8 +623,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
     for (size_t s = 0; s < kSegments; ++s) {
       std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
       for (size_t d = 0; d < kDocsPerSeg; ++d) {
-        exp.emplace_back(static_cast<irs::doc_id_t>(d),
-                         expected_counts[s * kDocsPerSeg + d]);
+        exp.emplace_back(d, expected_counts[s * kDocsPerSeg + d]);
       }
       AssertNorms(reader[s], kBody, exp);
     }
@@ -647,7 +646,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected_counts.size(); ++i) {
-    exp_all.emplace_back(static_cast<irs::doc_id_t>(i), expected_counts[i]);
+    exp_all.emplace_back(i, expected_counts[i]);
   }
   AssertNorms(seg, kBody, exp_all);
 
@@ -689,8 +688,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
     for (size_t s = 0; s < kSegments; ++s) {
       std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
       for (size_t d = 0; d < kDocsPerSeg; ++d) {
-        exp.emplace_back(static_cast<irs::doc_id_t>(d),
-                         expected_counts[s * kDocsPerSeg + d]);
+        exp.emplace_back(d, expected_counts[s * kDocsPerSeg + d]);
       }
       AssertNorms(reader[s], kBody, exp);
     }
@@ -708,7 +706,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected_counts.size(); ++i) {
-    exp_all.emplace_back(static_cast<irs::doc_id_t>(i), expected_counts[i]);
+    exp_all.emplace_back(i, expected_counts[i]);
   }
   AssertNorms(seg, kBody, exp_all);
 
@@ -749,7 +747,8 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
       const size_t tf = 1 + (s * kDocsPerSeg + d) % kTfMod;
       const size_t filler = ((s * 31 + d * 7) % kFillerMod);
       const uint32_t dl = static_cast<uint32_t>(tf + filler);
-      expected.push_back({s, static_cast<irs::doc_id_t>(d), dl});
+      const irs::doc_id_t doc = d;
+      expected.push_back({s, doc, dl});
       ASSERT_TRUE(
         InsertMixedDoc(writer, absl::StrCat("s", s, "_d", d), tf, filler));
     }
@@ -786,7 +785,7 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
   // 5 docs in order, so global doc id i+1 maps to expected[i].
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected.size(); ++i) {
-    exp_all.emplace_back(static_cast<irs::doc_id_t>(i), expected[i].norm);
+    exp_all.emplace_back(i, expected[i].norm);
   }
   AssertNorms(seg, kBody, exp_all);
 

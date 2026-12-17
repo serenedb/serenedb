@@ -159,7 +159,7 @@ class RawVectorReader {
         size_t got = 0;
         const auto* base = ReadSome(docs[i], run, got);
         SDB_ASSERT(got != 0 && got <= run);
-        const size_t stride = static_cast<size_t>(_d) * sizeof(float);
+        const size_t stride = _d * sizeof(float);
         constexpr size_t kAhead = 2;
         for (size_t k = 0; k < got; ++k) {
           if (k + kAhead < got) {
@@ -186,19 +186,19 @@ class RawVectorReader {
   }
 
   template<int Locality = 3>
-  const byte_type* PrefetchRow(doc_id_t doc) noexcept {
+  const byte_type* PrefetchRow(uint32_t doc) noexcept {
     if (_in_memory) {
       return nullptr;
     }
     const auto* child = _column->Child();
-    const uint64_t elem = (static_cast<uint64_t>(doc)) * _d;
+    const uint64_t elem = doc * _d;
     const auto w = child->Locate(elem, _win);
     const auto& blocks = child->DataBlocks();
     if (w.block >= blocks.size()) {
       return nullptr;
     }
     const auto& m = blocks[w.block];
-    const uint64_t span = static_cast<uint64_t>(_d) * sizeof(float);
+    const uint64_t span = _d * sizeof(float);
     SDB_ASSERT(elem >= w.begin && elem < w.end);
     if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED ||
         elem + _d > w.end) {
@@ -219,20 +219,20 @@ class RawVectorReader {
   }
 
   void PromoteRow(const byte_type* row) const noexcept {
-    const uint64_t span = static_cast<uint64_t>(_d) * sizeof(float);
+    const uint64_t span = _d * sizeof(float);
     for (uint64_t o = 0; o < span; o += 64) {
       __builtin_prefetch(reinterpret_cast<const char*>(row) + o, 0, 3);
     }
   }
 
  private:
-  void HintRun(doc_id_t first, size_t count) noexcept {
+  void HintRun(uint32_t first, size_t count) noexcept {
     const auto* file = _read_ctx.File();
     if (_in_memory || !file) {
       return;
     }
     const auto* child = _column->Child();
-    const uint64_t elem = (static_cast<uint64_t>(first)) * _d;
+    const uint64_t elem = first * _d;
     const auto w = child->Locate(elem, _win);
     const auto& blocks = child->DataBlocks();
     if (w.block >= blocks.size()) {
@@ -243,13 +243,12 @@ class RawVectorReader {
     if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
       return;
     }
-    const uint64_t end =
-      std::min<uint64_t>(elem + static_cast<uint64_t>(count) * _d, w.end);
+    const uint64_t end = std::min<uint64_t>(elem + count * _d, w.end);
     file->Hint(m.file_offset + (elem - w.begin) * sizeof(float),
                (end - elem) * sizeof(float));
   }
 
-  const byte_type* ReadSome(doc_id_t first, size_t count, size_t& got) {
+  const byte_type* ReadSome(uint32_t first, size_t count, size_t& got) {
     if (_in_memory) {
       got = count;
       return reinterpret_cast<const byte_type*>(
@@ -257,14 +256,14 @@ class RawVectorReader {
     }
     const auto* child = _column->Child();
     SDB_ASSERT(child);
-    const uint64_t elem = (static_cast<uint64_t>(first)) * _d;
+    const uint64_t elem = first * _d;
     _win = child->Locate(elem, _win);
     const auto window = _win;
     const auto& blocks = child->DataBlocks();
     const auto& meta = blocks[window.block];
     SDB_ASSERT(elem >= window.begin && elem < window.end);
     if (meta.codec->type == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
-      const uint64_t want = elem + static_cast<uint64_t>(count) * _d;
+      const uint64_t want = elem + count * _d;
       uint64_t end = window.end;
       for (auto w = window; end < want;) {
         const auto next = child->Locate(end, w);
@@ -282,7 +281,7 @@ class RawVectorReader {
         w = next;
         _win = next;
       }
-      const auto fit = static_cast<size_t>((end - elem) / _d);
+      const size_t fit = (end - elem) / _d;
       if (fit != 0) {
         got = std::min(count, fit);
         const size_t bytes = got * _d * sizeof(float);
@@ -313,7 +312,7 @@ class RawVectorReader {
   std::vector<byte_type> _buf;
   VectorDistanceFn _dist = nullptr;
   std::vector<float> _query;
-  uint32_t _d;
+  uint64_t _d;
   bool _in_memory;
 };
 
@@ -378,7 +377,7 @@ class VectorCluster {
         if (doc < min) {
           continue;
         }
-        const auto offset = static_cast<uint32_t>(doc - min);
+        const uint32_t offset = doc - min;
         SetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
         window[offset] = _dist[_pos];
@@ -559,13 +558,9 @@ class VectorClusters {
     return target <= _doc ? _doc : From(target);
   }
 
-  score_t Distance() const noexcept {
-    return _window[static_cast<uint32_t>(_doc - _min)];
-  }
+  score_t Distance() const noexcept { return _window[Offset()]; }
 
-  score_t Error() const noexcept {
-    return _errors[static_cast<uint32_t>(_doc - _min)];
-  }
+  score_t Error() const noexcept { return _errors[Offset()]; }
 
   void SetThreshold(score_t threshold) noexcept {
     for (auto& cluster : _clusters) {
@@ -584,6 +579,8 @@ class VectorClusters {
   Cluster& operator[](size_t i) noexcept { return _clusters[i]; }
 
  private:
+  uint32_t Offset() const noexcept { return _doc - _min; }
+
   doc_id_t From(doc_id_t target) {
     if (doc_limits::eof(target)) {
       return _doc = doc_limits::kEOF;

@@ -418,11 +418,11 @@ void ForEachLiveChunk(duckdb::ColumnDataCollection& rows,
   auto doc = irs::doc_limits::kMin;
   for (auto& chunk : rows.Chunks()) {
     const auto count = chunk.size();
-    const auto first = doc;
-    doc += static_cast<irs::doc_id_t>(count);
+    const uint32_t first = doc;
+    doc += count;
     if (removed) {
       SDB_ASSERT(0 < count && count <= STANDARD_VECTOR_SIZE);
-      const auto first_word = static_cast<uint32_t>(first) / 64;
+      const uint32_t first_word = first / 64;
       removed->Words(first_word, std::span{words}.first(
                                    (first + count - 1) / 64 - first_word + 1));
       duckdb::idx_t kept = 0;
@@ -1366,10 +1366,9 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
                        ? w.statement_heap
                        : heap;
         ForEachChunkKey(
-          chunk, w.changes.column_ids, encoders[spec],
-          static_cast<irs::doc_id_t>(first),
+          chunk, w.changes.column_ids, encoders[spec], first,
           [&](std::string_view key, irs::doc_id_t doc) {
-            if (static_cast<duckdb::idx_t>(doc) < w.keyed_rows) {
+            if (std::cmp_less(doc, w.keyed_rows)) {
               return;
             }
             const auto stored = keys.AddBlob(key.data(), key.size());

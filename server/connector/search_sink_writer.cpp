@@ -114,8 +114,8 @@ class InetTermWriter {
                              _tokens.terms + _term_count, _next_byte);
     SDB_ASSERT(_run_count < _runs.size());
     SDB_ASSERT(_next_byte <= _bytes.data() + _bytes.size());
-    _runs[_run_count++] = irs::DocRun{
-      .doc = _first_doc + static_cast<irs::doc_id_t>(row), .ntokens = written};
+    const irs::doc_id_t doc = _first_doc + row;
+    _runs[_run_count++] = irs::DocRun{.doc = doc, .ntokens = written};
     _term_count += written;
     return true;
   }

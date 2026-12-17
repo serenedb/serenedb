@@ -49,10 +49,8 @@ irs::PostingMeta Pair(doc_id_t first, doc_id_t last) {
 }
 
 irs::PostingMeta Range(doc_id_t first, uint32_t docs) {
-  return {.docs_count = docs,
-          .freq = docs,
-          .first = first,
-          .last = first + static_cast<doc_id_t>(docs - 1)};
+  const doc_id_t last = first + docs - 1;
+  return {.docs_count = docs, .freq = docs, .first = first, .last = last};
 }
 
 std::vector<doc_id_t> DocsOf(const irs::PostingMeta& meta) {

@@ -94,8 +94,8 @@ class BooleanWindow : public Root,
       const auto next = FillClauses(from, max, words);
       words[0] &= HeadMask(min - from);
 
-      total += _table.CountAndClear(
-        from, words, static_cast<uint32_t>(detail::WindowWords(from, max)));
+      total +=
+        _table.CountAndClear(from, words, detail::WindowWords(from, max));
 
       if (next >= end) {
         return total;

@@ -53,8 +53,7 @@ class LazyBitset {
       auto* const words = _set.Words();
       for (uint32_t first = 0, n = _set.WordCount(); first < n;
            first += kWindowWords) {
-        table->Narrow(static_cast<doc_id_t>(first) * kBits, words + first,
-                      words + first, nullptr,
+        table->Narrow(first * kBits, words + first, words + first, nullptr,
                       std::min<uint32_t>(kWindowWords, n - first));
       }
     }
@@ -189,9 +188,8 @@ class LazyBitset {
       return doc_limits::kInvalid;
     }
     const auto count = (stop - 1) / kBits + 1;
-    const auto at = NextSetBit(words, from, count);
-    return at < static_cast<uint64_t>(stop) ? static_cast<doc_id_t>(at)
-                                            : doc_limits::kInvalid;
+    const doc_id_t at = NextSetBit(words, from, count);
+    return at < stop ? at : doc_limits::kInvalid;
   }
 
   void Zero(doc_id_t from, doc_id_t to) noexcept {
@@ -211,8 +209,7 @@ class LazyBitset {
     if (first >= last) {
       return;
     }
-    _mask.Remove(static_cast<doc_id_t>(first * kBits),
-                 static_cast<doc_id_t>(last * kBits), _set.Words() + first);
+    _mask.Remove(first * kBits, last * kBits, _set.Words() + first);
   }
 
   void Finish() noexcept {

@@ -322,9 +322,8 @@ uint64_t FoldReadClause(std::span<const Term> terms, doc_id_t docs_count,
 }
 
 inline bool FoldIsFaster(uint64_t per_window, size_t terms, uint64_t docs,
-                         doc_id_t docs_count) noexcept {
-  const uint64_t windows = static_cast<uint32_t>(docs_count) / kWindowDocs + 1;
-  return terms * docs >= per_window * windows;
+                         uint32_t docs_count) noexcept {
+  return terms * docs >= per_window * SegmentWindows(docs_count);
 }
 
 template<typename Leaf>
@@ -332,11 +331,11 @@ inline constexpr size_t kWindowLeafBytes =
   sizeof(Leaf) + sizeof(Leaf*) + sizeof(doc_id_t);
 
 inline bool FoldIsSmaller(size_t terms, const duckdb::InputFile* doc,
-                          doc_id_t docs_count) noexcept {
+                          uint32_t docs_count) noexcept {
   const uint64_t leaf = Resolve(doc, []<typename Input> -> uint64_t {
     return kWindowLeafBytes<PostingFill<Input>>;
   });
-  return terms * leaf >= static_cast<uint64_t>(docs_count) / 8;
+  return terms * leaf >= docs_count / 8;
 }
 
 inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,
@@ -412,11 +411,11 @@ inline uint64_t WalkConjunctionCost(
 
 template<typename DocsOf>
 bool FoldBeatsWindow(size_t terms, DocsOf&& docs_of,
-                     doc_id_t docs_count) noexcept {
+                     uint32_t docs_count) noexcept {
   if (terms < 3) {
     return false;
   }
-  const uint64_t docs = static_cast<uint32_t>(docs_count);
+  const uint64_t docs = docs_count;
   const uint64_t pair = docs_of(0) * docs_of(1) / std::max<uint64_t>(docs, 1);
   return pair * kWindowDocs >= docs;
 }

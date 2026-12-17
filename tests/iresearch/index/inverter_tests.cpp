@@ -596,7 +596,7 @@ TEST(InverterColumnKeywordTest, MatchesPerValue) {
 
     for (size_t i = 0; i < kDocs; ++i) {
       ASSERT_TRUE(InvertKeyword(
-        *ref, static_cast<doc_id_t>(i),
+        *ref, i,
         bytes_view{reinterpret_cast<const byte_type*>(vals[i].data()),
                    vals[i].size()}));
     }
@@ -654,7 +654,8 @@ TEST(InverterOneToOneTest, MatchesGeneralPath) {
           }
           batch->offs_start[j] = 0;
           batch->offs_end[j] = static_cast<uint32_t>(v.size());
-          runs.push_back({static_cast<doc_id_t>(i + j), 1});
+          const doc_id_t doc = i + j;
+          runs.push_back({doc, 1});
         }
         ASSERT_TRUE(fast->InvertBlock(*batch, {{runs}}));
         ASSERT_TRUE(gen->InvertBlock(*batch, {{runs}}));

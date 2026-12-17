@@ -230,7 +230,7 @@ void Write(Data& data) {
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
-    .doc_count = static_cast<size_t>(data.doc_count),
+    .doc_count = data.doc_count,
   };
   irs::IndexWriter idx{tracker};
   irs::term_dict::FieldWriter writer{false};

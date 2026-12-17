@@ -61,7 +61,7 @@ IRS_FORCE_INLINE U32x8 LoadFirst(const T* in, uint32_t count) noexcept {
 #else
   U32x8 v{};
   for (uint32_t k = 0; k != count; ++k) {
-    v[k] = static_cast<uint32_t>(in[k]);
+    v[k] = in[k];
   }
   return v;
 #endif
@@ -397,10 +397,8 @@ uint32_t WriteBitset(const doc_id_t* docs, uint32_t len, doc_id_t prev,
 inline IRS_FORCE_INLINE uint32_t BitsetWords(const doc_id_t* docs, uint32_t len,
                                              doc_id_t prev,
                                              uint32_t plan_size) noexcept {
-  const uint64_t words =
-    static_cast<uint64_t>(docs[len - 1] - BitsetBase(prev)) /
-      BitsRequired<uint64_t>() +
-    1;
+  const uint32_t span = docs[len - 1] - BitsetBase(prev);
+  const uint64_t words = span / BitsRequired<uint64_t>() + 1;
   if (words <= kMaxBitsetWords &&
       1 + words * sizeof(uint64_t) <= uint64_t{plan_size} * kBitsetGrowth) {
     return static_cast<uint32_t>(words);

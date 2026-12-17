@@ -731,7 +731,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   uint64_t rank = 0;
   auto mask = MakeGenericDocsMask(donor.reader->Deleted());
   uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
-  const auto end = static_cast<doc_id_t>(src_rows);
+  const doc_id_t end = src_rows;
   for (auto window = doc_limits::kMin; window < end;) {
     const auto count = std::min(end - window, detail::kWindowDocs);
     const auto alive = mask.FillLive(window, count, live);

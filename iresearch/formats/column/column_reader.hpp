@@ -380,13 +380,15 @@ class ColumnReader {
       return Bytes(buf, 0);
     }
     bytes_view FetchDoc(doc_id_t doc) {
-      return FetchRow(static_cast<uint64_t>(doc));
+      const uint32_t row = doc;
+      return FetchRow(row);
     }
     bool IsNullRow(uint64_t row) {
       return !PointReader::FetchRow(row, _buf.Reset(), 0);
     }
     bool IsNullDoc(doc_id_t doc) {
-      return IsNullRow(static_cast<uint64_t>(doc));
+      const uint32_t row = doc;
+      return IsNullRow(row);
     }
 
     void FetchDocs(std::span<const doc_id_t> docs) {

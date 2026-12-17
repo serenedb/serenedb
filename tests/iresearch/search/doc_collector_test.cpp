@@ -601,7 +601,7 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
   auto query = irs::PrepareMasked(filter, segment, {});
   ASSERT_NE(nullptr, query);
 
-  const auto mid = static_cast<irs::doc_id_t>(kDocs / 2);
+  const irs::doc_id_t mid = kDocs / 2;
   uint64_t expected_front = 0;
   uint64_t expected_back = 0;
   auto lead = query->PlanLead({});

@@ -58,9 +58,8 @@ TermKey KeyOf(const detail::PostingClause& clause) noexcept {
   const auto& cookie = clause.state.cookie;
   const auto member = clause.state.reader->meta().dict.member;
   if (IsInline(cookie)) {
-    return {.member = member,
-            .kind = TermKey::Kind::Inline,
-            .at = static_cast<uint64_t>(cookie.first)};
+    const uint32_t first = cookie.first;
+    return {.member = member, .kind = TermKey::Kind::Inline, .at = first};
   }
   return {
     .member = member, .kind = TermKey::Kind::Stored, .at = cookie.doc_start};

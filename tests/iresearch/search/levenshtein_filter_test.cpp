@@ -1368,9 +1368,10 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
             continue;
           }
           const auto length = std::min(CodePoints(term).size(), size);
+          const irs::doc_id_t doc = i;
           ranked.push_back({1.f - static_cast<irs::score_t>(edits) /
                                     static_cast<irs::score_t>(length),
-                            term, static_cast<irs::doc_id_t>(i)});
+                            term, doc});
         }
         absl::c_sort(ranked, [](const Ranked& lhs, const Ranked& rhs) {
           if (lhs.similarity != rhs.similarity) {

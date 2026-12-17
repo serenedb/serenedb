@@ -317,8 +317,7 @@ DocumentMask::DocumentMask(std::shared_ptr<const byte_type> frozen,
 
   const auto& set = _set;
   _count = roaring::api::roaring_bitmap_get_cardinality(&set);
-  const auto max =
-    static_cast<doc_id_t>(roaring::api::roaring_bitmap_maximum(&set));
+  const doc_id_t max = roaring::api::roaring_bitmap_maximum(&set);
   if (_count == 0 || !doc_limits::valid(max) || doc_limits::eof(max))
     [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
@@ -538,9 +537,7 @@ void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
   while (!docs.empty()) {
     const auto key = static_cast<uint16_t>(docs.front() >> 16);
     const auto values = docs.first(static_cast<size_t>(
-      absl::c_upper_bound(
-        docs, static_cast<doc_id_t>((uint32_t{key} << 16) | 0xFFFF)) -
-      docs.begin()));
+      absl::c_upper_bound(docs, docs.front() | 0xFFFF) - docs.begin()));
     docs = docs.subspan(values.size());
     if (ra.size != 0 && ra.keys[ra.size - 1] >= key) {
       roaring::api::roaring_bitmap_add_many(

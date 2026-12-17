@@ -66,8 +66,7 @@ enum class PostingShape : uint8_t {
 constexpr bool IsRange(uint32_t docs, doc_id_t first, doc_id_t last,
                        uint32_t freq) noexcept {
   return 2 < docs && docs <= doc_limits::kBlockSize &&
-         static_cast<uint32_t>(last - first) == docs - 1 &&
-         (freq == 0 || freq == docs);
+         last - first + 1u == docs && (freq == 0 || freq == docs);
 }
 
 constexpr PostingShape ShapeOf(const PostingMeta& meta) noexcept {

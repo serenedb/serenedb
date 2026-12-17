@@ -93,8 +93,7 @@ class PhraseRows {
 
   size_t Gather(std::span<const doc_id_t> hits) {
     auto n = hits.size();
-    while (n != 0 &&
-           static_cast<uint64_t>(hits[n - 1]) >= _column->RowCount()) {
+    while (n != 0 && std::cmp_greater_equal(hits[n - 1], _column->RowCount())) {
       --n;
     }
     if (n == 0) {

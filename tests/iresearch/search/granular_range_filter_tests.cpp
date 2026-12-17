@@ -1738,7 +1738,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
   for (int begin = seed, end = begin + int(rdr.Docs()); begin != end; ++begin) {
     Docs docs;
     docs.resize(size_t(end - begin));
-    std::iota(docs.begin(), docs.end(), size_t(begin - seed));
+    std::iota(docs.begin(), docs.end(), begin - seed);
 
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};

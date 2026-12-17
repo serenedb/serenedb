@@ -49,7 +49,7 @@ class Emit {
     if (begin <= _base) {
       return;
     }
-    const auto off = static_cast<uint32_t>(begin - _base);
+    const uint32_t off = begin - _base;
     const auto word = off / detail::kWindowBits;
     if (word >= _words_end) {
       for (; _word != _words_end; ++_word) {
@@ -69,7 +69,7 @@ class Emit {
 
   IRS_FORCE_INLINE void Drain(doc_id_t* IRS_RESTRICT out, uint32_t& n,
                               doc_id_t end) noexcept {
-    const uint32_t avail = end > _base ? static_cast<uint32_t>(end - _base) : 0;
+    const uint32_t avail = end > _base ? end - _base : 0;
     const auto limit =
       std::min<uint32_t>(_words_end, avail / detail::kWindowBits);
     if (_word < limit) {

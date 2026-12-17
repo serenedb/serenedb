@@ -52,8 +52,9 @@ class ColFilterVerify : public irs::detail::TableFilter {
     if (_chain.Empty()) {
       return doc;
     }
-    const auto dead = _chain.DeadUntil(doc);
-    return dead == 0 ? doc : static_cast<irs::doc_id_t>(dead);
+    const uint32_t row = doc;
+    const auto dead = _chain.DeadUntil(row);
+    return dead == 0 ? doc : dead;
   }
 
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final;

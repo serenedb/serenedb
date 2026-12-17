@@ -26,6 +26,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/index/segment.hpp"
@@ -40,12 +41,12 @@ struct DocRemap {
   std::vector<doc_id_t> id_map;
 
   bool IsMasked(doc_id_t src) const noexcept {
-    SDB_ASSERT(static_cast<size_t>(src) < id_map.size());
+    SDB_ASSERT(std::cmp_less(src, id_map.size()));
     return doc_limits::eof(id_map[src]);
   }
 
   doc_id_t Remap(doc_id_t src) const noexcept {
-    SDB_ASSERT(static_cast<size_t>(src) < id_map.size());
+    SDB_ASSERT(std::cmp_less(src, id_map.size()));
     return id_map[src];
   }
 };

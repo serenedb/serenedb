@@ -220,7 +220,7 @@ class FieldInverter : util::Noncopyable {
       const auto* ids = ResolveTerms(batch.terms, batch.count);
       uint32_t tok = 0;
       for (const auto& run : runs) {
-        const auto e = _dict_base + static_cast<uint32_t>(run.doc);
+        const uint32_t e = _dict_base + run.doc;
         SDB_ASSERT(e < _dict_base + _dict_size);
         if (e != _fill_entry) {
           SDB_ASSERT(_fill_entry == kNoEntry || e > _fill_entry);
@@ -699,8 +699,8 @@ class FieldInverter : util::Noncopyable {
     if (!_norm_writer) {
       _norm_writer = &_norms->Open(_meta.norm, _norm_row_group_size);
     }
-    _norm_writer->Append(static_cast<uint64_t>(_state.last_doc),
-                         _state.stats.len);
+    const uint32_t row = _state.last_doc;
+    _norm_writer->Append(row, _state.stats.len);
   }
 
   struct DocState {

@@ -89,8 +89,10 @@ inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {
   }
   const auto count = set.WordCount();
   const auto at = NextSetBit(set.Words(), from, count);
-  return at == uint64_t{count} * kBits ? doc_limits::kEOF
-                                       : static_cast<doc_id_t>(at);
+  if (at == uint64_t{count} * kBits) {
+    return doc_limits::kEOF;
+  }
+  return at;
 }
 
 template<typename Apply>
@@ -115,7 +117,7 @@ IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
   };
   const uint32_t len = stop - min;
   const uint32_t full = len / kBits;
-  const auto base = static_cast<size_t>(min);
+  const uint32_t base = min;
   for (uint32_t w = 0; w != full; ++w) {
     apply(mask[w], at(base + size_t{w} * kBits));
   }
@@ -150,8 +152,7 @@ inline IRS_FORCE_INLINE void RetainBlock(uint64_t* IRS_RESTRICT dst,
   SDB_ASSERT(begin <= first && first - begin < kBits);
   SDB_ASSERT(last >= first);
   auto* const base = dst + (begin >> BitsetStorage::kWordShift);
-  const auto stop =
-    static_cast<uint32_t>((last - begin) >> BitsetStorage::kWordShift);
+  const uint32_t stop = (last - begin) >> BitsetStorage::kWordShift;
   const auto top = last & (kBits - 1);
   const uint64_t above =
     top == kBits - 1 ? uint64_t{0} : (~uint64_t{0} << (top + 1));

@@ -122,6 +122,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     const auto& index = _walk.Index();
     const auto blocks = index.Size();
     std::vector<std::pair<score_t, uint32_t>> runs;
+    runs.reserve(index.Runs());
     for (uint32_t r = 0, end = index.Runs(); r != end; ++r) {
       if (const auto score = BoundScore(index.RunBound(r)); score > bar) {
         runs.emplace_back(score, r);

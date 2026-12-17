@@ -441,8 +441,7 @@ TEST(MapDocsTest, RunsMapLikeOneAtATime) {
     std::vector<irs::doc_id_t> masked;
     irs::DocumentMaskBuilder mask;
     for (irs::doc_id_t doc = 1 + gen() % 50; round % 4 != 0 && doc < 300000;) {
-      const auto run =
-        static_cast<irs::doc_id_t>(1 + gen() % (round % 2 == 0 ? 2 : 900));
+      const irs::doc_id_t run = 1 + gen() % (round % 2 == 0 ? 2 : 900);
       for (auto masked_doc = doc; masked_doc < doc + run; ++masked_doc) {
         mask.Add(masked_doc);
         masked.push_back(masked_doc);
@@ -460,8 +459,7 @@ TEST(MapDocsTest, RunsMapLikeOneAtATime) {
     irs::DocumentMaskBuilder docs;
     std::vector<irs::doc_id_t> expected;
     for (irs::doc_id_t doc = 1 + gen() % 9; doc < 400000;) {
-      const auto run =
-        static_cast<irs::doc_id_t>(1 + gen() % (round % 3 == 0 ? 4 : 5000));
+      const irs::doc_id_t run = 1 + gen() % (round % 3 == 0 ? 4 : 5000);
       docs.AddRange(doc, doc + run);
       for (auto removed = doc; removed < doc + run; ++removed) {
         if (const auto mapped = MappedAlone(masked, map, removed);
@@ -481,8 +479,7 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
     std::vector<irs::doc_id_t> masked;
     irs::DocumentMaskBuilder mask;
     for (irs::doc_id_t doc = 1 + gen() % 50; round % 4 != 0 && doc < 300000;) {
-      const auto run =
-        static_cast<irs::doc_id_t>(1 + gen() % (round % 2 == 0 ? 2 : 900));
+      const irs::doc_id_t run = 1 + gen() % (round % 2 == 0 ? 2 : 900);
       for (auto masked_doc = doc; masked_doc < doc + run; ++masked_doc) {
         mask.Add(masked_doc);
         masked.push_back(masked_doc);
@@ -500,8 +497,7 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
     std::vector<uint64_t> rows;
     std::vector<irs::MappedRow> expected;
     for (uint64_t row = gen() % 9; row < 400000; row += 1 + gen() % 50) {
-      if (const auto mapped =
-            MappedAlone(masked, map, static_cast<irs::doc_id_t>(row));
+      if (const auto mapped = MappedAlone(masked, map, row);
           irs::doc_limits::valid(mapped)) {
         expected.push_back(
           {.index = rows.size(), .row = static_cast<uint64_t>(mapped)});

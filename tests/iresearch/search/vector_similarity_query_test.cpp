@@ -116,8 +116,7 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, float x) {
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(kDim);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc), v,
-            /*count=*/1);
+  cw.Append(doc, v, /*count=*/1);
 }
 
 // Docs 1..n with emb = [doc, 0, 0, 0].
@@ -337,7 +336,7 @@ TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
   }
   {
     SCOPED_TRACE("ann");
-    const auto k = static_cast<uint32_t>(_docs);
+    const uint32_t k = _docs;
     auto ann = query->PlanAnn({.scorer = scorer, .fetcher = _fetcher, .k = k});
     ASSERT_NE(nullptr, ann);
     irs::ann::SharedFloor floor{k};
@@ -470,7 +469,7 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
       EXPECT_EQ(-x * x, scores[i]);
     }
 
-    const auto k = static_cast<uint32_t>(_docs);
+    const uint32_t k = _docs;
     irs::ann::SharedFloor floor{k};
     irs::ann::Collector collector{floor, k};
     auto ranked = irs::ann::MakeRoot(
@@ -577,7 +576,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
     SCOPED_TRACE(first);
     std::vector<irs::doc_id_t> docs;
     for (uint64_t row = first; row < first + 21; ++row) {
-      docs.push_back(static_cast<irs::doc_id_t>(row));
+      docs.push_back(row);
     }
     std::vector<irs::score_t> scores(docs.size());
     reader.ComputeDistances(docs, scores);

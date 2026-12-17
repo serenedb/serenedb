@@ -374,20 +374,19 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
     RecordPayloadShift(IsSubsetOf(IndexFeatures::Freq, _features));
   const uint64_t flags = uint64_t{same_freq} << 1;
   SDB_ASSERT(doc_limits::valid(meta.first));
-  SDB_ASSERT(meta.last - meta.first >=
-             static_cast<doc_id_t>(meta.docs_count - 1));
-  out.WriteVarint<uint64_t>(
-    single ? static_cast<uint64_t>(meta.first) << shift | flags | 1
-           : uint64_t{meta.docs_count} << shift | flags);
+  SDB_ASSERT(meta.last - meta.first + 1u >= meta.docs_count);
+  const uint32_t first = meta.first;
+  out.WriteVarint<uint64_t>(single
+                              ? uint64_t{first} << shift | flags | 1
+                              : uint64_t{meta.docs_count} << shift | flags);
   if (IsSubsetOf(IndexFeatures::Freq, _features) && !same_freq) {
     SDB_ASSERT(meta.freq > meta.docs_count);
     out.WriteVarint<uint32_t>(meta.freq - meta.docs_count - 1);
   }
 
   if (!single) {
-    out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.first));
-    out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.last - meta.first) -
-                              (meta.docs_count - 1));
+    out.WriteVarint<uint32_t>(first);
+    out.WriteVarint<uint32_t>(meta.last - meta.first - (meta.docs_count - 1));
     out.WriteVarint<uint32_t>(meta.best);
     const auto shape = ShapeOf(meta);
     if (shape == PostingShape::Stream) {

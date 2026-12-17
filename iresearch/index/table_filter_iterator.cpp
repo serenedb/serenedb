@@ -300,7 +300,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
     mask = in;
   }
   auto& f = _cols.front();
-  const auto first = static_cast<uint64_t>(base);
+  const uint32_t first = base;
   const auto end =
     std::min<uint64_t>(first + uint64_t{words} * 64, f.reader->RowCount());
   if (end <= first) {
@@ -487,9 +487,9 @@ duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
       row.readers[j]->GatherDense(row.scans[j], anchor, sel, survivors, span,
                                   chunk.data[j]);
     }
-    const auto approved = EvaluateRow(row, survivors, [&](duckdb::idx_t k) {
-      return static_cast<doc_id_t>(anchor + sel.get_index(k));
-    });
+    const auto approved = EvaluateRow(
+      row, survivors,
+      [&](duckdb::idx_t k) -> doc_id_t { return anchor + sel.get_index(k); });
     if (approved != survivors) {
       sel.SliceInPlace(_row_sel, approved);
     }
@@ -515,9 +515,8 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
       }
       r.points[j]->FetchRow(row, vector, 0);
     }
-    if (EvaluateRow(r, 1, [&](duckdb::idx_t) {
-          return static_cast<doc_id_t>(row);
-        }) == 0) {
+    if (EvaluateRow(r, 1, [&](duckdb::idx_t) -> doc_id_t { return row; }) ==
+        0) {
       return false;
     }
   }
@@ -536,14 +535,14 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   while (i < n) {
     // Group the ascending docs that fall in one columnstore block: zonemap
     // and the codec filter both work per block.
-    const uint64_t anchor = docs[i];
+    const uint32_t anchor = docs[i];
     const uint64_t rg_end = window_col != nullptr
                               ? window_col->RowGroupEnd(anchor)
                               : std::numeric_limits<uint64_t>::max();
-    const auto limit =
+    const doc_id_t limit =
       std::min<uint64_t>(rg_end, anchor + STANDARD_VECTOR_SIZE);
-    const auto j = static_cast<duckdb::idx_t>(GallopIndex(
-      i, n, [&](size_t k) { return static_cast<uint64_t>(docs[k]) < limit; }));
+    const auto j = static_cast<duckdb::idx_t>(
+      GallopIndex(i, n, [&](size_t k) { return docs[k] < limit; }));
     const duckdb::idx_t run = j - i;
     const auto span = static_cast<duckdb::idx_t>(docs[j - 1] - anchor + 1);
     _sel.Initialize(_sel_data);
@@ -923,10 +922,10 @@ void ColFilterChain::CompactByOffsets(const duckdb::SelectionVector& sel,
       }
       return;
     }
-    const auto first = static_cast<irs::doc_id_t>(anchor);
+    const irs::doc_id_t first = anchor;
     [[maybe_unused]] duckdb::idx_t k = 0;
     for (duckdb::idx_t s = 0; s < survivors; ++s) {
-      const auto doc = first + static_cast<irs::doc_id_t>(sel.get_index(s));
+      const irs::doc_id_t doc = first + sel.get_index(s);
       if constexpr (kScores) {
         while (docs_in[k] != doc) {
           ++k;

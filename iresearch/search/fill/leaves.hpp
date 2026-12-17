@@ -169,7 +169,7 @@ class ProbedAndNot {
       }
       auto live = mask[w];
       ForEachSetBit(mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
-        const auto doc = base + static_cast<doc_id_t>(bit);
+        const doc_id_t doc = base + bit;
         if (doc < next) {
           return;
         }

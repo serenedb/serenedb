@@ -61,8 +61,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
     return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost,
                          collector->Record(0), false, positions);
   }
-  if (meta.docs_count == static_cast<uint32_t>(segment.Docs()) &&
-      !ctx.needs_terms) {
+  if (std::cmp_equal(meta.docs_count, segment.Docs()) && !ctx.needs_terms) {
     return MakeAllQuery(segment, ctx, kNoBoost);
   }
   return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost, {}, false,

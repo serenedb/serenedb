@@ -48,24 +48,20 @@ class BooleanBitset : public Root {
     if (lo >= hi) {
       return 0;
     }
-    const auto first = static_cast<uint32_t>(lo / kBits);
-    const auto last = static_cast<uint32_t>((hi - 1) / kBits);
+    const uint32_t first = lo / kBits;
+    const uint32_t last = (hi - 1) / kBits;
     if (lo % kBits == 0 && hi % kBits == 0) {
-      return static_cast<uint32_t>(MaterializeRange(static_cast<doc_id_t>(lo),
-                                                    words + first,
-                                                    last - first + 1, out) -
-                                   out);
+      return MaterializeRange(lo, words + first, last - first + 1, out) - out;
     }
     const auto head = words[first] & HeadMask(lo);
     if (first == last) {
-      return static_cast<uint32_t>(
-        MaterializeWord(first * kBits, head & TailMask(hi), out) - out);
+      return MaterializeWord(first * kBits, head & TailMask(hi), out) - out;
     }
     auto* end = MaterializeWord(first * kBits, head, out);
     end = MaterializeRange((first + 1) * kBits, words + first + 1,
                            last - first - 1, end);
     end = MaterializeWord(last * kBits, words[last] & TailMask(hi), end);
-    return static_cast<uint32_t>(end - out);
+    return end - out;
   }
 
  private:

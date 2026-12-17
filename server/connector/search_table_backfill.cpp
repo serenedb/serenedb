@@ -303,7 +303,7 @@ uint64_t FeedSegment(duckdb::ClientContext& context,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
       if (source.executor) {
-        const auto first = static_cast<irs::doc_id_t>(row);
+        const irs::doc_id_t first = row;
         auto flags =
           duckdb::FlatVector::Writer<bool>(source.visible, chunk.size());
         for (duckdb::idx_t i = 0; i < chunk.size(); ++i) {
@@ -517,9 +517,7 @@ void AppendReplacements(const Slice& slice,
     const auto& segment = *piece.segment;
     const auto* mask = piece.segment->Deleted();
     const auto removed = [&](uint64_t from, uint64_t to) -> uint64_t {
-      return mask ? mask->CountInRange(static_cast<irs::doc_id_t>(from),
-                                       static_cast<irs::doc_id_t>(to))
-                  : 0;
+      return mask ? mask->CountInRange(from, to) : 0;
     };
     const uint64_t begin = piece.begin - removed(0, piece.begin);
     const uint64_t live =
@@ -529,12 +527,15 @@ void AppendReplacements(const Slice& slice,
                  "index build: fed more rows than its segments hold");
       const uint64_t docs = rewritten[i].segment->Docs();
       const auto take = std::min(live - rank, docs - used);
+      const irs::doc_id_t rank_begin = rank;
+      const irs::doc_id_t rank_end = rank + take;
+      const irs::doc_id_t base = used;
       out[first + i].absorbed.push_back({
         .source = segment.Id(),
         .mask = piece.entry->deleted,
-        .rank_begin = static_cast<irs::doc_id_t>(rank),
-        .rank_end = static_cast<irs::doc_id_t>(rank + take),
-        .base = static_cast<irs::doc_id_t>(used),
+        .rank_begin = rank_begin,
+        .rank_end = rank_end,
+        .base = base,
       });
       rank += take;
       used += take;
@@ -860,9 +861,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
                  uint64_t count, std::span<const duckdb::sel_t> live) {
   const auto add = [&](uint64_t first, uint64_t end) {
-    positions.AddRange(static_cast<uint32_t>(index),
-                       static_cast<irs::doc_id_t>(first),
-                       static_cast<irs::doc_id_t>(end));
+    positions.AddRange(index, first, end);
   };
   if (live.empty()) {
     add(row, row + count);

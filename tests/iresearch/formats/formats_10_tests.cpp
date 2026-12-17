@@ -64,7 +64,7 @@ class Format10TestCase : public tests::FormatTestCase {
     {
       irs::FlushState state{
         .tracker = dir->Tracker("segment_name"),
-        .doc_count = static_cast<size_t>(docs.back().first) + 1,
+        .doc_count = docs.back().first + 1,
         .index_features = field.index_features,
       };
 
@@ -807,7 +807,7 @@ TEST_P(Format10TestCase, postings_seek) {
     irs::doc_id_t i = irs::doc_limits::kMin;
     std::generate_n(std::back_inserter(docs), count, [&i, step] {
       const irs::doc_id_t doc = i;
-      const auto freq = std::max(1U, static_cast<uint32_t>(doc % 7));
+      const auto freq = std::max<uint32_t>(1, doc % 7);
       i += step;
 
       return std::make_pair(doc, freq);
@@ -891,7 +891,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
     irs::doc_id_t i = irs::doc_limits::kMin;
     std::generate_n(std::back_inserter(docs), count, [&i] {
       const irs::doc_id_t doc = i;
-      const auto freq = std::max(1U, static_cast<uint32_t>(doc % 7));
+      const auto freq = std::max<uint32_t>(1, doc % 7);
       ++i;
       return std::pair{doc, freq};
     });
@@ -912,7 +912,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
       {
         irs::FlushState state{
           .tracker = dir->Tracker("segment_name"),
-          .doc_count = static_cast<size_t>(docs.back().first) + 1,
+          .doc_count = docs.back().first + 1,
           .index_features = field.index_features,
         };
 

@@ -115,10 +115,7 @@ struct HnswColumnDist {
 
   void Batch(std::span<const uint32_t> ids, score_t* out,
              score_t = kHnswNoThreshold) {
-    docs->clear();
-    for (const auto id : ids) {
-      docs->push_back(static_cast<doc_id_t>(id));
-    }
+    docs->assign(ids.begin(), ids.end());
     reader->ComputeDistances(*docs, {out, ids.size()});
   }
 };
@@ -170,7 +167,7 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
   std::vector<ScoreDoc> hits;
   hits.reserve(found.size());
   for (const auto& c : found) {
-    const auto doc = static_cast<doc_id_t>(c.node);
+    const doc_id_t doc = c.node;
     SDB_ENSURE(doc_limits::valid(doc) && doc < end,
                "an hnsw hit is outside its segment");
     if (mask && mask->Contains(doc)) {
@@ -200,7 +197,7 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
   spread_out.clear();
   spread_out.reserve(found.size());
   for (const auto i : order) {
-    const auto doc = static_cast<doc_id_t>(found[i].node);
+    const doc_id_t doc = found[i].node;
     SDB_ENSURE(doc_limits::valid(doc) && doc < end,
                "an hnsw hit is outside its segment");
     if (mask && mask->Contains(doc)) {
@@ -225,12 +222,12 @@ inline constexpr double kHnswStallSlack = 5;
 
 class WalkFilter {
  public:
-  WalkFilter(detail::TableFilter& table, doc_id_t docs_count, size_t visits,
+  WalkFilter(detail::TableFilter& table, uint32_t docs_count, size_t visits,
              double stall_share, WalkFilterScratch& s)
     : _table{&table},
       _s{s},
       _stall_share{stall_share},
-      _docs_count{static_cast<uint32_t>(docs_count)},
+      _docs_count{docs_count},
       _points{table.PointReads() != detail::PointRead::None} {
     _s.known.Reset(docs_count, visits, HnswWalks::One);
     _s.pass.Reset(docs_count, visits, HnswWalks::One);
@@ -485,8 +482,7 @@ HnswFilterPlan PlanHnswFilter(HnswFilterMode forced,
 }
 
 auto AdmitIn(detail::LazyBitset& set) {
-  return
-    [&set](uint32_t node) { return set.Contains(static_cast<doc_id_t>(node)); };
+  return [&set](uint32_t node) { return set.Contains(node); };
 }
 
 template<typename Dist>
@@ -510,10 +506,10 @@ std::vector<uint32_t> AdmittedSeeds(detail::LazyBitset& set,
   std::vector<uint32_t> seeds;
   const auto size = static_cast<uint64_t>(graph.Size());
   for (uint32_t k = 0; k < want; ++k) {
-    const auto from = static_cast<doc_id_t>(size * k / want);
+    const doc_id_t from = size * k / want;
     for (auto doc = set.Probe(from); !doc_limits::eof(doc);
          doc = set.Probe(doc + 1)) {
-      const auto node = static_cast<uint32_t>(doc);
+      const uint32_t node = doc;
       if (node >= size) {
         break;
       }
@@ -564,7 +560,7 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
   s.batch.clear();
   size_t limit = std::min<size_t>(kBatch, ef);
   docs([&](doc_id_t doc) {
-    const auto node = static_cast<uint32_t>(doc);
+    const uint32_t node = doc;
     SDB_ASSERT(node < graph.Size());
     if (graph.LevelOf(node) != 0) {
       s.batch.push_back(node);
@@ -640,7 +636,7 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   SDB_ASSERT(_ef != 0 && (_inner || table));
   SDB_ASSERT(!columns || _inner);
   const auto& graph = _data->graph;
-  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
+  const uint32_t docs_count = _segment.Docs();
   const auto record = HnswCandidateBytes(_record_size, _d, _data->stats.get());
   const QueryBuilder* inner = _inner.get();
   auto* const index_table = table;

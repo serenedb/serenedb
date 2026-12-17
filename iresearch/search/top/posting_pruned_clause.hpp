@@ -92,9 +92,10 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     if (last < _doc) {
       return 0;
     }
-    if (n > 2 && uint64_t{static_cast<uint32_t>(last - docs[0])} * _leaf.Len() <
-                   uint64_t{n - 2} * irs::detail::kProbeSteps *
-                     static_cast<uint32_t>(this->LeafSpan())) {
+    const uint32_t spread = last - docs[0];
+    const uint32_t span = this->LeafSpan();
+    if (n > 2 && uint64_t{spread} * _leaf.Len() <
+                   uint64_t{n - 2} * irs::detail::kProbeSteps * span) {
       return Merge(docs, n, freqs);
     }
     ScoreMask hits = 0;

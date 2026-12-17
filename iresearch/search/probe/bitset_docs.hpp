@@ -46,7 +46,7 @@ class BitsetDocs {
       return doc_limits::kEOF;
     }
     const auto rest = _words[word] & (~uint64_t{0} << (target % kBits));
-    return static_cast<doc_id_t>(word * kBits + std::countr_zero(rest));
+    return word * kBits + std::countr_zero(rest);
   }
 
   IRS_FORCE_INLINE bool Test(doc_id_t doc) const noexcept {

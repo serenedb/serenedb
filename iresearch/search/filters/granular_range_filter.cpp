@@ -63,7 +63,7 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
     meta.id, {.layout = meta.dict.layout, .member = DictMember::Nulls});
   const uint64_t null_docs = nulls ? nulls->docs_count() : 0;
   const uint64_t values = reader.docs_count();
-  const auto docs = static_cast<uint64_t>(segment.Docs());
+  const uint64_t docs = segment.Docs();
   if (values + null_docs != docs) {
     return nullptr;
   }

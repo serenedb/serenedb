@@ -303,7 +303,7 @@ void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
     if constexpr (B > kMaxPackGroupBits) {
       const uint32_t from = groups * kGroup;
       UnpackRest<B, 0>(in, from, len, reinterpret_cast<uint32_t*>(out));
-      prev = static_cast<doc_id_t>(carry[0]);
+      prev = carry[0];
       for (uint32_t i = from; i != len; ++i) {
         prev += out[i] + 1;
         out[i] = prev;

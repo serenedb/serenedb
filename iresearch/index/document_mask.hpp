@@ -133,11 +133,11 @@ class DocumentMask final {
   bool Empty() const noexcept { return _count == 0; }
 
   doc_id_t Min() const noexcept {
-    return static_cast<doc_id_t>(roaring::api::roaring_bitmap_minimum(&_set));
+    return roaring::api::roaring_bitmap_minimum(&_set);
   }
 
   doc_id_t Max() const noexcept {
-    return static_cast<doc_id_t>(roaring::api::roaring_bitmap_maximum(&_set));
+    return roaring::api::roaring_bitmap_maximum(&_set);
   }
 
   size_t ByteSize() const noexcept;

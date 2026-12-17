@@ -313,7 +313,7 @@ void PipelineTokenizer::ChainSink::RebaseConsume(TokenBatch& batch,
       const uint32_t first = base;
       const uint32_t end = base + run.ntokens;
       base = end;
-      const auto parent = static_cast<uint32_t>(run.doc);
+      const uint32_t parent = run.doc;
       if (parent != _cur_parent) {
         AdvanceToParent(parent);
       }

@@ -52,8 +52,9 @@ class BooleanBitset : public Root {
       _built = true;
     }
     const auto bits = uint64_t{_set.WordCount()} * kBits;
-    const auto lo = static_cast<uint64_t>(min);
-    const auto hi = std::min<uint64_t>(doc_limits::eof(max) ? bits : max, bits);
+    const uint32_t lo = min;
+    const uint32_t end = max;
+    const auto hi = std::min<uint64_t>(doc_limits::eof(max) ? bits : end, bits);
     if (lo >= hi) {
       return 0;
     }

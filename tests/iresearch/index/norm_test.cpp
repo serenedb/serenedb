@@ -335,8 +335,7 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
       doc.insert(std::make_shared<NormField>(
         std::string{kKey}, absl::StrCat("k", segment, "_", i), 1));
       ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
-      expected[segment].emplace_back(static_cast<irs::doc_id_t>(i),
-                                     count_of(segment, i));
+      expected[segment].emplace_back(i, count_of(segment, i));
     }
     dir().Commit(writer);
   }
@@ -364,8 +363,7 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
       if ((segment == 0 && i == 100) || (segment == 1 && i == 7)) {
         continue;
       }
-      merged.emplace_back(static_cast<irs::doc_id_t>(merged.size()),
-                          count_of(segment, i));
+      merged.emplace_back(merged.size(), count_of(segment, i));
     }
   }
   reader = open_reader();

@@ -49,7 +49,7 @@ class BitsetDocs {
     if (target <= _doc) {
       return _doc;
     }
-    const auto word = static_cast<uint32_t>(target / kBits);
+    const uint32_t word = target / kBits;
     if (word != _word) {
       if (word >= _count) [[unlikely]] {
         _word = _count;
@@ -72,8 +72,7 @@ class BitsetDocs {
       }
       _rest = _words[_word];
     }
-    _doc = static_cast<doc_id_t>(size_t{_word} * kBits +
-                                 static_cast<size_t>(std::countr_zero(_rest)));
+    _doc = _word * kBits + std::countr_zero(_rest);
     _rest &= _rest - 1;
     return _doc;
   }

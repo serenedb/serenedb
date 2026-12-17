@@ -124,7 +124,7 @@ bool HasExpansion(doc_id_t i) { return Chance(7, i, 300); }
 bool HasTag(doc_id_t i) { return i % 9973 == 0; }
 
 std::string ExpansionTerm(doc_id_t i) {
-  return absl::StrCat("pfx", Mix(static_cast<uint64_t>(i) * 31 + 7) % 200);
+  return absl::StrCat("pfx", Mix(i * 31ull + 7) % 200);
 }
 
 bool Has(std::string_view term, doc_id_t i) {

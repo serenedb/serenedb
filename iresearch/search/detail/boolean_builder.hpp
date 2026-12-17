@@ -138,10 +138,9 @@ Result<Family> MakeWindowDisjunctionOfTerms(std::span<const Term> terms,
 }
 
 inline bool DisjointDisjunctionIsCheaper(size_t terms, uint64_t docs,
-                                         doc_id_t docs_count) noexcept {
-  const uint64_t windows = static_cast<uint32_t>(docs_count) / kWindowDocs + 1;
+                                         uint32_t docs_count) noexcept {
   return docs * std::bit_width(terms) <=
-         std::min(SegmentWords(docs_count), terms * windows);
+         std::min(SegmentWords(docs_count), terms * SegmentWindows(docs_count));
 }
 
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
@@ -307,7 +306,7 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
     return {};
   }
   const uint64_t lead_docs = CookieOf(lead).docs_count;
-  const auto docs = static_cast<uint64_t>(segment.Docs());
+  const uint32_t docs = segment.Docs();
   if (lead_docs * kMaskWordsPerLeadDoc * kWindowBits < docs) {
     return {};
   }

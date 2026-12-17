@@ -341,7 +341,7 @@ class ColCodecPathsTest : public TestBase {
          {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
       std::vector<irs::doc_id_t> batch;
       for (uint64_t g = step / 2; g < c.rows; g += step) {
-        batch.push_back(static_cast<irs::doc_id_t>(g));
+        batch.push_back(g);
         if (batch.size() + kOffset < STANDARD_VECTOR_SIZE &&
             g + step < c.rows) {
           continue;

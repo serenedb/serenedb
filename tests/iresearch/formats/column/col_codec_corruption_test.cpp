@@ -213,7 +213,7 @@ class ColCodecCorruptionTest : public TestBase {
       irs::ColumnReader::PointReader reader{r, *col};
       std::vector<irs::doc_id_t> batch;
       for (uint64_t g = 2; g < c.rows; g += 97) {
-        batch.push_back(static_cast<irs::doc_id_t>(g));
+        batch.push_back(g);
       }
       duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
       reader.FetchRows(batch, out, 0);
@@ -266,8 +266,7 @@ class ColCodecCorruptionTest : public TestBase {
     Guarded(messages, [&] {
       irs::ColumnReader::PointReader reader{r, *col};
       duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-      for (irs::doc_id_t g = 0; static_cast<uint64_t>(g) + 3 < c.rows;
-           g += 37) {
+      for (irs::doc_id_t g = 0; std::cmp_less(g + 3, c.rows); g += 37) {
         const std::vector<irs::doc_id_t> batch{g, g + 1, g + 3};
         reader.FetchRows(batch, out, 0);
       }

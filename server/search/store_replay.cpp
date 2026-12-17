@@ -105,8 +105,7 @@ void StoreReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
         const auto begin = std::max(from, it->first);
         const auto end = std::min(to, it->first + it->rows->size());
         if (begin < end) {
-          it->deleted.AddRange(static_cast<irs::doc_id_t>(begin - it->first),
-                               static_cast<irs::doc_id_t>(end - it->first));
+          it->deleted.AddRange(begin - it->first, end - it->first);
         }
       }
     }
@@ -174,7 +173,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
         std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
     }
     if (entry->deleted &&
-        entry->deleted->Count() >= static_cast<size_t>(entry->Docs())) {
+        std::cmp_greater_equal(entry->deleted->Count(), entry->Docs())) {
       return;
     }
     if (!patches.empty()) {

@@ -221,7 +221,7 @@ SkipList SkipList::Make(tests::FormatTestCase::TestPostings& it,
 
   auto add = [&](irs::doc_id_t i, irs::doc_id_t doc, irs::score_t freq) {
     for (auto& [step, level] : skip_list) {
-      if (level.size() * step < static_cast<size_t>(count)) {
+      if (std::cmp_less(level.size() * step, count)) {
         ASSERT_FALSE(level.empty());
         level.back() = {doc, std::max(level.back().freq, freq)};
         if (0 == (i % step)) {
@@ -365,7 +365,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
       .tracker = dir.Tracker("segment_name"),
       .norms = &irs::SegmentView::Empty().Base().Reader().Norms(),
       .scorer = scorer,
-      .doc_count = static_cast<size_t>(docs.back().first) + 1,
+      .doc_count = docs.back().first + 1,
       .index_features = features,
     };
 

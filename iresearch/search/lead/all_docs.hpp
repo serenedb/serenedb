@@ -67,7 +67,7 @@ class AllDocs {
     }
     const auto stop = std::min(max, _last + 1);
     Seek(stop);
-    return static_cast<uint64_t>(stop - from);
+    return stop - from;
   }
 
  private:

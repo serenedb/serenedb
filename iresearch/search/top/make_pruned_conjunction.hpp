@@ -58,13 +58,12 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
   const auto& lead = irs::detail::FieldOf(terms.front(), nullptr);
   const auto* const doc = irs::detail::DocOf(lead);
   const auto size = terms.size();
-  const auto docs = static_cast<doc_id_t>(segment.Docs());
+  const uint32_t docs = segment.Docs();
   const uint64_t lead_docs = terms.front().state.cookie.docs_count;
   const auto walks =
     !PruneByBounds(ctx) ? Walks::Always
     : !irs::detail::DenseConjunction(terms, docs) &&
-        (size == 2 || lead_docs * irs::detail::kScoreFirstInverse >=
-                        static_cast<uint32_t>(docs))
+        (size == 2 || lead_docs * irs::detail::kScoreFirstInverse >= docs)
       ? Walks::Never
       : Walks::Learned;
   return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {

@@ -151,7 +151,7 @@ InlineDocs(const PostingMeta& meta, doc_id_t* IRS_RESTRICT docs_end,
       break;
     default:
       for (uint32_t i = 0; i != n; ++i) {
-        docs[i] = meta.first + static_cast<doc_id_t>(i);
+        docs[i] = meta.first + i;
       }
       break;
   }

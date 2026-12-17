@@ -152,8 +152,9 @@ class TermCount : public Root {
       if (span.pair) {
         return uint64_t{min <= span.first} + uint64_t{span.last < max};
       }
-      return static_cast<uint32_t>(std::min(max, span.last + 1) -
-                                   std::max(min, span.first));
+      const uint32_t docs =
+        std::min(max, span.last + 1) - std::max(min, span.first);
+      return docs;
     }
     const auto above = from_start ? count : Rank(min);
     const auto below = to_end ? 0 : Rank(max);

@@ -50,10 +50,9 @@ namespace {
 
 using Entries = std::vector<std::shared_ptr<const StoreEntry>>;
 
-size_t PieceTier(irs::doc_id_t docs) noexcept {
+size_t PieceTier(uint32_t docs) noexcept {
   SDB_ASSERT(docs != 0);
-  return static_cast<size_t>(std::bit_width(static_cast<uint32_t>(docs)) - 1) /
-         kPieceTierBits;
+  return (std::bit_width(docs) - 1) / kPieceTierBits;
 }
 
 bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {
@@ -61,8 +60,8 @@ bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {
 }
 
 bool Mergeable(const StoreEntry& piece) noexcept {
-  return static_cast<uint32_t>(piece.Docs()) <
-         irs::doc_limits::kMaxDocs / (2 * kPieceFanIn);
+  return std::cmp_less(piece.Docs(),
+                       irs::doc_limits::kMaxDocs / (2 * kPieceFanIn));
 }
 
 class PieceRuns {
@@ -153,7 +152,7 @@ void AddDeletes(StoreEntry& entry, const irs::DocumentMask& docs,
 
 bool Dead(const StoreEntry& entry) noexcept {
   return entry.deleted &&
-         entry.deleted->Count() >= static_cast<size_t>(entry.Docs());
+         std::cmp_greater_equal(entry.deleted->Count(), entry.Docs());
 }
 
 bool LeaveDead(StoreVersion& state, Tick tick) {
@@ -423,7 +422,7 @@ std::shared_ptr<const StoreVersion> InitialState(
 
 bool DeletesAll(const irs::DocumentMask* deleted, const irs::DocumentMask& docs,
                 irs::doc_id_t rows) {
-  const auto total = static_cast<size_t>(rows);
+  const uint32_t total = rows;
   auto count = docs.Count();
   if (deleted) {
     count += deleted->Count();

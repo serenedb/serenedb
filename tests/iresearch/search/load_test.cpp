@@ -981,8 +981,7 @@ void TestDocsRangeMatchesWhole(const tests::Reader& reader,
        auto max_doc, auto window) {
       auto query = factory.prepare(segment);
       ASSERT_NE(nullptr, query);
-      const auto span =
-        static_cast<size_t>(max_doc) + irs::doc_limits::kDocsSlack;
+      const size_t span = max_doc + irs::doc_limits::kDocsSlack;
 
       std::vector<irs::doc_id_t> whole(span);
       auto whole_plan = query->PlanDocs({});

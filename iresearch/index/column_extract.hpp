@@ -44,7 +44,8 @@ struct DocRows {
 
   size_t size() const noexcept { return docs.size(); }
   uint64_t operator[](size_t i) const noexcept {
-    return static_cast<uint32_t>(docs[i]);
+    const uint32_t row = docs[i];
+    return row;
   }
 };
 

@@ -153,7 +153,7 @@ IRS_FORCE_INLINE void AddDoc(doc_id_t doc, score_t score, doc_id_t min,
                              uint64_t* IRS_RESTRICT mask,
                              score_t* IRS_RESTRICT window) noexcept {
   static constexpr auto kBits = BitsRequired<uint64_t>();
-  const auto offset = static_cast<uint32_t>(doc - min);
+  const uint32_t offset = doc - min;
   if constexpr (Counts) {
     ++counts[offset];
   }
@@ -206,7 +206,7 @@ IRS_TARGET_AVX512 void MergeBits(const byte_type* IRS_RESTRICT words,
     for (uint32_t shift = 0; shift != BitsRequired<uint64_t>();
          shift += kLanes, window += kLanes) {
       const auto live = static_cast<__mmask16>(word >> shift);
-      const auto n = static_cast<uint32_t>(std::popcount(live));
+      const uint32_t n = std::popcount(live);
       const auto args = _mm512_maskz_expand_ps(
         live, _mm512_maskz_loadu_ps(
                 static_cast<__mmask16>(_bzhi_u32(0xFFFF, n)), scores));
@@ -232,7 +232,7 @@ IRS_FORCE_INLINE bool AddBits(const doc_id_t* docs,
   if (bits.count == 0 || bits.origin < min) {
     return false;
   }
-  const auto at = static_cast<uint32_t>(bits.origin - min);
+  const uint32_t at = bits.origin - min;
   if (at / kWindowBits + bits.count + (at % kWindowBits != 0 ? 1 : 0) >
       kWindowWords) {
     return false;
@@ -247,8 +247,8 @@ IRS_FORCE_INLINE bool AddBits(const doc_id_t* docs,
 #endif
   VisitDocs<doc_limits::kBlockSize>(
     doc_limits::kBlockSize, [&](uint32_t i) IRS_FORCE_INLINE {
-      irs::Merge<MergeType>(window[static_cast<uint32_t>(docs[i] - min)],
-                            scores[i]);
+      const uint32_t offset = docs[i] - min;
+      irs::Merge<MergeType>(window[offset], scores[i]);
     });
   return true;
 }
@@ -706,8 +706,7 @@ class PostingLeaf {
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     static_assert(Shape.cursor);
     if (!_walk.Armed() || _walk.Pending() || n < 2 || in[n - 1] <= _last ||
-        static_cast<uint32_t>(in[n - 1] - in[0]) / (n - 1) <=
-          static_cast<uint32_t>(LeafSpan())) {
+        (in[n - 1] - in[0]) / (n - 1) <= static_cast<uint32_t>(LeafSpan())) {
       return 0;
     }
     const auto block = _walk.NextBlock(_left_in_list);

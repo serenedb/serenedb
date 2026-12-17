@@ -372,7 +372,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     _docs = last + 1;
     irs::FlushState state{
       .tracker = dir().Tracker(kSegment),
-      .doc_count = static_cast<size_t>(_docs),
+      .doc_count = _docs,
       .index_features = irs::IndexFeatures::None,
     };
     irs::IndexWriter idx{dir().Tracker(kSegment)};
@@ -1107,8 +1107,7 @@ TEST_P(TermDictTest, fixed_keys_stay_within_their_samples_reach) {
   for (uint64_t i = 0; i != kLists; ++i) {
     Docs docs;
     for (irs::doc_id_t j = 0; j != kListDocs; ++j) {
-      docs.emplace_back(j * kSpread + static_cast<irs::doc_id_t>(i % kSpread),
-                        1);
+      docs.emplace_back(j * kSpread + i % kSpread, 1);
     }
     entries.push_back({.key = key(i), .docs = std::move(docs)});
   }
@@ -1988,7 +1987,7 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
     auto& pos = record.pos;
     if (percent(shape.singles)) {
       meta.docs_count = 1;
-      meta.first = static_cast<irs::doc_id_t>(below(irs::doc_limits::kMaxDocs));
+      meta.first = below(irs::doc_limits::kMaxDocs);
       meta.last = meta.first;
     } else {
       const bool big = percent(shape.big);
@@ -1996,10 +1995,9 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
                                 static_cast<uint32_t>(below(1 << 20))
                         : percent(25) ? 2
                                       : 2 + static_cast<uint32_t>(below(127));
-      meta.first = static_cast<irs::doc_id_t>(below(uint64_t{1} << 30));
-      meta.last =
-        meta.first + static_cast<irs::doc_id_t>(meta.docs_count - 1) +
-        static_cast<irs::doc_id_t>(percent(50) ? 0 : below(uint64_t{1} << 29));
+      meta.first = below(uint64_t{1} << 30);
+      meta.last = meta.first + (meta.docs_count - 1) +
+                  (percent(50) ? 0 : below(uint64_t{1} << 29));
       if (percent(80)) {
         meta.best = irs::PackBest(1 + static_cast<uint32_t>(below(1 << 17)),
                                   static_cast<uint32_t>(below(1 << 17)));
@@ -2155,8 +2153,8 @@ TEST(TermDictRecordsTest, runs_refuse_corruption) {
     meta.docs_count = i == 1 ? 5 : 1;
     meta.freq = meta.docs_count;
     meta.doc_start = 100;
-    meta.first = static_cast<irs::doc_id_t>(i);
-    meta.last = meta.first + static_cast<irs::doc_id_t>(meta.docs_count - 1);
+    meta.first = i;
+    meta.last = meta.first + meta.docs_count - 1;
     run.Commit(record, run.Stage(record));
   }
   duckdb::MemoryStream out;

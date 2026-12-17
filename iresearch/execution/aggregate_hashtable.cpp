@@ -228,10 +228,12 @@ void GroupedAggregateHashTable::DestroyStates(RowOperationsState &row_state, Tup
 				} while (iterator.Next());
 			}
 		} catch (const irs::SqlException &ex) {
-			if (ERRCODE_TO_CATEGORY(ex.Error().errcode) != ERRCODE_INSUFFICIENT_RESOURCES) {
+			const auto code = ex.Error().errcode;
+			const auto category = ERRCODE_TO_CATEGORY(code);
+			if (category != ERRCODE_INSUFFICIENT_RESOURCES && category != ERRCODE_SYSTEM_ERROR &&
+			    code != ERRCODE_DATA_CORRUPTED) {
 				throw;
 			}
-		} catch (const IOException &) {
 		}
 	}
 	data.Reset();
@@ -1507,10 +1509,12 @@ void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optiona
 					                             fm_state.scan_state.chunk_state.row_locations);
 				}
 			} catch (const irs::SqlException &ex) {
-				if (ERRCODE_TO_CATEGORY(ex.Error().errcode) != ERRCODE_INSUFFICIENT_RESOURCES) {
+				const auto code = ex.Error().errcode;
+				const auto category = ERRCODE_TO_CATEGORY(code);
+				if (category != ERRCODE_INSUFFICIENT_RESOURCES && category != ERRCODE_SYSTEM_ERROR &&
+				    code != ERRCODE_DATA_CORRUPTED) {
 					throw;
 				}
-			} catch (const IOException &) {
 			}
 		}
 		other_data.Reset();

@@ -561,7 +561,8 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		PostgresConnection::LogQuery(context, bind_data.sql, start);
 		if (!executed || !state.result->result.HasRows()) {
 			state.result.reset();
-			throw IOException("Failed to execute lookup statement \"%s\": %s", bind_data.sql, conn.ErrorText());
+			THROW_SQL_ERROR(ERR_CODE(executed ? ERRCODE_PROTOCOL_VIOLATION : conn.Error().errcode),
+			                ERR_MSG("Failed to execute lookup statement \"", bind_data.sql, "\": ", conn.ErrorText()));
 		}
 		state.row = 0;
 		state.key_count = keys.size();

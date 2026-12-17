@@ -48,7 +48,8 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 		                          res->GetErrorObject());
 	}
 	if (res->RowCount() == 0) {
-		throw IOException("EXTERNAL RESOURCE: create_external_resource returned no rows for '%s'", provider);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("EXTERNAL RESOURCE: create_external_resource returned no rows for '", provider, "'"));
 	}
 	LaunchedResource out;
 	// Read the deleter binding first: the resource now exists but nothing owns it yet, so if it turns out
@@ -70,7 +71,8 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 			                resource_name)
 			    .TryDelete();
 		}
-		throw IOException("EXTERNAL RESOURCE: provisioning '%s' returned a NULL uri", provider);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("EXTERNAL RESOURCE: provisioning '", provider, "' returned a NULL uri"));
 	}
 	out.uri = uri_val.ToString();
 	auto type_val = rows.GetValue(1, 0);

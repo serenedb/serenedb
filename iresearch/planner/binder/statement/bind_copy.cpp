@@ -586,13 +586,13 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 			}
 		} else if (option_name == "filename_pattern") {
 			if (option_values.empty()) {
-				throw IOException("FILENAME_PATTERN cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("FILENAME_PATTERN cannot be empty"));
 			}
 			parsed_options.SetFilenamePattern(
 			    option_values[0].CastAs(context, LogicalType::VARCHAR).GetValue<std::string>());
 		} else if (option_name == "file_extension") {
 			if (option_values.empty()) {
-				throw IOException("FILE_EXTENSION cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("FILE_EXTENSION cannot be empty"));
 			}
 			bind_input.file_extension = option_values[0].CastAs(context, LogicalType::VARCHAR).GetValue<std::string>();
 		} else if (option_name == "per_thread_output") {

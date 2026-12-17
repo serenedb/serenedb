@@ -480,8 +480,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 	const auto compression_result = CompressBuffer(compression_adaptivity, buffer, stored_size, compressed_buffer);
 	idx_t written_size = stored_size;
 	if (compression_result.compressed_size != 0) {
-		written_size = used_size.IsValid() ? compression_result.compressed_size
-		                                   : TemporaryBufferSizeToSize(compression_result.size);
+		written_size = compression_result.compressed_size;
 	}
 
 	TemporaryFileIndex index;

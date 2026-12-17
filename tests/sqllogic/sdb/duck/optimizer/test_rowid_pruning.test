@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Row-group pruning based on rowid filters (#23625)
@@ -6,6 +5,10 @@ show-column-names false
 # 300K rows -> 3 row groups (DEFAULT_ROW_GROUP_SIZE = 122880)
 statement ok
 CREATE TABLE rowid_prune AS SELECT range AS v FROM range(300000);
+
+# serened's rowid holds the storage segment in its upper 32 bits: one segment numbers the rows from 0, as DuckDB does
+statement ok
+VACUUM (COMPACT_TABLE) rowid_prune;
 
 # Row group ranges are half-open: [0, 122880), [122880, 245760), [245760, 300000).
 # Boundary row IDs should not keep the previous row group alive.
@@ -56,6 +59,10 @@ SELECT CASE
            ELSE -1
        END::BIGINT AS boundary
 FROM range(300000);
+
+# as above
+statement ok
+VACUUM (COMPACT_TABLE) rowid_column_prune;
 
 query
 SELECT count(*) FROM rowid_column_prune WHERE rowid < boundary;

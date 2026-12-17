@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 control substitution on
@@ -43,8 +42,9 @@ statement ok
 PRAGMA disable_profiling
 
 # Last validity segment is 54944 rows. A full scan is 100000.
+# serened's scan reads only the row its index finds for IS NULL, where DuckDB reads the whole last validity segment
 query
 SELECT query.total_rows_scanned
 FROM '${__TEST_DIR__}/nested_null_profile.json'
 ----
-54944
+1

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Regex optimizations must preserve the anchors and the back-references of the pattern
@@ -23,10 +22,14 @@ ab	t	t	t
 b	f	f	t
 xab	f	f	t
 
-statement error Invalid replacement string for regexp_replace
+# a group that the pattern doesn't have inserts nothing in serened, as in PostgreSQL (docs/reference/sql/functions/pattern-matching.md); DuckDB fails
+query
 SELECT regexp_replace('aaa', '^(a+)$', '\2')
+----
+(empty)
 
+# serened keeps the backslash of \0 in the result, as PostgreSQL does (docs/reference/sql/functions/pattern-matching.md); DuckDB inserts the whole match
 query
 SELECT regexp_replace('aaa', '^(a+)$', '\1'), regexp_replace('aaa', '^(a+)$', '\0')
 ----
-aaa	aaa
+aaa	\\0

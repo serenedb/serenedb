@@ -106,8 +106,9 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 			if (error.errcode != ERRCODE_CHARACTER_NOT_IN_REPERTOIRE || error.errdetail.empty()) {
 				throw;
 			}
-			ThrowCopyError("22021", absl::StrCat("invalid byte sequence for encoding \"",
-			                                     CopyEncodingTitle(encoder.encoding_name), "\": ", error.errdetail));
+			ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
+			               absl::StrCat("invalid byte sequence for encoding \"", CopyEncodingTitle(encoder.encoding_name),
+			                            "\": ", error.errdetail));
 		}
 	}
 	if (!finished) {

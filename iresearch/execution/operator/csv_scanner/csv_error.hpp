@@ -114,7 +114,7 @@ public:
 	//! Byte Position where error occurred.
 	optional_idx byte_position;
 	int errcode = 0;
-	std::string sqlstate;
+	int copy_errcode = 0;
 	std::string detail;
 	std::string hint;
 	std::string copy_table;

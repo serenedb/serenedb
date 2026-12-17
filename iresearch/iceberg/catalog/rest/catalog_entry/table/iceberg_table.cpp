@@ -719,9 +719,10 @@ void IcebergTable::RefreshFromCatalog(ClientContext &context) {
 void IcebergTable::ApplyRefreshResult(ClientContext &context, IcebergLoadTableResult get_table_result,
                                       LoadTableCachePublication &publication) {
 	if (get_table_result.error_) {
-		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
-		                                 magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)),
-		                                 " with message \"", get_table_result.error_->_error.message, "\""));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(get_table_result.status_)),
+		                ERR_MSG("GetTableInformation endpoint returned response code ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)), " with message \"",
+		                        get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	schema_versions.clear();

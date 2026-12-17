@@ -572,9 +572,8 @@ void FileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 
 FileExistence FileSystem::ClassifyExistenceFailure(const std::exception &ex, optional_ptr<ErrorData> error) {
 	ErrorData data(ex);
-	auto status = data.ExtraInfo().find("status_code");
-	const bool forbidden = data.Code() == ERRCODE_INSUFFICIENT_PRIVILEGE ||
-	                       (status != data.ExtraInfo().end() && (status->second == "401" || status->second == "403"));
+	const auto status = data.Error().http_status;
+	const bool forbidden = data.Code() == ERRCODE_INSUFFICIENT_PRIVILEGE || status == 401 || status == 403;
 	if (error) {
 		*error = std::move(data);
 	}

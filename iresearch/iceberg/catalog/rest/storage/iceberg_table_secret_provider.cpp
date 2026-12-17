@@ -188,11 +188,11 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	auto refreshed_credentials =
 	    IRCAPI::GetTableCredentials(context, ic_catalog, iceberg_schema, table_name.GetIdentifierName());
 	if (refreshed_credentials.error_) {
-		throw HTTPException(absl::StrCat("Could not refresh Iceberg vended credentials for table '",
-		                                 table_name.GetIdentifierName(),
-		                                 "': GetTableInformation returned response code ",
-		                                 magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
-		                                 " with message \"", refreshed_credentials.error_->_error.message, "\""));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(refreshed_credentials.status_)),
+		                ERR_MSG("Could not refresh Iceberg vended credentials for table '",
+		                        table_name.GetIdentifierName(), "': GetTableInformation returned response code ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
+		                        " with message \"", refreshed_credentials.error_->_error.message, "\""));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);
 

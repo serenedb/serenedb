@@ -290,7 +290,8 @@ std::unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(Atta
 	                                             scope.IsNull() ? "" : scope.ToString(), default_region);
 	const auto token = kv_secret.TryGetValue("token");
 	if (token.IsNull()) {
-		throw HTTPException(absl::StrCat("Failed to retrieve OAuth2 token from ", result->uri));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+		                ERR_MSG("Failed to retrieve OAuth2 token from ", result->uri));
 	}
 	{
 		absl::MutexLock lock(result->token_mutex);
@@ -561,7 +562,8 @@ bool OAuth2Authorization::CanRefreshUnlocked() const {
 
 void OAuth2Authorization::RefreshAccessTokenUnlocked(ClientContext &context) {
 	if (!CanRefreshUnlocked()) {
-		throw HTTPException("Cannot refresh access token: no refresh_token and no client credentials available");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+		                ERR_MSG("Cannot refresh access token: no refresh_token and no client credentials available"));
 	}
 
 	rest_api_objects::OAuthTokenResponse token_response;

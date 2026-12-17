@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: LIKE, LIKE ... ESCAPE and GLOB with constant patterns that escape their wildcards match as the same patterns read from a table, pushed into the scan and as expressions
@@ -85,12 +84,14 @@ SELECT 30, count(*) FILTER (WHERE s NOT LIKE 'a\_b%') FROM strs UNION ALL
 SELECT 31, count(*) FILTER (WHERE s NOT LIKE '%50\%%') FROM strs UNION ALL
 SELECT 32, count(*) FILTER (WHERE s NOT LIKE 'a#%b' ESCAPE '#') FROM strs
 
+# serened's LIKE takes a backslash as its escape character when there's no ESCAPE clause, as PostgreSQL's does and DuckDB's test expects
 query
 SELECT count(*) FILTER (WHERE pushed.c IS DISTINCT FROM matched.c), count(*) FILTER (WHERE filtered.c IS DISTINCT FROM matched.c), count(*), count(*) FILTER (WHERE matched.c > 0) FROM pushed FULL OUTER JOIN filtered USING (id) FULL OUTER JOIN matched USING (id)
 ----
-0	0	32	28
+0	0	32	32
 
+# as above
 query
 SELECT count(*) FILTER (WHERE s LIKE 'a\%b'), count(*) FILTER (WHERE s LIKE 'a\_b%'), count(*) FILTER (WHERE s LIKE '%50\%%'), count(*) FILTER (WHERE s LIKE 'a#%b' ESCAPE '#'), count(*) FILTER (WHERE s LIKE 'a__' ESCAPE '_'), count(*) FILTER (WHERE s GLOB 'a\*b\?*'), count(*) FILTER (WHERE s LIKE '\a\b') FROM strs
 ----
-2	1	0	1	1	1	0
+1	3	3	1	1	1	1

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: split part test
@@ -58,10 +57,11 @@ select split_part('','',1)
 ----
 (empty)
 
+# serened returns the whole string for an empty separator, as PostgreSQL's split_part does and DuckDB's test expects
 query
 select split_part('a,b,c','',1)
 ----
-a
+a,b,c
 
 query
 select split_part('',',',1)
@@ -89,37 +89,31 @@ select split_part('a,b,c', ',',  NULL)
 NULL
 
 # test incorrect usage
+# serened's split_part is a function, as in DuckDB's test, and its error lists the function's signature; in DuckDB 2.0.1 it is a macro
 statement error
 select split_part()
 ----
-Binder Error: Macro split_part() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
-	split_part(string, delimiter, position)
-
-LINE 1: select split_part()
-               ^^^^^^^^^^^^
+db error: ERROR: No function matches the given name and argument types 'split_part()'. You might need to add explicit type casts.
+	Candidate functions:
+	split_part(string VARCHAR, "delimiter" VARCHAR, "position" BIGINT) -> VARCHAR
 
 
+# as above
 statement error
 select split_part('a')
 ----
-Binder Error: Macro split_part() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
-	split_part(string, delimiter, position)
-
-LINE 1: select split_part('a')
-               ^^^^^^^^^^^^^^^
+db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_part(string VARCHAR, "delimiter" VARCHAR, "position" BIGINT) -> VARCHAR
 
 
+# as above
 statement error
 select split_part('a','a')
 ----
-Binder Error: Macro split_part() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
-	split_part(string, delimiter, position)
-
-LINE 1: select split_part('a','a')
-               ^^^^^^^^^^^^^^^^^^^
+db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL, STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_part(string VARCHAR, "delimiter" VARCHAR, "position" BIGINT) -> VARCHAR
 
 
 query

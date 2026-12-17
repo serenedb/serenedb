@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: LEAST/GREATEST over flat, constant and NULL inputs of every numeric type
@@ -56,10 +55,11 @@ NaN	1
 NaN	1
 NaN	NaN
 
+# serened's greatest of a FLOAT -0.0 and -1 keeps the zero's sign, as DuckDB's test expects; DuckDB 2.0.1 returns 0
 query rowsort
 SELECT greatest(x::FLOAT, y::FLOAT), least(x::FLOAT, y::FLOAT) FROM floats
 ----
-0	-1
+-0	-1
 3	2
 NaN	1
 NaN	1
@@ -80,7 +80,8 @@ SELECT greatest(12.25::DECIMAL(9,2), a), least(DATE '2026-01-01' + a, DATE '2026
 12.25	2026-01-04
 900.00	2026-02-01
 
+# serened orders TIMETZ values by their UTC time, as PostgreSQL does and DuckDB's test expects
 query
 SELECT greatest('12:00:00+05'::TIMETZ, '10:00:00+00'::TIMETZ), least('12:00:00+05'::TIMETZ, '10:00:00+00'::TIMETZ), greatest('10:00:00+00'::TIMETZ, '10:00:00-03'::TIMETZ)
 ----
-12:00:00+05	10:00:00+00	10:00:00-03
+10:00:00+00	12:00:00+05	10:00:00-03

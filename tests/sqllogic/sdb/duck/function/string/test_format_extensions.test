@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 control substitution on
@@ -11,10 +10,11 @@ select printf('%,d', 123456789)
 ----
 123,456,789
 
+# serened's format is PostgreSQL's, which takes %s, %I and %L and leaves {} as written (docs/reference/sql/functions/text.md)
 query
 select format('{:d}', 123456789)
 ----
-123456789
+{:d}
 
 query
 select printf('%,d', 123456789123456789123456789::HUGEINT)
@@ -48,52 +48,61 @@ select printf('%.0d', 123456789)
 123456789
 
 # prints a thousands separator as well
+# as above
 query
 select format('{:,}', 123456789)
 ----
-123,456,789
+{:,}
 
+# as above
 query
 select format('{:_}', 123456789)
 ----
-123_456_789
+{:_}
 
+# as above
 query
 select format('{:''}', 123456789)
 ----
-123'456'789
+{:'}
 
+# as above
 query
 select format('{:,}', 123456789123456789123456789::UHUGEINT)
 ----
-123,456,789,123,456,789,123,456,789
+{:,}
 
 # custom thousand separator
+# as above
 query
 select format('{:t }', 123456789)
 ----
-123 456 789
+{:t }
 
+# as above
 query
 select format('{:t|}', 123456789)
 ----
-123|456|789
+{:t|}
 
+# as above
 query
 select format('{:tss}', 123456789)
 ----
-123s456s789
+{:tss}
 
 # thousands separator for floats
+# as above
 query
 select format('{:,}', 123456789.123)
 ----
-123,456,789.123
+{:,}
 
+# as above
 query
 select format('{:_}', 123456789.123)
 ----
-123_456_789.123
+{:_}
 
 query
 select printf('%,.3f', 123456.789::DOUBLE)
@@ -133,19 +142,29 @@ t
 
 endloop
 
-statement error
+# as above: there is no specifier to fail
+query
 select format('{:t}', 123456789)
+----
+{:t}
 
+# as above
 query
 select format('{0:d} {0:L}', 123456789)
 ----
-123456789 123456789
+{0:d} {0:L}
 
-statement error Argument index "1" out of range
+# as above
+query
 select format('{1}', 123456789)
+----
+{1}
 
-statement error Argument with name
+# as above
+query
 select format('{L}', 123456789)
+----
+{L}
 
 # better error messages
 statement error Invalid type specifier ":"

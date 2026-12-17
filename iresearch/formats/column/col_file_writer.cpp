@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/col_file_writer.hpp"
 
 #include <absl/base/internal/endian.h>
-#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <cstring>
@@ -85,13 +84,23 @@ class WriteBytes {
   std::span<const std::string_view> _rest;
 };
 
-void CopyInto(const auto& chunks, size_t at, WriteBytes& bytes, uint64_t n) {
-  for (auto* const chunk : chunks) {
+void ForEachChunk(auto* chunk, size_t count, auto&& visit) {
+  SDB_ASSERT(chunk && count != 0);
+  visit(*chunk);
+  while (--count != 0) {
+    chunk = chunk->next.get();
+    visit(*chunk);
+  }
+}
+
+void CopyInto(auto* first, size_t count, size_t at, WriteBytes& bytes,
+              uint64_t n) {
+  ForEachChunk(first, count, [&](auto& chunk) {
     const auto size = std::min<uint64_t>(n, ColFileWriter::kChunkSize - at);
-    bytes.CopyTo(chunk->bytes.data() + at, size);
+    bytes.CopyTo(chunk.bytes.data() + at, size);
     n -= size;
     at = 0;
-  }
+  });
   SDB_ASSERT(n == 0);
 }
 
@@ -206,7 +215,8 @@ uint64_t ColFileWriter::Write(bool align,
   bool direct = false;
   std::unique_ptr<Buffer> head;
   byte_type* tail = nullptr;
-  absl::InlinedVector<Buffer*, 4> chunks;
+  Buffer* first = nullptr;
+  size_t count = 0;
   Queue batch;
   {
     absl::MutexLock lock{&_mutex};
@@ -238,17 +248,12 @@ uint64_t ColFileWriter::Write(bool align,
         direct = true;
       } else {
         at = (start - _base) % kChunkSize;
-        const auto count = (at + (end - start) + kChunkSize - 1) / kChunkSize;
-        chunks.reserve(count);
-        if (at != 0) {
-          chunks.push_back(&_chunks.Back());
+        count = (at + (end - start) + kChunkSize - 1) / kChunkSize;
+        first = at != 0 ? &_chunks.Back() : &_chunks.Push(Acquire());
+        for (size_t i = 1; i != count; ++i) {
+          _chunks.Push(Acquire());
         }
-        while (chunks.size() != count) {
-          chunks.push_back(&_chunks.Push(Acquire()));
-        }
-        for (auto* const chunk : chunks) {
-          ++chunk->copying;
-        }
+        ForEachChunk(first, count, [](Buffer& chunk) { ++chunk.copying; });
         _end = end;
         _queued += end - start;
         ++_copying;
@@ -260,12 +265,10 @@ uint64_t ColFileWriter::Write(bool align,
   }
   try {
     WriteBytes bytes{offset - start, parts};
-    if (!chunks.empty()) {
-      CopyInto(chunks, at, bytes, end - start);
+    if (first) {
+      CopyInto(first, count, at, bytes, end - start);
       absl::MutexLock lock{&_mutex};
-      for (auto* const chunk : chunks) {
-        --chunk->copying;
-      }
+      ForEachChunk(first, count, [](Buffer& chunk) { --chunk.copying; });
       --_copying;
       ThrowIfFailed();
       if (!_writing) {

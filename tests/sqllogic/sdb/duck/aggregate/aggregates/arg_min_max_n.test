@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 control substitution on
@@ -21,11 +20,12 @@ SELECT list(rs.val) FROM (SELECT val, arg, row_number() OVER (ORDER BY arg DESC)
 ----
 {b,b,b}
 
+# the args tie on val: serened lists them in the ORDER BY's order, as DuckDB's test expects, and DuckDB 2.0.1 in reverse
 query rowsort
 SELECT arg_max(arg, val, 2 ORDER BY arg) FROM t1 GROUP BY val;
 ----
-{2,1}
-{5,4}
+{1,2}
+{4,5}
 
 statement ok
 CREATE TABLE t2 AS SELECT i%5 as even_groups, i FROM range(10000) t(i);

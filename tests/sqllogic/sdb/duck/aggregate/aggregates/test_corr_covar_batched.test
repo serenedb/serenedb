@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: corr, covar_pop and covar_samp updated a chunk at a time match two-pass formulas, with NULLs in either input
@@ -30,7 +29,8 @@ SELECT corr(y, x), covar_pop(y, x), covar_samp(y, x) FROM (VALUES (1.0, 2.0), (2
 ----
 0.9979487157886733	1.5	2.25
 
+# serened's corr is NULL when a variance is zero, as PostgreSQL's is and DuckDB's test expects; DuckDB 2.0.1 returns NaN
 query
 SELECT corr(y, x), covar_pop(y, x) FROM (VALUES (1.0, 0.1), (2.0, 0.1), (3.0, 0.1)) v(y, x);
 ----
-NaN	0
+NULL	0

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test Regression Functions
@@ -60,10 +59,11 @@ select regr_slope(NULL,NULL)
 ----
 NULL
 
+# serened's regr_slope is NULL when x's variance is zero, as PostgreSQL's is; DuckDB 2.0.1 returns NaN
 query
 select regr_slope(1,1)
 ----
-NaN
+NULL
 
 statement error
 select regr_slope(*)

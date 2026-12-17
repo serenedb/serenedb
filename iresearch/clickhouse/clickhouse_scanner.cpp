@@ -166,9 +166,10 @@ std::pair<std::string, std::vector<std::string>> SplitScan(
         }
       });
   } catch (const irs::SqlException& ex) {
-    const auto category = ERRCODE_TO_CATEGORY(ex.Error().errcode);
+    const auto code = ex.Error().errcode;
+    const auto category = ERRCODE_TO_CATEGORY(code);
     if (category != ERRCODE_CONNECTION_EXCEPTION &&
-        category != ERRCODE_FDW_ERROR) {
+        category != ERRCODE_FDW_ERROR && code != ERRCODE_BAD_COPY_FILE_FORMAT) {
       throw;
     }
     return {};

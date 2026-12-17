@@ -22,37 +22,34 @@ public:
 	                          TupleDataValidityType group_validity);
 
 public:
-	bool ReturnsTopGroups() const final {
-		return false;
-	}
-	void AddParams(InsertionOrderPreservingMap<std::string> &result) const final;
+	void AddParams(InsertionOrderPreservingMap<std::string> &result) const;
 
 public:
 	//! Sink Interface
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const final;
-	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const final;
-	void ResetGlobalSinkState(ClientContext &context, GlobalSinkState &gstate, idx_t thread_count) const final;
-	void ResetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const final;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
+	void ResetGlobalSinkState(ClientContext &context, GlobalSinkState &gstate, idx_t thread_count) const;
+	void ResetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
 
 	void Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input, DataChunk &aggregate_input_chunk,
-	          const std::vector<idx_t> &filter) const final;
-	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const final;
-	void Finalize(ClientContext &context, GlobalSinkState &gstate) const final;
+	          const std::vector<idx_t> &filter) const;
+	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
+	void Finalize(ClientContext &context, GlobalSinkState &gstate) const;
 	static void SetMultiScan(GlobalSinkState &sink);
 
 public:
 	//! Source interface
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const final;
-	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context) const final;
-	void ResetGlobalSourceState(ClientContext &context, GlobalSourceState &gstate) const final;
-	void ResetLocalSourceState(ExecutionContext &context, LocalSourceState &lstate) const final;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const;
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context) const;
+	void ResetGlobalSourceState(ClientContext &context, GlobalSourceState &gstate) const;
+	void ResetLocalSourceState(ExecutionContext &context, LocalSourceState &lstate) const;
 
 	SourceResultType GetData(ExecutionContext &context, DataChunk &chunk, GlobalSinkState &sink,
-	                         OperatorSourceInput &input) const final;
+	                         OperatorSourceInput &input) const;
 
-	ProgressData GetProgress(ClientContext &context, GlobalSinkState &sink_p, GlobalSourceState &gstate) const final;
+	ProgressData GetProgress(ClientContext &context, GlobalSinkState &sink_p, GlobalSourceState &gstate) const;
 
-	idx_t MaxThreads(GlobalSinkState &sink) const final;
+	idx_t MaxThreads(GlobalSinkState &sink) const;
 };
 
 } // namespace duckdb

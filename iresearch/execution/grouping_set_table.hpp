@@ -21,7 +21,6 @@ namespace duckdb {
 class GroupingSetTable {
 public:
 	GroupingSetTable(GroupingSet &grouping_set, const GroupedAggregateData &op, TupleDataValidityType group_validity);
-	virtual ~GroupingSetTable() = default;
 
 	std::unique_ptr<GroupedAggregateHashTable> CreateHT(ClientContext &context, const idx_t capacity,
 	                                               const idx_t radix_bits) const;
@@ -40,36 +39,6 @@ public:
 	std::vector<Value> grouping_values;
 	//! Whether there are no NULLs in the groups
 	const TupleDataValidityType group_validity;
-
-public:
-	virtual bool ReturnsTopGroups() const = 0;
-	virtual void AddParams(InsertionOrderPreservingMap<std::string> &result) const = 0;
-
-public:
-	//! Sink Interface
-	virtual std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const = 0;
-	virtual std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const = 0;
-	virtual void ResetGlobalSinkState(ClientContext &context, GlobalSinkState &gstate, idx_t thread_count) const = 0;
-	virtual void ResetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate,
-	                                 LocalSinkState &lstate) const = 0;
-
-	virtual void Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
-	                  DataChunk &aggregate_input_chunk, const std::vector<idx_t> &filter) const = 0;
-	virtual void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const = 0;
-	virtual void Finalize(ClientContext &context, GlobalSinkState &gstate) const = 0;
-
-public:
-	//! Source interface
-	virtual std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const = 0;
-	virtual std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context) const = 0;
-	virtual void ResetGlobalSourceState(ClientContext &context, GlobalSourceState &gstate) const = 0;
-	virtual void ResetLocalSourceState(ExecutionContext &context, LocalSourceState &lstate) const = 0;
-
-	virtual SourceResultType GetData(ExecutionContext &context, DataChunk &chunk, GlobalSinkState &sink,
-	                                 OperatorSourceInput &input) const = 0;
-	virtual ProgressData GetProgress(ClientContext &context, GlobalSinkState &sink,
-	                                 GlobalSourceState &gstate) const = 0;
-	virtual idx_t MaxThreads(GlobalSinkState &sink) const = 0;
 
 protected:
 	void PopulateGroupChunk(DataChunk &group_chunk, DataChunk &input_chunk) const;

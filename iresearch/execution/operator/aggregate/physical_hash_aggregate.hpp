@@ -12,8 +12,11 @@
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
 #include "iresearch/parser/group_by_node.hpp"
+
+#include <variant>
 
 namespace duckdb {
 
@@ -28,11 +31,21 @@ public:
 	                          TupleDataValidityType distinct_validity);
 
 public:
-	std::unique_ptr<GroupingSetTable> table_data;
+	std::variant<RadixPartitionedHashTable, GroupTopNTable> table_data;
 	std::unique_ptr<DistinctAggregateData> distinct_data;
 
 public:
 	bool HasDistinct() const;
+	template <class F>
+	decltype(auto) Visit(F &&f) const {
+		return std::visit(std::forward<F>(f), table_data);
+	}
+	const GroupingSetTable &Table() const {
+		return Visit([](const GroupingSetTable &table) -> const GroupingSetTable & { return table; });
+	}
+	bool ReturnsTopGroups() const {
+		return std::holds_alternative<GroupTopNTable>(table_data);
+	}
 };
 
 struct HashAggregateGroupingGlobalState {
@@ -108,7 +121,7 @@ public:
 	}
 
 	OrderPreservationType SourceOrder() const override {
-		return groupings.size() == 1 && groupings[0].table_data->ReturnsTopGroups() ? OrderPreservationType::FIXED_ORDER
+		return groupings.size() == 1 && groupings[0].ReturnsTopGroups() ? OrderPreservationType::FIXED_ORDER
 		                                                                            : OrderPreservationType::NO_ORDER;
 	}
 

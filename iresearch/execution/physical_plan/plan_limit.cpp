@@ -86,7 +86,7 @@ static bool CanUseLimitedDistinct(const PhysicalHashAggregate &hash_aggregate) {
 	if (!hash_aggregate.grouped_aggregate_data.aggregates.empty()) {
 		return false;
 	}
-	if (hash_aggregate.groupings[0].table_data->ReturnsTopGroups()) {
+	if (hash_aggregate.groupings[0].ReturnsTopGroups()) {
 		return false;
 	}
 	return true;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: The calendar systems that are derived from the Gregorian calendar
@@ -10,55 +9,64 @@ SET TimeZone='America/New_York'
 statement ok
 SET Calendar='buddhist'
 
+# read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
+# serened's text drops the seconds of the local mean time offset (https://github.com/serenedb/serenedb/issues/1965)
 query rowsort
-SELECT ts, year(ts), month(ts), day(ts), era(ts) FROM (VALUES
+SELECT ts::VARCHAR, year(ts), month(ts), day(ts), era(ts) FROM (VALUES
   ('2024-01-15 12:00:00-05'::TIMESTAMPTZ), ('1970-01-01 00:00:00-05'), ('0001-01-01 12:00:00-05'),
   ('0544-01-01 (BC) 12:00:00-04:56'), ('1582-10-04 12:00:00-04:56'), ('1582-10-15 12:00:00-04:56'),
   ('1000-06-15 12:00:00-04:56'), ('9999-12-31 12:00:00-05')) t(ts)
 ----
-0001-01-01 (BC) 12:03:58-8788:56:02	544	1	3	0
-0544-01-01 11:59:58+9528427:03:58	0	1	7	0
-1000-06-15 (BC) 11:59:58-17522884:56:02	1543	6	9	0
-1582-10-04 (BC) 11:59:58-27726292:56:02	2125	9	24	0
-1582-10-15 (BC) 11:59:58-27726292:56:02	2125	10	15	0
-1970-01-01 (BC) 00:03:58-34528564:56:02	2513	1	1	0
-2024-01-15 (BC) 12:03:58-35475268:56:02	2567	1	15	0
-9999-12-31 (BC) 12:00:00-175290101	10542	12	31	0
+0001-01-03 12:03:58-04:56	544	1	3	0
+0544-01-07 (BC) 11:59:58-04:56	0	1	7	0
+1000-06-09 11:59:58-04:56	1543	6	9	0
+1582-09-24 11:59:58-04:56	2125	9	24	0
+1582-10-15 11:59:58-04:56	2125	10	15	0
+1970-01-01 00:00:00-05	2513	1	1	0
+2024-01-15 12:00:00-05	2567	1	15	0
+9999-12-31 12:00:00-05	10542	12	31	0
 
+# serened prints this as DuckDB 2.0.1 does: the importer's value came from the runner's DuckDB engine, which misprints a TIMESTAMPTZ under a calendar
 query
 SELECT make_timestamptz(2567, 1, 15, 12, 0, 0.0, 'UTC')
 ----
-2024-01-15 (BC) 07:03:58-35475268:56:02
+2024-01-15 07:00:00-05
 
+# read as text, and the offset's seconds are dropped, as in this calendar's first query
 query
-SELECT make_timestamptz(1, 1, 1, 0, 0, 0.0, 'UTC')
+SELECT make_timestamptz(1, 1, 1, 0, 0, 0.0, 'UTC')::VARCHAR
 ----
-0544-12-25 19:03:58+9528451:03:58
+0544-12-31 (BC) 19:03:58-04:56
 
+# serened prints this as DuckDB 2.0.1 does, as for the first make_timestamptz
 query
 SELECT '2024-01-15 12:00:00-05'::TIMESTAMPTZ + INTERVAL 1 YEAR
 ----
-2025-01-15 (BC) 12:03:58-35492836:56:02
+2025-01-15 12:00:00-05
 
+# as above
 query
 SELECT '2024-01-15 12:00:00-05'::TIMESTAMPTZ + INTERVAL 13 MONTH
 ----
-2025-02-15 (BC) 12:03:58-35492836:56:02
+2025-02-15 12:00:00-05
 
+# as above
 query
 SELECT date_trunc('year', '2024-06-15 12:00:00-04'::TIMESTAMPTZ)
 ----
-2024-01-01 (BC) 00:03:58-35475268:56:02
+2024-01-01 00:00:00-05
 
+# as above
 query
 SELECT date_trunc('decade', '2024-06-15 12:00:00-04'::TIMESTAMPTZ)
 ----
-2017-01-01 (BC) 00:03:58-35352580:56:02
+2017-01-01 00:00:00-05
 
+# as above
 query
 SELECT date_trunc('century', '2024-06-15 12:00:00-04'::TIMESTAMPTZ)
 ----
-1957-01-01 (BC) 00:03:58-34300660:56:02
+1957-01-01 00:00:00-05
 
 query
 SELECT date_diff('year', '0001-01-01 12:00:00-04:56'::TIMESTAMPTZ, '2024-01-01 12:00:00-05'::TIMESTAMPTZ)
@@ -79,16 +87,17 @@ SELECT date_part(['year','month','day','era','dayofyear','week','isoyear'], '202
 statement ok
 SET Calendar='roc'
 
+# serened prints these as DuckDB 2.0.1 does: the importer's values came from the runner's DuckDB engine, which misprints a TIMESTAMPTZ under a calendar
 query rowsort
 SELECT ts, year(ts), month(ts), day(ts), era(ts) FROM (VALUES
   ('2024-01-15 12:00:00-05'::TIMESTAMPTZ), ('1912-01-01 12:00:00-05'), ('1911-12-31 12:00:00-05'),
   ('1911-01-01 12:00:00-05'), ('1800-01-01 12:00:00-04:56'), ('1582-10-04 12:00:00-04:56'),
   ('1582-10-15 12:00:00-04:56'), ('0001-01-01 12:00:00-04:56')) t(ts)
 ----
-0001-01-01 11:56:00-05	1911	1	3	0
-1582-10-04 12:56:00-04	330	9	24	0
-1582-10-15 12:56:00-04	330	10	15	0
-1800-01-01 11:56:00-05	112	1	1	0
+0001-01-03 11:59:58-04:56:02	1911	1	3	0
+1582-09-24 11:59:58-04:56:02	330	9	24	0
+1582-10-15 11:59:58-04:56:02	330	10	15	0
+1800-01-01 11:59:58-04:56:02	112	1	1	0
 1911-01-01 12:00:00-05	1	1	1	0
 1911-12-31 12:00:00-05	1	12	31	0
 1912-01-01 12:00:00-05	1	1	1	1
@@ -194,17 +203,18 @@ SET TimeZone='UTC'
 statement ok
 SET Calendar='buddhist'
 
+# serened prints these as DuckDB 2.0.1 does: the importer's values came from the runner's DuckDB engine, which misprints a TIMESTAMPTZ under a calendar
 query rowsort
 SELECT ts, year(ts), month(ts), day(ts), dayofyear(ts) FROM (VALUES
   ('1582-10-01 12:00:00+00'::TIMESTAMPTZ), ('1582-10-04 12:00:00+00'), ('1582-10-05 12:00:00+00'),
   ('1582-10-14 12:00:00+00'), ('1582-10-15 12:00:00+00'), ('1582-12-31 12:00:00+00'),
   ('1500-02-28 12:00:00+00'), ('1700-02-28 12:00:00+00')) t(ts)
 ----
-1500-02-28 12:00:00+00	2043	2	19	50
-1582-10-01 12:00:00+00	2125	9	21	264
-1582-10-04 12:00:00+00	2125	9	24	267
-1582-10-05 12:00:00+00	2125	9	25	268
-1582-10-14 12:00:00+00	2125	10	4	277
+1500-02-19 12:00:00+00	2043	2	19	50
+1582-09-21 12:00:00+00	2125	9	21	264
+1582-09-24 12:00:00+00	2125	9	24	267
+1582-09-25 12:00:00+00	2125	9	25	268
+1582-10-04 12:00:00+00	2125	10	4	277
 1582-10-15 12:00:00+00	2125	10	15	278
 1582-12-31 12:00:00+00	2125	12	31	355
 1700-02-28 12:00:00+00	2243	2	28	59
@@ -212,12 +222,13 @@ SELECT ts, year(ts), month(ts), day(ts), dayofyear(ts) FROM (VALUES
 statement ok
 SET Calendar='roc'
 
+# as above
 query rowsort
 SELECT ts, year(ts), month(ts), day(ts), dayofyear(ts) FROM (VALUES
   ('1582-10-04 12:00:00+00'::TIMESTAMPTZ), ('1582-10-15 12:00:00+00'), ('1500-02-28 12:00:00+00')) t(ts)
 ----
-1500-02-28 12:00:00+00	412	2	19	50
-1582-10-04 12:00:00+00	330	9	24	267
+1500-02-19 12:00:00+00	412	2	19	50
+1582-09-24 12:00:00+00	330	9	24	267
 1582-10-15 12:00:00+00	330	10	15	278
 
 statement ok

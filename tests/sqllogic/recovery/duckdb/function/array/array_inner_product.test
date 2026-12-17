@@ -4,13 +4,13 @@ control comparemode duckdb
 control substitution on
 
 # Error message coverage test
-statement error Could not choose a best candidate function
+statement error (42725) Could not choose a best candidate function
 SELECT array_inner_product('foo', 'bar');
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT array_inner_product([1,2,3]::INT[3], ['a','b','c']::VARCHAR[3]);
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT array_distance(['a','b']::VARCHAR[2],['foo','bar']::VARCHAR[2]);
 
 # Tests for supported types
@@ -36,13 +36,13 @@ SELECT array_inner_product(l, [1, 2, 3]::${type}[3]) FROM arrays;
 50.0
 NULL
 
-statement error left argument can not contain NULL values
+statement error (22004) left argument can not contain NULL values
 SELECT array_inner_product([1, NULL, 3]::${type}[3], [1, 2, 3]::${type}[3]);
 
-statement error right argument can not contain NULL values
+statement error (22004) right argument can not contain NULL values
 SELECT array_inner_product([1, 2, 3]::${type}[3], [1, NULL, 3]::${type}[3]);
 
-statement error array_inner_product: Array arguments must be of the same size
+statement error (42804) array_inner_product: Array arguments must be of the same size
 SELECT array_inner_product([1, 2, 3]::${type}[3], [1, 2, 3, 4]::${type}[4]);
 
 endloop

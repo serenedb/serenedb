@@ -166,7 +166,7 @@ SELECT list_position([1.0,2.0,3.0],4)
 ----
 NULL
 
-statement error
+statement error (22P02)
 SELECT list_position([1.0,2.0,3.0], 'a')
 ----
 <slt:ignore>Could not convert string "a" to DECIMAL(2,1)<slt:ignore>
@@ -178,7 +178,7 @@ SELECT list_position([1.0,2.0,3.0]::varchar[], 'a')
 NULL
 
 # Not a list as input
-statement error
+statement error (22P02)
 SELECT list_position('a', 'a')
 ----
 <slt:ignore>Type VARCHAR with value 'a' can't be cast to the destination type VARCHAR[]<slt:ignore>
@@ -275,19 +275,19 @@ SELECT list_position([NULL,7], 7)
 ----
 2
 
-statement error
+statement error (42601)
 SELECT list_position([[1,2,3],[1],[1,2,3])
 ----
 <slt:ignore>syntax error at or near ")"<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT list_position([[1,2,3],[1],[1,2,3]])
 
-statement error
+statement error (42883)
 SELECT list_position(1)
 
-statement error
+statement error (42883)
 SELECT list_position(1,1)
 
 loop i 0 2

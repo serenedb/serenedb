@@ -19,7 +19,7 @@ INSERT INTO test_opts VALUES ('foobarbaz', 'b..', 'i'), ('FOOBARBAZ', 'b..', 'i'
 
 # 'k' is rejected by regexp_replace
 # serened words this error as DuckDB does
-statement error
+statement error (22023)
 SELECT regexp_replace('foobarbaz', 'b..', 'X', 'k')
 ----
 <REGEX>:.*(invalid regular expression option: "k"|Option 'k' \(keep input on no match\) is only valid for regexp_extract).*

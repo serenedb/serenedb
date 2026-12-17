@@ -925,27 +925,27 @@ FROM VALUES
 NULL
 
 # Invalid parts
-statement error
+statement error (22023)
 SELECT ts, DATE_PART(['duck', 'month', 'day'], ts) AS parts
 FROM timestamps
 ORDER BY 1;
 
 # Duplicate parts
-statement error
+statement error (42701)
 SELECT ts, DATE_PART(['year', 'month', 'day', 'year'], ts) AS parts
 FROM timestamps
 ORDER BY 1;
 
 # Empty parts
-statement error
+statement error (22023)
 SELECT DATE_PART([], ts) FROM timestamps;
 
 # Null parts
-statement error
+statement error (22004)
 SELECT DATE_PART(['year', NULL, 'month'], ts) FROM timestamps;
 
 # Non-constant parts
-statement error
+statement error (42P10)
 WITH parts(p) AS (VALUES (['year', 'month', 'day']), (['hour', 'minute', 'microsecond']))
 SELECT DATE_PART(p, ts) FROM parts, timestamps;
 

@@ -67,9 +67,9 @@ SELECT REPEAT(c,2) FROM TEST_VECTOR_TYPES(CAST(NULL AS INT[])) AS t(c)
 {}
 {}
 
-statement error maximum allowed vector size
+statement error (54000) maximum allowed vector size
 SELECT repeat([1], 99999999999999999);
 
 # overflow: 3 * 6148914691236517206 wraps to 2 in uint64, previously caused a segfault
-statement error
+statement error (54000)
 SELECT repeat([1, 2, 3], 6148914691236517206);

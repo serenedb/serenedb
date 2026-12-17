@@ -28,7 +28,7 @@ add_atomic
 42
 
 # serened refuses $2 with DuckDB's message about parameters in macros
-statement error
+statement error (42P02)
 CREATE FUNCTION add_missing(integer) RETURNS integer LANGUAGE sql RETURN $2;
 ----
 <REGEX>:.*(there is no parameter \$2|Parameter expressions within macro's are not supported).*

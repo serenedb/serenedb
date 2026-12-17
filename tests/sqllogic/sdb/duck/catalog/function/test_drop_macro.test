@@ -8,7 +8,7 @@ statement ok
 create macro m() as 42;
 
 # serened, as PostgreSQL, keeps one set of signatures for scalar and table macros: m() is a scalar macro
-statement error
+statement error (42723)
 create macro m() as table (select 42 i);
 ----
 db error: ERROR: function m() already exists in schema "public"
@@ -22,7 +22,7 @@ drop macro m;
 
 # scalar macros are dropped first
 # drop macro m dropped the only macro m, the scalar one
-statement error
+statement error (42883)
 select m();
 ----
 db error: ERROR: Scalar Function with name m does not exist!
@@ -31,7 +31,7 @@ Did you mean "mad"?
 
 # table macro is still available
 # there is no table macro m: CREATE MACRO failed above
-statement error
+statement error (42883)
 from m();
 ----
 db error: ERROR: Table Function with name m does not exist!
@@ -39,7 +39,7 @@ Did you mean "summary"?
 
 
 # there is no macro m left to drop
-statement error
+statement error (42883)
 drop macro m;
 ----
 db error: ERROR: could not find a function named "m"

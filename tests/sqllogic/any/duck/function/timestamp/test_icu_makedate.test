@@ -335,7 +335,7 @@ US/Hawaii	2020-12-31 13:25:58.745232-08	2020-12-31 15:25:58.745232-08
 US/Hawaii	2021-12-01 05:54:48.123456-08	2021-12-01 07:54:48.123456-08
 
 # Invalid zone - 
-statement error Unknown TimeZone 'Europe/Duck'
+statement error (22023) Unknown TimeZone 'Europe/Duck'
 SELECT ts, make_timestamptz(yyyy, mm, dd, hr, mn, ss, 'Europe/Duck') mts
 FROM timeparts;
 
@@ -397,7 +397,7 @@ FROM all_types a;
 
 # DUCKDB_ERROR: Overflow in subtraction
 skipif duckdb
-statement error
+statement error (22003)
 WITH all_types AS (
 	select * exclude(small_enum, medium_enum, large_enum) 
 	from test_all_types()
@@ -412,8 +412,8 @@ SELECT make_timestamptz(
 	'UTC')
 FROM all_types a;
 
-statement error Timestamp microseconds out of range
+statement error (22008) Timestamp microseconds out of range
 SELECT make_timestamptz(9223372036854775807); -- Infinity
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT make_timestamptz(294248, 1, 10, 4, 0, 54.775807);

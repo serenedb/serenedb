@@ -127,7 +127,7 @@ SELECT list_transform([[1], [2], [3]], lambda x : list_concat(
 ----
 {{2,0},{3,1},{4,2}}
 
-statement error an explicit cast is required
+statement error (42883) an explicit cast is required
 SELECT list_transform([[1], [4], NULL, [1], [8]], lambda x: list_concat(
 	list_transform(x, lambda y: CASE WHEN y > 1 THEN 'yay' ELSE 'nay' END), x))
 

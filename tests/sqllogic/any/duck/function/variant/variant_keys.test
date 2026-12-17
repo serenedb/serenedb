@@ -200,19 +200,19 @@ NULL
 
 # Incorrect parameters
 
-statement error
+statement error (42883)
 select variant_keys({'a': 1}::VARIANT, [1]);
 ----
 <REGEX>:.*No function matches the given name and argument types 'variant_keys\(VARIANT, INTEGER\[\]\)'.*
 
 
-statement error 'variant_keys' does not accept NULL paths
+statement error (22004) 'variant_keys' does not accept NULL paths
 select variant_keys({'a': 1}::VARIANT, [NULL]);
 
-statement error 'variant_keys' does not accept NULL paths
+statement error (22004) 'variant_keys' does not accept NULL paths
 select variant_keys({'a': 1}::VARIANT, [NULL::VARCHAR]);
 
-statement error 'variant_keys' does not accept NULL paths
+statement error (22004) 'variant_keys' does not accept NULL paths
 select variant_keys({'c': 1}::VARIANT, ['c', NULL]::VARCHAR[]);
 
 query

@@ -84,14 +84,14 @@ SELECT s2.tbl.i FROM s1.s2.tbl;
 1
 
 # a non-immediate schema does not qualify the table
-statement error
+statement error (42P01)
 SELECT s1.tbl.i FROM s1.s2.tbl;
 ----
 <REGEX>:.*not found.*
 
 
 # a bogus catalog/schema qualifier errors
-statement error
+statement error (42P01)
 SELECT nope.s2.tbl.i FROM s1.s2.tbl;
 ----
 <REGEX>:.*not found.*
@@ -126,7 +126,7 @@ SELECT s1.s2.dup.a, s1.s3.dup.b FROM s1.s2.dup, s1.s3.dup;
 100	200
 
 # a shared outer schema does not disambiguate the tables
-statement error
+statement error (42P01)
 SELECT s1.dup.a FROM s1.s2.dup, s1.s3.dup;
 ----
 <REGEX>:.*not found.*
@@ -146,7 +146,7 @@ statement ok
 INSERT INTO s4.s2.dup VALUES (300);
 
 # "s2.dup" now matches both s1.s2.dup and s4.s2.dup (both have column a) -> ambiguous, and the hint shows the full paths
-statement error
+statement error (42P09)
 SELECT s2.dup.a FROM s1.s2.dup, s4.s2.dup;
 ----
 <REGEX>:.*Ambiguous.*s1.s2.dup.*s4.s2.dup.*
@@ -164,7 +164,7 @@ SELECT t.i FROM s1.s2.tbl AS t;
 ----
 1
 
-statement error
+statement error (42P01)
 SELECT s1.s2.tbl.i FROM s1.s2.tbl AS t;
 ----
 <REGEX>:.*not found.*

@@ -3,7 +3,7 @@ show-column-names false
 # description: Test the list_skewness aggregate function
 
 # incorrect usage
-statement error
+statement error (42883)
 select list_skewness()
 
 query
@@ -36,7 +36,7 @@ select list_skewness ([1,2])
 NULL
 
 # out of range
-statement error
+statement error (22003)
 select list_skewness([-2e307, 0, 2e307])
 
 statement ok

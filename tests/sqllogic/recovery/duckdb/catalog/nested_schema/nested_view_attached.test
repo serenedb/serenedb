@@ -65,14 +65,14 @@ CREATE TABLE s3.s4.t AS SELECT 7 AS i;
 
 # serened reads the names a view doesn't qualify in the view's own database, as it does for a function's or a
 # macro's body, so s3.s4 is looked up in db
-statement error
+statement error (42P01)
 CREATE VIEW db.s1.s2.v_default AS SELECT i FROM s3.s4.t;
 ----
 db error: ERROR: Table with name "s3.s4.t" does not exist because schema "s3.s4" does not exist.
 
 
 # the view above was not created
-statement error
+statement error (42P01)
 SELECT * FROM db.s1.s2.v_default;
 ----
 db error: ERROR: Table with name v_default does not exist!
@@ -80,7 +80,7 @@ Did you mean "v"?
 
 
 # as above
-statement error
+statement error (42P01)
 DROP VIEW db.s1.s2.v_default;
 ----
 db error: ERROR: View with name v_default does not exist!
@@ -91,7 +91,7 @@ statement ok
 CREATE DATABASE other;
 
 # serened can't open a database under another name, so other is a new, empty database
-statement error
+statement error (42P01)
 SELECT * FROM other.s1.s2.v;
 ----
 db error: ERROR: Table with name "s1.s2.v" does not exist because schema "s1.s2" does not exist.

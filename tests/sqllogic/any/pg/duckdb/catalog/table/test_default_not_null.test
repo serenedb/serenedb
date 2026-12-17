@@ -50,7 +50,7 @@ statement ok
 CREATE TABLE t3(v INTEGER DEFAULT 42 NOT NULL, a INTEGER);
 
 # serened words a NOT NULL violation as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO t3 VALUES (NULL, 1);
 ----
 <REGEX>:.*(null value in column "v" of relation "t3" violates not-null constraint|NOT NULL constraint failed: t3\.v).*

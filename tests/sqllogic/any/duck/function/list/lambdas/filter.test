@@ -236,7 +236,7 @@ SELECT list_apply([[5,6]], lambda x: list_filter(x, lambda y: y));
 ----
 {{5,6}}
 
-statement error Could not convert string 'abc' to BOOL
+statement error (22P02) Could not convert string 'abc' to BOOL
 SELECT list_transform([['abc']], lambda x: list_filter(x, lambda y: y));
 
 query

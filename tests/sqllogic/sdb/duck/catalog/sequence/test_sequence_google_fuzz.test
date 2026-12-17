@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test Sequence on results produce by the google fuzzer
 
 # DuckDB's test runs the four statements as one record, which fails at this first one; serened folds the name to lower case, as PostgreSQL does
-statement error
+statement error (3F000)
 creAte
 sequence
 uGeõó±õõõõ.õõõ.õ;
@@ -13,7 +13,7 @@ db error: ERROR: Schema with name ugeõó±õõõõ does not exist!
 
 
 # the character U+0081 between the dots is part of a name in serened, as in PostgreSQL, so the name has three parts
-statement error
+statement error (3F000)
 creAte
 sequence
 uGeõõõõõ..õ;
@@ -22,7 +22,7 @@ db error: ERROR: Schema with name ugeõõõõõ does not exist!
 
 
 # the character U+0081 between the dots is part of a name in serened, as in PostgreSQL, so the name has three parts
-statement error
+statement error (3F000)
 creAte
 sequence
 uGeõõõõõ..õ;

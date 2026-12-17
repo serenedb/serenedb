@@ -15,7 +15,7 @@ statement ok
 BEGIN
 
 # DuckDB detaches its file and attaches it again here; our database db1 stays, so creating it fails
-statement error
+statement error (42P04)
 CREATE DATABASE db1;
 ----
 db error: ERROR: database "db1" already exists

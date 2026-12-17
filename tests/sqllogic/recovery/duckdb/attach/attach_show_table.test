@@ -68,7 +68,7 @@ SHOW TABLES
 table_in_db2_test_schema
 
 # as above: the schema public of db2 is off the search path
-statement error
+statement error (42P01)
 FROM table_in_db2
 ----
 db error: ERROR: Table with name table_in_db2 does not exist!

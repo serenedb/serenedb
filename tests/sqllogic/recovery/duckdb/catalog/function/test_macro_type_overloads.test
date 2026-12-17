@@ -62,10 +62,10 @@ select m(s := 'ab')
 abc
 
 # list cannot be implicitly cast to varchar, so this fails
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m([42])
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m(s := [42])
 
 # test the same behavior with an arg with a default
@@ -82,10 +82,10 @@ select m(s := 'ab')
 ----
 abc
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m([42])
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 select m(s := [42])
 
 statement ok
@@ -146,7 +146,7 @@ create or replace macro m
     (i, j int) as i - j;
 
 # exact same cost, can't disambiguate with these arguments
-statement error has multiple overloads
+statement error (42725) has multiple overloads
 select m(0, 42)
 
 # this resolves to the first one because the first arg is int
@@ -172,7 +172,7 @@ statement ok
 select m('duck')
 
 # this fails on creation because we won't implicitly cast
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro m(s varchar := 42) as s
 
 # can fix with an explicit type cast
@@ -215,17 +215,17 @@ from (select integral_defaults() result)
 ----
 TINYINT	SMALLINT	UTINYINT	USMALLINT	UINTEGER	UBIGINT	UHUGEINT
 
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro bad_default(i tinyint := 128) as i
 
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro bad_default(i utinyint := -1) as i
 
 # Computed and explicitly typed constants retain their declared source type
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro typed_default(i tinyint := 1::integer) as i
 
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro folded_default(i tinyint := 64 + 63) as i
 
 statement ok
@@ -236,7 +236,7 @@ select null_default() is null
 ----
 t
 
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro typed_null_default(i tinyint := NULL::integer) as i
 
 statement ok
@@ -257,10 +257,10 @@ from (select boundary_defaults() result)
 ----
 -128	255	32767	2147483648	9223372036854775807	9223372036854775808
 
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro bad_default(i tinyint := -129) as i
 
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro bad_default(i utinyint := 256) as i
 
 statement ok
@@ -323,10 +323,10 @@ from m(s := 'ab')
 ----
 abc
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 from m([42])
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 from m(s := [42])
 
 statement ok
@@ -342,10 +342,10 @@ from m(s := 'ab')
 ----
 abc
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 from m([42])
 
-statement error does not support the supplied arguments
+statement error (42883) does not support the supplied arguments
 from m(s := [42])
 
 statement ok
@@ -418,7 +418,7 @@ create or replace macro m
     (i int, j) as table (select i + j),
     (i, j int) as table (select i - j);
 
-statement error has multiple overloads
+statement error (42725) has multiple overloads
 from m(0, 42)
 
 query
@@ -440,7 +440,7 @@ create or replace macro m(s cool_string) as table (select s);
 statement ok
 from m('duck')
 
-statement error cannot be implicitly cast
+statement error (42804) cannot be implicitly cast
 create or replace macro m(s varchar := 42) as table (select s)
 
 statement ok
@@ -450,7 +450,7 @@ statement ok
 create or replace macro m(i bigint := 42::integer) as table (select i as i)
 
 # m(42::integer) takes the overload (a integer), which CREATE OR REPLACE kept and whose column has another name
-statement error
+statement error (42703)
 select typeof(i) from m(42::integer)
 ----
 db error: ERROR: Referenced column "i" not found in FROM clause!

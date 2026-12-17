@@ -2,37 +2,77 @@
 
 # Missing number cases
 # PostgreSQL has no parse_formatted_bytes; serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (42883)
 SELECT parse_formatted_bytes('null');
 ----
-<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Memory must have a number \(e\.g\. 1GB\)).*
+<REGEX>:.*function parse_formatted_bytes\(unknown\) does not exist.*
+
+
+skipif postgres
+statement error (22023)
+SELECT parse_formatted_bytes('null');
+----
+<REGEX>:.*Memory must have a number \(e\.g\. 1GB\).*
 
 
 # as above
-statement error
+onlyif postgres
+statement error (42883)
 SELECT parse_formatted_bytes('none');
 ----
-<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Memory must have a number \(e\.g\. 1GB\)).*
+<REGEX>:.*function parse_formatted_bytes\(unknown\) does not exist.*
+
+
+skipif postgres
+statement error (22023)
+SELECT parse_formatted_bytes('none');
+----
+<REGEX>:.*Memory must have a number \(e\.g\. 1GB\).*
 
 
 # not a number
 # as above
-statement error
+onlyif postgres
+statement error (42883)
 SELECT parse_formatted_bytes('1.5.3 GB');
 ----
-<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Invalid memory limit: '1\.5\.3').*
+<REGEX>:.*function parse_formatted_bytes\(unknown\) does not exist.*
+
+
+skipif postgres
+statement error (22023)
+SELECT parse_formatted_bytes('1.5.3 GB');
+----
+<REGEX>:.*Invalid memory limit: '1\.5\.3'.*
 
 
 # as above
-statement error
+onlyif postgres
+statement error (42883)
 SELECT parse_formatted_bytes('inf GiB');
 ----
-<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Memory must have a number \(e\.g\. 1GB\)).*
+<REGEX>:.*function parse_formatted_bytes\(unknown\) does not exist.*
+
+
+skipif postgres
+statement error (22023)
+SELECT parse_formatted_bytes('inf GiB');
+----
+<REGEX>:.*Memory must have a number \(e\.g\. 1GB\).*
 
 
 # the memory_limit setting shares the same parser
 # PostgreSQL has no memory_limit; serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (42704)
 SET memory_limit='17179869184GiB';
 ----
-<REGEX>:.*(unrecognized configuration parameter "memory_limit"|Memory value out of range: value is too large).*
+<REGEX>:.*unrecognized configuration parameter "memory_limit".*
+
+
+skipif postgres
+statement error (22023)
+SET memory_limit='17179869184GiB';
+----
+<REGEX>:.*Memory value out of range: value is too large.*

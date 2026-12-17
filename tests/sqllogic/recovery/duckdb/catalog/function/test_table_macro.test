@@ -56,7 +56,7 @@ SELECT * FROM  gm('^m');
 
 # create a scalar macro with same name as table macro
 # serened, as PostgreSQL, keeps one set of signatures for scalar and table macros: xt(a, _name) is a table macro
-statement error
+statement error (42723)
 CREATE MACRO xt(a,b) as a+b;
 ----
 db error: ERROR: function xt(UNKNOWN, UNKNOWN) already exists in schema "public"

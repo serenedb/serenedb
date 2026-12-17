@@ -23,7 +23,7 @@ NULL
 3
 
 # serened matches a quoted column name exactly, as PostgreSQL does
-statement error
+statement error (42703)
 SELECT integers.i AS i FROM integers GROUP BY I ORDER BY "integers"."I";
 ----
 db error: ERROR: Table "integers" does not have a column named "I"
@@ -52,7 +52,7 @@ NULL
 2
 3
 
-statement error
+statement error (42601)
 WITH "CTE"("ZZZ") AS (
 	SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz"
 ),
@@ -120,7 +120,7 @@ statement ok
 INSERT INTO structs VALUES ({'i': {'k': 42}});
 
 # serened matches a quoted column name exactly, as PostgreSQL does, and the column is s
-statement error
+statement error (42703)
 SELECT structs.S.i.K, "STRUCTS"."S"."I"."K", "structs"."s"."i"."k" FROM structs
 ----
 db error: ERROR: Table "structs" does not have a column named "S"
@@ -128,7 +128,7 @@ Candidate bindings: "s"
 
 
 # as above
-statement error
+statement error (42703)
 SELECT "STRUCTS"."S"."I"."K" FROM structs GROUP BY "STRUCTS"."S"."I"."K"
 ----
 db error: ERROR: Table "structs" does not have a column named "S"

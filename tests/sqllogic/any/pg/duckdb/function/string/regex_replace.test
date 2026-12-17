@@ -56,12 +56,23 @@ HELLO
 world
 
 # we cannot use non-constant options (currently)
-statement error
+onlyif postgres
+statement error (22023)
 SELECT regexp_replace(v, 'h.*', 'world', v) FROM test ORDER BY v
+----
+db error: ERROR: invalid regular expression option: "h"
+
+
+skipif postgres
+statement error (42P10)
+SELECT regexp_replace(v, 'h.*', 'world', v) FROM test ORDER BY v
+----
+db error: ERROR: The "options" argument in function "regexp_replace" must be a constant expression
+
 
 # this used to fail as it should but lets make sure it still fails
 # serened words this error as DuckDB does
-statement error
+statement error (2201B)
 select regexp_matches('abc', '*');
 ----
 <REGEX>:.*invalid regular expression: (quantifier operand invalid|no argument for repetition operator: \*).*
@@ -69,7 +80,7 @@ select regexp_matches('abc', '*');
 
 # this used to silently swallow the error from the invalid regex
 # as above
-statement error
+statement error (2201B)
 select regexp_replace('abc', '*', 'X');
 ----
 <REGEX>:.*invalid regular expression: (quantifier operand invalid|no argument for repetition operator: \*).*

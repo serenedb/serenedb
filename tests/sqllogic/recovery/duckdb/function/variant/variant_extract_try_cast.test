@@ -44,7 +44,7 @@ select col.almost_a_number from tbl order by all
 "25a6"
 
 # Can't use CAST
-statement error
+statement error (22P02)
 select col.almost_a_number::BIGINT from tbl order by all
 
 # Use TRY_CAST instead

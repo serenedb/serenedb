@@ -292,13 +292,13 @@ execute ${q}([1, 2, 3], 1.4);
 statement ok
 execute ${q}([2], 2::TINYINT);
 
-statement error Type INT32 with value -1 can't be cast because the value is out of range for the destination type UINT64
+statement error (22003) Type INT32 with value -1 can't be cast because the value is out of range for the destination type UINT64
 execute ${q}([1, 2, 3], -1);
 
-statement error maximum allowed vector size
+statement error (54000) maximum allowed vector size
 SELECT LIST_RESIZE([1, 2, 3], 9999999999999999999);
 
-statement error maximum allowed vector size
+statement error (54000) maximum allowed vector size
 SELECT LIST_RESIZE([1, 2, 3], 4000999999999999999)
 
 endloop

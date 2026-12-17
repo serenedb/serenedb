@@ -61,7 +61,7 @@ statement ok
 drop view vw;
 
 # b was renamed to x above
-statement error
+statement error (42703)
 alter table tbl rename column b to x;
 ----
 db error: ERROR: Table "tbl" does not have a column with name "b"
@@ -81,7 +81,7 @@ select trim(sql, chr(10)) from sdb_views() where internal = false;
 CREATE VIEW public.vw AS SELECT * FROM public.tbl;
 
 # serened, as PostgreSQL, can't rename a column of a view it replaces
-statement error
+statement error (42P16)
 create or replace view vw (c1, c2) as select * from tbl;
 ----
 db error: ERROR: cannot change name of view column "a" to "c1"

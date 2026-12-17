@@ -74,7 +74,7 @@ select ([10, 20, 30]::VARIANT)[1];
 ----
 10
 
-statement error
+statement error (42883)
 select ([10, 20, 30]::VARIANT)[1.5];
 ----
 <REGEX>:.*No function matches the given name and argument types 'variant_extract\(VARIANT, DECIMAL\(2,1\)\)'.*
@@ -108,17 +108,17 @@ SELECT variant_extract( ['A','B']::variant, 1::UINTEGER)
 ----
 "A"
 
-statement error indexes are 1-based
+statement error (2202E) indexes are 1-based
 SELECT variant_extract( ['A','B']::variant, 0)
 
-statement error
+statement error (22003)
 SELECT variant_extract( ['A','B']::variant, 4294967296::UINTEGER)
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT variant_extract( ['A','B']::variant, 4294967296)
 
-statement error
+statement error (22003)
 SELECT variant_extract( ['A','B']::variant, 4294967296::UINTEGER)
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT variant_extract( ['A','B']::variant, -1)

@@ -13,7 +13,7 @@ SELECT count(*) FROM pg_catalog.sdb_tables() WHERE NOT internal;
 foreach mode none explain_sql_strict
 
 # test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement error (0A000)
 SELECT * FROM test_all_types();
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
@@ -117,7 +117,7 @@ INSERT INTO lhs VALUES (1);
 statement ok
 INSERT INTO rhs VALUES ('x');
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 SELECT * FROM lhs RIGHT JOIN rhs ON lhs.i=CAST(rhs.s AS INTEGER);
 
 query
@@ -210,7 +210,7 @@ SELECT i FROM t WHERE i<j;
 statement ok
 RESET search_path;
 
-statement error exported execution failure
+statement error (P0001) exported execution failure
 SELECT error('exported execution failure');
 
 query
@@ -255,10 +255,10 @@ foreach verification explain_sql explain_sql_strict
 statement ok
 BEGIN;
 
-statement error exported runtime failure
+statement error (P0001) exported runtime failure
 SELECT error('exported runtime failure');
 
-statement error current transaction is aborted
+statement error (25P02) current transaction is aborted
 SELECT 42;
 
 statement ok

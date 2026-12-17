@@ -55,7 +55,7 @@ SELECT IFELSE(1, IFELSE(1,a,'b'), 'c') FROM integers
 ----
 1
 
-statement error
+statement error (42703)
 SELECT IFELSE(1,IFELSE(1,b,1),a) FROM integers
 
 statement ok
@@ -120,7 +120,7 @@ SELECT (SELECT MAX(add(i1.a, a)) FROM integers) FROM integers i1
 82
 
 # parameter expression
-statement error
+statement error (42P02)
 CREATE MACRO prep(x) AS ?+1
 
 # prepared statements

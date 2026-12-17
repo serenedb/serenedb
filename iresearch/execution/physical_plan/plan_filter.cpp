@@ -1,8 +1,8 @@
+#include "iresearch/execution/group_pruning.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/filter/physical_filter.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -14,7 +14,7 @@
 
 namespace duckdb {
 
-static void TrySetMinimumCount(PhysicalOperator &plan, const std::vector<std::unique_ptr<Expression>> &filters) {
+static void TrySetMinimum(PhysicalOperator &plan, const std::vector<std::unique_ptr<Expression>> &filters) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	if (!aggregate) {
 		return;
@@ -32,13 +32,12 @@ static void TrySetMinimumCount(PhysicalOperator &plan, const std::vector<std::un
 			std::swap(column, bound);
 			type = FlipComparisonExpression(type);
 		}
-		if ((type != ExpressionType::COMPARE_GREATERTHAN && type != ExpressionType::COMPARE_GREATERTHANOREQUALTO) ||
-		    column.get().GetExpressionType() != ExpressionType::BOUND_REF ||
+		if (column.get().GetExpressionType() != ExpressionType::BOUND_REF ||
 		    bound.get().GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
 			continue;
 		}
 		const auto &value = bound.get().Cast<BoundConstantExpression>().GetValue();
-		if (value.IsNull() || value.type().id() != LogicalTypeId::BIGINT) {
+		if (value.IsNull()) {
 			continue;
 		}
 		const auto source =
@@ -48,16 +47,20 @@ static void TrySetMinimumCount(PhysicalOperator &plan, const std::vector<std::un
 			continue;
 		}
 		const auto index = source.column.GetIndex() - data.groups.size();
-		const auto &name = data.aggregates[index]->Cast<BoundAggregateExpression>().Function().GetName();
-		const auto threshold = value.GetValue<int64_t>();
-		if ((name != CountStarFun::Name && name != CountFun::Name) ||
-		    (type == ExpressionType::COMPARE_GREATERTHAN && threshold == NumericLimits<int64_t>::Maximum())) {
+		if (data.minimum_aggregate.IsValid() && data.minimum_aggregate.GetIndex() != index) {
 			continue;
 		}
-		const auto minimum = type == ExpressionType::COMPARE_GREATERTHAN ? threshold + 1 : threshold;
-		if (minimum > data.minimum_count) {
-			data.minimum_count_aggregate = index;
-			data.minimum_count = minimum;
+		const auto &aggregate = data.aggregates[index]->Cast<BoundAggregateExpression>();
+		const auto pruned = PrunedValue::Of(aggregate.Function(), aggregate.BindInfo().get());
+		const auto minimum = pruned ? pruned->Minimum(type, value) : std::nullopt;
+		if (!minimum || (pruned->Adds() && *minimum <= 0)) {
+			continue;
+		}
+		if (!data.minimum_aggregate.IsValid() || *minimum > data.minimum) {
+			data.minimum_aggregate = index;
+			data.minimum = *minimum;
+			data.minimum_comparison = type;
+			data.minimum_value = value;
 		}
 	}
 }
@@ -65,7 +68,7 @@ static void TrySetMinimumCount(PhysicalOperator &plan, const std::vector<std::un
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalFilter &op) {
 	D_ASSERT(op.children.size() == 1);
 	std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
-	TrySetMinimumCount(plan, op.expressions);
+	TrySetMinimum(plan, op.expressions);
 	if (!op.expressions.empty()) {
 		// create a filter if there is anything to filter
 		auto &filter = Make<PhysicalFilter>(plan.get().GetTypes(), std::move(op.expressions), op.estimated_cardinality);

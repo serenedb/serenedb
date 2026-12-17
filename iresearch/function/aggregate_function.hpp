@@ -332,8 +332,6 @@ public:
 	bool operator==(const AggregateFunctionCallbacks &rhs) const;
 };
 
-enum class AggregateAccumulation : uint8_t { ANY, NON_NEGATIVE_OR_NULL, NON_NEGATIVE };
-
 class AggregateFunctionProperties : public FunctionProperties {
 public:
 	//! Whether the aggregate is order dependent
@@ -347,8 +345,6 @@ public:
 
 	//! Whether an aggregate is holistic (e.g., don't use it for window segment trees...)
 	bool is_holistic = false;
-
-	AggregateAccumulation accumulation = AggregateAccumulation::ANY;
 
 	bool operator==(const AggregateFunctionProperties &rhs) const;
 };

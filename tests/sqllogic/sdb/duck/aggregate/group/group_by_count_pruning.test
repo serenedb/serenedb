@@ -24,72 +24,72 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > 23000
 ----
-physical_plan	<REGEX>:.*Minimum Count: 23001.*
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) >= 23000
 ----
-physical_plan	<REGEX>:.*Minimum Count: 23000.*
+physical_plan	<REGEX>:.*Having: count_star\(\) >= 23000.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING 23000 < count(*)
 ----
-physical_plan	<REGEX>:.*Minimum Count: 23001.*
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
 
 query
 EXPLAIN SELECT k, count(v) FROM skew GROUP BY k HAVING count(v) > 100 AND count(v) > 23000 AND sum(v) > 0
 ----
-physical_plan	<REGEX>:.*Minimum Count: 23001.*
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
 
 query
 EXPLAIN SELECT k, c FROM (SELECT k, count(*) AS c FROM skew GROUP BY k) WHERE c > 23000
 ----
-physical_plan	<REGEX>:.*Minimum Count: 23001.*
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) >= 5000000000
 ----
-physical_plan	<REGEX>:.*Minimum Count: 5000000000.*
+physical_plan	<REGEX>:.*Having: count_star\(\) >= 5000000000.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > 9223372036854775807
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) + max(v) > 23000
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > (SELECT c FROM threshold)
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) < 23000
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > -5
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, max(v) FROM skew GROUP BY k HAVING max(v) > 5
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<REGEX>:.*Having: max\([^)]*\) > 5.*
 
 query
 EXPLAIN SELECT k, avg(v) FROM skew GROUP BY k HAVING avg(v) > 5
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, count(DISTINCT v) FROM skew GROUP BY k HAVING count(DISTINCT v) > 3
 ----
-physical_plan	<REGEX>:.*Minimum Count: 4.*
+physical_plan	<REGEX>:.*Having: count_star\(\) > 3.*
 
 statement ok
 SET disabled_optimizers TO 'distinct_aggregate_rewrite'
@@ -97,7 +97,7 @@ SET disabled_optimizers TO 'distinct_aggregate_rewrite'
 query
 EXPLAIN SELECT k, count(DISTINCT v) FROM skew GROUP BY k HAVING count(DISTINCT v) > 3
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 statement ok
 SET disabled_optimizers TO ''
@@ -105,17 +105,17 @@ SET disabled_optimizers TO ''
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY GROUPING SETS ((k), ()) HAVING count(*) > 23000
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, count(*), GROUPING(k) FROM skew GROUP BY k HAVING count(*) > 23000
 ----
-physical_plan	<!REGEX>:.*Minimum Count.*
+physical_plan	<!REGEX>:.*Having:.*
 
 query
 EXPLAIN SELECT k, count(*), string_agg(s, ',' ORDER BY s) FROM skew GROUP BY k HAVING count(*) > 23000
 ----
-physical_plan	<REGEX>:.*Minimum Count: 23001.*
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
 
 statement ok
 SET disabled_optimizers TO 'top_n'

@@ -37,8 +37,10 @@ public:
 	std::vector<BoundAggregateExpression *> bindings;
 	idx_t filter_count;
 	GroupLimit group_limit;
-	optional_idx minimum_count_aggregate;
-	int64_t minimum_count = 0;
+	optional_idx minimum_aggregate;
+	int64_t minimum = 0;
+	ExpressionType minimum_comparison = ExpressionType::INVALID;
+	Value minimum_value;
 
 public:
 	idx_t GroupCount() const;

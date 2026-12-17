@@ -8,65 +8,170 @@
 
 #pragma once
 
+#include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/common/types/row/key_type_axis.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 
 #include <atomic>
+#include <bit>
+#include <cmath>
+#include <optional>
 
 namespace duckdb {
 
-enum class PrunedAmount : uint8_t { COUNT, SUM, WIDE_SUM };
+enum class PrunedAmount : uint8_t { COUNT, SUM, MAXIMUM, MINIMUM };
 
-class GroupPruning {
-public:
-	GroupPruning(PrunedAmount amount_p, idx_t state_offset_p, idx_t limit_p, int64_t minimum_p, bool strict_p)
-	    : amount(amount_p), strict(strict_p), state_offset(state_offset_p), limit(limit_p), minimum(minimum_p),
-	      floor(minimum_p) {
+using ExtremeTypes = KeyTypeAxis<PhysicalType::BOOL, PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
+                                 PhysicalType::INT64, PhysicalType::UINT8, PhysicalType::UINT16, PhysicalType::UINT32,
+                                 PhysicalType::UINT64, PhysicalType::FLOAT, PhysicalType::DOUBLE>;
+using SignedTypes = KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32, PhysicalType::INT64,
+                                PhysicalType::INT128>;
+
+template <class T>
+IRS_FORCE_INLINE int64_t PrunedKey(const T value) {
+	if constexpr (std::is_same_v<T, hugeint_t>) {
+		const auto low = hugeint_t(NumericLimits<int64_t>::Minimum());
+		const auto high = hugeint_t(NumericLimits<int64_t>::Maximum());
+		return value < low ? NumericLimits<int64_t>::Minimum()
+		       : high < value ? NumericLimits<int64_t>::Maximum()
+		                      : int64_t(value.lower);
+	} else if constexpr (std::is_same_v<T, uint64_t>) {
+		return int64_t(value ^ (uint64_t(1) << 63));
+	} else if constexpr (std::is_floating_point_v<T>) {
+		using Bits = std::conditional_t<sizeof(T) == sizeof(int32_t), int32_t, int64_t>;
+		if (std::isnan(value)) {
+			return NumericLimits<int64_t>::Maximum();
+		}
+		const auto bits = std::bit_cast<Bits>(value == T(0) ? T(0) : value);
+		return int64_t(bits < 0 ? bits ^ NumericLimits<Bits>::Maximum() : bits);
+	} else {
+		return int64_t(value);
 	}
+}
 
-	template <PrunedAmount AMOUNT>
-	static int64_t AmountAt(const const_data_ptr_t state) {
-		if constexpr (AMOUNT == PrunedAmount::WIDE_SUM) {
-			const auto sum = Load<hugeint_t>(state);
-			const auto maximum = NumericLimits<int64_t>::Maximum();
-			return sum.upper != 0 || sum.lower > uint64_t(maximum) ? maximum : int64_t(sum.lower);
+struct PrunedValue {
+	PrunedAmount amount;
+	PhysicalType type;
+
+	static std::optional<PrunedValue> Of(const BoundAggregateFunction &function, optional_ptr<FunctionData> bind_data);
+
+	bool Adds() const {
+		return amount == PrunedAmount::COUNT || amount == PrunedAmount::SUM;
+	}
+	bool Ranks(const OrderType order) const {
+		return (order == OrderType::ASCENDING) == (amount == PrunedAmount::MINIMUM);
+	}
+	std::optional<int64_t> Minimum(ExpressionType comparison, const Value &value) const;
+
+private:
+	std::optional<int64_t> Key(const Value &value) const;
+};
+
+template <class T, bool OPTIONAL>
+struct AmountOf {
+	static constexpr bool COUNTS = !OPTIONAL;
+
+	const idx_t state_offset;
+	const int64_t unset;
+	const int64_t flip;
+
+	IRS_FORCE_INLINE int64_t operator()(const const_data_ptr_t row) const {
+		const auto state = row + state_offset;
+		if constexpr (OPTIONAL) {
+			return Load<bool>(state + sizeof(T)) ? PrunedKey(Load<T>(state)) ^ flip : unset;
 		} else {
 			return Load<int64_t>(state);
 		}
 	}
-	int64_t Amount(const const_data_ptr_t row) const {
-		const auto state = row + state_offset;
-		return amount == PrunedAmount::WIDE_SUM ? AmountAt<PrunedAmount::WIDE_SUM>(state)
-		                                        : AmountAt<PrunedAmount::COUNT>(state);
+};
+
+class GroupPruning {
+public:
+	GroupPruning(PrunedValue value_p, idx_t state_offset_p, idx_t limit_p, int64_t minimum_p, bool strict_p,
+	             bool nulls_first_p, optional_idx sign_column_p, PhysicalType sign_type_p)
+	    : value(value_p), strict(strict_p), nulls_first(nulls_first_p), state_offset(state_offset_p), limit(limit_p),
+	      minimum(minimum_p), sign_column(sign_column_p), sign_type(sign_type_p), floor(minimum_p) {
 	}
+
+	int64_t KeptUnset() const {
+		return nulls_first ? NumericLimits<int64_t>::Maximum() : NumericLimits<int64_t>::Minimum();
+	}
+	template <class F>
+	void ResolveAdded(const int64_t unset, F &&f) const {
+		D_ASSERT(value.Adds());
+		if (value.amount == PrunedAmount::COUNT) {
+			f(AmountOf<int64_t, false> {state_offset, unset, 0});
+		} else if (value.type == PhysicalType::INT128) {
+			f(AmountOf<hugeint_t, true> {state_offset, unset, 0});
+		} else {
+			f(AmountOf<int64_t, true> {state_offset, unset, 0});
+		}
+	}
+	template <class F>
+	void ResolveExtreme(const int64_t unset, F &&f) const {
+		D_ASSERT(!value.Adds());
+		const int64_t flip = value.amount == PrunedAmount::MINIMUM ? -1 : 0;
+		irs::Resolve<ExtremeTypes>(value.type, [&]<class T> IRS_FORCE_INLINE {
+			f(AmountOf<T, true> {state_offset, unset, flip});
+		});
+	}
+	template <class F>
+	void Resolve(const int64_t unset, F &&f) const {
+		if (value.Adds()) {
+			ResolveAdded(unset, f);
+		} else {
+			ResolveExtreme(unset, f);
+		}
+	}
+	void ReadAmounts(const data_ptr_t rows[], idx_t count, int64_t amounts[], int64_t unset) const;
+	int64_t NthLargest(int64_t amounts[], idx_t count) const;
 
 	int64_t Floor() const {
 		return floor.load(std::memory_order_relaxed);
 	}
 	bool DropsTies(const int64_t proven) const {
-		return strict && proven != NumericLimits<int64_t>::Maximum();
+		return strict && proven != NumericLimits<int64_t>::Minimum() && proven != NumericLimits<int64_t>::Maximum();
 	}
 	void RaiseFloor(int64_t proven) {
 		floor.fetch_max(proven, std::memory_order_relaxed);
 	}
-	void RaiseFloor(const GroupedAggregateHashTable &table);
-	int64_t NthLargest(const data_ptr_t rows[], idx_t count, int64_t amounts[]) const;
-
+	bool Samples() const {
+		return limit != 0 || value.amount != PrunedAmount::COUNT;
+	}
+	void Sample(const GroupedAggregateHashTable &table);
 	double MeanAmount(idx_t sink_rows, idx_t rows) const;
+
+	void CheckSigns(DataChunk &payload) {
+		if (sign_column.IsValid() && Sound()) {
+			FindNegative(payload.data[sign_column.GetIndex()], payload.size());
+		}
+	}
+	bool Sound() const {
+		return !unsound.load(std::memory_order_relaxed);
+	}
 
 	void Reset();
 
-	const PrunedAmount amount;
+	const PrunedValue value;
 	const bool strict;
+	const bool nulls_first;
 	const idx_t state_offset;
 	const idx_t limit;
 
 private:
+	void FindNegative(const Vector &input, idx_t count);
+
 	const int64_t minimum;
+	const optional_idx sign_column;
+	const PhysicalType sign_type;
 	std::atomic<int64_t> floor;
 	std::atomic<double> sampled_amount {0};
 	std::atomic<idx_t> sampled_rows {0};
+	std::atomic<bool> unsound {false};
 };
 
 class TopCandidates {
@@ -111,6 +216,7 @@ private:
 
 struct WideBins {
 	using Word = uint32_t;
+	static constexpr bool ADDS = true;
 	static constexpr idx_t BINS_PER_WORD = 1;
 	static constexpr uint32_t MAXIMUM = NumericLimits<uint32_t>::Maximum();
 
@@ -122,8 +228,17 @@ struct WideBins {
 	}
 };
 
+struct ExtremeBins : WideBins {
+	static constexpr bool ADDS = false;
+
+	static void Add(Word words[], const uint32_t bin, const uint64_t load) {
+		words[bin] = MaxValue(words[bin], uint32_t(load));
+	}
+};
+
 struct PackedBins {
 	using Word = uint64_t;
+	static constexpr bool ADDS = true;
 	static constexpr idx_t BINS_PER_WORD = 32;
 	static constexpr uint32_t MAXIMUM = 3;
 
@@ -194,6 +309,7 @@ private:
 	uint32_t heaviest_load = 0;
 	idx_t bits = 0;
 	idx_t amount_shift = 0;
+	int64_t lowest_key = 0;
 	double mean_load = 0;
 	std::vector<uint32_t> wide_words;
 	std::vector<uint64_t> packed_words;

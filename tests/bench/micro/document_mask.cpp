@@ -403,7 +403,7 @@ class RoaringBitmapMask {
                     uint64_t* IRS_RESTRICT words) noexcept {
       auto next = Probe(min);
       while (next < max) {
-        const auto offset = static_cast<size_t>(next - min);
+        const auto offset = static_cast<uint32_t>(next - min);
         words[offset / kBits] |= uint64_t{1} << (offset % kBits);
         next = _value = Advance();
       }
@@ -494,8 +494,8 @@ class RoaringRangeFillMask {
 
     static void SetRange(uint64_t* IRS_RESTRICT words, doc_id_t lo, doc_id_t hi,
                          doc_id_t base) noexcept {
-      const auto first = static_cast<size_t>(lo - base);
-      const auto last = static_cast<size_t>(hi - base) - 1;
+      const auto first = static_cast<uint32_t>(lo - base);
+      const auto last = static_cast<uint32_t>(hi - base) - 1;
       auto word = first / kBits;
       const auto end_word = last / kBits;
       const auto head = ~uint64_t{0} << (first % kBits);
@@ -536,7 +536,7 @@ size_t CountLive(Cursor& cursor, doc_id_t end = kEnd) {
       continue;
     }
     const auto stop = std::min(probe, end);
-    live += static_cast<size_t>(stop - doc);
+    live += static_cast<uint32_t>(stop - doc);
     doc = stop;
   }
   return live;

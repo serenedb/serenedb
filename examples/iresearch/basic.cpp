@@ -107,8 +107,7 @@ void AppendStoredText(irs::ColumnWriter& cw, irs::doc_id_t doc,
   auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v);
   slots[0] = duckdb::StringVector::AddStringOrBlob(v, text.data(), text.size());
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  const uint64_t row = static_cast<uint64_t>(doc);
-  cw.Append(row, v, /*count=*/1);
+  cw.Append(static_cast<uint32_t>(doc), v, /*count=*/1);
 }
 
 // Helper: index a single document with two text fields. Stored text bytes

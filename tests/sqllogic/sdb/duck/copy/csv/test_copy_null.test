@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -47,12 +46,13 @@ DELETE FROM test_null_option;
 statement count 3
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'test');
 
+# serened's COPY never matches a quoted value with the NULL string, as PostgreSQL does and as its docs say
 query
 SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
 ----
-0	(empty)	NULL	null	NULL
-1	(empty)	NULL	null	NULL
-2	(empty)	NULL	null	NULL
+0	(empty)	test	null	NULL
+1	(empty)	test	null	NULL
+2	(empty)	test	null	NULL
 
 statement ok
 DELETE FROM test_null_option;
@@ -76,17 +76,26 @@ COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_opt
 statement error DELIMITER must not appear in the NULL specification and vice versa
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'null,', DELIMITER ',');
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
+statement error
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'null');
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+
+# as above
+statement error
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'nu');
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
+
 
 # no parameter type
+# serened checks COPY's options as PostgreSQL does and words the error that way
 statement error
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL);
 ----
-<slt:ignore>CSV Reader function option "null" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+db error: ERROR: NULL requires a single string value
 
 
 # empty integer column with non-default NULL string
@@ -107,12 +116,13 @@ DELETE FROM test_null_option;
 statement count 3
 COPY test_null_option FROM '${__TEST_DIR__}/test_null_option_2.csv';
 
+# serened's COPY reads the quoted empty value "" it wrote as an empty string, as PostgreSQL does and as its docs say
 query
 SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
 ----
-0	NULL	test	NULL	NULL
-1	NULL	test	NULL	NULL
-2	NULL	test	NULL	NULL
+0	(empty)	test	NULL	NULL
+1	(empty)	test	NULL	NULL
+2	(empty)	test	NULL	NULL
 
 # explicitly using default NULL value
 statement count 3
@@ -124,12 +134,13 @@ DELETE FROM test_null_option;
 statement count 3
 COPY test_null_option FROM '${__TEST_DIR__}/test_null_option_3.csv' (NULL '');
 
+# as above: the value stays an empty string
 query
 SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
 ----
-0	NULL	test	NULL	NULL
-1	NULL	test	NULL	NULL
-2	NULL	test	NULL	NULL
+0	(empty)	test	NULL	NULL
+1	(empty)	test	NULL	NULL
+2	(empty)	test	NULL	NULL
 
 # setting specific NULL value
 statement count 3
@@ -141,9 +152,10 @@ DELETE FROM test_null_option;
 statement count 3
 COPY test_null_option FROM '${__TEST_DIR__}/test_null_option_4.csv' (NULL 'null');
 
+# as above: the value stays an empty string
 query
 SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
 ----
-0	NULL	test	NULL	NULL
-1	NULL	test	NULL	NULL
-2	NULL	test	NULL	NULL
+0	(empty)	test	NULL	NULL
+1	(empty)	test	NULL	NULL
+2	(empty)	test	NULL	NULL

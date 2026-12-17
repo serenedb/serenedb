@@ -70,6 +70,17 @@ def test_the_sample_files_convert_to_the_expected_files(conv, tmp_path):
     assert json.loads((tmp_path / "converted.json").read_text()) == json.loads((CASES / "converted.json").read_text())
 
 
+def test_data_sizes_keeps_a_data_file_whose_name_looks_like_a_glob(conv, tmp_path):
+    csv = tmp_path / "data" / "csv"
+    csv.mkdir(parents=True)
+    (csv / "[avalon]_daily-avg.csv").write_text("a\tb\n")
+    (csv / "n_daily-avg.csv").write_text("x\n")
+    assert conv.data_sizes(tmp_path, ["data/csv/[avalon]_daily-avg.csv"]) == {
+        "data/csv/n_daily-avg.csv": 2, "data/csv/[avalon]_daily-avg.csv": 4}
+    assert conv.data_sizes(tmp_path, ["data/csv/*.csv"]) == {
+        "data/csv/n_daily-avg.csv": 2, "data/csv/[avalon]_daily-avg.csv": 4}
+
+
 def test_an_import_without_references_places_the_expected_files_and_manifest(conv, tmp_path):
     root = tmp_path / "root"
     assert conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "work"),

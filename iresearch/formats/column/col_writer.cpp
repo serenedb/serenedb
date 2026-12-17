@@ -100,11 +100,11 @@ void ColWriter::SetFieldOptions(
   _field_options = field_options;
 }
 
-ColWriter::Column& ColWriter::AddColumn(field_id id, uint32_t parts) {
+void ColWriter::AddColumn(field_id id, uint32_t parts) {
   SDB_ASSERT(parts == 1 || (parts != 0 && !_deferred));
   const bool added = _by_id.try_emplace(id, _columns.size()).second;
   SDB_ASSERT(added);
-  return _columns.emplace_back(parts);
+  _columns.emplace_back(parts);
 }
 
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
@@ -118,10 +118,12 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
     SDB_ASSERT(existing.Type() == type && existing.Options() == options);
     return existing;
   }
-  auto& writer = AddColumn(id, 1).front().writer;
-  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type), options,
-                                          _deferred, 0);
-  return *writer;
+  auto writer = std::make_unique<ColumnWriter>(*this, id, std::move(type),
+                                               options, _deferred, 0);
+  AddColumn(id, 1);
+  auto& added = _columns.back().front().writer;
+  added = std::move(writer);
+  return *added;
 }
 
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
@@ -150,8 +152,6 @@ void ColWriter::CloseColumn(field_id id) {
   SDB_ASSERT(column.size() == 1);
   Close(column.front());
 }
-
-void ColWriter::PlanParts(field_id id, uint32_t parts) { AddColumn(id, parts); }
 
 ColWriter::Column& ColWriter::ColumnOf(field_id id) {
   const auto it = _by_id.find(id);

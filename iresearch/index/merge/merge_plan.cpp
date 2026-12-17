@@ -455,7 +455,7 @@ uint64_t MergePlan::AddColumns() {
       });
       continue;
     }
-    _col_writer->PlanParts(id, parts);
+    _col_writer->AddColumn(id, parts);
     for (uint32_t part = 0; part != parts; ++part) {
       MergeUnit unit{
         .kind = MergeUnitKind::ColumnCopy,

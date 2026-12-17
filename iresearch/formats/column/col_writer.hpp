@@ -104,7 +104,7 @@ class ColWriter final {
 
   void CloseColumn(field_id id);
 
-  void PlanParts(field_id id, uint32_t parts);
+  void AddColumn(field_id id, uint32_t parts);
 
   ColumnWriter& OpenColumnPart(field_id id, uint32_t part, uint64_t first_row,
                                duckdb::LogicalType type,
@@ -132,8 +132,6 @@ class ColWriter final {
   };
 
   using Column = absl::InlinedVector<ColumnEntry, 1>;
-
-  Column& AddColumn(field_id id, uint32_t parts);
 
   Column& ColumnOf(field_id id);
 

@@ -1,0 +1,139 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/buffer/temporary_file_information.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/storage_info.hpp>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "tests_shared.hpp"
+
+namespace {
+
+class TemporaryFilesTest : public TestBase {};
+
+std::shared_ptr<duckdb::DuckDB> OpenDatabase(const std::filesystem::path& dir) {
+  duckdb::DBConfig config;
+  config.options.temporary_directory = (dir / "temp").string();
+  return duckdb::DuckDB::CreateEmpty(&config);
+}
+
+void EvictAll(duckdb::BufferManager& buffer_manager) {
+  const auto limit = buffer_manager.GetMaxMemory();
+  buffer_manager.SetMemoryLimit(0);
+  buffer_manager.SetMemoryLimit(limit);
+}
+
+uint8_t PatternByte(uint64_t round, duckdb::idx_t offset) {
+  return static_cast<uint8_t>(round + offset / 4096);
+}
+
+}  // namespace
+
+TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
+  const auto uncompressed_file =
+    absl::StrCat("storage_", DEFAULT_BLOCK_ALLOC_SIZE, "-");
+
+  uint64_t compressed_blocks = 0;
+  for (uint64_t round = 0; round < 32; ++round) {
+    auto pinned = buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE,
+                                          buffer_manager.GetBlockSize(), false);
+    const std::span bytes{pinned.GetFileBuffer().InternalBuffer(),
+                          pinned.GetFileBuffer().AllocSize()};
+    for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
+      bytes[i] = PatternByte(round, i);
+    }
+    auto block = pinned.GetBlockHandle();
+    pinned.Destroy();
+    EvictAll(buffer_manager);
+
+    const auto files = buffer_manager.GetTemporaryFiles();
+    ASSERT_EQ(files.size(), 1U);
+    if (!absl::StrContains(files[0].path, uncompressed_file)) {
+      ++compressed_blocks;
+      auto handle =
+        fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_READ);
+      duckdb::idx_t payload = 0;
+      handle->Read(&payload, sizeof(payload), 0);
+      EXPECT_EQ(handle->GetFileSize(), sizeof(payload) + payload);
+    }
+
+    auto reloaded = buffer_manager.Pin(block);
+    const auto* reloaded_bytes = reloaded.GetFileBuffer().InternalBuffer();
+    ASSERT_EQ(reloaded.GetFileBuffer().AllocSize(), bytes.size());
+    for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
+      ASSERT_EQ(reloaded_bytes[i], PatternByte(round, i)) << i;
+    }
+  }
+  EXPECT_GT(compressed_blocks, 0U);
+}
+
+TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  duckdb::MemoryFileSystem memory_files{*db->instance};
+  const std::string path = "memory://compacted";
+  std::vector<uint8_t> data(40000);
+  for (size_t i = 0; i < data.size(); ++i) {
+    data[i] = static_cast<uint8_t>(i * 31 + 7);
+  }
+  {
+    auto writer = memory_files.OpenFileWriter(path);
+    const auto window = writer->Window();
+    ASSERT_GE(window.size, data.size());
+    std::memcpy(window.data, data.data(), data.size());
+    writer->Commit(data.size(), 0);
+    writer->Close();
+  }
+  memory_files.Compact({path});
+  EvictAll(buffer_manager);
+
+  std::vector<duckdb::TemporaryFileInformation> block_files;
+  for (auto& file : buffer_manager.GetTemporaryFiles()) {
+    if (absl::EndsWith(file.path, ".block")) {
+      block_files.push_back(std::move(file));
+    }
+  }
+  ASSERT_EQ(block_files.size(), 1U);
+  EXPECT_EQ(block_files[0].size, 3 * sizeof(duckdb::idx_t) +
+                                   duckdb::Storage::DEFAULT_BLOCK_HEADER_SIZE +
+                                   data.size());
+
+  auto handle = memory_files.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
+  std::vector<uint8_t> read(data.size());
+  handle->Read(read.data(), read.size(), 0);
+  EXPECT_EQ(read, data);
+}

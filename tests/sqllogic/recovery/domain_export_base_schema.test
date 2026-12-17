@@ -54,4 +54,5 @@ DROP TYPE dxb_s.dxb_pair
 ----
 db error: ERROR: cannot drop type dxb_s.dxb_pair because other objects depend on it
 DETAIL: type dxb_p depends on type dxb_s.dxb_pair
+column p of table dxb_t depends on type dxb_p
 HINT: Use DROP ... CASCADE to drop the dependent objects too.

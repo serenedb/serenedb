@@ -68,7 +68,7 @@ USE dcd_dst_${__DATABASE__};
 
 
 query
-SELECT id, v, m, (p).x AS x, (p).y AS y FROM dcd_t ORDER BY id;
+SELECT id, v, m::text AS m, (p).x AS x, (p).y AS y FROM dcd_t ORDER BY id;
 ----
 id	v	m	x	y
 1	5	happy	1	a

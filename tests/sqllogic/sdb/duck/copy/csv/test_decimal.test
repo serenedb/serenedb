@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -16,19 +15,21 @@ select typeof (col_a) FROM '${TEST_RESOURCES}/duckdb/data/csv/decimal.csv'
 DOUBLE
 
 # By Default our decimal is (18,3)
+# serened's DECIMAL without a width is DECIMAL(38,10), as its docs say; DuckDB's is DECIMAL(18,3)
 query
 SELECT * FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/decimal.csv',
     columns = {'col_a': 'DECIMAL'});
 ----
-3.522
+3.5215257120
 
+# as above
 query
 SELECT typeof(col_a) FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/decimal.csv',
     columns = {'col_a': 'DECIMAL'});
 ----
-DECIMAL(18,3)
+DECIMAL(38,10)
 
 # We can define our decimal as (18,15)
 query
@@ -45,12 +46,13 @@ SELECT typeof(col_a) FROM read_csv(
 ----
 DECIMAL(18,15)
 
+# serened's DECIMAL without a width is DECIMAL(38,10), as above
 query
 SELECT typeof(col_a) FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/decimal.csv',
      auto_type_candidates=['NULL', 'DECIMAL', 'VARCHAR']);
 ----
-DECIMAL(18,3)
+DECIMAL(38,10)
 
 # If we have multiple decimal values being defined, it defaults to the last one here
 query

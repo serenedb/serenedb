@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -24,11 +23,13 @@ statement ok
 insert into t2 values (3,4);
 
 # Create CSV files
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-copy t1 to '${__TEST_DIR__}/null_glob_reorder_1.csv';
+copy t1 to '${__TEST_DIR__}/null_glob_reorder_1.csv' (HEADER);
 
+# as above
 statement ok
-copy t2  to '${__TEST_DIR__}/null_glob_reorder_2.csv';
+copy t2  to '${__TEST_DIR__}/null_glob_reorder_2.csv' (HEADER);
 
 # Scan should work
 query

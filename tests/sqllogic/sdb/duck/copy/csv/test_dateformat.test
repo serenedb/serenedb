@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -127,29 +126,33 @@ SELECT d FROM read_csv('${__TEST_DIR__}/iso_dates.csv', columns={'d': 'DATE'}, d
 statement ok
 COPY (SELECT TIMESTAMP_NS '2024-01-02 03:04:05.123456789' AS ns, TIMESTAMP_MS '2024-01-02 03:04:05.123' AS ms, TIMESTAMP_S '2024-01-02 03:04:05' AS s, TIMESTAMP '2024-01-02 03:04:05' AS us) TO '${__TEST_DIR__}/timestamp_kinds.csv' (HEADER 0, TIMESTAMPFORMAT '%Y%m%d %H%M%S')
 
+# serened applies the timestamp format to TIMESTAMP_NS, TIMESTAMP_MS and TIMESTAMP_S too, as DuckDB's own test expects
 query
 SELECT replace(content, chr(10), '|') FROM read_text('${__TEST_DIR__}/timestamp_kinds.csv')
 ----
-2024-01-02 03:04:05.123456789,2024-01-02 03:04:05.123,2024-01-02 03:04:05,20240102 030405|
+20240102 030405,20240102 030405,20240102 030405,20240102 030405|
 
 # 'iso' and 'auto' mean the same for every format, on reading and on writing, for dates and for timestamps
 statement ok
 COPY (SELECT DATE '2024-01-02' AS d, TIMESTAMP '2024-01-02 03:04:05' AS t) TO '${__TEST_DIR__}/iso_both.csv' (HEADER 0, DATEFORMAT 'iso', TIMESTAMPFORMAT 'iso')
 
+# serened writes a date in the ISO format for DATEFORMAT 'iso', as DuckDB's own test expects
 query
 SELECT replace(content, chr(10), '|') FROM read_text('${__TEST_DIR__}/iso_both.csv')
 ----
-iso,2024-01-02T03:04:05.000000Z|
+2024-01-02,2024-01-02T03:04:05.000000Z|
 
+# serened reads that date back with DATEFORMAT 'iso', and TIMESTAMPFORMAT 'iso' reads a TIMESTAMP, as DuckDB's own test expects
 query
 SELECT d, t FROM read_csv('${__TEST_DIR__}/iso_both.csv', header = false, names = ['d', 't'], dateformat = 'iso', timestampformat = 'iso')
 ----
-1900-01-01	2024-01-02 03:04:05+00
+2024-01-02	2024-01-02 03:04:05
 
 statement ok
 COPY (SELECT DATE '2024-01-02' AS d) TO '${__TEST_DIR__}/iso_date.json' (DATEFORMAT 'iso')
 
+# serened writes the date of a JSON file in the ISO format for DATEFORMAT 'iso' too, as DuckDB's own test expects
 query
 SELECT d FROM read_json('${__TEST_DIR__}/iso_date.json', dateformat = 'auto')
 ----
-iso
+2024-01-02

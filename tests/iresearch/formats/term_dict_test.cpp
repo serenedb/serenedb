@@ -591,9 +591,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       docs.push_back(irs::doc_limits::min() + meta.doc_delta);
       return docs;
     }
-    auto it = _reader->Postings().Postings(reader.meta().index_features,
-                                           irs::IndexFeatures::None, meta,
-                                           reader.HasScoreBounds());
+    auto it = tests::PostingsOf(reader, meta);
     irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
     while (const auto n = it->NextDocs(buffer, nullptr)) {
       docs.insert(docs.end(), buffer, buffer + n);

@@ -154,6 +154,17 @@ inline std::unique_ptr<PostingsCursor> Docs(
   return std::make_unique<PostingsCursor>(std::move(postings), features);
 }
 
+inline irs::TermPostings::ptr PostingsOf(const irs::PostingsReader& reader,
+                                         irs::IndexFeatures field_features,
+                                         irs::IndexFeatures features,
+                                         const irs::PostingMeta& meta,
+                                         bool has_score_bounds) {
+  auto cursor = irs::PostingsReader::Open(reader.Handles(), field_features,
+                                          features, has_score_bounds);
+  cursor->Reset(meta);
+  return cursor;
+}
+
 inline irs::TermPostings::ptr PostingsOf(
   const irs::TermReader& field, const irs::PostingMeta& meta,
   irs::IndexFeatures features = irs::IndexFeatures::None) {

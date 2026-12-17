@@ -62,7 +62,8 @@ std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
   if (!Settings::Get<EnableExternalAccessSetting>(context)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("Attaching ClickHouse databases is disabled through configuration"));
+      ERR_MSG(
+        "Attaching ClickHouse databases is disabled through configuration"));
   }
   std::string secret;
   std::optional<std::string> database;
@@ -76,8 +77,9 @@ std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
     } else if (name == "secure") {
       secure = value.GetValue<bool>();
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
-                      ERR_MSG("Unrecognized option for ClickHouse attach: ", key));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
+        ERR_MSG("Unrecognized option for ClickHouse attach: ", key));
     }
   }
   ClickHouseConnectionParams params;

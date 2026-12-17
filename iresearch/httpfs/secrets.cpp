@@ -107,10 +107,10 @@ duckdb::Value OptionsToStruct(const duckdb::CreateSecretInput& input) {
 void SetBoolean(duckdb::KeyValueSecret& secret, const std::string& name,
                 const duckdb::Value& value) {
   if (value.type() != duckdb::LogicalType::BOOLEAN) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("Invalid type passed to secret option: '", name,
-                            "', found '", value.type().ToString(),
-                            "', expected: 'BOOLEAN'"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Invalid type passed to secret option: '", name, "', found '",
+              value.type().ToString(), "', expected: 'BOOLEAN'"));
   }
   secret.secret_map[duckdb::Identifier{name}] =
     duckdb::Value::BOOLEAN(value.GetValue<bool>());
@@ -195,8 +195,9 @@ std::unique_ptr<duckdb::BaseSecret> CreateFromConfig(
     if (!ApplyCommon(input, *secret, name, value)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Unknown named parameter passed to CreateSecretFunctionInternal: ",
-                name));
+        ERR_MSG(
+          "Unknown named parameter passed to CreateSecretFunctionInternal: ",
+          name));
     }
   }
   return secret;
@@ -290,11 +291,10 @@ std::unique_ptr<duckdb::BaseSecret> CreateFromChain(
     refreshing = false;
   } else if (!refresh.empty() && refresh != "auto" && refresh != "true" &&
              refresh != "on" && refresh != "1") {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Unknown REFRESH value '", refresh_text,
-              "' for a credential_chain secret: expected 'auto' "
-              "('true'/'on'/'1') or 'none' ('false'/'off'/'0')"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Unknown REFRESH value '", refresh_text,
+                            "' for a credential_chain secret: expected 'auto' "
+                            "('true'/'on'/'1') or 'none' ('false'/'off'/'0')"));
   }
   if (options.region.empty()) {
     options.region = aws::ResolveRegion(options.profile);
@@ -364,8 +364,9 @@ std::unique_ptr<duckdb::BaseSecret> CreateGcsChain(
     if (!ApplyCommon(input, *secret, name, value)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Unknown named parameter passed to CreateSecretFunctionInternal: ",
-                name));
+        ERR_MSG(
+          "Unknown named parameter passed to CreateSecretFunctionInternal: ",
+          name));
     }
   }
   return secret;
@@ -380,9 +381,9 @@ std::unique_ptr<duckdb::BaseSecret> CreateGoogle(
   auto require = [&](std::string_view name, std::string_view label) {
     auto value = Parameter(input, name);
     if (value.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG(label, " provider requires '", name,
-                              "' parameter"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(label, " provider requires '", name, "' parameter"));
     }
     return value;
   };

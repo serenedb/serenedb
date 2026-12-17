@@ -495,9 +495,9 @@ std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
     Item(items.back(), proxy);
   }
   if (items.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("The Azure credential chain '", chain,
-                            "' names no provider"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The Azure credential chain '", chain, "' names no provider"));
   }
   auto name = absl::StrJoin(items, ";");
   return Shared(absl::StrCat("chain\n", name), proxy, [&] {

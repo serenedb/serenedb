@@ -367,11 +367,11 @@ void CheckValues(Vector& vector, idx_t count, int64_t low, int64_t high,
     }
     const auto value = values[index];
     if (!value.IsFinite() || Raw(value) < low || Raw(value) > high) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                      ERR_MSG(vector.GetType().ToString(), " value ",
-                              Show(value).ToString(),
-                              " is outside the range of the ClickHouse ",
-                              clickhouse_type, " type"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG(vector.GetType().ToString(), " value ", Show(value).ToString(),
+                " is outside the range of the ClickHouse ", clickhouse_type,
+                " type"));
     }
   }
 }

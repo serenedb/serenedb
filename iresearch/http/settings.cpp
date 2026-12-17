@@ -45,9 +45,9 @@ void ParseProxy(std::string_view value, Proxy& proxy) {
   if (value.find(':', colon + 1) != std::string_view::npos ||
       !absl::SimpleAtoi(value.substr(colon + 1), &port) || port == 0 ||
       port > 65535) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Failed to parse http_proxy '", value,
-                            "' into a host and port"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Failed to parse http_proxy '", value, "' into a host and port"));
   }
   proxy.port = static_cast<uint16_t>(port);
 }
@@ -94,10 +94,10 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
     for (const auto& child : duckdb::MapValue::GetChildren(headers)) {
       const auto& pair = duckdb::StructValue::GetChildren(child);
       if (pair[1].IsNull()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("extra_http_headers value for \"",
-                                pair[0].GetValue<std::string>(),
-                                "\" must not be NULL"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("extra_http_headers value for \"",
+                  pair[0].GetValue<std::string>(), "\" must not be NULL"));
       }
       options.extra_headers.emplace_back(pair[0].GetValue<std::string>(),
                                          pair[1].GetValue<std::string>());

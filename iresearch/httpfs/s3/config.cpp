@@ -719,8 +719,9 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
     auto base = input.substr(path);
     for (size_t i = 0; i < base.size(); ++i) {
       if (base[i] == '\\') {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("S3 endpoint paths cannot contain backslashes"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("S3 endpoint paths cannot contain backslashes"));
       }
       if (base[i] == '%' &&
           (i + 2 >= base.size() ||
@@ -928,8 +929,9 @@ Version ParseVersion(VersionKind kind, std::string_view value) {
                           static_cast<unsigned char>(c));
                       }) ||
       !absl::SimpleAtoi(value, &generation) || generation == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("gcs_generation must be a positive uint64 decimal"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("gcs_generation must be a positive uint64 decimal"));
   }
   return {kind, absl::StrCat(generation)};
 }

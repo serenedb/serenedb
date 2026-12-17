@@ -60,7 +60,8 @@ std::unique_ptr<BaseSecret> CreateSecret(ClientContext&,
     if (option == std::end(kOptions)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("Unknown named parameter for a ClickHouse secret: '", name, "'"));
+        ERR_MSG("Unknown named parameter for a ClickHouse secret: '", name,
+                "'"));
     }
     result->secret_map[Identifier{std::string{option->option}}] =
       value.ToString();

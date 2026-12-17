@@ -615,11 +615,11 @@ std::optional<Credentials> FromProfile(const Files& files,
   }
   auto external = files.Get(profile, "external_id");
   if (!external.empty() && !external_override.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Ambiguous external id. external_id '", external,
-                            "' defined in profile '", profile,
-                            "'. external_id '", external_override,
-                            "' defined in secret statement"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Ambiguous external id. external_id '", external,
+              "' defined in profile '", profile, "'. external_id '",
+              external_override, "' defined in secret statement"));
   }
   if (role.empty()) {
     role = role_override;

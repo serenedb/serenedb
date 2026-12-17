@@ -283,10 +283,10 @@ S3Store::S3Store(Config config, std::string bucket, http::Options options,
                               "\" and \"", name, "\" differ only by case"));
     }
     if (auto owned = Owned(name, kind)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Configured S3 header \"", name,
-                              "\" conflicts with HTTPFS-owned header \"",
-                              *owned, "\""));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Configured S3 header \"", name,
+                "\" conflicts with HTTPFS-owned header \"", *owned, "\""));
     }
   }
   if (_config->refresh) {

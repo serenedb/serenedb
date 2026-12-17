@@ -87,9 +87,8 @@ bool Store::Directory(std::string_view, const http::Headers&) const {
 }
 
 void Store::Unsupported(std::string_view what) const {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG(what, " is not supported for '", Display({}), "'"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(what, " is not supported for '", Display({}), "'"));
 }
 
 void Store::List(std::string_view, bool, std::string_view, uint32_t,

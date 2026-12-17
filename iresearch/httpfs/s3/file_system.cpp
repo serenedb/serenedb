@@ -229,11 +229,10 @@ void S3FileSystem::CopyFile(const std::string& source,
                             const std::string& target,
                             duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!CanHandleFile(target)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(GetName(), ": CopyFile copies \"", source,
-              "\" only to an object of the same store, not to \"", target,
-              "\""));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(GetName(), ": CopyFile copies \"", source,
+                            "\" only to an object of the same store, not to \"",
+                            target, "\""));
   }
   Forget(target);
   auto [object, store] = Open(target, opener);

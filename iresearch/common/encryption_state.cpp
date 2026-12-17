@@ -98,15 +98,7 @@ std::unique_ptr<CryptoHashState> EncryptionUtil::CreateHashState(CryptoHashFunct
 	return std::make_unique<EncryptionUtilCryptoHashState>(*this, function);
 }
 
-void EncryptionUtil::Hmac(CryptoHashFunction, const_data_ptr_t, idx_t, const_data_ptr_t, idx_t, data_ptr_t) const {
-	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("EncryptionUtil does not implement HMAC"));
-}
-
 bool EncryptionUtil::SupportsHash(CryptoHashFunction) const {
-	return false;
-}
-
-bool EncryptionUtil::SupportsHmac(CryptoHashFunction) const {
 	return false;
 }
 

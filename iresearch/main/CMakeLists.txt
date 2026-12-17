@@ -1,4 +1,3 @@
-add_subdirectory(http)
 add_subdirectory(profiler)
 add_subdirectory(secret)
 add_subdirectory(settings)

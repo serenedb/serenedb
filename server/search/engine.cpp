@@ -29,40 +29,39 @@
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/transaction.h"
-#include "runtime/runtime.h"
 #include "search/store.h"
 #include "search/task.h"
 #include "search/wal_recovery.h"
 #include "server/utils/lifecycle.h"
-#include "server/utils/number_of_cores.h"
 
 namespace sdb::search {
 
 int SearchEngine::DefaultConcurrentCompactions() noexcept {
-  return std::max<int>(1, static_cast<int>(CountLogicalCores()) / 4 - 1);
+  return std::max<int>(1, static_cast<int>(irs::CountLogicalCores()) / 4 - 1);
 }
 
 uint32_t SearchEngine::MaxAnnBuildWorkers() noexcept {
-  return static_cast<uint32_t>(std::max<int64_t>(1, CountLogicalCores()));
+  return static_cast<uint32_t>(std::max<int64_t>(1, irs::CountLogicalCores()));
 }
 
 const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
-SearchEngine::SearchEngine(Runtime& runtime)
+SearchEngine::SearchEngine(irs::Runtime& runtime)
   : _runtime{runtime},
     _build_workers{
-      .scheduler = duckdb::TaskScheduler::GetScheduler(
-        irs::DuckDBEngine::Instance().instance()),
+      .scheduler =
+        duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
       .account = runtime.Background().Account(),
       .queue = duckdb::TaskSchedulerType::ASYNC,
       .width = MaxAnnWorkersPerBuild(),

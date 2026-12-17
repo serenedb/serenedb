@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3069
 show-column-names false
 
 # description: Test large CREATE TABLE AS statements
@@ -20,8 +19,9 @@ SELECT COUNT(*), SUM(i) FROM integers2
 ----
 1000000	499999500000
 
+# ORDER BY i gives both engines these rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM integers2 LIMIT 5
+SELECT * FROM integers2 ORDER BY i LIMIT 5
 ----
 0
 1
@@ -29,8 +29,9 @@ SELECT * FROM integers2 LIMIT 5
 3
 4
 
+# as above
 query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 77777
+SELECT * FROM integers2 ORDER BY i LIMIT 5 OFFSET 77777
 ----
 77777
 77778
@@ -42,8 +43,9 @@ SELECT * FROM integers2 LIMIT 5 OFFSET 77777
 statement count 1000000
 INSERT INTO integers2 SELECT i + 1000000 FROM integers;
 
+# as above
 query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 1000000
+SELECT * FROM integers2 ORDER BY i LIMIT 5 OFFSET 1000000
 ----
 1000000
 1000001
@@ -51,8 +53,9 @@ SELECT * FROM integers2 LIMIT 5 OFFSET 1000000
 1000003
 1000004
 
+# as above
 query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 1077777
+SELECT * FROM integers2 ORDER BY i LIMIT 5 OFFSET 1077777
 ----
 1077777
 1077778

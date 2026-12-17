@@ -35,7 +35,6 @@ public:
 	PostgresTableEntry &table;
 	PostgresCopyState copy_state;
 	DataChunk insert_chunk;
-	DataChunk varchar_chunk;
 	std::string update_sql;
 	std::string update_table_name;
 	idx_t update_count;
@@ -142,7 +141,7 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 		                       gstate.update_table_name, column_names);
 		gstate.copy_is_active = true;
 	}
-	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk, gstate.varchar_chunk);
+	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk);
 	if (!keep_copy_alive) {
 		gstate.FinishCopyTo(connection);
 	}

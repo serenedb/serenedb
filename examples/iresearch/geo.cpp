@@ -30,8 +30,8 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
 #include <memory>
 #include <string>
@@ -55,11 +55,9 @@
 namespace {
 
 // Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() brackets Initialize / Shutdown on the
-// process-wide irs::DuckDBEngine; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+// and the buffer manager. main() holds the process-wide
+// irs::Runtime; this helper just hands out a reference.
+duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 // Stored-geometry column id. The geo filter reads this column back to
 // re-check each candidate (S2 cells are an approximation).
@@ -255,10 +253,9 @@ void PrintHits(std::string_view label, const std::vector<std::string>& hits) {
 
 int GeoMain() {
   // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
-  auto& engine = irs::DuckDBEngine::Instance();
-  engine.Initialize();
+  irs::Runtime runtime;
 
-  // Nested scope so the reader destructs before DuckDBEngine::Shutdown tears
+  // Nested scope so the reader destructs before the runtime tears
   // down the duckdb::DuckDB it was dispatching through.
   {
     auto docs = ParseCorpus(kCorpus);
@@ -335,6 +332,5 @@ int GeoMain() {
     }
   }
 
-  engine.Shutdown();
   return 0;
 }

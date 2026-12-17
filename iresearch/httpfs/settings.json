@@ -28,7 +28,7 @@
   },
   {
     "name": "enable_curl_server_cert_verification",
-    "description": "Enable server side certificate verification for CURL backend.",
+    "description": "Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.",
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
@@ -44,7 +44,7 @@
   },
   {
     "name": "enable_server_cert_verification",
-    "description": "Enable server side certificate verification.",
+    "description": "Has no effect; enable_curl_server_cert_verification turns certificate verification off.",
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "false",
@@ -86,6 +86,14 @@
     "superuser_read": true
   },
   {
+    "name": "hf_endpoint",
+    "description": "Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "superuser_read": true
+  },
+  {
     "name": "hf_max_per_page",
     "description": "Debug option to limit number of items returned in list requests",
     "type": "UBIGINT",
@@ -95,7 +103,7 @@
   },
   {
     "name": "http_connect_timeout_ms",
-    "description": "How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds); never longer than http_timeout",
+    "description": "How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds), 0 for no limit; never longer than http_timeout",
     "type": "UBIGINT",
     "default_scope": "local",
     "default_function": true,
@@ -135,7 +143,7 @@
   },
   {
     "name": "http_timeout",
-    "description": "HTTP timeout read/write/connection/retry (in seconds); a ranged read fails after this many seconds plus one per MiB it asks for",
+    "description": "HTTP timeout read/write/connection/retry (in seconds), 0 for none; a ranged read fails after this many seconds plus one per MiB it asks for",
     "type": "UBIGINT",
     "default_scope": "local",
     "default_function": true,
@@ -143,13 +151,10 @@
   },
   {
     "name": "httpfs_connection_caching",
-    "description": "Enable connection caching for HTTP requests",
+    "description": "Keep HTTP connections open between requests to the same server; off, every request opens its own connection.",
     "type": "BOOLEAN",
     "scope": "global",
     "default_value": "true",
-    "on_callbacks": [
-      "set"
-    ],
     "superuser_read": true
   },
   {
@@ -182,6 +187,17 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "s3_enable_deprecated_url_parameters",
+    "description": "Enable deprecated S3 URL parameters. NULL disables them by default; false permanently disables them for this database instance.",
+    "type": "BOOLEAN",
+    "scope": "global",
+    "default_value": null,
+    "on_callbacks": [
+      "set"
+    ],
     "superuser_read": true
   },
   {

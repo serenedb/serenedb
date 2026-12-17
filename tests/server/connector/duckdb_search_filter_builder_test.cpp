@@ -37,6 +37,7 @@
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
 #include <iresearch/parser/parser.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -77,7 +78,6 @@
 #include "connector/scan/scan_function.h"
 #include "connector/search_filter_builder.hpp"
 #include "gtest/gtest.h"
-#include "pg/types/logical.h"
 #include "query/config.h"
 
 namespace {
@@ -1270,7 +1270,7 @@ void AddInetTerm(BoolTarget target, irs::bstring term) {
 }
 
 std::vector<ColumnSpec> InetColumns() {
-  return {{.id = 1, .type = sdb::pg::INET(), .name = "ip"}};
+  return {{.id = 1, .type = irs::pg::INET(), .name = "ip"}};
 }
 
 constexpr auto kIncl = irs::BoundType::Inclusive;

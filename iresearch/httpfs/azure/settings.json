@@ -1,0 +1,106 @@
+[
+  {
+    "name": "azure_account_name",
+    "description": "Azure account name, when set, the extension will attempt to automatically detect credentials",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_context_caching",
+    "description": "Has no effect.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "azure_credential_chain",
+    "description": "Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_endpoint",
+    "description": "Override the azure endpoint for when the Azure credential providers are used.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "blob.core.windows.net",
+    "superuser_read": true
+  },
+  {
+    "name": "azure_http_proxy",
+    "description": "Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_http_stats",
+    "description": "Include http info from the Azure Storage in the explain analyze statement.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "azure_proxy_password",
+    "description": "Http proxy password if needed.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_proxy_user_name",
+    "description": "Http proxy user name if needed.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_read_buffer_size",
+    "description": "Size of the read buffer.",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_storage_connection_string",
+    "description": "Azure connection string, used for authenticating and configuring azure requests",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_write_block_size",
+    "description": "Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 x azure_write_block_size bytes.",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_write_blocks_in_flight",
+    "description": "Blocks of one blob write staged at the same time, on the async threads; 1 stages each block from the write that fills it.",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  },
+  {
+    "name": "azure_write_staged_blocks_per_commit",
+    "description": "Number of blocks staged before an intermediate CommitBlockList. 0 (default) disables intermediate commits; the full block list is committed on close. Non-zero values make partial writes visible sooner at the cost of extra commit RPCs. Does not affect the 50,000-block blob limit; increase azure_write_block_size for that.",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_function": true,
+    "superuser_read": true
+  }
+]

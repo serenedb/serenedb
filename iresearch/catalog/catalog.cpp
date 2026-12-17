@@ -1547,9 +1547,16 @@ std::vector<std::reference_wrapper<SchemaCatalogEntry>> Catalog::GetSchemas(Clie
 	return GetSchemas(retriever, catalog_name);
 }
 
+static bool HoldsAny(Catalog &catalog, std::initializer_list<CatalogType> types) {
+	return types.size() == 0 || absl::c_any_of(types, [&](CatalogType type) {
+		       return catalog.CatalogTypeLookupRule(type) != CatalogLookupBehavior::NEVER_LOOKUP;
+	       });
+}
+
 std::vector<std::reference_wrapper<SchemaCatalogEntry>>
 Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidden,
-                       const std::function<bool(AttachedDatabase &)> &needs_database) {
+                       const std::function<bool(AttachedDatabase &)> &needs_database,
+                       std::initializer_list<CatalogType> listed) {
 	auto &context = retriever.GetContext();
 	std::vector<std::reference_wrapper<SchemaCatalogEntry>> result;
 
@@ -1571,6 +1578,9 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		std::vector<std::reference_wrapper<SchemaCatalogEntry>> new_schemas;
 		try {
 			auto &db = meta_transaction.UseDatabase(database);
+			if (!HoldsAny(db.GetCatalog(), listed)) {
+				continue;
+			}
 			new_schemas = db.GetCatalog().GetSchemas(context);
 		} catch (const irs::SqlException &ex) {
 			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
@@ -1662,7 +1672,7 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 std::vector<std::reference_wrapper<CatalogEntry>> Catalog::GetAllEntries(const CatalogEntryRetriever &retriever,
                                                        CatalogType catalog_type) {
 	std::vector<std::reference_wrapper<CatalogEntry>> result;
-	auto schemas = GetAllSchemas(retriever);
+	auto schemas = GetAllSchemas(retriever, false, nullptr, {catalog_type});
 	for (const auto &schema_ref : schemas) {
 		ScanListedEntries(retriever, schema_ref.get(), catalog_type,
 		                  [&](CatalogEntry &entry) { result.push_back(entry); });

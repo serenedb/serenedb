@@ -339,14 +339,18 @@ void Executor::CancelTasks() {
 		result_buffer.reset();
 	}
 	reference_map_t<Task, std::shared_ptr<Task>> to_destroy;
+	reference_map_t<Task, std::shared_ptr<Task>> early_to_destroy;
 	{
 		absl::MutexLock elock(executor_lock);
 		// mark the query as cancelled so tasks will early-out
 		cancelled = true;
 		to_destroy = std::move(to_be_rescheduled_tasks);
 		to_be_rescheduled_tasks.clear();
+		early_to_destroy = std::move(rescheduled_early);
+		rescheduled_early.clear();
 	}
 	to_destroy.clear();
+	early_to_destroy.clear();
 	std::shared_ptr<Task> inline_to_destroy;
 	{
 		absl::MutexLock slot_lock(inline_task_lock);
@@ -387,6 +391,7 @@ void Executor::CancelTasks() {
 		pipelines.clear();
 		root_pipelines.clear();
 		to_be_rescheduled_tasks.clear();
+		rescheduled_early.clear();
 		events.clear();
 	}
 	for (auto &pipeline : finished) {
@@ -484,26 +489,29 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 }
 
 void Executor::RescheduleTask(std::shared_ptr<Task> &task_p) {
-	// This function will spin lock until the task provided is added to the to_be_rescheduled_tasks
-	while (true) {
-		absl::MutexLock l(executor_lock);
-		if (cancelled) {
-			return;
-		}
-		auto entry = to_be_rescheduled_tasks.find(*task_p);
-		if (entry != to_be_rescheduled_tasks.end()) {
-			auto &scheduler = TaskScheduler::GetScheduler(context);
-			to_be_rescheduled_tasks.erase(*task_p);
-			scheduler.ScheduleConcurrentTask(GetToken(), task_p);
-			SignalTaskRescheduled(l);
-			break;
-		}
+	absl::MutexLock l(executor_lock);
+	if (cancelled) {
+		return;
 	}
+	auto entry = to_be_rescheduled_tasks.find(*task_p);
+	if (entry == to_be_rescheduled_tasks.end()) {
+		auto &task_ref = *task_p;
+		rescheduled_early.emplace(task_ref, task_p);
+		return;
+	}
+	to_be_rescheduled_tasks.erase(entry);
+	TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(), task_p);
+	SignalTaskRescheduled(l);
 }
 
 void Executor::AddToBeRescheduled(std::shared_ptr<Task> &task_p) {
 	absl::MutexLock l(executor_lock);
 	if (cancelled) {
+		return;
+	}
+	if (rescheduled_early.erase(*task_p) != 0) {
+		TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(), task_p);
+		SignalTaskRescheduled(l);
 		return;
 	}
 	if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
@@ -632,7 +640,10 @@ void Executor::FailExecution() {
 
 QueryResultState Executor::FinishExecution() {
 	D_ASSERT(!task);
+	reference_map_t<Task, std::shared_ptr<Task>> early_to_destroy;
 	absl::MutexLock elock(executor_lock);
+	early_to_destroy = std::move(rescheduled_early);
+	rescheduled_early.clear();
 	if (progress_verifier && !HasError()) {
 		auto progress_error = progress_verifier->Finalize(pipelines);
 		if (!progress_error.empty()) {
@@ -668,6 +679,7 @@ void Executor::Reset() {
 	pipelines.clear();
 	events.clear();
 	to_be_rescheduled_tasks.clear();
+	rescheduled_early.clear();
 	execution_result = QueryResultState::NOT_READY;
 }
 

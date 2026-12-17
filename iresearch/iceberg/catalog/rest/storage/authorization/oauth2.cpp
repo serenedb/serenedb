@@ -104,7 +104,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
                                                                      const OAuth2Credentials &credentials,
                                                                      const std::string &uri, const std::string &scope) {
 	std::string post_data;
-	HTTPHeaders headers(*context.db);
+	irs::http::HeaderMap headers;
 	// Forward user-supplied headers (e.g. `Polaris-Realm` for multi-tenant Polaris catalogs, see
 	// issue #978) before the service headers so the latter always take precedence.
 	for (auto &entry : credentials.extra_http_headers) {
@@ -136,10 +136,10 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported OAuth2 credentials grant type"));
 	}
 
-	std::unique_ptr<HTTPResponse> response;
+	irs::http::Response response;
 	try {
 		auto endpoint_builder = IRCEndpointBuilder::FromURL(uri);
-		response = APIUtils::Request(RequestType::POST_REQUEST, context, endpoint_builder, headers, post_data);
+		response = APIUtils::Request(irs::http::Method::Post, context, endpoint_builder, headers, post_data);
 	} catch (std::exception &ex) {
 		// Only catch actual transport/network errors (not HTTP errors)
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
@@ -147,10 +147,10 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 	}
 
 	// Check HTTP status code
-	if (response->status >= HTTPStatusCode::OK_200 && response->status < HTTPStatusCode::MultipleChoices_300) {
+	if (response.status >= 200 && response.status < 300) {
 		// Success: Parse OAuthTokenResponse
 		JSONParseError parse_error;
-		auto doc = JSONDocument::TryParse(response->body.c_str(), response->body.size(), parse_error);
+		auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
 		if (!doc) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
 			                ERR_MSG("Could not get token from ", uri, ": server returned invalid JSON"));
@@ -166,11 +166,11 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		}
 
 		return token_response;
-	} else if (response->status >= HTTPStatusCode::BadRequest_400 &&
-	           response->status < HTTPStatusCode::InternalServerError_500) {
+	} else if (response.status >= 400 &&
+	           response.status < 500) {
 		// Client error: Try to parse OAuth2 error response (RFC 6749 Section 5.2)
 		JSONParseError parse_error;
-		auto doc = JSONDocument::TryParse(response->body.c_str(), response->body.size(), parse_error);
+		auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
 		if (doc) {
 			auto root = doc->GetRoot();
 			try {
@@ -179,7 +179,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 				const auto &error_uri = oauth_error.error_uri;
 				THROW_SQL_ERROR(
 				    ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-				    ERR_MSG("OAuth2 token request failed (", magic_enum::enum_name(response->status),
+				    ERR_MSG("OAuth2 token request failed (", magic_enum::enum_name(ToHTTPStatusCode(response.status)),
 				            "): ", oauth_error._error, description ? " - " : "",
 				            description ? std::string_view {*description} : std::string_view {}, error_uri ? " (see " : "",
 				            error_uri ? std::string_view {*error_uri} : std::string_view {}, error_uri ? ")" : ""));
@@ -192,13 +192,14 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		}
 		// Generic client error
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-		                ERR_MSG("Could not get token from ", uri, ": HTTP ", magic_enum::enum_name(response->status),
-		                        " - ", response->body));
+		                ERR_MSG("Could not get token from ", uri, ": HTTP ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), " - ", response.body));
 	} else {
 		// Server error or other status
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
-		                ERR_MSG("Could not get token from ", uri, ": HTTP ", magic_enum::enum_name(response->status),
-		                        " - ", response->reason));
+		                ERR_MSG("Could not get token from ", uri, ": HTTP ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), " - ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status))));
 	}
 }
 
@@ -428,8 +429,8 @@ std::unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(Cli
 	return std::move(result);
 }
 
-std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, ClientContext &context,
-                                                      const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+irs::http::Response OAuth2Authorization::Request(irs::http::Method method, ClientContext &context,
+                                                      const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
                                                       const std::string &data) {
 	// --- Step 1: Proactive refresh under lock, then copy token ---
 	// Serialized refresh: at most one thread refreshes at a time.
@@ -451,15 +452,15 @@ std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_t
 		headers.Insert(entry.first, entry.second);
 	}
 	if (!bearer_token.empty()) {
-		headers["Authorization"] = absl::StrCat("Bearer ", bearer_token);
+		headers.Set("Authorization", absl::StrCat("Bearer ", bearer_token));
 	}
 
-	auto response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
+	auto response = APIUtils::Request(method, context, endpoint_builder, headers, data);
 
 	// --- Step 3: Reactive 401 refresh (exactly once) ---
 	// If the server rejected our token (e.g., revoked before expiry, clock skew,
 	// audience change), refresh once and retry. Guard against infinite loops.
-	if (response->status == HTTPStatusCode::Unauthorized_401) {
+	if (response.status == 401) {
 		bool should_retry = false;
 		{
 			absl::MutexLock lock(token_mutex);
@@ -471,8 +472,8 @@ std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_t
 		}
 		// Lock released before retry -- avoid serializing catalog requests
 		if (should_retry) {
-			headers["Authorization"] = absl::StrCat("Bearer ", bearer_token);
-			response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
+			headers.Set("Authorization", absl::StrCat("Bearer ", bearer_token));
+			response = APIUtils::Request(method, context, endpoint_builder, headers, data);
 		}
 	}
 

@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS lfra_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('lfra_${__DATABASE__}', 'CREATE DATABASE lfrdb_${__DATABASE__}', use_transaction := false);
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=lfrdb_${__DATABASE__} user=${PGUSER}' AS lfr_${__DATABASE__} (TYPE postgres);
+
+
+connection default
+statement ok
+SET sdb_faults = 'catalog_all_schemas_listed';
+
+
+connection lister
+statement async ok
+SELECT (SELECT count(*) FROM sdb_functions()) + (SELECT count(*) FROM sdb_sequences()) > 0;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-catalog_all_schemas_listed:parked';
+
+
+connection default
+statement ok
+CALL postgres_execute('lfra_${__DATABASE__}', 'DROP DATABASE lfrdb_${__DATABASE__} WITH (FORCE)', use_transaction := false);
+
+
+connection default
+statement ok
+SET sdb_faults = 'catalog_all_schemas_listed:release';
+
+
+connection lister
+wait
+
+
+connection default
+statement ok
+DETACH lfr_${__DATABASE__};
+
+
+connection default
+statement ok
+DETACH lfra_${__DATABASE__};

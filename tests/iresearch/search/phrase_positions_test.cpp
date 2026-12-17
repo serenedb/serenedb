@@ -31,10 +31,10 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/string.hpp>
 #include <random>
@@ -260,8 +260,7 @@ Outcome Run(const irs::ByPhraseOptions& phrase, const Doc& doc, bool dense) {
   WhitespaceTokenizer whitespace;
   ExplicitTokenizer explicit_positions;
   const auto value = dense ? doc.Text() : doc.Explicit();
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto writer = dir.Session(tests::IndexOptions{});
     Field field{.value = value};
@@ -626,8 +625,7 @@ TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
     }
   }
   WhitespaceTokenizer whitespace;
-  const tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                            TestEnv::MemoryRoot()};
+  const tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto writer = dir.Session(tests::IndexOptions{});
     Field field{.tokenizer = &whitespace, .value = text};

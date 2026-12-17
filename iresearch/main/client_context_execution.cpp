@@ -421,7 +421,7 @@ QueryResultState ClientContext::FailQueryInternal(ClientContextLock &lock, BaseQ
 void ClientContext::InitialCleanup(ClientContextLock &lock) {
 	//! Cleanup any open results and reset the interrupted flag
 	CleanupInternal(lock);
-	interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+	ClearInterrupt();
 }
 
 std::unique_ptr<QueryResult> ClientContext::CompleteInternal(ClientContextLock &lock, std::unique_ptr<QueryResult> result) {

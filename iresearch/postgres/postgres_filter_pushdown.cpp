@@ -3,6 +3,7 @@
 
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/pg/types/tid.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 
@@ -55,13 +56,9 @@ TableFilterPushdown PostgresFilterPushdown::SupportsPushdownFilter(FunctionData 
 
 namespace {
 
-// The postgres ctid literal for a duckdb rowid: the scan encodes a row's ctid
-// as (page << 16) | tuple (see postgres_text_reader ConvertCTID), so decode it
-// back to the '(page,tuple)' tid postgres understands.
 std::string CtidLiteral(int64_t rowid) {
-	int64_t page = rowid >> 16;
-	int64_t tuple = rowid & 0xFFFF;
-	return absl::StrCat("'(", page, ",", tuple, ")'::tid");
+	char tid[irs::pg::kTidBufferSize];
+	return absl::StrCat("'", std::string_view {tid, irs::pg::WriteTid(rowid, tid)}, "'::tid");
 }
 
 const char *CtidComparisonOp(ExpressionType type) {

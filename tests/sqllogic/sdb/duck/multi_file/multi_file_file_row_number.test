@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3081
 show-column-names false
 control comparemode duckdb
 
@@ -38,16 +37,18 @@ SELECT * FROM t ORDER BY v
 10	1
 20	2
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-COPY (SELECT 1 AS v) TO '${__TEST_DIR__}/frn.csv'
+COPY (SELECT 1 AS v) TO '${__TEST_DIR__}/frn.csv' (HEADER)
 
 query
 SELECT * FROM read_csv('${__TEST_DIR__}/frn.csv', file_row_number=true)
 ----
 1	2
 
+# HEADER, as above
 statement ok
-COPY (SELECT i AS v, 'w' || i AS w FROM range(3) t(i)) TO '${__TEST_DIR__}/frn_wide.csv'
+COPY (SELECT i AS v, 'w' || i AS w FROM range(3) t(i)) TO '${__TEST_DIR__}/frn_wide.csv' (HEADER)
 
 query
 SELECT file_row_number, w, v FROM read_csv('${__TEST_DIR__}/frn_wide.csv') ORDER BY v

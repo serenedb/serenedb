@@ -15,17 +15,6 @@
 
 namespace duckdb {
 
-OwnedPostgresConnection::OwnedPostgresConnection(PGconn *conn) : connection(conn) {
-}
-
-OwnedPostgresConnection::~OwnedPostgresConnection() {
-	if (!connection) {
-		return;
-	}
-	PQfinish(connection);
-	connection = nullptr;
-}
-
 PostgresConnection::PostgresConnection(std::shared_ptr<OwnedPostgresConnection> connection_p)
     : connection(std::move(connection_p)) {
 }
@@ -47,22 +36,10 @@ PostgresConnection &PostgresConnection::operator=(PostgresConnection &&other) no
 
 PostgresConnection PostgresConnection::Open(const std::string &dsn, const std::string &attach_path) {
 	PostgresConnection result;
-	result.connection = std::make_shared<OwnedPostgresConnection>(PostgresUtils::PGConnect(dsn, attach_path));
+	result.connection = std::make_shared<OwnedPostgresConnection>();
+	PostgresUtils::PGConnect(result.connection->connection, dsn, attach_path);
 	result.dsn = dsn;
 	return result;
-}
-
-static bool ResultHasError(PGresult *result) {
-	if (!result) {
-		return true;
-	}
-	switch (PQresultStatus(result)) {
-	case PGRES_COMMAND_OK:
-	case PGRES_TUPLES_OK:
-		return false;
-	default:
-		return true;
-	}
 }
 
 void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const std::string &query,
@@ -75,22 +52,15 @@ void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const std
 	DUCKDB_LOG(*context, PostgresQueryLogType, query, duration);
 }
 
-PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, const std::string &query,
-                                        const PostgresParameters &params, int result_format) {
-	TaskScheduler::BlockingScope blocking;
+bool PostgresConnection::Run(optional_ptr<ClientContext> context, const std::string &query,
+                             const PostgresParameters &params, int result_format, irs::pg::Result &result) {
 	auto start = std::chrono::steady_clock::now();
-	PGconn *conn = GetConn();
-	PGresult *res = nullptr;
-
-	if (params.Empty()) {
-		res = PQexec(GetConn(), query.c_str());
-	} else {
-		// Unlike PQexec, PQexecParams allows at most one SQL command in the given string.
-		res = PQexecParams(conn, query.c_str(), params.Count(), params.Types(), params.Values(), params.Lengths(),
-		                   params.Formats(), result_format);
-	}
+	auto &conn = GetConn();
+	const bool ok = params.Empty() && result_format == 0
+	                    ? conn.Execute(query, &result)
+	                    : conn.Execute(query, params.Bind(), static_cast<int16_t>(result_format), result);
 	LogQuery(context, query, start);
-	return res;
+	return ok;
 }
 
 std::unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const std::string &query,
@@ -99,20 +69,17 @@ std::unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<Client
                                                         optional_ptr<int> error_code) {
 	TaskScheduler::BlockingScope blocking;
 	absl::MutexLock guard(connection->connection_lock);
-	auto result = PQExecute(context, query.c_str(), params, result_format);
-
-	if (ResultHasError(result)) {
+	auto result = std::make_unique<PostgresResult>();
+	if (!Run(context, query, params, result_format, result->result)) {
 		if (error_message) {
-			auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-			*error_message = absl::StrCat("Failed to execute query \"", query, "\": ", error);
+			*error_message = absl::StrCat("Failed to execute query \"", query, "\": ", GetConn().ErrorText());
 		}
 		if (error_code) {
-			*error_code = PostgresUtils::RemoteSqlState(result);
+			*error_code = GetConn().Error().errcode;
 		}
-		PQclear(result);
 		return nullptr;
 	}
-	return std::make_unique<PostgresResult>(result);
+	return result;
 }
 
 std::unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const std::string &query,
@@ -132,38 +99,19 @@ void PostgresConnection::Execute(optional_ptr<ClientContext> context, const std:
 }
 
 std::vector<std::unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const std::string &queries) {
-	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
-	auto res = PQsendQuery(GetConn(), queries.c_str());
-	if (res == 0) {
-		LogQuery(context, queries, start);
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
-		                ERR_MSG("Failed to execute query \"", queries, "\": ", PQerrorMessage(GetConn())));
+	std::vector<irs::pg::Result> collected;
+	const bool ok = GetConn().Execute(queries, collected);
+	LogQuery(context, queries, start);
+	if (!ok) {
+		THROW_SQL_ERROR(ERR_CODE(GetConn().Error().errcode),
+		                ERR_MSG("Failed to execute query \"", queries, "\": ", GetConn().ErrorText()));
 	}
 	std::vector<std::unique_ptr<PostgresResult>> results;
-	std::string error_message;
-	int error_code = 0;
-	while (true) {
-		auto res = PQgetResult(GetConn());
-		if (!res) {
-			break;
-		}
-		auto result = std::make_unique<PostgresResult>(res);
-		if (ResultHasError(res)) {
-			if (error_message.empty()) {
-				error_message = absl::StrCat("Failed to execute query \"", queries, "\": ", PQresultErrorMessage(res));
-				error_code = PostgresUtils::RemoteSqlState(res);
-			}
-			continue;
-		}
-		if (PQresultStatus(res) != PGRES_TUPLES_OK) {
-			continue;
-		}
-		results.push_back(std::move(result));
-	}
-	LogQuery(context, queries, start);
-	if (!error_message.empty()) {
-		THROW_SQL_ERROR(ERR_CODE(error_code), ERR_MSG(error_message));
+	results.reserve(collected.size());
+	for (auto &collected_result : collected) {
+		auto &result = results.emplace_back(std::make_unique<PostgresResult>());
+		result->result = std::move(collected_result);
 	}
 	return results;
 }
@@ -201,17 +149,16 @@ bool PostgresConnection::PingServer(const std::string &health_check_query) {
 	if (!IsOpen()) {
 		return false;
 	}
-	PGconn *conn = GetConn();
-	if (PQstatus(conn) != CONNECTION_OK) {
+	auto &conn = GetConn();
+	if (!conn.IsOpen()) {
 		return false;
 	}
 	if (health_check_query.empty()) {
 		return true;
 	}
 	TaskScheduler::BlockingScope blocking;
-	PGresult *res = PQexec(conn, health_check_query.c_str());
-	PostgresResult res_holder(res);
-	return PQresultStatus(res) == PGRES_TUPLES_OK;
+	irs::pg::Result result;
+	return conn.Execute(health_check_query, &result) && result.HasRows();
 }
 
 void PostgresConnection::Reset(const std::string &health_check_query) {
@@ -219,20 +166,16 @@ void PostgresConnection::Reset(const std::string &health_check_query) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot reset a connection that is not open"));
 	}
 	TaskScheduler::BlockingScope blocking;
-	PGconn *conn = GetConn();
-	auto tx_status = PQtransactionStatus(conn);
-	if (tx_status == PQTRANS_INTRANS || tx_status == PQTRANS_INERROR) {
-		PGresult *res = PQexec(conn, "ROLLBACK");
-		PostgresResult res_holder(res);
+	auto &conn = GetConn();
+	const auto status = conn.TransactionStatus();
+	if (status == 'T' || status == 'E') {
+		(void)conn.Execute("ROLLBACK", nullptr);
 	}
-	{
-		PGresult *res = PQexec(conn, "DISCARD ALL");
-		PostgresResult res_holder(res);
-		if (PQresultStatus(res) == PGRES_COMMAND_OK) {
-			return;
-		}
+	irs::pg::Result result;
+	if (conn.Execute("DISCARD ALL", &result) && !result.HasRows()) {
+		return;
 	}
-	PQreset(conn);
+	conn.Reset();
 	if (!PingServer(health_check_query)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE), ERR_MSG("Connection reset failure"));
 	}

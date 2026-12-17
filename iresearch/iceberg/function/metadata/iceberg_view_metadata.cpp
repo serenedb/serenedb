@@ -1,5 +1,5 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 #include <string>
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
@@ -40,7 +40,7 @@ struct IcebergViewMetadataGlobalState : public GlobalTableFunctionState {
 	}
 };
 
-static std::unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const IcebergViewMetadataBindData &bind_data) {
+static irs::http::Response MakeRequest(ClientContext &context, const IcebergViewMetadataBindData &bind_data) {
 	auto &ic_catalog = bind_data.ic_catalog;
 	auto &ic_schema = bind_data.ic_schema;
 
@@ -52,12 +52,12 @@ static std::unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const I
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("views"));
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent(bind_data.view_name));
 
-	HTTPHeaders headers(*context.db);
-	std::unique_ptr<HTTPResponse> response =
-	    ic_catalog.auth_handler->Request(RequestType::GET_REQUEST, context, url_builder, headers);
-	if (!response->Success()) {
+	irs::http::HeaderMap headers;
+	irs::http::Response response =
+	    ic_catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers);
+	if (!response.Success()) {
 		throw IOException("GET request to '%s' failed with status %s: %s", url_builder.GetURLEncoded(),
-		                  magic_enum::enum_name(response->status), response->body);
+		                  magic_enum::enum_name(ToHTTPStatusCode(response.status)), response.body);
 	}
 	return response;
 }
@@ -143,7 +143,7 @@ static void IcebergViewMetadataFunction(ClientContext &context, TableFunctionInp
 	auto response = MakeRequest(context, bind_data);
 
 	// Parse the response as JSON
-	auto doc = ICUtils::APIResultToDoc(response->body);
+	auto doc = ICUtils::APIResultToDoc(response.body);
 	auto root = doc->GetRoot();
 
 	auto load_result = rest_api_objects::LoadViewResult::FromJSON(root);
@@ -178,7 +178,7 @@ static void IcebergViewMetadataFunction(ClientContext &context, TableFunctionInp
 	// request_url
 	auto &request_endpoint_vector = output.data[3];
 	FlatVector::GetDataMutable<string_t>(request_endpoint_vector)[0] =
-	    StringVector::AddString(request_endpoint_vector, response->url);
+	    StringVector::AddString(request_endpoint_vector, response.url);
 }
 
 TableFunctionSet IcebergFunctions::GetIcebergViewMetadataFunction() {

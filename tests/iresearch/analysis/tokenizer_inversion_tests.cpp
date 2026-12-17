@@ -32,8 +32,8 @@
 #include <iresearch/index/inverter/fields_inverter.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <map>
 #include <mutex>
@@ -300,8 +300,7 @@ class IndexUnderTest {
   ::tests::Reader Read() { return _dir.Read(); }
 
  private:
-  ::tests::IndexDir _dir{DuckDBEngine::Instance().instance(),
-                         TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
       {}, DEFAULT_ROW_GROUP_SIZE, {},

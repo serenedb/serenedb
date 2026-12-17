@@ -116,10 +116,7 @@ public:
 	DUCKDB_API virtual void HashHex(CryptoHashFunction function, const_data_ptr_t input, idx_t input_len,
 	                                char *output) const;
 	DUCKDB_API virtual std::unique_ptr<CryptoHashState> CreateHashState(CryptoHashFunction function) const;
-	DUCKDB_API virtual void Hmac(CryptoHashFunction function, const_data_ptr_t key, idx_t key_len,
-	                             const_data_ptr_t input, idx_t input_len, data_ptr_t output) const;
 	DUCKDB_API virtual bool SupportsHash(CryptoHashFunction function) const;
-	DUCKDB_API virtual bool SupportsHmac(CryptoHashFunction function) const;
 
 	virtual ~EncryptionUtil() {
 	}

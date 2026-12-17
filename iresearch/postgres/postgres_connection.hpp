@@ -17,8 +17,6 @@
 #include <chrono>
 
 namespace duckdb {
-class PostgresBinaryWriter;
-class PostgresTextWriter;
 struct PostgresBinaryReader;
 class PostgresSchemaEntry;
 class PostgresTableEntry;
@@ -27,12 +25,7 @@ class PostgresResult;
 struct IndexInfo;
 
 struct OwnedPostgresConnection {
-	explicit OwnedPostgresConnection(PGconn *conn = nullptr);
-	OwnedPostgresConnection(const OwnedPostgresConnection &) = delete;
-	OwnedPostgresConnection &operator=(const OwnedPostgresConnection &) = delete;
-	~OwnedPostgresConnection();
-
-	PGconn *connection;
+	irs::pg::Connection connection;
 	absl::Mutex connection_lock;
 };
 
@@ -65,13 +58,10 @@ public:
 
 	void BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
 	                 const std::string &schema_name, const std::string &table_name, const std::vector<std::string> &column_names);
-	void CopyData(data_ptr_t buffer, idx_t size);
-	void CopyData(PostgresBinaryWriter &writer);
-	void CopyData(PostgresTextWriter &writer);
-	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk, DataChunk &varchar_chunk);
+	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk);
 	void FinishCopyTo(PostgresCopyState &state);
 
-	void BeginCopyFrom(ClientContext &context, const std::string &query, ExecStatusType expected_result);
+	void BeginCopyFrom(ClientContext &context, const std::string &query);
 
 	bool IsOpen();
 	void Close();
@@ -85,8 +75,8 @@ public:
 		return dsn;
 	}
 
-	PGconn *GetConn() {
-		if (!connection || !connection->connection) {
+	irs::pg::Connection &GetConn() {
+		if (!connection) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("PostgresConnection::GetConn - no connection available"));
 		}
@@ -97,8 +87,8 @@ public:
 	                     std::chrono::steady_clock::time_point start);
 
 private:
-	PGresult *PQExecute(optional_ptr<ClientContext> context, const std::string &query,
-	                    const PostgresParameters &params = PostgresParameters(), int result_format = 0);
+	bool Run(optional_ptr<ClientContext> context, const std::string &query, const PostgresParameters &params,
+	         int result_format, irs::pg::Result &result);
 
 	std::shared_ptr<OwnedPostgresConnection> connection;
 	std::string dsn;

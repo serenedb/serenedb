@@ -88,16 +88,17 @@ static IRCEndpointBuilder TableEndpoint(IcebergTable &table_info) {
 	return result;
 }
 
-static HTTPHeaders PlanningHeaders(ClientContext &context) {
-	HTTPHeaders headers(*context.db);
+static irs::http::HeaderMap PlanningHeaders(ClientContext &context) {
+	irs::http::HeaderMap headers;
 	headers.Insert("Content-Type", "application/json");
 	return headers;
 }
 
-static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const HTTPResponse &response) {
-	throw HTTPException(response,
+static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const irs::http::Response &response) {
+	throw HTTPException(int(response.status), response.body, response.headers,
+	                    HTTPStatusMessage(ToHTTPStatusCode(response.status)),
 	                    "Iceberg server-side scan-planning request to '%s' failed (HTTP %n). Reason: %s, body: %s",
-	                    endpoint.GetURLEncoded(), int(response.status), response.reason, response.body);
+	                    endpoint.GetURLEncoded(), int(response.status), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
 }
 
 static std::string_view GetRequiredString(JSONValue obj, const char *key) {
@@ -185,7 +186,9 @@ static IcebergDataFile ConvertContentFile(const rest_api_objects::ContentFile &s
 	}
 	auto &fields = spec_it->second.fields;
 	if (fields.size() != source.partition.size()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg server-side scan-planning returned ", source.partition.size(), " partition values for spec ", source.spec_id, ", expected ", fields.size()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+		                ERR_MSG("Iceberg server-side scan-planning returned ", source.partition.size(),
+		                        " partition values for spec ", source.spec_id, ", expected ", fields.size()));
 	}
 	for (idx_t i = 0; i < fields.size(); i++) {
 		auto column = metadata.FindColumnByFieldId(NumericCast<int32_t>(fields[i].source_id));
@@ -306,11 +309,11 @@ static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, Pla
 		auto headers = PlanningHeaders(context);
 		headers.Insert("Idempotency-Key", UUID::ToString(UUID::GenerateRandomUUID()));
 		auto response =
-		    table_info.catalog.auth_handler->Request(RequestType::POST_REQUEST, context, endpoint, headers, body);
-		if (response->status != HTTPStatusCode::OK_200) {
-			ThrowResponseError(endpoint, *response);
+		    table_info.catalog.auth_handler->Request(irs::http::Method::Post, context, endpoint, headers, body);
+		if (response.status != 200) {
+			ThrowResponseError(endpoint, response);
 		}
-		auto response_doc = ICUtils::APIResultToDoc(response->body);
+		auto response_doc = ICUtils::APIResultToDoc(response.body);
 		auto tasks = rest_api_objects::FetchScanTasksResult::FromJSON(response_doc->GetRoot()).scan_tasks;
 		AppendTasks(std::move(tasks), table_info.table_metadata, accumulator);
 	}
@@ -333,20 +336,20 @@ static void FetchCredentials(ClientContext &context, IcebergTable &table_info, c
 		endpoint.SetParam("planId", IRCPathComponent::RegularComponent(*plan_id));
 	}
 	auto headers = PlanningHeaders(context);
-	auto response = table_info.catalog.auth_handler->Request(RequestType::GET_REQUEST, context, endpoint, headers);
-	if (response->status != HTTPStatusCode::OK_200) {
-		ThrowResponseError(endpoint, *response);
+	auto response = table_info.catalog.auth_handler->Request(irs::http::Method::Get, context, endpoint, headers);
+	if (response.status != 200) {
+		ThrowResponseError(endpoint, response);
 	}
-	auto doc = ICUtils::APIResultToDoc(response->body);
+	auto doc = ICUtils::APIResultToDoc(response.body);
 	auto credentials = rest_api_objects::LoadCredentialsResponse::FromJSON(doc->GetRoot());
 	result.storage_credentials = std::move(credentials.storage_credentials);
 }
 
-static idx_t GetPollDelay(ClientContext &context, const HTTPResponse &response, idx_t fallback_ms) {
-	if (!response.HasHeader("Retry-After")) {
+static idx_t GetPollDelay(ClientContext &context, const irs::http::Response &response, idx_t fallback_ms) {
+	if (!response.Find("Retry-After")) {
 		return fallback_ms;
 	}
-	auto retry_after = response.GetHeaderValue("Retry-After");
+	auto retry_after = std::string(*response.Find("Retry-After"));
 	uint64_t seconds = 0;
 	if (fast_float::from_chars_advanced(retry_after.data(), retry_after.data() + retry_after.size(), seconds,
 	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
@@ -412,12 +415,12 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 	auto body = SerializePlanRequest(request);
 	ICUtils::LogPostBody(context, endpoint, body);
 	auto response =
-	    table_info.catalog.auth_handler->Request(RequestType::POST_REQUEST, context, endpoint, headers, body);
-	if (response->status == HTTPStatusCode::NotAcceptable_406) {
+	    table_info.catalog.auth_handler->Request(irs::http::Method::Post, context, endpoint, headers, body);
+	if (response.status == 406) {
 		return false;
 	}
-	if (response->status != HTTPStatusCode::OK_200) {
-		ThrowResponseError(endpoint, *response);
+	if (response.status != 200) {
+		ThrowResponseError(endpoint, response);
 	}
 
 	PlanningAccumulator accumulator;
@@ -425,7 +428,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 	try {
 		idx_t poll_delay_ms = 100;
 		while (true) {
-			auto doc = ICUtils::APIResultToDoc(response->body);
+			auto doc = ICUtils::APIResultToDoc(response.body);
 			auto root = doc->GetRoot();
 			auto status = GetRequiredString(root, "status");
 			if (status == "completed") {
@@ -444,7 +447,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			if (status == "failed") {
 				active_plan_id.reset();
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
-				                ERR_MSG("Iceberg server-side scan planning failed: ", response->body));
+				                ERR_MSG("Iceberg server-side scan planning failed: ", response.body));
 			}
 			if (status == "cancelled") {
 				active_plan_id.reset();
@@ -459,7 +462,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			if (context.IsInterrupted()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 			}
-			WaitForPoll(context, GetPollDelay(context, *response, poll_delay_ms));
+			WaitForPoll(context, GetPollDelay(context, response, poll_delay_ms));
 			poll_delay_ms = MinValue<idx_t>(poll_delay_ms * 2, 1000);
 
 			endpoint = TableEndpoint(table_info);
@@ -467,9 +470,9 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			endpoint.AddPathComponent(IRCPathComponent::RegularComponent(*active_plan_id));
 			auto poll_headers = PlanningHeaders(context);
 			response =
-			    table_info.catalog.auth_handler->Request(RequestType::GET_REQUEST, context, endpoint, poll_headers);
-			if (response->status != HTTPStatusCode::OK_200) {
-				ThrowResponseError(endpoint, *response);
+			    table_info.catalog.auth_handler->Request(irs::http::Method::Get, context, endpoint, poll_headers);
+			if (response.status != 200) {
+				ThrowResponseError(endpoint, response);
 			}
 		}
 
@@ -508,7 +511,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 				cancel_endpoint.AddPathComponent(IRCPathComponent::RegularComponent(*active_plan_id));
 				auto cancel_headers = PlanningHeaders(context);
 				cancel_headers.Insert("Idempotency-Key", UUID::ToString(UUID::GenerateRandomUUID()));
-				table_info.catalog.auth_handler->Request(RequestType::DELETE_REQUEST, context, cancel_endpoint,
+				table_info.catalog.auth_handler->Request(irs::http::Method::Delete, context, cancel_endpoint,
 				                                         cancel_headers);
 			} catch (std::exception &e) {
 				auto error = ErrorData(e);

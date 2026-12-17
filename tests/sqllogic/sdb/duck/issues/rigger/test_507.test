@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Issue 507
+
+# Creating an empty table results in a crash
+# serened creates a table without columns, as PostgreSQL does
+statement ok
+CREATE TABLE t0();

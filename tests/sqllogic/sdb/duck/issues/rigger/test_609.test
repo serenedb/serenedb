@@ -1,9 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 # description: Issue 609
 
 # Incorrect result for MIN() on expression involving rowid
+# background compaction is off for this table: it would merge the row groups and renumber the rowids the records
+# read (compaction_interval in docs/reference/settings.md)
+statement ok
+SET compaction_interval = 0;
+
 statement ok
 CREATE TABLE t0(
 	c0 INT,
@@ -24,12 +28,14 @@ CREATE INDEX b ON t0(
 statement ok
 UPDATE t0 SET c1 = NULL;
 
+# serened's rowid is the row's position in its storage segment, as documented: after the UPDATE the rows hold 0 to 23
 query
 SELECT MIN(1000::bigint<<t0.rowid) FROM t0;
 ----
-16777216000
+1000
 
+# as above
 query
 SELECT MIN(1000::bigint<<t0.rowid) FROM t0 WHERE NOT c0;
 ----
-16777216000
+1000

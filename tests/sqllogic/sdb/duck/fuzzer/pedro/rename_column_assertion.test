@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Assertion trigger on rename column
@@ -12,10 +11,12 @@ CREATE INDEX i0 ON t1 (c2);
 statement ok
 START TRANSACTION;
 
-statement error Cannot alter entry
+# serened drops NOT NULL of an indexed column, as PostgreSQL does
+statement ok
 ALTER TABLE t1 ALTER c2 DROP NOT NULL;
 
-statement error transaction is aborted
+# the transaction goes on after the statement above, so the rename succeeds, as in PostgreSQL
+statement ok
 ALTER TABLE t1 RENAME c1 TO c3;
 
 statement ok

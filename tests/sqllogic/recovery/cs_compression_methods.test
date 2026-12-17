@@ -30,7 +30,7 @@ n	s
 # choice. kMap omits the name so the parse-time gate rejects it as "unknown
 # compression". The all-equal case still gets CONSTANT under `compression =
 # 'auto'`, which is the right channel.
-statement error (42804)
+statement error (0A000)
 CREATE INDEX cs_const_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'constant'));
 
@@ -60,7 +60,7 @@ statement error (22023)
 CREATE INDEX cs_dict_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'dictionary'));
 
-statement error (42804)
+statement error (0A000)
 CREATE INDEX cs_fsst_x_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'fsst'));
 

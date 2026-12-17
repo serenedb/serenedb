@@ -171,7 +171,7 @@ T GetIndexOption(std::string_view index_kind, std::string_view column_name,
     return value->GetValue<T>();
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("Column '", column_name, "': ", index_kind, " option '", key,
             "' must be ", type_name, ", got '", v.ToString(), "'"));
 }

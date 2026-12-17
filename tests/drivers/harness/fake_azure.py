@@ -57,6 +57,7 @@ class FakeAzure(FakeStore):
         self.directories: set[tuple[str, str]] = set()
         self.hold: dict[str, threading.Event] = {}
         self.unheld: collections.Counter[str] = collections.Counter()
+        self.trace: list[dict] | None = None
 
     @property
     def endpoint(self) -> str:
@@ -162,6 +163,9 @@ class _Handler(Handler):
             return
         container, name, _ = self._target()
         self.fake.count("HEAD")
+        with self.fake.lock:
+            if self.fake.trace is not None:
+                self.fake.trace.append({"method": "HEAD", "key": name})
         blob = self._find(container, name)
         if blob is None:
             with self.fake.lock:

@@ -1024,17 +1024,20 @@ def test_a_flush_opens_the_files_it_wrote_without_a_head(tmp_path: Path) -> None
                 if entry["method"] == "HEAD" and entry["key"] in written], trace
 
 
+@pytest.mark.parametrize("kind", ["s3", "blob"])
 @pytest.mark.parametrize("checkpoint", [False, True])
-def test_a_restart_opens_its_index_files_without_a_head(tmp_path: Path,
-                                                        checkpoint: bool) -> None:
-    location = f"s3://bucket/reopened-{tmp_path.name}"
+def test_a_restart_opens_its_index_files_without_a_head(tmp_path: Path, checkpoint: bool,
+                                                        kind: str) -> None:
     datadir = tmp_path / "data"
-    with FakeS3() as fake:
+    with (FakeS3() if kind == "s3" else FakeAzure()) as fake:
         server = _Server(datadir)
         try:
             assert server.wait_ready(), server.output()
-            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
-                           location)
+            if kind == "s3":
+                _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                               f"s3://bucket/reopened-{tmp_path.name}")
+            else:
+                _create_azure_secret(server, fake, f"az://indexes/reopened-{tmp_path.name}")
             _create_index(server)
             if checkpoint:
                 with server.connect() as conn:

@@ -2199,8 +2199,8 @@ bool CsvScan::ScanRange(DataChunk &output, idx_t max_rows, optional_ptr<TableFun
 		} else {
 			reserved = false;
 			if (!reader.ReadIntake(range, !global.count_only, !source.sniffing,
-			                       !global.columns.empty() &&
-			                           options.utf8_validation == Utf8Validation::STRICT_UTF8)) {
+			                       !global.columns.empty() && options.utf8_validation == Utf8Validation::STRICT_UTF8,
+			                       function_input)) {
 				done = true;
 				return global.AllFinished();
 			}

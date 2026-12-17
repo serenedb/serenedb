@@ -496,6 +496,7 @@ public:
 	InitializeBindData(std::unique_ptr<TableFunctionFileReaderOptions> options) const;
 	optional_idx MaxThreads(ClientContext &context, const MultiFileBindData &bind_data,
 	                        const MultiFileGlobalState &global_state, FileExpandResult expand_result);
+	idx_t InitialThreads(const MultiFileGlobalState &global_state);
 	void BindReader(ClientContext &context, std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
 	                MultiFileBindData &bind_data);
 	void CombineSchemas(ClientContext &context, const std::vector<std::shared_ptr<BaseUnionData>> &union_data,

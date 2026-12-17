@@ -40,6 +40,10 @@ PipelineTask::PipelineTask(Pipeline &pipeline_p, std::shared_ptr<Event> event_p)
 	}
 }
 
+bool PipelineTask::Spawn() {
+	return pipeline.Spawn(event);
+}
+
 TaskExecutionResult PipelineTask::ExecuteTask(TaskExecutionMode mode) {
 	if (!pipeline_executor) {
 		pipeline_executor = std::make_unique<PipelineExecutor>(pipeline.GetClientContext(), pipeline, reserved_batch_index);
@@ -125,7 +129,19 @@ void Pipeline::ScheduleSequentialTask(std::shared_ptr<Event> &event) {
 	std::vector<std::shared_ptr<Task>> tasks;
 	tasks.push_back(std::make_unique<PipelineTask>(*this, event));
 	scheduled_threads.store(1, std::memory_order_relaxed);
+	task_limit = 0;
 	event->SetTasks(std::move(tasks));
+}
+
+bool Pipeline::Spawn(const std::shared_ptr<Event> &event) {
+	auto launched = launched_tasks.load(std::memory_order_relaxed);
+	do {
+		if (launched >= task_limit) {
+			return false;
+		}
+	} while (!launched_tasks.compare_exchange_weak(launched, launched + 1, std::memory_order_relaxed));
+	event->AddTask(std::make_shared<PipelineTask>(*this, event));
+	return true;
 }
 
 bool Pipeline::TryGetMaxThreads(idx_t &max_threads) {
@@ -344,12 +360,15 @@ bool Pipeline::LaunchScanTasks(std::shared_ptr<Event> &event, idx_t max_threads)
 		return false;
 	}
 
-	// launch a task for every thread
+	const auto initial = MaxValue<idx_t>(MinValue(GetSourceState()->InitialThreads(), max_threads), 1);
 	std::vector<std::shared_ptr<Task>> tasks;
-	for (idx_t i = 0; i < max_threads; i++) {
+	tasks.reserve(initial);
+	for (idx_t i = 0; i < initial; i++) {
 		tasks.push_back(std::make_unique<PipelineTask>(*this, event));
 	}
 	scheduled_threads.store(max_threads, std::memory_order_relaxed);
+	launched_tasks.store(initial, std::memory_order_relaxed);
+	task_limit = max_threads;
 	event->SetTasks(std::move(tasks));
 	return true;
 }

@@ -150,6 +150,10 @@ public:
 		return 1;
 	}
 
+	virtual idx_t InitialThreads() {
+		return MaxThreads();
+	}
+
 	virtual bool SupportsReuse() const {
 		return false;
 	}

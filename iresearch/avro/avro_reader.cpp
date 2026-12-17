@@ -938,7 +938,7 @@ void AvroReader::Load(optional_ptr<TableFunctionInput> input) {
 void AvroReader::LoadIntake(optional_ptr<TableFunctionInput> input) {
 	if (!intake) {
 		intake.emplace(window);
-		if (!intake->Read(range, global.stream_bytes)) {
+		if (!intake->Read(range, global.stream_bytes, input)) {
 			intake.reset();
 			claimed = false;
 			return;

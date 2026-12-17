@@ -76,6 +76,10 @@ public:
 		return max_threads;
 	}
 
+	idx_t InitialThreads() override {
+		return global_state ? MinValue(global_state->InitialThreads(), max_threads) : max_threads;
+	}
+
 	bool SupportsReuse() const override {
 		return true;
 	}

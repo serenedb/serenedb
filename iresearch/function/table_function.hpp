@@ -90,6 +90,10 @@ public:
 		return 1;
 	}
 
+	virtual idx_t InitialThreads() const {
+		return MaxThreads();
+	}
+
 	virtual bool ResetForReuse(ClientContext &context) {
 		return false;
 	}

@@ -43,6 +43,10 @@ public:
 		return global->MaxThreads();
 	}
 
+	idx_t InitialThreads() const override {
+		return global->ranges->InitialThreads(MaxThreads());
+	}
+
 public:
 	std::unique_ptr<JsonScanGlobal> global;
 	std::vector<column_t> projection_ids;

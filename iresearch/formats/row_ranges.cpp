@@ -566,6 +566,10 @@ idx_t RowRanges::MaxThreads(ClientContext &context) const {
 	return MaxValue<idx_t>(Intake() ? TaskScheduler::QueryThreads(context) : RangeCount(), 1);
 }
 
+idx_t RowRanges::InitialThreads(idx_t max_threads) const {
+	return Intake() ? 1 : max_threads;
+}
+
 bool RowRanges::Claim(idx_t &range) {
 	const absl::MutexLock guard(&lock);
 	const bool left = intake ? !failed && intake_begin < size.load(std::memory_order_relaxed)
@@ -595,19 +599,35 @@ bool RowRanges::ClaimRead(idx_t range, idx_t &from) {
 	return !failed;
 }
 
-void RowRanges::PassRead(idx_t to) {
+void RowRanges::PassRead(idx_t to, bool idle, optional_ptr<TableFunctionInput> input) {
 	std::vector<InterruptState> wake;
+	bool unclaimed;
 	{
 		const absl::MutexLock guard(&lock);
 		D_ASSERT(to >= read_pos);
 		read_pos = to;
 		reading++;
+		unclaimed = !failed && reading == next_range;
 		source.Release(to);
 		WakeParked(wake);
 	}
 	for (auto &state : wake) {
 		state.Callback();
 	}
+	if (unclaimed && !idle && input && Parks(*input) && to < Size() && Readable(to)) {
+		input->interrupt_state->Spawn();
+	}
+}
+
+bool RowRanges::Readable(idx_t offset) const {
+	if (!source.Live()) {
+		return true;
+	}
+	if (!source.Available(offset)) {
+		return false;
+	}
+	const auto end = source.End();
+	return !end.IsValid() || end.GetIndex() > offset;
 }
 
 bool RowRanges::Idle(idx_t range, idx_t read_to) const {
@@ -1373,12 +1393,13 @@ RowIntake::~RowIntake() {
 	}
 }
 
-bool RowIntake::Read(idx_t range_p, idx_t want, const std::function<void(const std::vector<RowView> &)> &read) {
+bool RowIntake::Read(idx_t range_p, idx_t want, optional_ptr<TableFunctionInput> input,
+                     const std::function<void(const std::vector<RowView> &)> &read) {
 	range = range_p;
 	auto &ranges = window.ranges;
 	if (ranges.source.Viewable()) {
 		window.DropParts();
-		if (!ReadViews(range, want, read_views)) {
+		if (!ReadViews(range, want, read_views, input)) {
 			return false;
 		}
 		if (read) {
@@ -1398,7 +1419,7 @@ bool RowIntake::Read(idx_t range_p, idx_t want, const std::function<void(const s
 		}
 		window.Read(window.bytes->offset, want - (window.read_to - from));
 	}
-	ranges.PassRead(window.read_to);
+	ranges.PassRead(window.read_to, idle, input);
 	return true;
 }
 
@@ -1436,7 +1457,8 @@ RowTurn RowIntake::Claim(optional_ptr<TableFunctionInput> input) {
 	return RowTurn::TAKEN;
 }
 
-bool RowIntake::ReadViews(idx_t range_p, idx_t want, std::vector<RowView> &views) {
+bool RowIntake::ReadViews(idx_t range_p, idx_t want, std::vector<RowView> &views,
+                          optional_ptr<TableFunctionInput> input) {
 	range = range_p;
 	auto &ranges = window.ranges;
 	if (!ranges.ClaimRead(range, from)) {
@@ -1467,7 +1489,7 @@ bool RowIntake::ReadViews(idx_t range_p, idx_t want, std::vector<RowView> &views
 			ranges.SourceEnded(read_to);
 		}
 	}
-	ranges.PassRead(read_to);
+	ranges.PassRead(read_to, idle, input);
 	return true;
 }
 
@@ -1503,7 +1525,8 @@ void RowIntake::CarryOn(const RowSearch &search) {
 	open = false;
 }
 
-bool RowRangeReader::ReadIntake(idx_t range_p, bool extract_p, bool release_p, bool validate_count_utf8_p) {
+bool RowRangeReader::ReadIntake(idx_t range_p, bool extract_p, bool release_p, bool validate_count_utf8_p,
+                                optional_ptr<TableFunctionInput> input) {
 	range = range_p;
 	intake = true;
 	extract_rows = extract_p;
@@ -1516,7 +1539,7 @@ bool RowRangeReader::ReadIntake(idx_t range_p, bool extract_p, bool release_p, b
 	const auto prepare = [this](const std::vector<RowView> &views) {
 		PrepareCut(views, taken->from, taken->read_to, taken->idle);
 	};
-	if (!taken->Read(range, ranges.range_bytes, prepare)) {
+	if (!taken->Read(range, ranges.range_bytes, input, prepare)) {
 		taken.reset();
 		return false;
 	}

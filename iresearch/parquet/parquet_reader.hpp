@@ -117,6 +117,7 @@ struct ParquetScanFilter {
 	ProjectionIndex filter_idx;
 	TableFilter &filter;
 	std::unique_ptr<TableFilterState> filter_state;
+	bool always_true = false;
 };
 
 struct ParquetPrefetchColumn {

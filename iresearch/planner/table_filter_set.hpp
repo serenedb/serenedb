@@ -112,13 +112,24 @@ public:
 	void ClearFilters(const PhysicalOperator &op);
 	void PushFilter(const PhysicalOperator &op, ProjectionIndex column_index, std::unique_ptr<TableFilter> filter);
 
+	std::vector<std::shared_ptr<DynamicTableFilterSet>> AddDisjunction(ProjectionIndex column, idx_t alternative_count);
+	std::vector<std::reference_wrapper<DynamicTableFilterSet>> GetDisjunctionFilters() const;
+
 	bool HasFilters() const;
 	std::unique_ptr<TableFilterSet> GetFinalTableFilters(const PhysicalTableScan &scan,
 	                                                optional_ptr<TableFilterSet> existing_filters) const;
 
 private:
+	std::unique_ptr<Expression> CopyColumnFilter(ProjectionIndex column) const;
+
+	struct FilterDisjunction {
+		ProjectionIndex column;
+		std::vector<std::shared_ptr<DynamicTableFilterSet>> alternatives;
+	};
+
 	mutable absl::Mutex lock;
 	reference_map_t<const PhysicalOperator, std::unique_ptr<TableFilterSet>> filters;
+	std::vector<FilterDisjunction> disjunctions;
 };
 
 } // namespace duckdb

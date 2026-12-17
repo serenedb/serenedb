@@ -269,9 +269,9 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContex
 	std::vector<JoinFilterPushdownColumn> columns;
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = binding;
-	columns.emplace_back(column);
+	columns.push_back(std::move(column));
 	std::vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets);
+	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, columns, pushdown_targets);
 	if (pushdown_targets.empty()) {
 		// no pushdown targets
 		return nullptr;

@@ -23,15 +23,15 @@ std::unique_ptr<IcebergAuthorization> NoneAuthorization::FromAttachOptions(Attac
 	return std::move(result);
 }
 
-std::unique_ptr<HTTPResponse> NoneAuthorization::Request(RequestType request_type, ClientContext &context,
-                                                    const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+irs::http::Response NoneAuthorization::Request(irs::http::Method method, ClientContext &context,
+                                                    const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
                                                     const std::string &data) {
 	// Merge extra HTTP headers
 	for (auto &entry : extra_http_headers) {
 		headers.Insert(entry.first, entry.second);
 	}
 
-	return APIUtils::Request(request_type, context, endpoint_builder, headers, data);
+	return APIUtils::Request(method, context, endpoint_builder, headers, data);
 }
 
 } // namespace duckdb

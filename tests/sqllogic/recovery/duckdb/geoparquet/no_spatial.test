@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3075
 show-column-names false
 control comparemode duckdb
 
@@ -20,13 +19,14 @@ WHERE key = 'geo'
 ----
 \\x67656f	{"version": "1.1.0", "primary_column": "geometry", "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["Point"]}}}
 
+# serened sends a geometry to a client as hexadecimal WKB, in the form PostGIS sends, as its docs say
 query rowsort
 SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
 ----
-0	POINT (30 10)
-1	POINT EMPTY
+0	01010000000000000000003E400000000000002440
+1	0101000000000000000000F87F000000000000F87F
 2	NULL
-3	POINT (40 40)
+3	010100000000000000000044400000000000004440
 
 statement ok
 SET enable_geoparquet_conversion = false;

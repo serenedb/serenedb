@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: Test ALTER TABLE DROP COLUMN: Incorrect DROP COLUMN usage
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# cannot drop column which does not exist
+statement error Table "test" does not have a column with name "blabla"
+ALTER TABLE test DROP COLUMN blabla
+
+# unless IF EXISTS is specified
+statement ok
+ALTER TABLE test DROP COLUMN IF EXISTS blabla
+
+#  cannot drop ALL columns of a table
+statement ok
+ALTER TABLE test DROP COLUMN i
+
+# serened drops a table's last column, as PostgreSQL does
+statement ok
+ALTER TABLE test DROP COLUMN j
+
+# cannot drop column that is part of a multi-column unique constraint
+statement ok
+CREATE TABLE test2 (id INT PRIMARY KEY, name TEXT, surname TEXT, age INT, UNIQUE(surname, age))
+
+# a column of a UNIQUE constraint can't be dropped, as documented; serened words the error otherwise
+statement error
+ALTER TABLE test2 DROP COLUMN surname
+----
+db error: ERROR: Cannot drop column surname because there is a UNIQUE constraint that depends on it
+
+
+# a column of a UNIQUE constraint can't be dropped, as documented; serened words the error otherwise
+statement error
+ALTER TABLE test2 DROP COLUMN age
+----
+db error: ERROR: Cannot drop column age because there is a UNIQUE constraint that depends on it
+
+
+# dropping a single-column PRIMARY KEY reports the PRIMARY KEY constraint
+# serened's message leaves the column name unquoted
+statement error
+ALTER TABLE test2 DROP COLUMN id
+----
+db error: ERROR: Cannot drop column id because there is a PRIMARY KEY constraint that depends on it
+
+
+# dropping a column of a multi-column PRIMARY KEY reports the PRIMARY KEY constraint
+statement ok
+CREATE TABLE test3 (a INT, b INT, c INT, PRIMARY KEY(a, b))
+
+# a column of a PRIMARY KEY can't be dropped, as documented; serened words the error otherwise
+statement error
+ALTER TABLE test3 DROP COLUMN a
+----
+db error: ERROR: Cannot drop column a because there is a PRIMARY KEY constraint that depends on it

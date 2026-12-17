@@ -49,9 +49,12 @@ namespace sdb::catalog {
 class JobCatalogEntry;
 
 }  // namespace sdb::catalog
-namespace sdb {
+namespace irs {
 
 class Runtime;
+
+}  // namespace irs
+namespace sdb {
 
 void VerifySchedule(const duckdb::JobSchedule& schedule);
 
@@ -105,7 +108,7 @@ class JobScheduler final {
  public:
   static JobScheduler* Instance() noexcept { return gInstance; }
 
-  explicit JobScheduler(Runtime& runtime);
+  explicit JobScheduler(irs::Runtime& runtime);
   ~JobScheduler();
 
   void Schedule(catalog::JobCatalogEntry& job);
@@ -123,7 +126,7 @@ class JobScheduler final {
 
   inline static JobScheduler* gInstance = nullptr;
 
-  Runtime& _runtime;
+  irs::Runtime& _runtime;
   yaclib::WaitGroup<> _runs{1};
   utils::RunHistory<JobRunRecord> _history;
 };

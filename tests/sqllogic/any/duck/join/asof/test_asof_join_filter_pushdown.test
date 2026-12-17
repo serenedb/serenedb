@@ -1,10 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 
 # description: Test ASOF JOIN filter pushdown correctness
 
+# DECIMAL(18, 3) is DuckDB's DECIMAL without a width: serened's has ten fractional digits and prints them all
 statement ok
-CREATE TABLE left_table (id INTEGER, ts TIMESTAMP, symbol VARCHAR, price DECIMAL);
+CREATE TABLE left_table (id INTEGER, ts TIMESTAMP, symbol VARCHAR, price DECIMAL(18, 3));
 
 statement ok
 INSERT INTO left_table VALUES
@@ -12,8 +12,9 @@ INSERT INTO left_table VALUES
 (2, '2024-01-01 10:05:00', 'A', 151.00),
 (3, '2024-01-01 10:10:00', 'B', 380.00);
 
+# as above
 statement ok
-CREATE TABLE right_table (id INTEGER, ts TIMESTAMP, symbol VARCHAR, bid DECIMAL, active BOOLEAN);
+CREATE TABLE right_table (id INTEGER, ts TIMESTAMP, symbol VARCHAR, bid DECIMAL(18, 3), active BOOLEAN);
 
 statement ok
 INSERT INTO right_table VALUES

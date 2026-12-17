@@ -32,6 +32,7 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/vector_filter_util.hpp>
@@ -43,7 +44,6 @@
 #include <iresearch/search/hits/make.hpp>
 #include <iresearch/search/queries/vector_similarity_query.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <map>
 
@@ -204,8 +204,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
   }
 
   irs::doc_id_t _docs = 0;
-  ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
-                         TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   tests::Reader _reader;
   irs::ByVectorSimilarity _filter;
   irs::ColumnArgsFetcher _fetcher;
@@ -500,8 +499,7 @@ class RerankExactDistancesTest
     }
   }
 
-  ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
-                         TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   tests::Reader _reader;
 };
 
@@ -538,7 +536,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
              ? 1.f
              : static_cast<float>((row * 7919 + i * 104729) % 1000) / 8;
   };
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("seg")};

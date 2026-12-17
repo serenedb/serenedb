@@ -29,7 +29,7 @@
 
 #include <algorithm>
 #include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -53,9 +53,7 @@ class DocsIndex : public ::testing::Test {
     }
   }
 
-  static duckdb::DatabaseInstance& Db() {
-    return irs::DuckDBEngine::Instance().instance();
-  }
+  static duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 };
 
 TEST_F(DocsIndex, FindsExactPath) {

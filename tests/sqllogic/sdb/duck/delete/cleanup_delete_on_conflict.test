@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: Verify that partial deletes are cleaned up on conflicts
+
+statement ok
+CREATE TABLE tbl(i INTEGER);
+
+statement ok
+INSERT INTO tbl FROM range(1000) t(i);
+
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+connection con1
+statement ok
+DELETE FROM tbl WHERE i BETWEEN 200 AND 300
+
+# in serened, of two transactions that delete a row, the first to commit wins, as its transactions docs say
+connection con2
+statement count 501
+DELETE FROM tbl WHERE i <= 500
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+ROLLBACK
+
+statement count 400
+DELETE FROM tbl WHERE i <= 500

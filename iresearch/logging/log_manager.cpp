@@ -302,6 +302,7 @@ void LogManager::RegisterDefaultLogTypes() {
 	RegisterLogType(std::make_unique<DefaultLogType>());
 	RegisterLogType(std::make_unique<FileSystemLogType>());
 	RegisterLogType(std::make_unique<HTTPLogType>());
+	RegisterLogType(std::make_unique<HTTPFSInfoLogType>());
 	RegisterLogType(std::make_unique<QueryLogType>());
 	RegisterLogType(std::make_unique<PhysicalOperatorLogType>());
 	RegisterLogType(std::make_unique<MetricsLogType>());

@@ -65,9 +65,7 @@ namespace {
 // directory is always in memory for these tests).
 class SparseBitmapTestCase : public ::testing::TestWithParam<bool> {
  protected:
-  duckdb::DatabaseInstance& Db() {
-    return ::irs::DuckDBEngine::Instance().instance();
-  }
+  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
 };
 
 // min, max -- half-open range of valid (non-null) doc ids.

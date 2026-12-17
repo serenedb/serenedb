@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -16,10 +15,11 @@ select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',
 ----
 1
 
+# serened reads BYTEA text as PostgreSQL does, with one \x before all the hex digits, as its docs say. The file's line has a \x before each byte, so it doesn't convert and the sniffer takes it for a header.
 query
 select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',columns={'col1': 'BLOB'})
 ----
-1
+0
 
 statement ok
 create table t ( a blob)
@@ -27,7 +27,8 @@ create table t ( a blob)
 statement ok
 COPY t FROM '${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv';
 
+# as above
 query
 select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',columns={'col1': 'BLOB'})
 ----
-1
+0

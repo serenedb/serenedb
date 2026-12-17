@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -15,19 +14,20 @@ CREATE TABLE IF NOT EXISTS ncvoters(county_id INTEGER, county_desc STRING, voter
 statement count 10
 COPY ncvoters FROM '${TEST_RESOURCES}/duckdb/data/csv/real/ncvoter.csv' (FORMAT CSV, AUTO_DETECT TRUE);
 
+# serened's COPY reads the file's quoted empty value "" as an empty string, as PostgreSQL does and as its docs say
 query rowsort
 SELECT county_id, county_desc, vtd_desc, name_prefx_cd FROM ncvoters;
 ----
-1	ALAMANCE	035	NULL
-1	ALAMANCE	035	NULL
-1	ALAMANCE	03W	NULL
-1	ALAMANCE	064	NULL
-1	ALAMANCE	06E	NULL
-1	ALAMANCE	09S	NULL
-1	ALAMANCE	09S	NULL
-1	ALAMANCE	09S	NULL
-1	ALAMANCE	1210	NULL
-1	ALAMANCE	124	NULL
+1	ALAMANCE	035	(empty)
+1	ALAMANCE	035	(empty)
+1	ALAMANCE	03W	(empty)
+1	ALAMANCE	064	(empty)
+1	ALAMANCE	06E	(empty)
+1	ALAMANCE	09S	(empty)
+1	ALAMANCE	09S	(empty)
+1	ALAMANCE	09S	(empty)
+1	ALAMANCE	1210	(empty)
+1	ALAMANCE	124	(empty)
 
 statement ok
 CREATE TABLE ncvoters2 AS SELECT * FROM ncvoters LIMIT 0

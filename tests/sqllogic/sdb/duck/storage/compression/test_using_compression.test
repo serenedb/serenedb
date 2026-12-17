@@ -1,12 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
 # Can use Dictionary for a VARCHAR column
-statement ok
+# serened has no Dictionary codec: dict_fsst replaces it (recovery/cs_compression_methods.test)
+statement error
 CREATE OR REPLACE TABLE t(
 	x VARCHAR USING COMPRESSION Dictionary
 );
+----
+db error: ERROR: Column "x": unknown compression 'Dictionary'
 
-statement error Can't compress using user-provided compression type 'DICT_FSST', that type is not available yet
+
+# dict_fsst is one of serened's text codecs (docs/data/compression.md)
+statement ok
 create table foo (str VARCHAR USING COMPRESSION 'dict_fsst');

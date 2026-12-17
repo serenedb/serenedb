@@ -1,0 +1,147 @@
+show-column-names false
+
+# description: Test format
+
+# format without format specifiers
+query
+SELECT format('hello'), format(NULL)
+----
+hello	NULL
+
+# format strings
+# serened's format is PostgreSQL's, which takes %s, %I and %L and leaves {} as written (docs/reference/sql/functions/text.md)
+query
+SELECT format('{}', 'hello'), format('{}: {}', 'hello', 'world')
+----
+{}	{}: {}
+
+# format strings with NULL values
+# as above
+query
+SELECT format('{}', NULL), format(NULL, 'hello', 'world')
+----
+{}	NULL
+
+# booleans
+# as above
+query
+SELECT format('{} {}', TRUE, FALSE)
+----
+{} {}
+
+# integers
+# as above
+query
+SELECT format('{}', 33), format('{} + {} = {}', 3, 5, 3 + 5)
+----
+{}	{} + {} = {}
+
+# exotic types
+# dates, times and timestamps are strings
+# as above
+query
+SELECT format('{} {} = {}', DATE '1992-01-01', TIME '12:01:00', TIMESTAMP '1992-01-01 12:01:00')
+----
+{} {} = {}
+
+# blob
+# as above
+query
+SELECT format('{}', from_hex('0068656C6C6F'))
+----
+{}
+
+# hugeint
+# as above
+query
+SELECT format('{}', 120381902481294715712::HUGEINT)
+----
+{}
+
+# uhugeint
+# as above
+query
+SELECT format('{}', 120381902481294715712::UHUGEINT)
+----
+{}
+
+# decimal
+# as above
+query
+SELECT format('{:.3f}', '1.234'::DECIMAL)
+----
+{:.3f}
+
+# integers with special formatting specifiers
+# as above
+query
+SELECT format('{:04d}', 33), format('{} {:02d}:{:02d}:{:02d} {}', 'time', 12, 3, 16, 'AM'), format('{:10d}', 1992)
+----
+{:04d}	{} {:02d}:{:02d}:{:02d} {}	{:10d}
+
+# numeric input of arguments
+# as above
+query
+SELECT format('{1} {1} {0} {0}', 1, 2)
+----
+{1} {1} {0} {0}
+
+# hexadecimal
+# as above
+query
+select format('{:x}', 123456789)
+----
+{:x}
+
+# binary
+# as above
+query
+select format('{:b}', 123456789)
+----
+{:b}
+
+# as above
+query
+select format('{:.2}', 0.00023404094995959);
+----
+{:.2}
+
+# as above
+query
+select format('{:.3}', 0.0);
+----
+{:.3}
+
+# incorrect number of parameters
+# too few parameters
+# as above: the format has no specifier, so no parameter is missing
+query
+SELECT format('{}')
+----
+{}
+
+# as above
+query
+SELECT format('{} {}', 'hello')
+----
+{} {}
+
+# excess parameters are ignored
+# as above
+query
+SELECT format('{}', 'hello', 'world')
+----
+{}
+
+# incorrect types
+# as above: there is no specifier for a type to fail
+query
+SELECT format('{:s}', 42)
+----
+{:s}
+
+# as above
+query
+SELECT format('{:d}', 'hello')
+----
+{:d}

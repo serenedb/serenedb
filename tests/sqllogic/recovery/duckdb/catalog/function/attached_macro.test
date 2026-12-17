@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -44,8 +43,9 @@ USE ${__DATABASE__};
 statement ok
 CREATE TABLE tbl AS SELECT UNNEST([42, 43]) AS x;
 
+# the table's name is qualified: a macro's body reads the names it doesn't qualify in the macro's own database in serened (sdb/pg/rbac/enf_cross_database_bodies.test)
 statement ok
-SELECT * FROM checksum_macro.checksum('tbl');
+SELECT * FROM checksum_macro.checksum('${__DATABASE__}.tbl');
 
 statement ok
 ABORT

@@ -344,9 +344,9 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       }
 
       // read documents
-      auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+      auto it = tests::Docs(tests::PostingsOf(
+        reader, field.index_features, irs::IndexFeatures::None, read_meta,
+        /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -368,9 +368,9 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       }
 
       // read documents
-      auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+      auto it = tests::Docs(tests::PostingsOf(
+        reader, field.index_features, irs::IndexFeatures::None, read_meta,
+        /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
@@ -469,9 +469,9 @@ TEST_P(Format10TestCase, postings_read_write) {
       }
 
       // read documents
-      auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+      auto it = tests::Docs(tests::PostingsOf(
+        reader, field.index_features, irs::IndexFeatures::None, read_meta,
+        /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -492,9 +492,9 @@ TEST_P(Format10TestCase, postings_read_write) {
       }
 
       // read documents
-      auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+      auto it = tests::Docs(tests::PostingsOf(
+        reader, field.index_features, irs::IndexFeatures::None, read_meta,
+        /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }

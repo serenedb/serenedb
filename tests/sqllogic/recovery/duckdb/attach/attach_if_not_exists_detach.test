@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -18,6 +17,11 @@ connection con1
 statement ok
 CREATE TABLE db1.tbl(i INTEGER);
 
+connection con1
+statement ok
+COMMIT
+
+# the restart for DuckDB's DETACH and ATTACH IF NOT EXISTS in con2 comes after con1's commit, since a restart ends an open transaction
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
@@ -26,10 +30,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-connection con1
-statement ok
-COMMIT
 
 # con2 sees what con1 committed, i.e. it got the same database rather than a second one over the file
 connection con2

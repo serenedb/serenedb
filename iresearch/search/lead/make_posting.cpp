@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <optional>
 
 #include "iresearch/index/segment_view.hpp"
@@ -33,7 +34,7 @@ Node::ptr MakePostingDocs(const detail::PostingClause& posting,
                           const SegmentView&) {
   return ResolvePostingDocs<Node::ptr>(
     posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
-      return memory::make_managed<Impl<Leaf>>(
+      return std::make_unique<Impl<Leaf>>(
         std::forward<decltype(args)>(args)...);
     });
 }
@@ -61,7 +62,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
   if (constant) {
     return ResolvePostingDocs<Node::ptr>(
       posting, [&]<typename Leaf>(auto&&... leaf_args) -> Node::ptr {
-        return memory::make_managed<Impl<ConstantScored<Leaf>>>(
+        return std::make_unique<Impl<ConstantScored<Leaf>>>(
           *constant, std::forward<decltype(leaf_args)>(leaf_args)...);
       });
   }
@@ -70,14 +71,14 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
   if (!detail::FreqOf(own)) {
     return ResolvePostingDocs<Node::ptr>(
       posting, [&]<typename Leaf>(auto&&... leaf_args) -> Node::ptr {
-        return memory::make_managed<Impl<RecipeScored<Leaf>>>(
+        return std::make_unique<Impl<RecipeScored<Leaf>>>(
           segment, own, args, std::forward<decltype(leaf_args)>(leaf_args)...);
       });
   }
   const auto* const doc = detail::DocOf(own);
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
     using Leaf = detail::PostingLeadScored<Input>;
-    return memory::make_managed<Impl<Leaf>>(meta, doc, segment, own, args);
+    return std::make_unique<Impl<Leaf>>(meta, doc, segment, own, args);
   });
 }
 

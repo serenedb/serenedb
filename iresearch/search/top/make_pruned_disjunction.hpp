@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iresearch/common/fault_points.hpp>
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -106,7 +107,7 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
       const auto* const doc = irs::detail::DocOf(own);
       members.push_back(Resolve<P>(
         irs::detail::DocOf(own), [&]<typename Input> -> UnionMember::ptr {
-          return memory::make_managed<TermUnionMember<Input>>(
+          return std::make_unique<TermUnionMember<Input>>(
             posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
             posting.Args(&ctx.fetcher));
         }));

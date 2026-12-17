@@ -275,7 +275,7 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   if (_must.empty() && _must_not.empty() && _min_should_match == 1 &&
       _should.filters.empty() && !_should.terms.empty() &&
       SingleField(_should.terms)) {
-    return memory::make_managed<TermsIterator>(reader, _should.terms);
+    return std::make_unique<TermsIterator>(reader, _should.terms);
   }
   if (_must.empty() || !_should.empty()) {
     return Filter::CompileTermIterator(reader);
@@ -286,7 +286,7 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   std::span<const Filter::ptr> rest{_must.filters};
   if (!_must.terms.empty()) {
     const std::span terms{_must.terms};
-    lead = memory::make_managed<TermsIterator>(reader, terms.first(1));
+    lead = std::make_unique<TermsIterator>(reader, terms.first(1));
     for (const auto& term : terms.subspan(1)) {
       preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
     }
@@ -319,8 +319,8 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   if (!predicate) {
     return lead;
   }
-  return memory::make_managed<FilteredTermIterator>(std::move(lead),
-                                                    std::move(predicate));
+  return std::make_unique<FilteredTermIterator>(std::move(lead),
+                                                std::move(predicate));
 }
 
 bool BooleanFilter::Valid() const noexcept {
@@ -442,9 +442,8 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
                      : nullptr;
   const auto composite_boost = ctx.boost * GetBoost();
 
-  BooleanBuilder builder{segment,         ctx.memory,  _min_should_match,
-                         composite_boost, _merge_type, compound,
-                         ctx.needs_terms};
+  BooleanBuilder builder{segment,     _min_should_match, composite_boost,
+                         _merge_type, compound,          ctx.needs_terms};
 
   PrepareContext child = ctx;
   uint32_t idx = 0;

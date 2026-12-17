@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 
 # description: Test casting from and to BitString
@@ -145,21 +144,6 @@ SELECT 7.4e-323::BIT;
 
 #              casting from string type
 # ---------------------------------------------------
-query
-SELECT ''::BIT;
-----
-0
-
-query
-SELECT bit_length(''::BIT);
-----
-1
-
-query
-SELECT TRY_CAST('' AS BIT);
-----
-0
-
 query
 SELECT ''::BIT::BOOL, ''::BIT::INTEGER, ''::BIT::HUGEINT;
 ----

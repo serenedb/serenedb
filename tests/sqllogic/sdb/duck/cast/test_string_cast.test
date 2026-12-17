@@ -5,6 +5,18 @@ control substitution on
 
 # description: Test string casts
 
+# serened prints a whole float without .0, as PostgreSQL does and DuckDB's test expects; DuckDB 2.0.1 prints 2.0
+query
+SELECT 2::FLOAT::VARCHAR, 0.5::FLOAT::VARCHAR, (-128.5)::FLOAT::VARCHAR
+----
+2	0.5	-128.5
+
+# as above
+query
+SELECT 2::DOUBLE::VARCHAR, 0.5::DOUBLE::VARCHAR, (-128.5)::DOUBLE::VARCHAR
+----
+2	0.5	-128.5
+
 # Casting decimal strings to integral types should round to be consistent.
 foreach inttype TINYINT SMALLINT INTEGER BIGINT HUGEINT
 

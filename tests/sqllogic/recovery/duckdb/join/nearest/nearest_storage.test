@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -59,21 +58,17 @@ CREATE TABLE old_db.users AS SELECT * FROM latest_db.users;
 statement ok
 CREATE TABLE old_db.products AS SELECT * FROM latest_db.products;
 
-statement error
+# serened's databases have no DuckDB storage version, so the view is stored
+statement ok
 CREATE VIEW old_db.nearest_view AS
   SELECT q.user_id, t.product_id FROM old_db.users q
     INNER JOIN old_db.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
-----
-<slt:ignore>Cannot serialize a NEAREST BY join to storage version "v1.4.0"<slt:ignore>
 
-
-statement error
+# as above
+statement ok
 CREATE MACRO old_db.nearest_macro() AS TABLE
   SELECT q.user_id, t.product_id FROM old_db.users q
     INNER JOIN old_db.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
-----
-<slt:ignore>Cannot serialize a NEAREST BY join to storage version "v1.4.0"<slt:ignore>
-
 
 # Regular joins are unaffected
 statement ok

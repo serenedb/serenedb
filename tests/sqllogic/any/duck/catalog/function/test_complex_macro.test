@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test Complex Macro
@@ -157,15 +156,17 @@ INSERT INTO documents VALUES ('doc1', ' QUÁCK+QUÁCK+QUÁCK'), ('doc2', ' BÁRK
 statement ok
 CREATE SCHEMA fts_main_documents
 
+# serened has no schema main: its default schema is public, as in PostgreSQL, so the name is unqualified
 statement ok
 CREATE TABLE fts_main_documents.docs AS (
     SELECT
         row_number() OVER () AS docid,
         id AS name
     FROM
-        main.documents
+        documents
 )
 
+# serened has no schema main: its default schema is public, as in PostgreSQL, so the name is unqualified
 statement ok
 CREATE TABLE fts_main_documents.terms AS (
     SELECT
@@ -176,7 +177,7 @@ CREATE TABLE fts_main_documents.terms AS (
         SELECT
             unnest(string_split_regex(regexp_replace(lower(strip_accents(body)), '[^a-z]', ' ', 'g'), '\s+')) AS term,
             row_number() OVER () AS docid
-        FROM main.documents
+        FROM documents
     ) AS sq
     WHERE
         term != ''
@@ -231,6 +232,10 @@ SET df = (
     WHERE d.termid = t.termid
     GROUP BY termid
 )
+
+# integer_division = true is serened's default: `/` between two integers truncates, as in PostgreSQL
+statement ok
+SET integer_division = true;
 
 control comparemode duckdb
 
@@ -287,8 +292,8 @@ ON scores.docid = docs.docid
 ORDER BY score DESC
 LIMIT 1000
 ----
+doc1	0.44369749923271273
 doc2	0.3754363455046031
-doc1	0.36835264087244074
 
 control comparemode exact
 

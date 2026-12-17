@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -222,22 +221,26 @@ SELECT v.z FROM '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' WHE
 
 endloop
 
+# serened sends a VARIANT to the client as JSON
 query
 select stats(v.z) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' limit 1;
 ----
-("(""(t,f,990000,0)"",BIGINT)",t,t,SHREDDED)
+{"fully_shredded":{"stats":{"has_no_null":true,"has_null":false,"max":990000,"min":0},"type":"BIGINT"},"has_no_null":true,"has_null":true,"shredding_state":"SHREDDED"}
 
+# as above
 query
 select stats(v.y::UINTEGER) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' where variant_typeof(v.x) == 'INT64' and v.x = 5 limit 1;
 ----
-(t,t)
+{"has_no_null":true,"has_null":true}
 
+# as above
 query
 select stats(v.y::UINTEGER), stats(v.y) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' where variant_typeof(v.x) == 'INT64' and v.x = 5 limit 1;
 ----
-(t,t)	(t,t,INCONSISTENT)
+{"has_no_null":true,"has_null":true}	{"has_no_null":true,"has_null":true,"shredding_state":"INCONSISTENT"}
 
+# as above
 query
 select stats(v), stats(v.y::UINTEGER), stats(v.y), stats(v.z) from '${__TEST_DIR__}/variant_unshredded_filter_pushdown.parquet' where variant_typeof(v.x) == 'INT64' and v.x = 5 limit 1;
 ----
-("(""(""""(t,f,990000,0)"""",BIGINT)"")",t,t,SHREDDED)	(t,t)	(t,t,INCONSISTENT)	("(""(t,f,990000,0)"",BIGINT)",t,t,SHREDDED)
+{"fully_shredded":{"z":{"stats":{"has_no_null":true,"has_null":false,"max":990000,"min":0},"type":"BIGINT"}},"has_no_null":true,"has_null":true,"shredding_state":"SHREDDED"}	{"has_no_null":true,"has_null":true}	{"has_no_null":true,"has_null":true,"shredding_state":"INCONSISTENT"}	{"fully_shredded":{"stats":{"has_no_null":true,"has_null":false,"max":990000,"min":0},"type":"BIGINT"},"has_no_null":true,"has_null":true,"shredding_state":"SHREDDED"}

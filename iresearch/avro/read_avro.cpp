@@ -153,7 +153,8 @@ void ReadSingleAvroFileFunction(ClientContext &context, TableFunctionInput &inpu
 			return;
 		}
 		scan.UseFilterOrder(input.filter_order);
-		if (scan.Scan(output) != 0 || local.claimed_externally) {
+		if (scan.Scan(output, input) != 0 || local.claimed_externally ||
+		    input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 	}

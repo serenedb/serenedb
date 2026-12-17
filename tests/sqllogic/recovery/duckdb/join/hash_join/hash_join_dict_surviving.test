@@ -224,6 +224,9 @@ WHERE o.ok < 10
 
 # external is supported: the in-memory dictionary and the narrow index column survive the spill/repartition,
 # so results must match the in-memory path
+statement ok
+SET debug_force_external=true
+
 query
 SELECT n.n_name, COUNT(*) AS cnt
 FROM nation n JOIN customer c ON n.nk = c.nk JOIN orders o ON o.ck = c.ck
@@ -275,6 +278,9 @@ EXCEPT
 SELECT n.n_name, o.ok
 FROM nation n JOIN customer c ON n.nk = c.nk JOIN orders o ON o.ck = c.ck
 ----
+
+statement ok
+SET debug_force_external=false
 
 # a column read by a residual predicate keeps native width (the predicate spans both sides to stay a residual)
 query
@@ -479,6 +485,9 @@ SET threads=${threads}
 
 foreach external false true
 
+statement ok
+SET debug_force_external=${external}
+
 query
 SELECT count(*), count(d.d_label), count(*) FILTER (
     WHERE d.d_label IS DISTINCT FROM CASE WHEN substring(f2.f2_ckey, 6)::INTEGER % 100 = 0 THEN NULL
@@ -490,6 +499,9 @@ FROM dim d JOIN fact1 f1 ON d.d_key = f1.f1_dkey JOIN fact2 f2 ON f1.f1_ckey = f
 endloop
 
 endloop
+
+statement ok
+RESET debug_force_external
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side'

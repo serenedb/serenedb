@@ -171,6 +171,18 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
+SET threads=4;
+
+statement ok
+SET dynamic_or_filter_threshold=0;
+
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side,compressed_materialization';
+
+statement ok
+SET perfect_ht_threshold=0;
+
+statement ok
 SET disabled_optimizers='join_order,build_side_probe_side';
 
 query

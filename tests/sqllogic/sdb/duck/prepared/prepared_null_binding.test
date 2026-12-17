@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 
 # description: Test binding of prepared statements and constant NULL binding
@@ -6,10 +5,11 @@ show-column-names false
 statement ok
 PREPARE v1 AS SELECT COALESCE(COALESCE(NULL, $1) / 42::BIGINT, 0.5);
 
+# serened's / between two integers truncates, as PostgreSQL's does, and COALESCE with 0.5 makes the result a decimal
 query
 EXECUTE v1(42)
 ----
-1
+1.0
 
 statement error Cannot mix values of type INTERVAL
 EXECUTE v1(INTERVAL '1' DAY)

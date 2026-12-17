@@ -1,6 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3043
 # description: Test correlated subqueries with side effects
 
+# serened runs the correlated subquery once per outer row, as DuckDB does; PostgreSQL 18 runs it once and returns 1
 query
 SELECT COUNT(DISTINCT
 	(SELECT concat(gen_random_uuid()::VARCHAR, r::VARCHAR))
@@ -8,7 +8,7 @@ SELECT COUNT(DISTINCT
 FROM (SELECT 1 FROM generate_series(1, 100, 1)) AS t(r)
 ----
 total_seats
-1
+100
 
 # Volatile correlated subqueries must run once per physical outer row, including
 # rows that have the same values for every referenced correlated column.

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 
 # description: Issue #5673 and #4987: CTE and Table name are name shadowing
@@ -15,11 +14,12 @@ insert into orders values (1);
 statement ok
 insert into stg_orders values (1);
 
+# serened's default schema is public, as in PostgreSQL
 query
 with
 orders as (
-    select * from main.stg_orders
-    where ordered_at >= (select max(ordered_at) from main.orders)
+    select * from public.stg_orders
+    where ordered_at >= (select max(ordered_at) from public.orders)
 ),
 some_more_logic as (
     select *

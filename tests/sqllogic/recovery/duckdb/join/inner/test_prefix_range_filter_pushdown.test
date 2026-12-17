@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -367,8 +366,9 @@ ORDER BY ALL;
 1	0	0	10
 3	1048576	5	11
 
+# serened's row groups hold a multiple of 2048 rows, so the database takes the smallest
 statement ok
-CREATE DATABASE prf_row_group_bug WITH (ROW_GROUP_SIZE = 2);
+CREATE DATABASE prf_row_group_bug WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
 CREATE OR REPLACE TABLE prf_row_group_bug.prf_probe_small (

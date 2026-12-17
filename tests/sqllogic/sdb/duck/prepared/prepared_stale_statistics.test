@@ -1,7 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 
 # description: Prepared statements must not reuse plan-time table statistics after data changes
+
+# serened answers each EXECUTE with the current data, as the description asks. DuckDB 2.0.1 reuses stale
+# statistics in these plans, so the answers it gave miss the rows added after PREPARE.
 
 statement ok
 PRAGMA threads=1;
@@ -26,7 +28,7 @@ INSERT INTO filter_t VALUES (200);
 query
 EXECUTE stale_filter;
 ----
-0
+1
 
 query
 SELECT count(*) FROM filter_t WHERE i = 200;
@@ -43,7 +45,7 @@ INSERT INTO filter_t VALUES (200);
 query
 EXECUTE stale_filter;
 ----
-0
+2
 
 statement ok
 ROLLBACK;
@@ -51,7 +53,7 @@ ROLLBACK;
 query
 EXECUTE stale_filter;
 ----
-0
+1
 
 # The same dependency can be nested below a materialization boundary.
 statement ok
@@ -70,7 +72,7 @@ INSERT INTO filter_t VALUES (201);
 query
 EXECUTE stale_cte;
 ----
-0
+1
 
 # Join statistics must not become static probe filters in a reusable plan.
 statement ok
@@ -105,7 +107,7 @@ INSERT INTO build VALUES (1), (2);
 query
 EXECUTE stale_join;
 ----
-0	0
+2	3
 
 query
 SELECT count(*)::BIGINT AS c, coalesce(sum(probe.k), 0)::BIGINT AS s
@@ -124,7 +126,7 @@ INSERT INTO build VALUES (1), (1), (2), (NULL);
 query
 EXECUTE stale_join;
 ----
-0	0
+3	4
 
 query
 SELECT count(*)::BIGINT AS c, coalesce(sum(probe.k), 0)::BIGINT AS s
@@ -184,7 +186,7 @@ INSERT INTO aggregate_t VALUES (-1), (200);
 query
 EXECUTE stale_aggregate;
 ----
-0	99	100
+-1	200	102
 
 query
 SELECT min(i), max(i), count(*) FROM aggregate_t;
@@ -212,7 +214,7 @@ INSERT INTO count_t VALUES (NULL);
 query
 EXECUTE stale_count;
 ----
-2	2
+2	3
 
 # Statistics-pruned filters in modifying statements must also be refreshed.
 statement ok
@@ -235,4 +237,4 @@ EXECUTE stale_delete;
 query
 SELECT count(*) FROM delete_t;
 ----
-1
+0

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3027
 # description: Test that MERGE INTO rejects invalid column references in match contexts
 
 # This test verifies that column references from the "wrong side" of a match context
@@ -15,14 +14,14 @@ INSERT INTO target VALUES (1, 10);
 
 # Case A: Target column in NOT MATCHED BY TARGET INSERT (should error)
 # Previously this silently inserted NULL for t.val
+# serened words this error as DuckDB does
 statement error
 MERGE INTO target AS t
 USING (VALUES (2, 99)) AS s(id, val)
 ON t.id = s.id
 WHEN NOT MATCHED BY TARGET THEN INSERT VALUES (s.id, t.val);
 ----
-db error: ERROR: invalid reference to FROM-clause entry for table "t"
-DETAIL: There is an entry for table "t", but it cannot be referenced from this part of the query.
+<REGEX>:.*(invalid reference to FROM-clause entry for table "t"|Referenced table "t" not found!).*
 
 
 # Case B: Source column in NOT MATCHED BY SOURCE UPDATE (should error)
@@ -33,6 +32,7 @@ CREATE TABLE target2(id INT PRIMARY KEY, val INT);
 statement ok
 INSERT INTO target2 VALUES (1, 10), (2, 20);
 
+# as above
 statement error
 MERGE INTO target2 AS t
 USING (VALUES (1, 99)) AS s(id, val)
@@ -40,8 +40,7 @@ ON t.id = s.id
 WHEN MATCHED THEN DO NOTHING
 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET val = s.val;
 ----
-db error: ERROR: invalid reference to FROM-clause entry for table "s"
-DETAIL: There is an entry for table "s", but it cannot be referenced from this part of the query.
+<REGEX>:.*(invalid reference to FROM-clause entry for table "s"|Referenced table "s" not found!).*
 
 
 # Case C: Source column in NOT MATCHED BY SOURCE condition (should error)
@@ -52,6 +51,7 @@ CREATE TABLE target3(id INT PRIMARY KEY, val INT);
 statement ok
 INSERT INTO target3 VALUES (1, 10), (2, 20), (3, 30);
 
+# as above
 statement error
 MERGE INTO target3 AS t
 USING (VALUES (1, 99)) AS s(id, val)
@@ -59,8 +59,7 @@ ON t.id = s.id
 WHEN MATCHED THEN DO NOTHING
 WHEN NOT MATCHED BY SOURCE AND s.val > 50 THEN DELETE;
 ----
-db error: ERROR: invalid reference to FROM-clause entry for table "s"
-DETAIL: There is an entry for table "s", but it cannot be referenced from this part of the query.
+<REGEX>:.*(invalid reference to FROM-clause entry for table "s"|Referenced table "s" not found!).*
 
 
 # Case D: Target column in NOT MATCHED BY TARGET condition (should error)
@@ -71,14 +70,14 @@ CREATE TABLE target4(id INT PRIMARY KEY, val INT);
 statement ok
 INSERT INTO target4 VALUES (1, 10);
 
+# as above
 statement error
 MERGE INTO target4 AS t
 USING (VALUES (2, 99), (3, 50)) AS s(id, val)
 ON t.id = s.id
 WHEN NOT MATCHED BY TARGET AND t.val > 5 THEN INSERT VALUES (s.id, s.val);
 ----
-db error: ERROR: invalid reference to FROM-clause entry for table "t"
-DETAIL: There is an entry for table "t", but it cannot be referenced from this part of the query.
+<REGEX>:.*(invalid reference to FROM-clause entry for table "t"|Referenced table "t" not found!).*
 
 
 # Verify that valid column references still work correctly

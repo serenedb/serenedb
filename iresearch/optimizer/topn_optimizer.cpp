@@ -164,7 +164,7 @@ static std::shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context
 	if (!TypeIsNumeric(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR) {
 		return nullptr;
 	}
-	return TopN::PushDynamicFilterIntoScans(context, op, binding, type, nulls_first, comparison_type, optional_idx(1));
+	return TopN::PushDynamicFilterIntoScans(context, op, binding, type, nulls_first, comparison_type, true);
 }
 
 static std::shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalAggregate &aggregate, idx_t group,
@@ -278,14 +278,17 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
                                                                ColumnBinding binding, const LogicalType &type,
                                                                bool nulls_first, ExpressionType comparison_type,
-                                                               optional_idx max_pipeline_breakers) {
+                                                               bool from_group_bound) {
 	std::vector<JoinFilterPushdownColumn> columns;
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = binding;
 	columns.emplace_back(column);
 	std::vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets, false,
-	                                                      max_pipeline_breakers);
+	if (from_group_bound) {
+		JoinFilterPushdownOptimizer::GetBoundFilterTargets(child, std::move(columns), pushdown_targets, false);
+	} else {
+		JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets);
+	}
 	if (pushdown_targets.empty()) {
 		// no pushdown targets
 		return nullptr;

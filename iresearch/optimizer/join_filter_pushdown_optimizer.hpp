@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -28,7 +27,9 @@ public:
 	void VisitOperator(LogicalOperator &op) override;
 	static void GetPushdownFilterTargets(LogicalOperator &op, std::vector<JoinFilterPushdownColumn> columns,
 	                                     std::vector<PushdownFilterTarget> &targets, bool for_scan_order = false,
-	                                     optional_idx max_pipeline_breakers = optional_idx());
+	                                     bool stop_at_breakers = false);
+	static void GetBoundFilterTargets(LogicalOperator &producer, std::vector<JoinFilterPushdownColumn> columns,
+	                                  std::vector<PushdownFilterTarget> &targets, bool for_scan_order);
 
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
 

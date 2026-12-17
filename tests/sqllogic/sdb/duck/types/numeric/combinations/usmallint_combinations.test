@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Testing resulting types of different types combined with USMALLINT
@@ -28,7 +27,8 @@ select typeof([100::USMALLINT, 127::USMALLINT]);
 USMALLINT[]
 
 #DECIMAL -> DECIMAL
+# serened's DECIMAL without a width is DECIMAL(38,10), as its docs say; DuckDB's is DECIMAL(18,3)
 query
 select typeof([100::USMALLINT, 10.5::DECIMAL]);
 ----
-DECIMAL(18,3)[]
+DECIMAL(38,10)[]

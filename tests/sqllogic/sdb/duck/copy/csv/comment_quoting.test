@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -14,10 +13,11 @@ statement ok
 COPY (SELECT 'a#b' AS x, 'p!q' AS y, 'plain' AS z)
 TO '${__TEST_DIR__}/comment_default.csv' (FORMAT CSV, HEADER false);
 
+# serened's COPY TO writes the CSV of PostgreSQL, which quotes a value only for the delimiter, the quote character, a line break or an empty string, as its docs say
 query
 SELECT rtrim(content, chr(10)) FROM read_text('${__TEST_DIR__}/comment_default.csv');
 ----
-"a#b",p!q,plain
+a#b,p!q,plain
 
 # comment '' gives RFC 4180 minimal quoting: '#' is no longer special (#20095)
 statement ok
@@ -30,14 +30,18 @@ SELECT rtrim(content, chr(10)) FROM read_text('${__TEST_DIR__}/comment_none.csv'
 a#b,p!q,plain
 
 # an explicit comment character is the one that gets quoted (not a hardcoded '#')
-statement ok
+# serened's COPY TO takes PostgreSQL's options, which have no comment character: it accepts only DuckDB's default comment ''
+statement error
 COPY (SELECT 'a#b' AS x, 'p!q' AS y, 'plain' AS z)
 TO '${__TEST_DIR__}/comment_bang.csv' (FORMAT CSV, HEADER false, comment '!');
+----
+db error: ERROR: COPY option "comment" not recognized
 
+
+# the COPY above wrote no file, so read_text reads no rows
 query
 SELECT rtrim(content, chr(10)) FROM read_text('${__TEST_DIR__}/comment_bang.csv');
 ----
-a#b,"p!q",plain
 
 # delimiter, quote and newline still trigger quoting with comment ''
 statement ok

@@ -360,6 +360,20 @@ AREAS = [
     ("optimizer/test_rowid_pruning.test", "sdb",
      "serened's `rowid` numbers the rows of each storage segment, so the file merges each table into one segment first"),
     ("optimizer/*", "duck", "DuckDB's optimizer: its results, plans are serened's own"),
+    ("copy/csv/comment_quoting.test", "sdb",
+     "serened's COPY TO writes the CSV of PostgreSQL, which has no comment character to quote"),
+    ("copy/csv/csv_line_too_long.test", "sdb",
+     "serened's COPY takes COMPRESSION and the options of read_csv, which PostgreSQL's COPY refuses"),
+    ("copy/csv/csv_nullstr_list.test", "sdb",
+     "serened's COPY TO takes a list for NULL as the list's text (serenedb/serenedb#3778)"),
+    ("copy/csv/empty_string_quote.test", "sdb",
+     "serened's COPY in the csv format reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/test_blob.test", "sdb",
+     "serened reads a BYTEA string as PostgreSQL does, with one `\\x` before all its hex digits"),
+    ("copy/csv/test_copy.test", "sdb",
+     "serened's COPY reads its options as PostgreSQL's does, a number as text, and words their errors the same way"),
+    ("copy/csv/test_copy_null.test", "sdb",
+     "serened's COPY reads NULL in the csv format as PostgreSQL does, where a quoted value is never NULL"),
     ("copy/*", "pg duck", "COPY with PostgreSQL's options on PostgreSQL; read_csv and DuckDB's own options on DuckDB"),
     ("json/issues/issue16968.test", "sdb",
      "serened's `json()` returns NULL for a BLOB or BIT argument (serenedb/serenedb#3689)"),
@@ -3871,6 +3885,8 @@ def data_sizes(duckdb, paths):
     for path in paths:
         if glob.has_magic(path):
             matched = [Path(p) for p in glob.glob(str(duckdb / path), recursive=True)]
+            # a file whose name only looks like a glob, read by name when the glob matches nothing
+            matched += [duckdb / path] if (duckdb / path).is_file() else []
         else:
             matched = [duckdb / path]
         for p in matched:

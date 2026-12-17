@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 # description: Extract milliseconds from timestamp
 
 statement ok
@@ -8,30 +7,34 @@ statement ok
 INSERT INTO timestamps VALUES ('1993-08-14 08:22:33.42'), (NULL);
 
 # postgres returns 33.42 here
+# serened's EXTRACT returns the BIGINT of date_part in a column named date_part, as its docs on PostgreSQL compatibility say (https://github.com/serenedb/serenedb/issues/1966)
 query rowsort
 SELECT EXTRACT(second FROM i) FROM timestamps;
 ----
-extract
-33.420000
+date_part
+33
 NULL
 
+# as above
 query rowsort
 SELECT EXTRACT(minute FROM i) FROM timestamps;
 ----
-extract
+date_part
 22
 NULL
 
+# as above
 query rowsort
 SELECT EXTRACT(milliseconds FROM i) FROM timestamps;
 ----
-extract
-33420.000
+date_part
+33420
 NULL
 
+# as above
 query rowsort
 SELECT EXTRACT(microseconds FROM i) FROM timestamps;
 ----
-extract
+date_part
 33420000
 NULL

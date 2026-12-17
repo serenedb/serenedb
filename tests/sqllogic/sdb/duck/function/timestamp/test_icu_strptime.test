@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 control substitution on
@@ -36,8 +35,9 @@ select strptime('2022-03-05 17:59:17.123456 CST', '%Y-%m-%d %H:%M:%S.%f %Z');
 2022-03-05 15:59:17.123456-08
 
 # Parse nanoseconds
+# read as text: over the extended protocol the runner reads a TIMESTAMPTZ_NS in microseconds
 query
-select strptime('2022-03-05 17:59:17.123456789 CST', '%Y-%m-%d %H:%M:%S.%n %Z');
+select strptime('2022-03-05 17:59:17.123456789 CST', '%Y-%m-%d %H:%M:%S.%n %Z')::VARCHAR;
 ----
 2022-03-05 15:59:17.123456789-08
 
@@ -79,10 +79,12 @@ select '1582-06-01 10:40:43+01'::timestamptz
 1582-06-01 01:47:45-07:52:58
 
 # BC
+# read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
+# serened's text drops the seconds of the local mean time offset (https://github.com/serenedb/serenedb/issues/1965)
 query
-select '0044-03-13 (BC) 10:33:41+01'::timestamptz
+select '0044-03-13 (BC) 10:33:41+01'::timestamptz::VARCHAR
 ----
-0044-03-13 (BC) 01:40:43-07:52:58
+0044-03-13 (BC) 01:40:43-07:52
 
 query
 SELECT '1582-10-10'::TIMESTAMPTZ AS ts;
@@ -277,6 +279,7 @@ ORDER BY ALL
 2022-03-05 21:59:17.877-08	Etc/GMT+12
 
 # Abbreviations
+# serened reads the abbreviation IST as Israel's +02:00, as PostgreSQL does
 query
 SELECT ${func}('2022-03-05 17:59:17.877 ' || tz_name, '%Y-%m-%d %H:%M:%S.%g %Z') tstz, tz_name
 FROM abbrevs
@@ -297,13 +300,13 @@ ORDER BY ALL
 2022-03-05 03:29:17.877-08	Asia/Yangon
 2022-03-05 03:59:17.877-08	Asia/Thimbu
 2022-03-05 04:14:17.877-08	Asia/Kathmandu
-2022-03-05 04:29:17.877-08	IST
 2022-03-05 04:59:17.877-08	Asia/Qyzylorda
 2022-03-05 05:29:17.877-08	Asia/Kabul
 2022-03-05 05:59:17.877-08	Europe/Samara
 2022-03-05 06:29:17.877-08	Iran
 2022-03-05 06:59:17.877-08	EAT
 2022-03-05 07:59:17.877-08	CAT
+2022-03-05 07:59:17.877-08	IST
 2022-03-05 08:59:17.877-08	Europe/Bratislava
 2022-03-05 09:59:17.877-08	GMT
 2022-03-05 10:59:17.877-08	Atlantic/Azores

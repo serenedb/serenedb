@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -24,23 +23,25 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened sends a VARIANT to the client as JSON
 query
 from tbl order by all
 ----
-(12,12)
-(16,16)
-(24,24)
-(,24c)
-(,25a6)
+{"a_number":"12","almost_a_number":"12"}
+{"a_number":"16","almost_a_number":"16"}
+{"a_number":"24","almost_a_number":"24"}
+{"a_number":null,"almost_a_number":"24c"}
+{"a_number":null,"almost_a_number":"25a6"}
 
+# as above
 query
 select col.almost_a_number from tbl order by all
 ----
-12
-16
-24
-24c
-25a6
+"12"
+"16"
+"24"
+"24c"
+"25a6"
 
 # Can't use CAST
 statement error
@@ -56,12 +57,13 @@ select TRY_CAST(col.almost_a_number AS BIGINT) from tbl order by all
 NULL
 NULL
 
+# as above
 query
 select col.a_number from tbl order by all
 ----
-12
-16
-24
+"12"
+"16"
+"24"
 NULL
 NULL
 

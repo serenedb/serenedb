@@ -12,6 +12,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/geometry_type.hpp"
 #include <utility>
 #include "iresearch/common/query_location.hpp"
 #include <limits>
@@ -21,19 +22,6 @@ namespace duckdb {
 
 struct GeometryStatsData;
 class StringHeap;
-
-enum class GeometryType : uint8_t {
-	INVALID = 0,
-	POINT = 1,
-	LINESTRING = 2,
-	POLYGON = 3,
-	MULTIPOINT = 4,
-	MULTILINESTRING = 5,
-	MULTIPOLYGON = 6,
-	GEOMETRYCOLLECTION = 7,
-};
-
-enum class VertexType : uint8_t { XY = 0, XYZ = 1, XYM = 2, XYZM = 3 };
 
 struct VertexXY {
 	static constexpr auto TYPE = VertexType::XY;
@@ -420,7 +408,6 @@ public:
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty);
 
-	//! Returns false when a value isn't laid out exactly as FromVectorizedFormat writes it back
 	DUCKDB_API static bool TryToVectorizedFormat(const Vector &source, Vector &target, idx_t count,
 	                                             GeometryType geom_type, VertexType vert_type);
 	DUCKDB_API static void FromVectorizedFormat(const Vector &source, Vector &target, idx_t count,

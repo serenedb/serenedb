@@ -715,6 +715,29 @@ PatchedColumnReader::PatchedColumnReader(
   _array_size = base.ArraySize();
   _cache_id = base.CacheId();
   _in_memory = base.InMemory();
+  if (!_blocks.empty()) {
+    return;
+  }
+  base.VisitSubColumns([&](const SubColumn& sub) {
+    if (&sub.column != _validity_view) {
+      _row_group_columns.push_back(sub);
+    }
+  });
+  if (_row_count == 0 || _type.IsNested()) {
+    return;
+  }
+  const bool covered = _patch->Count() == _row_count;
+  _zone_offsets.push_back(0);
+  BlockWindow window;
+  for (uint64_t row = 0; row < _row_count; row = window.end) {
+    const auto zone = base.ZoneAt(row, window);
+    window = zone.window;
+    auto& stats =
+      _zones.emplace_back(covered ? duckdb::BaseStatistics::CreateEmpty(_type)
+                                  : zone.statistics->Copy());
+    _patch->MergeStats(window.begin, window.end, stats);
+    _zone_offsets.push_back(window.end);
+  }
 }
 
 duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,

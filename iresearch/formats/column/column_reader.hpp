@@ -25,7 +25,7 @@
 #include <cstdint>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/scan_vector_type.hpp>
-#include <iresearch/common/types/geometry.hpp>
+#include <iresearch/common/types/geometry_type.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -40,6 +40,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -50,6 +51,26 @@ struct BlockWindow {
   duckdb::idx_t begin = 0;
   duckdb::idx_t end = 0;
 };
+
+inline BlockWindow LocateWindow(std::span<const uint64_t> offsets, uint64_t row,
+                                BlockWindow hint) noexcept {
+  if (hint.end != 0) {
+    if (row >= hint.begin && row < hint.end) {
+      return hint;
+    }
+    const auto next = hint.block + 1;
+    if (next + 1 < offsets.size() && row >= offsets[next] &&
+        row < offsets[next + 1]) {
+      return BlockWindow{next, offsets[next], offsets[next + 1]};
+    }
+  }
+  SDB_ASSERT(row < offsets.back());
+  const auto it =
+    BranchlessPartitionPoint(offsets.data(), offsets.size(),
+                             [row](uint64_t offset) { return offset <= row; });
+  const auto block = static_cast<size_t>(it - offsets.data()) - 1;
+  return BlockWindow{block, offsets[block], offsets[block + 1]};
+}
 
 enum class NullCheckKind : uint8_t {
   None,
@@ -92,13 +113,18 @@ struct ColumnBlockMeta {
 
 struct ColumnMeta;
 
+struct RowGroupZone {
+  duckdb::BaseStatistics statistics;
+  uint64_t row_count = 0;
+};
+
 struct RowGroupMeta {
   uint64_t row_count = 0;
   duckdb::GeometryType geometry = duckdb::GeometryType::INVALID;
   duckdb::VertexType vertex = duckdb::VertexType::XY;
   std::unique_ptr<ColumnMeta> unshredded;
   std::unique_ptr<ColumnMeta> shredded;
-  std::unique_ptr<duckdb::BaseStatistics> statistics;
+  std::vector<RowGroupZone> zones;
 };
 
 struct ColumnMeta {
@@ -339,11 +365,8 @@ class ColumnReader {
     struct Cursor {
       std::unique_ptr<ScanState> scan;
       uint64_t row = 0;
-      std::unique_ptr<VectorScratch> values;
-      std::unique_ptr<VectorScratch> rebuilt;
     };
 
-    PointReader& Part(size_t i, const ColumnReader& column);
     Cursor& ScanCursor() noexcept { return _cursor; }
     ReadContext& Context() noexcept { return _ctx; }
 
@@ -389,8 +412,6 @@ class ColumnReader {
     std::vector<duckdb::idx_t> _local;
     std::vector<duckdb::idx_t> _fetched;
     duckdb::SelectionVector _sel;
-    const SegmentReader* _segment;
-    std::vector<std::unique_ptr<PointReader>> _parts;
     Cursor _cursor;
   };
 
@@ -467,6 +488,7 @@ class ColumnReader {
   const duckdb::DistinctStatistics* _distinct = nullptr;
   std::unique_ptr<duckdb::BaseStatistics> _stats;
   bool _in_memory = false;
+  bool _frame_point_reads = false;
   const ColumnReader* _patch_base = nullptr;
 
  private:
@@ -530,7 +552,6 @@ class ColumnReader {
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
-  bool _frame_point_reads = false;
 };
 
 inline duckdb::Vector& ResetScratch(

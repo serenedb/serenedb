@@ -1316,8 +1316,6 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 
 namespace {
 
-//! Reads a WKB value of vertex type V that must be laid out exactly as FromVectorizedFormat writes it back. After the
-//! first byte that differs it reads zeros, so the caller can finish the row it started writing.
 template <class V>
 class VectorizedWKBReader {
 public:
@@ -1334,7 +1332,6 @@ public:
 		ok = ok && Fits(sizeof(V));
 	}
 
-	//! The number of items that follow, each at least item_size bytes long
 	uint32_t Count(idx_t item_size) {
 		ok = ok && Fits(sizeof(uint32_t));
 		const auto count = ok ? reader.Read<uint32_t>() : 0;
@@ -1361,6 +1358,19 @@ private:
 
 constexpr idx_t WKB_HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
 
+VectorWriter<string_t> RowWriter(Vector &target, idx_t count, idx_t offset) {
+	if (target.size() < offset + count) {
+		FlatVector::SetSize(target, offset + count);
+	}
+	auto &validity = FlatVector::ValidityMutable(target);
+	if (validity.CanHaveNull()) {
+		for (idx_t row = offset; row < offset + count; row++) {
+			validity.SetValid(row);
+		}
+	}
+	return VectorWriter<string_t>(target, count, offset);
+}
+
 } // namespace
 
 template <class V = VertexXY>
@@ -1386,7 +1396,7 @@ static bool ToPoints(const Vector &source_vec, Vector &target_vec, idx_t row_cou
 template <class V = VertexXY>
 static void FromPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
 	auto vert_iter = source_vec.Values<typename V::STRUCT_TYPE>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	auto result_data = RowWriter(target_vec, row_count, result_offset);
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto vert_entry = vert_iter[row_idx];
 		if (!vert_entry.IsValid()) {
@@ -1437,7 +1447,7 @@ static bool ToLineStrings(const Vector &source_vec, Vector &target_vec, idx_t ro
 template <class V = VertexXY>
 static void FromLineStrings(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
 	auto line_iter = source_vec.Values<VectorListType<typename V::STRUCT_TYPE>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	auto result_data = RowWriter(target_vec, row_count, result_offset);
 
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto line_entry = line_iter[row_idx];
@@ -1495,7 +1505,7 @@ static bool ToPolygons(const Vector &source_vec, Vector &target_vec, idx_t row_c
 template <class V = VertexXY>
 static void FromPolygons(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
 	auto poly_iter = source_vec.Values<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	auto result_data = RowWriter(target_vec, row_count, result_offset);
 
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto poly_entry = poly_iter[row_idx];
@@ -1557,7 +1567,7 @@ static bool ToMultiPoints(const Vector &source_vec, Vector &target_vec, idx_t ro
 template <class V = VertexXY>
 static void FromMultiPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
 	auto mult_iter = source_vec.Values<VectorListType<typename V::STRUCT_TYPE>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	auto result_data = RowWriter(target_vec, row_count, result_offset);
 
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto mult_entry = mult_iter[row_idx];
@@ -1622,7 +1632,7 @@ static bool ToMultiLineStrings(const Vector &source_vec, Vector &target_vec, idx
 template <class V = VertexXY>
 static void FromMultiLineStrings(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
 	auto mult_iter = source_vec.Values<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	auto result_data = RowWriter(target_vec, row_count, result_offset);
 
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto mult_entry = mult_iter[row_idx];
@@ -1695,7 +1705,7 @@ static bool ToMultiPolygons(const Vector &source_vec, Vector &target_vec, idx_t 
 template <class V = VertexXY>
 static void FromMultiPolygons(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
 	auto mult_iter = source_vec.Values<VectorListType<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	auto result_data = RowWriter(target_vec, row_count, result_offset);
 
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto mult_entry = mult_iter[row_idx];

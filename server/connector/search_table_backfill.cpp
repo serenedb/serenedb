@@ -377,10 +377,18 @@ struct Member {
   uint64_t full = 1;
 };
 
-uint64_t ColumnBytes(const irs::ColumnReader& column) noexcept {
+uint64_t ColumnBytes(const irs::ColumnReader& column) {
   uint64_t bytes = 0;
-  for (const auto& block : column.DataBlocks()) {
-    bytes += block.byte_size;
+  if (!column.DataBlocks().empty() || column.RowCount() == 0) {
+    for (const auto& block : column.DataBlocks()) {
+      bytes += block.byte_size;
+    }
+    return bytes;
+  }
+  std::vector<duckdb::FileRange> ranges;
+  column.CollectBlocks(0, column.RowCount() - 1, ranges);
+  for (const auto& range : ranges) {
+    bytes += range.size;
   }
   return bytes;
 }

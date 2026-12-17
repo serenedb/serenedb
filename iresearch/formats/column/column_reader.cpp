@@ -57,7 +57,6 @@
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -258,26 +257,14 @@ uint64_t ColumnReader::RowGroupEnd(uint64_t row) const noexcept {
 BlockWindow ColumnReader::Locate(uint64_t row,
                                  BlockWindow hint) const noexcept {
   SDB_ASSERT(!_segments.empty(), "Locate on a column without own blocks");
-  if (hint.end != 0) {
-    if (row >= hint.begin && row < hint.end) {
-      return hint;
-    }
-    const auto next = hint.block + 1;
-    if (next < _segments.size() && row >= _offsets[next] &&
-        row < _offsets[next + 1]) {
-      return BlockWindow{next, _offsets[next], _offsets[next + 1]};
-    }
-  }
-  SDB_ASSERT(row < _row_count);
-  const auto it =
-    BranchlessPartitionPoint(_offsets.data(), _offsets.size(),
-                             [row](uint64_t offset) { return offset <= row; });
-  const auto rg = static_cast<size_t>(it - _offsets.data()) - 1;
-  return BlockWindow{rg, _offsets[rg], _offsets[rg + 1]};
+  return LocateWindow(_offsets, row, hint);
 }
 
 ColumnReader::Zone ColumnReader::ZoneAt(uint64_t row,
                                         BlockWindow hint) const noexcept {
+  if (_segments.empty()) {
+    return {{.end = _row_count}, &MergedStatistics()};
+  }
   const auto window = Locate(row, hint);
   return {window, &_segments[window.block].statistics};
 }

@@ -956,17 +956,6 @@
         "context": "user"
     },
     {
-        "name": "minimum_shredding_size",
-        "description": "Minimum size of a row group to have VARIANT and GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.",
-        "type": "BIGINT",
-        "scope": "global",
-        "default_value": "30000",
-        "aliases": [
-            "geometry_minimum_shredding_size",
-            "variant_minimum_shredding_size"
-        ]
-    },
-    {
         "name": "nested_loop_join_threshold",
         "description": "The maximum number of rows on either table to choose a nested loop join.",
         "type": "UBIGINT",
@@ -1130,6 +1119,17 @@
         "scope": "local",
         "custom_implementation": true,
         "context": "user"
+    },
+    {
+        "name": "sdb_minimum_shredding_size",
+        "description": "Minimum size of a row group to have VARIANT and GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. The default, 30000, is about a quarter of the default row group size.",
+        "type": "BIGINT",
+        "scope": "global",
+        "default_value": "30000",
+        "aliases": [
+            "geometry_minimum_shredding_size",
+            "variant_minimum_shredding_size"
+        ]
     },
     {
         "name": "search_path",

@@ -32,26 +32,20 @@ class GeometryColumnReader final : public RowGroupColumnReader {
   GeometryColumnReader(field_id id, duckdb::LogicalType type,
                        std::span<const RowGroupMeta> rgs, uint64_t cache_id);
 
+  uint64_t RowGroupEnd(uint64_t row) const noexcept final {
+    return LocateWindow(_zone_offsets, row, {}).end;
+  }
+
   Zone ZoneAt(uint64_t row, BlockWindow hint) const noexcept final;
 
-  bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
-                  duckdb::idx_t out_offset) const final;
-
-  bool ValidPoint(PointReader& reader, uint64_t row,
-                  duckdb::Vector& scratch) const final;
-
  private:
-  struct Layout {
-    duckdb::GeometryType geometry = duckdb::GeometryType::INVALID;
-    duckdb::VertexType vertex = duckdb::VertexType::XY;
-    const duckdb::BaseStatistics* statistics = nullptr;
-  };
-
   void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                duckdb::idx_t run, duckdb::Vector& result, duckdb::idx_t out_off,
                bool in_place) const final;
 
-  std::vector<Layout> _layouts;
+  std::span<const RowGroupMeta> _metas;
+  std::vector<uint64_t> _zone_offsets;
+  std::vector<const duckdb::BaseStatistics*> _zone_stats;
 };
 
 }  // namespace irs

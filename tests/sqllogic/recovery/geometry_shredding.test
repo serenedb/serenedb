@@ -5,7 +5,7 @@ SET threads = 1;
 
 
 statement ok
-SET minimum_shredding_size = -1;
+SET sdb_minimum_shredding_size = -1;
 
 
 statement ok
@@ -21,7 +21,7 @@ VACUUM (FLUSH_TABLE) gs_points;
 
 
 statement ok
-SET minimum_shredding_size = 0;
+SET sdb_minimum_shredding_size = 0;
 
 
 statement ok
@@ -114,7 +114,7 @@ SET threads = 1;
 
 
 statement ok
-SET minimum_shredding_size = 0;
+SET sdb_minimum_shredding_size = 0;
 
 
 statement ok
@@ -171,6 +171,66 @@ SELECT count(*) AS rows, count(g) AS geometries FROM gs_points;
 ----
 rows	geometries
 5900	5600
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_points')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 2, 1]	DOUBLE	6000
+[1, 2, 2]	DOUBLE	6000
+
+
+statement ok
+INSERT INTO gs_points SELECT i, printf('POINT (%d %d)', i, -i)::GEOMETRY FROM range(6000, 7000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_points;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_points;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_points')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 2, 1]	DOUBLE	6900
+[1, 2, 2]	DOUBLE	6900
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE p.g::BLOB IS DISTINCT FROM
+         CASE WHEN id % 1000 = 1 THEN 'POINT (1 1)'::GEOMETRY::BLOB ELSE e.wkb END) AS mismatches
+FROM gs_points p JOIN gs_points_expected e USING (id);
+----
+rows	mismatches
+5900	0
+
+
+query
+SELECT count(*) AS rows, count(g) AS geometries FROM gs_points;
+----
+rows	geometries
+6900	6600
+
+
+query
+SELECT count(*) AS rows FROM gs_points WHERE g && 'POLYGON ((0 0.5, 2 0.5, 2 2, 0 2, 0 0.5))'::GEOMETRY;
+----
+rows
+5
 
 
 statement ok
@@ -343,6 +403,229 @@ FROM gs_nested;
 ----
 rows	struct_mismatches	list_mismatches
 3000	0	0
+
+
+statement ok
+CREATE TABLE gs_containers (id INT PRIMARY KEY, a GEOMETRY[2], m MAP(INT, GEOMETRY)) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gs_containers
+SELECT i, [printf('POINT (%d 1)', i)::GEOMETRY, printf('POINT (%d 2)', i)::GEOMETRY]::GEOMETRY[2],
+       MAP {i: printf('POINT (%d 3)', i)::GEOMETRY}
+FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_containers;
+
+
+query
+SELECT column_name, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_containers')
+WHERE column_name IN ('a', 'm') AND segment_type = 'DOUBLE'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_name	segment_type	rows
+a	DOUBLE	12000
+m	DOUBLE	6000
+
+
+statement ok
+INSERT INTO gs_containers
+SELECT i, [printf('POINT (%d 1)', i)::GEOMETRY, printf('POINT (%d 2)', i)::GEOMETRY]::GEOMETRY[2],
+       MAP {i: printf('POINT (%d 3)', i)::GEOMETRY}
+FROM range(3000, 6000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_containers;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_containers;
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE a[2]::BLOB IS DISTINCT FROM printf('POINT (%d 2)', id)::GEOMETRY::BLOB) AS array_mismatches,
+       count(*) FILTER (WHERE map_values(m)[1]::BLOB IS DISTINCT FROM printf('POINT (%d 3)', id)::GEOMETRY::BLOB) AS map_mismatches
+FROM gs_containers;
+----
+rows	array_mismatches	map_mismatches
+6000	0	0
+
+
+statement ok
+CREATE TABLE gs_variant (id INT PRIMARY KEY, v VARIANT, o VARIANT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gs_variant
+SELECT i, printf('POINT (%d %d)', i, i)::GEOMETRY::VARIANT,
+       {'n': i, 'g': printf('LINESTRING (0 0, %d 1)', i)::GEOMETRY}::VARIANT
+FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_variant;
+
+
+query
+SELECT column_name, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_variant')
+WHERE column_name IN ('v', 'o') AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_name	segment_type	rows
+o	DOUBLE	12000
+v	DOUBLE	6000
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE v::GEOMETRY::BLOB IS DISTINCT FROM printf('POINT (%d %d)', id, id)::GEOMETRY::BLOB) AS value_mismatches,
+       count(*) FILTER (WHERE o.g::GEOMETRY::BLOB IS DISTINCT FROM printf('LINESTRING (0 0, %d 1)', id)::GEOMETRY::BLOB) AS field_mismatches
+FROM gs_variant;
+----
+rows	value_mismatches	field_mismatches
+3000	0	0
+
+
+statement ok
+CREATE TABLE gs_lists (id INT PRIMARY KEY, l GEOMETRY[]) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO gs_lists
+SELECT i, CASE WHEN i < 2048 THEN [printf('POINT (%d 1)', i)::GEOMETRY, printf('POINT (%d 2)', i)::GEOMETRY] ELSE [] END
+FROM range(4096) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_lists;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_lists')
+WHERE column_name = 'l' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 1, 2, 1]	DOUBLE	4096
+[1, 1, 2, 2]	DOUBLE	4096
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE len(l) = 0) AS empty,
+       count(*) FILTER (WHERE id < 2048 AND l[2]::BLOB IS DISTINCT FROM printf('POINT (%d 2)', id)::GEOMETRY::BLOB) AS mismatches
+FROM gs_lists;
+----
+rows	empty	mismatches
+4096	2048	0
+
+
+statement ok
+SET sdb_minimum_shredding_size = -1;
+
+
+statement ok
+CREATE TABLE gs_copy (id INT PRIMARY KEY, g GEOMETRY) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE VIEW gs_copy_expected AS
+SELECT i AS id, (CASE
+  WHEN i < 1000 THEN printf('POINT (%d 1)', i)
+  WHEN i % 2 = 0 THEN printf('POINT (%d 2)', i)
+  ELSE printf('LINESTRING (0 0, %d 2)', i)
+END)::GEOMETRY AS g
+FROM range(9000) t(i);
+
+
+statement ok
+INSERT INTO gs_copy SELECT id, g FROM gs_copy_expected WHERE id < 1000 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_copy;
+
+
+statement ok
+INSERT INTO gs_copy SELECT id, g FROM gs_copy_expected WHERE id BETWEEN 1000 AND 4999 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_copy;
+
+
+statement ok
+INSERT INTO gs_copy SELECT id, g FROM gs_copy_expected WHERE id >= 5000 ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_copy;
+
+
+statement ok
+SET sdb_minimum_shredding_size = 0;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_copy;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_copy')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 1]	GEOMETRY	8000
+[1, 2, 1]	DOUBLE	1000
+[1, 2, 2]	DOUBLE	1000
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE c.g::BLOB IS DISTINCT FROM e.g::BLOB) AS mismatches
+FROM gs_copy c JOIN gs_copy_expected e USING (id);
+----
+rows	mismatches
+9000	0
+
+
+statement ok
+CREATE TABLE gs_plan (id INT PRIMARY KEY, g GEOMETRY) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO gs_plan SELECT i, printf('POINT (%d %d)', i, i)::GEOMETRY FROM range(6000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_plan;
+
+
+query
+SELECT count(*) AS rows FROM gs_plan WHERE g && 'POLYGON ((-1 -1, 5000 -1, 5000 5000, -1 5000, -1 -1))'::GEOMETRY;
+----
+rows
+5001
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM gs_plan WHERE g && 'POLYGON ((-1 -1, 5000 -1, 5000 5000, -1 5000, -1 -1))'::GEOMETRY;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "\\"+\\"(4096, #0)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    IRESEARCH_SCAN (est=1200) Table: gs_plan; Output: row-count only; Column Filter: (g && 'POLYGON ((-1 -1, 5000 -1, 5000 5000, -1 5000, -1 -1))'::GEOMETRY)
 
 
 statement ok

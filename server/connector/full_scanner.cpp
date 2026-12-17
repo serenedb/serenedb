@@ -213,9 +213,9 @@ uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
       const auto zone = reader->ZoneAt(row, window);
       window = zone.window;
       end = std::min<uint64_t>(end, window.end);
-      if (multi.loaded[i] != window.begin) {
+      if (multi.loaded[i] != window.block) {
         multi.stats[i].Copy(*zone.statistics);
-        multi.loaded[i] = window.begin;
+        multi.loaded[i] = window.block;
       }
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(

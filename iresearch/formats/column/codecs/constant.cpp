@@ -21,7 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <cstring>
+#include <bit>
 #include <iresearch/common/types/hugeint.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/uhugeint.hpp>
@@ -302,7 +302,9 @@ bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
         }
         const T v = value.GetValue();
         if constexpr (std::is_floating_point_v<T>) {
-          if (seen && std::memcmp(&v, &first, sizeof(T)) != 0) {
+          using Bits = std::conditional_t<sizeof(T) == sizeof(uint64_t),
+                                          uint64_t, uint32_t>;
+          if (seen && std::bit_cast<Bits>(v) != std::bit_cast<Bits>(first)) {
             return false;
           }
           first = v;

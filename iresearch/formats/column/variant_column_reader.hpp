@@ -44,6 +44,10 @@ class VariantColumnReader final : public RowGroupColumnReader {
     return vs.leaf_resolved == 1;
   }
 
+  uint64_t RowGroupEnd(uint64_t row) const noexcept final {
+    return RowGroupSpan(row).end;
+  }
+
   bool RgLeafOk(ScanState& s, size_t rg) const {
     return RowGroups(s).rg_leaf[rg];
   }

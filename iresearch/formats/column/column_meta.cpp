@@ -127,10 +127,14 @@ void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
                                             std::to_underlying(rg.geometry), 0);
       obj.WritePropertyWithDefault<uint8_t>(4, "vertex",
                                             std::to_underlying(rg.vertex), 0);
-      obj.WriteOptionalObject(5, "statistics", rg.statistics != nullptr,
-                              [&](duckdb::BinarySerializer& statistics) {
-                                rg.statistics->Serialize(statistics);
-                              });
+      WriteObjects(obj, 5, "zones", rg.zones,
+                   [](duckdb::BinarySerializer& z, const RowGroupZone& zone) {
+                     z.WriteProperty(0, "row_count", zone.row_count);
+                     z.WriteObject(1, "statistics",
+                                   [&](duckdb::BinarySerializer& statistics) {
+                                     zone.statistics.Serialize(statistics);
+                                   });
+                   });
     });
   s.WritePropertyWithDefault(7, "distinct", meta.distinct);
   s.WritePropertyWithDefault<uint8_t>(8, "compression_level",
@@ -161,13 +165,15 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
       obj.ReadPropertyWithExplicitDefault<uint8_t>(3, "geometry", 0)};
     rg.vertex = duckdb::VertexType{
       obj.ReadPropertyWithExplicitDefault<uint8_t>(4, "vertex", 0)};
-    obj.ReadOptionalObject(
-      5, "statistics", [&](duckdb::BinaryDeserializer& statistics) {
-        statistics.Set<const duckdb::LogicalType&>(meta.type);
-        rg.statistics =
-          duckdb::BaseStatistics::Deserialize(statistics).ToUnique();
-        statistics.Unset<const duckdb::LogicalType>();
+    ReadObjects(obj, 5, "zones", [&](duckdb::BinaryDeserializer& z) {
+      const auto row_count = z.ReadProperty<uint64_t>(0, "row_count");
+      z.ReadObject(1, "statistics", [&](duckdb::BinaryDeserializer& in) {
+        in.Set<const duckdb::LogicalType&>(meta.type);
+        rg.zones.push_back(
+          {duckdb::BaseStatistics::Deserialize(in), row_count});
+        in.Unset<const duckdb::LogicalType>();
       });
+    });
   });
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);
   meta.compression_level =

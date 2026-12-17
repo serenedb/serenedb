@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 3878: Small create table issues
 
 #statement error
@@ -38,11 +37,11 @@ insert into x values (1);
 statement ok
 insert into y values (1);
 
+# serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
 statement error
 insert into x values (NULL);
 ----
-db error: ERROR: null value in column "x" of relation "x" violates not-null constraint
-DETAIL: Failing row contains (null).
+<REGEX>:.*(null value in column "x" of relation "x" violates not-null constraint|NOT NULL constraint failed: x\.x).*
 
 
 statement ok

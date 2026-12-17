@@ -100,6 +100,12 @@ REMOVED_RECORDS = {
 }
 AREAS = [
     *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),
+    ("function/timestamp/test_extract_ms.test", "sdb",
+     "serened's EXTRACT returns the BIGINT of date_part in a column named date_part (serenedb/serenedb#1966)"),
+    ("function/timestamp/test_icu_strftime.test", "sdb",
+     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
+    ("function/timestamp/test_icu_strptime.test", "sdb",
+     "serened reads the abbreviation IST as Israel's +02:00, as PostgreSQL does"),
     ("storage_version/*", "drop", "DuckDB's storage versions, the format of its database files"),
     ("extensions/*", "drop", "DuckDB's extension loading: serened links its extensions"),
     ("extension/*", "drop", "DuckDB's extension loading: serened links its extensions"),

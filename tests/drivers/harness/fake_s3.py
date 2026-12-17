@@ -40,7 +40,8 @@ and start and end times, which GET /__admin/log returns and clears. While
 `trace` is a list, each HEAD, listing and single-request upload is appended to
 it with its method, its key (a listing's prefix) and start and end times.
 With `weak_etags` every object's ETag is a weak one, which no request can be
-conditioned on. A request to the Google Cloud Storage host is answered with
+conditioned on. Without `ranges` a read gets the whole object whatever range
+it asks for, and without `read_etags` it gets no ETag. A request to the Google Cloud Storage host is answered with
 the object's generation as well.
 """
 
@@ -150,10 +151,13 @@ class _Object:
 
 
 class FakeS3(FakeStore):
-    def __init__(self, latency: float = 0.0, port: int = 0, weak_etags: bool = False) -> None:
+    def __init__(self, latency: float = 0.0, port: int = 0, weak_etags: bool = False,
+                 ranges: bool = True, read_etags: bool = True) -> None:
         super().__init__(_Handler, port)
         self.latency = latency
         self.weak_etags = weak_etags
+        self.ranges = ranges
+        self.read_etags = read_etags
         self.objects: dict[tuple[str, str], _Object] = {}
         self.uploads: dict[str, _Upload] = {}
         self.parts_in_flight = 0
@@ -411,7 +415,9 @@ class _Handler(Handler):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
         headers = self._object_headers(obj)
-        ranged = self.headers.get("Range")
+        if not self.fake.read_etags:
+            del headers["ETag"]
+        ranged = self.headers.get("Range") if self.fake.ranges else None
         if not ranged:
             self._reply(200, obj.data, headers, trickle=True)
             return

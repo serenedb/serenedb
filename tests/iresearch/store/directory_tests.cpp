@@ -4282,6 +4282,19 @@ TEST_P(DirectoryTestCase, closed_output_reads_what_was_written) {
   EXPECT_EQ(0, std::memcmp(again.data(), data.data(), data.size()));
 }
 
+TEST_P(DirectoryTestCase, a_writer_closed_twice_gives_no_tag) {
+  auto out = _dir->Create("twice");
+  ASSERT_FALSE(!out);
+  const irs::byte_type byte = 1;
+  out->WriteData(&byte, 1);
+  EXPECT_TRUE(out->Close().empty());
+  EXPECT_TRUE(out->Close().empty());
+  auto& fs = out->fs;
+  const auto writer = fs.OpenFileWriter(fs.JoinPath(_dir->Root(), "raw"));
+  EXPECT_TRUE(writer->Close().empty());
+  EXPECT_TRUE(writer->Close().empty());
+}
+
 TEST_P(DirectoryTestCase, evict_keeps_contents) {
   std::vector<irs::byte_type> data(1024 * 1024 + 321);
   for (size_t i = 0; i < data.size(); ++i) {

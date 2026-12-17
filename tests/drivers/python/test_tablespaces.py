@@ -1024,11 +1024,14 @@ def test_a_flush_opens_the_files_it_wrote_without_a_head(tmp_path: Path) -> None
                 if entry["method"] == "HEAD" and entry["key"] in written], trace
 
 
-STORES = ["s3", "weak", "gcs", "blob", "dfs"]
+STORES = ["s3", "weak", "rangeless", "untagged", "gcs", "blob", "dfs"]
 
 
 def _fake_store(kind: str) -> FakeS3 | FakeAzure:
-    return FakeAzure() if kind in ("blob", "dfs") else FakeS3(weak_etags=kind == "weak")
+    if kind in ("blob", "dfs"):
+        return FakeAzure()
+    return FakeS3(weak_etags=kind == "weak", ranges=kind != "rangeless",
+                  read_etags=kind != "untagged")
 
 
 def _place_tablespace(server: _Server, fake: FakeS3 | FakeAzure, kind: str,

@@ -143,7 +143,7 @@ std::shared_ptr<const Segment> OpenWritten(
     const auto& base = kept.from->Files();
     ForEachSetBit(base.kinds & kept_kinds, [&](uint32_t bit) {
       const auto kind = static_cast<uint8_t>(1U << bit);
-      files.Add(kind, base.Id(kind), base.Size(kind));
+      files.Add(kind, base.Id(kind), base.Size(kind), base.Tag(kind));
     });
   }
   std::shared_ptr<const SegmentReader> reader;

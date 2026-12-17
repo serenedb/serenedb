@@ -35,6 +35,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/path.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -345,7 +346,8 @@ void Store::EnsureOpen() {
 }
 
 bool Store::Absent() const {
-  return _on_disk && !catalog::StorageFileSystem().DirectoryExists(_path);
+  return _on_disk && !duckdb::Path::IsRemote(_path) &&
+         !catalog::StorageFileSystem().DirectoryExists(_path);
 }
 
 void Store::SyncSegments() const {

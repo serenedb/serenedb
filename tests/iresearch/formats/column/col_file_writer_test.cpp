@@ -458,7 +458,7 @@ class FirstCommitFails final : public duckdb::FileWriter {
   }
 
   bool Append(duckdb::const_data_ptr_t, duckdb::idx_t) final { return false; }
-  void Close() final {}
+  std::string Close() final { return {}; }
   void Abort() noexcept final {}
 
  private:
@@ -487,7 +487,7 @@ class RecordingWriter final : public duckdb::FileWriter {
     return true;
   }
 
-  void Close() final {}
+  std::string Close() final { return {}; }
   void Abort() noexcept final {}
 
  private:

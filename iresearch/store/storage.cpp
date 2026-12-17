@@ -127,10 +127,10 @@ FileTracker::~FileTracker() {
   }
 }
 
-SegmentFiles FileTracker::Written(uint64_t id) const noexcept {
+SegmentFiles FileTracker::Written(uint64_t id) const {
   SegmentFiles files{.id = id};
   ForEachSetBit(Kinds(), [&](uint32_t bit) {
-    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit]);
+    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit], _tags[bit]);
   });
   return files;
 }
@@ -142,14 +142,18 @@ void FileTracker::Remove() noexcept {
 }
 
 std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
-                                              const std::string& path) {
+                                              const std::string& path,
+                                              bool missing_ok) {
   duckdb::OpenFileInfo file{path};
   if (duckdb::DatabaseFileSystem::IsRemote(path)) {
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));
   }
-  return fs.OpenFile(file, duckdb::FileFlags::FILE_FLAGS_READ);
+  return fs.OpenFile(
+    file, missing_ok ? duckdb::FileFlags::FILE_FLAGS_READ |
+                         duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS
+                     : duckdb::FileFlags::FILE_FLAGS_READ);
 }
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,

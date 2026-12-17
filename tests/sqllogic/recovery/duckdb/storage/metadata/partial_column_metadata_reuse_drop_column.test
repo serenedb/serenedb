@@ -1,6 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
+
+control substitution on
 
 # description: Regression test for DROP COLUMN not shifting per_column_metadata_blocks indices.
 
@@ -72,8 +73,15 @@ statement ok
 CHECKPOINT db1
 
 # re-attach and verify the persisted state deserializes correctly from disk
+# DuckDB restarts and attaches its file again here: a restart, after which our database db1 is there again
 statement ok
-CREATE DATABASE db1;
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
 
 query
 SELECT count(*) FROM db1.wide_tbl

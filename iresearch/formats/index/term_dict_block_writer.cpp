@@ -427,17 +427,10 @@ void WriteEfKeys(duckdb::WriteStream& out, const BlockBuilder& block,
               [&](uint64_t i) { return value(i) & mask; });
 }
 
-void WriteHead(duckdb::WriteStream& out, const BlockBuilder& block, size_t size,
-               bytes_view ordinal) {
-  SDB_ASSERT(ordinal.size() <= size);
-  out.WriteData(ordinal.data(), ordinal.size());
-  out.WriteData(block.keys.data() + ordinal.size(), size - ordinal.size());
-}
-
 }  // namespace
 
 void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
-                    duckdb::WriteStream& out, bytes_view ordinal) {
+                    duckdb::WriteStream& out) {
   const auto count = static_cast<uint32_t>(block.ends.size());
   out.Write<byte_type>(static_cast<byte_type>(block.kind));
   out.WriteVarint<uint32_t>(count);
@@ -462,7 +455,7 @@ void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
     } else {
       out.Write<byte_type>(kColumnHeaders);
     }
-    WriteHead(out, block, skip, ordinal);
+    out.WriteData(block.keys.data(), skip);
     for (size_t i = 0; i != restarts.size(); ++i) {
       SDB_ASSERT(restarts[i] - i * skip <=
                  std::numeric_limits<uint16_t>::max());
@@ -501,10 +494,10 @@ void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
       out.Write<byte_type>(static_cast<byte_type>(shape.low_bits));
       out.WriteVarint<uint64_t>(shape.highs);
       out.WriteData(block.keys.data() + block.prefix, stride);
-      WriteHead(out, block, block.prefix, ordinal);
+      out.WriteData(block.keys.data(), block.prefix);
       WriteEfKeys(out, block, shape);
     } else {
-      WriteHead(out, block, block.prefix, ordinal);
+      out.WriteData(block.keys.data(), block.prefix);
       WriteHeads(out, block, kFixedHeadInterval, block.prefix);
       for (size_t i = 0; i != count; ++i) {
         out.WriteData(KeyAt(block, i).data() + block.prefix, stride);

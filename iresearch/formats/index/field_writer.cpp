@@ -216,22 +216,17 @@ bool FieldWriter::StepSplitEnd(uint64_t& budget) {
   if (!_split.docs->Count(_split.word, _split.doc_count, budget)) {
     return false;
   }
-  _phase = Phase::Idle;
   EndSplit();
   return true;
 }
 
 void FieldWriter::BeginSplit(DictRef dict, const BasicTermReader& reader,
                              const DictFsst& fsst, const SplitDocs& docs) {
-  Begin(reader.id(), dict);
   const auto props = reader.properties();
-  _pw.SetTermPayloadWriter(nullptr);
-  _pw.BeginField(props, docs.PrecomputedDocsCount());
+  BeginDict(dict, reader, props, docs.PrecomputedDocsCount());
   _pw.SealGroups();
   Cut();
-  _width = reader.key_width <= kMaxStride ? reader.key_width : 0;
-  _index.Reset(GatesTerms(_dict.member, _width));
-  _first_block = kNoBlock;
+  _key_prefix.clear();
   _split = {.fsst = &fsst, .docs = &docs, .props = props, .id = reader.id()};
 }
 
@@ -289,11 +284,8 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
   }
   const auto& totals = part.Stats();
   auto& blocks = part.Blocks();
-  if (_split.ordinal.empty() && _split.terms + totals.terms > 1) {
-    SDB_ENSURE(_ordinal < OrdinalLimit(_ordinal_bytes),
-               "term dictionary: more keyed dictionaries than ",
-               OrdinalLimit(_ordinal_bytes));
-    AppendOrdinal(_split.ordinal, _ordinal++, _ordinal_bytes);
+  if (_key_prefix.empty() && _terms + totals.terms > 1) {
+    AssignOrdinal();
     SDB_ASSERT(_split.pending.size() <= 1);
     for (auto& pending : _split.pending) {
       WriteSplitBlock(pending);
@@ -307,23 +299,22 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
     auto& block = blocks[_split.block++];
     block.records.Rebase(_split.shift);
     budget -= std::min<uint64_t>(budget, block.keys.ends.size());
-    if (_split.ordinal.empty()) {
+    if (_key_prefix.empty()) {
       _split.pending.push_back(std::move(block));
       continue;
     }
     WriteSplitBlock(block);
   }
-  if (totals.terms != 0 && _split.terms == 0) {
-    _split.min.assign(part.Min());
-    _split.single = part.Single();
-    _split.single.doc_start += _split.shift.doc + kPartBase;
-    _split.single.pos_start += _split.shift.pos + kPartBase;
-    _split.single.pay_start += _split.shift.pay + kPartBase;
+  if (totals.terms != 0 && _terms == 0) {
+    _min.assign(part.Min());
+    _single = part.Single();
+    _single.doc_start += _split.shift.doc + kPartBase;
+    _single.pos_start += _split.shift.pos + kPartBase;
+    _single.pay_start += _split.shift.pay + kPartBase;
   }
-  _split.terms += totals.terms;
+  _terms += totals.terms;
   _split.total_freq += totals.total_freq;
   _split.docs_sum += totals.docs_sum;
-  _split.has_score_bounds = totals.has_score_bounds;
   _split.fsst_used |= totals.fsst_used;
   _split.part = nullptr;
   _phase = Phase::Idle;
@@ -331,84 +322,49 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
 }
 
 void FieldWriter::WriteSplitBlock(DictPart::Block& block) {
-  const auto& ordinal = _split.ordinal;
-  const auto count = static_cast<uint32_t>(block.keys.ends.size());
-  SDB_ASSERT(count != 0);
-  const auto key = [&](uint32_t i) {
-    bstring real{ordinal};
-    real.append(KeyAt(block.keys, i).substr(ordinal.size()));
-    return real;
+  auto& built = block.keys;
+  SDB_ASSERT(!built.ends.empty());
+  SDB_ASSERT(_key_prefix.size() <= (built.kind == BlockKind::FixedStride
+                                      ? built.prefix
+                                      : built.head_skip));
+  const auto last = static_cast<uint32_t>(built.ends.size() - 1);
+  const auto set_ordinal = [&](uint32_t i) {
+    const uint32_t begin = i == 0 ? 0 : built.ends[i - 1];
+    absl::c_copy(_key_prefix, built.keys.begin() + begin);
   };
-  const auto first = key(0);
-  if (_blocks != 0) {
-    const bytes_view first_view{first};
-    _separators.arena.append(first_view.substr(
-      0, CommonPrefixLength(bytes_view{_last}, first_view) + 1));
-    _separators.offsets.push_back(
-      static_cast<uint32_t>(_separators.arena.size()));
-  }
-  _last = key(count - 1);
+  set_ordinal(0);
+  set_ordinal(last);
   if (_first_block == kNoBlock) {
     _first_block = _blocks;
     _first_entry = 0;
     _first_record = 0;
   }
-  _index.Add(count, [&](uint32_t i) {
-    return KeyAt(block.keys, i).substr(ordinal.size());
-  });
-  const uint64_t size =
-    block.size - block.records_bytes + block.records.Bytes();
-  WriteBlock(size, [&](duckdb::WriteStream& out) {
-    SerializeBlock(block.keys, block.records, out, ordinal);
-  });
-  _split.last_entry = count - 1;
+  FeedIndex(built);
+  WriteBlock(built, block.records,
+             block.size - block.records_bytes + block.records.Bytes());
+  _split.last_entry = last;
 }
 
 void FieldWriter::EndSplit() {
   const auto stats = _pw.EndField();
-  auto split = std::exchange(_split, {});
-  if (split.terms == 0) {
-    return;
-  }
-  auto& head = _heads.emplace_back();
-  head.id = split.id;
-  head.layout = _dict.layout;
-  head.member = _dict.member;
-  head.features = split.props.index_features;
-  head.term_count = split.terms;
-  head.doc_count = split.doc_count;
-  head.single_valued = split.docs_sum == split.doc_count;
-  if (_dict.member == DictMember::Strings) {
-    head.text.total_freq = split.total_freq;
-    SDB_IF_FAILURE("irs::term_dict::TotalTermFreqPast32Bits") {
-      head.text.total_freq += uint64_t{1} << 32;
+  if (_terms != 0) {
+    auto& head = AddHead(_split.id, _split.props,
+                         {
+                           .docs = _split.doc_count,
+                           .docs_sum = _split.docs_sum,
+                           .total_freq = _split.total_freq,
+                           .has_score_bounds = stats.has_score_bounds,
+                         });
+    if (_terms != 1) {
+      SDB_ASSERT(_split.pending.empty() && !_key_prefix.empty());
+      if (_split.fsst_used) {
+        head.fsst_table = _split.fsst->table;
+      }
+      SetBounds(head, _last, _blocks - 1, _split.last_entry);
     }
-    head.text.norm = split.props.norm;
-    head.text.has_score_bounds = stats.has_score_bounds;
   }
-  head.width = _width;
-  head.min = split.min;
-  if (split.terms == 1) {
-    RecordOutput record{head.record};
-    _pw.Encode(record, split.single);
-    head.record.size = record.Size();
-    return;
-  }
-  SDB_ASSERT(split.pending.empty() && !split.ordinal.empty());
-  if (split.fsst_used) {
-    head.fsst_table = split.fsst->table;
-  }
-  head.max = bytes_view{_last}.substr(split.ordinal.size());
-  head.first_block = _first_block;
-  head.first_entry = _first_entry;
-  head.first_record = _first_record;
-  head.last_block = _blocks - 1;
-  head.last_entry = split.last_entry;
-  _first_block = kNoBlock;
-  if (head.first_block != head.last_block && _index.Gated()) {
-    _index_pending = true;
-    _phase = Phase::Sections;
-  }
+  _split = {};
+  EndDict();
 }
 
 bool FieldWriter::StepSlot(uint64_t& budget) {
@@ -474,17 +430,28 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   head.record.size = record.Size();
 }
 
-void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
-  const auto id = reader.id();
+void FieldWriter::BeginDict(DictRef dict, const BasicTermReader& reader,
+                            const FieldProperties& props,
+                            uint64_t precomputed_docs_count) {
   SDB_ASSERT(IsTermMember(dict.member));
-  Begin(id, dict);
-  const auto props = reader.properties();
+  SDB_ASSERT(_terms == 0 && _first_block == kNoBlock);
+  Begin(reader.id(), dict);
   _pw.SetTermPayloadWriter(reader.PayloadWriter());
-  _pw.BeginField(props, reader.PrecomputedDocsCount());
-  _assembler.records.Start(props.index_features);
+  _pw.BeginField(props, precomputed_docs_count);
   _width = reader.key_width <= kMaxStride ? reader.key_width : 0;
-  _assembler.encoder.StartField(reader, _width);
   _index.Reset(GatesTerms(_dict.member, _width));
+}
+
+void FieldWriter::EndDict() {
+  ResetField();
+  _phase = _index_pending ? Phase::Sections : Phase::Idle;
+}
+
+void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
+  const auto props = reader.properties();
+  BeginDict(dict, reader, props, reader.PrecomputedDocsCount());
+  _assembler.records.Start(props.index_features);
+  _assembler.encoder.StartField(reader, _width);
   if (IsSubsetOf(IndexFeatures::Ranges, props.index_features) && _width != 0) {
     SDB_ASSERT(!IsSubsetOf(IndexFeatures::Pos, props.index_features));
     _ranges.Begin(_pw, _docs);
@@ -552,8 +519,7 @@ void FieldWriter::EndTerms() {
     _phase = Phase::Levels;
     return;
   }
-  ResetField();
-  _phase = _index_pending ? Phase::Sections : Phase::Idle;
+  EndDict();
 }
 
 bool FieldWriter::StepSections(uint64_t& budget) {
@@ -599,8 +565,7 @@ bool FieldWriter::StepLevels(uint64_t& budget) {
     _assembler.records.Close();
     if (++_levels.level == _ranges.Height()) {
       _levels = {};
-      ResetField();
-      _phase = Phase::Idle;
+      EndDict();
       return true;
     }
     _levels.entry = 0;
@@ -616,20 +581,24 @@ void FieldWriter::Add(bytes_view term, const PostingMeta& meta) {
     return;
   }
   if (_terms == 2) {
-    SDB_ENSURE(_ordinal < OrdinalLimit(_ordinal_bytes),
-               "term dictionary: more keyed dictionaries than ",
-               OrdinalLimit(_ordinal_bytes));
-    _key_prefix.clear();
-    AppendOrdinal(_key_prefix, _ordinal++, _ordinal_bytes);
+    AssignOrdinal();
     Commit(_min, _single);
   }
   Commit(term, meta);
 }
 
+void FieldWriter::AssignOrdinal() {
+  SDB_ENSURE(_ordinal < OrdinalLimit(_ordinal_bytes),
+             "term dictionary: more keyed dictionaries than ",
+             OrdinalLimit(_ordinal_bytes));
+  _key_prefix.clear();
+  AppendOrdinal(_key_prefix, _ordinal++, _ordinal_bytes);
+}
+
 void FieldWriter::Commit(bytes_view term, const PostingMeta& meta) {
   if (!Append(term, meta)) {
     if (_first_block != kNoBlock) {
-      FeedIndex();
+      FeedIndex(_assembler.encoder.Block());
     }
     Cut();
     Append(term, meta);
@@ -645,36 +614,33 @@ bool FieldWriter::Append(bytes_view term, const PostingMeta& meta) {
   return AppendTerm(_assembler, _key_prefix, term, meta, OwnsBlock());
 }
 
-void FieldWriter::FeedIndex() {
+void FieldWriter::FeedIndex(const BlockBuilder& block) {
   const auto prefix = _key_prefix.size();
   const auto first = _first_block == _blocks ? _first_entry : 0;
-  _index.Add(_assembler.encoder.Count() - first, [&](uint32_t i) {
-    return _assembler.encoder.Key(first + i).substr(prefix);
-  });
+  _index.Add(
+    static_cast<uint32_t>(block.ends.size()) - first,
+    [&](uint32_t i) { return KeyAt(block, first + i).substr(prefix); });
 }
 
 void FieldWriter::Cut() {
   if (_assembler.encoder.Empty()) {
     return;
   }
-  const auto first = _assembler.encoder.Key(0);
+  SealBlock(_assembler,
+            [&](const BlockBuilder& block, const BlockRecords& records,
+                uint64_t size, uint64_t) { WriteBlock(block, records, size); });
+}
+
+void FieldWriter::WriteBlock(const BlockBuilder& block,
+                             const BlockRecords& records, uint64_t size) {
+  const auto first = KeyAt(block, 0);
   if (_blocks != 0) {
     _separators.arena.append(
       first.substr(0, CommonPrefixLength(bytes_view{_last}, first) + 1));
     _separators.offsets.push_back(
       static_cast<uint32_t>(_separators.arena.size()));
   }
-  _last.assign(_assembler.encoder.Key(_assembler.encoder.Count() - 1));
-  SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
-                            uint64_t size, uint64_t) {
-    WriteBlock(size, [&](duckdb::WriteStream& out) {
-      SerializeBlock(block, records, out, {});
-    });
-  });
-}
-
-void FieldWriter::WriteBlock(
-  uint64_t size, absl::FunctionRef<void(duckdb::WriteStream&)> serialize) {
+  _last.assign(KeyAt(block, block.ends.size() - 1));
   auto& out = Out();
   const uint64_t position = out.Position();
   const uint64_t pad = (kPage - position % kPage) % kPage;
@@ -688,7 +654,7 @@ void FieldWriter::WriteBlock(
   if (pages != 1) {
     _spans.push_back({.block = _blocks, .extra = pages - 1});
   }
-  serialize(out);
+  SerializeBlock(block, records, out);
   SDB_ENSURE(out.Position() == position + pad + size,
              "term dictionary: block of ", out.Position() - position - pad,
              " bytes, sized as ", size);
@@ -704,23 +670,37 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
   if (_terms == 0) {
     return;
   }
+  auto& head = AddHead(id, props,
+                       {
+                         .docs = stats.docs_count,
+                         .docs_sum = docs_sum,
+                         .total_freq = total_freq,
+                         .has_score_bounds = stats.has_score_bounds,
+                       });
+  if (_terms == 1) {
+    return;
+  }
+  head.fsst_table = _assembler.encoder.TakeFsstTable();
+  EndKeyed(head);
+}
 
+FieldHead& FieldWriter::AddHead(field_id id, const FieldProperties& props,
+                                const Totals& totals) {
   auto& head = _heads.emplace_back();
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
   head.features = props.index_features;
   head.term_count = _terms;
-  head.doc_count = stats.docs_count;
-  head.single_valued = docs_sum == stats.docs_count;
-  const bool text = _dict.member == DictMember::Strings;
-  if (text) {
-    head.text.total_freq = total_freq;
+  head.doc_count = totals.docs;
+  head.single_valued = totals.docs_sum == totals.docs;
+  if (_dict.member == DictMember::Strings) {
+    head.text.total_freq = totals.total_freq;
     SDB_IF_FAILURE("irs::term_dict::TotalTermFreqPast32Bits") {
       head.text.total_freq += uint64_t{1} << 32;
     }
     head.text.norm = props.norm;
-    head.text.has_score_bounds = stats.has_score_bounds;
+    head.text.has_score_bounds = totals.has_score_bounds;
   }
   head.width = _width;
   head.min = _min;
@@ -728,24 +708,27 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     RecordOutput record{head.record};
     _pw.Encode(record, _single);
     head.record.size = record.Size();
-    return;
   }
-  head.fsst_table = _assembler.encoder.TakeFsstTable();
-  EndKeyed(head);
+  return head;
 }
 
 void FieldWriter::EndKeyed(FieldHead& head) {
+  if (_first_block != _blocks) {
+    FeedIndex(_assembler.encoder.Block());
+  }
   const uint32_t last = _assembler.encoder.Count() - 1;
-  head.max = _assembler.encoder.Key(last).substr(_key_prefix.size());
+  SetBounds(head, _assembler.encoder.Key(last), _blocks, last);
+}
+
+void FieldWriter::SetBounds(FieldHead& head, bytes_view last_key,
+                            uint32_t last_block, uint32_t last_entry) {
+  head.max = last_key.substr(_key_prefix.size());
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
-  head.last_block = _blocks;
-  head.last_entry = last;
-  if (_first_block != _blocks) {
-    FeedIndex();
-    _index_pending = _index.Gated();
-  }
+  head.last_block = last_block;
+  head.last_entry = last_entry;
+  _index_pending = _first_block != last_block && _index.Gated();
 }
 
 void FieldWriter::ResetField() noexcept {

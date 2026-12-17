@@ -79,6 +79,8 @@ struct SegmentDump {
 
 SegmentDump Dump(const irs::SegmentView& segment);
 
+std::string DictionaryStats(const irs::SegmentView& segment);
+
 std::vector<duckdb::Value> LiveValues(const irs::SegmentView& segment,
                                       irs::field_id id);
 

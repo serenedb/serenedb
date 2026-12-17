@@ -33,9 +33,11 @@
 #include <iresearch/formats/column/norm_column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_norms.hpp>
+#include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <map>
@@ -342,6 +344,79 @@ SegmentDump Dump(const irs::SegmentView& segment) {
     out.columns.push_back(DumpOneColumn(cs, *col, renumber));
   }
   std::ranges::sort(out.columns, {}, &DumpColumn::id);
+  return out;
+}
+
+std::string DictionaryStats(const irs::SegmentView& segment) {
+  std::string out;
+  const auto append_bound = [&](std::string_view name, irs::BoundPair bound) {
+    absl::StrAppend(&out, name, bound.freq, "/", bound.norm);
+  };
+  std::vector<irs::field_id> ids{segment.FieldIds().begin(),
+                                 segment.FieldIds().end()};
+  std::ranges::sort(ids);
+  for (const auto id : ids) {
+    for (const auto* terms : segment.Fields(id)) {
+      const bool bounds = terms->HasScoreBounds();
+      absl::StrAppend(&out, "field ", id, " terms ", terms->size(), " docs ",
+                      terms->docs_count(), " freq ", terms->total_term_freq(),
+                      " bounds ", bounds, " min ",
+                      irs::ViewCast<char>(terms->min()), " max ",
+                      irs::ViewCast<char>(terms->max()), "\n");
+      for (auto it = terms->iterator(); it->next();) {
+        const auto& meta = it->cookie();
+        absl::StrAppend(&out, irs::ViewCast<char>(it->value()), " ",
+                        meta.docs_count, " ", meta.freq, " d", meta.doc_delta);
+        if (meta.docs_count > irs::doc_limits::kBlockSize) {
+          irs::BlockCursor<duckdb::InputFileReader> cursor;
+          cursor.Arm(
+            meta, irs::BlockIndexShapeOf(terms->meta().index_features, bounds));
+          const duckdb::InputFileReader in{*terms->Handles().doc};
+          const auto& index = cursor.Loaded(in);
+          if (bounds) {
+            append_bound(" root ", index.Root());
+            for (uint32_t r = 0; r != index.Runs(); ++r) {
+              append_bound(" run ", index.RunBound(r));
+            }
+          }
+          for (uint32_t k = 0; k != index.Size(); ++k) {
+            absl::StrAppend(&out, " ", index.Last(k));
+            if (bounds) {
+              append_bound(":", index.Bound(k));
+            }
+          }
+        } else if (bounds && meta.docs_count > 1) {
+          duckdb::InputFileReader in{*terms->Handles().doc};
+          in.Seek(meta.doc_start);
+          irs::bstring bound(in.Read<irs::byte_type>(), 0);
+          in.ReadData(bound.data(), bound.size());
+          absl::StrAppend(&out, " bound ",
+                          absl::BytesToHexString(irs::ViewCast<char>(
+                            irs::bytes_view{bound})));
+        }
+        absl::StrAppend(&out, "\n");
+        auto seek = terms->iterator();
+        if (!seek->seek(it->value()) || seek->value() != it->value() ||
+            seek->cookie().docs_count != meta.docs_count) {
+          absl::StrAppend(&out, "seek misses ",
+                          irs::ViewCast<char>(it->value()), "\n");
+        }
+        if (terms->Lookup(it->value()).docs_count != meta.docs_count) {
+          absl::StrAppend(&out, "lookup misses ",
+                          irs::ViewCast<char>(it->value()), "\n");
+        }
+        uint32_t read = 0;
+        terms->ReadDocs(it->value(), [&](irs::doc_id_t) {
+          ++read;
+          return true;
+        });
+        if (read != meta.docs_count) {
+          absl::StrAppend(&out, "read ", read, " docs of ",
+                          irs::ViewCast<char>(it->value()), "\n");
+        }
+      }
+    }
+  }
   return out;
 }
 

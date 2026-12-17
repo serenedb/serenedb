@@ -92,7 +92,7 @@ inline bytes_view KeyAt(const BlockBuilder& block, size_t i) noexcept {
 }
 
 void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
-                    duckdb::WriteStream& out, bytes_view ordinal);
+                    duckdb::WriteStream& out);
 
 class BlockEncoder {
  public:

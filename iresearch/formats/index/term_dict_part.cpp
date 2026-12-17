@@ -161,10 +161,8 @@ void DictPart::Cut() {
 
 void DictPart::Finish() {
   Cut();
-  const auto stats = _pw.EndField();
   _totals.total_freq = _cursor.total_freq;
   _totals.docs_sum = _cursor.docs_sum;
-  _totals.has_score_bounds = stats.has_score_bounds;
   _totals.fsst_used = _assembler.encoder.FsstUsed();
   _assembler.encoder.EndField();
   _pw.SealGroups();

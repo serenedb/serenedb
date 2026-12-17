@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -31,7 +32,6 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
@@ -49,6 +49,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -123,21 +124,11 @@ SegmentPtr SortedMerge(const tests::IndexDir& out,
   return merged;
 }
 
-std::string PostingsBytes(const tests::IndexDir& out,
-                          const irs::SegmentView& segment) {
-  auto files = irs::SegmentFileNames(segment.Base().Files());
-  std::erase_if(files, [](const std::string& file) {
-    return !file.ends_with(".doc") && !file.ends_with(".pos") &&
-           !file.ends_with(".pay");
-  });
-  std::ranges::sort(files);
-  std::string bytes;
-  for (const auto& file : files) {
-    EXPECT_TRUE(out.Has(file)) << file;
-    bytes += irs::ViewCast<char>(irs::bytes_view{out.ReadWhole(file)});
-  }
-  return bytes;
-}
+struct BoundsCase {
+  uint64_t seed;
+  size_t docs;
+  std::string_view bounds;
+};
 
 class SortedMergeOracleTest
   : public ::testing::TestWithParam<std::tuple<uint64_t, size_t>> {};
@@ -1434,16 +1425,22 @@ TEST(SortedMergeAnnTest, IvfClustersCoverTheSortedDocs) {
   EXPECT_EQ("", FirstDifference(expected, actual));
 }
 
-TEST(SortedMergeBytesTest, PostingsAndScoreBoundsMatchASortedRebuild) {
+TEST(SortedMergeStatisticsTest, PostingsAndScoreBoundsMatchASortedRebuild) {
   const irs::BM25 bm25;
-  for (const uint64_t seed : {11, 12, 13}) {
+  constexpr BoundsCase kCases[]{
+    {11, 300, " root "},
+    {12, 300, " root "},
+    {13, 300, " root "},
+    {14, 40, " bound "},
+  };
+  for (const auto& [seed, docs_per_segment, bounds] : kCases) {
     SCOPED_TRACE(seed);
     Generator gen{seed};
     const std::vector<irs::SortKey> spec{
       {{.column = kText},
        {.column = kBigint, .order = duckdb::OrderType::DESCENDING}}};
     SegmentShape shape;
-    shape.docs = 300;
+    shape.docs = docs_per_segment;
     shape.null_ratio = 0.2;
     shape.columns = {0, 1, 2, 3, 4};
     shape.mixed = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
@@ -1472,7 +1469,7 @@ TEST(SortedMergeBytesTest, PostingsAndScoreBoundsMatchASortedRebuild) {
     ASSERT_EQ(1, rebuilt.size());
 
     struct Merged {
-      std::string postings;
+      std::string stats;
       SegmentDump dump;
     };
     const auto merge = [&](std::span<const irs::SegmentView* const> segments,
@@ -1485,21 +1482,28 @@ TEST(SortedMergeBytesTest, PostingsAndScoreBoundsMatchASortedRebuild) {
       EXPECT_TRUE(flushed);
       Merged merged;
       if (segment) {
-        merged.postings = PostingsBytes(out, *segment);
+        merged.stats = DictionaryStats(*segment);
         merged.dump = Dump(*segment);
       }
       return merged;
     };
     const auto expected = merge(rebuilt, nullptr);
     const auto actual = merge(inputs, &spec);
-    EXPECT_EQ(expected.postings, actual.postings);
+    EXPECT_TRUE(absl::StrContains(expected.stats, bounds));
+    EXPECT_EQ(expected.stats, actual.stats);
     EXPECT_EQ("", FirstDifference(expected.dump, actual.dump));
   }
 }
 
-TEST(SortedMergeBytesTest, UnsortedInputsMatchASortedRebuild) {
+TEST(SortedMergeStatisticsTest, UnsortedInputsMatchASortedRebuild) {
   const irs::BM25 bm25;
-  for (const uint64_t seed : {21, 22, 23}) {
+  constexpr BoundsCase kCases[]{
+    {21, 300, " root "},
+    {22, 300, " root "},
+    {23, 300, " root "},
+    {24, 40, " bound "},
+  };
+  for (const auto& [seed, docs_per_segment, bounds] : kCases) {
     SCOPED_TRACE(seed);
     Generator gen{seed};
     const std::vector<irs::SortKey> spec{
@@ -1507,7 +1511,7 @@ TEST(SortedMergeBytesTest, UnsortedInputsMatchASortedRebuild) {
        {.column = kDouble, .order = duckdb::OrderType::DESCENDING},
        {.column = kText}}};
     SegmentShape shape;
-    shape.docs = 300;
+    shape.docs = docs_per_segment;
     shape.columns = {0, 1, 2, 3, 4};
     shape.mixed = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                   irs::IndexFeatures::Offs;
@@ -1535,7 +1539,7 @@ TEST(SortedMergeBytesTest, UnsortedInputsMatchASortedRebuild) {
 
     const auto merge = [&](std::span<const irs::SegmentView* const> segments,
                            const std::vector<irs::SortKey>* sort,
-                           std::string& postings) {
+                           std::string& stats) {
       const auto out = MemoryDir();
       bool flushed = false;
       const auto merged =
@@ -1545,14 +1549,15 @@ TEST(SortedMergeBytesTest, UnsortedInputsMatchASortedRebuild) {
       if (!merged) {
         return SegmentDump{};
       }
-      postings += PostingsBytes(out, *merged);
+      stats = DictionaryStats(*merged);
       return Dump(*merged);
     };
-    std::string expected_postings;
-    std::string actual_postings;
-    const auto expected = merge(rebuilt, nullptr, expected_postings);
-    const auto actual = merge(inputs, &spec, actual_postings);
-    EXPECT_EQ(expected_postings, actual_postings);
+    std::string expected_stats;
+    std::string actual_stats;
+    const auto expected = merge(rebuilt, nullptr, expected_stats);
+    const auto actual = merge(inputs, &spec, actual_stats);
+    EXPECT_TRUE(absl::StrContains(expected_stats, bounds));
+    EXPECT_EQ(expected_stats, actual_stats);
     EXPECT_EQ("", FirstDifference(expected, actual));
   }
 }

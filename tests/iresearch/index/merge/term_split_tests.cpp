@@ -22,6 +22,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
@@ -33,14 +34,12 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -425,82 +424,44 @@ INSTANTIATE_TEST_SUITE_P(
                                        irs::MergedDocOrder::Permuted),
                      ::testing::Values(1, 2, 8), ::testing::Bool()));
 
-std::string DictionaryStats(const irs::SegmentView& segment) {
-  std::string out;
-  for (const auto id : {kIdField, kTagField, kTextField}) {
-    for (const auto* terms : segment.Fields(id)) {
-      absl::StrAppend(&out, "field ", id, " terms ", terms->size(), " docs ",
-                      terms->docs_count(), " freq ", terms->total_term_freq(),
-                      " bounds ", terms->HasScoreBounds(), " min ",
-                      irs::ViewCast<char>(terms->min()), " max ",
-                      irs::ViewCast<char>(terms->max()), "\n");
-      for (auto it = terms->iterator(); it->next();) {
-        const auto& meta = it->cookie();
-        absl::StrAppend(&out, irs::ViewCast<char>(it->value()), " ",
-                        meta.docs_count, " ", meta.freq, " d", meta.doc_delta);
-        if (meta.docs_count > irs::doc_limits::kBlockSize) {
-          const bool bounds = terms->HasScoreBounds();
-          irs::BlockCursor<duckdb::InputFileReader> cursor;
-          cursor.Arm(
-            meta, irs::BlockIndexShapeOf(terms->meta().index_features, bounds));
-          const duckdb::InputFileReader in{*terms->Handles().doc};
-          const auto& index = cursor.Loaded(in);
-          if (bounds) {
-            absl::StrAppend(&out, " root ", index.Root().freq, "/",
-                            index.Root().norm);
-          }
-          for (uint32_t k = 0; k != index.Size(); ++k) {
-            absl::StrAppend(&out, " ", index.Last(k));
-            if (bounds) {
-              absl::StrAppend(&out, ":", index.Bound(k).freq, "/",
-                              index.Bound(k).norm);
-            }
-          }
-        }
-        absl::StrAppend(&out, "\n");
-        auto seek = terms->iterator();
-        if (!seek->seek(it->value()) || seek->value() != it->value() ||
-            seek->cookie().docs_count != meta.docs_count) {
-          absl::StrAppend(&out, "seek misses ",
-                          irs::ViewCast<char>(it->value()), "\n");
-        }
-        if (terms->Lookup(it->value()).docs_count != meta.docs_count) {
-          absl::StrAppend(&out, "lookup misses ",
-                          irs::ViewCast<char>(it->value()), "\n");
-        }
-        uint32_t read = 0;
-        terms->ReadDocs(it->value(), [&](irs::doc_id_t) {
-          ++read;
-          return true;
-        });
-        if (read != meta.docs_count) {
-          absl::StrAppend(&out, "read ", read, " docs of ",
-                          irs::ViewCast<char>(it->value()), "\n");
-        }
-      }
-    }
-  }
-  return out;
-}
+class TermSplitStatisticsTest
+  : public TermSplitTest,
+    public ::testing::WithParamInterface<irs::MergedDocOrder> {};
 
-TEST_F(TermSplitTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
-  Open();
+TEST_P(TermSplitStatisticsTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
+  const auto order = GetParam();
+  const std::vector<irs::SortKey> spec{{{.column = kKey}}};
+  const bool sorted = order != irs::MergedDocOrder::Concatenated;
+  Open(order == irs::MergedDocOrder::Interleaved ? spec
+                                                 : std::vector<irs::SortKey>{});
   AddSegments(12);
   const auto inputs = Snapshot();
   const irs::BM25 bm25;
+  struct Run {
+    size_t threads;
+    bool shuffled;
+  };
+  constexpr Run kRuns[]{
+    {1, false}, {8, false}, {4, true}, {4, true}, {4, true},
+  };
   std::string whole;
-  for (const size_t threads : {1, 8}) {
-    SCOPED_TRACE(threads);
+  for (const auto& [threads, shuffled] : kRuns) {
+    SCOPED_TRACE(absl::StrCat(threads, " threads, ",
+                              shuffled ? "shuffled" : "scheduled"));
     const auto out = MemoryDir();
-    auto& plan = MakePlan(out, inputs, nullptr, {}, true, &bm25);
+    auto& plan = MakePlan(out, inputs, sorted ? &spec : nullptr, {},
+                          order != irs::MergedDocOrder::Permuted, &bm25);
     ASSERT_TRUE(PreparePlan(plan, threads));
     EXPECT_EQ(threads != 1, !TermParts(plan).empty());
+    const ShuffledUnits shuffle{shuffled};
     ASSERT_TRUE(ExecutePlan(plan));
     const auto merged = Merged(out);
     ASSERT_NE(nullptr, merged);
     auto stats = DictionaryStats(*merged);
     if (threads == 1) {
       whole = std::move(stats);
+      ASSERT_TRUE(absl::StrContains(whole, " root "));
+      ASSERT_TRUE(absl::StrContains(whole, " bound "));
       continue;
     }
     std::vector<std::string_view> lhs = absl::StrSplit(whole, '\n');
@@ -516,6 +477,15 @@ TEST_F(TermSplitTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
     EXPECT_EQ(lhs.size(), rhs.size());
   }
 }
+
+INSTANTIATE_TEST_SUITE_P(
+  orders, TermSplitStatisticsTest,
+  ::testing::Values(irs::MergedDocOrder::Concatenated,
+                    irs::MergedDocOrder::Interleaved,
+                    irs::MergedDocOrder::Permuted),
+  [](const auto& info) {
+    return std::string{magic_enum::enum_name(info.param)};
+  });
 
 class TermSplitFeaturesTest
   : public TermSplitTest,

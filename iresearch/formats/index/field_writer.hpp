@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -136,22 +134,38 @@ class FieldWriter final : public FieldSink {
   void EndIndexes();
   void AddTerm(bytes_view term, const PostingMeta& meta);
   void Begin(field_id id, DictRef dict) noexcept;
+  void BeginDict(DictRef dict, const BasicTermReader& reader,
+                 const FieldProperties& props, uint64_t precomputed_docs_count);
+  void EndDict();
   void BeginSlot(field_id id, DictRef dict);
   void EndSlot(field_id id, const PostingMeta& meta);
   bool OwnsBlock() const noexcept;
   void Add(bytes_view term, const PostingMeta& meta);
   void Commit(bytes_view term, const PostingMeta& meta);
-  void FeedIndex();
+  void AssignOrdinal();
+  void FeedIndex(const BlockBuilder& block);
   bool Append(bytes_view term, const PostingMeta& meta);
   void Cut();
   duckdb::WriteStream& Out();
-  void WriteBlock(uint64_t size,
-                  absl::FunctionRef<void(duckdb::WriteStream&)> serialize);
+  void WriteBlock(const BlockBuilder& block, const BlockRecords& records,
+                  uint64_t size);
   void EndField(field_id id, const FieldProperties& props, uint64_t total_freq,
                 uint64_t docs_sum);
   void EndKeyed(FieldHead& head);
+  void SetBounds(FieldHead& head, bytes_view last_key, uint32_t last_block,
+                 uint32_t last_entry);
   void ResetField() noexcept;
   void Reset() noexcept;
+
+  struct Totals {
+    uint64_t docs = 0;
+    uint64_t docs_sum = 0;
+    uint64_t total_freq = 0;
+    bool has_score_bounds = false;
+  };
+
+  FieldHead& AddHead(field_id id, const FieldProperties& props,
+                     const Totals& totals);
 
   struct TermsJob {
     const BasicTermReader* reader = nullptr;
@@ -176,16 +190,11 @@ class FieldWriter final : public FieldSink {
     FieldProperties props;
     field_id id = field_limits::invalid();
     uint64_t doc_count = 0;
-    uint64_t terms = 0;
     uint64_t total_freq = 0;
     uint64_t docs_sum = 0;
-    bool has_score_bounds = false;
-    bool fsst_used = false;
-    bstring ordinal;
-    bstring min;
-    PostingMeta single;
     std::vector<DictPart::Block> pending;
     uint32_t last_entry = 0;
+    bool fsst_used = false;
     DictPart* part = nullptr;
     PostingsBases shift;
     size_t stream = 0;

@@ -106,7 +106,6 @@ class DictPart {
     uint64_t terms = 0;
     uint64_t total_freq = 0;
     uint64_t docs_sum = 0;
-    bool has_score_bounds = false;
     bool fsst_used = false;
   };
 

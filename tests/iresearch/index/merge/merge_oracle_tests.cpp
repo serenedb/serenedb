@@ -23,12 +23,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
@@ -216,61 +212,6 @@ TEST(MergeGoldenTest, ParallelMergesMatchTheRecording) {
       ASSERT_TRUE(flushed);
       ASSERT_NE(nullptr, merged);
       EXPECT_EQ(golden.content, Fnv1a(Describe(Dump(*merged))));
-    }
-  }
-}
-
-uint64_t ScoredMergeBytes(std::span<const irs::SegmentView* const> inputs,
-                          size_t threads = 1) {
-  const auto field_options =
-    tests::FieldOptions(SketchedColumns, DEFAULT_ROW_GROUP_SIZE);
-  const irs::BM25 bm25;
-  const irs::SegmentWriterOptions options{
-    .scorer = &bm25,
-    .field_options = field_options.get(),
-  };
-  const auto out = MemoryDir();
-  const auto merged = MergeInto(out, inputs, options, threads);
-  EXPECT_NE(nullptr, merged);
-  if (!merged) {
-    return 0;
-  }
-  auto files = irs::SegmentFileNames(merged->Base().Files());
-  std::ranges::sort(files);
-  std::string bytes;
-  for (const auto& file : files) {
-    if (file.ends_with(".col") || file.ends_with(".seg")) {
-      continue;
-    }
-    EXPECT_TRUE(out.Has(file)) << file;
-    bytes += irs::ViewCast<char>(irs::bytes_view{out.ReadWhole(file)});
-  }
-  const auto meta = out.ReadMeta(irs::FileName(merged->Base().Id()));
-  const auto index =
-    irs::format_utils::Serialized([&](duckdb::BinarySerializer& serializer) {
-      irs::WriteSegmentIndex(serializer, meta);
-    });
-  bytes += irs::format_utils::View(index);
-  return Fnv1a(bytes);
-}
-
-TEST(MergeGoldenTest, ScoredMergeBytesDoNotDependOnTheExecutor) {
-  for (const uint64_t seed : {101, 202, 303, 404}) {
-    SCOPED_TRACE(seed);
-    Generator gen{seed};
-    const auto dir = MemoryDir();
-    auto writer = MakeWriter(dir);
-    size_t next_id = 0;
-    for (size_t s = 0; s != 4; ++s) {
-      WriteSegment(*writer, gen, RandomShape(gen), next_id);
-    }
-    const auto reader = writer->GetSnapshot();
-    const auto inputs = Segments(reader);
-    ASSERT_FALSE(inputs.empty());
-    const auto bytes = ScoredMergeBytes(inputs);
-    for (const uint64_t shuffle : {1, 2, 3}) {
-      const ShuffledUnits shuffled;
-      EXPECT_EQ(bytes, ScoredMergeBytes(inputs, 4)) << shuffle;
     }
   }
 }

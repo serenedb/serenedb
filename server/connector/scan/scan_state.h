@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
@@ -203,8 +204,12 @@ class ScanUnits {
         absl::c_make_heap(_heap, std::greater{});
       }
       if (_heap.empty()) {
-        _order_mutex.Unlock();
-        return false;
+        if (_sorting == 0) {
+          _order_mutex.Unlock();
+          return false;
+        }
+        _order_mutex.Await(absl::Condition(this, &ScanUnits::Claimable));
+        continue;
       }
       absl::c_pop_heap(_heap, std::greater{});
       const auto popped = _heap.back().run;
@@ -213,7 +218,12 @@ class ScanUnits {
       auto& order = _orders[popped];
       auto& next = _run_next[popped];
       if (next == kUnsorted) {
+        ++_sorting;
         _order_mutex.Unlock();
+        absl::Cleanup failed = [this] {
+          absl::MutexLock lock{&_order_mutex};
+          --_sorting;
+        };
         std::vector<ScanUnit> units(span.count);
         for (uint32_t i = 0; i != span.count; ++i) {
           units[i] = Unit(span, i);
@@ -222,7 +232,9 @@ class ScanUnits {
         keys_of(_run_keys[popped], std::span<const ScanUnit>{units},
                 std::span<duckdb::RowGroupOrderKey>{order.keys});
         SortRun(units, order);
+        std::move(failed).Cancel();
         _order_mutex.Lock();
+        --_sorting;
         next = 0;
         Push(popped, order.keys.front());
         continue;
@@ -302,6 +314,9 @@ class ScanUnits {
     _heap.push_back({key, run});
     absl::c_push_heap(_heap, std::greater{});
   }
+  bool Claimable() const ABSL_SHARED_LOCKS_REQUIRED(_order_mutex) {
+    return !_heap.empty() || _sorting == 0;
+  }
 
   std::vector<Run> _runs;
   std::vector<uint64_t> _run_groups;
@@ -316,6 +331,7 @@ class ScanUnits {
   absl::Mutex _order_mutex;
   std::vector<OrderEntry> _heap ABSL_GUARDED_BY(_order_mutex);
   std::vector<uint32_t> _run_next ABSL_GUARDED_BY(_order_mutex);
+  uint32_t _sorting ABSL_GUARDED_BY(_order_mutex) = 0;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};

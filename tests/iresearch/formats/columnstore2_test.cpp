@@ -71,11 +71,8 @@ namespace {
 // apply to the new cs, so the parameter is unused.
 class Columnstore2TestCase : public ::testing::TestWithParam<bool> {
  protected:
-  tests::IndexDir _dir{::irs::DuckDBEngine::Instance().instance(),
-                       TestEnv::MemoryRoot()};
-  duckdb::DatabaseInstance& Db() {
-    return ::irs::DuckDBEngine::Instance().instance();
-  }
+  tests::IndexDir _dir{::irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
 
   // Open a BLOB column and write every doc in [lo, hi] as an empty BLOB
   // (validity bit = present, payload = empty bytes) -- the new-cs analog

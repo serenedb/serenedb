@@ -20,6 +20,7 @@
 
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <iresearch/function/macro_function.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <ranges>
 
 #include "pg/catalog/engine/builtin_functions.h"
@@ -27,7 +28,8 @@
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::CatalogTypeOid;
 
 namespace sdb::pg {
 namespace {
@@ -59,9 +61,11 @@ constexpr ArrayKey<BuiltinFunction, BuiltinFunctions> kBuiltinKeys[] = {
 };
 
 constexpr SystemFact kBuiltinFacts[] = {
-  {kPgProcSql["pronamespace"], kPgCatalogSchema, kPgCatalogSchema},
-  {kPgProcSql["pronamespace"], kPgInformationSchema, kPgInformationSchema},
-  {kPgProcSql["oid"], 0, kMaxSystem - 1},
+  {kPgProcSql["pronamespace"], irs::pg::kPgCatalogSchema,
+   irs::pg::kPgCatalogSchema},
+  {kPgProcSql["pronamespace"], irs::pg::kPgInformationSchema,
+   irs::pg::kPgInformationSchema},
+  {kPgProcSql["oid"], 0, irs::pg::kMaxSystem - 1},
 };
 
 bool ReturnsSet(const duckdb::MacroFunction& macro) {
@@ -216,14 +220,14 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
     Col<"pronargs">([](const auto& row) { return row.macro.types.size(); }),
     Col<"prorettype">([](const auto& row) -> duckdb::idx_t {
       if (row.macro.is_procedure) {
-        return kVoid;
+        return irs::pg::kVoid;
       }
       if (row.macro.return_types.empty()) {
-        return kInvalidOid;
+        return irs::pg::kInvalidOid;
       }
       return row.macro.return_types.size() == 1
                ? CatalogTypeOid(row.macro.return_types[0])
-               : kRecord;
+               : irs::pg::kRecord;
     }),
     Col<"proargtypes">([](const auto& row) {
       return row.macro.types | std::views::transform(CatalogTypeOid);

@@ -24,6 +24,7 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <optional>
@@ -38,7 +39,6 @@
 #include "network/pg/ident_map.h"
 #include "network/pg/oauth.h"
 #include "network/pg/tls_peer.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg {
 

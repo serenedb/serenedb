@@ -372,7 +372,7 @@ void Finish(const SystemSqlColumn& meta, SystemFilter& compiled) {
   compiled.numbers.not_null = compiled.numbers.not_null && !meta.not_null;
   Seal(compiled.texts);
   Seal(compiled.numbers);
-  if (meta.type == kChar) {
+  if (meta.type == irs::pg::kChar) {
     for (uint32_t c = 0; c < 256; ++c) {
       const auto ch = static_cast<char>(c);
       compiled.chars[c] = compiled.texts.Passes(std::string_view{&ch, c != 0});

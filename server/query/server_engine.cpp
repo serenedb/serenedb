@@ -32,6 +32,9 @@
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/pg/pg_value_decoder.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 
 #include "catalog/boot.h"
 #include "catalog/entry/inverted_index.h"
@@ -60,18 +63,15 @@
 #include "connector/functions/string.h"
 #include "connector/scan/scan_function.h"
 #include "docs/docs_functions.h"
-#include "formats/pg_value_decoder.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 #include "pg/types/register.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 #include "replication/functions.h"
 #include "replication/repl_source.h"
-#include "server/utils/number_of_cores.h"
 #include "storage/storage.h"
 
 extern "C" const duckdb::DefaultType* duckdb_external_types(
@@ -114,8 +114,8 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   };
   config.create_client_context = CreateClientContext;
   config.create_secret_storage = catalog::CreateSecretStorage;
-  config.copy_to_written_type = sdb::pg::ColumnarWrittenType;
-  config.create_postgres_decoder = sdb::formats::MakePostgresDecoder;
+  config.copy_to_written_type = irs::pg::ColumnarWrittenType;
+  config.create_postgres_decoder = irs::pg::MakePostgresDecoder;
   config.SetOptionByName("data_directory", duckdb::Value{layout.directory});
 }
 
@@ -142,7 +142,7 @@ void ConfigureServerDBConfig(duckdb::DBConfig& config) {
   // value into the flag.
   auto threads = absl::GetFlag(FLAGS_cpu_threads);
   if (threads == 0) {
-    threads = std::min<uint64_t>(CountLogicalCores(),
+    threads = std::min<uint64_t>(irs::CountLogicalCores(),
                                  duckdb::TaskScheduler::MAX_WORKERS);
     absl::SetFlag(&FLAGS_cpu_threads, threads);
   }
@@ -216,6 +216,10 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
   connector::RegisterIResearchScanFunction(db);
 
   pg::RegisterSystemTableScanFunction(db);
+
+  for (const auto name : irs::Registry<SqlFunctions>::Names()) {
+    irs::Registry<SqlFunctions>::Find(name)->register_functions(db);
+  }
 
   // Parse and cache system functions/views for serving from our attached
   // catalog.

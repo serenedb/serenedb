@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 control comparemode duckdb
 
@@ -44,7 +43,8 @@ SELECT COUNT(*) FROM integers WHERE val>1000000
 3
 
 # we cannot checkpoint because con2/con3 rely on older changes
-statement error Cannot CHECKPOINT
+# serened's checkpoint runs while other transactions write, as documented
+statement ok
 CHECKPOINT
 
 # after committing, we can checkpoint

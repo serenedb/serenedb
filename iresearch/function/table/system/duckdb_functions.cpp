@@ -125,7 +125,9 @@ std::unique_ptr<GlobalTableFunctionState> DuckDBFunctionsInit(ClientContext &con
 	// scan all the schemas for tables and collect them and collect them
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
 	auto schemas = Catalog::GetAllSchemas(CatalogEntryRetriever(NoCheck, context), bind_data.include_hidden,
-	                                      bind_data.DatabaseFilter(context));
+	                                      bind_data.DatabaseFilter(context),
+	                                      {CatalogType::SCALAR_FUNCTION_ENTRY, CatalogType::TABLE_FUNCTION_ENTRY,
+	                                       CatalogType::PRAGMA_FUNCTION_ENTRY});
 	for (auto &schema : schemas) {
 		ExtractFunctionsFromSchema(context, schema.get(), *result);
 	};

@@ -45,8 +45,8 @@ function(sdb_add_codegen)
     if(NOT IRESEARCH_BENCH)
         list(
             APPEND module_settings
-            ${irs}/azure/settings.json
             ${irs}/clickhouse/settings.json
+            ${irs}/httpfs/azure/settings.json
             ${irs}/httpfs/settings.json
             ${irs}/iceberg/settings.json
             ${irs}/json/settings.json

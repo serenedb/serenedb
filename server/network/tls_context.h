@@ -20,16 +20,30 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+#include <openssl/ssl.h>
 
-#include "server/utils/asio_ns.h"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace sdb::network {
+
+struct SslContextFree {
+  void operator()(SSL_CTX* context) const noexcept { SSL_CTX_free(context); }
+};
+using SslContext = std::unique_ptr<SSL_CTX, SslContextFree>;
 
 enum class TlsMinVersion : uint8_t {
   Tls12,
   Tls13,
+};
+
+enum class AlpnProtocol : uint8_t {
+  Http,
+  Postgresql,
 };
 
 struct TlsOptions {
@@ -40,27 +54,36 @@ struct TlsOptions {
   // When false a presented client cert is still verified, but absence is OK.
   bool require_client_cert = false;
   TlsMinVersion min_version = TlsMinVersion::Tls12;
+  AlpnProtocol alpn = AlpnProtocol::Http;
   // Empty => the built-in modern defaults.
   std::string ciphers;
   std::string groups;
 };
 
-// Builds a server-side TLS context for the new network stack. Modern only
-// (TLS 1.2+, ECDHE, no renegotiation) and ALPN-capable (advertises http/1.1
-// today, ready for h2 / pg direct-SSL). Owns its config; deliberately not
-// SslServerFeature. Throws on a missing/invalid cert or key.
-asio_ns::ssl::context BuildServerTlsContext(const TlsOptions& options);
+// Builds a server-side TLS context. Modern only (TLS 1.2+, ECDHE, no
+// renegotiation). A client that offers ALPN gets `alpn` or, when it does not
+// offer it, the no_application_protocol alert. Throws on a missing/invalid cert
+// or key.
+SslContext BuildServerTlsContext(const TlsOptions& options);
 
-struct TlsClientOptions {
-  bool verify_peer = false;
-  std::string root_cert;
-  std::string cert_file;
-  std::string key_file;
-  std::string key_password;
-  std::string crl_file;
-  std::string crl_dir;
+class ListenerTls {
+ public:
+  explicit ListenerTls(TlsOptions options);
+  ~ListenerTls();
+
+  ListenerTls(const ListenerTls&) = delete;
+  ListenerTls& operator=(const ListenerTls&) = delete;
+
+  SslContext Current() const;
+
+  std::string Reload();
+
+ private:
+  const TlsOptions _options;
+  mutable absl::Mutex _mutex;
+  SslContext _context ABSL_GUARDED_BY(_mutex);
 };
 
-asio_ns::ssl::context BuildClientTlsContext(const TlsClientOptions& options);
+std::vector<std::string> ReloadListenerTls();
 
 }  // namespace sdb::network

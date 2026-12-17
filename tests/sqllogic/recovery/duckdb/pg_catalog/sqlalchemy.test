@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3034
 show-column-names false
 control comparemode duckdb
 
@@ -30,10 +29,11 @@ CREATE TABLE integral_values (
 );
 
 # has_schema
+# serened's default schema is public, as in PostgreSQL
 query
-select distinct nspname from pg_namespace " "where lower(nspname)='main'
+select distinct nspname from pg_namespace " "where lower(nspname)='public'
 ----
-main
+public
 
 # has_table
 query
@@ -52,9 +52,10 @@ and relname='f'
 ----
 
 # has_table with an explicit schema
+# serened's default schema is public, as in PostgreSQL
 query
 select relname from pg_class c join pg_namespace n on
-n.oid=c.relnamespace where n.nspname='main' and
+n.oid=c.relnamespace where n.nspname='public' and
 relname='integral_values'
 ----
 integral_values
@@ -69,10 +70,11 @@ relname='f'
 statement ok
 CREATE SEQUENCE seq
 
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT relname FROM pg_class c join pg_namespace n on
 n.oid=c.relnamespace where relkind='S' and
-n.nspname='main' and relname='seq'
+n.nspname='public' and relname='seq'
 ----
 seq
 
@@ -93,6 +95,7 @@ SELECT EXISTS (
 ----
 f
 
+# serened has no schema main, and its built-in types are in pg_catalog, as in PostgreSQL
 query
 SELECT EXISTS (
 	SELECT * FROM pg_catalog.pg_type t, pg_catalog.pg_namespace n
@@ -101,7 +104,7 @@ SELECT EXISTS (
 	AND n.nspname = 'main'
 	)
 ----
-t
+f
 
 # get_table_oid
 query
@@ -121,10 +124,11 @@ WHERE nspname NOT LIKE 'pg_%'
 ORDER BY nspname
 
 # get_table_names
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT c.relname FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'main' AND c.relkind in ('r', 'p')
+WHERE n.nspname = 'public' AND c.relkind in ('r', 'p')
 ----
 integral_values
 
@@ -149,23 +153,26 @@ WHERE n.nspname = 'myschema' AND c.relkind IN ('v', 'm')
 v1
 
 # get_sequence_names
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT relname FROM pg_class c join pg_namespace n on
 n.oid=c.relnamespace where relkind='S' and
-n.nspname='main'
+n.nspname='public'
 ----
 seq
 
 # get_view_definition
+# pg_get_viewdef gives the view's query, as in PostgreSQL
 query
 SELECT string_split_regex(pg_get_viewdef(c.oid), '\n')[1] view_def FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'myschema' AND c.relname = 'v1'
 AND c.relkind IN ('v', 'm')
 ----
-CREATE VIEW myschema.v1 AS SELECT 42;
+SELECT 42;
 
 # get_columns
+# format_type gives PostgreSQL's type names, and serened's VARCHAR is text
 query
 SELECT a.attname,
 	pg_catalog.format_type(a.atttypid, a.atttypmod),
@@ -183,22 +190,22 @@ WHERE a.attrelid = (SELECT MIN(oid) FROM pg_class WHERE relname='integral_values
 AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY a.attnum;
 ----
-j	int2	NULL	f
-k	int4	NULL	f
-l	int8	NULL	f
-i	float4	NULL	f
-z	float8	NULL	f
+j	smallint	NULL	f
+k	integer	NULL	f
+l	bigint	NULL	f
+i	real	NULL	f
+z	double precision	NULL	f
 m	numeric(4,1)	NULL	f
 n	numeric(9,2)	NULL	f
 o	numeric(18,4)	NULL	f
 p	numeric(37,2)	NULL	f
-q	varchar	NULL	f
+q	text	NULL	f
 r	bytea	NULL	f
 s	date	NULL	f
-t	time	NULL	f
-u	timestamp	NULL	f
-v	list	NULL	f
-w	enum	NULL	f
+t	time without time zone	NULL	f
+u	timestamp without time zone	NULL	f
+v	date[]	NULL	f
+w	greeting	NULL	f
 
 # get_columns with SQLAlchemy >= 2.0.45 collation lookup
 query
@@ -314,11 +321,6 @@ ORDER BY
 	t.relname,
 	i.relname
 
-mode skip instable
-# FIXME: ANY(list) in left outer join
-# this will be fixed by either allowing subqueries in left-outer joins
-# or by modifying ANY(list) to be a function instead of a rewrite to a subquery
-
 statement ok
 SELECT
 	i.relname as relname,
@@ -349,8 +351,6 @@ ORDER BY
 	t.relname,
 	i.relname
 
-mode unskip
-
 # get_table_comment
 statement ok
 SELECT
@@ -367,6 +367,7 @@ CREATE TABLE check_constraint_tbl (
 );
 
 # get_check_constraints
+# serened names the constraint and prints its definition as PostgreSQL does
 query
 SELECT
 	cons.conname as name,
@@ -376,9 +377,10 @@ FROM
 WHERE
 	cons.contype = 'c'
 ----
-CHECK((i < 42))	CHECK((i < 42))
+check_constraint_tbl_i_check	CHECK ((i < 42))
 
 # load_enums
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT t.typname as "name",
 	-- no enum defaults in 8.4 at least
@@ -392,10 +394,10 @@ FROM pg_catalog.pg_type t
 WHERE t.typtype = 'e' AND e.enumlabel IS NOT NULL
 ORDER BY e.enumsortorder
 ----
-greeting	t	main	hi
-greeting	t	main	bonjour
-greeting	t	main	konnichiwa
-greeting	t	main	howdy
+greeting	t	public	hi
+greeting	t	public	bonjour
+greeting	t	public	konnichiwa
+greeting	t	public	howdy
 
 # load domains
 statement ok

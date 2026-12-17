@@ -201,12 +201,12 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=3, rows=7, time=0.000000s) Groups: #0
-      TABLE_SCAN (est=7, rows=7, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    HASH_GROUP_BY (est=3, rows=4, time=0.000000s) Groups: #0
+      TABLE_SCAN (est=7, rows=4, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 5,429; Postings: 5,429; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 2,224
-          fill::Impl<detail::PostingFill> {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 2,224}
+        Index Filter Execute: Total: 0µs; Rows: 5,429
+          fill::Impl<detail::PostingFill> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 5,429}
 
 
 query

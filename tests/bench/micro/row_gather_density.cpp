@@ -36,7 +36,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <random>
 #include <string>
@@ -51,9 +51,7 @@ constexpr std::string_view kRoot = "memory://bench";
 constexpr uint64_t kWindow = STANDARD_VECTOR_SIZE;
 constexpr uint64_t kTargetBytes = 48ULL << 20;
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Shape {
   const char* name;

@@ -636,6 +636,23 @@ AREAS = [
     ("issues/monetdb/test_round_bug.test", "sdb",
      "serened's round keeps the value's scale where PostgreSQL pads it (serenedb/serenedb#3694)"),
     ("issues/rigger/test_507.test", "sdb", "serened creates a table without columns, as PostgreSQL does"),
+    ("types/test_qualified_type_cast.test", "sdb",
+     "serened's types are in `pg_catalog`, as PostgreSQL's are, and it has no schema `main`"),
+    ("types/test_quotes.test", "sdb",
+     "serened's information_schema gives a column's type as PostgreSQL clients know it, and serened folds an unquoted "
+     "type name to lower case, as PostgreSQL does"),
+    ("types/time/time_cast_trailing_text.test", "sdb",
+     "serened's TIME and TIMESTAMP casts take a word after the time only when it names a time zone, where DuckDB 2.0.1 "
+     "rejects some zone names there and takes other words"),
+    ("types/time/time_cast_trailing_text_icu.test", "sdb",
+     "serened's casts take a word after the time only when it names a time zone, as DuckDB's test expects, where "
+     "DuckDB 2.0.1 rejects some zone names there and takes other words"),
+    ("types/timestamp/test_infinite_time.test", "sdb",
+     "serened's QUANTILE_CONT of timestamps gives what DuckDB's test expects, where DuckDB 2.0.1 gives one microsecond "
+     "more"),
+    ("types/timestamp/timestamp_precision.test", "sdb",
+     "serened rounds a TIMESTAMP(9) to microseconds for EXTRACT, as DuckDB's test expects, where DuckDB 2.0.1 cuts the "
+     "nanoseconds off"),
     ("issues/rigger/test_521.test", "sdb",
      "serened's round keeps the value's scale where PostgreSQL pads it (serenedb/serenedb#3694)"),
     ("issues/rigger/test_567.test", "sdb",

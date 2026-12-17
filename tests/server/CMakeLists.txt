@@ -49,6 +49,7 @@ add_library(
     search_table_changes_test.cpp
     serializer_binary_test.cpp
     serializer_test.cpp
+    sql_functions_test.cpp
     stack_trace_test.cpp
     striped_counters_test.cpp
     catalog/log_test.cpp

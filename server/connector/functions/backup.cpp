@@ -63,9 +63,16 @@ void PgBackupStartFunction(duckdb::DataChunk& args,
       out.WriteNull();
       continue;
     }
+    if (conn.backup_lease) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+        ERR_MSG("a backup is already in progress in this session"));
+    }
     const auto& text = label.GetValue();
-    out.WriteValue(backup::BackupSession::Instance().Begin(
-      context, {&conn, conn.GetBackendPid()}, text.AsView(), conn.Progress()));
+    auto started = backup::BackupSession::Instance().Begin(
+      context, conn.GetBackendPid(), text.AsView(), conn.Progress());
+    conn.backup_lease = std::move(started.lease);
+    out.WriteValue(started.start_lsn);
   }
 }
 
@@ -79,14 +86,15 @@ void PgWalfileNameFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 void WriteFinishedBackups(duckdb::Vector& lsn, duckdb::Vector& labelfile,
                           duckdb::Vector& spcmapfile, duckdb::idx_t count,
-                          const void* ownership) {
+                          backup::BackupSession::Lease& lease) {
   auto lsn_out = duckdb::FlatVector::Writer<uint64_t>(lsn, count);
   auto label_out =
     duckdb::FlatVector::Writer<duckdb::string_t>(labelfile, count);
   auto map_out =
     duckdb::FlatVector::Writer<duckdb::string_t>(spcmapfile, count);
   for (duckdb::idx_t i = 0; i < count; ++i) {
-    const auto finished = backup::BackupSession::Instance().Finish(ownership);
+    const auto finished =
+      backup::BackupSession::Instance().Finish(std::move(lease));
     lsn_out.WriteValue(finished.lsn);
     label_out.WriteValue(
       duckdb::string_t{finished.label_file.data(),
@@ -101,7 +109,7 @@ void PgBackupStopFunction(duckdb::DataChunk& args,
   auto& context = state.GetContext();
   auto& entries = duckdb::StructVector::GetEntries(result);
   WriteFinishedBackups(entries[0], entries[1], entries[2], args.size(),
-                       &ConnectionContext::Get(context));
+                       ConnectionContext::Get(context).backup_lease);
 }
 
 std::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
@@ -135,7 +143,7 @@ void PgBackupStopExecute(duckdb::ClientContext& context,
     return;
   }
   WriteFinishedBackups(output.data[0], output.data[1], output.data[2], 1,
-                       &ConnectionContext::Get(context));
+                       ConnectionContext::Get(context).backup_lease);
   output.SetCardinalityUnsafe(1);
 }
 

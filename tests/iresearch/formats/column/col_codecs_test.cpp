@@ -4389,7 +4389,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4483,7 +4483,7 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4583,7 +4583,7 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4744,7 +4744,7 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);
@@ -4817,7 +4817,7 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
         Db(),
         irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
                                      irs::FileName(kSeg, irs::kColFile),
-                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile), {},
                                      duckdb::MappedFileAccess::RANDOM),
         std::move(meta)};
       const auto* col = r.Column(kField);

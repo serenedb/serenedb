@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -97,11 +96,12 @@ FROM lm_test ORDER BY ts LIMIT 3
 # filter for zone-map pruning. The dynamic filter on ts must NOT be copied.
 # ─────────────────────────────────────────────────────────────
 
+# serened's plans show a scan of a table as IRESEARCH_SCAN, as its docs do
 query
 EXPLAIN SELECT id, grp, ts, payload1
 FROM lm_test WHERE grp = 1 ORDER BY ts LIMIT 3;
 ----
-physical_plan	<REGEX>:.*HASH_JOIN.*SEMI.*SEQ_SCAN.*optional.*grp.*
+physical_plan	<REGEX>:.*HASH_JOIN.*SEMI.*IRESEARCH_SCAN.*optional.*grp.*
 
 query
 SELECT id, grp, ts
@@ -123,11 +123,12 @@ SET late_materialization_max_rows = 0;
 statement ok
 SET late_materialization_max_rows = 100;
 
+# as above
 query
 EXPLAIN SELECT id, grp, ts, payload1
 FROM lm_test WHERE grp = 1 AND ts >= TIMESTAMP '2024-03-01' ORDER BY ts LIMIT 3;
 ----
-physical_plan	<REGEX>:.*HASH_JOIN.*SEMI.*SEQ_SCAN.*optional.*grp.*
+physical_plan	<REGEX>:.*HASH_JOIN.*SEMI.*IRESEARCH_SCAN.*optional.*grp.*
 
 query
 SELECT id, grp, ts

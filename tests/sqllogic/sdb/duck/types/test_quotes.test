@@ -1,0 +1,80 @@
+show-column-names false
+
+# description: TypeExpression::ToString() must correctly handle quoting of type
+
+# ---------------------------------------------------------------------------
+# 1. Column defaults with CAST
+#    Before the fix: CAST(1 AS "UTINYINT")  After: CAST(1 AS UTINYINT)
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE t_defaults (
+    a UTINYINT  DEFAULT CAST(1 AS UTINYINT),
+    b USMALLINT DEFAULT CAST(1 AS USMALLINT),
+    c UINTEGER  DEFAULT CAST(1 AS UINTEGER),
+    d UBIGINT   DEFAULT CAST(1 AS UBIGINT),
+    e UHUGEINT  DEFAULT CAST(1 AS UHUGEINT),
+    f TINYINT   DEFAULT CAST(1 AS TINYINT),
+    g HUGEINT   DEFAULT CAST(1 AS HUGEINT),
+    h DOUBLE    DEFAULT CAST(1.0 AS DOUBLE),
+    i SMALLINT  DEFAULT CAST(1 AS SMALLINT),
+    j INTEGER   DEFAULT CAST(1 AS INTEGER)
+);
+
+# serened's information_schema gives a type as PostgreSQL clients know it (docs/reference/system-catalogs/information-schema.md), and serened folds an unquoted type name to lower case, as PostgreSQL does
+query
+SELECT column_name, column_default, data_type
+FROM information_schema.columns
+WHERE table_name = 't_defaults'
+ORDER BY column_name;
+----
+a	CAST(1 AS utinyint)	smallint
+b	CAST(1 AS usmallint)	integer
+c	CAST(1 AS uinteger)	bigint
+d	CAST(1 AS ubigint)	numeric
+e	CAST(1 AS uhugeint)	numeric
+f	CAST(1 AS tinyint)	smallint
+g	CAST(1 AS hugeint)	numeric
+h	CAST(1.0 AS double)	double precision
+i	CAST(1 AS SMALLINT)	smallint
+j	CAST(1 AS INTEGER)	integer
+
+statement ok
+CREATE VIEW v_small  AS SELECT CAST(1 AS SMALLINT);
+
+statement ok
+CREATE VIEW v_int    AS SELECT CAST(1 AS INTEGER);
+
+# ---------------------------------------------------------------------------
+# 4. user-defined types named after keywords must keep their quotes.
+#    "coalesce" is a COL_NAME keyword; "select" is a RESERVED keyword.
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE TYPE "coalesce" AS ENUM('a', 'b', 'c');
+
+statement ok
+CREATE TYPE "select" AS ENUM('x', 'y', 'z');
+
+statement ok
+CREATE TABLE t_kw_udt (
+    a VARCHAR DEFAULT CAST('a' AS "coalesce"),
+    b VARCHAR DEFAULT CAST('x' AS "select")
+);
+
+# serened's information_schema gives a VARCHAR column's type as text (docs/reference/system-catalogs/information-schema.md)
+query
+SELECT column_name, column_default, data_type
+FROM information_schema.columns
+WHERE table_name = 't_kw_udt'
+ORDER BY column_name;
+----
+a	CAST('a' AS "coalesce")	text
+b	CAST('x' AS "select")	text
+
+# The column_default must round-trip: re-executing it should not cause a parse error.
+statement ok
+CREATE TABLE t_kw_udt2 (
+    a VARCHAR DEFAULT CAST('a' AS "coalesce"),
+    b VARCHAR DEFAULT CAST('x' AS "select")
+);

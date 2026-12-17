@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -151,13 +150,14 @@ statement error
 SELECT u::UNION(i SMALLINT, v VARCHAR) FROM tbl4;
 
 # succeeds since b is present
+# serened casts a BLOB to text in hex, as PostgreSQL casts a bytea
 query
 SELECT u::UNION(i SMALLINT, b VARCHAR) FROM tbl4 ORDER BY ALL;;
 ----
 1
 3
-010203
-070809
+\\x303130323033
+\\x303730383039
 
 # fails since b is not compatible
 statement error
@@ -181,6 +181,7 @@ b		b		NULL
 b		b		NULL
 
 # DuckDB internal issue #477
+# serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say
 query rowsort
 select [
     true::UNION(
@@ -189,16 +190,16 @@ select [
     )
 ] as a from range(10);
 ----
-{t}
-{t}
-{t}
-{t}
-{t}
-{t}
-{t}
-{t}
-{t}
-{t}
+{true}
+{true}
+{true}
+{true}
+{true}
+{true}
+{true}
+{true}
+{true}
+{true}
 
 # Struct member cast resolution
 statement ok
@@ -216,13 +217,14 @@ INSERT INTO t3 VALUES (3, {f1: 'c', f2: 3});
 statement ok
 INSERT INTO t3 VALUES (4, row('s2'));
 
+# as above
 query rowsort
 SELECT * FROM t3
 ----
-1	(a)
-2	(s1,2)
-3	(c,3)
-4	(s2)
+1	{'b1': a}
+2	{'f1': s1, 'f2': 2}
+3	{'f1': c, 'f2': 3}
+4	{'b1': s2}
 
 # More union cast resolution checks
 # Select the member with the lowest implicit cast cost
@@ -260,7 +262,8 @@ SELECT union_tag(1::INTEGER::UNION(lu UNION(f1 VARCHAR, t2 BIGINT), ru UNION(t2 
 
 
 # For union -> union casts, the name of the members are case insensitive when resolving the cast
+# the target's member names are quoted: serened folds an unquoted name to lower case, as PostgreSQL does
 query
-SELECT union_tag(1::INTEGER::UNION(f1 VARCHAR, t2 BIGINT)::UNION(F1 VARCHAR, T2 BIGINT, F3 TINYINT))
+SELECT union_tag(1::INTEGER::UNION(f1 VARCHAR, t2 BIGINT)::UNION("F1" VARCHAR, "T2" BIGINT, "F3" TINYINT))
 ----
 T2

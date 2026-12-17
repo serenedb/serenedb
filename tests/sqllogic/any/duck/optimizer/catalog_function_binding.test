@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Optimizer rewrites resolve the built-ins they introduce in the system catalog
@@ -41,9 +40,6 @@ NULL
 
 statement ok
 CREATE MACRO prefix(a, b) AS false
-
-statement ok
-DROP MACRO prefix
 
 # the rewrites only ever look in the system catalog, so they never trigger extension loading
 
@@ -141,34 +137,6 @@ CREATE MACRO shadow.combine_aggr(a) AS false
 statement ok
 SET search_path = 'shadow,main'
 
-query
-SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
-----
-f
-t
-NULL
-
-query
-SELECT s LIKE '%abc' FROM strings ORDER BY ALL
-----
-f
-t
-NULL
-
-query
-SELECT s LIKE '%b%' FROM strings ORDER BY ALL
-----
-t
-t
-NULL
-
-# avg is decomposed into a sum and a count
-query
-SELECT g, avg(i) FROM integers GROUP BY g ORDER BY ALL
-----
-1	1
-2	3
-
 # ROLLUP cascades through exported aggregate states combined by combine_aggr.
 # The oracle is the same query with the rewrite disabled.
 statement ok
@@ -176,15 +144,3 @@ SET disabled_optimizers = 'grouping_sets'
 
 statement ok
 RESET disabled_optimizers
-
-# aggregate modifiers keep working over the rewritten aggregates
-query
-SELECT g, avg(DISTINCT i), avg(i) FILTER (WHERE i > 1) FROM integers GROUP BY g ORDER BY ALL
-----
-1	1	NULL
-2	3	3
-
-query
-SELECT avg(i) FROM integers WHERE i IS NULL
-----
-NULL

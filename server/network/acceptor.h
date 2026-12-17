@@ -246,7 +246,7 @@ class Acceptor final
       // group's hold every session-to-be is already counted.
       _deps.sessions->Add();
       absl::Cleanup release_slot = [this] { _deps.sessions->Done(); };
-      std::exchange(connection, nullptr)->Start();
+      Session::Start(std::exchange(connection, nullptr));
       std::move(release_slot).Cancel();
     }
     co_return {};

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -41,10 +40,11 @@ INSERT INTO timestamps VALUES ('10 days', '-infinity', '0 days', '1970-01-05 00:
 	('10 days', 'infinity', '0 days', '1970-01-01 00:00:00'),
 ;
 
+# read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
 query rowsort
-select t, time_bucket('56 seconds'::interval, t) from timestamps;
+select t::VARCHAR, time_bucket('56 seconds'::interval, t)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-06-15 (BC) 12:34:48
 0678-06-30 02:02:03.003003	0678-06-30 02:01:12
 0794-07-03 02:02:04.003003	0794-07-03 02:01:12
@@ -74,12 +74,13 @@ select t, time_bucket('56 seconds'::interval, t) from timestamps;
 2024-02-25 02:02:26.003003	2024-02-25 02:02:08
 2032-09-25 02:02:26.003003	2032-09-25 02:02:00
 3000-01-02 (BC) 03:16:23.003003	3000-01-02 (BC) 03:15:36
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket('3 days'::interval, t) from timestamps;
+select t::VARCHAR, time_bucket('3 days'::interval, t)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-06-14 (BC) 00:00:00
 0678-06-30 02:02:03.003003	0678-06-29 00:00:00
 0794-07-03 02:02:04.003003	0794-07-03 00:00:00
@@ -109,12 +110,13 @@ select t, time_bucket('3 days'::interval, t) from timestamps;
 2024-02-25 02:02:26.003003	2024-02-23 00:00:00
 2032-09-25 02:02:26.003003	2032-09-23 00:00:00
 3000-01-02 (BC) 03:16:23.003003	3000-01-02 (BC) 00:00:00
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket('3 years'::interval, t) from timestamps;
+select t::VARCHAR, time_bucket('3 years'::interval, t)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-01-01 (BC) 00:00:00
 0678-06-30 02:02:03.003003	0677-01-01 00:00:00
 0794-07-03 02:02:04.003003	0794-01-01 00:00:00
@@ -144,12 +146,13 @@ select t, time_bucket('3 years'::interval, t) from timestamps;
 2024-02-25 02:02:26.003003	2024-01-01 00:00:00
 2032-09-25 02:02:26.003003	2030-01-01 00:00:00
 3000-01-02 (BC) 03:16:23.003003	3002-01-01 (BC) 00:00:00
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket(null::interval, t) from timestamps;
+select t::VARCHAR, time_bucket(null::interval, t)::VARCHAR from timestamps;
 ----
--Infinity	NULL
+-infinity	NULL
 0044-06-15 (BC) 12:35:40.003003	NULL
 0678-06-30 02:02:03.003003	NULL
 0794-07-03 02:02:04.003003	NULL
@@ -179,7 +182,7 @@ select t, time_bucket(null::interval, t) from timestamps;
 2024-02-25 02:02:26.003003	NULL
 2032-09-25 02:02:26.003003	NULL
 3000-01-02 (BC) 03:16:23.003003	NULL
-Infinity	NULL
+infinity	NULL
 
 query rowsort
 select time_bucket('3 years'::interval, null::timestamp) from timestamps;
@@ -216,8 +219,9 @@ NULL
 NULL
 NULL
 
+# as above
 query rowsort
-select w, t, time_bucket(w, t) from timestamps;
+select w, t::VARCHAR, time_bucket(w, t)::VARCHAR from timestamps;
 ----
 00:00:00.000333	0678-06-30 02:02:03.003003	0678-06-30 02:02:03.002739
 00:00:00.000333	0794-07-03 02:02:04.003003	0794-07-03 02:02:04.002819
@@ -231,7 +235,7 @@ select w, t, time_bucket(w, t) from timestamps;
 05:33:00	1992-09-11 02:02:12.003003	1992-09-10 23:42:00
 05:33:00	1994-12-26 02:02:13.003003	1994-12-25 22:57:00
 05:33:00	1997-05-13 02:02:14.003003	1997-05-12 23:51:00
-10 days	-Infinity	-Infinity
+10 days	-infinity	-infinity
 10 days	0044-06-15 (BC) 12:35:40.003003	0044-06-12 (BC) 00:00:00
 10 days	2008-09-17 02:02:18.003003	2008-09-17 00:00:00
 10 days	2013-03-19 02:02:20.003003	2013-03-15 00:00:00
@@ -239,7 +243,7 @@ select w, t, time_bucket(w, t) from timestamps;
 10 days	2024-02-25 02:02:26.003003	2024-02-16 00:00:00
 10 days	2032-09-25 02:02:26.003003	2032-09-21 00:00:00
 10 days	3000-01-02 (BC) 03:16:23.003003	3001-12-31 (BC) 00:00:00
-10 days	Infinity	Infinity
+10 days	infinity	infinity
 2 mons	1024-04-10 (BC) 12:35:40.003003	1024-03-01 (BC) 00:00:00
 2 mons	2016-02-21 02:02:22.003003	2016-01-01 00:00:00
 2 mons	2018-08-22 02:02:23.003003	2018-07-01 00:00:00
@@ -251,10 +255,11 @@ select w, t, time_bucket(w, t) from timestamps;
 333:00:00	2000-01-03 00:00:00	2000-01-03 00:00:00
 7 days	2010-08-18 02:02:19.003003	2010-08-16 00:00:00
 
+# as above
 query rowsort
-select t, time_bucket('4 seconds'::interval, t, '2 seconds'::interval) from timestamps;
+select t::VARCHAR, time_bucket('4 seconds'::interval, t, '2 seconds'::interval)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-06-15 (BC) 12:35:38
 0678-06-30 02:02:03.003003	0678-06-30 02:02:02
 0794-07-03 02:02:04.003003	0794-07-03 02:02:02
@@ -284,12 +289,13 @@ select t, time_bucket('4 seconds'::interval, t, '2 seconds'::interval) from time
 2024-02-25 02:02:26.003003	2024-02-25 02:02:26
 2032-09-25 02:02:26.003003	2032-09-25 02:02:26
 3000-01-02 (BC) 03:16:23.003003	3000-01-02 (BC) 03:16:22
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket('4 days'::interval, t, '6 hours'::interval) from timestamps;
+select t::VARCHAR, time_bucket('4 days'::interval, t, '6 hours'::interval)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-06-14 (BC) 06:00:00
 0678-06-30 02:02:03.003003	0678-06-26 06:00:00
 0794-07-03 02:02:04.003003	0794-06-30 06:00:00
@@ -319,12 +325,13 @@ select t, time_bucket('4 days'::interval, t, '6 hours'::interval) from timestamp
 2024-02-25 02:02:26.003003	2024-02-22 06:00:00
 2032-09-25 02:02:26.003003	2032-09-23 06:00:00
 3000-01-02 (BC) 03:16:23.003003	3001-12-29 (BC) 06:00:00
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket('3 months'::interval, t, '6 days 11 hours'::interval) from timestamps;
+select t::VARCHAR, time_bucket('3 months'::interval, t, '6 days 11 hours'::interval)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-04-07 (BC) 11:00:00
 0678-06-30 02:02:03.003003	0678-04-07 11:00:00
 0794-07-03 02:02:04.003003	0794-04-07 11:00:00
@@ -354,12 +361,13 @@ select t, time_bucket('3 months'::interval, t, '6 days 11 hours'::interval) from
 2024-02-25 02:02:26.003003	2024-01-07 11:00:00
 2032-09-25 02:02:26.003003	2032-07-07 11:00:00
 3000-01-02 (BC) 03:16:23.003003	3001-10-07 (BC) 11:00:00
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket(null::interval, t, '2 seconds'::interval) from timestamps;
+select t::VARCHAR, time_bucket(null::interval, t, '2 seconds'::interval)::VARCHAR from timestamps;
 ----
--Infinity	NULL
+-infinity	NULL
 0044-06-15 (BC) 12:35:40.003003	NULL
 0678-06-30 02:02:03.003003	NULL
 0794-07-03 02:02:04.003003	NULL
@@ -389,7 +397,7 @@ select t, time_bucket(null::interval, t, '2 seconds'::interval) from timestamps;
 2024-02-25 02:02:26.003003	NULL
 2032-09-25 02:02:26.003003	NULL
 3000-01-02 (BC) 03:16:23.003003	NULL
-Infinity	NULL
+infinity	NULL
 
 query rowsort
 select time_bucket('3 months'::interval, null::timestamp, '2 seconds'::interval) from timestamps;
@@ -426,10 +434,11 @@ NULL
 NULL
 NULL
 
+# as above
 query rowsort
-select t, time_bucket('3 months'::interval, t, null::interval) from timestamps;
+select t::VARCHAR, time_bucket('3 months'::interval, t, null::interval)::VARCHAR from timestamps;
 ----
--Infinity	NULL
+-infinity	NULL
 0044-06-15 (BC) 12:35:40.003003	NULL
 0678-06-30 02:02:03.003003	NULL
 0794-07-03 02:02:04.003003	NULL
@@ -459,10 +468,11 @@ select t, time_bucket('3 months'::interval, t, null::interval) from timestamps;
 2024-02-25 02:02:26.003003	NULL
 2032-09-25 02:02:26.003003	NULL
 3000-01-02 (BC) 03:16:23.003003	NULL
-Infinity	NULL
+infinity	NULL
 
+# as above
 query rowsort
-select w, t, shift, time_bucket(w, t, shift) from timestamps;
+select w, t::VARCHAR, shift, time_bucket(w, t, shift)::VARCHAR from timestamps;
 ----
 00:00:00.000333	0678-06-30 02:02:03.003003	00:00:00	0678-06-30 02:02:03.002739
 00:00:00.000333	0794-07-03 02:02:04.003003	00:00:00.000444	0794-07-03 02:02:04.00293
@@ -476,7 +486,7 @@ select w, t, shift, time_bucket(w, t, shift) from timestamps;
 05:33:00	1992-09-11 02:02:12.003003	00:00:00	1992-09-10 23:42:00
 05:33:00	1994-12-26 02:02:13.003003	07:24:00	1994-12-26 00:48:00
 05:33:00	1997-05-13 02:02:14.003003	-07:24:00	1997-05-12 22:00:00
-10 days	-Infinity	00:00:00	-Infinity
+10 days	-infinity	00:00:00	-infinity
 10 days	0044-06-15 (BC) 12:35:40.003003	6 days	0044-06-08 (BC) 00:00:00
 10 days	2008-09-17 02:02:18.003003	00:00:00	2008-09-17 00:00:00
 10 days	2013-03-19 02:02:20.003003	2 days 04:00:00	2013-03-17 04:00:00
@@ -484,7 +494,7 @@ select w, t, shift, time_bucket(w, t, shift) from timestamps;
 10 days	2024-02-25 02:02:26.003003	1 year	2024-02-21 00:00:00
 10 days	2032-09-25 02:02:26.003003	-1 years	2032-09-16 00:00:00
 10 days	3000-01-02 (BC) 03:16:23.003003	3 days	3001-12-24 (BC) 00:00:00
-10 days	Infinity	00:00:00	Infinity
+10 days	infinity	00:00:00	infinity
 2 mons	1024-04-10 (BC) 12:35:40.003003	10 days	1024-03-11 (BC) 00:00:00
 2 mons	2016-02-21 02:02:22.003003	00:00:00	2016-01-01 00:00:00
 2 mons	2018-08-22 02:02:23.003003	1 mon 7 days	2018-08-08 00:00:00
@@ -496,10 +506,11 @@ select w, t, shift, time_bucket(w, t, shift) from timestamps;
 333:00:00	2000-01-03 00:00:00	-444:00:00	1999-12-29 09:00:00
 7 days	2010-08-18 02:02:19.003003	00:00:00	2010-08-16 00:00:00
 
+# as above
 query rowsort
-select t, time_bucket('11 seconds'::interval, t, '1990-12-10 08:08:10'::timestamp) from timestamps;
+select t::VARCHAR, time_bucket('11 seconds'::interval, t, '1990-12-10 08:08:10'::timestamp)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-06-15 (BC) 12:35:37
 0678-06-30 02:02:03.003003	0678-06-30 02:01:59
 0794-07-03 02:02:04.003003	0794-07-03 02:01:54
@@ -529,12 +540,13 @@ select t, time_bucket('11 seconds'::interval, t, '1990-12-10 08:08:10'::timestam
 2024-02-25 02:02:26.003003	2024-02-25 02:02:21
 2032-09-25 02:02:26.003003	2032-09-25 02:02:21
 3000-01-02 (BC) 03:16:23.003003	3000-01-02 (BC) 03:16:19
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket('11 days'::interval, t, '1990-01-06 08:08:10'::timestamp) from timestamps;
+select t::VARCHAR, time_bucket('11 days'::interval, t, '1990-01-06 08:08:10'::timestamp)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-06-14 (BC) 08:08:10
 0678-06-30 02:02:03.003003	0678-06-25 08:08:10
 0794-07-03 02:02:04.003003	0794-06-29 08:08:10
@@ -564,12 +576,13 @@ select t, time_bucket('11 days'::interval, t, '1990-01-06 08:08:10'::timestamp) 
 2024-02-25 02:02:26.003003	2024-02-20 08:08:10
 2032-09-25 02:02:26.003003	2032-09-20 08:08:10
 3000-01-02 (BC) 03:16:23.003003	3001-12-27 (BC) 08:08:10
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket('7 months'::interval, t, '1990-01-06 08:08:10'::timestamp) from timestamps;
+select t::VARCHAR, time_bucket('7 months'::interval, t, '1990-01-06 08:08:10'::timestamp)::VARCHAR from timestamps;
 ----
--Infinity	-Infinity
+-infinity	-infinity
 0044-06-15 (BC) 12:35:40.003003	0044-02-01 (BC) 00:00:00
 0678-06-30 02:02:03.003003	0678-02-01 00:00:00
 0794-07-03 02:02:04.003003	0794-03-01 00:00:00
@@ -599,12 +612,13 @@ select t, time_bucket('7 months'::interval, t, '1990-01-06 08:08:10'::timestamp)
 2024-02-25 02:02:26.003003	2023-11-01 00:00:00
 2032-09-25 02:02:26.003003	2032-08-01 00:00:00
 3000-01-02 (BC) 03:16:23.003003	3001-10-01 (BC) 00:00:00
-Infinity	Infinity
+infinity	infinity
 
+# as above
 query rowsort
-select t, time_bucket(null::interval, t, '1990-01-06 08:08:10'::timestamp) from timestamps;
+select t::VARCHAR, time_bucket(null::interval, t, '1990-01-06 08:08:10'::timestamp)::VARCHAR from timestamps;
 ----
--Infinity	NULL
+-infinity	NULL
 0044-06-15 (BC) 12:35:40.003003	NULL
 0678-06-30 02:02:03.003003	NULL
 0794-07-03 02:02:04.003003	NULL
@@ -634,7 +648,7 @@ select t, time_bucket(null::interval, t, '1990-01-06 08:08:10'::timestamp) from 
 2024-02-25 02:02:26.003003	NULL
 2032-09-25 02:02:26.003003	NULL
 3000-01-02 (BC) 03:16:23.003003	NULL
-Infinity	NULL
+infinity	NULL
 
 query rowsort
 select time_bucket('7 months'::interval, null::timestamp, '1990-01-06 08:08:10'::timestamp) from timestamps;
@@ -671,10 +685,11 @@ NULL
 NULL
 NULL
 
+# as above
 query rowsort
-select t, time_bucket('7 months'::interval, t, null::timestamp) from timestamps;
+select t::VARCHAR, time_bucket('7 months'::interval, t, null::timestamp)::VARCHAR from timestamps;
 ----
--Infinity	NULL
+-infinity	NULL
 0044-06-15 (BC) 12:35:40.003003	NULL
 0678-06-30 02:02:03.003003	NULL
 0794-07-03 02:02:04.003003	NULL
@@ -704,10 +719,11 @@ select t, time_bucket('7 months'::interval, t, null::timestamp) from timestamps;
 2024-02-25 02:02:26.003003	NULL
 2032-09-25 02:02:26.003003	NULL
 3000-01-02 (BC) 03:16:23.003003	NULL
-Infinity	NULL
+infinity	NULL
 
+# as above
 query rowsort
-select w, t, origin, time_bucket(w, t, origin) from timestamps;
+select w, t::VARCHAR, origin::VARCHAR, time_bucket(w, t, origin)::VARCHAR from timestamps;
 ----
 00:00:00.000333	0678-06-30 02:02:03.003003	1970-02-10 00:00:00	0678-06-30 02:02:03.002793
 00:00:00.000333	0794-07-03 02:02:04.003003	1970-10-17 00:05:05.006006	0794-07-03 02:02:04.002992
@@ -721,15 +737,15 @@ select w, t, origin, time_bucket(w, t, origin) from timestamps;
 05:33:00	1992-09-11 02:02:12.003003	1970-04-10 00:00:00	1992-09-10 22:48:00
 05:33:00	1994-12-26 02:02:13.003003	1970-03-05 00:05:05.006006	1994-12-25 23:56:05.006006
 05:33:00	1997-05-13 02:02:14.003003	2000-01-03 00:00:00	1997-05-12 23:51:00
-10 days	-Infinity	1970-01-05 00:00:00	-Infinity
+10 days	-infinity	1970-01-05 00:00:00	-infinity
 10 days	0044-06-15 (BC) 12:35:40.003003	0044-02-01 (BC) 00:00:00	0044-06-11 (BC) 00:00:00
 10 days	2008-09-17 02:02:18.003003	2009-11-05 00:00:00	2008-09-11 00:00:00
 10 days	2013-03-19 02:02:20.003003	2300-10-07 00:05:05.006006	2013-03-15 00:05:05.006006
 10 days	2014-11-20 02:02:21.003003	1970-12-07 00:05:05.006006	2014-11-16 00:05:05.006006
-10 days	2024-02-25 02:02:26.003003	-Infinity	NULL
-10 days	2032-09-25 02:02:26.003003	Infinity	NULL
+10 days	2024-02-25 02:02:26.003003	-infinity	NULL
+10 days	2032-09-25 02:02:26.003003	infinity	NULL
 10 days	3000-01-02 (BC) 03:16:23.003003	3000-01-01 (BC) 00:00:00	3000-01-01 (BC) 00:00:00
-10 days	Infinity	1970-01-01 00:00:00	Infinity
+10 days	infinity	1970-01-01 00:00:00	infinity
 2 mons	1024-04-10 (BC) 12:35:40.003003	1024-03-01 (BC) 00:00:00	1024-03-01 (BC) 00:00:00
 2 mons	2016-02-21 02:02:22.003003	1970-09-05 00:00:00	2016-01-01 00:00:00
 2 mons	2018-08-22 02:02:23.003003	1970-07-01 00:05:05.006006	2018-07-01 00:00:00
@@ -792,8 +808,9 @@ select time_bucket('3 months'::interval, '2019-05-05 00:00:00'::timestamp, '-200
 statement error
 select time_bucket('1 microseconds'::interval, '290309-12-21 (BC) 23:59:59.999999'::timestamp);
 
+# read as text: a binary timestamp, which the extended protocol sends, counts from 2000 and reaches back only to about 290278 BC (https://github.com/serenedb/serenedb/issues/3009)
 query
-select time_bucket('1 microseconds'::interval, '290309-12-22 (BC) 00:00:00'::timestamp);
+select time_bucket('1 microseconds'::interval, '290309-12-22 (BC) 00:00:00'::timestamp)::VARCHAR;
 ----
 290309-12-22 (BC) 00:00:00
 

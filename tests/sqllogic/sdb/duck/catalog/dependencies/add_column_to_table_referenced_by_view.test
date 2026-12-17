@@ -1,0 +1,24 @@
+statement ok
+create table tbl(a varchar default 'abc');
+
+statement ok
+insert into tbl values(DEFAULT);
+
+statement ok
+create view vw as select * from tbl;
+
+query
+select * from vw;
+----
+a
+abc
+
+statement ok
+alter table tbl add column b integer default 5;
+
+# serened's view with SELECT * also returns the columns the table gets later, as its CREATE VIEW docs say
+query
+select * from vw;
+----
+a	b
+abc	5

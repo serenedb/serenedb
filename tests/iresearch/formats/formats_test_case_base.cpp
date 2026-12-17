@@ -731,7 +731,7 @@ std::string SegName(uint64_t id) {
 
 irs::SegmentFiles SegFiles(uint64_t id, uint64_t size) {
   irs::SegmentFiles files{.id = id};
-  files.Add(irs::kSegFile, id, size);
+  files.Add(irs::kSegFile, id, size, {});
   return files;
 }
 
@@ -817,10 +817,10 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
 
 TEST_P(FormatTestCase, segment_files_are_named_by_their_ids) {
   irs::SegmentFiles files{.id = 9};
-  files.Add(irs::kSegFile, 9, 16);
-  files.Add(irs::kColFile, 3, 64);
-  files.Add(irs::kIdxFile, 9, 32);
-  files.Add(irs::kDocFile, 9, 8);
+  files.Add(irs::kSegFile, 9, 16, {});
+  files.Add(irs::kColFile, 3, 64, {});
+  files.Add(irs::kIdxFile, 9, 32, {});
+  files.Add(irs::kDocFile, 9, 8, {});
   EXPECT_EQ((std::vector<std::string>{
               SegName(9),
               irs::FileName(irs::FileName(3), irs::kColFile),
@@ -865,8 +865,8 @@ TEST_P(FormatTestCase, segment_file_unreadable_still_frees_its_files) {
     out->Close();
   }
   auto files = WriteSeg(dir(), kId);
-  files.Add(irs::kColFile, 3, 4);
-  files.Add(irs::kIdxFile, kId, 4);
+  files.Add(irs::kColFile, 3, 4, {});
+  files.Add(irs::kIdxFile, kId, 4, {});
   ReplaceSeg(dir(), kId, "damaged");
   {
     const irs::Segment segment{

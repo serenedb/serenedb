@@ -150,7 +150,8 @@ class ScriptedFileSystem final : public HookFileSystem {
   using HookFileSystem::HookFileSystem;
 
   std::shared_ptr<duckdb::InputFile> OpenBlockFile(
-    const std::string& /*path*/) final {
+    const std::string& /*path*/,
+    duckdb::optional_ptr<const duckdb::WrittenFile> /*written*/) final {
     return nullptr;
   }
   std::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(

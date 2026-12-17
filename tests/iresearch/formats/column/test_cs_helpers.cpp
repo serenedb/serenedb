@@ -50,7 +50,7 @@ std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
     dir.Db(),
     format_utils::OpenInput(dir.Fs(), dir.Root(),
                             FileName(segment_name, kColFile),
-                            dir.Written(segment_name).Size(kColFile),
+                            dir.Written(segment_name).Size(kColFile), {},
                             duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
 }
@@ -63,7 +63,7 @@ SegmentReader OpenColReader(const ::tests::IndexDir& dir,
   return SegmentReader{dir.Db(),
                        format_utils::OpenInput(
                          dir.Fs(), dir.Root(), FileName(segment_name, kColFile),
-                         dir.Written(segment_name).Size(kColFile),
+                         dir.Written(segment_name).Size(kColFile), {},
                          duckdb::MappedFileAccess::SEQUENTIAL),
                        std::move(meta)};
 }

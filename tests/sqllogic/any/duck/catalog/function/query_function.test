@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: test query() function
@@ -160,8 +159,9 @@ FROM query_table(['tbl_int']);
 ----
 42
 
+# the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 query rowsort
-FROM query_table(tbl);
+FROM query_table('tbl');
 ----
 1	2	3
 4	5	6
@@ -173,8 +173,9 @@ CREATE TABLE tbl2 (a INT, b INT, c INT);
 statement ok
 INSERT INTO tbl2 VALUES (9, 8, 7), (6, 5, 4), (3, 2, 1);
 
+# the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 query rowsort
-FROM query_table([tbl, tbl2]);
+FROM query_table(['tbl', 'tbl2']);
 ----
 1	2	3
 3	2	1
@@ -200,23 +201,27 @@ FROM query_table(NULL);
 statement error Input list is empty
 FROM query_table([]);
 
+# DuckDB 2.0.1 reports a zero-length identifier, serened a syntax error, as DuckDB's own test expects
 statement error
 FROM query_table(['']);
 ----
-<slt:ignore>ser Error: Zero-length identifier <slt:ignore>
+<REGEX>:.*(Zero-length identifier|syntax error at or near).*
 
 
+# the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 statement error
-FROM query_table('tbl_int', 'tbl_varchar', tbl2_varchar);
+FROM query_table('tbl_int', 'tbl_varchar', 'tbl2_varchar');
 ----
 <slt:ignore>No function matches the given name and argument types 'query_table(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL)'.<slt:ignore>
 
 
+# the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 statement error Set operations can only apply to expressions with the same number of result columns
-FROM query_table([tbl_int, tbl2]);
+FROM query_table(['tbl_int', 'tbl2']);
 
+# the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 statement error Table with name not_defined_tbl does not exist!
-FROM query_table(not_defined_tbl);
+FROM query_table('not_defined_tbl');
 
 statement error
 FROM query_table('FROM query(''select 1 + 2;'')');
@@ -248,8 +253,9 @@ SELECT * FROM "(SELECT 17 + 25)";
 ----
 100
 
+# the quoted name is in a string: a quoted name in a table function's arguments is a column in serened, as in PostgreSQL
 query
-FROM query_table("(SELECT 17 + 25)");
+FROM query_table('"(SELECT 17 + 25)"');
 ----
 100
 
@@ -258,17 +264,16 @@ FROM query_table('(SELECT 17 + 25)');
 ----
 100
 
+# serened reports the syntax error at "17", as DuckDB's own test expects; DuckDB 2.0.1 reports it at "SELECT"
 statement error
 FROM query_table(SELECT 17 + 25);
 ----
-Parser Error: syntax error at or near "SELECT"
-
-LINE 1: FROM query_table(SELECT 17 + 25);
-                         ^^^^^^
+<REGEX>:.*syntax error at or near.*
 
 
+# the quoted name is in a string: a quoted name in a table function's arguments is a column in serened, as in PostgreSQL
 statement error
-FROM query_table("SELECT 4 + 2");
+FROM query_table('"SELECT 4 + 2"');
 ----
 <slt:ignore>Table with name SELECT 4 + 2 does not exist!<slt:ignore>
 
@@ -298,8 +303,9 @@ FROM query_table(['tbl_int', 'tbl_varchar', 'tbl_empty', 'tbl2_varchar'], false)
 42
 duckdb
 
+# the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 query rowsort
-from query_table([tbl_int, tbl_varchar, tbl_empty, tbl2_varchar], true);
+from query_table(['tbl_int', 'tbl_varchar', 'tbl_empty', 'tbl2_varchar'], true);
 ----
 42	NULL	NULL	NULL
 NULL	NULL	(empty)	NULL
@@ -314,8 +320,9 @@ FROM query_table(true);
 
 
 # a single table name is accepted alongside by_name - the string satisfies the VARCHAR[] parameter
+# the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 query rowsort
-FROM query_table(tbl2, true);
+FROM query_table('tbl2', true);
 ----
 3	2	1
 6	5	4

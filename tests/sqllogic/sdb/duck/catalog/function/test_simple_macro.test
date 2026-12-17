@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test Simple Macro
@@ -164,7 +163,8 @@ statement error does not support the supplied arguments
 SELECT IFELSE(1, 2, 3, 4);
 
 # no duplicate macro function names
-statement error already exists
+# serened, as PostgreSQL, adds a macro with another number of parameters as an overload of the name
+statement ok
 CREATE MACRO IFELSE(a,b) AS a+b
 
 statement error already exists

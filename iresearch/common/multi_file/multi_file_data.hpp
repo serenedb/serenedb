@@ -78,6 +78,8 @@ public:
 		}
 		return *this;
 	}
+	MultiFileColumnDefinition(MultiFileColumnDefinition &&other) noexcept = default;
+	MultiFileColumnDefinition &operator=(MultiFileColumnDefinition &&other) noexcept = default;
 
 public:
 	static MultiFileColumnDefinition CreateFromNameAndType(const Identifier &name, const LogicalType &type) {

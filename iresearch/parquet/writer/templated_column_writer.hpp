@@ -17,6 +17,9 @@
 #include "iresearch/parquet/parquet_rle_bp_encoder.hpp"
 #include "iresearch/common/primitive_dictionary.hpp"
 
+#include <memory>
+#include <optional>
+
 namespace duckdb {
 
 template <class SRC, class TGT, class OP = ParquetCastOperator, bool ALL_VALID>
@@ -92,29 +95,42 @@ public:
 	                                 duckdb_parquet::Encoding::type encoding_p,
 	                                 const PrimitiveDictionary<SRC, TGT, OP> &dictionary_p,
 	                                 const uint32_t *dictionary_indices_p)
-	    : encoding(encoding_p), dbp_initialized(false), dbp_encoder(total_value_count), dlba_initialized(false),
-	      dlba_encoder(total_value_count, estimated_page_size), bss_initialized(false),
-	      bss_encoder(total_value_count, sizeof(TGT)), dictionary(dictionary_p),
-	      dictionary_indices(dictionary_indices_p), dict_written_value(false),
-	      dict_bit_width(RleBpDecoder::ComputeBitWidthFromValueCount(dictionary.GetSize())),
-	      dict_encoder(dict_bit_width) {
+	    : encoding(encoding_p), dictionary(dictionary_p), dictionary_indices(dictionary_indices_p),
+	      dict_written_value(false), dict_bit_width(RleBpDecoder::ComputeBitWidthFromValueCount(dictionary.GetSize())) {
+		switch (encoding) {
+		case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
+			dbp_encoder = std::make_unique<DbpEncoder>(total_value_count);
+			break;
+		case duckdb_parquet::Encoding::DELTA_LENGTH_BYTE_ARRAY:
+			dlba_encoder = std::make_unique<DlbaEncoder>(total_value_count, estimated_page_size);
+			break;
+		case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT:
+			bss_encoder = std::make_unique<BssEncoder>(total_value_count, sizeof(TGT));
+			break;
+		case duckdb_parquet::Encoding::PLAIN_DICTIONARY:
+		case duckdb_parquet::Encoding::RLE_DICTIONARY:
+			dict_encoder.emplace(dict_bit_width);
+			break;
+		default:
+			break;
+		}
 	}
 	duckdb_parquet::Encoding::type encoding;
 
-	bool dbp_initialized;
-	DbpEncoder dbp_encoder;
+	bool dbp_initialized = false;
+	std::unique_ptr<DbpEncoder> dbp_encoder;
 
-	bool dlba_initialized;
-	DlbaEncoder dlba_encoder;
+	bool dlba_initialized = false;
+	std::unique_ptr<DlbaEncoder> dlba_encoder;
 
-	bool bss_initialized;
-	BssEncoder bss_encoder;
+	bool bss_initialized = false;
+	std::unique_ptr<BssEncoder> bss_encoder;
 
 	const PrimitiveDictionary<SRC, TGT, OP> &dictionary;
 	const uint32_t *dictionary_indices;
 	bool dict_written_value;
 	uint32_t dict_bit_width;
-	RleBpEncoder dict_encoder;
+	std::optional<RleBpEncoder> dict_encoder;
 };
 
 template <class SRC, class TGT, class OP = ParquetCastOperator>
@@ -164,9 +180,9 @@ public:
 		switch (page_state.encoding) {
 		case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
 			if (!page_state.dbp_initialized) {
-				page_state.dbp_encoder.BeginWrite(temp_writer, 0);
+				page_state.dbp_encoder->BeginWrite(temp_writer, 0);
 			}
-			page_state.dbp_encoder.FinishWrite(temp_writer);
+			page_state.dbp_encoder->FinishWrite(temp_writer);
 			break;
 		case duckdb_parquet::Encoding::PLAIN_DICTIONARY:
 			// PLAIN_DICTIONARY can be treated the same as RLE_DICTIONARY
@@ -178,20 +194,20 @@ public:
 				temp_writer.Write<uint8_t>(page_state.dict_bit_width);
 				return;
 			}
-			page_state.dict_encoder.FinishWrite(temp_writer);
+			page_state.dict_encoder->FinishWrite(temp_writer);
 			break;
 		case duckdb_parquet::Encoding::DELTA_LENGTH_BYTE_ARRAY:
 			if (!page_state.dlba_initialized) {
-				page_state.dlba_encoder.BeginWrite(BufferAllocator::Get(writer.GetContext()), temp_writer,
-				                                   string_t(""));
+				page_state.dlba_encoder->BeginWrite(BufferAllocator::Get(writer.GetContext()), temp_writer,
+				                                    string_t(""));
 			}
-			page_state.dlba_encoder.FinishWrite(temp_writer);
+			page_state.dlba_encoder->FinishWrite(temp_writer);
 			break;
 		case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT:
 			if (!page_state.bss_initialized) {
-				page_state.bss_encoder.BeginWrite(BufferAllocator::Get(writer.GetContext()));
+				page_state.bss_encoder->BeginWrite(BufferAllocator::Get(writer.GetContext()));
 			}
-			page_state.bss_encoder.FinishWrite(temp_writer);
+			page_state.bss_encoder->FinishWrite(temp_writer);
 			break;
 		case duckdb_parquet::Encoding::PLAIN:
 			break;
@@ -393,7 +409,7 @@ private:
 					}
 					// write the bit-width as a one-byte entry and initialize writer
 					temp_writer.Write<uint8_t>(page_state.dict_bit_width);
-					page_state.dict_encoder.BeginWrite();
+					page_state.dict_encoder->BeginWrite();
 					page_state.dict_written_value = true;
 					break;
 				}
@@ -410,7 +426,7 @@ private:
 				const auto value_index = page_state.dictionary_indices ? *page_state.dictionary_indices++
 				                                                       : page_state.dictionary.GetIndex(src_value);
 				D_ASSERT(value_index == page_state.dictionary.GetIndex(src_value));
-				page_state.dict_encoder.WriteValue(temp_writer, value_index);
+				page_state.dict_encoder->WriteValue(temp_writer, value_index);
 			}
 			break;
 		}
@@ -424,7 +440,7 @@ private:
 					}
 					const TGT target_value = OP::template Operation<SRC, TGT>(data_ptr[r]);
 					OP::template HandleStats<SRC, TGT>(stats, target_value);
-					page_state.dbp_encoder.BeginWrite(temp_writer, target_value);
+					page_state.dbp_encoder->BeginWrite(temp_writer, target_value);
 					page_state.dbp_initialized = true;
 					r++; // skip over
 					break;
@@ -437,7 +453,7 @@ private:
 				}
 				const TGT target_value = OP::template Operation<SRC, TGT>(data_ptr[r]);
 				OP::template HandleStats<SRC, TGT>(stats, target_value);
-				page_state.dbp_encoder.WriteValue(temp_writer, target_value);
+				page_state.dbp_encoder->WriteValue(temp_writer, target_value);
 			}
 			break;
 		}
@@ -451,8 +467,8 @@ private:
 					}
 					const TGT target_value = OP::template Operation<SRC, TGT>(data_ptr[r]);
 					OP::template HandleStats<SRC, TGT>(stats, target_value);
-					page_state.dlba_encoder.BeginWrite(BufferAllocator::Get(writer.GetContext()), temp_writer,
-					                                   target_value);
+					page_state.dlba_encoder->BeginWrite(BufferAllocator::Get(writer.GetContext()), temp_writer,
+					                                    target_value);
 					page_state.dlba_initialized = true;
 					r++; // skip over
 					break;
@@ -465,13 +481,13 @@ private:
 				}
 				const TGT target_value = OP::template Operation<SRC, TGT>(data_ptr[r]);
 				OP::template HandleStats<SRC, TGT>(stats, target_value);
-				page_state.dlba_encoder.WriteValue(temp_writer, target_value);
+				page_state.dlba_encoder->WriteValue(temp_writer, target_value);
 			}
 			break;
 		}
 		case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT: {
 			if (!page_state.bss_initialized) {
-				page_state.bss_encoder.BeginWrite(BufferAllocator::Get(writer.GetContext()));
+				page_state.bss_encoder->BeginWrite(BufferAllocator::Get(writer.GetContext()));
 				page_state.bss_initialized = true;
 			}
 			for (idx_t r = chunk_start; r < chunk_end; r++) {
@@ -480,7 +496,7 @@ private:
 				}
 				const TGT target_value = OP::template Operation<SRC, TGT>(data_ptr[r]);
 				OP::template HandleStats<SRC, TGT>(stats, target_value);
-				page_state.bss_encoder.WriteValue(target_value);
+				page_state.bss_encoder->WriteValue(target_value);
 			}
 			break;
 		}

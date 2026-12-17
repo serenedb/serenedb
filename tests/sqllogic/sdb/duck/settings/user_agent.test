@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 
 # description: Test user agent setting

@@ -40,6 +40,7 @@
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -116,6 +117,7 @@ struct HnswColumnDist {
   void Batch(std::span<const uint32_t> ids, score_t* out,
              score_t = kHnswNoThreshold) {
     docs->clear();
+    irs::containers::ReserveMore(*docs, ids.size());
     for (const auto id : ids) {
       docs->push_back(static_cast<doc_id_t>(id) + doc_limits::min());
     }

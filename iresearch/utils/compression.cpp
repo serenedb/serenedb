@@ -34,6 +34,7 @@
 #include <string_view>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::compression {
@@ -413,6 +414,7 @@ Plan PlanFrames(Method method, uint32_t frame_bytes,
   };
   plan.frames.sizes.resize(plan.raws.size());
   if (!full) {
+    irs::containers::ReserveMore(plan.frames.raw_sizes, plan.raws.size());
     for (const auto raw : plan.raws) {
       plan.frames.raw_sizes.push_back(static_cast<uint32_t>(raw.size()));
     }
@@ -440,6 +442,7 @@ void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
   }
   std::vector<FrameRef> refs;
   for (size_t p = 0; p != plans.size(); ++p) {
+    irs::containers::ReserveMore(refs, plans[p].raws.size());
     for (size_t frame = 0; frame != plans[p].raws.size(); ++frame) {
       refs.push_back({.plan = p, .frame = frame});
     }

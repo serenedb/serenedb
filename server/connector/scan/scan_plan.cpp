@@ -44,6 +44,7 @@
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/search/explain/plan.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -870,6 +871,7 @@ void WriteChunkExplain(FetchLocalState& f, const ScanGlobalState& g,
   }
   const auto* returned =
     scores ? duckdb::FlatVector::GetData<irs::score_t>(*scores) : nullptr;
+  irs::containers::ReserveMore(f.explain_rows, docs.size());
   for (size_t i = 0; i < docs.size(); ++i) {
     f.explain_rows.push_back(f.explainer->Explain(
       docs[i],

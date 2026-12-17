@@ -39,6 +39,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
@@ -112,6 +113,7 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
       const auto begin = std::chrono::steady_clock::now();
       std::vector<const irs::Segment*> segments;
       for (const auto& version : versions) {
+        irs::containers::ReserveMore(segments, version->Segments().size());
         for (const auto& segment : version->Segments()) {
           segments.push_back(&segment.Base());
         }

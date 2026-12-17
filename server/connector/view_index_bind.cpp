@@ -38,6 +38,7 @@
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -241,6 +242,8 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   const auto top = plan->GetColumnBindings();
   std::vector<std::unique_ptr<duckdb::Expression>> select_list;
   select_list.reserve(kept.size() + pk_refs.size());
+  irs::containers::ReserveMore(info->column_ids, kept.size());
+  irs::containers::ReserveMore(info->scan_types, kept.size());
   for (const auto& column : kept) {
     const auto position = column.GetPrimaryIndex();
     info->column_ids.emplace_back(position);
@@ -367,6 +370,8 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   }
 
   auto& get = plan->Cast<duckdb::LogicalGet>();
+  irs::containers::ReserveMore(info->column_ids, get.GetColumnIds().size());
+  irs::containers::ReserveMore(info->scan_types, get.GetColumnIds().size() + 1);
   for (const auto& column_id : get.GetColumnIds()) {
     if (column_id.IsVirtualColumn()) {
       THROW_SQL_ERROR(

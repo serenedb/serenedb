@@ -2099,8 +2099,10 @@ class TextBuilder {
 
   TextNodePtr Record(const duckdb::LogicalType& type, const TextEscaping& level,
                      std::string null_text) {
+    const auto& children = duckdb::StructType::GetChildTypes(type);
     std::vector<TextNodePtr> fields;
-    for (const auto& [_, child] : duckdb::StructType::GetChildTypes(type)) {
+    fields.reserve(children.size());
+    for (const auto& [_, child] : children) {
       fields.push_back(Element(child, level, TextQuoting::Record, ',', ""));
     }
     return std::make_unique<RecordNode>(std::move(fields), level,

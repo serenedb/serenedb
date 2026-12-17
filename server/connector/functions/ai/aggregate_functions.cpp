@@ -30,6 +30,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -288,6 +289,7 @@ class AggWork final : public AIWork {
       }
       auto parts = Pack(group.values, _bind.max_context);
       const bool final = parts.size() <= 1;
+      irs::containers::ReserveMore(_tasks, parts.size());
       for (auto& part : parts) {
         _tasks.push_back({
           .group = g,

@@ -28,6 +28,7 @@
 #include <absl/strings/strip.h>
 
 #include <iresearch/common/string_format.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -352,6 +353,7 @@ duckdb::ExplainNode ScanProfile::Executed() const {
     }
     return node;
   };
+  irs::containers::ReserveMore(executed.children, plans.size());
   for (const auto s : plans) {
     executed.children.push_back(slot_node(s));
   }

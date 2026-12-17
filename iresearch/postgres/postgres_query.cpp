@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -213,6 +214,9 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 			return BindDML(context, input, return_types, names, pg_catalog, con, std::move(sql), use_transaction,
 			               std::move(command_params));
 		}
+		irs::containers::ReserveMore(names, fields.size());
+		irs::containers::ReserveMore(result->postgres_types, fields.size());
+		irs::containers::ReserveMore(return_types, fields.size());
 		for (const auto &field : fields) {
 			PostgresType postgres_type;
 			postgres_type.oid = field.type;
@@ -238,6 +242,7 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	result->catalog_name = pg_catalog.GetName();
 	result->dsn = con.GetDSN();
 	result->types = return_types;
+	irs::containers::ReserveMore(result->names, names.size());
 	for (auto &nm : names) {
 		result->names.emplace_back(nm.GetIdentifierName());
 	}

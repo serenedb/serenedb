@@ -48,7 +48,6 @@
 
 namespace irs {
 
-
 class FieldInverter : util::Noncopyable {
  public:
   using TermIds = std::span<uint32_t, TokenBatch::kCapacity>;

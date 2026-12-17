@@ -446,8 +446,8 @@ TEST_P(TermSplitStatisticsTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
   };
   std::string whole;
   for (const auto& [threads, shuffled] : kRuns) {
-    SCOPED_TRACE(absl::StrCat(threads, " threads, ",
-                              shuffled ? "shuffled" : "scheduled"));
+    SCOPED_TRACE(
+      absl::StrCat(threads, " threads, ", shuffled ? "shuffled" : "scheduled"));
     const auto out = MemoryDir();
     auto& plan = MakePlan(out, inputs, sorted ? &spec : nullptr, {},
                           order != irs::MergedDocOrder::Permuted, &bm25);
@@ -478,14 +478,14 @@ TEST_P(TermSplitStatisticsTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(
-  orders, TermSplitStatisticsTest,
-  ::testing::Values(irs::MergedDocOrder::Concatenated,
-                    irs::MergedDocOrder::Interleaved,
-                    irs::MergedDocOrder::Permuted),
-  [](const auto& info) {
-    return std::string{magic_enum::enum_name(info.param)};
-  });
+INSTANTIATE_TEST_SUITE_P(orders, TermSplitStatisticsTest,
+                         ::testing::Values(irs::MergedDocOrder::Concatenated,
+                                           irs::MergedDocOrder::Interleaved,
+                                           irs::MergedDocOrder::Permuted),
+                         [](const auto& info) {
+                           return std::string{
+                             magic_enum::enum_name(info.param)};
+                         });
 
 class TermSplitFeaturesTest
   : public TermSplitTest,
@@ -634,8 +634,7 @@ TEST_F(TermSplitTest, SplitMergesOnDiskReadTheirOwnPostings) {
                  reinterpret_cast<uintptr_t>(this));
   std::filesystem::create_directories(path);
   const absl::Cleanup remove = [&] { std::filesystem::remove_all(path); };
-  const tests::IndexDir out{irs::Runtime::Get().Db(),
-                            path.string()};
+  const tests::IndexDir out{irs::Runtime::Get().Db(), path.string()};
   const irs::SegmentWriterOptions options{.field_options = &_field_options};
   const auto merged = MergeInto(out, inputs, options, 8);
   ASSERT_NE(nullptr, merged);

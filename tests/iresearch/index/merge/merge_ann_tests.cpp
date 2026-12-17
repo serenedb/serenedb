@@ -294,8 +294,7 @@ TEST(MergeAnnTest, MergesBuildTheGraphOnTheirWorkers) {
   ASSERT_EQ(2U, dir.Read().size());
 
   const irs::Workers workers{
-    .scheduler = duckdb::TaskScheduler::GetScheduler(
-      irs::Runtime::Get().Db()),
+    .scheduler = duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
     .width = 4,
   };
   options.workers = &workers;

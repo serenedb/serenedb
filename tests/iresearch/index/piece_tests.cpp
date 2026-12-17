@@ -343,8 +343,7 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
 
   const auto sorted_options = make_options(true);
   const auto plain_options = make_options(false);
-  ::tests::IndexDir flushed_dir{Runtime::Get().Db(),
-                                TestEnv::MemoryRoot()};
+  ::tests::IndexDir flushed_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto trx = flushed_dir.Session(sorted_options);
     InsertDocs(trx, kDocs, 0, keys);
@@ -353,8 +352,7 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{Runtime::Get().Db(),
-                              TestEnv::MemoryRoot()};
+  ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   uint32_t first = 0;
   for (const auto docs : kPieceDocs) {
@@ -371,8 +369,7 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
 
   ::tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir written_dir{Runtime::Get().Db(),
-                                TestEnv::MemoryRoot()};
+  ::tests::IndexDir written_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const auto merge_options = make_options(true);
   MergeWriter writer{written_dir.Directory(), merge_options.Writer()};
   writer.Reset(source);
@@ -451,8 +448,7 @@ TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
   const auto label = [](uint32_t d) {
     return absl::StrCat(std::string(40, 'x'), d);
   };
-  ::tests::IndexDir piece_dir{Runtime::Get().Db(),
-                              TestEnv::MemoryRoot()};
+  ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   uint64_t bytes = 0;
   uint32_t first = 0;
@@ -484,8 +480,7 @@ TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
 
   ::tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir merged_dir{Runtime::Get().Db(),
-                               TestEnv::MemoryRoot()};
+  ::tests::IndexDir merged_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const ::tests::IndexOptions options;
   MergeWriter writer{merged_dir.Directory(), options.Writer()};
   writer.Reset(source);
@@ -501,8 +496,7 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
   constexpr field_id kOther = 12;
   constexpr uint32_t kLabeled = 10;
   constexpr uint32_t kUnlabeled = 3 * STANDARD_VECTOR_SIZE;
-  ::tests::IndexDir piece_dir{Runtime::Get().Db(),
-                              TestEnv::MemoryRoot()};
+  ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   {
     auto trx = piece_dir.Session();
@@ -534,8 +528,7 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
 
   ::tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir merged_dir{Runtime::Get().Db(),
-                               TestEnv::MemoryRoot()};
+  ::tests::IndexDir merged_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const ::tests::IndexOptions options;
   MergeWriter writer{merged_dir.Directory(), options.Writer()};
   writer.Reset(source);
@@ -780,8 +773,7 @@ struct SampledKey {
 };
 
 TEST(PieceTest, SampledKeysAreEvenlySpacedTerms) {
-  ::tests::IndexDir dir{Runtime::Get().Db(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(7);
   InsertDocs(trx, 50);

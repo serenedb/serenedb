@@ -303,8 +303,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
 }
 
 TEST_P(MergeWriterTestCase, MergeReportsStepTimes) {
-  tests::IndexDir data_dir{irs::Runtime::Get().Db(),
-                           TestEnv::MemoryRoot()};
+  tests::IndexDir data_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     tests::JsonDocGenerator gen(TestBase::resource("simple_sequential_33.json"),
                                 &tests::GenericJsonFieldFactory);
@@ -319,8 +318,7 @@ TEST_P(MergeWriterTestCase, MergeReportsStepTimes) {
   const auto reader = data_dir.Read();
   ASSERT_EQ(4, reader.size());
 
-  tests::IndexDir dir{irs::Runtime::Get().Db(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   irs::MergeProfile profile;
   ASSERT_TRUE(MergeAll(dir, reader, {}, &profile).segment);
 
@@ -2375,8 +2373,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
   ASSERT_TRUE(
     same_it->seek(irs::ViewCast<irs::byte_type>(std::string_view{"AAA"})));
   std::vector<irs::doc_id_t> same_docs;
-  auto same_postings =
-    tests::MaskPostings(segment, *same, same_it->cookie());
+  auto same_postings = tests::MaskPostings(segment, *same, same_it->cookie());
   for (auto doc = same_postings->Next(); !irs::doc_limits::eof(doc);
        doc = same_postings->Next()) {
     same_docs.push_back(doc);

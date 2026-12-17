@@ -391,8 +391,8 @@ std::string DictionaryStats(const irs::SegmentView& segment) {
           irs::bstring bound(in.Read<irs::byte_type>(), 0);
           in.ReadData(bound.data(), bound.size());
           absl::StrAppend(&out, " bound ",
-                          absl::BytesToHexString(irs::ViewCast<char>(
-                            irs::bytes_view{bound})));
+                          absl::BytesToHexString(
+                            irs::ViewCast<char>(irs::bytes_view{bound})));
         }
         absl::StrAppend(&out, "\n");
         auto seek = terms->iterator();

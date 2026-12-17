@@ -325,9 +325,9 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
 void FieldWriter::WriteSplitBlock(DictPart::Block& block) {
   auto& built = block.keys;
   SDB_ASSERT(!built.ends.empty());
-  SDB_ASSERT(_key_prefix.size() <= (built.kind == BlockKind::FixedStride
-                                      ? built.prefix
-                                      : built.head_skip));
+  SDB_ASSERT(
+    _key_prefix.size() <=
+    (built.kind == BlockKind::FixedStride ? built.prefix : built.head_skip));
   const auto last = static_cast<uint32_t>(built.ends.size() - 1);
   const auto set_ordinal = [&](uint32_t i) {
     const uint32_t begin = i == 0 ? 0 : built.ends[i - 1];
@@ -606,9 +606,9 @@ void FieldWriter::Commit(bytes_view term, const PostingMeta& meta) {
 void FieldWriter::FeedIndex(const BlockBuilder& block) {
   const auto prefix = _key_prefix.size();
   const auto first = _first_block == _blocks ? _first_entry : 0;
-  _index.Add(
-    static_cast<uint32_t>(block.ends.size()) - first,
-    [&](uint32_t i) { return KeyAt(block, first + i).substr(prefix); });
+  _index.Add(static_cast<uint32_t>(block.ends.size()) - first, [&](uint32_t i) {
+    return KeyAt(block, first + i).substr(prefix);
+  });
 }
 
 void FieldWriter::Cut() {

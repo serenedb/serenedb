@@ -71,9 +71,7 @@ namespace {
 using namespace sdb;
 using namespace sdb::connector;
 
-duckdb::DatabaseInstance& TestDb() {
-  return ::irs::Runtime::Get().Db();
-}
+duckdb::DatabaseInstance& TestDb() { return ::irs::Runtime::Get().Db(); }
 
 tests::IndexDir MemoryDir() {
   static constinit std::atomic<uint64_t> gDirs{0};

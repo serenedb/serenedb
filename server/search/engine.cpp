@@ -82,9 +82,8 @@ SearchEngine::SearchEngine(irs::Runtime& runtime)
 
 MergeWorkers SearchEngine::BackgroundMerges() const {
   const auto threads =
-    GetGlobalSetting(
-      duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
-      kCompactionThreadsSetting)
+    GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
+                     kCompactionThreadsSetting)
       .GetValue<uint32_t>();
   return {
     .account = _merge_account,

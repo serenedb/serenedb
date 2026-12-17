@@ -75,8 +75,8 @@ TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
 TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
   auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::Runtime::Get().Db());
+  auto& scheduler =
+    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
   auto session = scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND);
   const duckdb::ClientContext* leased = nullptr;
   {
@@ -100,8 +100,8 @@ TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
 TEST(SearchEngineTest, BackgroundMergesRunOnTheCompactionThreads) {
   auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::Runtime::Get().Db());
+  auto& scheduler =
+    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
   auto connection = irs::Runtime::Get().CreateConnection();
   ASSERT_FALSE(
     connection->Query("SET GLOBAL compaction_threads = 3")->HasError());

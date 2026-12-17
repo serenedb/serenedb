@@ -68,10 +68,11 @@ SegmentPtr MergeWith(const tests::IndexDir& out,
                                 options, progress));
 }
 
-MergeResult RunMerge(
-  const tests::IndexDir& out, std::span<const irs::SegmentView* const> inputs,
-  const irs::IndexFieldOptions* field_options,
-  const irs::MergeProgress& progress = {}, irs::ScorerPtr scorer = nullptr, size_t threads = 1) {
+MergeResult RunMerge(const tests::IndexDir& out,
+                     std::span<const irs::SegmentView* const> inputs,
+                     const irs::IndexFieldOptions* field_options,
+                     const irs::MergeProgress& progress = {},
+                     irs::ScorerPtr scorer = nullptr, size_t threads = 1) {
   MergeResult result;
   const irs::SegmentWriterOptions options{
     .scorer = scorer,
@@ -179,8 +180,8 @@ TEST_F(MergeCharacterizationTest, MergeWithoutFieldOptionsDropsNorms) {
 TEST_F(MergeCharacterizationTest, ScoredMergeReadsTheMergedNorms) {
   const irs::BM25 bm25;
   const auto scored_dir = MemoryDir();
-  const auto scored = RunMerge(scored_dir, _inputs, _field_options.get(), {},
-                               &bm25);
+  const auto scored =
+    RunMerge(scored_dir, _inputs, _field_options.get(), {}, &bm25);
   ASSERT_TRUE(scored.flushed);
   const auto unnormed_dir = MemoryDir();
   const auto unnormed = RunMerge(unnormed_dir, _inputs, nullptr, {}, &bm25);

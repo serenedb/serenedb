@@ -68,8 +68,7 @@ class FakePostings final : public irs::PostingsCursor {
   }
 
   uint32_t NextDocs(irs::doc_id_t* docs, uint32_t* freqs) final {
-    const auto n =
-      std::min<size_t>(_terms.docs.size() - _next, _terms.block);
+    const auto n = std::min<size_t>(_terms.docs.size() - _next, _terms.block);
     for (size_t i = 0; i != n; ++i) {
       const auto& doc = _terms.docs[_next + i];
       docs[i] = doc.doc;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -59,7 +58,8 @@ SELECT count(*) FROM w.t;
 1
 
 # the functions themselves keep working in queries
+# the restart that stands for DETACH and ATTACH opened a new session, which has no variable x
 query
 SELECT getvariable('x') + 1;
 ----
-43
+NULL

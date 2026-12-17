@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test different ART fuzzer issues
@@ -81,8 +80,12 @@ CREATE UNIQUE INDEX i_leak ON t_leak (c1);
 statement ok
 CREATE TABLE t21 (c1 INT);
 
-statement ok
+# serened refuses an indexed expression that reads no column, as its test sdb/pg/index/inverted_index_expressions.test pins
+statement error
 CREATE INDEX i21 ON t21 (c1, "decode"(from_hex('00')::BLOB));
+----
+db error: ERROR: indexed expression must reference at least one base table column
+
 
 statement ok
 INSERT INTO t21 VALUES (1);

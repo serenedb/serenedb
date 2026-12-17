@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test an UPSERT with a duplicate in the VALUES list.
@@ -13,7 +12,8 @@ CREATE TABLE hero (
 statement ok
 CREATE INDEX ix_hero_age ON hero (age);
 
-statement ok
+# serened refuses a statement that proposes the same key twice, as PostgreSQL does and its INSERT docs say
+statement error
 INSERT INTO hero (name, secret_name, age)
 VALUES
 	('Captain North America', 'Esteban Rogelios', 93),
@@ -24,3 +24,6 @@ VALUES
 ON CONFLICT (name) DO UPDATE
 SET	secret_name = EXCLUDED.secret_name,
 	age = EXCLUDED.age;
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.

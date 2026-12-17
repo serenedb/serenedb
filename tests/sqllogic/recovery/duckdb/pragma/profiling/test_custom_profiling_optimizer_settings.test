@@ -1,8 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+# this file runs in recovery/, on the simple protocol alone: over the extended protocol a query's profile
+# has no optimizer metrics (https://github.com/serenedb/serenedb/issues/3718)
 
 # description: Test optimizer profiling settings using tracked_metrics.
 
@@ -68,7 +70,7 @@ SELECT
      ELSE 'false' END
 FROM metrics_output;
 ----
-t
+true
 
 statement ok
 PRAGMA enable_profiling = 'json';
@@ -94,7 +96,7 @@ SELECT
     ELSE 'false' END
 FROM metrics_output;
 ----
-t
+true
 
 # All phase timings must be collected when all metrics are tracked.
 

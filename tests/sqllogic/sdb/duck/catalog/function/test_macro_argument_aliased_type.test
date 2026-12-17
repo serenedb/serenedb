@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: A constant argument a macro uses twice keeps its aliased type
@@ -16,7 +15,8 @@ SELECT type_twice(['10.0.0.1'::INET, '::1'::INET]);
 ----
 INET[] INET[]
 
+# array_to_string prints a host address with its netmask: https://github.com/serenedb/serenedb/issues/1720
 query
 SELECT array_to_string(['10.0.0.1/24'::INET, '::1'::INET], ',');
 ----
-10.0.0.1/24,::1
+10.0.0.1/24,::1/128

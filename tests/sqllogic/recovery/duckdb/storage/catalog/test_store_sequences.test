@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -34,15 +33,17 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened skips the values it reserved ahead after a clean restart: https://github.com/serenedb/serenedb/issues/3600
 query
 SELECT nextval('seq')
 ----
-2
+34
 
+# as above, around the cycle from 1 to 3
 query
 SELECT nextval('seq_cycle')
 ----
-3
+2
 
 # again
 statement ok
@@ -54,15 +55,17 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# as above
 query
 SELECT nextval('seq'), nextval('seq')
 ----
-3	4
+67	68
 
+# as above, around the cycle from 1 to 3
 query
 SELECT nextval('seq_cycle')
 ----
-1
+2
 
 # drop sequence
 statement ok

@@ -13,7 +13,7 @@ namespace {
 struct SetSelectionVectorSelect {
 	using CHILD_TYPE = int64_t;
 
-	static void SetSelectionVector(SelectionVector &selection_vector, ValidityMask &validity_mask,
+	static void SetSelectionVector(SelectionVector &selection_vector, std::vector<idx_t> &null_picks,
 	                               const VectorIterator<int64_t> &child_data, idx_t child_idx, idx_t &target_offset,
 	                               idx_t selection_offset, idx_t input_offset, idx_t target_length) {
 		auto child_entry = child_data[selection_offset + child_idx];
@@ -30,7 +30,7 @@ struct SetSelectionVectorSelect {
 			selection_vector.set_index(target_offset, input_offset + sel_idx_unsigned);
 		} else {
 			selection_vector.set_index(target_offset, 0);
-			validity_mask.SetInvalid(target_offset);
+			null_picks.push_back(target_offset);
 		}
 		target_offset++;
 	}
@@ -44,7 +44,7 @@ struct SetSelectionVectorSelect {
 struct SetSelectionVectorWhere {
 	using CHILD_TYPE = bool;
 
-	static void SetSelectionVector(SelectionVector &selection_vector, ValidityMask &validity_mask,
+	static void SetSelectionVector(SelectionVector &selection_vector, std::vector<idx_t> &null_picks,
 	                               const VectorIterator<bool> &child_data, idx_t child_idx, idx_t &target_offset,
 	                               idx_t selection_offset, idx_t input_offset, idx_t target_length) {
 		auto child_val = child_data[selection_offset + child_idx];
@@ -54,7 +54,7 @@ struct SetSelectionVectorWhere {
 
 		if (child_idx >= target_length) {
 			selection_vector.set_index(target_offset, 0);
-			validity_mask.SetInvalid(target_offset);
+			null_picks.push_back(target_offset);
 			target_offset++;
 			return;
 		}
@@ -101,7 +101,7 @@ void ListSelectFunction(const DataChunk &args, ExpressionState &state, Vector &r
 
 	ListVector::Reserve(result, result_length);
 	SelectionVector result_selection_vec = SelectionVector(result_length);
-	ValidityMask entry_validity_mask = ValidityMask(result_length);
+	std::vector<idx_t> null_picks;
 
 	auto result_data = FlatVector::Writer<list_entry_t>(result, count);
 	auto &result_entry = ListVector::GetChildMutable(result);
@@ -138,7 +138,7 @@ void ListSelectFunction(const DataChunk &args, ExpressionState &state, Vector &r
 			if (!selection_entry_data[selection_offset + child_idx].IsValid()) {
 				throw InvalidInputException("NULLs are not allowed as list elements in the second input parameter.");
 			}
-			OP::SetSelectionVector(result_selection_vec, entry_validity_mask, selection_entry_data, child_idx, offset,
+			OP::SetSelectionVector(result_selection_vec, null_picks, selection_entry_data, child_idx, offset,
 			                       selection_offset, input_offset, input_length);
 		}
 		result_data.WriteValue(list_entry_t(entry_offset, offset - entry_offset));
@@ -148,8 +148,9 @@ void ListSelectFunction(const DataChunk &args, ExpressionState &state, Vector &r
 	if (result_length > 0) {
 		result_entry.Slice(input_entry, result_selection_vec, offset);
 		result_entry.Flatten();
-
-		FlatVector::ValidityMutable(result_entry).Combine(entry_validity_mask, offset);
+		for (auto pick : null_picks) {
+			FlatVector::SetNull(result_entry, pick, true);
+		}
 	}
 }
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -13,10 +12,11 @@ statement ok
 SET threads=1;
 
 # Compressed output rotates based on physical bytes rather than the uncompressed CSV size
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
 COPY (SELECT repeat('x', 200) AS payload FROM range(100_000))
 TO '${__TEST_DIR__}/file_size_bytes_csv_gzip'
-(FORMAT CSV, COMPRESSION GZIP, FILE_SIZE_BYTES '64kb');
+(FORMAT CSV, HEADER, COMPRESSION GZIP, FILE_SIZE_BYTES '64kb');
 
 query
 SELECT count(*) FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv_gzip/*.csv.gz');

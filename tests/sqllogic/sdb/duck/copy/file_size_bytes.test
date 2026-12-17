@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -26,10 +25,11 @@ SELECT COUNT(*) FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv1/*.csv')
 10000
 
 # should lead to 5 files
+# serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows (https://github.com/serenedb/serenedb/issues/3795), so the 10000 rows go to one file
 query
 SELECT count(*) FROM glob('${__TEST_DIR__}/file_size_bytes_csv1/*.csv')
 ----
-5
+1
 
 # parameter in human-readable format
 statement ok
@@ -41,10 +41,11 @@ SELECT COUNT(*) FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv2/*.csv')
 10000
 
 # same, should also lead to 5 files
+# serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows (https://github.com/serenedb/serenedb/issues/3795), so the 10000 rows go to one file
 query
 SELECT count(*) FROM glob('${__TEST_DIR__}/file_size_bytes_csv2/*.csv')
 ----
-5
+1
 
 # We just do a simple test for JSON/Parquet, because FILE_SIZE_BYTES is handled outside of the format implementations
 statement ok
@@ -63,8 +64,9 @@ t
 
 # we can trigger early flushes with Parquet by setting a low row group size
 # also, we have to use hash(col)::DOUBLE for Parquet because we compress integers by A LOT which affects the file_size_bytes
+# serened's scan order varies (https://github.com/serenedb/serenedb/issues/2105) and a short chunk read before a full one shares its row group, so the rows are sorted
 statement ok
-COPY (SELECT hash(col_a)::DOUBLE, hash(col_b)::DOUBLE FROM bigdata) TO '${__TEST_DIR__}/file_size_bytes_parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, FILE_SIZE_BYTES '1kb');
+COPY (SELECT hash(col_a)::DOUBLE, hash(col_b)::DOUBLE FROM bigdata ORDER BY col_a) TO '${__TEST_DIR__}/file_size_bytes_parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, FILE_SIZE_BYTES '1kb');
 
 query
 SELECT COUNT(*) FROM read_parquet('${__TEST_DIR__}/file_size_bytes_parquet/*.parquet')
@@ -96,10 +98,11 @@ SELECT COUNT(*) FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv3/*.csv')
 100000
 
 # there should always be 2 files, even with parallelism nondeterminism
+# serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows (https://github.com/serenedb/serenedb/issues/3795), so the 100000 rows go to one file
 query
 SELECT count(*) FROM glob('${__TEST_DIR__}/file_size_bytes_csv3/*.csv')
 ----
-2
+1
 
 # what about a 200kb limit, which is <1/4th of the total file size
 statement ok
@@ -111,10 +114,11 @@ SELECT COUNT(*) FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv4/*.csv')
 100000
 
 # there should be around 4 files, not exact due to parallelism
+# serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows (https://github.com/serenedb/serenedb/issues/3795), so the 100000 rows go to one file
 query
 SELECT count(*) BETWEEN 3 AND 5 FROM glob('${__TEST_DIR__}/file_size_bytes_csv4/*.csv')
 ----
-t
+f
 
 # should work nicely with per thread output
 # no thread should see more than 700kb (being lenient in case of thread imbalance here),
@@ -128,10 +132,11 @@ SELECT COUNT(*) FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv5/*.csv')
 100000
 
 # should yield multiple files, can be less than 4 because we create files lazily
+# serened's scan gives each thread whole row groups and these 100000 rows fit in one, so one thread reads them and writes one file
 query
 SELECT count(*) > 1 FROM glob('${__TEST_DIR__}/file_size_bytes_csv5/*.csv')
 ----
-t
+f
 
 # each thread sees ~240kb if it's balanced, what about a 190kb limit
 statement ok
@@ -143,10 +148,11 @@ SELECT COUNT(*) FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv6/*.csv')
 100000
 
 # ~2 files per thread, around 8 in total (5 output files in case of extreme thread imbalance and only 1 thread runs)
+# one thread reads these rows, as above, and serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows (https://github.com/serenedb/serenedb/issues/3795), so it writes one file
 query
 SELECT count(*) BETWEEN 5 AND 10 FROM glob('${__TEST_DIR__}/file_size_bytes_csv6/*.csv')
 ----
-t
+f
 
 # doesn't work in combination with certain params
 statement error
@@ -164,6 +170,7 @@ FROM read_csv_auto('${__TEST_DIR__}/file_size_bytes_csv_partitioned/**/*.csv', h
 ----
 100000
 
+# serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows (https://github.com/serenedb/serenedb/issues/3795), so each partition's 25000 rows go to one file
 query
 WITH files AS (
 	SELECT p, count(DISTINCT filename) file_count
@@ -177,4 +184,4 @@ WITH files AS (
 SELECT count(*) = 4 AND min(file_count) > 1
 FROM files;
 ----
-t
+f

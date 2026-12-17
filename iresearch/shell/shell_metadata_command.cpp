@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/algorithm/container.h>
@@ -584,6 +585,7 @@ MetadataResult ShowVersion(ShellState &state, const std::vector<std::string> &ar
 
 MetadataResult SetWidths(ShellState &state, const std::vector<std::string> &args) {
 	state.colWidth.clear();
+	irs::containers::ReserveMore(state.colWidth, args.size() - 1);
 	for (idx_t j = 1; j < args.size(); j++) {
 		state.colWidth.push_back((int)ShellState::StringToInt(args[j]));
 	}
@@ -725,6 +727,7 @@ MetadataResult DisplayColors(ShellState &state, const std::vector<std::string> &
 	}
 	ShellHighlight highlighter(state);
 	std::vector<std::reference_wrapper<const HighlightColorInfo>> color_list;
+	color_list.reserve(static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT));
 	for (idx_t i = 0; i < static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT); i++) {
 		auto color = static_cast<PrintColor>(i);
 		color_list.push_back(*ShellHighlight::GetColorInfo(color));

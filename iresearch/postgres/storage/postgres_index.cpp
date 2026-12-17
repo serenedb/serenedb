@@ -92,6 +92,7 @@ std::unique_ptr<LogicalOperator> PostgresCatalog::BindCreateIndex(Binder &binder
 
 	// Bind the index expressions.
 	std::vector<std::unique_ptr<Expression>> expressions;
+	expressions.reserve(create_index_info->expressions.size());
 	for (auto &expr : create_index_info->expressions) {
 		expressions.push_back(index_binder.Bind(expr));
 	}

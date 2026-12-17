@@ -35,6 +35,7 @@
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
@@ -228,7 +229,9 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   auto segments = released.Take();
   std::vector<std::string> names;
   for (const auto& segment : segments) {
-    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
+    auto files = SegmentFileNames(segment.name, segment.kinds);
+    irs::containers::ReserveMore(names, files.size());
+    for (auto& name : files) {
       names.push_back(std::move(name));
     }
   }

@@ -47,6 +47,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::codecs::text::fsst_plus {
@@ -451,6 +452,7 @@ void CompressionState<Rows>::Cleave(uint32_t first_entry) {
   _tree.assign(m, {kNoNode, kNoNode});
   _order.clear();
   uint32_t root = 0;
+  irs::containers::ReserveMore(_order, m);
   for (uint32_t i = 0; i < m; ++i) {
     uint32_t last = kNoNode;
     while (!_order.empty() && _lcp[_order.back()] > _lcp[i]) {

@@ -53,6 +53,7 @@
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -132,6 +133,7 @@ class FrameSpans {
 
   void Sizes(std::vector<size_t>& sizes) const {
     sizes.clear();
+    irs::containers::ReserveMore(sizes, _spans.size());
     for (const auto& span : _spans) {
       sizes.push_back(span.raw);
     }
@@ -420,6 +422,7 @@ class CompressionState {
   uint64_t Written() const noexcept { return _out->bytes.Size(); }
 
   void CompressRest() {
+    irs::containers::ReserveMore(_frames, _spans.size() - _frames.size());
     for (auto i = _frames.size(); i < _spans.size(); ++i) {
       const auto raw = Slice(i);
       const auto at = Written();

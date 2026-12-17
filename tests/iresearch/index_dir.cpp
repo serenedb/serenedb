@@ -266,6 +266,7 @@ void IndexDir::Rename(std::string_view src, std::string_view dst) const {
 
 void IndexDir::Sync(std::span<const std::string_view> names) const {
   std::vector<std::string> paths;
+  paths.reserve(names.size());
   for (const auto name : names) {
     paths.push_back(Fs().JoinPath(Root(), name));
   }

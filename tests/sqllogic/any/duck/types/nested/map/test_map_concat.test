@@ -1,8 +1,5 @@
 show-column-names false
 
-# a slow test for DuckDB 2.0.1: its map_concat of two 100,000-entry maps below takes about 90 s, where serened takes
-# about 1 s
-
 # Basic use, 2 maps, same type, no nulls
 query
 select map_concat(map([3,4,5], ['a', 'b', 'c']), map([1], ['d']));

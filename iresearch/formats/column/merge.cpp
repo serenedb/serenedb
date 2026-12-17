@@ -149,9 +149,10 @@ std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
       !recorded.empty()) {
     return {recorded.begin(), recorded.end()};
   }
+  const uint64_t docs = source.reader->Docs();
   std::vector<uint64_t> starts;
-  for (uint64_t start = 0; start < source.reader->Docs();
-       start += row_group_size) {
+  starts.reserve(docs == 0 ? 0 : (docs - 1) / row_group_size + 1);
+  for (uint64_t start = 0; start < docs; start += row_group_size) {
     starts.push_back(start);
   }
   return starts;
@@ -162,9 +163,11 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
   const IndexFieldOptions* field_options) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
+  const auto ordered = OrderedColumns(sources, field_options);
   std::vector<std::unique_ptr<ColumnReader>> columns;
+  columns.reserve(ordered.size());
   std::vector<HotColumnPart> parts(sources.size());
-  for (const auto& [id, first_col] : OrderedColumns(sources, field_options)) {
+  for (const auto& [id, first_col] : ordered) {
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
       parts[i] = {.column = s.col_reader ? s.reader->Column(id) : nullptr,

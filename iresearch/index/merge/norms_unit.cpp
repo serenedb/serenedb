@@ -35,6 +35,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -73,6 +74,7 @@ std::vector<NormPiece> NormPieces(field_id id,
       continue;
     }
     SDB_ASSERT(reader->RowCount() == src.reader->Docs());
+    irs::containers::ReserveMore(pieces, reader->RegionCount());
     for (size_t r = 0; r != reader->RegionCount(); ++r) {
       pieces.emplace_back(&src, reader, r, reader->Stats(r));
     }

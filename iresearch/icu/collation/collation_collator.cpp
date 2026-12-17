@@ -857,6 +857,7 @@ void Collator::BuildFastPath() {
 
 std::vector<std::string> Collator::GetCollations() {
 	std::vector<std::string> result;
+	result.reserve(collation_count);
 	for (uint32_t i = 0; i < collation_count; i++) {
 		result.emplace_back(collation_infos[i].name);
 	}

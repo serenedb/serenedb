@@ -239,9 +239,11 @@ WrittenSegment SegmentWriter::Seal() {
              !_kept.from);
   _fields.FinalizeNorms();
   auto norms = _norms_writer->Commit(_docs);
+  auto staged = _col_writer->Snapshot(_docs);
   std::vector<std::unique_ptr<ColumnReader>> columns;
+  columns.reserve(staged.size());
   HotChunkStats stats;
-  for (auto& column : _col_writer->Snapshot(_docs)) {
+  for (auto& column : staged) {
     for (auto& chunk : column.chunks) {
       CertifyPayloads(chunk.data);
     }

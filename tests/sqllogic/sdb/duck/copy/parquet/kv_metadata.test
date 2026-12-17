@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -11,12 +10,13 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT 1, 'foo') TO  '${__TEST_DIR__}/kv_metadata_test.parquet' (FORMAT PARQUET, KV_METADATA {foo: 'bar', baz: 42, quz: from_hex('C3B6C3A4C3A5')::BLOB});
 
+# serened casts a BLOB to text in hex, as PostgreSQL casts a bytea
 query rowsort
 SELECT key::VARCHAR, value::VARCHAR FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_test.parquet');
 ----
-baz	42
-foo	bar
-quz	\\xC3\\xB6\\xC3\\xA4\\xC3\\xA5
+\\x62617a	\\x3432
+\\x666f6f	\\x626172
+\\x71757a	\\xc3b6c3a4c3a5
 
 query
 SELECT * FROM '${__TEST_DIR__}/kv_metadata_test.parquet'
@@ -24,10 +24,11 @@ SELECT * FROM '${__TEST_DIR__}/kv_metadata_test.parquet'
 1	foo
 
 # Test decoding blobs
+# as above
 query
 SELECT key::VARCHAR, decode(value) FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_test.parquet') WHERE key = 'quz';
 ----
-quz	öäå
+\\x71757a	öäå
 
 # Test invalid metadata
 statement error Expected kv_metadata argument to be a STRUCT
@@ -45,11 +46,12 @@ SELECT key::VARCHAR, value::VARCHAR FROM parquet_kv_metadata('${__TEST_DIR__}/kv
 statement ok
 COPY (SELECT 2, 'bar') TO  '${__TEST_DIR__}/kv_metadata_test2.parquet' (FORMAT PARQUET, KV_METADATA {a: 'b', c: 'd'});
 
+# as above
 query
 SELECT replace(replace(file_name, '\', '/'),replace('${__TEST_DIR__}/', '\', '/'), '') AS file_name, key::VARCHAR, value::VARCHAR FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_tes*') ORDER BY 1, 2;
 ----
-kv_metadata_test.parquet	baz	42
-kv_metadata_test.parquet	foo	bar
-kv_metadata_test.parquet	quz	\\xC3\\xB6\\xC3\\xA4\\xC3\\xA5
-kv_metadata_test2.parquet	a	b
-kv_metadata_test2.parquet	c	d
+kv_metadata_test.parquet	\\x62617a	\\x3432
+kv_metadata_test.parquet	\\x666f6f	\\x626172
+kv_metadata_test.parquet	\\x71757a	\\xc3b6c3a4c3a5
+kv_metadata_test2.parquet	\\x61	\\x62
+kv_metadata_test2.parquet	\\x63	\\x64

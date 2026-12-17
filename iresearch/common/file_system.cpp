@@ -176,7 +176,8 @@ std::string FileSystem::GetWorkingDirectory() {
 	auto buffer = std::make_unique<char[]>(PATH_MAX);
 	char *ret = getcwd(buffer.get(), PATH_MAX);
 	if (!ret) {
-		throw IOException("Could not get working directory!");
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)), ERR_MSG("Could not get working directory!"));
 	}
 	return std::string(buffer.get());
 }
@@ -271,12 +272,12 @@ optional_idx FileSystem::GetAvailableDiskSpace(const std::string &path) {
 std::string FileSystem::GetWorkingDirectory() {
 	idx_t count = GetCurrentDirectoryW(0, nullptr);
 	if (count == 0) {
-		throw IOException("Could not get working directory!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("Could not get working directory!"));
 	}
 	auto buffer = std::make_unique<wchar_t[]>(count);
 	idx_t ret = GetCurrentDirectoryW(count, buffer.get());
 	if (count != ret + 1) {
-		throw IOException("Could not get working directory!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("Could not get working directory!"));
 	}
 	return WindowsUtil::UnicodeToUTF8(buffer.get());
 }
@@ -938,7 +939,8 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(const std::string &patte
 			}
 		}
 		if (!input.AllowsEmpty()) {
-			throw IOException("No files found that match the pattern \"%s\"", pattern);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+			                ERR_MSG("No files found that match the pattern \"", pattern, "\""));
 		}
 	}
 	return result;

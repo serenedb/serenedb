@@ -236,7 +236,7 @@ void DuckDBShapefileError(void *userData, const char *message) {
 
 [[noreturn]] void ThrowShapefileError(const SAHooks &hooks, const std::string &fallback) {
 	const auto &io = *static_cast<const ShapefileIO *>(hooks.userData);
-	throw IOException(io.error.empty() ? fallback : io.error);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(io.error.empty() ? fallback : io.error));
 }
 
 void CheckShapefileError(const SAHooks &hooks) {
@@ -271,9 +271,10 @@ DBFHandlePtr OpenDBFFile(ShapefileIO &io, const std::string &filename) {
 			io.open_error.Throw();
 		}
 		if (io.error.empty()) {
-			throw IOException("Failed to open DBF file %s", filename);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to open DBF file ", filename));
 		}
-		throw IOException("Failed to open DBF file %s: %s", filename, io.error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Failed to open DBF file ", filename, ": ", io.error));
 	}
 
 	return DBFHandlePtr(handle);
@@ -287,9 +288,10 @@ SHPHandlePtr OpenSHPFile(ShapefileIO &io, const std::string &filename) {
 			io.open_error.Throw();
 		}
 		if (io.error.empty()) {
-			throw IOException("Failed to open SHP file %s", filename);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to open SHP file ", filename));
 		}
-		throw IOException("Failed to open SHP file %s: %s", filename, io.error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Failed to open SHP file ", filename, ": ", io.error));
 	}
 	return SHPHandlePtr(handle);
 }

@@ -40,7 +40,7 @@ public:
 		CheckWidth(width);
 		if (width > sizeof(T) * BITPACK_DLEN) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-			                ERR_MSG("The width (", static_cast<int>(width), ") of the bitpacked data exceeds the maximum width (",
+			                ERR_MSG("The width (", width, ") of the bitpacked data exceeds the maximum width (",
 			                        sizeof(T) * BITPACK_DLEN, ") for the target type, the file might be corrupted."));
 		}
 		const auto mask = BITPACK_MASKS[width];
@@ -97,7 +97,7 @@ public:
 		D_ASSERT(count % BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE == 0);
 		if (width > sizeof(T) * BITPACK_DLEN) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-			                ERR_MSG("The width (", static_cast<int>(width), ") of the bitpacked data exceeds the maximum width (",
+			                ERR_MSG("The width (", width, ") of the bitpacked data exceeds the maximum width (",
 			                        sizeof(T) * BITPACK_DLEN, ") for the target type, the file might be corrupted."));
 		}
 

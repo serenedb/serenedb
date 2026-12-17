@@ -241,18 +241,21 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 	// handing them to zstd: an oversized length would make ZSTD_decompress read past compressed_buffer.
 	const auto compressed_size = Load<idx_t>(compressed_buffer.get());
 	if (compressed_size > compressed_buffer.GetSize() - sizeof(idx_t)) {
-		throw IOException("Corrupt temporary file: compressed block claims %llu bytes but only %llu are available",
-		                  compressed_size, compressed_buffer.GetSize() - sizeof(idx_t));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file: compressed block claims ", compressed_size, " bytes but only ",
+		                        compressed_buffer.GetSize() - sizeof(idx_t), " are available"));
 	}
 	const auto decompressed_size = duckdb_zstd::ZSTD_decompress(
 	    buffer->InternalBuffer(), buffer->AllocSize(), compressed_buffer.get() + sizeof(idx_t), compressed_size);
 	if (duckdb_zstd::ZSTD_isError(decompressed_size)) {
-		throw IOException("Corrupt temporary file: failed to decompress block (%s)",
-		                  duckdb_zstd::ZSTD_getErrorName(decompressed_size));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file: failed to decompress block (",
+		                        duckdb_zstd::ZSTD_getErrorName(decompressed_size), ")"));
 	}
 	if (decompressed_size != stored_size) {
-		throw IOException("Corrupt temporary file: decompressed block is %llu bytes but expected %llu",
-		                  decompressed_size, stored_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file: decompressed block is ", decompressed_size,
+		                        " bytes but expected ", stored_size));
 	}
 	return buffer;
 }

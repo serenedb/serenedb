@@ -3420,7 +3420,9 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 		auto stream = copy_in_source == CopyInSource::FILE ? copy_in_file : stdin;
 		auto read = fread(buffer, 1, size, stream);
 		if (read < size && ferror(stream)) {
-			throw duckdb::IOException("Failed to read the COPY data: %s", strerror(errno));
+			const int error = errno;
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Failed to read the COPY data: ", strerror(error)));
 		}
 		return read;
 	}
@@ -3444,7 +3446,9 @@ void ShellState::WriteCopyData(const char *data, idx_t size) {
 		return;
 	}
 	if (fwrite(data, 1, size, copy_out_file) != size) {
-		throw duckdb::IOException("Failed to write the COPY data: %s", strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Failed to write the COPY data: ", strerror(error)));
 	}
 }
 
@@ -3574,7 +3578,9 @@ std::string ShellState::ReadFileContents(FILE *f) {
 std::string ShellState::ReadFileContents(const std::string &filename) {
 	FILE *f = fopen(filename.c_str(), "rb");
 	if (!f) {
-		throw duckdb::IOException("cannot open '%s' for reading: %s\n", filename.c_str(), strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("cannot open '", filename, "' for reading: ", strerror(error), "\n"));
 	}
 	std::string result = ReadFileContents(f);
 	fclose(f);

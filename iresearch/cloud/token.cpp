@@ -72,21 +72,27 @@ http::Options TokenOptions(const http::Options& base) {
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field) {
   if (response.status != 200) {
-    throw duckdb::IOException(
-      "Could not get a token from %s: %s", std::string{source},
-      response.status == 0 ? response.error
-                           : absl::StrCat("HTTP ", response.status, " ",
-                                          response.body.substr(0, 500)));
+    THROW_SQL_ERROR(
+      ERR_CODE(response.status == 0
+                 ? ERRCODE_CONNECTION_FAILURE
+                 : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+      ERR_MSG("Could not get a token from ", source, ": ",
+              response.status == 0
+                ? response.error
+                : absl::StrCat("HTTP ", response.status, " ",
+                               response.body.substr(0, 500))));
   }
   auto json = Json::Parse(response.body);
   if (!json) {
-    throw duckdb::IOException("Could not get a token from %s: invalid JSON",
-                              std::string{source});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Could not get a token from ", source, ": invalid JSON"));
   }
   Token token{.value = std::string{json->Text(token_field)}};
   if (token.value.empty()) {
-    throw duckdb::IOException("Could not get a token from %s: no %s",
-                              std::string{source}, std::string{token_field});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Could not get a token from ", source, ": no ", token_field));
   }
   const auto now = UnixNow();
   if (auto lifetime = json->Integer("expires_in")) {

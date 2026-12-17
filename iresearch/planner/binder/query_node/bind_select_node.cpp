@@ -63,14 +63,21 @@ std::unique_ptr<Expression> Binder::BindOrderExpression(OrderBinder &order_binde
 BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr<ParsedExpression> limit_val,
                                       LimitValueType value_type, bool is_offset) {
 	const std::string_view clause = is_offset ? "OFFSET" : "LIMIT";
+	const ParsedExpression *variable = nullptr;
+	bool unresolved = false;
 	ParsedExpressionIterator::VisitExpressionClass(
 	    *limit_val, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &column) {
-		    if (!bind_context.GetMatchingBindings(column.Cast<ColumnRefExpression>().GetColumnName()).empty()) {
-			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-			                    ERR_MSG("argument of ", clause, " must not contain variables"),
-			                    CURSOR_POS(column.GetQueryLocation()));
+		    if (bind_context.GetMatchingBindings(column.Cast<ColumnRefExpression>().GetColumnName()).empty()) {
+			    unresolved = true;
+		    } else if (!variable) {
+			    variable = &column;
 		    }
 	    });
+	if (variable && !unresolved) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("argument of ", clause, " must not contain variables"),
+		                CURSOR_POS(variable->GetQueryLocation()));
+	}
 	auto new_binder = Binder::CreateBinder(context, this);
 	ExpressionBinder expr_binder(*new_binder, context);
 	bool is_percentage = value_type == LimitValueType::PERCENTAGE;
@@ -79,20 +86,19 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 	auto original_limit = limit_val->Copy();
 	auto expr = expr_binder.Bind(limit_val);
 	const bool coerced =
-	    BoundCastExpression::IsCast(*expr) &&
+	    !is_percentage && BoundCastExpression::IsCast(*expr) &&
 	    (original_limit->GetExpressionClass() != ExpressionClass::CAST ||
 	     BoundCastExpression::IsCast(BoundCastExpression::Child(expr->Cast<BoundFunctionExpression>())));
-	const auto &argument = coerced ? BoundCastExpression::Child(expr->Cast<BoundFunctionExpression>()) : *expr;
-	const auto &argument_type = argument.GetReturnType();
-	const bool string_literal = argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-	                            (argument_type.id() == LogicalTypeId::VARCHAR ||
-	                             argument_type.id() == LogicalTypeId::STRING_LITERAL);
-	if (!is_percentage && !argument_type.IsNumeric() && argument_type.id() != LogicalTypeId::INTEGER_LITERAL &&
-	    argument_type.id() != LogicalTypeId::SQLNULL && !string_literal) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-		                ERR_MSG("argument of ", clause, " must be type bigint, not type ",
-		                        irs::pg::FormatType(context, argument_type)),
-		                CURSOR_POS(original_limit->GetQueryLocation()));
+	if (coerced) {
+		const auto &cast = expr->Cast<BoundFunctionExpression>();
+		const auto &argument = BoundCastExpression::Child(cast);
+		if (BoundCastExpression::GetBoundCast(cast).IsNullCast() && argument.IsFoldable() &&
+		    !ExpressionExecutor::EvaluateScalar(context, argument).IsNull()) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("argument of ", clause, " must be type bigint, not type ",
+			                        irs::pg::FormatType(context, argument.GetReturnType())),
+			                CURSOR_POS(original_limit->GetQueryLocation()));
+		}
 	}
 	if (expr->HasSubquery()) {
 		if (!order_binder.HasExtraList()) {

@@ -1,4 +1,4 @@
-statement error
+statement error (0A000)
 SELECT bit_count(bitstring_agg(CASE WHEN random() < 2 THEN 1 ELSE 2 END)) AS bits FROM range(3);
 ----
 db error: ERROR: Could not retrieve required statistics. Alternatively, try by providing the statistics explicitly: BITSTRING_AGG(col, min, max)

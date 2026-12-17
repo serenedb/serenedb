@@ -16,7 +16,7 @@ statement error No extension found that is capable of reading the file
 FROM '${__TEST_DIR__}/lists.my_file_extension';
 
 skipif duckdb
-statement error No reader can read the file
+statement error (0A000) No reader can read the file
 FROM '${__TEST_DIR__}/lists.my_file_extension';
 
 query

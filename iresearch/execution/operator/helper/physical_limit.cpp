@@ -4,6 +4,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
 #include "iresearch/main/config.hpp"
@@ -116,6 +117,12 @@ void PhysicalLimit::SetInitialLimits(const BoundLimitNode &limit_val, const Boun
 idx_t PhysicalLimit::GetLimitValue(const Value &val, bool is_offset) {
 	if (val.IsNull()) {
 		return is_offset ? 0 : MAX_LIMIT_VALUE;
+	}
+	if (!val.type().IsNumeric()) {
+		Vector source(val, count_t(1));
+		Vector result(LogicalType::BIGINT);
+		VectorOperations::DefaultCast(source, result, 1);
+		return GetLimitValue(result.GetValue(0), is_offset);
 	}
 	auto bigint = val.DefaultTryCastAs(LogicalType::BIGINT);
 	if (!bigint) {

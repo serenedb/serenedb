@@ -181,10 +181,19 @@ SELECT * FROM integers as int LIMIT (SELECT -1);
 
 
 #Subqueries that return strings that can't be converted to integers
+onlyif postgres
 statement error (42804)
 SELECT * FROM integers as int LIMIT (SELECT 'ab');
 ----
 <REGEX>:.*argument of LIMIT must be type bigint, not type text.*
+
+
+# serened casts a text LIMIT when it runs, as DuckDB does
+skipif postgres
+statement error (22P02)
+SELECT * FROM integers as int LIMIT (SELECT 'ab');
+----
+<REGEX>:.*Could not convert string 'ab' to INT64.*
 
 
 statement error (42P10)

@@ -7,7 +7,7 @@ statement error Database cannot be NULL
 CALL checkpoint(NULL)
 
 skipif duckdb
-statement error
+statement error (42601)
 CHECKPOINT NULL
 ----
 db error: ERROR: syntax error at or near "NULL"

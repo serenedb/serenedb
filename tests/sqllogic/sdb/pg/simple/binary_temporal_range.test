@@ -7,35 +7,35 @@ timestamp	timestamp_tz	timestamp_s	timestamp_ms	date
 
 
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 SELECT timestamp FROM test_all_types() LIMIT 1;
 ----
 db error: ERROR: timestamp out of range
 
 
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 SELECT timestamp_tz FROM test_all_types() LIMIT 1;
 ----
 db error: ERROR: timestamp out of range
 
 
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 SELECT timestamp_s FROM test_all_types() LIMIT 1;
 ----
 db error: ERROR: timestamp out of range
 
 
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 SELECT timestamp_ms FROM test_all_types() LIMIT 1;
 ----
 db error: ERROR: timestamp out of range
 
 
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 SELECT date FROM test_all_types() LIMIT 1;
 ----
 db error: ERROR: date out of range
@@ -50,14 +50,14 @@ ts	d
 
 
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 SELECT make_timestamp(-9222425352054775808::BIGINT);
 ----
 db error: ERROR: timestamp out of range
 
 
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 SELECT DATE '1970-01-01' - 2147472691;
 ----
 db error: ERROR: date out of range

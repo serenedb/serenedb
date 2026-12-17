@@ -65,17 +65,17 @@ SELECT a FROM test LIMIT (30-10) %
 11
 
 # LIMIT with non-scalar should fail
-statement error (42703)
+statement error (42P10)
 SELECT a FROM test LIMIT a %
 ----
-<REGEX>:.*Referenced column.*not found.*
+<REGEX>:.*argument of LIMIT must not contain variables.*
 
 
 # LIMIT with non-scalar operation should also fail
-statement error (42703)
+statement error (42P10)
 SELECT a FROM test LIMIT (a+1) %
 ----
-<REGEX>:.*Referenced column.*not found.*
+<REGEX>:.*argument of LIMIT must not contain variables.*
 
 
 statement error (42703)

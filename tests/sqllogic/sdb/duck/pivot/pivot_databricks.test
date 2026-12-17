@@ -48,7 +48,7 @@ SELECT year, q1_east, q1_west, q2_east, q2_west, q3_east, q3_west, q4_east, q4_w
 2019	120	125	110	115	80	85	60	65
 
 # inconsistent amount of names
-statement error inconsistent amount of rows
+statement error (42601) inconsistent amount of rows
 SELECT year, q1_east, q1_west, q2_east, q2_west, q3_east, q3_west, q4_east, q4_west
     FROM sales
     PIVOT (sum(sales)
@@ -57,7 +57,7 @@ SELECT year, q1_east, q1_west, q2_east, q2_west, q3_east, q3_west, q4_east, q4_w
           (3, 'east') AS q3_east, (3, 'west') AS q3_west, (4, 'east') AS q4_east, (4, 'west') AS q4_west));
 
 # inconsistent amount of rows in the IN list
-statement error inconsistent amount of rows
+statement error (42601) inconsistent amount of rows
 SELECT year, q1_east, q1_west, q2_east, q2_west, q3_east, q3_west, q4_east, q4_west
     FROM sales
     PIVOT (sum(sales)
@@ -66,7 +66,7 @@ SELECT year, q1_east, q1_west, q2_east, q2_west, q3_east, q3_west, q4_east, q4_w
           (3, 'east') AS q3_east, (3, 'west') AS q3_west, (4, 'east') AS q4_east, (4, 'west') AS q4_west));
 
 # duplicate values in IN list
-statement error specified multiple times in the IN clause
+statement error (42701) specified multiple times in the IN clause
 SELECT *
     FROM sales
     PIVOT (sum(sales)
@@ -107,7 +107,7 @@ SELECT *
 
 # unpivot
 # serened follows PostgreSQL: CREATE OR REPLACE VIEW can't rename the columns of a view, so it keeps the old sales
-statement error
+statement error (42P16)
 CREATE OR REPLACE TEMPORARY VIEW sales(location, year, q1, q2, q3, q4) AS
   VALUES ('Toronto'      , 2020, 100 , 80 , 70, 150),
          ('San Francisco', 2020, NULL, 20 , 50,  60),

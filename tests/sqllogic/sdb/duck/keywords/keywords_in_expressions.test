@@ -10,7 +10,7 @@ statement ok
 CREATE TYPE "ENUM" AS ENUM('ALL');
 
 # on serened this fails because "ENUM" resolves to the built-in ENUM: https://github.com/serenedb/serenedb/issues/3568
-statement error
+statement error (22023)
 CREATE TABLE "SCHEMA"."TABLE"("COLUMN" "ENUM");
 
 statement ok

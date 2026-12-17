@@ -54,7 +54,7 @@ DROP VIEW sqlite_master
 
 
 skipif duckdb
-statement error
+statement error (2BP01)
 DROP VIEW sdb_tables
 ----
 db error: ERROR: Cannot drop internal catalog entry "sdb_tables"!

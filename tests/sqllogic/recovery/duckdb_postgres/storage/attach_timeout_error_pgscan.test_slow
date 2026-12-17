@@ -36,7 +36,7 @@ CALL postgres_query('idle_timeout', 'SELECT 1');
 statement ok
 SELECT sum(i) FROM range_st(1000000000) t(i);
 
-statement error (08006) server closed the connection unexpectedly
+statement error (25P03) server closed the connection unexpectedly
 CALL postgres_query('idle_timeout', 'SELECT 1');
 
 statement ok

@@ -3,13 +3,13 @@ show-column-names false
 # description: CREATE/REGISTER/DESTROY/SHOW EXTERNAL RESOURCE — parse + bind behavior (no recipe needed)
 
 # CREATE / REGISTER of an unregistered type parse and bind, then fail at provisioning with a clear error.
-statement error (58030)
+statement error (42704)
 CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS x (SPOT, REGION 'eu-west-1');
 ----
 <REGEX>:.*unknown resource type.*
 
 
-statement error (58030)
+statement error (42704)
 REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS x FROM {'id': 'i-123'};
 ----
 <REGEX>:.*unknown resource type.*

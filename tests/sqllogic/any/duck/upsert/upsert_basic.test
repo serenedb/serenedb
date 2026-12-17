@@ -50,7 +50,7 @@ ON CONFLICT (i) DO UPDATE SET i = i - 2;
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
 skipif duckdb
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (3, 30, 2)
 ON CONFLICT (i) DO UPDATE SET i = i - 2;
 
@@ -70,7 +70,7 @@ select * from tbl;
 3	30	3
 
 # The ON CONFLICT does not refer to a column that's indexed on, so it's never true
-statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+statement error (42P10) The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
 insert into tbl VALUES
 	(3,5,1)
 ON CONFLICT (k) DO UPDATE SET k = excluded.k;
@@ -115,7 +115,7 @@ ON CONFLICT (i) DO UPDATE SET
 
 # PostgreSQL refuses to update a row twice in one statement
 skipif duckdb
-statement error
+statement error (21000)
 insert into tbl VALUES
 	(3,3,10),
 	(3,3,10)
@@ -211,7 +211,7 @@ select * from tbl;
 #   with it being a different row for each of the constraints that's causing the violation,
 #   and the upsert is only intended to update a single row.
 # https://sqlite.org/forum/info/45cf84d3e89d590d
-statement error Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints
+statement error (42601) Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints
 insert into tbl VALUES (5,1,0), (3,5,20) ON CONFLICT DO UPDATE set k = excluded.k;
 
 statement ok

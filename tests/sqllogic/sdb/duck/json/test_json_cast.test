@@ -7,7 +7,7 @@ SELECT '1010'::BIT(4)::JSON::BIT(4)
 1010
 
 # serened computes a BIGNUM but can't send it to a client: https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement error (0A000)
 SELECT 123456789012345678901234567890123456789012345678901234567890::BIGNUM::JSON::BIGNUM
 ----
 db error: ERROR: Type 'BIGNUM' is not supported

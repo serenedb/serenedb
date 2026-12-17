@@ -40,7 +40,7 @@ statement ok
 CREATE INDEX idx_u_list ON tbl (u_list);
 
 # serened built idx_u_list above
-statement error
+statement error (42P07)
 CREATE INDEX idx_u_list ON tbl (i, u_list);
 ----
 db error: ERROR: relation "idx_u_list" already exists
@@ -67,42 +67,42 @@ SELECT 1;
 # Unique indexes on a union member.
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_u_2_1 ON tbl ((u_2.string));
 ----
 db error: ERROR: column "string" not found in table
 
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_u_2_2 ON tbl ((u_2.bool));
 ----
 db error: ERROR: column "bool" not found in table
 
 
 # serened built idx_u_1 above
-statement error
+statement error (42P07)
 CREATE UNIQUE INDEX idx_u_1 ON tbl ((u_1.string));
 ----
 db error: ERROR: relation "idx_u_1" already exists
 
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_list_1 ON tbl ((u_list.int));
 ----
 db error: ERROR: column "int" not found in table
 
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_list_2 ON tbl ((u_list.list));
 ----
 db error: ERROR: column "list" not found in table
 
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_list_3 ON tbl ((u_list.bool));
 ----
 db error: ERROR: column "bool" not found in table
@@ -180,7 +180,7 @@ SELECT 1;
 # Drop all indexes.
 
 # serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42704)
 DROP INDEX idx_u_2_1;
 ----
 db error: ERROR: Index with name idx_u_2_1 does not exist!
@@ -188,7 +188,7 @@ Did you mean "idx_u_1"?
 
 
 # serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42704)
 DROP INDEX idx_u_2_2;
 ----
 db error: ERROR: Index with name idx_u_2_2 does not exist!
@@ -199,7 +199,7 @@ statement ok
 DROP INDEX idx_u_1;
 
 # serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42704)
 DROP INDEX idx_list_1;
 ----
 db error: ERROR: Index with name idx_list_1 does not exist!
@@ -207,7 +207,7 @@ Did you mean "idx_u_list"?
 
 
 # serened didn't build this index: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42704)
 DROP INDEX idx_list_3;
 ----
 db error: ERROR: Index with name idx_list_3 does not exist!
@@ -226,21 +226,21 @@ SELECT 1;
 # Unique indexes on compound union members.
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_c_1 ON tbl ((u_2.string), (u_1.string));
 ----
 db error: ERROR: column "string" not found in table
 
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE INDEX idx_c_fail ON tbl ((u_2.string), u_list);
 ----
 db error: ERROR: column "string" not found in table
 
 
 # serened reads the key as a column: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_c_2 ON tbl ((u_list.int), (u_1.string), (u_2.bool));
 ----
 db error: ERROR: column "int" not found in table

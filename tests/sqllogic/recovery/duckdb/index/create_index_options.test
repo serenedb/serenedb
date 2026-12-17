@@ -6,21 +6,21 @@ CREATE TABlE t1 (foo INT)
 
 # reserved keywords as option names
 # serened's indexes take only the options its CREATE INDEX docs list and refuse another one
-statement error
+statement error (22023)
 CREATE INDEX i1 ON t1(foo) WITH (deferrable);
 ----
 db error: ERROR: unrecognized parameter "deferrable"
 
 
 # serened's indexes take only the options its CREATE INDEX docs list and refuse another one
-statement error
+statement error (22023)
 CREATE INDEX i2 ON t1(foo) WITH (default);
 ----
 db error: ERROR: unrecognized parameter "default"
 
 
 # serened's indexes take only the options its CREATE INDEX docs list and refuse another one
-statement error
+statement error (22023)
 CREATE INDEX i3 ON t1(foo) WITH (where);
 ----
 db error: ERROR: unrecognized parameter "where"
@@ -28,21 +28,21 @@ db error: ERROR: unrecognized parameter "where"
 
 # dotted option names, including ones that start with a reserved keyword
 # serened's indexes take only the options its CREATE INDEX docs list and refuse another one
-statement error
+statement error (22023)
 CREATE INDEX i4 ON t1(foo) WITH ('default' = 5);
 ----
 db error: ERROR: unrecognized parameter "default"
 
 
 # serened's indexes take only the options its CREATE INDEX docs list and refuse another one
-statement error
+statement error (22023)
 CREATE INDEX i5 ON t1(foo) WITH (default.x = 1);
 ----
 db error: ERROR: unrecognized parameter "default.x"
 
 
 # serened's indexes take only the options its CREATE INDEX docs list and refuse another one
-statement error
+statement error (22023)
 CREATE INDEX i6 ON t1(foo) WITH ('default' = 5, deferrable, default.x = 1);
 ----
 db error: ERROR: unrecognized parameter "default"

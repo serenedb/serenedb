@@ -35,14 +35,14 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_index_db' (FORMAT CSV)
 
 # serened keeps the test's database, where DuckDB loads a new one, so raw exists
-statement error
+statement error (42P07)
 IMPORT DATABASE '${__TEST_DIR__}/export_index_db'
 ----
 db error: ERROR: relation "raw" already exists
 
 
 # serened words a duplicate key as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO raw VALUES (1, 1, 1, 1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "customer_year_month_idx"

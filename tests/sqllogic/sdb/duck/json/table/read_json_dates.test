@@ -22,16 +22,16 @@ statement ok
 create table timestamp_test as select '1996-03-27 07:42:33'::TIMESTAMP t
 
 # cannot be empty
-statement error
+statement error (42601)
 copy (select d from date_test) to '${__TEST_DIR__}/my_file.json' (dateformat)
 
-statement error
+statement error (42601)
 copy (select d from date_test) to '${__TEST_DIR__}/my_file.json' (timestampformat)
 
-statement error
+statement error (42601)
 copy date_test from '${TEST_RESOURCES}/duckdb/data/json/simple_timestamp.json' (dateformat)
 
-statement error
+statement error (42601)
 copy date_test from '${TEST_RESOURCES}/duckdb/data/json/simple_timestamp.json' (timestampformat)
 
 # test all supported date formats
@@ -53,7 +53,7 @@ select typeof(d), d from read_ndjson('${__TEST_DIR__}/my_file.json', columns={d:
 DATE	1996-03-27
 
 # wrong format read_ndjson
-statement error
+statement error (22P02)
 select typeof(d), d from read_ndjson('${__TEST_DIR__}/my_file.json', columns={d: 'DATE'}, dateformat='%d-%Y-%m')
 
 # forced format COPY
@@ -92,7 +92,7 @@ select typeof(t), t from read_ndjson('${__TEST_DIR__}/my_file.json', columns={t:
 TIMESTAMP	1996-03-27 07:42:33
 
 # wrong format read_ndjson
-statement error
+statement error (22P02)
 select typeof(t), t from read_ndjson('${__TEST_DIR__}/my_file.json', columns={t: 'TIMESTAMP'}, timestamp_format='%H:%M:%S%y-%m-%d')
 
 # forced format COPY
@@ -332,10 +332,10 @@ TIMESTAMP	2026-04-04 06:04:00	VARCHAR	2026-04-04T06:04:00Z
 # dropped instead of being parsed by a TZ-aware format.
 #
 
-statement error trailing
+statement error (22007) trailing
 SELECT strptime('2026-04-01T06:03:00+00:01', '%Y-%m-%dT%H:%M:%S');
 
-statement error trailing
+statement error (22007) trailing
 SELECT strptime('2026-04-01T06:03:00Z', '%Y-%m-%dT%H:%M:%S');
 
 # test that TIMESTAMPFORMAT also applies to TIMESTAMPTZ columns
@@ -537,10 +537,10 @@ FROM read_text('${__TEST_DIR__}/timestamp_ns_partition/*/*.json') ORDER BY filen
 statement ok
 CREATE TABLE t (ts TIMESTAMP[])
 
-statement error Unrecognized format for strftime/strptime: %Q
+statement error (22007) Unrecognized format for strftime/strptime: %Q
 COPY t FROM '${TEST_RESOURCES}/duckdb/data/json/simple_timestamp.json' (FORMAT JSON, TIMESTAMPFORMAT '%Q')
 
-statement error Unrecognized format for strftime/strptime: %Q
+statement error (22007) Unrecognized format for strftime/strptime: %Q
 SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/simple_timestamp.json', timestampformat='%Q')
 
 # ISO dates read with the format '%Y-%m-%d', and values only the format reads, such as unpadded fields
@@ -564,7 +564,7 @@ statement ok
 COPY (SELECT '{"d": "2023-02-29"}' AS line) TO '${__TEST_DIR__}/bad_iso_date.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
 # serened's message names the value it could not convert, as DuckDB's own test expects
-statement error
+statement error (22P02)
 SELECT d FROM read_ndjson('${__TEST_DIR__}/bad_iso_date.ndjson', columns := {d: 'DATE'}, dateformat := '%Y-%m-%d');
 ----
 db error: ERROR: JSON transform error in file "<slt:ignore>/bad_iso_date.ndjson", in line 1: Could not convert string "2023-02-29" according to format specifier "%Y-%m-%d" to a valid date

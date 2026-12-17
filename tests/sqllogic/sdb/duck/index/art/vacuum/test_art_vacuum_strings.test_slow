@@ -23,7 +23,7 @@ statement ok
 INSERT INTO temp SELECT range || 'I am' || range || 'a long not' || range || 'inlined string' || range FROM range(100000) AS range;
 
 # the import dropped the statements that create base and empty, which read DuckDB's pragma_database_size
-statement error
+statement error (42P01)
 SELECT base.usage > empty.usage
 FROM base, empty;
 ----

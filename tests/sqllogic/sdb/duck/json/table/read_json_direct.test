@@ -129,7 +129,7 @@ COPY (
 	SELECT line FROM (VALUES (1, '{"id": 1, "id": 2}'), (2, '{"id": 3}')) t(i, line) ORDER BY i
 ) TO '${__TEST_DIR__}/duplicate.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error has duplicate key "id"
+statement error (22P02) has duplicate key "id"
 SELECT id FROM read_ndjson('${__TEST_DIR__}/duplicate.ndjson', columns = {'id': 'BIGINT'});
 
 query rowsort

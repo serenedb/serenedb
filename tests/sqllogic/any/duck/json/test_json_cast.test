@@ -236,13 +236,13 @@ NULL
 NULL
 NULL
 
-statement error
+statement error (22P02)
 SELECT '1'::JSON[]
 ----
 <slt:ignore>Cannot cast to list of JSON. Input "1"<slt:ignore>
 
 
-statement error Malformed JSON at byte 0 of input: input data is empty
+statement error (22P02) Malformed JSON at byte 0 of input: input data is empty
 SELECT '  '::JSON[]
 
 query

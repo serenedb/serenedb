@@ -32,29 +32,26 @@ namespace irs {
 
 GeometryColumnReader::GeometryColumnReader(field_id id,
                                            duckdb::LogicalType type,
-                                           std::span<const GeometryRgMeta> rgs,
+                                           std::span<const RowGroupMeta> rgs,
                                            uint64_t cache_id)
   : RowGroupColumnReader{id, std::move(type), nullptr, rgs.size()} {
   _layouts.reserve(rgs.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(_type);
   for (const auto& rg : rgs) {
-    auto part = Make(*rg.column, cache_id);
     auto& layout = _layouts.emplace_back();
     RowGroup parts;
-    if (rg.storage == duckdb::GeometryStorageType::WKB) {
-      stats.Merge(part->MergedStatistics());
-      parts.unshredded = std::move(part);
+    if (rg.unshredded) {
+      parts.unshredded = Make(*rg.unshredded, cache_id);
+      stats.Merge(parts.unshredded->MergedStatistics());
     } else {
       SDB_ASSERT(rg.statistics);
-      const auto [geometry, vertex] =
-        duckdb::Geometry::GetSpecializedType(rg.storage);
-      SDB_ASSERT(part->Type() ==
-                 duckdb::Geometry::GetVectorizedType(geometry, vertex));
-      layout.geometry = geometry;
-      layout.vertex = vertex;
+      parts.shredded = Make(*rg.shredded, cache_id);
+      SDB_ASSERT(parts.shredded->Type() ==
+                 duckdb::Geometry::GetVectorizedType(rg.geometry, rg.vertex));
+      layout.geometry = rg.geometry;
+      layout.vertex = rg.vertex;
       layout.statistics = rg.statistics.get();
       stats.Merge(*rg.statistics);
-      parts.shredded = std::move(part);
     }
     AddRowGroup(std::move(parts), rg.row_count);
   }

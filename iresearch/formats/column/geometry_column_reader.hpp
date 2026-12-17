@@ -30,7 +30,7 @@ namespace irs {
 class GeometryColumnReader final : public RowGroupColumnReader {
  public:
   GeometryColumnReader(field_id id, duckdb::LogicalType type,
-                       std::span<const GeometryRgMeta> rgs, uint64_t cache_id);
+                       std::span<const RowGroupMeta> rgs, uint64_t cache_id);
 
   Zone ZoneAt(uint64_t row, BlockWindow hint) const noexcept final;
 

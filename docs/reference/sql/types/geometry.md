@@ -70,7 +70,7 @@ A `GEOMETRY` column stores the coordinates of a row group as `DOUBLE` columns wh
 | `POLYGON`, `MULTILINESTRING` | a list of lists of points           |
 | `MULTIPOLYGON`               | a list of lists of lists of points  |
 
-A row group keeps its geometries in WKB when it mixes geometry types or vertex dimensions, holds a `GEOMETRYCOLLECTION` or an empty geometry, or has fewer rows than the `geometry_minimum_shredding_size` setting: 30,000 by default, about a quarter of a row group. Set it to `0` to shred row groups of any size, or to `-1` to keep every row group in WKB:
+A row group keeps its geometries in WKB when it mixes geometry types or vertex dimensions, holds a `GEOMETRYCOLLECTION` or an empty geometry, or has fewer rows than the `minimum_shredding_size` setting, which `VARIANT` columns share: 30,000 by default, about a quarter of a row group. Set it to `0` to shred row groups of any size, or to `-1` to keep every row group in WKB:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_003" />
 

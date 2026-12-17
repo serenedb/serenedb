@@ -34,7 +34,7 @@ namespace irs {
 
 VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
                                          std::unique_ptr<ColumnReader> validity,
-                                         std::span<const VariantRgMeta> rgs,
+                                         std::span<const RowGroupMeta> rgs,
                                          uint64_t cache_id)
   : RowGroupColumnReader{id, std::move(type), std::move(validity), rgs.size()} {
   _intermediate_types.reserve(rgs.size());

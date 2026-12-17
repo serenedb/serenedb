@@ -92,17 +92,13 @@ struct ColumnBlockMeta {
 
 struct ColumnMeta;
 
-struct VariantRgMeta {
+struct RowGroupMeta {
   uint64_t row_count = 0;
+  duckdb::GeometryType geometry = duckdb::GeometryType::INVALID;
+  duckdb::VertexType vertex = duckdb::VertexType::XY;
   std::unique_ptr<ColumnMeta> unshredded;
   std::unique_ptr<ColumnMeta> shredded;
-};
-
-struct GeometryRgMeta {
-  uint64_t row_count = 0;
-  duckdb::GeometryStorageType storage = duckdb::GeometryStorageType::WKB;
   std::unique_ptr<duckdb::BaseStatistics> statistics;
-  std::unique_ptr<ColumnMeta> column;
 };
 
 struct ColumnMeta {
@@ -111,8 +107,7 @@ struct ColumnMeta {
   std::vector<ColumnBlockMeta> data;
   std::vector<ColumnBlockMeta> validity;
   std::vector<ColumnMeta> children;
-  std::vector<VariantRgMeta> variant_rgs;
-  std::vector<GeometryRgMeta> geometry_rgs;
+  std::vector<RowGroupMeta> row_groups;
   std::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
 };

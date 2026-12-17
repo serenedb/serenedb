@@ -1892,7 +1892,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
     case duckdb::LogicalTypeId::VARIANT:
       SDB_ASSERT(children.empty());
       col = std::make_unique<VariantColumnReader>(
-        meta.id, meta.type, std::move(validity), meta.variant_rgs, cache_id);
+        meta.id, meta.type, std::move(validity), meta.row_groups, cache_id);
       break;
     case duckdb::LogicalTypeId::UNION:
     case duckdb::LogicalTypeId::STRUCT:
@@ -1911,10 +1911,10 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
                                                std::move(children));
       break;
     case duckdb::LogicalTypeId::GEOMETRY:
-      if (!meta.geometry_rgs.empty()) {
+      if (!meta.row_groups.empty()) {
         SDB_ASSERT(!validity && children.empty());
-        col = std::make_unique<GeometryColumnReader>(
-          meta.id, meta.type, meta.geometry_rgs, cache_id);
+        col = std::make_unique<GeometryColumnReader>(meta.id, meta.type,
+                                                     meta.row_groups, cache_id);
         break;
       }
       [[fallthrough]];

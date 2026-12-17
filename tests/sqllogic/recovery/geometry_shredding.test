@@ -5,7 +5,7 @@ SET threads = 1;
 
 
 statement ok
-SET geometry_minimum_shredding_size = -1;
+SET minimum_shredding_size = -1;
 
 
 statement ok
@@ -21,7 +21,7 @@ VACUUM (FLUSH_TABLE) gs_points;
 
 
 statement ok
-SET geometry_minimum_shredding_size = 0;
+SET minimum_shredding_size = 0;
 
 
 statement ok
@@ -114,7 +114,7 @@ SET threads = 1;
 
 
 statement ok
-SET geometry_minimum_shredding_size = 0;
+SET minimum_shredding_size = 0;
 
 
 statement ok

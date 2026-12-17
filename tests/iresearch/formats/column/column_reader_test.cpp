@@ -5977,7 +5977,7 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfOneShapeShredOnOneType) {
   while (auto chunk = result->Fetch()) {
     cw.Append(chunk->data[0], chunk->size());
   }
-  const auto& rgs = cw.Meta().variant_rgs;
+  const auto& rgs = cw.Meta().row_groups;
   ASSERT_GT(rgs.size(), 16u);
   for (const auto& rg : rgs) {
     ASSERT_TRUE(rg.shredded);
@@ -7162,8 +7162,7 @@ TEST_F(ColumnReaderTest, DoubleColumnsKeepTheBitsOfEveryNan) {
 
 void SetGeometryShreddingSize(duckdb::DatabaseInstance& db, int64_t value) {
   duckdb::Connection con{db};
-  auto r =
-    con.Query("SET geometry_minimum_shredding_size = " + std::to_string(value));
+  auto r = con.Query("SET minimum_shredding_size = " + std::to_string(value));
   ASSERT_FALSE(r->HasError()) << r->GetError();
 }
 
@@ -8705,7 +8704,7 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfChangingShapesShredEachOnItsType) {
         expected.emplace_back(chunk->GetValue(0, k));
       }
     }
-    const auto& rgs = cw.Meta().variant_rgs;
+    const auto& rgs = cw.Meta().row_groups;
     ASSERT_EQ(rgs.size(), 3u);
     ASSERT_TRUE(rgs[0].shredded);
     ASSERT_TRUE(rgs[1].shredded);
@@ -9923,7 +9922,7 @@ TEST_F(ColumnReaderTest,
     while (auto chunk = result->Fetch()) {
       cw.Append(chunk->data[0], chunk->size());
     }
-    ASSERT_EQ(cw.Meta().variant_rgs.size(), 3u);
+    ASSERT_EQ(cw.Meta().row_groups.size(), 3u);
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("vpath", *w.TakeReader());
   }

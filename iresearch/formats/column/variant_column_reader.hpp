@@ -30,7 +30,7 @@ class VariantColumnReader final : public RowGroupColumnReader {
  public:
   VariantColumnReader(field_id id, duckdb::LogicalType type,
                       std::unique_ptr<ColumnReader> validity,
-                      std::span<const VariantRgMeta> rgs, uint64_t cache_id);
+                      std::span<const RowGroupMeta> rgs, uint64_t cache_id);
 
   bool CachedUniformShreddedLeaf(ScanState& s,
                                  std::span<const std::string_view> path,

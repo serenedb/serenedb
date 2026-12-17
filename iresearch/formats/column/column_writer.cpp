@@ -307,16 +307,6 @@ std::unique_ptr<duckdb::BaseStatistics> ShreddableStatistics(
       flags.HasEmptyGeometry() || flags.HasEmptyPart()) {
     return nullptr;
   }
-  for (const auto& c : rows.chunks) {
-    const auto values = c.data.Values<duckdb::string_t>();
-    for (duckdb::idx_t i = 0; i < c.count; ++i) {
-      const auto value = values[i];
-      if (value.IsValid() && !duckdb::Geometry::IsVectorizable(
-                               value.GetValue(), geometry, vertex)) {
-        return nullptr;
-      }
-    }
-  }
   return stats.ToUnique();
 }
 
@@ -519,9 +509,9 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   }
   ColumnMeta* prev_unshredded = nullptr;
   ColumnMeta* prev_shredded = nullptr;
-  if (!meta.variant_rgs.empty()) {
-    prev_unshredded = meta.variant_rgs.back().unshredded.get();
-    prev_shredded = meta.variant_rgs.back().shredded.get();
+  if (!meta.row_groups.empty()) {
+    prev_unshredded = meta.row_groups.back().unshredded.get();
+    prev_shredded = meta.row_groups.back().shredded.get();
   }
   state.children.resize(2);
   const auto next = [](ColumnWriteState& state, const ColumnMeta* prev,
@@ -533,7 +523,7 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
     }
     return state;
   };
-  auto& layout = meta.variant_rgs.emplace_back();
+  auto& layout = meta.row_groups.emplace_back();
   layout.row_count = rows.count;
   if (shredded_type.id() != duckdb::LogicalTypeId::STRUCT ||
       duckdb::StructType::GetChildCount(shredded_type) != 2) {
@@ -630,7 +620,24 @@ bool ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
   auto vertex = duckdb::VertexType::XY;
   auto statistics = ShreddableStatistics(type, rows, _geometry_min_shred_size,
                                          geometry, vertex);
-  auto& rgs = meta.geometry_rgs;
+  duckdb::LogicalType layout;
+  std::vector<duckdb::Vector> shredded_hold;
+  std::vector<WriteChunk> shredded_chunks;
+  if (statistics) {
+    layout = duckdb::Geometry::GetVectorizedType(geometry, vertex);
+    shredded_hold.reserve(rows.chunks.size());
+    shredded_chunks.reserve(rows.chunks.size());
+    for (const auto& c : rows.chunks) {
+      auto& shredded = shredded_hold.emplace_back(layout, c.count);
+      if (!duckdb::Geometry::TryToVectorizedFormat(c.data, shredded, c.count,
+                                                   geometry, vertex)) {
+        statistics = nullptr;
+        break;
+      }
+      shredded_chunks.push_back(RefChunk(shredded, c.count));
+    }
+  }
+  auto& rgs = meta.row_groups;
   if (!statistics && rgs.empty()) {
     return false;
   }
@@ -640,7 +647,7 @@ bool ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
     for (const auto& block : meta.data) {
       plain.row_count += block.tuple_count;
     }
-    plain.column = std::make_unique<ColumnMeta>(ColumnMeta{
+    plain.unshredded = std::make_unique<ColumnMeta>(ColumnMeta{
       .id = meta.id,
       .type = meta.type,
       .data = std::move(meta.data),
@@ -648,40 +655,31 @@ bool ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
     });
   }
   if (!statistics) {
-    if (rgs.back().storage != duckdb::GeometryStorageType::WKB) {
-      rgs.emplace_back().column = std::make_unique<ColumnMeta>();
+    if (!rgs.back().unshredded) {
+      rgs.emplace_back().unshredded = std::make_unique<ColumnMeta>();
       state.children[0] = {};
     }
     auto& wkb = rgs.back();
-    Claim(*wkb.column, type);
-    SealPlain(type, rows, skip_validity, *wkb.column, state.children[0]);
+    Claim(*wkb.unshredded, type);
+    SealPlain(type, rows, skip_validity, *wkb.unshredded, state.children[0]);
     wkb.row_count += rows.count;
     return true;
   }
-  const auto layout = duckdb::Geometry::GetVectorizedType(geometry, vertex);
   auto& shredded_state = state.children[1];
-  if (!rgs.empty() && rgs.back().column->type == layout) {
+  if (!rgs.empty() && rgs.back().shredded &&
+      rgs.back().shredded->type == layout) {
     RestartLists(shredded_state);
   } else {
     shredded_state = {};
   }
-  std::vector<duckdb::Vector> shredded_hold;
-  shredded_hold.reserve(rows.chunks.size());
-  std::vector<WriteChunk> shredded_chunks;
-  shredded_chunks.reserve(rows.chunks.size());
-  for (const auto& c : rows.chunks) {
-    auto& shredded = shredded_hold.emplace_back(layout, c.count);
-    duckdb::Geometry::ToVectorizedFormat(c.data, shredded, c.count, geometry,
-                                         vertex);
-    shredded_chunks.push_back(RefChunk(shredded, c.count));
-  }
   auto& shredded = rgs.emplace_back();
   shredded.row_count = rows.count;
-  shredded.storage = duckdb::Geometry::GetStorageType(geometry, vertex);
+  shredded.geometry = geometry;
+  shredded.vertex = vertex;
   shredded.statistics = std::move(statistics);
-  shredded.column = std::make_unique<ColumnMeta>();
+  shredded.shredded = std::make_unique<ColumnMeta>();
   SealColumn(layout, {shredded_chunks, rows.count}, skip_validity,
-             *shredded.column, shredded_state);
+             *shredded.shredded, shredded_state);
   return true;
 }
 
@@ -696,12 +694,12 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
-      duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
+      duckdb::Settings::Get<duckdb::MinimumShreddingSizeSetting>(config);
     _force_variant_shredding = config.options.force_variant_shredding;
   }
   if (duckdb::TypeVisitor::Contains(_type, duckdb::LogicalTypeId::GEOMETRY)) {
     _geometry_min_shred_size =
-      duckdb::Settings::Get<duckdb::GeometryMinimumShreddingSizeSetting>(
+      duckdb::Settings::Get<duckdb::MinimumShreddingSizeSetting>(
         duckdb::DBConfig::GetConfig(_owner->Database()));
   }
   _meta.id = _id;

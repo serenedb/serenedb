@@ -125,12 +125,15 @@ std::unique_ptr<AlterInfo> SetCommentInfo::Copy() const {
 	    std::make_unique<SetCommentInfo>(entry_catalog_type, GetQualifiedName().Catalog(), GetQualifiedName().Schema(),
 	                              GetQualifiedName().Name(), comment_value, if_not_found);
 	static_cast<RoutineReference &>(*result) = *this;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
 std::string SetCommentInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
-	return absl::StrCat("COMMENT ON ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
+	return absl::StrCat("COMMENT ON ",
+	                    is_domain ? std::string_view {"DOMAIN"}
+	                              : TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
 	                    " ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " IS ", comment_value.ToSQLString(),
 	                    ";");

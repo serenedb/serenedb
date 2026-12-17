@@ -94,6 +94,7 @@ SQLStatement:
     - CallStatement
     - CheckpointStatement
     - CommentStatement
+    - CommentDomainStatement
     - CommentRoutineStatement
     - ConnectStatement
     - CopyStatement
@@ -1485,7 +1486,6 @@ CatalogType:
     - CommentIndex
     - CommentSchema
     - CommentType
-    - CommentDomain
     - CommentColumn
     - CommentRole
     - TableOrView

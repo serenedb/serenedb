@@ -238,16 +238,16 @@ FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
 ----
 NULL
 
-statement error Could not cast value Infinity to DECIMAL\(38,10\)
+statement error (22003) Could not cast value Infinity to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
 
-statement error Could not cast value -Infinity to DECIMAL\(38,10\)
+statement error (22003) Could not cast value -Infinity to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
 
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Could not cast value NaN to DECIMAL\(38,10\)
+statement error (0A000) Could not cast value NaN to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
 
 statement ok

@@ -324,7 +324,7 @@ db error: ERROR: relation "sif_seq_plain" does not exist
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT * FROM pg_sequence_parameters('sif_seq_plain'::regclass);
 ----
 db error: ERROR: permission denied for sequence sif_seq_plain

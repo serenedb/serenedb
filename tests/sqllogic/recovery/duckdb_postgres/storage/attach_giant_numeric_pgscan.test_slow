@@ -17,7 +17,7 @@ DETACH pg_admin_${__DATABASE__};
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
-statement error Could not cast value 99999999999999999999999999999999.99999999999999999999999999999999 to DECIMAL\(38,10\)
+statement error (22003) Could not cast value 99999999999999999999999999999999.99999999999999999999999999999999 to DECIMAL\(38,10\)
 SELECT * FROM s.pg_giant_numeric
 
 query rowsort
@@ -26,7 +26,7 @@ SELECT * FROM postgres_query('s', 'SELECT n FROM pg_giant_numeric WHERE n < 1')
 -123456789123456789123456789.1234567891
 0.0000000000
 
-statement error Could not cast value 99999999999999999999999999999999.99999999999999999999999999999999 to DECIMAL\(38,10\)
+statement error (22003) Could not cast value 99999999999999999999999999999999.99999999999999999999999999999999 to DECIMAL\(38,10\)
 SELECT * FROM s.pg_giant_numeric_array
 
 query rowsort
@@ -37,7 +37,7 @@ SELECT * FROM postgres_query('s', 'SELECT n FROM pg_giant_numeric_array WHERE ca
 statement ok
 DELETE FROM s.pg_numeric_empty
 
-statement error
+statement error (22003)
 INSERT INTO s.pg_numeric_empty VALUES (99999999999999999999999999999999.99999999999999999999999999999999)
 
 statement ok

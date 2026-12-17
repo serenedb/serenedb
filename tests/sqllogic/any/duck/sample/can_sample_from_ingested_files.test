@@ -29,7 +29,7 @@ select * from all_types_parquet_1;
 # the extended protocol receives DATE in PostgreSQL's binary form, which can't hold the smallest date of
 # test_all_types()
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 select * from all_types_parquet_1;
 ----
 db error: ERROR: date out of range
@@ -42,7 +42,7 @@ select * from all_types_parquet_2;
 
 # as above
 onlyif pg-wire-extended
-statement error
+statement error (22008)
 select * from all_types_parquet_2;
 ----
 db error: ERROR: date out of range

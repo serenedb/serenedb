@@ -47,7 +47,7 @@ COMMIT;
 
 
 connection writer
-statement error
+statement error (57P01)
 COMMIT;
 ----
 db error: ERROR: Failed to execute query "COMMIT"<slt:ignore>

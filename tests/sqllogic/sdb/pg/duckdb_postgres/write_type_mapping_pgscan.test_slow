@@ -168,7 +168,7 @@ a?b	{c?}
 statement ok
 RESET pg_null_byte_replacement;
 
-statement error NULL-byte
+statement error (22021) NULL-byte
 INSERT INTO pgwt_${__DATABASE__}.public.dst (vc) VALUES ('a' || chr(0));
 
 statement ok

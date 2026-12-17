@@ -23,7 +23,7 @@ INSERT INTO broken_floats VALUES (170141183460469231731687303715884105729.0), (-
 # we test one by one to ensure that every single value is broken
 loop i 0 2
 
-statement error
+statement error (22003)
 SELECT f::HUGEINT FROM (SELECT f FROM broken_floats ORDER BY f LIMIT 1 OFFSET ${i}) t1
 ----
 <REGEX>:.*FLOAT.*is out of range for.*INT128.*
@@ -85,7 +85,7 @@ SELECT typeof(48329048239081049812098409812409812772), 4832904823908104981209840
 HUGEINT	48329048239081049812098409812409812772
 
 # serened can't send a BIGNUM to a client yet (https://github.com/serenedb/serenedb/issues/2960): the next query sends it as text
-query error
+query error (0A000)
 SELECT typeof(483290482390810498120984098124098127725), 483290482390810498120984098124098127725
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
@@ -97,7 +97,7 @@ SELECT typeof(483290482390810498120984098124098127725), 483290482390810498120984
 BIGNUM	483290482390810498120984098124098127725
 
 # serened can't send a BIGNUM to a client yet (https://github.com/serenedb/serenedb/issues/2960): the next query sends it as text
-query error
+query error (0A000)
 SELECT typeof(4832904823908104981209840981240981277256), 4832904823908104981209840981240981277256
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
@@ -109,7 +109,7 @@ SELECT typeof(4832904823908104981209840981240981277256), 48329048239081049812098
 BIGNUM	4832904823908104981209840981240981277256
 
 # serened can't send a BIGNUM to a client yet (https://github.com/serenedb/serenedb/issues/2960): the next query sends it as text
-query error
+query error (0A000)
 SELECT typeof(48329048239081049812098409812409812772568), 48329048239081049812098409812409812772568
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
@@ -121,7 +121,7 @@ SELECT typeof(48329048239081049812098409812409812772568), 4832904823908104981209
 BIGNUM	48329048239081049812098409812409812772568
 
 # serened can't send a BIGNUM to a client yet (https://github.com/serenedb/serenedb/issues/2960): the next query sends it as text
-query error
+query error (0A000)
 SELECT typeof(483290482390810498120984098124098127725683), 483290482390810498120984098124098127725683
 ----
 db error: ERROR: Type 'BIGNUM' is not supported

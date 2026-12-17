@@ -15,35 +15,35 @@ SELECT 1;
 1
 
 # serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement error (3F000)
 USE main
 ----
 db error: ERROR: SET schema: No catalog + schema named "main" found.
 
 
 # serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement error (3F000)
 USE MAIN
 ----
 db error: ERROR: SET schema: No catalog + schema named "main" found.
 
 
 # serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement error (3F000)
 USE "main"
 ----
 db error: ERROR: SET schema: No catalog + schema named "main" found.
 
 
 # serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement error (3F000)
 USE trampoline_use_catalog.main
 ----
 db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
 
 
 # serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement error (3F000)
 USE "trampoline_use_catalog"."main"
 ----
 db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
@@ -52,22 +52,22 @@ db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.m
 statement ok
 USE "my""db"
 
-statement error SET schema cannot be set to internal schema "temp"
+statement error (22023) SET schema cannot be set to internal schema "temp"
 USE temp
 
-statement error
+statement error (3F000)
 USE main.temp
 ----
 <slt:ignore>SET schema: No catalog + schema named "main.temp" found.<slt:ignore>
 
 
-statement error
+statement error (3F000)
 USE main.extra
 ----
 <slt:ignore>SET schema: No catalog + schema named "main.extra" found.<slt:ignore>
 
 
-statement error
+statement error (42601)
 USE main.main.extra
 ----
 <slt:ignore>Expected "USE database" or "USE database.schema"<slt:ignore>

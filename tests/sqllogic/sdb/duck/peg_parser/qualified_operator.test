@@ -3,7 +3,7 @@ show-column-names false
 # description: Test analyze and vacuum statements in peg parser
 
 # serened has no schema main, so main.+ calls + on a column named main
-statement error
+statement error (42703)
 select 1 OPERATOR(main.+) 2;
 ----
 db error: ERROR: Referenced column "main" was not found because the FROM clause is missing
@@ -15,5 +15,5 @@ select 1 OPERATOR(pg_catalog.+) 2;
 ----
 3
 
-statement error Too many identifiers found
+statement error (42601) Too many identifiers found
 select 1 OPERATOR(foo.bar.main.+) 2;

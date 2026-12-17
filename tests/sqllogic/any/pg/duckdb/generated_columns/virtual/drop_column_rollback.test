@@ -19,7 +19,7 @@ statement ok
 ALTER TABLE t DROP COLUMN x;
 
 # serened words this error as DuckDB does
-statement error (cannot drop column a of table t because other objects depend on it|Cannot drop column: column is a dependency of 1 or more generated column\(s\))
+statement error (2BP01) (cannot drop column a of table t because other objects depend on it|Cannot drop column: column is a dependency of 1 or more generated column\(s\))
 ALTER TABLE t DROP COLUMN a;
 
 

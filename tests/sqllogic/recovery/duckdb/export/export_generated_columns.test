@@ -16,7 +16,7 @@ statement ok
 CREATE MACRO my_macro(b) AS b + 5;
 
 # a virtual generated column can't call a user-defined function in serened, as in PostgreSQL 18
-statement error
+statement error (0A000)
 CREATE TABLE tbl (
 	x INTEGER,
 	gen_x AS (my_macro(x))
@@ -27,7 +27,7 @@ DETAIL: Virtual generated columns that make use of user-defined functions are no
 
 
 # serened ignores SYNTACTIC_ERRORS_DO_NOT_INVALIDATE, so the binder error above aborted the transaction: https://github.com/serenedb/serenedb/issues/3574
-statement error
+statement error (25P02)
 INSERT INTO tbl VALUES(5);
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -35,7 +35,7 @@ db error: ERROR: current transaction is aborted, commands ignored until end of t
 
 # Generated columns can not be inserted into directly
 # the transaction is aborted
-statement error
+statement error (25P02)
 INSERT INTO tbl VALUES(2,3)
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -43,14 +43,14 @@ db error: ERROR: current transaction is aborted, commands ignored until end of t
 
 # 'x' can not be removed, as 'gen_x' depends on it
 # the transaction is aborted
-statement error
+statement error (25P02)
 ALTER TABLE tbl DROP COLUMN x;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 # the transaction is aborted
-statement error
+statement error (25P02)
 EXPORT DATABASE '${__TEST_DIR__}/export_generated_columns' (FORMAT CSV);
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -60,7 +60,7 @@ statement ok
 ROLLBACK
 
 # nothing was exported
-statement error
+statement error (58P01)
 IMPORT DATABASE '${__TEST_DIR__}/export_generated_columns'
 ----
 db error: ERROR: Cannot open file "<slt:ignore>/export_generated_columns/schema.sql": No such file or directory
@@ -68,7 +68,7 @@ db error: ERROR: Cannot open file "<slt:ignore>/export_generated_columns/schema.
 
 # We can get the data we exported just now
 # tbl was never created
-query error
+query error (42P01)
 SELECT * FROM tbl
 ----
 db error: ERROR: Table with name tbl does not exist!<slt:ignore>
@@ -76,14 +76,14 @@ db error: ERROR: Table with name tbl does not exist!<slt:ignore>
 
 # Generated columns can not be inserted into directly
 # tbl was never created
-statement error
+statement error (42P01)
 INSERT INTO tbl VALUES(2,3)
 ----
 db error: ERROR: Table with name tbl does not exist!<slt:ignore>
 
 
 # the macro was rolled back
-statement error
+statement error (42883)
 drop macro my_macro;
 ----
 db error: ERROR: could not find a function named "my_macro"
@@ -91,7 +91,7 @@ db error: ERROR: could not find a function named "my_macro"
 
 # 'x' can not be removed, as 'gen_x' depends on it
 # tbl was never created
-statement error
+statement error (42P01)
 ALTER TABLE tbl DROP COLUMN x;
 ----
 db error: ERROR: Table with name tbl does not exist!<slt:ignore>

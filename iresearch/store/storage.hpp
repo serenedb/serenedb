@@ -84,11 +84,12 @@ class FileTracker : private util::Noncopyable {
   std::string_view Name() const noexcept { return _name; }
   uint8_t Kinds() const noexcept { return _kinds; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  SegmentFiles Written(uint64_t id) const noexcept;
+  SegmentFiles Written(uint64_t id) const;
 
   void Add(uint8_t kind) noexcept { _kinds |= kind; }
-  void Closed(uint8_t kind, uint64_t size) noexcept {
+  void Closed(uint8_t kind, uint64_t size, std::string tag) noexcept {
     _files[KindIndex(kind)] = size;
+    _tags[KindIndex(kind)] = std::move(tag);
     _bytes += size;
   }
   void Remove() noexcept;
@@ -100,6 +101,7 @@ class FileTracker : private util::Noncopyable {
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
   SegmentFileSizes _files{};
+  SegmentFileTags _tags{};
   uint64_t _bytes = 0;
   uint8_t _kinds = 0;
 };

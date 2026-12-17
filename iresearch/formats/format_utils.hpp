@@ -61,6 +61,7 @@ std::shared_ptr<duckdb::InputFile> OpenInput(duckdb::FileSystem& fs,
                                              std::string_view root,
                                              std::string_view name,
                                              uint64_t size,
+                                             std::string_view tag,
                                              duckdb::MappedFileAccess access);
 
 template<typename Read>
@@ -79,8 +80,6 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
 
 std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
                                                           uint8_t kind);
-
-std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out);
 
 std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out,
                                                FileTracker& tracker,

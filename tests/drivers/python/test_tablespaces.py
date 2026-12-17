@@ -1024,6 +1024,69 @@ def test_a_flush_opens_the_files_it_wrote_without_a_head(tmp_path: Path) -> None
                 if entry["method"] == "HEAD" and entry["key"] in written], trace
 
 
+@pytest.mark.parametrize("checkpoint", [False, True])
+def test_a_restart_opens_its_index_files_without_a_head(tmp_path: Path,
+                                                        checkpoint: bool) -> None:
+    location = f"s3://bucket/reopened-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with FakeS3() as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           location)
+            _create_index(server)
+            if checkpoint:
+                with server.connect() as conn:
+                    conn.execute("CHECKPOINT")
+        finally:
+            server.stop()
+        fake.trace = []
+        again = _Server(datadir)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+            trace, fake.trace = fake.trace, None
+        finally:
+            again.stop()
+    files = [entry for entry in trace
+             if "/segments/" in entry["key"] and not entry["key"].endswith("/")]
+    assert not [entry for entry in files if entry["method"] == "HEAD"], trace
+
+
+def test_a_restart_refuses_an_object_replaced_after_it_was_read(tmp_path: Path) -> None:
+    location = f"s3://bucket/swapped-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with FakeS3() as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           location)
+            _create_index(server)
+        finally:
+            server.stop()
+        again = _Server(datadir)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+            columns = [key for key in fake.keys("bucket", f"swapped-{tmp_path.name}/")
+                       if key.endswith(".col")]
+            assert columns, fake.keys("bucket")
+            for key in columns:
+                with fake.lock:
+                    size = len(fake.objects[("bucket", key)].data)
+                fake.replace("bucket", key, bytes(size))
+            with again.connect() as conn:
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                with pytest.raises(psycopg.Error, match="changed after it was opened"):
+                    conn.execute(
+                        "SELECT id FROM docs_body WHERE body @@ 'fox'").fetchall()
+        finally:
+            again.stop()
+
+
 def test_a_checkpoint_asks_the_store_for_nothing(tmp_path: Path) -> None:
     location = f"s3://bucket/checkpoint-{tmp_path.name}"
     with FakeS3() as fake:

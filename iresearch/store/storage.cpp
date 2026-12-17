@@ -127,10 +127,10 @@ FileTracker::~FileTracker() {
   }
 }
 
-SegmentFiles FileTracker::Written(uint64_t id) const noexcept {
+SegmentFiles FileTracker::Written(uint64_t id) const {
   SegmentFiles files{.id = id};
   ForEachSetBit(_kinds, [&](uint32_t bit) {
-    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit]);
+    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit], _tags[bit]);
   });
   return files;
 }

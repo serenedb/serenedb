@@ -53,6 +53,27 @@ constexpr uint64_t kMinBandwidthSample = 1 << 16;
 
 duckdb::timestamp_t Now() { return duckdb::Timestamp::GetCurrentTimestamp(); }
 
+ReadOptions Conditions(const RemoteHandle& handle) {
+  const auto& read = handle.read;
+  if (handle.trust.load(std::memory_order_acquire) == Trust::Dropped) {
+    return {.version = &read.version};
+  }
+  return {.condition = read.condition,
+          .condition_value = read.condition_value,
+          .version = &read.version};
+}
+
+bool DropCondition(RemoteHandle& handle) {
+  auto trust = Trust::Recorded;
+  return handle.trust.compare_exchange_strong(trust, Trust::Dropped) ||
+         trust == Trust::Dropped;
+}
+
+void Confirm(RemoteHandle& handle) {
+  auto trust = Trust::Recorded;
+  handle.trust.compare_exchange_strong(trust, Trust::Confirmed);
+}
+
 bool StrongETag(std::string_view etag) {
   etag = absl::StripAsciiWhitespace(etag);
   if (etag.size() < 2 || etag.front() != '"' || etag.back() != '"') {
@@ -321,6 +342,10 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
   auto full = info.find("force_full_download");
   if (full != info.end()) {
     full_download = full->second.GetValue<bool>();
+  }
+  auto recorded = info.find("recorded_version");
+  if (recorded != info.end() && recorded->second.GetValue<bool>()) {
+    trust.store(Trust::Recorded, std::memory_order_relaxed);
   }
   initialized = listed.last_modified && listed.etag &&
                 listed.file_size.IsValid() &&
@@ -742,7 +767,8 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     }
     return;
   }
-  if (!read.validate_etag || read.etag.empty()) {
+  if (!read.validate_etag || read.etag.empty() ||
+      handle.trust.load(std::memory_order_acquire) == Trust::Dropped) {
     return;
   }
   auto etag = head.headers.Find("ETag");
@@ -773,6 +799,8 @@ void RemoteFileSystem::CheckCached(RemoteHandle& handle,
   }
   const bool etag = !read.validate_etag || read.etag.empty() ||
                     data.meta.etag.empty() ||
+                    handle.trust.load(std::memory_order_acquire) ==
+                      Trust::Dropped ||
                     StripQuotes(data.meta.etag) == StripQuotes(read.etag);
   if (!version || !etag) {
     Forget(handle.path);
@@ -869,12 +897,14 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
               .op = Op::Get,
               .key = handle.key,
               .expected_bytes = handle.meta.size};
-    handle.store->Select(call, {.condition = handle.read.condition,
-                                .condition_value = handle.read.condition_value,
-                                .version = &handle.read.version});
+    const auto conditions = Conditions(handle);
+    handle.store->Select(call, conditions);
     Failure failure;
     if (!handle.store->Execute(call, sink, failure)) {
-      if (failure.status == 412 && handle.read.condition != Condition::None) {
+      if (failure.status == 412 && conditions.condition != Condition::None) {
+        if (DropCondition(handle)) {
+          continue;
+        }
         ConditionFailed(handle);
       }
       if (!handle.initialized && handle.flags.ReturnNullIfNotExists() &&
@@ -883,6 +913,9 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
         return nullptr;
       }
       handle.store->Throw(call, failure);
+    }
+    if (conditions.condition != Condition::None) {
+      Confirm(handle);
     }
     auto& meta = sink.meta;
     meta.size = sink.size;
@@ -960,17 +993,26 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
     *this, handle,    Targets{targets, progress}, Now(), http::Clock::now(), {},
     false, coordinate};
   const auto capacity = sink.targets.Capacity();
-  Call call{.method = http::Method::Get,
+  Call call;
+  const auto prepare = [&] {
+    call = {.method = http::Method::Get,
             .op = Op::Get,
             .key = handle.key,
             .expected_bytes = capacity};
-  call.headers.Set(
-    "Range", absl::StrCat("bytes=", location, "-", location + capacity - 1));
-  handle.store->Select(call, {.condition = handle.read.condition,
-                              .condition_value = handle.read.condition_value,
-                              .version = &handle.read.version});
+    call.headers.Set(
+      "Range", absl::StrCat("bytes=", location, "-", location + capacity - 1));
+    const auto conditions = Conditions(handle);
+    handle.store->Select(call, conditions);
+    return conditions.condition;
+  };
+  auto condition = prepare();
   Failure failure;
-  const bool ok = handle.store->Execute(call, sink, failure);
+  bool ok = handle.store->Execute(call, sink, failure);
+  if (!ok && !sink.unsupported && failure.status == 412 &&
+      condition != Condition::None && DropCondition(handle)) {
+    condition = prepare();
+    ok = handle.store->Execute(call, sink, failure);
+  }
   if (sink.unsupported) {
     if (handle.read.fallback) {
       prober = false;
@@ -982,10 +1024,13 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
       "force_download=true`");
   }
   if (!ok) {
-    if (failure.status == 412 && handle.read.condition != Condition::None) {
+    if (failure.status == 412 && condition != Condition::None) {
       ConditionFailed(handle);
     }
     handle.store->Throw(call, failure);
+  }
+  if (condition != Condition::None) {
+    Confirm(handle);
   }
   if (!sink.targets.Full()) {
     throw duckdb::IOException(

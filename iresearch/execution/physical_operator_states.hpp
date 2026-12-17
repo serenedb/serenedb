@@ -98,6 +98,9 @@ public:
 		Reset(context);
 	}
 
+	virtual void AdjustRescheduledWorkers(ClientContext &context, idx_t scheduled_workers) {
+	}
+
 	template <class TARGET>
 	TARGET &Cast() {
 		DynamicCastCheck<TARGET>(this);

@@ -299,7 +299,7 @@ irs::SegmentFiles IndexDir::Written(std::string_view segment) const {
     const auto kind = static_cast<uint8_t>(1U << i);
     if (const auto name = irs::FileName(segment, kind); Has(name)) {
       files.Add(kind, 0,
-                Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize());
+                Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize(), {});
     }
   }
   return files;
@@ -348,7 +348,7 @@ std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
   const auto files = Written(segment);
   const auto open = [&](uint8_t kind) {
     return irs::format_utils::OpenInput(
-      Fs(), Root(), irs::FileName(segment, kind), files.Size(kind),
+      Fs(), Root(), irs::FileName(segment, kind), files.Size(kind), {},
       duckdb::MappedFileAccess::RANDOM);
   };
   irs::IndexInputs inputs{

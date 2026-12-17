@@ -66,22 +66,28 @@ constexpr uint8_t LowestKind(uint8_t kinds) noexcept {
 
 using SegmentFileSizes = std::array<uint64_t, kFileKinds>;
 using SegmentFileIds = std::array<uint64_t, kFileKinds>;
+using SegmentFileTags = std::array<std::string, kFileKinds>;
 
 struct SegmentFiles {
   bool operator==(const SegmentFiles&) const = default;
 
   uint64_t Size(uint8_t kind) const noexcept { return sizes[KindIndex(kind)]; }
   uint64_t Id(uint8_t kind) const noexcept { return ids[KindIndex(kind)]; }
-  void Add(uint8_t kind, uint64_t file, uint64_t size) noexcept {
+  const std::string& Tag(uint8_t kind) const noexcept {
+    return tags[KindIndex(kind)];
+  }
+  void Add(uint8_t kind, uint64_t file, uint64_t size, std::string tag) {
     kinds |= kind;
     ids[KindIndex(kind)] = file;
     sizes[KindIndex(kind)] = size;
+    tags[KindIndex(kind)] = std::move(tag);
   }
 
   uint64_t id = 0;
   uint8_t kinds = 0;
   SegmentFileIds ids{};
   SegmentFileSizes sizes{};
+  SegmentFileTags tags{};
 };
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;

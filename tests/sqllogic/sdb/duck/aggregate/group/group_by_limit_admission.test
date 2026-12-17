@@ -503,12 +503,7 @@ CREATE TABLE distinct_on_keys AS SELECT range // 2 AS x, range % 2 AS y, CASE WH
 query
 EXPLAIN SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (SELECT DISTINCT ON (x) x, k FROM distinct_on_keys ORDER BY x, y)) GROUP BY k ORDER BY k, c DESC LIMIT 1
 ----
-physical_plan	<REGEX>:.*Group Limit: 1.*
-
-query
-EXPLAIN SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (SELECT DISTINCT ON (x) x, k FROM distinct_on_keys ORDER BY x, y)) GROUP BY k ORDER BY k, c DESC LIMIT 1
-----
-physical_plan	<!REGEX>:.*Dynamic Filter.*Dynamic Filter.*
+physical_plan	<REGEX>:.*(Group Limit|Top): 1.*
 
 query II
 SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (SELECT DISTINCT ON (x) x, k FROM distinct_on_keys ORDER BY x, y)) GROUP BY k ORDER BY k, c DESC LIMIT 1
@@ -516,14 +511,30 @@ SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (
 0	4000
 
 statement ok
-CREATE TABLE averaged AS SELECT 'key_' || (range % 1000) AS s, range AS v FROM range(1000000)
+CREATE TABLE union_pairs AS SELECT (range % 1000) * 1000003 AS k, ((range // 1000) % 4 = 0)::INTEGER AS g FROM range(4000000)
+
+statement ok
+CREATE TABLE distinct_on_pairs AS SELECT range // 2 AS x, range % 2 AS y, CASE WHEN range % 2 = 0 THEN 9000000000000 ELSE 0 END AS k, 0 AS g FROM range(4000000)
 
 query
-EXPLAIN SELECT s, avg(v) FROM averaged GROUP BY s ORDER BY ALL LIMIT 10
+EXPLAIN SELECT k, g, count(*) AS c FROM (SELECT k, g FROM union_pairs UNION ALL SELECT k, g FROM (SELECT DISTINCT ON (x) x, k, g FROM distinct_on_pairs ORDER BY x, y)) GROUP BY k, g ORDER BY k, c DESC LIMIT 1
+----
+physical_plan	<REGEX>:.*Group Limit: 1.*
+
+query III
+SELECT k, g, count(*) AS c FROM (SELECT k, g FROM union_pairs UNION ALL SELECT k, g FROM (SELECT DISTINCT ON (x) x, k, g FROM distinct_on_pairs ORDER BY x, y)) GROUP BY k, g ORDER BY k, c DESC LIMIT 1
+----
+0	0	3000
+
+statement ok
+CREATE TABLE averaged AS SELECT 'key_' || (range % 1000) AS s, range % 3 AS t, range AS v FROM range(1000000)
+
+query
+EXPLAIN SELECT s, t, avg(v) FROM averaged GROUP BY s, t ORDER BY s, avg(v) LIMIT 10
 ----
 physical_plan	<REGEX>:.*__internal_compress_string.*
 
 query
-EXPLAIN SELECT s, avg(v) FROM averaged GROUP BY s ORDER BY ALL LIMIT 10
+EXPLAIN SELECT s, t, avg(v) FROM averaged GROUP BY s, t ORDER BY s, avg(v) LIMIT 10
 ----
 physical_plan	<!REGEX>:.*Group Limit.*

@@ -1024,14 +1024,13 @@ def test_a_flush_opens_the_files_it_wrote_without_a_head(tmp_path: Path) -> None
                 if entry["method"] == "HEAD" and entry["key"] in written], trace
 
 
-STORES = ["s3", "weak", "rangeless", "untagged", "gcs", "blob", "dfs"]
+STORES = ["s3", "weak", "untagged", "downloaded", "gcs", "blob", "dfs"]
 
 
 def _fake_store(kind: str) -> FakeS3 | FakeAzure:
     if kind in ("blob", "dfs"):
         return FakeAzure()
-    return FakeS3(weak_etags=kind == "weak", ranges=kind != "rangeless",
-                  read_etags=kind != "untagged")
+    return FakeS3(weak_etags=kind == "weak", read_etags=kind != "untagged")
 
 
 def _place_tablespace(server: _Server, fake: FakeS3 | FakeAzure, kind: str,
@@ -1051,6 +1050,19 @@ def _place_tablespace(server: _Server, fake: FakeS3 | FakeAzure, kind: str,
     else:
         _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
                        f"s3://bucket/{prefix}")
+
+
+def _restarted(datadir: Path, kind: str) -> _Server:
+    server = _Server(datadir)
+    if kind == "downloaded":
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("SET GLOBAL force_download = true")
+        except BaseException:
+            server.stop()
+            raise
+    return server
 
 
 def _stored(fake: FakeS3 | FakeAzure, prefix: str) -> dict:
@@ -1077,7 +1089,7 @@ def test_a_restart_opens_its_index_files_without_a_head(tmp_path: Path, checkpoi
             server.stop()
         with fake.lock:
             fake.requests.clear()
-        again = _Server(datadir)
+        again = _restarted(datadir, kind)
         try:
             assert again.wait_ready(), again.output()
             assert _matches(again) == [1]
@@ -1106,7 +1118,7 @@ def test_a_restart_reads_objects_restored_with_new_tags(tmp_path: Path, kind: st
             for obj in stored.values():
                 obj.etag = obj.etag[:-1] + '-restored"'
                 obj.modified += 1
-        again = _Server(datadir)
+        again = _restarted(datadir, kind)
         try:
             assert again.wait_ready(), again.output()
             assert _matches(again) == [1]
@@ -1127,7 +1139,7 @@ def test_a_restart_refuses_an_object_replaced_after_it_was_read(tmp_path: Path,
             _create_index(server)
         finally:
             server.stop()
-        again = _Server(datadir)
+        again = _restarted(datadir, kind)
         try:
             assert again.wait_ready(), again.output()
             assert _matches(again) == [1]
@@ -1138,10 +1150,14 @@ def test_a_restart_refuses_an_object_replaced_after_it_was_read(tmp_path: Path,
             with again.connect() as conn:
                 conn.execute("SET GLOBAL enable_external_file_cache = false")
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
-                with pytest.raises(psycopg.Error,
-                                   match="changed after it was opened|was initially|do not match"):
-                    conn.execute(
-                        "SELECT id FROM docs_body WHERE body @@ 'fox'").fetchall()
+                query = "SELECT id FROM docs_body WHERE body @@ 'fox'"
+                if kind == "downloaded":
+                    assert conn.execute(query).fetchall() == [(1,)]
+                else:
+                    with pytest.raises(
+                            psycopg.Error,
+                            match="changed after it was opened|was initially|do not match"):
+                        conn.execute(query).fetchall()
         finally:
             again.stop()
 

@@ -1,37 +1,41 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test casting from varchar to decimal (exponents)
 
 # standard exponents
+# serened's DECIMAL without a width is DECIMAL(38,10), as its docs say; DuckDB's is DECIMAL(18,3)
 query
 SELECT '1e3'::DECIMAL, '1e-1'::DECIMAL, '.1e3'::DECIMAL, '0.1e3'::DECIMAL
 ----
-1000.000	0.100	100.000	100.000
+1000.0000000000	0.1000000000	100.0000000000	100.0000000000
 
 # negative numbers
+# as above
 query
 SELECT '-1e3'::DECIMAL, '-0.1e3'::DECIMAL, '-.1e-1'::DECIMAL, '-0.1e-1'::DECIMAL
 ----
--1000.000	-100.000	-0.010	-0.010
+-1000.0000000000	-100.0000000000	-0.0100000000	-0.0100000000
 
 # zero
+# as above
 query
 SELECT '0e1'::DECIMAL, '-0e1'::DECIMAL, '00000e1'::DECIMAL, '-00000e1'::DECIMAL
 ----
-0.000	0.000	0.000	0.000
+0.0000000000	0.0000000000	0.0000000000	0.0000000000
 
 # not enough precision: just truncated to 0
+# as above
 query
 SELECT '1e-100'::DECIMAL
 ----
-0.000
+0.0000000000
 
 # large negative exponent
+# as above
 query
 SELECT '1e-9999'::DECIMAL
 ----
-0.000
+0.0000000000
 
 # different decimal precisions
 query
@@ -216,15 +220,17 @@ SELECT '5.5e-5'::DECIMAL(18,4)
 0.0001
 
 # default DECIMAL precision (18,3) with large negative exponent
+# as above
 query
 SELECT '5.5e-10'::DECIMAL
 ----
-0.000
+0.0000000006
 
+# as above
 query
 SELECT '9.9e-10'::DECIMAL
 ----
-0.000
+0.0000000010
 
 # large negative exponent with varying DECIMAL scales
 query

@@ -1,13 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Cast BLOB values
 
 # BLOB to VARCHAR -> CastFromBlob, it always results in a hex representation
+# serened casts a BYTEA to text in PostgreSQL's hex format
 query
 SELECT 'a'::BYTEA::VARCHAR
 ----
-a
+\\x61
 
 # VARCHAR to BLOB -> CastToBlob
 query
@@ -22,10 +22,11 @@ SELECT from_hex('2000FF')::BYTEA
 \\x2000ff
 
 # CastFromBlob with hex string
+# as above
 query
 SELECT from_hex('2000FF')::BLOB::VARCHAR
 ----
- \\x00\\xFF
+\\x2000ff
 
 # CastFromBlob and after CastToBlob with hex string
 query
@@ -34,14 +35,16 @@ SELECT from_hex('2000FF')::BLOB::VARCHAR::BLOB
 \\x2000ff
 
 # CastFromBlob -> CastToBlob -> CastFromBlob with hex string
+# as above
 query
 SELECT from_hex('2000FF')::BLOB::VARCHAR::BLOB::VARCHAR
 ----
- \\x00\\xFF
+\\x2000ff
 
 # CastToBlob -> CastFromBlob -> CastToBlob with hex string
+# serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits, so the string is written that way
 query
-SELECT '\x20\x00\xFF'::VARCHAR::BLOB::VARCHAR::BLOB
+SELECT '\x2000FF'::VARCHAR::BLOB::VARCHAR::BLOB
 ----
 \\x2000ff
 

@@ -1,13 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test WHERE clause with structs of lists
 
+# the columns name DuckDB's default width, DECIMAL(18,3): serened's DECIMAL without one is DECIMAL(38,10), as its docs say
 statement ok
 create table t1 (
 	id int,
 	k integer[],
-	v decimal[]
+	v decimal(18,3)[]
 );
 
 statement ok
@@ -25,8 +25,9 @@ SELECT * FROM (VALUES
 	(9, [37,38,39,40], [37.0, 38.0, 39.0, 40.0])
 )
 
+# as above
 statement ok
-create table t2 (id int, v_map struct(key integer[], val decimal[]), k integer[]);
+create table t2 (id int, v_map struct(key integer[], val decimal(18,3)[]), k integer[]);
 
 statement ok
 insert into t2 select id, {'key': k, 'val': v}, k from t1;

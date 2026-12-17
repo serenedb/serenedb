@@ -20,12 +20,14 @@
 
 #include "catalog/database_directory.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <filesystem>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_system.hpp>
@@ -106,6 +108,17 @@ std::string_view LocationOf(std::string_view store) {
   absl::ConsumeSuffix(&store, kStoreDir);
   absl::ConsumeSuffix(&store, "/");
   return store;
+}
+
+bool SameLocation(const std::string& lhs, const std::string& rhs) {
+  if (lhs == rhs) {
+    return true;
+  }
+  if (duckdb::Path::IsRemote(lhs) || duckdb::Path::IsRemote(rhs)) {
+    return false;
+  }
+  std::error_code ec;
+  return std::filesystem::equivalent(lhs, rhs, ec);
 }
 
 bool ReleaseIfEmpty(Ownership& owners, const std::string& location) noexcept
@@ -342,7 +355,11 @@ bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
     const auto& location = it->first;
     try {
       const auto owner = fs.JoinPath(location, kOwnerFile);
-      if (live.contains(location) || !fs.FileExists(owner) ||
+      if (absl::c_any_of(live,
+                         [&](const std::string& claimed) {
+                           return SameLocation(claimed, location);
+                         }) ||
+          !fs.FileExists(owner) ||
           irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) !=
             self) {
         owners.Forget(it++);

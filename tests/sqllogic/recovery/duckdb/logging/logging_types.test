@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
@@ -8,11 +7,16 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
+
 statement ok
 CALL enable_logging('FileSystem');
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-copy (select 1 as a) to '${__TEST_DIR__}/par.csv'
+copy (select 1 as a) to '${__TEST_DIR__}/par.csv' (HEADER)
 
 statement ok
 FROM '${__TEST_DIR__}/par.csv'

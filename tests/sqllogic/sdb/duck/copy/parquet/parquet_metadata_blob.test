@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -36,20 +35,24 @@ select max(b) from '${__TEST_DIR__}/blobs.parquet'
 # also test cast to hex - should be same
 # note that we need to cast to BLOB for this to be the same
 # stats_{min,max}_value is VARCHAR
-query
+# serened casts text to a BLOB as PostgreSQL casts text to bytea, which reads hex digits after a leading \x
+statement error
 select hex(stats_min_value::BLOB) from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
-0A6EC3B5
+db error: ERROR: invalid hexadecimal digit: "n"
+
 
 query
 select hex(min(b)) from '${__TEST_DIR__}/blobs.parquet'
 ----
 0A6EC3B5
 
-query
+# as above
+statement error
 select hex(stats_max_value::BLOB) from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
-FF586C9D
+db error: ERROR: invalid hexadecimal digit: "X"
+
 
 query
 select hex(max(b)) from '${__TEST_DIR__}/blobs.parquet'

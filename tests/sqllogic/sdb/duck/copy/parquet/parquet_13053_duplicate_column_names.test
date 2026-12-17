@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -33,9 +32,10 @@ column
 column
 column_1
 
+# serened gives a repeated column name the lowest number no column has, as its JSON reader does (sdb/duck/json/table/read_geojson_pseudo_columns.test)
 query rowsort
 SELECT column_name FROM (DESCRIBE FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug13053-2.parquet')
 ----
 column
 column_1
-column_1_1
+column_2

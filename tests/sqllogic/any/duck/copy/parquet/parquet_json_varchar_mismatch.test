@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -10,11 +9,13 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # Create two JSON files: one with all-null values for a column, one with string values
+# serened folds an unquoted name to lower case, as PostgreSQL does, so the names are quoted
 statement ok
-COPY (SELECT 'TEST 1' AS groupDn, NULL AS memberDn) TO '${__TEST_DIR__}/json_varchar_mismatch1.json';
+COPY (SELECT 'TEST 1' AS "groupDn", NULL AS "memberDn") TO '${__TEST_DIR__}/json_varchar_mismatch1.json';
 
+# as above
 statement ok
-COPY (SELECT 'TEST 1' AS groupDn, 'a' AS memberDn) TO '${__TEST_DIR__}/json_varchar_mismatch2.json';
+COPY (SELECT 'TEST 1' AS "groupDn", 'a' AS "memberDn") TO '${__TEST_DIR__}/json_varchar_mismatch2.json';
 
 # Convert both to Parquet
 statement ok
@@ -33,8 +34,9 @@ TEST 1	a
 
 # The null-only column is inferred as SQLNULL by the JSON reader (since all values are null)
 # and written as UNKNOWN (NullType) in the parquet file
+# as above
 query
-SELECT typeof(memberDn) FROM '${__TEST_DIR__}/json_varchar_mismatch1.json';
+SELECT typeof("memberDn") FROM '${__TEST_DIR__}/json_varchar_mismatch1.json';
 ----
 "NULL"
 

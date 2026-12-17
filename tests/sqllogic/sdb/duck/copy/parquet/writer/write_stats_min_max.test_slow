@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -85,21 +84,57 @@ INSERT INTO tbl SELECT max FROM ${type}_limits
 statement ok
 COPY tbl TO '${__TEST_DIR__}/${type}_stats.parquet' (FORMAT PARQUET);
 
+skipif type=blob
 query
 SELECT stats_min_value::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT min FROM ${type}_limits
 ----
 
+# serened casts text to a BLOB as PostgreSQL casts text to bytea, which reads hex digits after a leading \x
+onlyif type=blob
+statement error
+SELECT stats_min_value::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT min FROM ${type}_limits
+----
+db error: ERROR: invalid hexadecimal digit: "h"
+
+
+skipif type=blob
 query
 SELECT stats_max_value::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT max FROM ${type}_limits
 ----
 
+# as above
+onlyif type=blob
+statement error
+SELECT stats_max_value::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT max FROM ${type}_limits
+----
+db error: ERROR: invalid hexadecimal digit: "l"
+
+
+skipif type=blob
 query
 SELECT stats_min::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT min FROM ${type}_limits
 ----
 
+# as above
+onlyif type=blob
+statement error
+SELECT stats_min::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT min FROM ${type}_limits
+----
+db error: ERROR: invalid hexadecimal digit: "h"
+
+
+skipif type=blob
 query
 SELECT stats_max::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT max FROM ${type}_limits
 ----
+
+# as above
+onlyif type=blob
+statement error
+SELECT stats_max::${type} FROM parquet_metadata('${__TEST_DIR__}/${type}_stats.parquet') EXCEPT SELECT max FROM ${type}_limits
+----
+db error: ERROR: invalid hexadecimal digit: "l"
+
 
 statement ok
 DROP TABLE tbl

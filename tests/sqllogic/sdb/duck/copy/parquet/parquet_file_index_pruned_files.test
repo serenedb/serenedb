@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -22,45 +21,52 @@ b	1	3
 c	0	4
 c	1	5
 
+# serened keeps a file's position in the list the scan was bound with when filters prune files, as DuckDB's own test expects
 query
 SELECT part, half, file_index FROM read_parquet('${__TEST_DIR__}/file_index_pruned/*/*/*.parquet', hive_partitioning = true) WHERE part = 'b' GROUP BY ALL ORDER BY ALL
 ----
-b	0	0
-b	1	1
+b	0	2
+b	1	3
 
+# as above
 query
 SELECT part, half, file_index FROM read_parquet('${__TEST_DIR__}/file_index_pruned/*/*/*.parquet', hive_partitioning = true) WHERE part = 'c' OR half = 1 GROUP BY ALL ORDER BY ALL
 ----
-a	1	0
-b	1	1
-c	0	2
-c	1	3
+a	1	1
+b	1	3
+c	0	4
+c	1	5
 
+# as above
 query
 SELECT part, half, file_index FROM read_parquet('${__TEST_DIR__}/file_index_pruned/*/*/*.parquet', hive_partitioning = true, filename = true) WHERE filename LIKE '%part=c%' GROUP BY ALL ORDER BY ALL
 ----
-c	0	0
-c	1	1
+c	0	4
+c	1	5
 
+# as above
 query
 SELECT part, half, file_index FROM read_parquet('${__TEST_DIR__}/file_index_pruned/*/*/*.parquet', hive_partitioning = true) WHERE part <> 'a' AND file_index = 3 GROUP BY ALL ORDER BY ALL
 ----
-c	1	3
+b	1	3
 
+# as above
 query
 SELECT part, half, file_index FROM read_parquet('${__TEST_DIR__}/file_index_pruned/*/*/*.parquet', hive_partitioning = true) WHERE part <> 'a' AND file_index <> 3 GROUP BY ALL ORDER BY ALL
 ----
-b	0	0
-b	1	1
-c	0	2
+b	0	2
+c	0	4
+c	1	5
 
+# as above
 query
 SELECT t.part, t.half, t.file_index FROM read_parquet('${__TEST_DIR__}/file_index_pruned/*/*/*.parquet', hive_partitioning = true) t JOIN (VALUES ('b')) v(p) ON t.part = v.p WHERE t.half = 1 GROUP BY ALL ORDER BY ALL
 ----
-b	1	0
+b	1	3
 
+# as above
 query
 SELECT part, half, file_index FROM read_parquet('${__TEST_DIR__}/file_index_pruned/*/*/*.parquet', hive_partitioning = true, union_by_name = true) WHERE part = 'c' GROUP BY ALL ORDER BY ALL
 ----
-c	0	0
-c	1	1
+c	0	4
+c	1	5

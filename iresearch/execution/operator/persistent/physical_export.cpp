@@ -255,7 +255,8 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 				}
 			}
 		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
-			PhysicalExport::QualifyUserTypes(create_info->Cast<CreateTypeInfo>().type, user_types, true);
+			auto &type_info = create_info->Cast<CreateTypeInfo>();
+			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
 		} else if (create_info->type == CatalogType::MACRO_ENTRY ||
 		           create_info->type == CatalogType::TABLE_MACRO_ENTRY) {
 			for (auto &macro : create_info->Cast<CreateMacroInfo>().macros) {

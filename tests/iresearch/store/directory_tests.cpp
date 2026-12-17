@@ -4220,7 +4220,9 @@ TEST_P(DirectoryTestCase, large_writes_between_buffered_bytes_round_trip) {
     ASSERT_EQ(written.size(), out->Position());
   }
   EXPECT_EQ(static_cast<uint32_t>(crc), out->Checksum());
-  const auto in_file = irs::format_utils::CloseOutput(*out);
+  out->Close();
+  const auto in_file =
+    out->fs.OpenInputFile(out->path, duckdb::MappedFileAccess::RANDOM);
   ASSERT_EQ(written.size(), in_file->GetSize());
   duckdb::InputFileReader in{*in_file};
   std::vector<irs::byte_type> read(written.size());
@@ -4261,7 +4263,9 @@ TEST_P(DirectoryTestCase, closed_output_reads_what_was_written) {
   auto out = _dir->Create("finish");
   ASSERT_FALSE(!out);
   out->WriteData(data.data(), data.size());
-  const auto in_file = irs::format_utils::CloseOutput(*out);
+  out->Close();
+  const auto in_file =
+    out->fs.OpenInputFile(out->path, duckdb::MappedFileAccess::RANDOM);
   ASSERT_EQ(data.size(), in_file->GetSize());
   duckdb::InputFileReader in{*in_file};
   std::vector<irs::byte_type> read(data.size());

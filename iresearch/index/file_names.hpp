@@ -76,7 +76,7 @@ struct SegmentFiles {
   const std::string& Tag(uint8_t kind) const noexcept {
     return tags[KindIndex(kind)];
   }
-  void Add(uint8_t kind, uint64_t file, uint64_t size, std::string tag = {}) {
+  void Add(uint8_t kind, uint64_t file, uint64_t size, std::string tag) {
     kinds |= kind;
     ids[KindIndex(kind)] = file;
     sizes[KindIndex(kind)] = size;

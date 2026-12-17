@@ -129,7 +129,7 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
 
 std::shared_ptr<duckdb::InputFile> OpenInput(
   duckdb::FileSystem& fs, std::string_view root, std::string_view name,
-  uint64_t size, duckdb::MappedFileAccess access, std::string_view tag) {
+  uint64_t size, std::string_view tag, duckdb::MappedFileAccess access) {
   if (size == 0) {
     return nullptr;
   }
@@ -154,12 +154,6 @@ std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
     OpenOutput(tracker.Fs(), tracker.Root(), FileName(tracker.Name(), kind));
   tracker.Add(kind);
   return out;
-}
-
-std::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out) {
-  out.Close();
-  return out.fs.OpenInputFile(out.path, duckdb::MappedFileAccess::RANDOM);
 }
 
 std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out,

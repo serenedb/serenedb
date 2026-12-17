@@ -37,6 +37,20 @@ SELECT id FROM logs_idx WHERE content->>'host' @@ ts_like('server-02') ORDER BY 
 id
 2
 
+query
+EXPLAIN (FORMAT compact) SELECT id FROM (SELECT id, content->>'host' AS host FROM logs_idx) s WHERE host = 'server-01';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: logs_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: "(\\"content\\" ->> 'host')(string)"; Value: server-01}
+
+query
+SELECT id FROM (SELECT id, content->>'host' AS host FROM logs_idx) s WHERE host = 'server-01';
+----
+id
+1
+
 # Multiple paths on the same column.
 statement ok
 CREATE TABLE evts (id INTEGER PRIMARY KEY, content JSON);

@@ -397,7 +397,7 @@ public:
 				window = appender->Window();
 				return window;
 			} catch (const irs::SqlException &ex) {
-				if (ex.Error().errcode != ERRCODE_OUT_OF_MEMORY) {
+				if (ERRCODE_TO_CATEGORY(ex.Error().errcode) != ERRCODE_INSUFFICIENT_RESOURCES) {
 					throw;
 				}
 				appender->Abandon();

@@ -1,6 +1,8 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -26,6 +28,9 @@ FunctionUnbindInput::~FunctionUnbindInput() {
 }
 
 void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex) {
+	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
+		throw;
+	}
 	ErrorData error(ex);
 	if (!Exception::IsExecutionError(error.Code())) {
 		throw;

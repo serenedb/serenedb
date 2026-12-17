@@ -228,7 +228,7 @@ void GroupedAggregateHashTable::DestroyStates(RowOperationsState &row_state, Tup
 				} while (iterator.Next());
 			}
 		} catch (const irs::SqlException &ex) {
-			if (ex.Error().errcode != ERRCODE_OUT_OF_MEMORY) {
+			if (ERRCODE_TO_CATEGORY(ex.Error().errcode) != ERRCODE_INSUFFICIENT_RESOURCES) {
 				throw;
 			}
 		} catch (const IOException &) {
@@ -1507,7 +1507,7 @@ void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optiona
 					                             fm_state.scan_state.chunk_state.row_locations);
 				}
 			} catch (const irs::SqlException &ex) {
-				if (ex.Error().errcode != ERRCODE_OUT_OF_MEMORY) {
+				if (ERRCODE_TO_CATEGORY(ex.Error().errcode) != ERRCODE_INSUFFICIENT_RESOURCES) {
 					throw;
 				}
 			} catch (const IOException &) {

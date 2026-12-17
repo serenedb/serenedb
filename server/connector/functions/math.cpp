@@ -436,6 +436,28 @@ bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
          duckdb::TryAddOperator::Operation(micros, stride.micros, micros);
 }
 
+std::unique_ptr<duckdb::FunctionData> BindDateBin(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto stride = input.TryGetConstant(0);
+  const auto origin = input.TryGetConstant(2);
+  const auto valid_stride = [&] {
+    if (stride->IsNull()) {
+      return true;
+    }
+    const auto value = stride->GetValue<duckdb::interval_t>();
+    int64_t micros = 0;
+    return value.months == 0 && TryStrideMicros(value, micros) && micros > 0;
+  };
+  const auto valid_origin = [&] {
+    return origin->IsNull() ||
+           duckdb::Value::IsFinite(origin->GetValue<duckdb::timestamp_t>());
+  };
+  if (!stride || !origin || !valid_stride() || !valid_origin()) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return nullptr;
+}
+
 // date_bin(stride, source, origin) -> timestamp
 void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
@@ -1269,8 +1291,8 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       {duckdb::LogicalType::INTERVAL, duckdb::LogicalType::TIMESTAMP,
        duckdb::LogicalType::TIMESTAMP},
       duckdb::LogicalType::TIMESTAMP,
-      DateBinFunction};
-    func.SetFallible();
+      DateBinFunction,
+      BindDateBin};
     func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
     loader.AddFunction(func);
   }

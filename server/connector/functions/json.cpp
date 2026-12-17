@@ -427,7 +427,6 @@ duckdb::ScalarFunction MakeExtractFunction(
   if (special_nulls) {
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   }
-  function.SetFallible();
   return function;
 }
 
@@ -1780,9 +1779,8 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   loader.AddFunction(MakeExtractFunction<kText, PathArgs::List>(
     "pg_json_extract_path_text", {JSON, texts}));
 
-  duckdb::ScalarFunction jsonin{"jsonin", {VARCHAR}, JSON, JsonInFunction};
-  jsonin.SetFallible();
-  loader.AddFunction(std::move(jsonin));
+  loader.AddFunction(
+    duckdb::ScalarFunction{"jsonin", {VARCHAR}, JSON, JsonInFunction});
 
   loader.AddFunction(duckdb::ScalarFunction{"json_typeof",
                                             {JSON},

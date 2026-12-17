@@ -178,10 +178,8 @@ void RegisterScorerFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::ScalarFunction({LT::BIGINT}, LT::VARIANT(), ScorerStubFn));
   loader.AddFunction(std::move(explain));
   duckdb::ScalarFunctionSet explain_json{duckdb::Identifier{kExplainJson}};
-  duckdb::ScalarFunction explain_json_function{
-    {LT::VARIANT()}, LT::JSON(), ExplainJsonFunction};
-  explain_json_function.SetFallible();
-  explain_json.AddFunction(std::move(explain_json_function));
+  explain_json.AddFunction(
+    duckdb::ScalarFunction({LT::VARIANT()}, LT::JSON(), ExplainJsonFunction));
   loader.AddFunction(std::move(explain_json));
 }
 

@@ -157,6 +157,8 @@ class BinaryRanges {
     return _ranges->MaxThreads(context);
   }
 
+  duckdb::idx_t InitialThreads() const { return _ranges->InitialThreads(); }
+
   std::unique_ptr<duckdb::RowLookup> Lookup() const {
     return std::make_unique<duckdb::RowLookup>(*_ranges);
   }
@@ -276,7 +278,7 @@ class BinaryRanges {
     duckdb::optional_ptr<duckdb::TableFunctionInput> input) {
     if (!scan.intake) {
       scan.intake.emplace(Window(scan));
-      if (!scan.intake->ReadViews(range, _stream_bytes, scan.views)) {
+      if (!scan.intake->ReadViews(range, _stream_bytes, scan.views, input)) {
         scan.intake.reset();
         return duckdb::RowTurn::ENDED;
       }
@@ -485,6 +487,10 @@ struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
       ranges{std::move(ranges_p)} {}
 
   duckdb::idx_t MaxThreads() const final { return max_threads; }
+
+  duckdb::idx_t InitialThreads() const final {
+    return ranges->InitialThreads();
+  }
 
   irs::pg::CopyInTarget target;
   duckdb::idx_t max_threads;

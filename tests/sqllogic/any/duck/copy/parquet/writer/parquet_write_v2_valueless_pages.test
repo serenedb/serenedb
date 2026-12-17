@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+# description: V2 pages without dictionaries that hold only NULLs write empty delta and byte-stream-split pages that read back
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (
+	SELECT CASE WHEN i < 2048 THEN NULL ELSE i END i,
+	       CASE WHEN i < 2048 THEN NULL ELSE i::DOUBLE / 4 END d,
+	       CASE WHEN i < 2048 THEN NULL ELSE i::FLOAT / 4 END f,
+	       CASE WHEN i < 2048 THEN NULL ELSE 's' || i END s
+	FROM range(4096) t(i)
+) TO '${__TEST_DIR__}/v2_valueless.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, PARQUET_VERSION V2, DICTIONARY_SIZE_LIMIT 0)
+
+query
+SELECT row_group_id, path_in_schema, encodings, stats_null_count
+FROM parquet_metadata('${__TEST_DIR__}/v2_valueless.parquet')
+ORDER BY ALL
+----
+0	d	BYTE_STREAM_SPLIT	2048
+0	f	BYTE_STREAM_SPLIT	2048
+0	i	DELTA_BINARY_PACKED	2048
+0	s	DELTA_LENGTH_BYTE_ARRAY	2048
+1	d	BYTE_STREAM_SPLIT	0
+1	f	BYTE_STREAM_SPLIT	0
+1	i	DELTA_BINARY_PACKED	0
+1	s	DELTA_LENGTH_BYTE_ARRAY	0
+
+query
+SELECT count(*), count(i), sum(i), count(d), sum(d), count(f), sum(f), count(s), min(s), max(s)
+FROM '${__TEST_DIR__}/v2_valueless.parquet'
+----
+4096	2048	6290432	2048	1572608	2048	1572608	2048	s2048	s4095
+
+query
+SELECT i, d, f, s FROM '${__TEST_DIR__}/v2_valueless.parquet' WHERE i IS NULL LIMIT 2
+----
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL

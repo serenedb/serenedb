@@ -644,6 +644,11 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(ClientContext &context, c
 	                                                                                   *global_state.global_state);
 }
 
+idx_t TableFunctionMultiFileWrapper::InitialThreads(const MultiFileGlobalState &global_state) {
+	const auto state = global_state.readers[0]->reader->Cast<TableFunctionFileReader>().GetFunctionState();
+	return state ? state->InitialThreads() : NumericLimits<idx_t>::Maximum();
+}
+
 void TableFunctionMultiFileWrapper::CombineSchemas(ClientContext &context,
                                                    const std::vector<std::shared_ptr<BaseUnionData>> &union_data,
                                                    bool union_by_name, std::vector<LogicalType> &return_types,

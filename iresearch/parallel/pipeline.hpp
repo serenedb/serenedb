@@ -57,6 +57,8 @@ public:
 		return "PipelineTask";
 	}
 
+	bool Spawn() override;
+
 public:
 	TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override;
 };
@@ -205,6 +207,8 @@ public:
 	//! Updates the batch index of a pipeline (and returns the new minimum batch index)
 	idx_t UpdateBatchIndex(idx_t old_index, idx_t new_index);
 
+	bool Spawn(const std::shared_ptr<Event> &event);
+
 	void StopClaiming(idx_t last_batch = 0);
 
 private:
@@ -218,6 +222,8 @@ private:
 	std::atomic<bool> initialized;
 	//! The number of tasks the pipeline was last scheduled with, 0 before it was scheduled
 	std::atomic<idx_t> scheduled_threads;
+	std::atomic<idx_t> launched_tasks = 0;
+	idx_t task_limit = 0;
 	//! The source of this pipeline
 	optional_ptr<PhysicalOperator> source;
 	//! The chain of intermediate operators

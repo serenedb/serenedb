@@ -68,7 +68,9 @@ PipelineExecutor::PipelineExecutor(ClientContext &context_p, Pipeline &pipeline_
 			FinishProcessing();
 		}
 	}
-	InitializeChunk(final_chunk);
+	if (pipeline.operators.empty()) {
+		InitializeChunk(final_chunk);
+	}
 }
 
 void PipelineExecutor::InitializeOperators() {
@@ -86,6 +88,7 @@ void PipelineExecutor::InitializeOperators() {
 		}
 		intermediate_states.push_back(pipeline.operators[i].get().GetOperatorState(context));
 	}
+	InitializeChunk(final_chunk);
 }
 
 void PipelineExecutor::Reset() {

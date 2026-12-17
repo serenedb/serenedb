@@ -52,6 +52,10 @@ public:
 		return "UnnamedTask";
 	}
 
+	virtual bool Spawn() {
+		return false;
+	}
+
 public:
 	optional_ptr<ProducerToken> token;
 	bool blocking = false;

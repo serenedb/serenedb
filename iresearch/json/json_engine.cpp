@@ -751,7 +751,7 @@ void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
 	if (ranges.Intake()) {
 		if (!intake) {
 			intake.emplace(window);
-			if (!intake->Read(unit, global.stream_bytes)) {
+			if (!intake->Read(unit, global.stream_bytes, input)) {
 				intake.reset();
 				claimed = false;
 				return;

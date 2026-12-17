@@ -234,6 +234,7 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 	idx_t first_unopened = 0;
 
 	idx_t max_threads = 1;
+	idx_t initial_threads = NumericLimits<idx_t>::Maximum();
 	std::vector<idx_t> projection_ids;
 	std::vector<LogicalType> scanned_types;
 	std::vector<ColumnIndex> column_indexes;
@@ -250,6 +251,10 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 
 	idx_t MaxThreads() const override {
 		return max_threads;
+	}
+
+	idx_t InitialThreads() const override {
+		return initial_threads;
 	}
 
 	bool CanRemoveColumns() const {

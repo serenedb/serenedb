@@ -56,12 +56,18 @@ const std::vector<std::reference_wrapper<Event>> &Event::GetParentsVerification(
 
 void Event::FinishTask() {
 	D_ASSERT(finished_tasks.load() < total_tasks.load());
-	idx_t current_tasks = total_tasks;
-	idx_t current_finished = ++finished_tasks;
+	const idx_t current_finished = ++finished_tasks;
+	const idx_t current_tasks = total_tasks;
 	D_ASSERT(current_finished <= current_tasks);
 	if (current_finished == current_tasks) {
 		Finish();
 	}
+}
+
+void Event::AddTask(std::shared_ptr<Task> task) {
+	D_ASSERT(finished_tasks.load() < total_tasks.load());
+	++total_tasks;
+	TaskScheduler::GetScheduler(executor.context).ScheduleConcurrentTask(executor.GetToken(), std::move(task));
 }
 
 ClientContext &Event::GetClientContext() {

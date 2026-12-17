@@ -78,13 +78,17 @@ public:
 		}
 		return *this;
 	}
+	MultiFileColumnDefinition(MultiFileColumnDefinition &&other) noexcept = default;
+	MultiFileColumnDefinition &operator=(MultiFileColumnDefinition &&other) noexcept = default;
 
 public:
 	static MultiFileColumnDefinition CreateFromNameAndType(const Identifier &name, const LogicalType &type) {
 		MultiFileColumnDefinition result(name, type);
 		if (type.id() == LogicalTypeId::STRUCT) {
 			// recursively create for children
-			for (auto &child_entry : StructType::GetChildTypes(type)) {
+			auto &child_types = StructType::GetChildTypes(type);
+			result.children.reserve(child_types.size());
+			for (auto &child_entry : child_types) {
 				result.children.push_back(CreateFromNameAndType(child_entry.first, child_entry.second));
 			}
 		}
@@ -95,6 +99,7 @@ public:
 	                                                                  const std::vector<LogicalType> &types) {
 		std::vector<MultiFileColumnDefinition> columns;
 		D_ASSERT(names.size() == types.size());
+		columns.reserve(names.size());
 		for (idx_t i = 0; i < names.size(); i++) {
 			auto &name = names[i];
 			auto &type = types[i];
@@ -107,6 +112,8 @@ public:
 	                                 std::vector<LogicalType> &types) {
 		D_ASSERT(names.empty());
 		D_ASSERT(types.empty());
+		names.reserve(columns.size());
+		types.reserve(columns.size());
 		for (auto &column : columns) {
 			names.push_back(column.name.GetIdentifierName());
 			types.push_back(column.type);
@@ -352,6 +359,9 @@ public:
 	template <typename... Args>
 	void emplace_back(Args &&...args) {
 		column_ids.emplace_back(std::forward<Args>(args)...);
+	}
+	void reserve(idx_t size) { // NOLINT: matching name of std
+		column_ids.reserve(size);
 	}
 	const T &operator[](MultiFileLocalIndex index) {
 		return column_ids[index.index];

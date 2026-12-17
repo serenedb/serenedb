@@ -181,7 +181,7 @@ public:
 
 	bool Claim(idx_t &range);
 	bool ClaimRead(idx_t range, idx_t &from);
-	void PassRead(idx_t to);
+	void PassRead(idx_t to, bool idle, optional_ptr<TableFunctionInput> input);
 	bool Idle(idx_t range, idx_t read_to) const;
 	bool ClaimCut(idx_t range, RowClaim &claim);
 	void Cut(idx_t end, std::shared_ptr<RowBytes> rest, idx_t read_to, CSVState origin, idx_t line_end);
@@ -208,6 +208,7 @@ public:
 		return range_count.load(std::memory_order_acquire);
 	}
 	idx_t MaxThreads(ClientContext &context) const;
+	idx_t InitialThreads() const;
 	bool Intake() const {
 		return intake;
 	}
@@ -264,6 +265,7 @@ private:
 	};
 
 	bool Parks(const TableFunctionInput &input) const;
+	bool Readable(idx_t offset) const;
 	void Layout(idx_t range_bytes);
 	void ViewMemory();
 	void PassCut(idx_t end, std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, CSVState origin,
@@ -382,8 +384,9 @@ public:
 	RowIntake(const RowIntake &) = delete;
 	RowIntake &operator=(const RowIntake &) = delete;
 
-	bool Read(idx_t range, idx_t want, const std::function<void(const std::vector<RowView> &)> &read = nullptr);
-	bool ReadViews(idx_t range, idx_t want, std::vector<RowView> &views);
+	bool Read(idx_t range, idx_t want, optional_ptr<TableFunctionInput> input,
+	          const std::function<void(const std::vector<RowView> &)> &read = nullptr);
+	bool ReadViews(idx_t range, idx_t want, std::vector<RowView> &views, optional_ptr<TableFunctionInput> input);
 	RowTurn Claim(optional_ptr<TableFunctionInput> input);
 	RowTurn ClaimTurn(optional_ptr<TableFunctionInput> input);
 	void Cut(idx_t end, CSVState origin = CSVState::RECORD_SEPARATOR, idx_t line_end = DConstants::INVALID_INDEX);
@@ -474,7 +477,8 @@ public:
 	explicit RowRangeReader(RowRanges &ranges);
 
 	void Start(idx_t range, bool extract, bool release, bool validate_count_utf8);
-	bool ReadIntake(idx_t range, bool extract, bool release, bool validate_count_utf8);
+	bool ReadIntake(idx_t range, bool extract, bool release, bool validate_count_utf8,
+	                optional_ptr<TableFunctionInput> input);
 	RowTurn ClaimIntake(optional_ptr<TableFunctionInput> input);
 	void Adopt(std::shared_ptr<RowBytes> bytes, const RowCursor &cursor);
 	RowReadResult Advance(idx_t want);

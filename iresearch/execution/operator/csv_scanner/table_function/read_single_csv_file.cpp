@@ -40,6 +40,10 @@ public:
 		return max_threads;
 	}
 
+	idx_t InitialThreads() const override {
+		return scan ? scan->ranges->InitialThreads() : NumericLimits<idx_t>::Maximum();
+	}
+
 public:
 	ClientContext &context;
 	const ReadSingleCSVFileData &csv_data;

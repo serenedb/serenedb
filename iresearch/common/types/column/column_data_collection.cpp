@@ -265,10 +265,9 @@ void ColumnDataCollection::InitializeAppend(ColumnDataAppendState &state) {
 		CreateSegment();
 	}
 	auto &segment = *segments.back();
-	if (segment.chunk_data.empty()) {
-		segment.AllocateNewChunk(state.current_chunk_state);
+	if (!segment.chunk_data.empty()) {
+		segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
 	}
-	segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
 }
 
 template <class T>
@@ -339,18 +338,20 @@ static void TemplatedColumnDataCopy(ColumnDataMetaData &meta_data, const Unified
 	idx_t remaining = count;
 	while (remaining > 0) {
 		auto &current_segment = segment.GetVectorData(current_index);
-		idx_t append_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE - current_segment.count, remaining);
+		const idx_t capacity = current_segment.capacity;
+		idx_t append_count = MinValue<idx_t>(capacity - current_segment.count, remaining);
 
 		auto base_ptr = segment.allocator->GetDataPointer(append_state.current_chunk_state, current_segment.block_id,
 		                                                  current_segment.offset);
-		auto validity_data = ColumnDataCollectionSegment::GetValidityPointerForWriting(base_ptr, OP::TypeSize());
+		auto validity_data =
+		    ColumnDataCollectionSegment::GetValidityPointerForWriting(base_ptr, OP::TypeSize(), capacity);
 
-		ValidityMask result_validity(validity_data, STANDARD_VECTOR_SIZE);
+		ValidityMask result_validity(validity_data, capacity);
 		if (current_segment.count == 0) {
 			// first time appending to this vector
 			// all data here is still uninitialized
 			// initialize the validity mask to set all to valid
-			result_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+			result_validity.SetAllValid(capacity);
 		}
 		if (source_data.validity.CannotHaveNull()) {
 			// Fast path: all valid
@@ -456,13 +457,14 @@ bool ColumnDataCopyCompressedStrings(ColumnDataMetaData &meta_data, const Vector
 	                                                        current_segment.offset);
 
 	// initialize validity mask
-	auto validity_data = ColumnDataCollectionSegment::GetValidityPointerForWriting(base_ptr, sizeof(string_t));
-	ValidityMask target_validity(validity_data, STANDARD_VECTOR_SIZE);
+	auto validity_data = ColumnDataCollectionSegment::GetValidityPointerForWriting(base_ptr, sizeof(string_t),
+	                                                                               current_segment.capacity);
+	ValidityMask target_validity(validity_data, current_segment.capacity);
 	if (current_segment.count == 0) {
 		// first time appending to this vector
 		// all data here is still uninitialized
 		// initialize the validity mask to set all to valid
-		target_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+		target_validity.SetAllValid(current_segment.capacity);
 	}
 
 	// now write the compressed data
@@ -641,8 +643,8 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData &meta_data, const UnifiedVector
 	auto block_size = meta_data.segment.allocator->GetBufferManager().GetBlockSize();
 	while (remaining > 0) {
 		// how many values fit in the current string vector
-		const auto vector_remaining =
-		    MinValue<idx_t>(STANDARD_VECTOR_SIZE - segment.GetVectorData(current_index).count, remaining);
+		const auto &vector_meta = segment.GetVectorData(current_index);
+		const auto vector_remaining = MinValue<idx_t>(vector_meta.capacity - vector_meta.count, remaining);
 
 		idx_t append_count = 0;
 		idx_t heap_size = 0;
@@ -674,13 +676,14 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData &meta_data, const UnifiedVector
 			auto &current_segment = segment.GetVectorData(current_index);
 			auto base_ptr = segment.allocator->GetDataPointer(append_state.current_chunk_state,
 			                                                  current_segment.block_id, current_segment.offset);
-			auto validity_data = ColumnDataCollectionSegment::GetValidityPointerForWriting(base_ptr, sizeof(string_t));
-			ValidityMask target_validity(validity_data, STANDARD_VECTOR_SIZE);
+			auto validity_data = ColumnDataCollectionSegment::GetValidityPointerForWriting(
+			    base_ptr, sizeof(string_t), current_segment.capacity);
+			ValidityMask target_validity(validity_data, current_segment.capacity);
 			if (current_segment.count == 0) {
 				// first time appending to this vector
 				// all data here is still uninitialized
 				// initialize the validity mask to set all to valid
-				target_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+				target_validity.SetAllValid(current_segment.capacity);
 			}
 
 			auto target_entries = reinterpret_cast<string_t *>(base_ptr);
@@ -973,25 +976,30 @@ void ColumnDataCollection::Append(ColumnDataAppendState &state, DataChunk &input
 
 	idx_t remaining = input.size();
 	while (remaining > 0) {
-		auto &chunk_data = segment.chunk_data.back();
-		idx_t append_amount = MinValue<idx_t>(remaining, STANDARD_VECTOR_SIZE - chunk_data.count);
-		if (append_amount > 0) {
-			idx_t offset = input.size() - remaining;
-			for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
-				ColumnDataMetaData meta_data(copy_functions[vector_idx], segment, state, chunk_data,
-				                             chunk_data.vector_data[vector_idx]);
-				copy_functions[vector_idx].function(meta_data, state.vector_data[vector_idx], input.data[vector_idx],
-				                                    offset, append_amount);
-			}
-			chunk_data.count += append_amount;
-		}
-		remaining -= append_amount;
-		if (remaining > 0) {
-			// more to do
-			// allocate a new chunk
-			segment.AllocateNewChunk(state.current_chunk_state);
+		const idx_t offset = input.size() - remaining;
+		if (segment.chunk_data.empty()) {
+			const idx_t capacity =
+			    count == 0 && offset == 0 ? MinValue<idx_t>(remaining, STANDARD_VECTOR_SIZE) : STANDARD_VECTOR_SIZE;
+			segment.AllocateNewChunk(state.current_chunk_state, capacity);
 			segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
+		} else if (segment.chunk_data.back().count == segment.chunk_data.back().capacity) {
+			if (segment.chunk_data.back().capacity < STANDARD_VECTOR_SIZE) {
+				segment.GrowChunk(segment.chunk_data.size() - 1, state.current_chunk_state);
+			} else {
+				segment.AllocateNewChunk(state.current_chunk_state, STANDARD_VECTOR_SIZE);
+				segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
+			}
 		}
+		auto &chunk_data = segment.chunk_data.back();
+		const idx_t append_amount = MinValue<idx_t>(remaining, chunk_data.capacity - chunk_data.count);
+		for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
+			ColumnDataMetaData meta_data(copy_functions[vector_idx], segment, state, chunk_data,
+			                             chunk_data.vector_data[vector_idx]);
+			copy_functions[vector_idx].function(meta_data, state.vector_data[vector_idx], input.data[vector_idx],
+			                                    offset, append_amount);
+		}
+		chunk_data.count += append_amount;
+		remaining -= append_amount;
 	}
 	segment.count += input.size();
 	count += input.size();

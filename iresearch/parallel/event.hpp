@@ -50,6 +50,7 @@ public:
 	void CompleteDependency();
 
 	void SetTasks(std::vector<std::shared_ptr<Task>> tasks);
+	void AddTask(std::shared_ptr<Task> task);
 
 	void InsertEvent(std::shared_ptr<Event> replacement_event);
 

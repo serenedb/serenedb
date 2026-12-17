@@ -1493,6 +1493,7 @@ public:
 		auto max_threads = bind_data.interface->MaxThreads(context, bind_data, *result, expand_result);
 		if (max_threads.IsValid()) {
 			result->max_threads = MinValue<idx_t>(result->max_threads, max_threads.GetIndex());
+			result->initial_threads = bind_data.interface->InitialThreads(*result);
 		}
 		if (result->one_row_files) {
 			result->shares_mapping = MappingIsPerScan(bind_data, *result);

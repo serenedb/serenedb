@@ -59,11 +59,12 @@ void CSVFileScan::InitializeFileNamesTypes() {
 		// This means that the columns from this file are irrelevant.
 		// just read the first column
 		file_types.emplace_back(LogicalType::VARCHAR);
-		projected_columns.insert(0);
 		projection_ids.emplace_back(0, 0);
 		return;
 	}
 
+	file_types.reserve(column_ids.size());
+	projection_ids.reserve(column_ids.size());
 	for (idx_t i = 0; i < column_ids.size(); i++) {
 		if (i == file_row_number_idx) {
 			file_types.emplace_back(LogicalType::BIGINT);
@@ -72,12 +73,7 @@ void CSVFileScan::InitializeFileNamesTypes() {
 		auto col_idx = MultiFileLocalIndex(i);
 		auto column_id = column_ids[col_idx];
 		file_types.emplace_back(types[column_id.GetId()]);
-		projected_columns.insert(column_id.GetId());
 		projection_ids.emplace_back(column_id.GetId(), col_idx);
-	}
-
-	if (column_ids.empty()) {
-		file_types = types;
 	}
 
 	// We need to be sure that our types are also following the cast_map
@@ -97,10 +93,11 @@ void CSVFileScan::InitializeFileNamesTypes() {
 	// We sort the types on the order of the parsed chunk
 	absl::c_sort(projection_ids);
 	std::vector<LogicalType> sorted_types;
+	sorted_types.reserve(projection_ids.size());
 	for (idx_t i = 0; i < projection_ids.size(); ++i) {
-		sorted_types.push_back(file_types[projection_ids[i].second]);
+		sorted_types.push_back(std::move(file_types[projection_ids[i].second]));
 	}
-	file_types = sorted_types;
+	file_types = std::move(sorted_types);
 }
 
 const std::vector<std::string> &CSVFileScan::GetNames() {

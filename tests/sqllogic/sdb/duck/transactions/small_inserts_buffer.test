@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Rows that several statements of a transaction insert read back whole, before and after the commit; the first statement's single all-NULL row starts the buffer the later ones append to
+
+statement ok
+CREATE TABLE pool_rows (i INT, s TEXT, l INT[], st STRUCT(a INT, b TEXT), arr INT[2])
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO pool_rows VALUES (NULL, NULL, NULL, NULL, NULL)
+
+statement ok
+INSERT INTO pool_rows SELECT i, 'a string longer than twelve bytes ' || i, [i, i + 1], {'a': i, 'b': 'b' || i}, [i, -i] FROM range(1, 100) t(i)
+
+statement ok
+INSERT INTO pool_rows SELECT i, CASE WHEN i % 3 = 0 THEN NULL ELSE 's' || i END, CASE WHEN i % 5 = 0 THEN NULL ELSE [i] END, NULL, NULL FROM range(100, 1600) t(i)
+
+statement ok
+INSERT INTO pool_rows SELECT i, 'tail ' || i, [], {'a': NULL, 'b': NULL}, [NULL, i] FROM range(1600, 2600) t(i)
+
+query IIIIIIIIIIII
+SELECT count(*), count(i), sum(i), count(s), max(length(s)), count(l), sum(len(l)), count(st), sum(st.a), count(arr), sum(arr[1]), sum(arr[2]) FROM pool_rows
+----
+2600	2599	3378700	2099	36	2299	1398	1099	4950	1099	4950	2094550
+
+statement ok
+COMMIT
+
+query IIIIIIIIIIII
+SELECT count(*), count(i), sum(i), count(s), max(length(s)), count(l), sum(len(l)), count(st), sum(st.a), count(arr), sum(arr[1]), sum(arr[2]) FROM pool_rows
+----
+2600	2599	3378700	2099	36	2299	1398	1099	4950	1099	4950	2094550
+
+query IIIII
+SELECT i, s, l, st, arr FROM pool_rows ORDER BY i NULLS FIRST LIMIT 3
+----
+NULL	NULL	NULL	NULL	NULL
+1	a string longer than twelve bytes 1	{1,2}	(1,b1)	{1,-1}
+2	a string longer than twelve bytes 2	{2,3}	(2,b2)	{2,-2}

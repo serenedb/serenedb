@@ -44,6 +44,10 @@ struct ReadSingleAvroFileGlobalState : public GlobalTableFunctionState {
 		return global->MaxThreads();
 	}
 
+	idx_t InitialThreads() const override {
+		return global->ranges->InitialThreads();
+	}
+
 	std::unique_ptr<AvroReaderGlobal> global;
 };
 

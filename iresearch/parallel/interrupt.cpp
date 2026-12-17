@@ -74,6 +74,14 @@ void InterruptState::Callback() const {
 	}
 }
 
+bool InterruptState::Spawn() const {
+	if (mode != InterruptMode::TASK) {
+		return false;
+	}
+	const auto task = current_task.lock();
+	return task && task->Spawn();
+}
+
 void InterruptDoneSignalState::Signal() {
 	lock.Lock();
 	done = true;

@@ -2,9 +2,9 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/common/postgres_bool.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -20,25 +20,10 @@ static bool ParseExplainBoolean(const GenericCopyOption &option) {
 	if (!option.expression && option.children.empty()) {
 		return true;
 	}
-	if (!option.expression && !option.children[0].IsNull()) {
-		const auto &value = option.children[0];
-		if (value.type().id() == LogicalTypeId::BOOLEAN) {
-			return BooleanValue::Get(value);
-		}
-		if (value.type().IsIntegral()) {
-			const auto number = value.GetValue<int64_t>();
-			if (number == 0 || number == 1) {
-				return number == 1;
-			}
-		} else if (value.type().id() == LogicalTypeId::VARCHAR) {
-			const auto &text = StringValue::Get(value);
-			if (absl::EqualsIgnoreCase(text, "true") || absl::EqualsIgnoreCase(text, "on")) {
-				return true;
-			}
-			if (absl::EqualsIgnoreCase(text, "false") || absl::EqualsIgnoreCase(text, "off")) {
-				return false;
-			}
-		}
+	bool result;
+	if (!option.expression && !option.children[0].IsNull() &&
+	    ParsePostgresBool(option.children[0].ToString(), result)) {
+		return result;
 	}
 	throw InvalidInputException("%s requires a Boolean value", option.name.GetIdentifierName());
 }

@@ -1071,22 +1071,6 @@ void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::st
 	throw CopyError(sqlstate, message, context, detail, hint);
 }
 
-bool ParsePostgresBool(const std::string &text, bool &result) {
-	for (auto word : {"1", "on", "true"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = true;
-			return true;
-		}
-	}
-	for (auto word : {"0", "off", "false"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = false;
-			return true;
-		}
-	}
-	return false;
-}
-
 CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<std::vector<Value>> &options) {
 	const auto dialect = CopyDialect::ForPostgres(format, from);
 	CopyFormatOptions result;

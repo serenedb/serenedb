@@ -577,7 +577,8 @@ void RemoteFileSystem::Initialize(
   const bool reading = handle.flags.OpenForReading();
   bool write_cache = false;
   if (reading) {
-    if (handle.force_download && !handle.metadata_only) {
+    if ((handle.force_download || handle.full_download) &&
+        !handle.metadata_only) {
       Finalize(handle);
       if (auto data = FullDownload(handle)) {
         handle.meta.size = data->meta.size;
@@ -772,7 +773,14 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     return;
   }
   auto etag = head.headers.Find("ETag");
-  if (!etag || etag->empty() || StripQuotes(*etag) == StripQuotes(read.etag)) {
+  if (!etag || etag->empty()) {
+    return;
+  }
+  if (StripQuotes(*etag) == StripQuotes(read.etag)) {
+    Confirm(handle);
+    return;
+  }
+  if (DropCondition(handle)) {
     return;
   }
   Forget(handle.path);
@@ -799,9 +807,8 @@ void RemoteFileSystem::CheckCached(RemoteHandle& handle,
   }
   const bool etag = !read.validate_etag || read.etag.empty() ||
                     data.meta.etag.empty() ||
-                    handle.trust.load(std::memory_order_acquire) ==
-                      Trust::Dropped ||
-                    StripQuotes(data.meta.etag) == StripQuotes(read.etag);
+                    StripQuotes(data.meta.etag) == StripQuotes(read.etag) ||
+                    DropCondition(handle);
   if (!version || !etag) {
     Forget(handle.path);
     throw duckdb::HTTPException(

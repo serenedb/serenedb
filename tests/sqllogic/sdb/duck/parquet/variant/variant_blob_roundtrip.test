@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 
 control substitution on
@@ -12,6 +11,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT from_hex('0001414243')::BLOB::VARIANT AS v) TO '${__TEST_DIR__}/variant_blob.parquet' (FORMAT PARQUET);
 
+# serened casts a BLOB to VARCHAR in hex, as PostgreSQL does
 query
 SELECT
     variant_typeof(v) AS reread_type,
@@ -20,4 +20,4 @@ SELECT
     v = from_hex('0001414243')::BLOB::VARIANT AS roundtrips
 FROM read_parquet('${__TEST_DIR__}/variant_blob.parquet');
 ----
-BLOB	\\x00\\x01ABC	0001414243	t
+BLOB	\\x0001414243	0001414243	t

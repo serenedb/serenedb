@@ -213,7 +213,7 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 	attached_db->OnDetach(context);
 
 	// DetachInternal removes the AttachedDatabase from the list of databases that can be referenced.
-	AttachedDatabase::InvokeCloseIfLastReference(attached_db, context);
+	attached_db.reset();
 
 	// Tear down the owned external resource last (runs SQL): the detach itself is complete either way,
 	// and a teardown failure surfaces with instructions to retry it manually.

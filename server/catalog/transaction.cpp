@@ -549,13 +549,14 @@ void Transactions::Collect(duckdb::transaction_t oldest) {
       _garbage.pop_front();
     }
   }
-  std::vector<std::shared_ptr<duckdb::AttachedDatabase>> databases;
+  std::vector<duckdb::DatabasePin> databases;
   std::vector<std::unique_ptr<duckdb::CatalogEntry>> freed;
   for (auto& garbage : ready) {
-    auto database = duckdb::AttachedDatabase::TryGetReference(garbage.database);
+    auto database = duckdb::AttachedDatabase::TryPin(garbage.database);
     if (!database) {
       continue;
     }
+    SDB_PARK_ONCE_ON_FAILURE("catalog_collect_pinned");
     if (auto older = garbage.set->Trim(*garbage.version)) {
       freed.push_back(std::move(older));
     }

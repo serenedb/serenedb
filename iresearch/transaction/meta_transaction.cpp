@@ -206,12 +206,7 @@ void MetaTransaction::Rollback() {
 }
 
 void MetaTransaction::Finalize() {
-	// Try to checkpoint any attached databases potentially still held by this transaction.
-	for (auto &database : referenced_databases) {
-		// If the use count is down to one, then we already detached the database.
-		// That means new transactions can no longer obtain a shared pointer to it.
-		AttachedDatabase::InvokeCloseIfLastReference(database.second, context);
-	}
+	referenced_databases.clear();
 }
 
 idx_t MetaTransaction::GetActiveQuery() {

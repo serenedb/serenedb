@@ -67,13 +67,8 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(const DataChunk &args)
 }
 
 static bool IsSystemError(const std::exception &ex) {
-	switch (ErrorData(ex).Code()) {
-	case ERRCODE_QUERY_CANCELED:
-	case ERRCODE_OUT_OF_MEMORY:
-		return true;
-	default:
-		return false;
-	}
+	const ErrorData error(ex);
+	return Exception::IsSystemError(error.Code()) || Exception::InvalidatesDatabase(error.Type());
 }
 
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(const BoundFunctionExpression &expr, DataChunk &args,

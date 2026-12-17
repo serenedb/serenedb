@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/blob.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
@@ -733,7 +734,10 @@ std::unique_ptr<duckdb::FunctionData> PgFormatBind(
     try {
       data =
         std::make_unique<FormatBindData>(format->ToString(), arguments.size());
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
     }
   }
   if (!data || absl::c_any_of(data->pieces, [&](const FormatPiece& piece) {

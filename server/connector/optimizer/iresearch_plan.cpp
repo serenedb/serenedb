@@ -27,6 +27,7 @@
 #include <cmath>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/execution/expression_executor.hpp>
@@ -211,7 +212,10 @@ bool TryClaimIResearchConjunctImpl(
         deferred->declined_parameter = true;
         return false;
       }
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
       deferred->declined_parameter = true;
       return false;
     }
@@ -1700,7 +1704,10 @@ bool Claimed(const std::unique_ptr<duckdb::Expression>& conjunct,
     return TryClaimIResearchConjunctImpl(root, conjunct, getters.getter,
                                          getters.expr_getter, context, &scorers,
                                          &deferred);
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlException& ex) {
+    if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+      throw;
+    }
     return false;
   }
 }

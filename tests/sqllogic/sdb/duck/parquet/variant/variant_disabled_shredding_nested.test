@@ -12,42 +12,42 @@ SET SESSION preserve_insertion_order = true;
 # Bare NULL and ANY cannot be used as nested SQL type names.
 foreach invalid_type NULL null ANY any
 
-statement error
+statement error (42601)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(kept INTEGER, raw ${invalid_type})'});
 ----
 <REGEX>:.*Value .* can not be converted to a valid type.*
 
 
-statement error
+statement error (42601)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: '${invalid_type}[]'});
 ----
 <REGEX>:.*Value .* can not be converted to a valid type.*
 
 
-statement error
+statement error (42601)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(nested STRUCT(raw ${invalid_type}))'});
 ----
 <REGEX>:.*Value .* can not be converted to a valid type.*
 
 
-statement error
+statement error (42601)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: '${invalid_type}[][]'});
 ----
 <REGEX>:.*Value .* can not be converted to a valid type.*
 
 
-statement error
+statement error (42601)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(raw ${invalid_type})[]'});
 ----
 <REGEX>:.*Value .* can not be converted to a valid type.*
 
 
-statement error
+statement error (42601)
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid_nested_shredding.parquet'
 (SHREDDING {v: 'STRUCT(items STRUCT(raw ${invalid_type}[])[])'});
 ----

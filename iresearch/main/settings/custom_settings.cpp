@@ -1206,12 +1206,7 @@ void PreserveIdentifierCaseSetting::OnSet(SettingCallbackInfo &, Value &input) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("preserve_identifier_case setting cannot be NULL"));
 	}
 	auto parameter = StringValue::Get(input);
-	try {
-		EnumFromString<IdentifierCaseMode>(parameter);
-	} catch (const irs::SqlException &ex) {
-		if (ex.Error().errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
-			throw;
-		}
+	if (!TryEnumFromString<IdentifierCaseMode>(parameter)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("Unrecognized parameter for option preserve_identifier_case \"", parameter,
 		                        "\", expected one of: preserve_case, lowercase, uppercase"));

@@ -683,12 +683,10 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 		try {
 			auto transaction = schema.catalog.GetCatalogTransaction(context);
 			entry = schema.GetSimilarEntry(transaction, lookup_info);
-		} catch (const irs::SqlException &ex) {
-			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+		} catch (const std::exception &ex) {
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
 				throw;
 			}
-			continue;
-		} catch (const std::exception &) {
 			// Suggestions are best effort. Enumerating an attached remote catalog can
 			// fail on its own terms (loading table metadata, starting a transaction),
 			// and that must not replace the caller's "does not exist" with an
@@ -874,12 +872,10 @@ irs::pg::SqlErrorData Catalog::CreateMissingEntryError(CatalogEntryRetriever &re
 		std::vector<std::reference_wrapper<SchemaCatalogEntry>> current_schemas;
 		try {
 			current_schemas = database->GetCatalog().GetSchemas(context);
-		} catch (const irs::SqlException &ex) {
-			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+		} catch (const std::exception &ex) {
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
 				throw;
 			}
-			continue;
-		} catch (const std::exception &) {
 			continue;
 		}
 		for (auto &current_schema : current_schemas) {
@@ -907,13 +903,10 @@ irs::pg::SqlErrorData Catalog::CreateMissingEntryError(CatalogEntryRetriever &re
 			bool qualify_schema = true;
 			try {
 				FindMinimalQualification(retriever, catalog_name, schema_name, qualify_database, qualify_schema);
-			} catch (const irs::SqlException &ex) {
-				if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+			} catch (const std::exception &ex) {
+				if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
 					throw;
 				}
-				qualify_database = true;
-				qualify_schema = true;
-			} catch (const std::exception &) {
 				qualify_database = true;
 				qualify_schema = true;
 			}
@@ -1582,14 +1575,10 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 				continue;
 			}
 			new_schemas = db.GetCatalog().GetSchemas(context);
-		} catch (const irs::SqlException &ex) {
-			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+		} catch (const std::exception &ex) {
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
 				throw;
 			}
-			LogSkippedListing(
-			    context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""), ex);
-			continue;
-		} catch (const std::exception &ex) {
 			LogSkippedListing(
 			    context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""), ex);
 			continue;
@@ -1627,16 +1616,10 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 	std::vector<std::reference_wrapper<CatalogEntry>> entries;
 	try {
 		schema.Scan(context, type, [&](CatalogEntry &entry) { entries.push_back(entry); });
-	} catch (const irs::SqlException &ex) {
-		if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+	} catch (const std::exception &ex) {
+		if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
 			throw;
 		}
-		LogSkippedListing(context,
-		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
-		                               SQLQuotedIdentifier::ToString(schema.name), "\""),
-		                  ex);
-		return;
-	} catch (const std::exception &ex) {
 		LogSkippedListing(context,
 		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
 		                               SQLQuotedIdentifier::ToString(schema.name), "\""),
@@ -1650,16 +1633,10 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 		}
 		try {
 			callback(entry.get());
-		} catch (const irs::SqlException &ex) {
-			if (ex.Error().errcode == ERRCODE_QUERY_CANCELED) {
+		} catch (const std::exception &ex) {
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
 				throw;
 			}
-			LogSkippedListing(context,
-			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
-			                               SQLQuotedIdentifier::ToString(schema.name), "\".\"",
-			                               SQLQuotedIdentifier::ToString(entry.get().name), "\""),
-			                  ex);
-		} catch (const std::exception &ex) {
 			LogSkippedListing(context,
 			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
 			                               SQLQuotedIdentifier::ToString(schema.name), "\".\"",

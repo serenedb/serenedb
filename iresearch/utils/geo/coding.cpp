@@ -27,6 +27,7 @@
 #include <s2/s2polygon.h>
 #include <s2/s2polyline.h>
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/utils/application_exit.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
@@ -175,7 +176,10 @@ bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
   if constexpr (P != Parsing::FromIndex) {
     try {
       parse();
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
       return false;
     }
   } else {

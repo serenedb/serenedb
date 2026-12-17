@@ -33,6 +33,7 @@
 #include <memory>
 #include <utility>
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
@@ -510,7 +511,10 @@ bool ParseShapeWKB(std::string_view bytes, ShapeContainer& region) {
                       ERR_MSG("WKB: degenerate geometry has no centroid"));
     }
     return true;
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlException& ex) {
+    if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+      throw;
+    }
     return false;
   }
 }

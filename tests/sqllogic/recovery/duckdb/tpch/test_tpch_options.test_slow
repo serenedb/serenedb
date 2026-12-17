@@ -6,31 +6,31 @@ control substitution on
 # description: Test TPC-H Generator Options
 
 #Test wrong parameters
-statement error Could not cast value -1 to named parameter "children" of type UINTEGER: Type INT32 with value -1 can't be cast because the value is out of range for the destination type UINT32
+statement error (42601) Could not cast value -1 to named parameter "children" of type UINTEGER: Type INT32 with value -1 can't be cast because the value is out of range for the destination type UINT32
 CALL dbgen(sf=0.01, children=-1);
 
-statement error Step must be defined when children are defined
+statement error (22023) Step must be defined when children are defined
 CALL dbgen(sf=0.01, children=2);
 
-statement error
+statement error (22004)
 call dbgen(sf=NULL);
 ----
 <REGEX>:.*Cannot use NULL.*
 
 
-statement error
+statement error (22004)
 call dbgen(sf=1, catalog=NULL);
 ----
 <REGEX>:.*Cannot use NULL.*
 
 
 # DUCKDB_ERROR: <REGEX>:.*DBGen requires a valid scale factor.*
-statement error
+statement error (22023)
 CALL dbgen(sf='nan'::DOUBLE);
 
 
 # DUCKDB_ERROR: <REGEX>:.*does not support a scale factor exceeding 100000.*
-statement error
+statement error (22023)
 CALL dbgen(sf=1e19);
 
 

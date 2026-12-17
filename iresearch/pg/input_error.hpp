@@ -43,7 +43,10 @@ template<typename Decode>
 bool TryDecodeInput(Decode&& decode, std::exception_ptr* error) {
   try {
     return decode();
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlException& ex) {
+    if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+      throw;
+    }
     if (error) {
       *error = std::current_exception();
     }

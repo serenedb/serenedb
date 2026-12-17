@@ -123,6 +123,11 @@ bool Exception::IsExecutionError(int sqlstate) {
 	return ERRCODE_TO_CATEGORY(sqlstate) == ERRCODE_DATA_EXCEPTION;
 }
 
+bool Exception::IsSystemError(int sqlstate) {
+	return sqlstate == ERRCODE_QUERY_CANCELED || sqlstate == ERRCODE_INTERNAL_ERROR ||
+	       ERRCODE_TO_CATEGORY(sqlstate) == ERRCODE_INSUFFICIENT_RESOURCES;
+}
+
 void Exception::SetQueryLocation(QueryLocation error_location, irs::containers::NodeHashMap<std::string, std::string> &extra_info) {
 	if (error_location.IsValid()) {
 		// "position" is the start offset (kept for backwards compatibility with existing consumers)

@@ -63,7 +63,7 @@ REMOVED = {
         "storage/encryption/temp_files/encrypted_tmp_file_setting.test", "storage/read_duckdb/read_duckdb_top_n.test",
         "storage/storage_versions.test", "storage/wal/wal_autocheckpoint_entries.test",
         "storage/wal/wal_replay_unbound_index_shutdown_checkpoint.test",
-        "storage/wal/wal_torn_uncommitted_row_group.test"),
+        "storage/wal/wal_torn_uncommitted_row_group.test", "types/geo/geometry_compatability.test"),
     "DuckDB in-memory databases": ("connect/connect_string_ephemeral.test", "connect/connect_syntax.test"),
     "extension framework": (
         "azure_vfs_ops.test", "curl_client/test_load_other_extensions.test",
@@ -636,8 +636,43 @@ AREAS = [
     ("issues/monetdb/test_round_bug.test", "sdb",
      "serened's round keeps the value's scale where PostgreSQL pads it (serenedb/serenedb#3694)"),
     ("issues/rigger/test_507.test", "sdb", "serened creates a table without columns, as PostgreSQL does"),
+    ("types/test_qualified_type_cast.test", "sdb",
+     "serened's types are in `pg_catalog`, as PostgreSQL's are, and it has no schema `main`"),
+    ("types/test_quotes.test", "sdb",
+     "serened's information_schema gives a column's type as PostgreSQL clients know it, and serened folds an unquoted "
+     "type name to lower case, as PostgreSQL does"),
+    ("types/time/time_cast_trailing_text.test", "sdb",
+     "serened's TIME and TIMESTAMP casts take a word after the time only when it names a time zone, where DuckDB 2.0.1 "
+     "rejects some zone names there and takes other words"),
+    ("types/time/time_cast_trailing_text_icu.test", "sdb",
+     "serened's casts take a word after the time only when it names a time zone, as DuckDB's test expects, where "
+     "DuckDB 2.0.1 rejects some zone names there and takes other words"),
+    ("types/timestamp/test_infinite_time.test", "sdb",
+     "serened's QUANTILE_CONT of timestamps gives what DuckDB's test expects, where DuckDB 2.0.1 gives one microsecond "
+     "more"),
+    ("types/timestamp/timestamp_precision.test", "sdb",
+     "serened rounds a TIMESTAMP(9) to microseconds for EXTRACT, as DuckDB's test expects, where DuckDB 2.0.1 cuts the "
+     "nanoseconds off"),
     ("issues/rigger/test_521.test", "sdb",
      "serened's round keeps the value's scale where PostgreSQL pads it (serenedb/serenedb#3694)"),
+    ("types/enum/test_3641.test", "sdb",
+     "serened converts a text compared with an enum to the enum type, so a text that isn't one of its values compares "
+     "as NULL"),
+    ("types/enum/test_6356.test", "sdb",
+     "serened gives COALESCE of a text and an enum the enum's type (serenedb/serenedb#3761), and its IN "
+     "fails on a text that isn't one of the enum's values (serenedb/serenedb#3746)"),
+    ("types/enum/test_alter_enum.test", "sdb",
+     "serened's typeof names an enum by its type, and a column keeps its enum type from being dropped, as in PostgreSQL"),
+    ("types/enum/test_enum_case.test", "sdb", "serened's typeof names an enum by its type, as pg_typeof does in PostgreSQL"),
+    ("types/enum/test_enum_comparisons.test", "sdb",
+     "serened compares and combines two enum types through the first one's type (serenedb/serenedb#3761)"),
+    ("types/enum/test_enum_table.test", "sdb",
+     "serened compares an enum with a text in the enum's order, as PostgreSQL does"),
+    ("types/enum/test_enum_temp_tbl.test", "sdb", "serened refuses to drop a type that a column uses, as PostgreSQL does"),
+    ("types/enum/test_enums_and_built_in_types.test", "sdb",
+     "serened creates a type named integer in schema public, as PostgreSQL does"),
+    ("types/variant/variant_json_scalars.test", "sdb",
+     "serened writes the TIMESTAMPTZ and DECIMAL values of a VARIANT to JSON as to_json does, as DuckDB's test expects"),
     ("issues/rigger/test_567.test", "sdb",
      "serened's reverse keeps each grapheme cluster whole, as DuckDB's does, where PostgreSQL reverses code points"),
     ("issues/rigger/test_609.test", "sdb", "serened's rowid is the row's position in its storage segment"),

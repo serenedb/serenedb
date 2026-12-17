@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test Coalesce/Enum bug described on 6356
@@ -24,14 +23,12 @@ insert into a values ('quack', 'ok');
 statement ok
 insert into a values ('moo', 'sad');
 
-query rowsort
+# serened gives COALESCE of a text and an enum the enum's type, so 'woof' fails to convert (https://github.com/serenedb/serenedb/issues/3761)
+statement error
 select coalesce(a, b) from a;
 ----
-NULL
-happy
-moo
-quack
-woof
+db error: ERROR: Could not convert string 'woof' to mood when casting from source column a
+
 
 statement ok
 CREATE TYPE onomatopoeia AS ENUM ('woof', 'quack', 'moo');
@@ -54,16 +51,15 @@ insert into b values ('quack', 'ok');
 statement ok
 insert into b values ('moo', 'sad');
 
-query rowsort
+# as above with two enum types: COALESCE takes the first one's type, which lacks happy (https://github.com/serenedb/serenedb/issues/3761)
+statement error
 select coalesce(a, b) from b;
 ----
-NULL
-happy
-moo
-quack
-woof
+db error: ERROR: Type mood with value happy can't be cast to the destination type onomatopoeia when casting from source column b
 
-query
+
+# IN with a text that isn't one of the enum's values fails, where = gives NULL (https://github.com/serenedb/serenedb/issues/3746)
+statement error
 select * from a where b in ('sad','woof', NULL)
 ----
-moo	sad
+db error: ERROR: Could not convert string 'woof' to mood

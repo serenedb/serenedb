@@ -213,7 +213,7 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     slot->reader = std::make_unique<irs::SegmentReader>(
       CsDb(),
       irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                   tracker.Written(0).Size(irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile), {},
                                    duckdb::MappedFileAccess::RANDOM),
       std::move(meta));
     slot->col = slot->reader->Column(kField);

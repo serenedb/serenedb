@@ -41,15 +41,13 @@ static void TrySetMinimumCount(PhysicalOperator &plan, const std::vector<std::un
 		if (value.IsNull() || value.type().id() != LogicalTypeId::BIGINT) {
 			continue;
 		}
-		bool decompressed;
-		const auto output =
-		    PhysicalHashAggregate::AggregateColumn(plan, column.get().Cast<BoundReferenceExpression>().Index(),
-		                                           decompressed);
-		if (!output.IsValid() || decompressed || output.GetIndex() < data.groups.size() ||
-		    output.GetIndex() >= data.groups.size() + data.aggregates.size()) {
+		const auto source =
+		    PhysicalHashAggregate::AggregateColumn(plan, column.get().Cast<BoundReferenceExpression>().Index());
+		if (!source.column.IsValid() || source.decompressed || source.column.GetIndex() < data.groups.size() ||
+		    source.column.GetIndex() >= data.groups.size() + data.aggregates.size()) {
 			continue;
 		}
-		const auto index = output.GetIndex() - data.groups.size();
+		const auto index = source.column.GetIndex() - data.groups.size();
 		const auto &name = data.aggregates[index]->Cast<BoundAggregateExpression>().Function().GetName();
 		const auto threshold = value.GetValue<int64_t>();
 		if ((name != CountStarFun::Name && name != CountFun::Name) ||

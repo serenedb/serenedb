@@ -374,8 +374,9 @@ static optional_idx DecompressedColumn(const Expression &expr) {
 	return input->Cast<BoundReferenceExpression>().Index();
 }
 
-optional_idx PhysicalHashAggregate::AggregateColumn(PhysicalOperator &plan, idx_t column, bool &decompressed) {
-	decompressed = false;
+PhysicalHashAggregate::AggregateColumnSource PhysicalHashAggregate::AggregateColumn(PhysicalOperator &plan,
+                                                                                   idx_t column) {
+	AggregateColumnSource result;
 	for (std::reference_wrapper<PhysicalOperator> node = plan; node.get().type == PhysicalOperatorType::PROJECTION;
 	     node = node.get().children[0].get()) {
 		auto &expr = *node.get().Cast<PhysicalProjection>().select_list[column];
@@ -385,12 +386,13 @@ optional_idx PhysicalHashAggregate::AggregateColumn(PhysicalOperator &plan, idx_
 		}
 		const auto source = DecompressedColumn(expr);
 		if (!source.IsValid()) {
-			return optional_idx();
+			return AggregateColumnSource();
 		}
 		column = source.GetIndex();
-		decompressed = true;
+		result.decompressed = true;
 	}
-	return column;
+	result.column = column;
+	return result;
 }
 
 //===--------------------------------------------------------------------===//

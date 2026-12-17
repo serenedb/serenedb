@@ -35,12 +35,10 @@ public:
 			return Load<int64_t>(state);
 		}
 	}
-	template <PrunedAmount AMOUNT>
 	int64_t Amount(const const_data_ptr_t row) const {
-		return AmountAt<AMOUNT>(row + state_offset);
-	}
-	int64_t Amount(const const_data_ptr_t row) const {
-		return amount == PrunedAmount::WIDE_SUM ? Amount<PrunedAmount::WIDE_SUM>(row) : Amount<PrunedAmount::COUNT>(row);
+		const auto state = row + state_offset;
+		return amount == PrunedAmount::WIDE_SUM ? AmountAt<PrunedAmount::WIDE_SUM>(state)
+		                                        : AmountAt<PrunedAmount::COUNT>(state);
 	}
 
 	int64_t Floor() const {

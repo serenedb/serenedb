@@ -145,7 +145,11 @@ public:
 	//! If this is not toggled the GetData method will destroy the hash table as it is scanning it
 	static void SetMultiScan(GlobalSinkState &state);
 	static optional_ptr<PhysicalHashAggregate> GetLimitable(PhysicalOperator &plan);
-	static optional_idx AggregateColumn(PhysicalOperator &plan, idx_t column, bool &decompressed);
+	struct AggregateColumnSource {
+		optional_idx column;
+		bool decompressed = false;
+	};
+	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
 	bool TryFuseTopN(idx_t offset);
 
 private:

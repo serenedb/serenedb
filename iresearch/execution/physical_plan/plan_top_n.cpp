@@ -36,17 +36,16 @@ static void TrySetGroupRank(PhysicalHashAggregate &aggregate, PhysicalOperator &
 		if (node.expression->GetExpressionType() != ExpressionType::BOUND_REF) {
 			return;
 		}
-		bool decompressed;
-		const auto column = PhysicalHashAggregate::AggregateColumn(
-		    plan, node.expression->Cast<BoundReferenceExpression>().Index(), decompressed);
-		const auto columns = decompressed ? data.groups.size() : data.groups.size() + data.aggregates.size();
-		if (!column.IsValid() || column.GetIndex() >= columns) {
+		const auto source =
+		    PhysicalHashAggregate::AggregateColumn(plan, node.expression->Cast<BoundReferenceExpression>().Index());
+		const auto columns = source.decompressed ? data.groups.size() : data.groups.size() + data.aggregates.size();
+		if (!source.column.IsValid() || source.column.GetIndex() >= columns) {
 			return;
 		}
 		if (group_limit.columns.empty()) {
-			leading_decompressed = decompressed;
+			leading_decompressed = source.decompressed;
 		}
-		group_limit.AddColumn(column.GetIndex(), node.type, node.null_order);
+		group_limit.AddColumn(source.column.GetIndex(), node.type, node.null_order);
 	}
 	if (!group_limit.RanksByAggregate(data.groups.size())) {
 		return;

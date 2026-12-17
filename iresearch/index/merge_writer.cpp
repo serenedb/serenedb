@@ -337,12 +337,15 @@ bool CompoundTermIterator::next() {
     [this](CompoundPostings::IteratorsT& itrs) {
       itrs.clear();
       itrs.reserve(_term_iterator_mask.size());
+      const bool positions =
+        IsSubsetOf(IndexFeatures::Pos, Meta().index_features);
       for (const auto itr_id : _term_iterator_mask) {
         auto& term_itr = _term_iterators[itr_id];
         SDB_ASSERT(term_itr.it);
         SDB_ASSERT(term_itr.postings);
-        term_itr.postings->Reset(term_itr.it->cookie(),
-                                 term_itr.it->positions());
+        term_itr.postings->Reset(
+          term_itr.it->cookie(),
+          positions ? term_itr.it->positions() : PostingPositions{});
         itrs.emplace_back(term_itr.postings.get(), term_itr.remap);
       }
     },

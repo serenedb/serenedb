@@ -7,7 +7,9 @@
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
@@ -36,6 +38,7 @@
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/common/enums/current_transaction_state.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/utils/down_cast.hpp"
 
@@ -288,6 +291,7 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 
 void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLStatement>> &statements) const {
 	std::vector<std::unique_ptr<SQLStatement>> expanded;
+	std::vector<std::unique_ptr<SQLStatement>> post_data;
 	for (auto &statement : statements) {
 		expanded.push_back(std::move(statement));
 		if (expanded.back()->type != StatementType::COPY_DATABASE_STATEMENT) {
@@ -325,6 +329,29 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 				expanded.push_back(std::move(alter));
 				continue;
 			}
+			if (entry.get().type == CatalogType::TYPE_ENTRY) {
+				auto &domain_info = entry.get().Cast<TypeCatalogEntry>().domain_info;
+				if (!domain_info) {
+					continue;
+				}
+				for (auto &constraint : domain_info->constraints) {
+					if (constraint->validated) {
+						continue;
+					}
+					auto add = std::make_unique<AlterDomainInfo>(
+					    AlterDomainType::ADD_CONSTRAINT,
+					    AlterEntryData(
+					        QualifiedName::FromCatalogSchema(target, entry.get().ParentSchemaPath(), entry.get().name),
+					        OnEntryNotFound::THROW_EXCEPTION));
+					add->constraint = constraint->Copy();
+					add->constraint->oid = 0;
+					auto alter = std::make_unique<AlterStatement>();
+					alter->info = std::move(add);
+					alter->query = alter->ToString();
+					post_data.push_back(std::move(alter));
+				}
+				continue;
+			}
 			if (entry.get().type != CatalogType::INDEX_ENTRY) {
 				continue;
 			}
@@ -337,6 +364,7 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			}
 		}
 	}
+	absl::c_move(post_data, std::back_inserter(expanded));
 	statements = std::move(expanded);
 }
 

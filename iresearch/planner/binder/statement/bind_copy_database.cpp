@@ -5,6 +5,7 @@
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/planner/operator/logical_copy_database.hpp"
 #include "iresearch/execution/operator/persistent/physical_export.hpp"
 #include "iresearch/planner/operator/logical_create_table.hpp"
@@ -52,6 +53,11 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 			}
 			RerootTableExpressions(context, create_info->Cast<CreateTableInfo>(), from_database.GetName(),
 			                       target_database_name);
+		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
+			if (auto &domain_info = create_info->Cast<CreateTypeInfo>().domain_info) {
+				std::erase_if(domain_info->constraints,
+				              [](const std::unique_ptr<Constraint> &constraint) { return !constraint->validated; });
+			}
 		}
 		// re-root the entry (keeping its possibly nested schema path) in the target database
 		create_info->SetQualifiedName(create_info->GetQualifiedName().WithCatalog(target_database_name));

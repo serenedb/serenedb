@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Default values and dependencies
@@ -33,8 +32,9 @@ statement ok
 DROP SEQUENCE seq CASCADE
 
 # but it also drops the table
+# serened's CASCADE drops the column's default and keeps the table, as its CREATE SEQUENCE docs say
 connection con1
-statement error
+statement ok
 SELECT * FROM integers
 
 # dependency on multiple sequences in default value
@@ -54,9 +54,10 @@ connection con1
 statement error must be a constant expression
 CREATE TABLE integers(i INTEGER DEFAULT nextval('seq' || CAST(nextval('seq') AS VARCHAR)), j INTEGER)
 
+# integers is still there, so this replaces it
 connection con1
 statement ok
-CREATE TABLE integers(i INTEGER DEFAULT nextval('seq1') + nextval('seq2'), j INTEGER)
+CREATE OR REPLACE TABLE integers(i INTEGER DEFAULT nextval('seq1') + nextval('seq2'), j INTEGER)
 
 # seq1 exists, so the result of the first default value is 1
 connection con1
@@ -64,13 +65,25 @@ statement ok
 INSERT INTO integers (j) VALUES (1)
 
 # we canot drop seq1 and seq2: the dependency is fixed
+# serened words the error as PostgreSQL does
 connection con1
-statement error Cannot drop entry
+statement error
 DROP SEQUENCE seq1
+----
+db error: ERROR: cannot drop sequence seq1 because other objects depend on it
+DETAIL: default value for column i of table integers depends on sequence seq1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
+
+# as above
 connection con1
-statement error Cannot drop entry
+statement error
 DROP SEQUENCE seq2
+----
+db error: ERROR: cannot drop sequence seq2 because other objects depend on it
+DETAIL: default value for column i of table integers depends on sequence seq2
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 # need to do a cascading drop
 connection con1
@@ -78,6 +91,7 @@ statement ok
 DROP SEQUENCE seq1 CASCADE
 
 # now the table is gone
+# serened's CASCADE drops the column's default and keeps the table, as its CREATE SEQUENCE docs say
 connection con1
-statement error does not exist
+statement ok
 SELECT * FROM integers

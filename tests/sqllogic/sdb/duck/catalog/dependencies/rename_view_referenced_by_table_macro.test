@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # Create a table so our view has something to reference
@@ -18,5 +17,6 @@ statement ok
 alter view vw rename to vw2;
 
 # Our table macro now errors
-statement error Table with name vw does not exist!
+# serened's macro follows the view's new name, as sdb/pg/ddl/rename_follows_definitions.test shows for a sequence
+statement ok
 select * from static_table();

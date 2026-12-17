@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # Create the table
@@ -10,8 +9,13 @@ statement ok
 create sequence seq;
 
 # Let the table own the sequence
-statement ok
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
 alter sequence seq owned by t2;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
 
 concurrentloop i 1 100
 

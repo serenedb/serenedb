@@ -1,0 +1,86 @@
+show-column-names false
+
+# description: Test case insensitive binder
+
+statement ok
+CREATE TABLE "MyTable"(i integer);
+
+# serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
+statement error
+SELECT * FROM mytable;
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+SELECT * FROM MyTable;
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+statement ok
+SELECT * FROM "MyTable";
+
+# as above
+statement error
+ALTER TABLE MyTable ADD COLUMN j INTEGER;
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# as above
+statement error
+ALTER TABLE MyTable RENAME TO "MyOtherTable"
+----
+db error: ERROR: Table with name mytable does not exist!
+Did you mean "MyTable"?
+
+
+# the rename above failed, and serened folds the unquoted name to lowercase
+statement error
+DROP TABLE MyOtherTable;
+----
+db error: ERROR: Table with name myothertable does not exist!
+Did you mean "<slt:ignore>"?
+
+
+statement ok
+CREATE TABLE "ABC"(i integer);
+
+# a quoted name matches only its own case in serened, so "ABC" and "AbC" are two tables (docs/reference/sql/identifiers-and-keywords.md)
+statement ok
+CREATE TABLE "AbC"(i integer);
+
+statement ok
+SELECT * FROM "ABC";
+
+# serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
+statement error
+SELECT * FROM abc; -- error: which table did I mean?
+----
+db error: ERROR: Table with name abc does not exist!
+Did you mean "<slt:ignore>"?
+
+
+# as above
+statement error
+ALTER TABLE abc ADD COLUMN j INTEGER;
+----
+db error: ERROR: Table with name abc does not exist!
+Did you mean "<slt:ignore>"?
+
+
+# a quoted name matches only its own case in serened, so "ABC" has no column "J" yet
+statement ok
+ALTER TABLE "ABC" ADD COLUMN "J" INTEGER;
+
+# serened folds the unquoted name to lowercase, and a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
+statement error
+DROP TABLE abc
+----
+db error: ERROR: Table with name abc does not exist!
+Did you mean "<slt:ignore>"?

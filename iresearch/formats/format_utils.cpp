@@ -124,15 +124,11 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
     if (e.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
       throw;
     }
-    irs::ThrowSqlError(
-      [&] {
-        auto data = e.Error();
-        data.errmsg =
-          absl::StrCat(what(), " cannot be read: ", data.errmsg,
-                       "; it was written by a newer release of SereneDB");
-        return data;
-      },
-      e.Error().source);
+    auto data = e.Error();
+    data.errmsg =
+      absl::StrCat(what(), " cannot be read: ", data.errmsg,
+                   "; it was written by a newer release of SereneDB");
+    THROW_SQL_ERROR_FROM_DATA(std::move(data));
   }
 }
 

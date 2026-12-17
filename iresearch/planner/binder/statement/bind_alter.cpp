@@ -388,13 +388,9 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 			if (type != CatalogType::INDEX_ENTRY || e.Error().errcode != ERRCODE_UNDEFINED_OBJECT) {
 				throw;
 			}
-			irs::ThrowSqlError(
-			    [&] {
-				    auto data = e.Error();
-				    data.errcode = ERRCODE_UNDEFINED_TABLE;
-				    return data;
-			    },
-			    e.Error().source);
+			auto data = e.Error();
+			data.errcode = ERRCODE_UNDEFINED_TABLE;
+			THROW_SQL_ERROR_FROM_DATA(std::move(data));
 		}
 	};
 	if (info->type == AlterType::SET_COLUMN_COMMENT) {

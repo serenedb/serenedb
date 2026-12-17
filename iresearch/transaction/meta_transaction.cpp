@@ -75,7 +75,7 @@ optional_ptr<Transaction> MetaTransaction::TryGetTransaction(AttachedDatabase &d
 
 Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 	if (ValidChecker::IsInvalidated(db)) {
-		throw IOException("%s", ValidChecker::InvalidatedMessage(db));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ValidChecker::InvalidatedMessage(db)));
 	}
 	{
 		absl::MutexLock guard(lock);
@@ -151,7 +151,8 @@ ErrorData MetaTransaction::Commit() {
 		auto &transaction_manager = db.GetTransactionManager();
 		auto &transaction_ref = entry->second;
 		if (ValidChecker::IsInvalidated(db)) {
-			error.Merge(ErrorData(IOException("%s", ValidChecker::InvalidatedMessage(db))));
+			error.Merge(
+			    ErrorData(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ValidChecker::InvalidatedMessage(db)))));
 			continue;
 		}
 		if (transaction_ref.state != TransactionState::UNCOMMITTED) {
@@ -186,7 +187,8 @@ void MetaTransaction::Rollback() {
 		D_ASSERT(entry != transactions.end());
 		auto &transaction_ref = entry->second;
 		if (ValidChecker::IsInvalidated(db)) {
-			error.Merge(ErrorData(IOException("%s", ValidChecker::InvalidatedMessage(db))));
+			error.Merge(
+			    ErrorData(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ValidChecker::InvalidatedMessage(db)))));
 			continue;
 		}
 		if (transaction_ref.state != TransactionState::UNCOMMITTED) {

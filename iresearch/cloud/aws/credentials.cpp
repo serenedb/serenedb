@@ -32,6 +32,8 @@
 #include <openssl/sha.h>
 #include <unistd.h>
 
+#include <cerrno>
+#include <cstring>
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/cloud/token.hpp>
@@ -54,7 +56,8 @@ constexpr auto kProbeTimeout = std::chrono::seconds{1};
 constexpr uint32_t kMaxRoleDepth = 10;
 
 [[noreturn]] void Fail(std::string_view message) {
-  throw duckdb::IOException(std::string{message});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                  ERR_MSG(message));
 }
 
 std::string Trim(std::string_view text) {
@@ -229,7 +232,10 @@ Credentials Container() {
       !file.empty()) {
     auto token = cloud::ReadFile(file);
     if (!token) {
-      Fail(absl::StrCat("Could not read the AWS token file \"", file, "\""));
+      const int error = errno;
+      THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+                      ERR_MSG("Could not read the AWS token file \"", file,
+                              "\": ", strerror(error)));
     }
     authorization = Trim(*token);
   }
@@ -301,8 +307,10 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
                         std::string_view profile, const http::Proxy& proxy) {
   auto token = cloud::ReadFile(std::string{token_file});
   if (!token) {
-    Fail(absl::StrCat("Could not read the AWS web identity token file \"",
-                      token_file, "\""));
+    const int error = errno;
+    THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+                    ERR_MSG("Could not read the AWS web identity token file \"",
+                            token_file, "\": ", strerror(error)));
   }
   const auto endpoint = StsEndpoint(region, profile);
   const auto url = absl::StrCat(

@@ -362,8 +362,9 @@ std::string AzureStore::Must(Call& call) {
 
 void AzureStore::Exclusive(const Call& call, const Failure& failure) const {
   if (failure.status == 409 || failure.status == 412) {
-    throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                              Display(call.key));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_FILE),
+      ERR_MSG("Cannot create file \"", Display(call.key), "\": File exists"));
   }
   Throw(call, failure);
 }
@@ -446,9 +447,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
           object.key = std::move(name);
           if (properties) {
             if (!absl::SimpleAtoi(length, &object.size)) {
-              throw duckdb::IOException(
-                "Malformed Azure list response for \"%s\"",
-                Display(object.key));
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                              ERR_MSG("Malformed Azure list response for \"",
+                                      Display(object.key), "\""));
             }
             ParseHttpDate(modified, object.last_modified);
             object.etag = Quoted(etag);
@@ -468,8 +469,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
       }
     });
   if (!parsed || !results) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   page = std::move(result);
 }
@@ -519,8 +521,9 @@ void AzureStore::ListPaths(std::string_view prefix, bool delimited,
   const auto* paths =
     json ? cloud::Json::Member(json->Root(), "paths") : nullptr;
   if (!paths || paths->type != duckdb::JSONValueType::ARRAY) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   for (const auto& entry : paths->Elements()) {
     const auto name = cloud::Json::Text(&entry, "name");

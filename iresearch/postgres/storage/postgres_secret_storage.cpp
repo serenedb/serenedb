@@ -74,7 +74,7 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 	}
 }
 
-std::string SecretStorageTable::Create(PostgresConnection &connection) {
+std::string SecretStorageTable::Create(PostgresConnection &connection, int &error_code) {
 	// Create the table to store secrets, 'IF NOT EXISTS' added due to the race on the
 	// existence pre-check in PostgresCatalog::Initialize
 	std::string create_table_query = absl::StrCat(R"(
@@ -86,7 +86,7 @@ std::string SecretStorageTable::Create(PostgresConnection &connection) {
 		)
 	)");
 	std::string err_msg;
-	connection.TryQuery(nullptr, create_table_query, &err_msg);
+	connection.TryQuery(nullptr, create_table_query, &err_msg, PostgresParameters(), 0, &error_code);
 	return err_msg;
 }
 
@@ -212,7 +212,8 @@ std::unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(std::unique_ptr<
 
 	PostgresConnection &conn = postgres_transaction.GetConnection();
 	std::string err_msg;
-	conn.TryQuery(postgres_transaction.GetContext(), query, &err_msg);
+	int error_code = 0;
+	conn.TryQuery(postgres_transaction.GetContext(), query, &err_msg, PostgresParameters(), 0, &error_code);
 
 	// Report the error filtering out the secret
 	if (!err_msg.empty()) {
@@ -220,7 +221,7 @@ std::unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(std::unique_ptr<
 		if (pos != std::string::npos) {
 			err_msg.replace(pos, serialized.length(), "<serialized_secret>");
 		}
-		throw IOException(err_msg);
+		THROW_SQL_ERROR(ERR_CODE(error_code), ERR_MSG(err_msg));
 	}
 
 	// Return the secret entry

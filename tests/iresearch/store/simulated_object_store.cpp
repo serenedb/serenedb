@@ -27,7 +27,6 @@
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
-#include <cerrno>
 #include <cstring>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -40,10 +39,6 @@
 
 namespace irs {
 namespace {
-
-irs::containers::NodeHashMap<std::string, std::string> MissingInfo() {
-  return {{"errno", absl::StrCat(ENOENT)}};
-}
 
 std::string DirectoryPrefix(std::string_view directory) {
   std::string prefix{directory};
@@ -156,15 +151,15 @@ std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Fetch(
   Request(_get);
   auto object = Find(path);
   if (!object) {
-    throw duckdb::IOException(MissingInfo(),
-                              "GET \"%s\": the object no longer exists",
-                              std::string{path});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                    ERR_MSG("GET \"", path, "\": the object no longer exists"));
   }
   if (version != 0 && object->version != version) {
-    throw duckdb::IOException(
-      "GET \"%s\": the object changed after it was opened (version %llu, "
-      "expected %llu)",
-      std::string{path}, object->version, version);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+      ERR_MSG("GET \"", path,
+              "\": the object changed after it was opened (version ",
+              object->version, ", expected ", version, ")"));
   }
   return object;
 }
@@ -199,8 +194,9 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
       const auto [end, ec] =
         fast_float::from_chars(etag.data(), etag.data() + etag.size(), version);
       if (ec != std::errc{} || end != etag.data() + etag.size()) {
-        throw duckdb::IOException("\"%s\" is not a version of \"%s\"", etag,
-                                  path);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("\"", etag, "\" is not a version of \"", path, "\""));
       }
       auto handle = std::make_unique<ObjectHandle>(*this, path, flags, nullptr,
                                                    known_size, false);
@@ -228,10 +224,9 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
     if (flags.ReturnNullIfNotExists()) {
       return nullptr;
     }
-    throw duckdb::IOException(MissingInfo(),
-                              "Cannot open file \"%s\": No such file or "
-                              "directory",
-                              path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FILE),
+      ERR_MSG("Cannot open file \"", path, "\": No such file or directory"));
   }
   const auto size = object->bytes.size();
   const auto version = object->version;
@@ -252,9 +247,10 @@ void SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
   const auto object =
     handle.downloaded ? handle.object : Fetch(handle.path, handle.version);
   if (location + bytes > object->bytes.size()) {
-    throw duckdb::IOException(
-      "Could not read %llu bytes at %llu from \"%s\": it has %llu bytes", bytes,
-      location, handle.path, object->bytes.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
+      ERR_MSG("Could not read ", bytes, " bytes at ", location, " from \"",
+              handle.path, "\": it has ", object->bytes.size(), " bytes"));
   }
   std::memcpy(buffer, object->bytes.data() + location, bytes);
   if (!handle.downloaded) {
@@ -433,8 +429,9 @@ void SimulatedObjectStore::RemoveFiles(
   for (size_t begin = 0; begin < filenames.size(); begin += kDeleteBatch) {
     Request(_remove);
     SDB_IF_FAILURE("object_store_delete_fails") {
-      throw duckdb::IOException("simulated DELETE failure for \"%s\"",
-                                filenames[begin]);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("simulated DELETE failure for \"", filenames[begin], "\""));
     }
     const auto end = std::min(filenames.size(), begin + kDeleteBatch);
     absl::MutexLock lock{&_mutex};
@@ -449,20 +446,18 @@ void SimulatedObjectStore::MoveFile(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (source == target) {
     if (TryFileExists(source, opener) != duckdb::FileExistence::EXISTS) {
-      throw duckdb::IOException(MissingInfo(),
-                                "Could not move \"%s\" to itself: No such file "
-                                "or directory",
-                                source);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                      ERR_MSG("Could not move \"", source,
+                              "\" to itself: No such file or directory"));
     }
     return;
   }
   Request(_copy);
   auto object = Find(source);
   if (!object) {
-    throw duckdb::IOException(MissingInfo(),
-                              "Could not move \"%s\" to \"%s\": No such file "
-                              "or directory",
-                              source, target);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                    ERR_MSG("Could not move \"", source, "\" to \"", target,
+                            "\": No such file or directory"));
   }
   auto copy = std::make_shared<Object>(*object);
   copy->written = duckdb::Timestamp::GetCurrentTimestamp();
@@ -485,7 +480,8 @@ bool SimulatedObjectStore::TryRemoveFile(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Request(_remove);
   SDB_IF_FAILURE("object_store_delete_fails") {
-    throw duckdb::IOException("simulated DELETE failure for \"%s\"", filename);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("simulated DELETE failure for \"", filename, "\""));
   }
   absl::MutexLock lock{&_mutex};
   return _objects.erase(filename) != 0;

@@ -51,7 +51,7 @@ statement error (42883)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/hugefooter.parquet')
 
 skipif postgres
-statement error (58030)
+statement error (22P04)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/garbledfooter.parquet')
 
 onlyif postgres

@@ -9,7 +9,7 @@ SELECT read_csv('test.csv')
 
 # serened runs a table function in the select list as PostgreSQL runs a set-returning one, so it fails on the missing file
 skipif postgres
-statement error (58030)
+statement error (58P01)
 SELECT read_csv('test.csv')
 ----
 db error: ERROR: No files found that match the pattern "test.csv"

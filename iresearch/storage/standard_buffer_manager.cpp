@@ -790,13 +790,15 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	// as [size][header_size][payload], where the payload is GetAllocSize(header + size).
 	auto file_size = handle->GetFileSize();
 	if (block_header_size > file_size || block_size > file_size) {
-		throw IOException(
-		    "Corrupt temporary file \"%s\": block header size (%llu) or block size (%llu) exceeds file size %llu", path,
-		    block_header_size, block_size, file_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file \"", path, "\": block header size (", block_header_size,
+		                        ") or block size (", block_size, ") exceeds file size ", file_size));
 	}
 	if (offset + GetAllocSize(block_header_size + block_size) != file_size) {
-		throw IOException("Corrupt temporary file \"%s\": header describes %llu bytes but file is %llu", path,
-		                  offset + GetAllocSize(block_header_size + block_size), file_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file \"", path, "\": header describes ",
+		                        offset + GetAllocSize(block_header_size + block_size), " bytes but file is ",
+		                        file_size));
 	}
 
 	// Allocate a buffer of the file's size and read the data into that buffer.

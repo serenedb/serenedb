@@ -16,7 +16,7 @@ SELECT srvname FROM pg_foreign_server WHERE srvname = 'chopa_srv_meat';
 srvname
 
 
-statement error (58030)
+statement error (08001)
 CREATE SERVER chopa_srv_meat FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', database 'chopa_db');
 ----
 db error: ERROR: Unable to connect to Postgres<slt:ignore>

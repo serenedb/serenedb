@@ -13,7 +13,7 @@ statement ok
 COPY (SELECT 42 AS part_col, 43 AS value_col) TO '${__TEST_DIR__}/overwrite_test' (FORMAT PARQUET, PARTITION_BY (part_col));
 
 # writing to the same directory fails now
-statement error (58030) Enable OVERWRITE option to overwrite files
+statement error (58P02) Enable OVERWRITE option to overwrite files
 COPY (SELECT 84 AS part_col, 85 AS value_col) TO '${__TEST_DIR__}/overwrite_test' (FORMAT PARQUET, PARTITION_BY (part_col));
 
 # test the overwrite setting
@@ -30,7 +30,7 @@ SELECT * FROM '${__TEST_DIR__}/overwrite_test/**/*.parquet'
 statement ok
 COPY (SELECT 42 AS part_col) TO '${__TEST_DIR__}/overwrite_test2' (FORMAT PARQUET);
 
-statement error (58030) it exists and is a file
+statement error (58P02) it exists and is a file
 COPY (SELECT 84 AS part_col, 85 AS value_col) TO '${__TEST_DIR__}/overwrite_test2' (FORMAT PARQUET, PARTITION_BY (part_col));
 
 statement ok

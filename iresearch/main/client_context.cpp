@@ -240,9 +240,6 @@ std::unique_ptr<T> ClientContext::ErrorResult(ErrorData error, std::string_view 
 	if (!ErrorInvalidatesTransaction(error.Code())) {
 		// standard exceptions don't invalidate the transaction
 		invalidates_transaction = false;
-	} else if (Exception::InvalidatesDatabase(error.Type())) {
-		auto &db_instance = DatabaseInstance::GetDatabase(*this);
-		ValidChecker::Invalidate(db_instance, error.RawMessage());
 	}
 	if (invalidates_transaction && HasActiveTransaction()) {
 		ValidChecker::Invalidate(ActiveTransaction(), error.RawMessage());
@@ -699,11 +696,6 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 		BeginQueryInternal(lock, *statement);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		if (Exception::InvalidatesDatabase(error.Type())) {
-			// fatal exceptions invalidate the entire database
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
-		}
 		return ErrorResult<QueryResult>(std::move(error), query);
 	}
 
@@ -715,10 +707,6 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 		if (!ErrorInvalidatesTransaction(error.Code())) {
 			// standard exceptions do not invalidate the current transaction
 			invalidate_query = false;
-		} else if (Exception::InvalidatesDatabase(error.Type())) {
-			// fatal exceptions invalidate the entire database
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
 		}
 		// other types of exceptions do invalidate the current transaction
 		result = ErrorResult<QueryResult>(std::move(error), query);
@@ -1193,7 +1181,7 @@ void ClientContext::RunTransactionStatement(const TransactionInfo &info) {
 	}
 	auto &db_instance = DatabaseInstance::GetDatabase(*this);
 	if (ValidChecker::IsInvalidated(db_instance)) {
-		throw ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_instance));
+		THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_instance)));
 	}
 	RunTransactionStatementInternal(info);
 }
@@ -1220,9 +1208,6 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
 		if (!ErrorInvalidatesTransaction(error.Code())) {
 			// standard exceptions don't invalidate the transaction
 			invalidates_transaction = false;
-		} else if (Exception::InvalidatesDatabase(error.Type())) {
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
 		}
 		if (require_new_transaction) {
 			transaction.Rollback(error);

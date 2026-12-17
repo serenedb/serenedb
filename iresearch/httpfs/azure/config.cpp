@@ -46,13 +46,13 @@ constexpr const char* kPrefixes[] = {"azure://", "az://", "abfss://",
                                      "abfs://"};
 
 [[noreturn]] void Malformed(std::string_view url) {
-  throw duckdb::IOException(
-    "The URL %s does not match the expected formats: (azure|az)://<container>/"
-    "[<path>] or the fully qualified one: (abfs[s]|azure|az)://<storage "
-    "account>.<endpoint>/<container>/[<path>] or "
-    "abfs[s]://<container>@<storage "
-    "account>.<endpoint>/[<path>]",
-    std::string{url});
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("The URL ", url,
+            " does not match the expected formats: (azure|az)://<container>/"
+            "[<path>] or the fully qualified one: (abfs[s]|azure|az)://"
+            "<storage account>.<endpoint>/<container>/[<path>] or "
+            "abfs[s]://<container>@<storage account>.<endpoint>/[<path>]"));
 }
 
 std::string Setting(duckdb::optional_ptr<duckdb::FileOpener> opener,
@@ -118,8 +118,10 @@ Url Url::Parse(std::string_view url) {
     known = known || absl::StartsWith(url, prefix);
   }
   if (!known) {
-    throw duckdb::IOException(
-      "URL needs to start with azure:// or az:// or abfss:// or abfs://");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "URL needs to start with azure:// or az:// or abfss:// or abfs://"));
   }
   Url result;
   const auto begin = url.find("//") + 2;

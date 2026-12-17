@@ -44,7 +44,7 @@ COPY (
 
 
 # Failed COPY removes its output
-statement error (58030)
+statement error (58P01)
 select * from read_avro('${__TEST_DIR__}/field_ids_error.avro');
 ----
 <REGEX>:.*No files found that match the pattern.*

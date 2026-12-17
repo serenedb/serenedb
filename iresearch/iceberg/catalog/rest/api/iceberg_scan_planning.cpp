@@ -2,7 +2,6 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/blob.hpp"
@@ -95,10 +94,10 @@ static irs::http::HeaderMap PlanningHeaders(ClientContext &context) {
 }
 
 static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const irs::http::Response &response) {
-	throw HTTPException(int(response.status), response.body, response.headers,
-	                    HTTPStatusMessage(ToHTTPStatusCode(response.status)),
-	                    "Iceberg server-side scan-planning request to '%s' failed (HTTP %n). Reason: %s, body: %s",
-	                    endpoint.GetURLEncoded(), int(response.status), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+	THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+	                ERR_MSG("Iceberg server-side scan-planning request to '", endpoint.GetURLEncoded(), "' failed (HTTP ",
+	                        response.status, "). Reason: ", HTTPStatusMessage(ToHTTPStatusCode(response.status)),
+	                        ", body: ", response.body));
 }
 
 static std::string_view GetRequiredString(JSONValue obj, const char *key) {

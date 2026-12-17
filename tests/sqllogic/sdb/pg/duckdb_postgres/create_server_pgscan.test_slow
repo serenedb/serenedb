@@ -181,7 +181,7 @@ DROP SERVER IF EXISTS srv_${__DATABASE__};
 # CREATE SERVER attaches eagerly to validate connectivity before persisting.
 # Trust auth accepts any password, so a NONEXISTENT ROLE (not a bad password) is
 # what forces the connection failure -- and the whole CREATE is rejected.
-statement error (58030)
+statement error (08001)
 CREATE SERVER atomic_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres',
            user 'sdb_nosuchrole_${__DATABASE__}');

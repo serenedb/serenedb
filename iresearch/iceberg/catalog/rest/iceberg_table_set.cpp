@@ -6,7 +6,7 @@
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/common/enums/http_status_code.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
@@ -88,9 +88,10 @@ bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &tabl
 		}
 		// surface all other errror messages. Not found will be returned as a catalog exception
 		// User should not if they do not have permission or if they are not authorized (or 500)
-		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
-		                                 magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)),
-		                                 " with message \"", get_table_result.error_->_error.message, "\""));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(get_table_result.status_)),
+		                ERR_MSG("GetTableInformation endpoint returned response code ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)), " with message \"",
+		                        get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	table.InitializeFromCatalogResponse(context, load_table_result);
@@ -627,9 +628,10 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 			return nullptr;
 		}
 		// 401 / 403 / 500 / etc. — surface the real error rather than silently masking it as "not found".
-		throw HTTPException(absl::StrCat("GetView endpoint returned response code ",
-		                                 magic_enum::enum_name(ToHTTPStatusCode(get_view_result.status_)),
-		                                 " with message \"", get_view_result.error_->_error.message, "\""));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(get_view_result.status_)),
+		                ERR_MSG("GetView endpoint returned response code ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(get_view_result.status_)), " with message \"",
+		                        get_view_result.error_->_error.message, "\""));
 	}
 	auto &load_result = *get_view_result.result_;
 

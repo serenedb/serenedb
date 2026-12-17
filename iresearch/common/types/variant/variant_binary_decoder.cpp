@@ -36,8 +36,9 @@ static idx_t ReadVariableLengthLittleEndian(idx_t length_in_bytes, const_data_pt
 		                ERR_MSG("Can't read little-endian value of ", length_in_bytes, " bytes"));
 	}
 	if (offset + length_in_bytes > capacity) {
-		throw IOException("Data corruption detected, read of length_in_bytes (%d) would exceed buffer capacity",
-		                  length_in_bytes);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Data corruption detected, read of length_in_bytes (", length_in_bytes,
+		                        ") would exceed buffer capacity"));
 	}
 	idx_t result = 0;
 	memcpy(reinterpret_cast<uint8_t *>(&result), ptr + offset, length_in_bytes);
@@ -66,7 +67,8 @@ VariantMetadata::VariantMetadata(const string_t &metadata) : metadata(metadata) 
 	auto metadata_data = reinterpret_cast<const_data_ptr_t>(metadata.GetData());
 	const auto metadata_buffer_capacity = metadata.GetSize();
 	if (!metadata_data || metadata.GetSize() < 1) {
-		throw IOException("Corrupted VARIANT 'metadata' buffer, empty or nullptr");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Corrupted VARIANT 'metadata' buffer, empty or nullptr"));
 	}
 
 	idx_t metadata_offset = 0;
@@ -83,12 +85,13 @@ VariantMetadata::VariantMetadata(const string_t &metadata) : metadata(metadata) 
 		auto next_offset = ReadVariableLengthLittleEndian(header.offset_size, metadata_data, metadata_offset,
 		                                                  metadata_buffer_capacity);
 		if (next_offset < last_offset) {
-			throw IOException(
-			    "Corrupted VARIANT 'metadata' buffer, the next dictionary offset is smaller than the last offset");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			    ERR_MSG("Corrupted VARIANT 'metadata' buffer, the next dictionary offset is smaller than the last offset"));
 		}
 		const idx_t string_size = next_offset - last_offset;
 		if (data_start + last_offset + string_size > metadata_buffer_capacity) {
-			throw IOException("Corrupted VARIANT 'metadata' buffer");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Corrupted VARIANT 'metadata' buffer"));
 		}
 		strings.emplace_back(reinterpret_cast<const char *>(metadata_data + data_start + last_offset), string_size);
 		last_offset = next_offset;

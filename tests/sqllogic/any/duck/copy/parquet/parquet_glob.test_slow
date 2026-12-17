@@ -87,7 +87,7 @@ SELECT * FROM vals ORDER BY 1
 statement ok
 CREATE TABLE vals2 (i INTEGER, j INTEGER)
 
-statement error (58030)
+statement error (58P01)
 COPY vals2 FROM '*/sql/*/parquet/*/glob/t?.parquet' (FORMAT PARQUET);
 ----
 <REGEX>:.*No files found that match the pattern.*

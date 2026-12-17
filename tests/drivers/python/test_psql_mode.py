@@ -521,7 +521,7 @@ def test_psql_combo_o_with_f(tmp_path: Path) -> None:
 def test_psql_default_host_localhost() -> None:
     # With no -h and no $PGHOST, the synthesised DSN must include
     # host=localhost. Force a connection failure (bogus port) so the
-    # DSN echoes back via DuckDB's IO Error -- this avoids depending on
+    # DSN echoes back in the connection error -- this avoids depending on
     # whether a server happens to listen on localhost in the test env.
     env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     env.pop("PGHOST", None)

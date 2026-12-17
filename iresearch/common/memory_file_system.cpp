@@ -4,7 +4,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
 #include "iresearch/main/database.hpp"
@@ -13,7 +12,6 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <cerrno>
 #include <cstring>
 
 namespace duckdb {
@@ -46,17 +44,15 @@ std::string DirectoryPrefix(std::string_view directory) {
 	return directory.ends_with('/') ? std::string(directory) : absl::StrCat(directory, "/");
 }
 
-irs::containers::NodeHashMap<std::string, std::string> ErrnoInfo(int error) {
-	return {{"errno", absl::StrCat(error)}};
-}
-
 [[noreturn]] void ThrowMissing(const char *verb, const std::string &path) {
-	throw IOException(ErrnoInfo(ENOENT), "Cannot %s file \"%s\": No such file or directory", verb, path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+	                ERR_MSG("Cannot ", verb, " file \"", path, "\": No such file or directory"));
 }
 
 void RequireClosed(const MemoryFile &file, const char *verb) {
 	if (!file.closed.load(std::memory_order_acquire)) {
-		throw IOException("Cannot %s file \"%s\": it is still open for writing", verb, file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
+		                ERR_MSG("Cannot ", verb, " file \"", file.path, "\": it is still open for writing"));
 	}
 }
 
@@ -373,8 +369,9 @@ void MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes
 	const auto size = file.size.load(std::memory_order_acquire);
 	const auto bytes = NumericCast<idx_t>(nr_bytes);
 	if (location + bytes > size) {
-		throw IOException("Could not read %llu bytes at %llu from \"%s\": it has %llu bytes", bytes, location,
-		                  handle.path, size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Could not read ", bytes, " bytes at ", location, " from \"", handle.path, "\": it has ",
+		                        size, " bytes"));
 	}
 	if (bytes == 0) {
 		return;
@@ -479,7 +476,8 @@ FileExistence MemoryFileSystem::TryFileExists(const std::string &filename, optio
 
 void MemoryFileSystem::RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	if (!TryRemoveFile(filename, opener)) {
-		throw IOException(ErrnoInfo(ENOENT), "Could not remove file \"%s\": No such file or directory", filename);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+		                ERR_MSG("Could not remove file \"", filename, "\": No such file or directory"));
 	}
 }
 

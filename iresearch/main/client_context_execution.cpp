@@ -36,7 +36,7 @@ void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &
 	D_ASSERT(!active_query);
 	auto &db_inst = DatabaseInstance::GetDatabase(*this);
 	if (ValidChecker::IsInvalidated(db_inst)) {
-		throw ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_inst));
+		THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_inst)));
 	}
 	active_query = std::make_unique<ActiveQueryContext>();
 	if (transaction.IsAutoCommit() && !transaction.HasActiveTransaction()) {
@@ -123,7 +123,7 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 		}
 	} catch (std::exception &ex) {
 		error = ErrorData(ex);
-		if (Exception::InvalidatesDatabase(error.Type()) || error.IsInternal()) {
+		if (error.IsInternal()) {
 			auto &db_inst = DatabaseInstance::GetDatabase(*this);
 			ValidChecker::Invalidate(db_inst, error.RawMessage());
 		}
@@ -407,8 +407,7 @@ QueryResultState ClientContext::FailQueryInternal(ClientContextLock &lock, BaseQ
 		}
 	} else if (!ErrorInvalidatesTransaction(error.Code())) {
 		invalidate_transaction = false;
-	} else if (Exception::InvalidatesDatabase(error.Type()) || error.IsInternal()) {
-		// fatal exceptions invalidate the entire database
+	} else if (error.IsInternal()) {
 		auto &db_instance = DatabaseInstance::GetDatabase(*this);
 		ValidChecker::Invalidate(db_instance, error.RawMessage());
 	}

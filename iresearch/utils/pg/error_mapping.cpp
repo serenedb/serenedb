@@ -20,14 +20,11 @@
 
 #include "iresearch/utils/pg/error_mapping.hpp"
 
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <fast_float/fast_float.h>
 
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/stacktrace.hpp>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -74,47 +71,6 @@ void CompleteSqlError(pg::SqlErrorData& data) {
 namespace irs::pg {
 namespace {
 
-uint32_t LocationLength(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra) {
-  const auto it = extra.find("location");
-  if (it == extra.end()) {
-    return 0;
-  }
-  const std::string_view text = it->second;
-  const auto comma = text.find(',');
-  uint32_t length = 0;
-  if (comma == std::string_view::npos || !text.ends_with(']') ||
-      !absl::SimpleAtoi(text.substr(comma + 1, text.size() - comma - 2),
-                        &length)) {
-    return 0;
-  }
-  return length;
-}
-
-int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
-  switch (error.Type()) {
-    case duckdb::ExceptionType::IO: {
-      const auto& extra = error.ExtraInfo();
-      if (const auto it = extra.find("errno"); it != extra.end()) {
-        const auto& text = it->second;
-        int value = 0;
-        if (fast_float::from_chars(text.data(), text.data() + text.size(),
-                                   value)
-              .ec == std::errc{}) {
-          return ErrcodeForFileAccess(value);
-        }
-      }
-      return ERRCODE_IO_ERROR;
-    }
-    case duckdb::ExceptionType::FATAL:
-      return ERRCODE_IO_ERROR;
-    case duckdb::ExceptionType::HTTP:
-      return ERRCODE_CONNECTION_EXCEPTION;
-    default:
-      return ERRCODE_INTERNAL_ERROR;
-  }
-}
-
 [[noreturn]] void ThrowInContext(std::string_view context, SqlErrorData error,
                                  std::source_location location) {
   error.errmsg = absl::StrCat(context, ": ", error.errmsg);
@@ -123,32 +79,6 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
 }
 
 }  // namespace
-
-SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
-  SqlErrorData data{
-    .errcode = DuckExceptionToErrcode(error),
-    .errmsg = error.RawMessage(),
-  };
-  if (auto it = error.ExtraInfo().find("position");
-      it != error.ExtraInfo().end()) {
-    uint32_t offset = 0;
-    if (absl::SimpleAtoi(it->second, &offset)) {
-      data.location = {offset, LocationLength(error.ExtraInfo())};
-    }
-  }
-  if (auto it = error.ExtraInfo().find("detail");
-      it != error.ExtraInfo().end()) {
-    data.errdetail = it->second;
-  }
-  if (auto it = error.ExtraInfo().find("hint"); it != error.ExtraInfo().end()) {
-    data.errhint = it->second;
-  }
-  if (auto it = error.ExtraInfo().find("context");
-      it != error.ExtraInfo().end()) {
-    data.context = it->second;
-  }
-  return data;
-}
 
 SqlErrorData ToSqlError(const std::exception& exception) {
   if (const auto* sql = dynamic_cast<const irs::SqlException*>(&exception)) {

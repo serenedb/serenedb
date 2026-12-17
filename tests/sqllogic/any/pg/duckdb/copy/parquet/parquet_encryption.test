@@ -14,7 +14,7 @@ endloop
 
 # what happens if we don't try to decrypt even if the file is encrypted?
 skipif postgres
-statement error (58030)
+statement error (58P01)
 SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted128.parquet')
 
 onlyif postgres

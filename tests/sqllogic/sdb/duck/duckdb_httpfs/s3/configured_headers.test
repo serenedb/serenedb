@@ -29,7 +29,7 @@ SELECT * FROM read_text('s3://configured-headers/auth/file.txt');
 statement ok
 CREATE SECRET ch_ok (TYPE s3, KEY_ID 'k', SECRET 's', REGION 'us-east-1', ENDPOINT '127.0.0.1:9', URL_STYLE 'path', USE_SSL false, SCOPE 's3://configured-headers/ok/', EXTRA_HTTP_HEADERS MAP {'x-custom': 'a'});
 
-statement error (58030) .*onnect.*
+statement error (08006) .*onnect.*
 SELECT * FROM read_text('s3://configured-headers/ok/file.txt');
 
 foreach name ch_copy ch_goog ch_auth ch_ok

@@ -67,10 +67,10 @@ statement ok
 DETACH cherr2;
 
 # A malformed remote statement surfaces a clean error.
-statement error (58030)
+statement error (HV000)
 SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'THIS IS NOT SQL');
 
-statement error (58030)
+statement error (08001)
 ATTACH 'host=${CHHOST} port=${CHPORT} secure=true' AS cherr_tls (TYPE clickhouse);
 ----
 db error: ERROR: Failed to connect to ClickHouse at <slt:ignore>ClickHouse error connecting: SSL error<slt:ignore>
@@ -109,13 +109,13 @@ n
 statement ok
 SET http_retries = 0;
 
-statement error (58030)
+statement error (08006)
 SELECT * FROM clickhouse_execute('clickhouse://default@[::1]:1/default', 'SELECT 1');
 ----
 db error: ERROR: ClickHouse error executing statement: <slt:ignore>
 
 
-statement error (58030)
+statement error (08006)
 SELECT * FROM clickhouse_execute('clickhouse://default@sdb.invalid/default', 'SELECT 1');
 ----
 db error: ERROR: ClickHouse error executing statement: <slt:ignore>

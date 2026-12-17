@@ -36,6 +36,8 @@
 #include <openssl/sha.h>
 #include <openssl/x509.h>
 
+#include <cerrno>
+#include <cstring>
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/error_data.hpp>
@@ -52,8 +54,8 @@ constexpr std::string_view kAssertionType =
   "urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer";
 
 [[noreturn]] void Unavailable(std::string_view source, std::string_view why) {
-  throw duckdb::IOException("%s is unavailable: %s", std::string{source},
-                            std::string{why});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                  ERR_MSG(source, " is unavailable: ", why));
 }
 
 http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
@@ -140,8 +142,10 @@ class Certificate final : public cloud::TokenSource {
       _proxy{std::move(proxy)} {
     auto content = cloud::ReadFile(path);
     if (!content) {
-      throw duckdb::IOException("Could not read the client certificate '%s'",
-                                path);
+      const int error = errno;
+      THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+                      ERR_MSG("Could not read the client certificate '", path,
+                              "': ", strerror(error)));
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{
       BIO_new_mem_buf(content->data(), static_cast<int>(content->size())),
@@ -410,13 +414,17 @@ class Chained final : public cloud::TokenSource {
         }
         errors.push_back(absl::StrCat(name, ": no token"));
       } catch (const std::exception& ex) {
-        errors.push_back(
-          absl::StrCat(name, ": ", duckdb::ErrorData{ex}.RawMessage()));
+        const duckdb::ErrorData error{ex};
+        if (duckdb::Exception::IsSystemError(error.Code())) {
+          throw;
+        }
+        errors.push_back(absl::StrCat(name, ": ", error.RawMessage()));
       }
     }
-    throw duckdb::IOException(
-      "No Azure credential of the chain '%s' provided a token: %s", _name,
-      absl::StrJoin(errors, "; "));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+      ERR_MSG("No Azure credential of the chain '", _name,
+              "' provided a token: ", absl::StrJoin(errors, "; ")));
   }
 
  private:

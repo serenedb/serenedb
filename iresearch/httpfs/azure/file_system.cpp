@@ -44,9 +44,7 @@ namespace {
 constexpr uint64_t kDeletesInFlight = 64;
 
 bool Missing(const std::exception& ex) {
-  duckdb::ErrorData error{ex};
-  auto status = error.ExtraInfo().find("status_code");
-  return status != error.ExtraInfo().end() && status->second == "404";
+  return duckdb::ErrorData{ex}.Error().http_status == 404;
 }
 
 std::string DirectoryKey(std::string_view path) {

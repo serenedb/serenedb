@@ -4,7 +4,6 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/cast/default_casts.hpp"

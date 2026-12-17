@@ -188,10 +188,11 @@ Route RoutedUrl(std::string_view url) {
     for (const auto& [prefix, kind] : kBuiltin) {
       prefixes.push_back(prefix);
     }
-    throw duckdb::IOException(
-      "URL needs to start with %s (or a scheme listed in the "
-      "'s3_url_scheme_aliases' setting)",
-      absl::StrJoin(prefixes, ", "));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("URL needs to start with ", absl::StrJoin(prefixes, ", "),
+              " (or a scheme listed in the "
+              "'s3_url_scheme_aliases' setting)"));
   }
   return {Kind::S3, absl::AsciiStrToLower(url.substr(0, scheme + 3)), true};
 }
@@ -311,7 +312,8 @@ containers::FlatHashMap<std::string, std::string> QueryParameters(
                    : duckdb::StringUtil::URLDecode(
                        std::string{parameter.substr(equals + 1)}, true);
     if (!result.try_emplace(key, std::move(value)).second) {
-      throw duckdb::IOException("Duplicate S3 URL query parameter '%s'", key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Duplicate S3 URL query parameter '", key, "'"));
     }
   }
   return result;
@@ -324,9 +326,9 @@ bool Flag(std::string_view value, std::string_view name) {
   if (value == "false") {
     return false;
   }
-  throw duckdb::IOException(
-    "Incorrect setting found for %s, allowed values are: 'true' or 'false'",
-    std::string{name});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Incorrect setting found for ", name,
+                          ", allowed values are: 'true' or 'false'"));
 }
 
 Version TakeVersion(Kind kind,
@@ -420,9 +422,11 @@ void ApplyUrl(std::string_view path, Raw& raw) {
       if (ex.Error().errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
         throw;
       }
-      throw duckdb::IOException(
-        "Incorrect setting found for s3_sse_c_key, expected a base64-encoded "
-        "256-bit key (percent-encode '+' as %2B, '/' as %2F and '=' as %3D)");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Incorrect setting found for s3_sse_c_key, "
+                              "expected a base64-encoded 256-bit key "
+                              "(percent-encode '+' as %2B, '/' as %2F and '=' "
+                              "as %3D)"));
     }
   });
   if (raw.route.kind == Kind::Gcs) {
@@ -438,9 +442,10 @@ void ApplyUrl(std::string_view path, Raw& raw) {
     if (raw.route.kind == Kind::Gcs) {
       supported += ", 'gcs_user_project', 'gcs_generation'";
     }
-    throw duckdb::IOException(
-      "Invalid query parameters found. Supported parameters are:\n%s",
-      supported);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid query parameters found. Supported parameters are:\n",
+              supported));
   }
 }
 
@@ -483,15 +488,17 @@ Config Finish(Raw raw, std::string_view path) {
   const bool unresolved = absl::StripAsciiWhitespace(raw.endpoint).empty();
   if ((raw.route.alias || raw.route.kind == Kind::R2) && unresolved) {
     if (raw.route.kind == Kind::R2) {
-      throw duckdb::IOException(
-        "R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 "
-        "secret%s",
-        LegacyUrlHint(config, path));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the "
+                "R2 secret",
+                LegacyUrlHint(config, path)));
     }
-    throw duckdb::IOException(
-      "An aliased URL scheme requires an endpoint; provide ENDPOINT in the "
-      "secret, set s3_endpoint%s",
-      LegacyUrlHint(config, path));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("An aliased URL scheme requires an endpoint; provide ENDPOINT "
+              "in the secret, set s3_endpoint",
+              LegacyUrlHint(config, path)));
   }
   config.endpoint = Endpoint::Parse(raw.endpoint, raw.use_ssl);
   config.automatic = !raw.explicit_endpoint;
@@ -887,12 +894,14 @@ Object ParseObject(std::string_view url, const Config& config) {
   const auto prefix_end = url.find("//") + 2;
   const auto slash = url.find('/', prefix_end);
   if (slash == std::string_view::npos) {
-    throw duckdb::IOException("URL needs to contain a '/' after the host");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("URL needs to contain a '/' after the host"));
   }
   Object result;
   result.bucket = url.substr(prefix_end, slash - prefix_end);
   if (result.bucket.empty()) {
-    throw duckdb::IOException("URL needs to contain a bucket name");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("URL needs to contain a bucket name"));
   }
   auto key = url.substr(slash);
   if (config.url_parameters) {
@@ -903,7 +912,8 @@ Object ParseObject(std::string_view url, const Config& config) {
     }
   }
   if (key.empty()) {
-    throw duckdb::IOException("URL needs to contain key");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("URL needs to contain key"));
   }
   result.key = key.substr(1);
   if (!result.query.empty()) {

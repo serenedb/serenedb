@@ -27,6 +27,7 @@
 #include "iresearch/catalog/catalog_transaction.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/main/settings.hpp"
@@ -104,8 +105,14 @@ std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
     ClickHouseExecute(&context, params,
                       {.op = "connecting", .sql = "SELECT version()"});
   } catch (const std::exception& e) {
-    throw IOException("Failed to connect to ClickHouse at %s:%d: %s",
-                      params.host, static_cast<int>(params.Port()), e.what());
+    const ErrorData error{e};
+    if (Exception::IsSystemError(error.Code())) {
+      throw;
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+      ERR_MSG("Failed to connect to ClickHouse at ", params.host, ":",
+              params.Port(), ": ", e.what()));
   }
   return std::make_unique<ClickHouseCatalog>(db, std::move(params));
 }

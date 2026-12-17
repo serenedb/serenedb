@@ -41,7 +41,7 @@ CopyFieldKind ReadCopyFieldInto(const CopyFromRules &rules, idx_t column, std::s
 			bool escaped_high_or_nul;
 			value = UnescapePostgresText(raw, out(raw.size()), escaped_high_or_nul);
 			if (escaped_high_or_nul && !simdutf::validate_utf8_text(value.data(), value.size())) {
-				ThrowCopyError("22021", CopyInvalidUtf8(value));
+				ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE, CopyInvalidUtf8(value));
 			}
 		}
 		return CopyFieldKind::VALUE;

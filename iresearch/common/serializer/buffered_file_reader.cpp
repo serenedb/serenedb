@@ -32,6 +32,7 @@ void BufferedFileReader::Underflow(QueryContext context, data_ptr_t target_buffe
 			SetReadWindow(data.get(), 0);
 			const auto read_data = UnsafeNumericCast<idx_t>(fs.Read(*handle, data.get(), BUFFER_SIZE));
 			if (read_data == 0) {
+				ran_out = true;
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
 				                ERR_MSG("not enough data in file to deserialize result"));
 			}

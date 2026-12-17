@@ -34,6 +34,9 @@ public:
 
 	void Seek(uint64_t location);
 	uint64_t CurrentOffset();
+	bool RanOut() const {
+		return ran_out;
+	}
 
 protected:
 	void Underflow(QueryContext context, data_ptr_t buffer, uint64_t read_size) override;
@@ -42,6 +45,7 @@ private:
 	idx_t file_size;
 	//! The bytes of the file before the ones in the buffer
 	idx_t total_read;
+	bool ran_out = false;
 };
 
 } // namespace duckdb

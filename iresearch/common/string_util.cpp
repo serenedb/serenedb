@@ -596,25 +596,6 @@ std::string StringUtil::ValidateJSON(const char *data, const idx_t &len) {
 	return std::string();
 }
 
-std::string StringUtil::ExceptionToJSONMap(ExceptionType type, std::string_view message,
-                                      const irs::containers::NodeHashMap<std::string, std::string> &map) {
-	D_ASSERT(map.find("exception_type") == map.end());
-	D_ASSERT(map.find("exception_message") == map.end());
-
-	JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
-	writer.StartObject();
-	writer.Key("exception_type");
-	writer.String(Exception::ExceptionTypeToString(type));
-	writer.Key("exception_message");
-	writer.String(message);
-	for (auto &entry : map) {
-		writer.Key(entry.first);
-		writer.String(entry.second);
-	}
-	writer.EndObject();
-	return writer.ToString();
-}
-
 std::string_view StringUtil::GetFileName(std::string_view file_path) {
 	idx_t pos = file_path.find_last_of("/\\");
 	if (pos == std::string::npos) {

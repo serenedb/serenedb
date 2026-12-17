@@ -645,9 +645,9 @@ def test_execute_job_prepared_rebinds():
 
 
 def test_file_error_sqlstates():
-    """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
-    (undefined_file for a missing directory), and an I/O error without one is
-    io_error (58030), never connection_exception (08000).
+    """A failed file operation reports the SQLSTATE PostgreSQL gives its cause:
+    undefined_file for a missing directory and for a file pattern that matches
+    no file.
     """
     missing = f"/serenedb_missing_{os.getpid()}/x.csv"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -655,7 +655,7 @@ def test_file_error_sqlstates():
         with c.cursor() as cur:
             cases = [
                 (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
-                (f"SELECT * FROM read_csv('{missing}')", "58030"),
+                (f"SELECT * FROM read_csv('{missing}')", "58P01"),
             ]
             for sql, code in cases:
                 with pytest.raises(psycopg.Error) as ei:

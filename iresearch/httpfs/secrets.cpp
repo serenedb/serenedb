@@ -463,8 +463,9 @@ std::optional<std::string> FirstLine(const std::string& path) {
 std::string RequireFirstLine(const std::string& path, std::string_view source) {
   auto line = FirstLine(path);
   if (!line) {
-    throw duckdb::IOException("Failed to read token path '%s'%s.", path,
-                              std::string{source});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Failed to read token path '", path, "'", source, "."));
   }
   return std::move(*line);
 }
@@ -577,10 +578,7 @@ bool RefreshSecret(duckdb::ClientContext& context,
                    ". To fix this, please recreate or remove the secret and "
                    "try again. Error: '",
                    error.Message(), "'");
-    if (error.Type() == duckdb::ExceptionType::INVALID) {
-      THROW_SQL_ERROR(ERR_CODE(error.Code()), ERR_MSG(std::move(message)));
-    }
-    throw duckdb::Exception(error.Type(), message);
+    THROW_SQL_ERROR(ERR_CODE(error.Code()), ERR_MSG(std::move(message)));
   }
 }
 

@@ -213,7 +213,9 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
   try {
     Fetch({.chain = "process", .profile = "broken"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode,
+              ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
   }
 }
@@ -310,6 +312,8 @@ TEST_F(AwsCredentialsTest, AsksTheContainerEndpoint) {
   EXPECT_EQ(credentials->session_token, "ecs-token");
   EXPECT_EQ(Fetch({.chain = "container"})->access_key_id, "ecs-key");
   EXPECT_EQ(calls.load(), 2);
+  env.Set("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", home.Path("missing"));
+  ASSERT_SQL_ERROR(Fetch({.chain = "container"}), ERRCODE_UNDEFINED_FILE);
 }
 
 TEST_F(AwsCredentialsTest, AsksTheInstanceMetadataServiceWithASessionToken) {
@@ -390,7 +394,9 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   try {
     Fetch({.chain = "config", .profile = "loop"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode,
+              ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "too many roles"));
   }
   try {
@@ -445,6 +451,9 @@ TEST_F(AwsCredentialsTest, ExchangesAWebIdentityToken) {
   env.Unset("AWS_WEB_IDENTITY_TOKEN_FILE");
   EXPECT_EQ(Fetch({.chain = "config", .profile = "federated"})->access_key_id,
             "web-key");
+  env.Set("AWS_ROLE_ARN", "arn:aws:iam::1:role/pod");
+  env.Set("AWS_WEB_IDENTITY_TOKEN_FILE", home.Path("missing"));
+  ASSERT_SQL_ERROR(Fetch({.chain = "web_identity"}), ERRCODE_UNDEFINED_FILE);
 }
 
 TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
@@ -588,7 +597,7 @@ struct Counter final : cloud::Refreshing<Credentials> {
   std::optional<Credentials> Fetch() final {
     ++fetches;
     if (fail) {
-      throw duckdb::IOException("down");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE), ERR_MSG("down"));
     }
     if (empty) {
       return std::nullopt;
@@ -630,8 +639,8 @@ TEST(RefreshingTest, CachesRefreshesEarlyAndBacksOff) {
 
   Counter failing;
   failing.fail = true;
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
+  EXPECT_THROW(failing.Current(), irs::SqlException);
+  EXPECT_THROW(failing.Current(), irs::SqlException);
   EXPECT_EQ(failing.fetches.load(), 1);
 
   Counter absent;

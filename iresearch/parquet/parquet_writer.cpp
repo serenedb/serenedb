@@ -775,9 +775,9 @@ static void ValidateOffsetInFile(const std::string &filename, idx_t col_idx, idx
                                  const std::string &offset_name) {
 	if (offset >= file_length) {
 		// LCOV_EXCL_START
-		throw IOException("File '%s': metadata is corrupt. Column %d has invalid "
-		                  "%s (offset=%llu file_size=%llu).",
-		                  filename, col_idx, offset_name, offset, file_length);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("File '", filename, "': metadata is corrupt. Column ", col_idx, " has invalid ",
+		                        offset_name, " (offset=", offset, " file_size=", file_length, ")."));
 		// LCOV_EXCL_STOP
 	}
 }
@@ -793,9 +793,10 @@ static void ValidateColumnOffsets(const std::string &filename, idx_t file_length
 			                     "dictionary page offset");
 			if (NumericCast<idx_t>(col_chunk.meta_data.dictionary_page_offset) >= col_start) {
 				// LCOV_EXCL_START
-				throw IOException("Parquet file '%s': metadata is corrupt. Dictionary "
-				                  "page (offset=%llu) must come before any data pages (offset=%llu).",
-				                  filename, col_chunk.meta_data.dictionary_page_offset, col_start);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Parquet file '", filename, "': metadata is corrupt. Dictionary page (offset=",
+				                        col_chunk.meta_data.dictionary_page_offset,
+				                        ") must come before any data pages (offset=", col_start, ")."));
 				// LCOV_EXCL_STOP
 			}
 			col_start = col_chunk.meta_data.dictionary_page_offset;
@@ -804,9 +805,10 @@ static void ValidateColumnOffsets(const std::string &filename, idx_t file_length
 		auto col_end = col_start + col_len;
 		if (col_end <= 0 || col_end > file_length) {
 			// LCOV_EXCL_START
-			throw IOException("Parquet file '%s': metadata is corrupt. Column %llu has "
-			                  "invalid column offsets (offset=%llu, size=%llu, file_size=%llu).",
-			                  filename, i, col_start, col_len, file_length);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Parquet file '", filename, "': metadata is corrupt. Column ", i,
+			                        " has invalid column offsets (offset=", col_start, ", size=", col_len,
+			                        ", file_size=", file_length, ")."));
 			// LCOV_EXCL_STOP
 		}
 	}

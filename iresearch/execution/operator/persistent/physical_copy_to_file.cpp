@@ -1596,7 +1596,8 @@ void CheckDirectory(FileSystem &fs, const std::string &file_path, CopyOverwriteM
 	if (overwrite_mode == CopyOverwriteMode::COPY_OVERWRITE) {
 		fs.RemoveFiles(file_list);
 	} else {
-		throw IOException("Directory \"%s\" is not empty! Enable OVERWRITE option to overwrite files", file_path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FILE),
+		                ERR_MSG("Directory \"", file_path, "\" is not empty! Enable OVERWRITE option to overwrite files"));
 	}
 }
 
@@ -3559,9 +3560,10 @@ void CopyToFileGlobalState::PrepareOutputDirectory() {
 		if (op.overwrite_mode == CopyOverwriteMode::COPY_OVERWRITE) {
 			fs.RemoveFile(op.file_path);
 		} else {
-			throw IOException("Cannot write to \"%s\" - it exists and is a file, not a directory! Enable "
-			                  "OVERWRITE option to overwrite the file",
-			                  op.file_path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FILE),
+			                ERR_MSG("Cannot write to \"", op.file_path,
+			                        "\" - it exists and is a file, not a directory! Enable "
+			                        "OVERWRITE option to overwrite the file"));
 		}
 	}
 

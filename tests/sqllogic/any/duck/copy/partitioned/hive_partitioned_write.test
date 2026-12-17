@@ -90,7 +90,7 @@ SELECT part_col, value_col, value2_col FROM parquet_scan('${__TEST_DIR__}/partit
 0	4	8
 
 # a file already exist, throw error
-statement error (58030) Directory
+statement error (58P02) Directory
 COPY test TO '${__TEST_DIR__}/partitioned4' (FORMAT PARQUET, PARTITION_BY part_col);
 
 # Trailing slash ist auch gut!

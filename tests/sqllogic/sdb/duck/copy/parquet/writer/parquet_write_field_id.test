@@ -116,7 +116,7 @@ select i, s from '${__TEST_DIR__}/required.parquet'
 ----
 1	(2,3)
 
-statement error (58030) is not allowed to contain NULL values
+statement error (23502) is not allowed to contain NULL values
 copy (select NULL::INTEGER as i) to '${__TEST_DIR__}/required_null.parquet'
     (FORMAT parquet, FIELD_IDS {i: {__duckdb_field_id: 1, __duckdb_nullable: false}})
 

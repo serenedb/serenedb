@@ -74,8 +74,6 @@ struct ColumnResolution {
 struct BindResult {
 	BindResult() {
 	}
-	explicit BindResult(const Exception &ex) : error(ex) {
-	}
 	explicit BindResult(ErrorData error) : error(std::move(error)) {
 	}
 	explicit BindResult(std::unique_ptr<Expression> expr) : expression(std::move(expr)) {

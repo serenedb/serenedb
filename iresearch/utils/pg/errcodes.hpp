@@ -535,4 +535,29 @@ constexpr int ErrcodeForFileAccess(int error) noexcept {
   }
 }
 
+constexpr int ErrcodeForHttpStatus(int status) noexcept {
+  switch (status) {
+    case 401:
+      return ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
+    case 403:
+      return ERRCODE_INSUFFICIENT_PRIVILEGE;
+    case 404:
+      return ERRCODE_UNDEFINED_FILE;
+    case 409:
+    case 412:
+      return ERRCODE_T_R_SERIALIZATION_FAILURE;
+    case 413:
+      return ERRCODE_PROGRAM_LIMIT_EXCEEDED;
+    case 429:
+      return ERRCODE_INSUFFICIENT_RESOURCES;
+    case 408:
+    case 502:
+    case 503:
+    case 504:
+      return ERRCODE_CONNECTION_FAILURE;
+    default:
+      return ERRCODE_CONNECTION_EXCEPTION;
+  }
+}
+
 }  // namespace irs::pg

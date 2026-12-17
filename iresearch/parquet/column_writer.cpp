@@ -244,8 +244,9 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState &state, ColumnWriterStat
 			} else {
 				//! Produce a null define
 				if (!can_have_nulls) {
-					throw IOException("Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks as not "
-					                  "nullable) is not allowed to contain NULL values");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+					                ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks "
+					                        "as not nullable) is not allowed to contain NULL values"));
 				}
 				state.null_count++;
 				state.definition_levels.push_back(null_value);
@@ -269,8 +270,9 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState &state, ColumnWriterStat
 		}
 	}
 	if (!can_have_nulls && state.null_count != 0) {
-		throw IOException("Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks as not nullable) "
-		                  "is not allowed to contain NULL values");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+		                ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks as not "
+		                        "nullable) is not allowed to contain NULL values"));
 	}
 }
 

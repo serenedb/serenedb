@@ -28,10 +28,9 @@
 #include <absl/strings/str_split.h>
 
 #include <iresearch/common/enums/http_status_code.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/function/scalar/strftime_format.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 namespace irs::httpfs {
 namespace {
@@ -153,20 +152,16 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
   const auto display = Display(call.key);
   if (!failure.Received()) {
-    throw duckdb::IOException("%s error for HTTP %s to '%s'", failure.error,
-                              std::string{method},
-                              failure.url.empty() ? display : failure.url);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+                    ERR_MSG(failure.error, " error for HTTP ", method, " to '",
+                            failure.url.empty() ? display : failure.url, "'"));
   }
-  const auto code = duckdb::ToHTTPStatusCode(failure.status);
-  std::vector<std::pair<std::string, std::string>> headers;
-  for (const auto& [name, value] : failure.headers) {
-    headers.emplace_back(name, value);
-  }
-  throw duckdb::HTTPException(
-    failure.status, failure.body, headers, duckdb::HTTPStatusMessage(code),
-    "HTTP %s error %s '%s' (HTTP %d %s)%s", std::string{method},
-    std::string{Verb(call.op)}, display, static_cast<int>(failure.status),
-    duckdb::HTTPStatusMessage(code), Explain(call, failure));
+  THROW_SQL_ERROR(
+    ERR_HTTP_STATUS(failure.status),
+    ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '", display,
+            "' (HTTP ", failure.status, " ",
+            duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(failure.status)),
+            ")", Explain(call, failure)));
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {

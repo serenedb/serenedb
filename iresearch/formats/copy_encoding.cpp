@@ -14,7 +14,7 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] void ThrowInvalidUtf8(std::string_view utf8) {
-	ThrowCopyError("22021", CopyInvalidUtf8(utf8));
+	ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE, CopyInvalidUtf8(utf8));
 }
 
 [[noreturn]] void ThrowNotInLatin1(std::string_view utf8) {
@@ -28,7 +28,7 @@ namespace {
 				absl::StrAppend(&bytes, i == at ? "0x" : " 0x",
 				                absl::Hex(static_cast<uint8_t>(utf8[i]), absl::kZeroPad2));
 			}
-			ThrowCopyError("22P05", absl::StrCat("character with byte sequence ", bytes,
+			ThrowCopyError(ERRCODE_UNTRANSLATABLE_CHARACTER, absl::StrCat("character with byte sequence ", bytes,
 			                                     " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
 		}
 		at += length;

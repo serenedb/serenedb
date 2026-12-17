@@ -214,7 +214,7 @@ FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', 200);
 t
 
 # non-existent file
-statement error (58030) No files found
+statement error (58P01) No files found
 FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom10000.parquet', 'r', '200');
 
 # non-existent column

@@ -173,7 +173,8 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
   Directory directory;
   const auto path = directory.Write("key.json", json);
   EXPECT_EQ(FromFile(path), FromFile(path));
-  EXPECT_THROW(FromFile(directory.Path("missing.json")), duckdb::IOException);
+  ASSERT_SQL_ERROR(FromFile(directory.Path("missing.json")),
+                   ERRCODE_UNDEFINED_FILE);
   ASSERT_SQL_ERROR(FromJson(R"({"type": "service_account"})"),
                    ERRCODE_INVALID_PARAMETER_VALUE);
   ASSERT_SQL_ERROR(FromJson(R"({"type": "external_account"})"),
@@ -211,7 +212,8 @@ TEST(GcpCredentialsTest, RefreshesUserCredentialsThroughTheDefaultChain) {
   try {
     FromJson(json)->Current();
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode, ERRCODE_PROTOCOL_VIOLATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "no access_token"))
       << error.what();
   }

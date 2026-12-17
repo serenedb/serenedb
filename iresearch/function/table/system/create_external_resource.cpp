@@ -308,15 +308,17 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 			auto state_val = status_rows.GetValue(0, 0);
 			auto status_state = state_val.IsNull() ? std::string() : state_val.ToString();
 			if (status_state == "failed") {
-				throw IOException("create_external_resource: resource \"%s\" reported state 'failed'",
-				                  bind_data.type_name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYSTEM_ERROR),
+				                ERR_MSG("create_external_resource: resource \"", bind_data.type_name,
+				                        "\" reported state 'failed'"));
 			}
 			if (status_state == "ready") {
 				status_result = RequireResourceMap(status_rows.GetValue(1, 0), type->status_function, "result");
 				ready = true;
 			} else if (has_deadline && std::chrono::steady_clock::now() >= deadline) {
-				throw IOException("create_external_resource: timed out awaiting readiness for \"%s\" (last state '%s')",
-				                  bind_data.type_name, status_state);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYSTEM_ERROR),
+				                ERR_MSG("create_external_resource: timed out awaiting readiness for \"", bind_data.type_name,
+				                        "\" (last state '", status_state, "')"));
 			}
 			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "status", std::string(),
 			                             status_state.empty() ? NoExtraInfo() : ExtraInfo("state", status_state));

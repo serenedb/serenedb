@@ -182,7 +182,7 @@ SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv', 
 ----
 19806
 
-statement error (58030)
+statement error (58P01)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/this_file_does_not_exist.csv')
 ----
 <REGEX>:.*No files found.*

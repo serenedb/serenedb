@@ -5,7 +5,7 @@ control substitution on
 # description: Test basic parquet reading
 
 # Exception on missing file
-statement error (58030)
+statement error (58P01)
 SELECT * FROM parquet_scan('does_not_exist')
 ----
 <REGEX>:.*No files found.*

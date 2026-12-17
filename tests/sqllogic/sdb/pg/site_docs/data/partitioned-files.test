@@ -854,7 +854,7 @@ id	customer	year	month
 
 # DOCS_TEST_BODY
 
-statement error (58030)
+statement error (58P02)
 COPY (
     SELECT
         *,

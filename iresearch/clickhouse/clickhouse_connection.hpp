@@ -83,7 +83,7 @@ class ClickHouseExchange {
 
   size_t Read(std::span<char> into);
   size_t ReadUpTo(std::span<char> into);
-  [[noreturn]] void Fail(std::string_view message);
+  [[noreturn]] void Fail(int code, std::string_view message);
   [[noreturn]] void FailWithBody(std::string_view read);
 
  private:

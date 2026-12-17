@@ -14,7 +14,6 @@
 #include "iresearch/database_connector/query/query_writer.hpp"
 
 #include "iresearch/database_connector/table_scan/filter_util.hpp"
-#include "iresearch/database_connector/table_scan/table_scan_exception.hpp"
 
 namespace dbconnector {
 namespace table_scan {

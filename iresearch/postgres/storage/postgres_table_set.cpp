@@ -168,7 +168,8 @@ void PostgresTableSet::AddConstraint(PostgresResult &result, idx_t row, Postgres
 	for (auto split : splits) {
 		int64_t attnum;
 		if (fast_float::from_chars(split.data(), split.data() + split.size(), attnum).ec != std::errc()) {
-			throw IOException("Invalid Postgres constraint key \"%s\"", constraint_key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+			                ERR_MSG("Invalid Postgres constraint key \"", constraint_key, "\""));
 		}
 		auto entry = table_info.attnum_to_logical.find(attnum);
 		if (entry == table_info.attnum_to_logical.end()) {

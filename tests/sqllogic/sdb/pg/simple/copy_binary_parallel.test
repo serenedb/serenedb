@@ -484,7 +484,7 @@ COPY (SELECT content || '\x28b52ffd2006190000616263'::BYTEA FROM read_blob('${__
 TO '${__TEST_DIR__}/cbp_mixed_short_frame.bin.zst' (FORMAT blob, COMPRESSION 'none');
 
 
-statement error (58030)
+statement error (22P04)
 COPY cbp_mixed_dst FROM '${__TEST_DIR__}/cbp_mixed_short_frame.bin.zst' (FORMAT binary);
 ----
 db error: ERROR: Data corruption detected

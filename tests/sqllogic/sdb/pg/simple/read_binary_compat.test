@@ -380,7 +380,7 @@ count
 0
 
 
-statement error (58030)
+statement error (58P01)
 SELECT * FROM read_binary('${__TEST_DIR__}/nonexistent.bin', columns={i: 'INTEGER'});
 ----
 db error: ERROR: No files found that match the pattern "<slt:ignore>nonexistent.bin"

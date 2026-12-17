@@ -175,7 +175,7 @@ SELECT count(*) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/empty.ndjson'
 ----
 0
 
-statement error (58030)
+statement error (58P01)
 SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/this_file_does_not_exist.json')
 ----
 <REGEX>:.*No files found.*

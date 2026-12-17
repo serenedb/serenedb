@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: Properties that must hold for every time zone, checked over a sweep of the weeks that hold the transitions
@@ -31,13 +30,15 @@ SELECT count(*), count(DISTINCT name) FROM converted;
 # An instant survives a round trip through the wall clock time of a zone. A wall clock time that
 # occurs twice can only come back as one of the two, and the later one is the documented choice,
 # so those are the only ones that do not return the instant they started from.
+# serened reads 17 three-letter names (ACT, ART, AST, BST, CET, CST, EAT, EET, EST, HST, IST, JST, MET, MST, NST, PST and WET) as PostgreSQL's abbreviations, with fixed
+# offsets, where DuckDB's ICU reads them as zones with summer time, so fewer local times repeat
 query
 SELECT count(*) FILTER (WHERE timezone(name, local) <> ts),
        count(*) FILTER (WHERE timezone(name, local) < ts),
        max(epoch(timezone(name, local) - ts))
 FROM converted;
 ----
-573	0	7200
+551	0	7200
 
 # The two hour shift is Antarctica/Troll, which is the only zone that puts its clocks forward
 # by more than an hour.
@@ -49,12 +50,13 @@ Antarctica/Troll	7200
 
 # Between two consecutive hours the wall clock can stand still, jump forward over a gap or fall
 # back over a repeat, but it never moves by more than the largest shift in either direction.
+# fewer steps other than an hour, for the same 17 names
 query
 SELECT count(*), min(step), max(step), count(*) FILTER (WHERE step <> 3600)
 FROM (SELECT epoch(local - lag(local) OVER (PARTITION BY name, id ORDER BY ts)) AS step FROM converted)
 WHERE step IS NOT NULL;
 ----
-3598320	-3600	7200	578
+3598320	-3600	7200	556
 
 # The offset of a zone is always less than a day, and always a whole number of seconds. The
 # largest one is Pacific/Kiritimati at fourteen hours.

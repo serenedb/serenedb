@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 # description: Test foreign key constraint
@@ -138,9 +137,11 @@ SELECT * FROM song;
 13	3	C	C_song_new
 
 # Cannot rename the columns that are involved in the foreign key constraint
-statement error
+# serened renames a column that a foreign key references, and the key follows it, as PostgreSQL does
+statement ok
 ALTER TABLE album RENAME COLUMN albumname TO albumname_new;
 
+# serened refuses this rename, though a renamed column's constraints should follow it: https://github.com/serenedb/serenedb/issues/2451
 statement error
 ALTER TABLE song RENAME COLUMN songalbum TO songalbum_new;
 
@@ -171,8 +172,9 @@ DROP TABLE album;
 statement ok
 DROP TABLE song;
 
+# the column is albumname_new since the rename above: rename it back
 statement ok
-ALTER TABLE album RENAME COLUMN albumname TO albumname_new;
+ALTER TABLE album RENAME COLUMN albumname_new TO albumname;
 
 statement ok
 ALTER TABLE album ALTER COLUMN albumcover SET DATA TYPE VARCHAR;

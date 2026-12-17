@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: Test DROP and OWNED BY transactionality | ownership commits first
@@ -25,9 +24,10 @@ statement ok
 START TRANSACTION;
 
 # change ownership of 'seq' to 'tbl1' in a transaction
+# serened's OWNED BY names a column of the table, as PostgreSQL's does
 connection con2
 statement ok
-ALTER SEQUENCE seq OWNED BY tbl1;
+ALTER SEQUENCE seq OWNED BY tbl1.id;
 
 # commit the ownership change
 connection con2

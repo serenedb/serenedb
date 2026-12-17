@@ -1,21 +1,23 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: Error conditions of transactions
 
 # nothing to rollback
-statement error
+# serened warns that no transaction is in progress and goes on, as PostgreSQL does
+statement ok
 ROLLBACK;
 
 # nothing to commit
-statement error
+# as above
+statement ok
 COMMIT;
 
 statement ok
 BEGIN;
 
 # cannot start a transaction in a transaction
-statement error
+# serened warns that a transaction is already in progress and goes on, as PostgreSQL does
+statement ok
 BEGIN;
 
 statement ok

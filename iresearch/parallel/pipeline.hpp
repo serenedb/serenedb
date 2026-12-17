@@ -88,6 +88,8 @@ public:
 	void AddExternalInputCandidate(Pipeline &pipeline, PhysicalOperator &materialized_source,
 	                               PhysicalOperator &external_source, std::shared_ptr<Pipeline> cte_dependency,
 	                               PhysicalCTE &cte, idx_t consumer_idx);
+	void AddBufferedConsumer(Pipeline &pipeline, PhysicalOperator &materialized_source,
+	                         std::shared_ptr<Pipeline> cte_dependency, PhysicalCTE &cte, idx_t consumer_idx);
 	void AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pipeline, std::shared_ptr<Pipeline> cte_dependency,
 	                             bool dependency_added);
 	void ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines);
@@ -123,6 +125,7 @@ public:
 
 	void AddDependency(std::shared_ptr<Pipeline> &pipeline);
 	void AddDataflowDependency(std::shared_ptr<Pipeline> &pipeline);
+	void RemoveDataflowDependency(const std::shared_ptr<Pipeline> &pipeline);
 	//! The dependencies of this pipeline on pipelines of other MetaPipelines
 	std::vector<std::weak_ptr<Pipeline>> GetDependencies() const;
 	//! The dependencies of this pipeline on pipelines of the same MetaPipeline

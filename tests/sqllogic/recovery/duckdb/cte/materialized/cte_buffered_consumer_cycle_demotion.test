@@ -1,0 +1,107 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: The nested buffered-consumer cycle must resolve through a CYCLE demotion, not cost selection
+
+statement ok
+SET max_execution_time = 60000 * ${SDB_SLOWDOWN};
+
+# The fanout-budget sizes below assume standard vectors.
+# Skipped in configs that restart the database between statements (the in-memory log does not survive) and
+# with the optimizer disabled (without cardinality estimates the probe is kept materialized by cost, so no
+# cycle forms). The behavioral coverage lives in cte_nested_buffered_consumer_cycle.test.
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+statement ok
+SET memory_limit='200MB';
+
+query
+WITH c2 AS MATERIALIZED (SELECT range AS a FROM range(15000000)), c1 AS MATERIALIZED (SELECT a FROM c2 LIMIT 5) SELECT count(*) FROM c2 JOIN c1 ON c2.a = c1.a;
+----
+5
+
+query
+SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%reason=CYCLE%';
+----
+true
+
+# A buffered consumer whose execute is scheduled after its own producer's completion is demoted to CTE storage.
+query
+WITH c2 AS MATERIALIZED (SELECT range a FROM range(2000000)), d AS MATERIALIZED (SELECT a FROM c2 WHERE a % 100000 = 0) SELECT count(*) FROM (SELECT c2.a FROM c2 JOIN d ON c2.a = d.a LIMIT 3) q;
+----
+3
+
+query
+SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%reason=GATED%';
+----
+true
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+SET preserve_insertion_order=false;
+
+# The demotion of the gated probe is a plan-time decision: an early-stopping sibling that could unregister
+# before the exchange watermark must not count as the drainer.
+query
+WITH c AS MATERIALIZED (SELECT range i FROM range(2000000)), d AS MATERIALIZED (SELECT i FROM c WHERE i % 100000 = 0) SELECT count(*) FROM ((SELECT i FROM c LIMIT 1) UNION ALL (SELECT c.i FROM c JOIN d ON c.i = d.i LIMIT 3) LIMIT 4) q;
+----
+4
+
+query
+SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%reason=GATED%';
+----
+true
+
+statement ok
+CALL truncate_sdb_logs();
+
+# The streaming consumers can trip the progress-stall heuristic while the producer hands off.
+statement ok
+SET debug_verify_progress_ignore='STALLED:CTE_SCAN';
+
+# Protection: an ordered pair of early-stopping consumers of one producer keeps streaming.
+query
+WITH c AS MATERIALIZED (SELECT i FROM range(1000000) r(i)) SELECT count(*) FROM ((SELECT i FROM c LIMIT 1) UNION ALL (SELECT i FROM c LIMIT 1) LIMIT 2) q;
+----
+2
+
+query
+SELECT count(*) FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%mode=MATERIALIZED%';
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+SET threads=4;
+
+# A starved exchange gated only through the cross product's optional sibling ordering keeps streaming by
+# dropping the ordering instead of materializing (cte_streaming_over_materialization.test bounds the memory
+# end to end).
+query
+WITH c AS MATERIALIZED (
+    SELECT i FROM range(10000000) r(i)
+)
+SELECT (SELECT count(*) FROM (SELECT * FROM c LIMIT 1)) AS x,
+       (SELECT count(*) FROM (SELECT * FROM c LIMIT 1)) AS y;
+----
+1	1
+
+query
+SELECT count(*) FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%mode=MATERIALIZED%';
+----
+0
+
+statement ok
+RESET threads;

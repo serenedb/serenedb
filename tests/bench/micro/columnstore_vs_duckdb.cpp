@@ -159,7 +159,7 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     CsDb(),
     irs::format_utils::OpenInput(seg->fs, kRoot,
                                  irs::FileName(kSeg, irs::kColFile), col_size,
-                                 duckdb::MappedFileAccess::SEQUENTIAL),
+                                 {}, duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {

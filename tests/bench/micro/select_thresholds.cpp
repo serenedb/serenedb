@@ -143,7 +143,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   blk->reader = std::make_unique<irs::SegmentReader>(
     CsDb(),
     irs::format_utils::OpenInput(
-      blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
       duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
   const auto* col = blk->reader->Column(kField);

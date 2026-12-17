@@ -137,3 +137,4 @@ gtest:re2-tests:CaseFolding.LikeShapes	slow	takes 3 min under tsan; dev runs it
 recovery:recovery/duckdb/catalog/function/test_procedure_definition_concurrent.test	slow	takes 4 min under tsan; dev runs it
 sqllogic:*:sdb/pg/index/geo_deferred_matrix.3.gen.test	slow	takes 3 min under tsan; dev runs it
 sqllogic:*:sdb/pg/index/search_table_positional_dml_long.gen.test	slow	takes 3 min under tsan; dev runs it
+sqllogic:*:sdb/duck/any/overflow/deep_plan_passes.test	slow	no result after 15 min under tsan, whose large stacks let it plan 4700 joins as under asan and msan (#3661); dev runs it

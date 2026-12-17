@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -12,51 +11,53 @@ CREATE TABLE t1(i INTEGER UNIQUE, j INTEGER PRIMARY KEY);
 statement ok
 INSERT INTO t1 VALUES (1, 2);
 
-statement error
+# serened's databases have no DuckDB storage version, so every database takes an explicit check mode
+statement ok
 CREATE TABLE t2(i INTEGER UNIQUE IMMEDIATE);
-----
-<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
 
+# drop t2 again, so the next record can create it
+statement ok
+DROP TABLE t2;
 
-statement error
+# as above
+statement ok
 CREATE TABLE t2(i INTEGER, PRIMARY KEY(i) IMMEDIATE);
-----
-<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
 
+statement ok
+DROP TABLE t2;
 
-statement error
+# as above
+statement ok
 CREATE TABLE t2(i INTEGER UNIQUE DEFERRED);
-----
-<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
 
+statement ok
+DROP TABLE t2;
 
 statement ok
 CREATE TABLE t2(i INTEGER, j INTEGER);
 
-statement error
+# as above
+statement ok
 ALTER TABLE t2 ADD UNIQUE(i) IMMEDIATE;
-----
-<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
 
-
-statement error
+# as above
+statement ok
 ALTER TABLE t2 ADD PRIMARY KEY(j) IMMEDIATE;
-----
-<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
 
-
-statement error
+# as above
+statement ok
 ALTER TABLE t2 ADD UNIQUE(i) DEFERRED;
-----
-<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
-
 
 # Failed ALTER statements leave the table available for ordinary constraints.
 statement ok
 ALTER TABLE t2 ADD UNIQUE(i);
 
-statement ok
+# t2 has the primary key that an ALTER above added
+statement error
 ALTER TABLE t2 ADD PRIMARY KEY(j);
+----
+db error: ERROR: table "t2" can have only one primary key: PRIMARY KEY(j) IMMEDIATE
+
 
 statement ok
 CREATE TEMP TABLE t3(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
@@ -100,8 +101,11 @@ SELECT count(*) FROM t1;
 ----
 2
 
+# t2 keeps the constraints of every ALTER above
 query rowsort
 SELECT constraint_text FROM sdb_constraints() WHERE table_name = 't2' AND constraint_type <> 'NOT NULL';
 ----
-PRIMARY KEY(j)
+PRIMARY KEY(j) IMMEDIATE
 UNIQUE(i)
+UNIQUE(i) DEFERRED
+UNIQUE(i) IMMEDIATE

@@ -1,0 +1,21 @@
+show-column-names false
+
+# serened creates the schema in the session's temporary catalog, where DuckDB refuses it: https://github.com/serenedb/serenedb/issues/3647
+statement ok
+CREATE SCHEMA temp.s1;
+
+# serened has no catalog named system
+statement error
+CREATE SCHEMA system.s1;
+----
+db error: ERROR: "system" is not a catalog or schema
+
+
+statement error SET schema cannot be set to internal schema "temp"
+set schema = 'temp';
+
+# as above
+statement error
+set schema = 'system';
+----
+db error: ERROR: SET schema: No catalog + schema named "system" found.

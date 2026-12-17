@@ -60,5 +60,18 @@ SELECT count(*) AS c, sum(v) AS s FROM r
 c	s
 400000	20064900000
 
+query
+WITH RECURSIVE r(i, k, v) AS (
+  SELECT 0, k, w FROM rsw_dim
+  UNION ALL
+  SELECT r.i + 1, r.k, r.v + b.m
+  FROM r JOIN (SELECT k::VARCHAR AS s, count(DISTINCT w % 5) AS m FROM rsw_dim GROUP BY k::VARCHAR) b ON b.s = r.k::VARCHAR
+  WHERE r.i < 10
+)
+SELECT count(*) AS c, sum(v) AS s FROM r
+----
+c	s
+352	39952
+
 statement ok
 DROP TABLE rsw_dim

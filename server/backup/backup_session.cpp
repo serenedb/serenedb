@@ -171,22 +171,6 @@ BackupSession& BackupSession::Instance() {
   return gSession;
 }
 
-BackupLease& BackupLease::operator=(BackupLease&& other) noexcept {
-  if (this != &other) {
-    if (_session) {
-      _session->Abort();
-    }
-    _session = std::exchange(other._session, nullptr);
-  }
-  return *this;
-}
-
-BackupLease::~BackupLease() {
-  if (_session) {
-    _session->Abort();
-  }
-}
-
 StartedBackup BackupSession::Begin(duckdb::ClientContext& context, int32_t pid,
                                    std::string_view label,
                                    pg::ProgressMetrics& progress) {
@@ -209,10 +193,10 @@ StartedBackup BackupSession::Begin(duckdb::ClientContext& context, int32_t pid,
   _owner_pid = pid;
   _label_file = std::move(created.label_file);
   _active = true;
-  return {BackupLease{*this}, created.start_lsn};
+  return {Lease{this}, created.start_lsn};
 }
 
-FinishedBackup BackupSession::Finish(BackupLease lease) {
+FinishedBackup BackupSession::Finish(Lease lease) {
   if (!lease) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                     ERR_MSG("backup is not in progress"),
@@ -221,7 +205,7 @@ FinishedBackup BackupSession::Finish(BackupLease lease) {
   absl::MutexLock lock{&_mutex};
   FinishedBackup finished{PositionSource::Instance().Issue(),
                           std::move(_label_file)};
-  lease._session = nullptr;
+  lease.release();
   Stop();
   return finished;
 }

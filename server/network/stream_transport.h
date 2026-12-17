@@ -36,6 +36,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -104,6 +105,12 @@ inline std::chrono::steady_clock::duration gHttpBodyTimeout =
 
 template<typename Session>
 class StreamTransport : public TransportBase {
+  struct IoUnpin {
+    void operator()(StreamTransport* transport) const noexcept {
+      transport->Unpin();
+    }
+  };
+
  public:
   using Clock = std::chrono::steady_clock;
   using Status = irs::network::Stream::Status;
@@ -154,11 +161,12 @@ class StreamTransport : public TransportBase {
   }
 
   void Stop() final {
+    auto pin = Pin();
     if (_stopping.exchange(true, std::memory_order_acq_rel)) {
       return;
     }
     asio_ns::post(_stream.Lowest().get_executor(),
-                  [this, self = Self().shared_from_this()] {
+                  [this, pin = std::move(pin)] {
                     _stream.Cancel();
                     _timer.cancel();
                   });
@@ -170,6 +178,13 @@ class StreamTransport : public TransportBase {
   }
 
  protected:
+  using IoPin = std::unique_ptr<StreamTransport, IoUnpin>;
+
+  IoPin Pin() noexcept {
+    _io_pins.fetch_add(1, std::memory_order_relaxed);
+    return IoPin{this};
+  }
+
   bool SendBroken() const noexcept {
     return _stopping.load(std::memory_order_acquire);
   }
@@ -375,36 +390,20 @@ class StreamTransport : public TransportBase {
       co_await Park();
     }
     asio_ns::post(_stream.Lowest().get_executor(),
-                  [this, self = Self().shared_from_this()]() mutable {
-                    _stream.Close();
-                    _closed.store(true, std::memory_order_release);
-                    _task->RequestRun();
-                    SDB_IF_FAILURE("close_outlives_session_task") {
-                      HoldToLast(_stream.Lowest().get_executor(),
-                                 std::move(self));
-                    }
-                  });
-    while (!_closed.load(std::memory_order_acquire)) {
-      co_await Park();
+                  [this, pin = Pin()] { _stream.Close(); });
+    if (_io_pins.fetch_sub(1, std::memory_order_acq_rel) != 1) {
+      do {
+        co_await Park();
+      } while (_io_pins.load(std::memory_order_acquire) != 0);
     }
     co_return {};
-  }
-
-  template<typename Executor>
-  static void HoldToLast(const Executor& executor,
-                         std::shared_ptr<Session> self) {
-    if (self.use_count() > 1) {
-      asio_ns::post(executor, [executor, self = std::move(self)]() mutable {
-        HoldToLast(executor, std::move(self));
-      });
-    }
   }
 
   void SetDeadline(Clock::time_point at) {
     _deadline.store(at.time_since_epoch().count(), std::memory_order_release);
     if (!_timer_running.exchange(true, std::memory_order_acq_rel)) {
       asio_ns::post(_stream.Lowest().get_executor(),
-                    [this, self = Self().shared_from_this()] { WaitTimer(); });
+                    [this, pin = Pin()] { WaitTimer(); });
     }
   }
 
@@ -546,6 +545,20 @@ class StreamTransport : public TransportBase {
       duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
   }
 
+  void Unpin() noexcept {
+    std::shared_ptr<CpuResumer> task;
+    auto pins = _io_pins.load(std::memory_order_relaxed);
+    do {
+      if (pins == 1 && !task) {
+        task = _task;
+      }
+    } while (!_io_pins.compare_exchange_weak(
+      pins, pins - 1, std::memory_order_acq_rel, std::memory_order_relaxed));
+    if (pins == 1) {
+      task->RequestRun();
+    }
+  }
+
   int LocalFamily() {
     if (_local_family == AF_UNSPEC) {
       asio_ns::error_code ec;
@@ -649,8 +662,7 @@ class StreamTransport : public TransportBase {
         auto next = ReserveRead();
         return {reinterpret_cast<char*>(next.data()), next.size()};
       },
-      [this, self = Self().shared_from_this()](const asio_ns::error_code&,
-                                               size_t) {
+      [this, pin = Pin()](const asio_ns::error_code&, size_t) {
         if (auto* reader = _reader.load(std::memory_order_acquire)) {
           reader->RequestRun();
         } else {
@@ -675,7 +687,7 @@ class StreamTransport : public TransportBase {
     switch (_sender.load(std::memory_order_relaxed)) {
       case Sender::Io:
         asio_ns::post(_stream.Lowest().get_executor(),
-                      [this, self = Self().shared_from_this(), view] {
+                      [this, pin = Pin(), view] {
                         WriteViews(view);
                         _task->RequestRun();
                       });
@@ -723,8 +735,9 @@ class StreamTransport : public TransportBase {
       return false;
     }
     switch (TryWriteLocked([this] {
-      return [this, self = Self().shared_from_this()](
-               const asio_ns::error_code& ec, size_t) { OnViewWritten(ec); };
+      return [this, pin = Pin()](const asio_ns::error_code& ec, size_t) {
+        OnViewWritten(ec);
+      };
     })) {
       case Status::Done:
         _send_written.fetch_add(_view_bytes, std::memory_order_release);
@@ -770,6 +783,7 @@ class StreamTransport : public TransportBase {
   }
 
   yaclib::Future<> WriterLoop() {
+    const auto pin = Pin();
     co_await _writer->Park();
     while (!_writer_stop.load(std::memory_order_acquire)) {
       const auto written = _send_written.load(std::memory_order_relaxed);
@@ -790,8 +804,7 @@ class StreamTransport : public TransportBase {
       return true;
     }
     switch (TryWriteLocked([this] {
-      return [this, self = Self().shared_from_this()](
-               const asio_ns::error_code& ec, size_t) {
+      return [this, pin = Pin()](const asio_ns::error_code& ec, size_t) {
         if (ec) {
           Stop();
         }
@@ -818,26 +831,25 @@ class StreamTransport : public TransportBase {
       return;
     }
     _timer.expires_at(Clock::time_point{Clock::duration{at}});
-    _timer.async_wait(
-      [this, self = Self().shared_from_this()](const asio_ns::error_code& ec) {
-        if (ec) {
-          _timer_running.store(false, std::memory_order_release);
-          return;
-        }
-        const auto at = _deadline.load(std::memory_order_acquire);
-        if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
-          _deadline.store(0, std::memory_order_release);
-          Self().OnDeadline();
-        }
-        WaitTimer();
-      });
+    _timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
+      if (ec) {
+        _timer_running.store(false, std::memory_order_release);
+        return;
+      }
+      const auto at = _deadline.load(std::memory_order_acquire);
+      if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
+        _deadline.store(0, std::memory_order_release);
+        Self().OnDeadline();
+      }
+      WaitTimer();
+    });
   }
 
   asio_ns::steady_timer _timer;
   std::atomic<int64_t> _deadline{0};
   std::atomic<bool> _timer_running{false};
   std::atomic<bool> _read_failed{false};
-  std::atomic<bool> _closed{false};
+  std::atomic<uint32_t> _io_pins{1};
   std::atomic<Resumable*> _reader{nullptr};
   std::atomic<size_t> _read_block{kReadBlock};
   std::atomic<size_t> _read_chunk{0};

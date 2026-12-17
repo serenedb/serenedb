@@ -273,7 +273,6 @@ ConnectionContext::~ConnectionContext() {
     }
   }
   ConsumeNotices([](auto&) {});
-  backup_lease = {};
   pg::ProgressRegistry::Instance().CollectTransactions(*_progress);
   ReleaseSnapshot();
   catalog::Transactions::Get().Leave(_slot);

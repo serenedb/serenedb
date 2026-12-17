@@ -264,7 +264,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   std::unique_ptr<replication::OriginSession> replication_origin;
 
-  backup::BackupLease backup_lease;
+  backup::BackupSession::Lease backup_lease;
 
   void ValidateIsolationLevel(duckdb::TransactionIsolationLevel level) final;
   bool EmitWarning(const char* message, std::string_view subtype) final;

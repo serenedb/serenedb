@@ -24,9 +24,9 @@
 
 #include <cstdint>
 #include <iresearch/main/client_context.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "pg/progress_registry.h"
@@ -53,43 +53,24 @@ struct FinishedBackup {
   std::string label_file;
 };
 
-class BackupSession;
-
-class BackupLease {
- public:
-  BackupLease() = default;
-  BackupLease(BackupLease&& other) noexcept
-    : _session{std::exchange(other._session, nullptr)} {}
-  BackupLease& operator=(BackupLease&& other) noexcept;
-  ~BackupLease();
-
-  explicit operator bool() const noexcept { return _session != nullptr; }
-
- private:
-  friend class BackupSession;
-
-  explicit BackupLease(BackupSession& session) noexcept : _session{&session} {}
-
-  BackupSession* _session = nullptr;
-};
-
-struct StartedBackup {
-  BackupLease lease;
-  uint64_t start_lsn = 0;
-};
+struct StartedBackup;
 
 class BackupSession final {
+  struct Aborter {
+    void operator()(BackupSession* session) const noexcept { session->Abort(); }
+  };
+
  public:
+  using Lease = std::unique_ptr<BackupSession, Aborter>;
+
   static BackupSession& Instance();
 
   StartedBackup Begin(duckdb::ClientContext& context, int32_t pid,
                       std::string_view label, pg::ProgressMetrics& progress);
-  FinishedBackup Finish(BackupLease lease);
+  FinishedBackup Finish(Lease lease);
   void End() noexcept;
 
  private:
-  friend class BackupLease;
-
   void Abort() noexcept;
   void Stop() noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
@@ -98,6 +79,11 @@ class BackupSession final {
   std::string _name ABSL_GUARDED_BY(_mutex);
   int32_t _owner_pid ABSL_GUARDED_BY(_mutex) = 0;
   std::string _label_file ABSL_GUARDED_BY(_mutex);
+};
+
+struct StartedBackup {
+  BackupSession::Lease lease;
+  uint64_t start_lsn = 0;
 };
 
 }  // namespace sdb::backup

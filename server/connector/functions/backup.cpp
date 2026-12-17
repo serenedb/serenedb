@@ -86,7 +86,7 @@ void PgWalfileNameFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 void WriteFinishedBackups(duckdb::Vector& lsn, duckdb::Vector& labelfile,
                           duckdb::Vector& spcmapfile, duckdb::idx_t count,
-                          backup::BackupLease& lease) {
+                          backup::BackupSession::Lease& lease) {
   auto lsn_out = duckdb::FlatVector::Writer<uint64_t>(lsn, count);
   auto label_out =
     duckdb::FlatVector::Writer<duckdb::string_t>(labelfile, count);

@@ -1,0 +1,132 @@
+control substitution on
+
+# A crash while a dropped table's files are being removed from an
+# object-store tablespace that was dropped after it: the restart removes what
+# is left at the dropped location and releases it, while the live
+# object-store and local tablespaces keep their files.
+
+statement ok
+CREATE OR REPLACE PERSISTENT SECRET dlr (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  SCOPE 's3://${MINIO_BUCKET}/recovery${__TEST_DIR__}'
+);
+
+
+statement ok
+CREATE TABLESPACE dlr_kept LOCATION 's3://${MINIO_BUCKET}/recovery${__TEST_DIR__}/kept';
+
+
+statement ok
+CREATE TABLESPACE dlr_local LOCATION '${__TEST_DIR__}/local';
+
+
+statement ok
+CREATE TABLESPACE dlr_gone LOCATION 's3://${MINIO_BUCKET}/recovery${__TEST_DIR__}/gone';
+
+
+statement ok
+CREATE TABLE dlr_kept_rows (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE dlr_kept;
+
+
+statement ok
+CREATE TABLE dlr_local_rows (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE dlr_local;
+
+
+statement ok
+CREATE TABLE dlr_gone_rows (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE dlr_gone;
+
+
+statement ok
+INSERT INTO dlr_kept_rows SELECT i, 'kept ' || i FROM range(1, 101) t(i);
+
+
+statement ok
+INSERT INTO dlr_local_rows SELECT i, 'local ' || i FROM range(1, 101) t(i);
+
+
+statement ok
+INSERT INTO dlr_gone_rows SELECT i, 'gone ' || i FROM range(1, 101) t(i);
+
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+SET sdb_faults = 'pause_removal_midway';
+
+
+statement ok
+DROP TABLE dlr_gone_rows;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_removal_midway:parked';
+
+
+statement ok
+DROP TABLESPACE dlr_gone;
+
+
+query
+SELECT count(*) FILTER (WHERE file LIKE '%/gone/segments/%') > 0 AS left_over,
+       count(*) FILTER (WHERE file LIKE '%/gone/OWNER') AS owners
+FROM glob('s3://${MINIO_BUCKET}/recovery${__TEST_DIR__}/gone/**');
+----
+left_over	owners
+t	1
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT (SELECT count(*) FROM dlr_kept_rows) AS kept_rows,
+       (SELECT count(*) FROM dlr_local_rows) AS local_rows;
+----
+kept_rows	local_rows
+100	100
+
+
+connection after_crash
+query
+SELECT count(*) AS left_in_gone FROM glob('s3://${MINIO_BUCKET}/recovery${__TEST_DIR__}/gone/**');
+----
+left_in_gone
+0
+
+
+connection after_crash
+statement ok
+DROP TABLE dlr_kept_rows;
+
+
+connection after_crash
+statement ok
+DROP TABLE dlr_local_rows;
+
+
+connection after_crash
+statement ok
+DROP TABLESPACE dlr_kept;
+
+
+connection after_crash
+statement ok
+DROP TABLESPACE dlr_local;
+
+
+connection after_crash
+statement ok
+DROP PERSISTENT SECRET dlr;

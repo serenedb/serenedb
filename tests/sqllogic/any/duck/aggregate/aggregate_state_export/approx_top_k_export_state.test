@@ -93,15 +93,15 @@ SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y,
 
 # combine_aggr across groups, including a NULL state
 query
-SELECT finalize(combine_aggr(s)) FROM (
+SELECT r[1], list_sort(r) FROM (SELECT finalize(combine_aggr(s)) AS r FROM (
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (VALUES ('a'), ('b'), ('a')) t(x)
     UNION ALL
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (VALUES ('a'), ('c')) t(x)
     UNION ALL
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (SELECT 'a' AS x WHERE false) t
-) t;
+) t) topk;
 ----
-{a,b,c}
+a	{a,b,c}
 
 # combining states with different k values is an error
 statement error

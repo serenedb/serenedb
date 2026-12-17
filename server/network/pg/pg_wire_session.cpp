@@ -2553,6 +2553,7 @@ yaclib::Future<> PgWireSession::Run() {
     }
     metrics::Sub(metrics::Gauge::PgConnections);
   };
+  absl::Cleanup release_guard = [this] { ReleaseConnection(); };
   // Detach-then-Unregister on every exit path, while _conn is still alive, so
   // a racing Cancel/Terminate can never touch a torn-down context or session.
   absl::Cleanup cancel_guard = [this] {
@@ -2568,6 +2569,16 @@ yaclib::Future<> PgWireSession::Run() {
   co_await this->Flush();
   co_await this->Quiesce();
   co_return {};
+}
+
+void PgWireSession::ReleaseConnection() {
+  _txn_state.reset();
+  _proto.Clear();
+  _feeder_task.reset();
+  _wire_ctx.reset();
+  _progress = {};
+  _connection_ctx = nullptr;
+  _conn.reset();
 }
 
 yaclib::Task<bool> PgWireSession::Negotiate() {

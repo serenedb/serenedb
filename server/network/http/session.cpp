@@ -49,6 +49,7 @@ yaclib::Future<> HttpSession::Run() {
     }
     metrics::Sub(metrics::Gauge::HttpConnections);
   };
+  absl::Cleanup release_guard = [this] { ReleaseConnection(); };
   // Detach-then-Unregister on every exit path, while _conn is still alive, so
   // a racing Cancel/Terminate can never touch a torn-down context or session.
   absl::Cleanup cancel_guard = [this] {

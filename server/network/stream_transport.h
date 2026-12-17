@@ -375,15 +375,29 @@ class StreamTransport : public TransportBase {
       co_await Park();
     }
     asio_ns::post(_stream.Lowest().get_executor(),
-                  [this, self = Self().shared_from_this()] {
+                  [this, self = Self().shared_from_this()]() mutable {
                     _stream.Close();
                     _closed.store(true, std::memory_order_release);
                     _task->RequestRun();
+                    SDB_IF_FAILURE("close_outlives_session_task") {
+                      HoldToLast(_stream.Lowest().get_executor(),
+                                 std::move(self));
+                    }
                   });
     while (!_closed.load(std::memory_order_acquire)) {
       co_await Park();
     }
     co_return {};
+  }
+
+  template<typename Executor>
+  static void HoldToLast(const Executor& executor,
+                         std::shared_ptr<Session> self) {
+    if (self.use_count() > 1) {
+      asio_ns::post(executor, [executor, self = std::move(self)]() mutable {
+        HoldToLast(executor, std::move(self));
+      });
+    }
   }
 
   void SetDeadline(Clock::time_point at) {

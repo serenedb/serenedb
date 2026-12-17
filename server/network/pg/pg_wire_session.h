@@ -332,6 +332,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   std::string_view DatabaseName() const;
   std::string_view UserName() const;
   bool SetupConnection();
+  void ReleaseConnection();
   void SendStartupBurst();
   std::unique_ptr<duckdb::QueryResult> PendingQueryEnsured(
     duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,

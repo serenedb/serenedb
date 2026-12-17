@@ -364,7 +364,7 @@ Result<Family> MakeWindowConjunction(std::span<const PostingClause> terms,
                                      std::span<const QueryBuilder::ptr> filters,
                                      const SegmentView& segment,
                                      const Ctx& ctx) {
-  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+  const auto docs_count = segment.Docs();
   if constexpr (Family::kWindowNodes) {
     if (!filters.empty()) {
       if (HeadEstimate(terms, filters) <

@@ -80,7 +80,7 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
   void Consume(irs::TokenBatch& batch, irs::DocRuns runs) final {
     uint32_t tok = 0;
     for (const auto& run : runs) {
-      const auto idx = static_cast<size_t>(run.doc - _first_doc);
+      const auto idx = static_cast<uint32_t>(run.doc - _first_doc);
       if (idx >= rows.size()) {
         overflow = true;
         return;
@@ -112,7 +112,7 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
   }
 
   void OnStore(irs::doc_id_t doc, irs::bytes_view blob) final {
-    const auto idx = static_cast<size_t>(doc - _first_doc);
+    const auto idx = static_cast<uint32_t>(doc - _first_doc);
     if (idx >= rows.size()) {
       overflow = true;
       return;

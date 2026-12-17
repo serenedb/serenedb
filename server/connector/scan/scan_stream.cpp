@@ -165,9 +165,9 @@ void PushHits(ScanGlobalState& g, StreamLocalState& l) {
         ? std::min<uint64_t>(
             l.stop_row, (row / STANDARD_VECTOR_SIZE + 1) * STANDARD_VECTOR_SIZE)
         : l.stop_row;
-    const irs::doc_id_t width = std::min<uint64_t>(span, end - row);
+    const uint32_t width = std::min<uint64_t>(span, end - row);
     const irs::doc_id_t min = row;
-    const auto max = min + width;
+    const irs::doc_id_t max = min + width;
     auto n = l.scored
                ? irs::utils::downCast<irs::hits::Root>(l.root.get())
                    ->Run(min, max, batcher.WindowHead(), batcher.ScoreHead())

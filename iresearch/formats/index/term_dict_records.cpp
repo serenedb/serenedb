@@ -247,7 +247,7 @@ RecordRun::Stats RecordRun::Stage(const PostingRecord& record) const {
   Stats s = _stats;
   const uint32_t i = s.count++;
   SDB_ASSERT(doc_limits::valid(meta.first));
-  s.firsts.Add(static_cast<uint64_t>(meta.first));
+  s.firsts.Add(static_cast<uint32_t>(meta.first));
   if (meta.docs_count == 1) {
     s.single_excess = std::max(s.single_excess, excess);
   } else {
@@ -321,7 +321,7 @@ void RecordRun::Commit(const PostingRecord& record, const Stats& staged) {
   const uint64_t excess = freqs ? meta.freq - meta.docs_count : 0;
   const bool multi = meta.docs_count != 1;
   _multi_bits.push_back(uint8_t{multi});
-  _firsts.push_back(static_cast<uint64_t>(meta.first));
+  _firsts.push_back(static_cast<uint32_t>(meta.first));
   if (!multi) {
     if (freqs) {
       _single_excess.push_back(excess);

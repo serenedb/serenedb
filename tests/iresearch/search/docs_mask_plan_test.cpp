@@ -505,7 +505,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
                            const std::vector<doc_id_t>& expected) {
     auto query = irs::PrepareMasked(filter, segment, {});
     ASSERT_NE(nullptr, query);
-    const auto end = segment.Docs();
+    const irs::doc_id_t end = segment.Docs();
 
     auto lead = query->PlanLead({});
     if (expected.empty() && !lead) {

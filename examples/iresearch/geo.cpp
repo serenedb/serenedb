@@ -218,7 +218,7 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
     // carries slack beyond the window it is asked for.
     constexpr auto kWindow = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<irs::doc_id_t, kWindow, irs::doc_limits::kDocsSlack> docs;
-    const auto end = reader[seg].Docs();
+    const irs::doc_id_t end = reader[seg].Docs();
     for (auto min = irs::doc_limits::kMin; min < end; min += kWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
       const auto n = plan->Run(min, max, docs.data());

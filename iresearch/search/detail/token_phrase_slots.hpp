@@ -93,14 +93,15 @@ class PhraseRows {
 
   size_t Gather(std::span<const doc_id_t> hits) {
     auto n = hits.size();
-    while (n != 0 && std::cmp_greater_equal(hits[n - 1], _column->RowCount())) {
+    while (n != 0 &&
+           static_cast<uint32_t>(hits[n - 1]) >= _column->RowCount()) {
       --n;
     }
     if (n == 0) {
       return 0;
     }
     auto& out = _out.Reset();
-    const auto span = hits[n - 1] - hits[0] + 1;
+    const uint32_t span = hits[n - 1] - hits[0] + 1;
     if (!column_internal::FetchSparse(_point, *_col_reader, *_column,
                                       hits.first(n), span, out, 0)) {
       column_internal::GatherRows(*_column, _state, DocRows{hits.first(n)}, out,

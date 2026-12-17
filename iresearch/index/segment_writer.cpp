@@ -39,7 +39,7 @@
 
 namespace irs {
 
-WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
+WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, uint32_t docs,
                          std::shared_ptr<SegmentReader>&& reader,
                          SegmentNorms norms, PostingsInputs&& postings,
                          std::shared_ptr<const DocumentMask> deleted) {
@@ -149,7 +149,7 @@ WrittenSegment SegmentWriter::Flush() {
   CopyColumns();
   std::shared_ptr<SegmentReader> columns;
   if (_col_writer) {
-    _col_writer->Commit(_docs);
+    _col_writer->Commit(Docs());
     columns = _col_writer->TakeReader();
     _col_writer.reset();
   }
@@ -162,14 +162,14 @@ WrittenSegment SegmentWriter::Flush() {
     idx.BuildVectors(KeepsColumns() ? _kept.from->Reader() : *columns,
                      ActiveFieldOptions(), {}, _directory->Hnsw(), workers,
                      [] { return true; });
-    auto norms = _norms_writer->Commit(_docs);
+    auto norms = _norms_writer->Commit(Docs());
     PostingsInputs postings;
     if (_docs != 0) {
       FlushState state{
         .tracker = *_tracker,
         .norms = &norms.norms,
         .scorer = _options.scorer,
-        .doc_count = _docs,
+        .doc_count = Docs(),
         .index = &idx,
         .clusters = idx.Clusters(),
       };
@@ -196,17 +196,17 @@ WrittenSegment SegmentWriter::Seal() {
   SDB_ASSERT(_tracker && _col_writer && _docs != 0 && _copied_rows.empty() &&
              !_kept.from);
   _fields.FinalizeNorms();
-  auto norms = _norms_writer->Commit(_docs);
+  auto norms = _norms_writer->Commit(Docs());
   std::vector<std::unique_ptr<ColumnReader>> columns;
   HotChunkStats stats;
-  for (auto& column : _col_writer->Snapshot(_docs)) {
+  for (auto& column : _col_writer->Snapshot(Docs())) {
     columns.push_back(
       HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
   }
   auto reader =
     std::make_shared<SegmentReader>(_directory->Db(), std::move(columns));
   PieceFieldWriter field_writer{*reader, /*compaction=*/false};
-  FlushState state{.tracker = *_tracker, .doc_count = _docs};
+  FlushState state{.tracker = *_tracker, .doc_count = Docs()};
   _fields.Flush(field_writer, state);
   auto written =
     MakePiece(*_tracker, _id, _docs, std::move(reader), std::move(norms.norms),
@@ -235,11 +235,10 @@ void SegmentWriter::CopyColumns() {
     return;
   }
   SDB_ASSERT(_col_writer);
-  SDB_ASSERT(std::cmp_equal(
-    absl::c_accumulate(
-      _copied_rows, uint64_t{0},
-      [](uint64_t rows, const CopiedRows& run) { return rows + run.count; }),
-    _docs));
+  SDB_ASSERT(absl::c_accumulate(_copied_rows, uint64_t{0},
+                                [](uint64_t rows, const CopiedRows& run) {
+                                  return rows + run.count;
+                                }) == Docs());
   for (const auto id : _copied_columns) {
     ColumnWriter* writer = nullptr;
     std::optional<ReadContext> context;

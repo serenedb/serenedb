@@ -139,7 +139,7 @@ class ProbedAndNot {
                                    OnRemoved&& on_removed) {
     const auto words = detail::WindowWords(min, max);
     if constexpr (kWords) {
-      for (size_t w = 0; w != words; ++w) {
+      for (uint32_t w = 0; w != words; ++w) {
         const auto removed = mask[w] & Excluded(min, w);
         mask[w] &= ~removed;
         ForEachSetBit(
@@ -188,10 +188,9 @@ class ProbedAndNot {
     probe.WordCount();
   };
 
-  IRS_FORCE_INLINE uint64_t Excluded(doc_id_t min, size_t w) const noexcept {
+  IRS_FORCE_INLINE uint64_t Excluded(doc_id_t min, uint32_t w) const noexcept {
     return detail::WordAt(_probe.Words(), _probe.WordCount(),
-                          static_cast<int64_t>(min) +
-                            static_cast<int64_t>(w * detail::kWindowBits));
+                          min + w * detail::kWindowBits);
   }
 
   Leaf _probe;

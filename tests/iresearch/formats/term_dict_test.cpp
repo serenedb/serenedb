@@ -936,7 +936,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   std::unique_ptr<irs::SegmentReader> _reader;
-  irs::doc_id_t _docs = 0;
+  uint32_t _docs = 0;
 };
 
 TEST_P(TermDictTest, edge_keys) {

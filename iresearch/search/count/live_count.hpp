@@ -49,7 +49,7 @@ class LiveCount : public Root {
     if (min >= stop) {
       return 0;
     }
-    return (stop - min) - _mask.CountIn(min, stop);
+    return static_cast<uint32_t>(stop - min) - _mask.CountIn(min, stop);
   }
 
  private:

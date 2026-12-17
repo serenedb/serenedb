@@ -69,7 +69,7 @@ struct WrittenSegment {
 
 void SyncSegments(std::span<const WrittenSegment> segments);
 
-WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
+WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, uint32_t docs,
                          std::shared_ptr<SegmentReader>&& reader,
                          SegmentNorms norms, PostingsInputs&& postings,
                          std::shared_ptr<const DocumentMask> deleted);
@@ -121,7 +121,7 @@ class SegmentWriter {
   void Start(uint64_t id);
   void Keep(const Segment& base, SegmentPart part);
   bool Started() const noexcept { return static_cast<bool>(_tracker); }
-  doc_id_t Docs() const noexcept { return _docs; }
+  uint32_t Docs() const noexcept { return _docs; }
   bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
     return limits.memory <= MemoryActive() || limits.docs - _docs < batch;
   }

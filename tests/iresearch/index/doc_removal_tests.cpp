@@ -145,7 +145,8 @@ irs::doc_id_t MappedAlone(const std::vector<irs::doc_id_t>& masked,
   if (below != masked.end() && *below == doc) {
     return irs::doc_limits::kInvalid;
   }
-  const auto rank = static_cast<irs::doc_id_t>(doc - (below - masked.begin()));
+  const uint32_t rank =
+    doc - static_cast<irs::doc_id_t>(below - masked.begin());
   if (rank < map.rank_begin || rank >= map.rank_end) {
     return irs::doc_limits::kInvalid;
   }
@@ -157,8 +158,7 @@ irs::doc_id_t Mapped(const irs::DocMap& map, irs::doc_id_t doc) {
   return docs.empty() ? irs::doc_limits::kInvalid : docs.front();
 }
 
-irs::DocMap Window(irs::doc_id_t rank_begin, irs::doc_id_t rank_end,
-                   irs::doc_id_t base) {
+irs::DocMap Window(uint32_t rank_begin, uint32_t rank_end, uint32_t base) {
   return {.rank_begin = rank_begin, .rank_end = rank_end, .base = base};
 }
 
@@ -414,14 +414,14 @@ TEST(MapDocsTest, ManyDocsMapLikeOneAtATime) {
         masked.push_back(doc);
       }
     }
-    const irs::doc_id_t begin = gen() % 50000;
+    const uint32_t begin = gen() % 50000;
     const irs::DocMap map{
       .mask = unmasked ? nullptr
                        : std::make_shared<const irs::DocumentMask>(
                            std::move(builder).Finish()),
       .rank_begin = begin,
-      .rank_end = static_cast<irs::doc_id_t>(begin + gen() % 250000),
-      .base = static_cast<irs::doc_id_t>(1 + gen() % 100000)};
+      .rank_end = static_cast<uint32_t>(begin + gen() % 250000),
+      .base = static_cast<uint32_t>(1 + gen() % 100000)};
     irs::DocumentMaskBuilder docs;
     std::vector<irs::doc_id_t> expected;
     for (irs::doc_id_t doc = 1; doc < 400000; doc += 1 + gen() % 9) {
@@ -448,14 +448,14 @@ TEST(MapDocsTest, RunsMapLikeOneAtATime) {
       }
       doc += run + 1 + gen() % 2000;
     }
-    const irs::doc_id_t begin = gen() % 40000;
+    const uint32_t begin = gen() % 40000;
     const irs::DocMap map{
       .mask = masked.empty() ? nullptr
                              : std::make_shared<const irs::DocumentMask>(
                                  std::move(mask).Finish()),
       .rank_begin = begin,
-      .rank_end = static_cast<irs::doc_id_t>(begin + gen() % 300000),
-      .base = static_cast<irs::doc_id_t>(1 + gen() % 100000)};
+      .rank_end = static_cast<uint32_t>(begin + gen() % 300000),
+      .base = static_cast<uint32_t>(1 + gen() % 100000)};
     irs::DocumentMaskBuilder docs;
     std::vector<irs::doc_id_t> expected;
     for (irs::doc_id_t doc = 1 + gen() % 9; doc < 400000;) {
@@ -486,21 +486,21 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
       }
       doc += run + 1 + gen() % 2000;
     }
-    const irs::doc_id_t begin = gen() % 40000;
+    const uint32_t begin = gen() % 40000;
     const irs::DocMap map{
       .mask = masked.empty() ? nullptr
                              : std::make_shared<const irs::DocumentMask>(
                                  std::move(mask).Finish()),
       .rank_begin = begin,
-      .rank_end = static_cast<irs::doc_id_t>(begin + gen() % 300000),
-      .base = static_cast<irs::doc_id_t>(1 + gen() % 100000)};
+      .rank_end = static_cast<uint32_t>(begin + gen() % 300000),
+      .base = static_cast<uint32_t>(1 + gen() % 100000)};
     std::vector<uint64_t> rows;
     std::vector<irs::MappedRow> expected;
     for (uint64_t row = gen() % 9; row < 400000; row += 1 + gen() % 50) {
       if (const auto mapped = MappedAlone(masked, map, row);
           irs::doc_limits::valid(mapped)) {
         expected.push_back(
-          {.index = rows.size(), .row = static_cast<uint64_t>(mapped)});
+          {.index = rows.size(), .row = static_cast<uint32_t>(mapped)});
       }
       rows.push_back(row);
     }

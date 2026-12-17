@@ -75,7 +75,7 @@ class ExactChain : public Root {
       _boost{score.boost},
       _k{route.ctx.k},
       _ranked{_codes.bound && !_table && score.boost > 0.f && _k != 0 &&
-              std::cmp_less(_k, query.Segment().LiveDocs())} {
+              _k < query.Segment().LiveDocs()} {
     _score = irs::detail::PrepareBlockScorer(
       score, query.Segment(), irs::detail::NoField(), _provider, _block);
   }

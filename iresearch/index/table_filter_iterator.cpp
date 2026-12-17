@@ -626,7 +626,7 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
 
 template<bool Keep>
 duckdb::idx_t ColFilterChain::WalkMask(
-  irs::doc_id_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
+  uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
   duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
   SDB_ASSERT(!Empty());
   duckdb::idx_t total = 0;
@@ -922,7 +922,7 @@ void ColFilterChain::CompactByOffsets(const duckdb::SelectionVector& sel,
       }
       return;
     }
-    const irs::doc_id_t first = anchor;
+    const uint32_t first = anchor;
     [[maybe_unused]] duckdb::idx_t k = 0;
     for (duckdb::idx_t s = 0; s < survivors; ++s) {
       const irs::doc_id_t doc = first + sel.get_index(s);

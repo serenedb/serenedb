@@ -163,7 +163,7 @@ void WithHnswDist(const HnswData& data, std::span<const float> query,
 std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
                                   const SegmentView& segment) {
   const auto* mask = segment.Deleted();
-  const auto end = segment.Docs();
+  const doc_id_t end = segment.Docs();
   std::vector<ScoreDoc> hits;
   hits.reserve(found.size());
   for (const auto& c : found) {
@@ -191,7 +191,7 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
     return found[l].node < found[r].node;
   });
   const auto* mask = segment.Deleted();
-  const auto end = segment.Docs();
+  const doc_id_t end = segment.Docs();
   std::vector<ScoreDoc> hits;
   hits.reserve(found.size());
   spread_out.clear();

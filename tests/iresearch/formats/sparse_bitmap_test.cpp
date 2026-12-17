@@ -285,7 +285,7 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
       ExpectPayloadEq(reader.FetchDoc(doc), doc);
     }
     const irs::doc_id_t gap_doc = range.second;
-    if (static_cast<uint64_t>(gap_doc) < col->RowCount()) {
+    if (static_cast<uint32_t>(gap_doc) < col->RowCount()) {
       EXPECT_TRUE(reader.IsNullDoc(gap_doc));
     }
   }

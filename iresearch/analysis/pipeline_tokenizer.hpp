@@ -221,7 +221,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     IRS_FORCE_INLINE void OpenSource(doc_id_t doc) {
       if (_data) {
-        _value = _data[_sel->get_index(doc - _first_doc)];
+        _value =
+          _data[_sel->get_index(static_cast<uint32_t>(doc - _first_doc))];
       }
       if (_brackets) {
         _out->BeginValue(doc, static_cast<uint32_t>(_value.GetSize()));

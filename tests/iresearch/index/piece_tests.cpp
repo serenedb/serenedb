@@ -259,7 +259,8 @@ void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
   auto actual_norms = actual.Norms(norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::kMin; doc != expected.Docs(); ++doc) {
+  for (doc_id_t doc = doc_limits::kMin, end = expected.Docs(); doc != end;
+       ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
   }
 }

@@ -700,9 +700,9 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
       }
       duckdb::DataChunk chunk;
       chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
-      for (irs::doc_id_t first = 0; first < entry->Docs();) {
+      for (uint32_t first = 0; first < entry->Docs();) {
         const auto count =
-          std::min<irs::doc_id_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
+          std::min<uint32_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
         chunk.Reset();
         for (size_t i = 0; i < readers.size(); ++i) {
           readers[i]->Scan(scans[i], chunk.data[i], count);

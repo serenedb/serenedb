@@ -211,7 +211,7 @@ class HashSetMask {
                     uint64_t* IRS_RESTRICT words) const noexcept {
       for (auto doc = min; doc < max; ++doc) {
         if (_set->contains(doc)) {
-          const auto offset = static_cast<size_t>(doc - min);
+          const auto offset = static_cast<uint32_t>(doc - min);
           words[offset / kBits] |= uint64_t{1} << (offset % kBits);
         }
       }
@@ -239,7 +239,7 @@ irs::detail::BitsetStorage MakeStorage(std::span<const doc_id_t> deleted) {
   irs::detail::BitsetStorage set{kDocs};
   auto* const words = set.Words();
   for (const auto doc : deleted) {
-    const auto offset = static_cast<size_t>(doc);
+    const auto offset = static_cast<uint32_t>(doc);
     words[offset / kBits] |= uint64_t{1} << (offset % kBits);
   }
   return set;
@@ -266,7 +266,7 @@ class BitsetProbeMask {
           doc = probe;
           continue;
         }
-        const auto offset = static_cast<size_t>(doc - min);
+        const auto offset = static_cast<uint32_t>(doc - min);
         words[offset / kBits] |= uint64_t{1} << (offset % kBits);
         ++doc;
       }
@@ -294,7 +294,7 @@ class BitsetExactMask {
   explicit BitsetExactMask(std::span<const doc_id_t> deleted)
     : _bits{kPaddedBits} {
     for (const auto doc : deleted) {
-      _bits.set(static_cast<size_t>(doc - kBegin));
+      _bits.set(static_cast<uint32_t>(doc - kBegin));
     }
   }
 
@@ -304,12 +304,13 @@ class BitsetExactMask {
       : _words{mask._bits.data()}, _count{mask._bits.words()} {}
 
     doc_id_t Probe(doc_id_t doc) const noexcept {
-      auto word = static_cast<size_t>(doc - kBegin) / kBits;
+      auto word = static_cast<uint32_t>(doc - kBegin) / kBits;
       if (word >= _count) {
         return irs::doc_limits::kEOF;
       }
-      auto rest = static_cast<uint64_t>(_words[word]) &
-                  (~uint64_t{0} << (static_cast<size_t>(doc - kBegin) % kBits));
+      auto rest =
+        static_cast<uint64_t>(_words[word]) &
+        (~uint64_t{0} << (static_cast<uint32_t>(doc - kBegin) % kBits));
       while (rest == 0) {
         if (++word == _count) {
           return irs::doc_limits::kEOF;
@@ -323,7 +324,7 @@ class BitsetExactMask {
 
     doc_id_t FillOr(doc_id_t min, doc_id_t max,
                     uint64_t* IRS_RESTRICT words) const noexcept {
-      const auto base = static_cast<size_t>(min - kBegin) / kBits;
+      const auto base = static_cast<uint32_t>(min - kBegin) / kBits;
       const auto n = irs::detail::WindowWords(min, max);
       for (size_t w = 0; w != n; ++w) {
         words[w] |= static_cast<uint64_t>(_words[base + w]);
@@ -340,7 +341,7 @@ class BitsetExactMask {
   Cursor Fills() const noexcept { return Cursor{*this}; }
 
   bool Test(doc_id_t doc) const noexcept {
-    return _bits.test(static_cast<size_t>(doc - kBegin));
+    return _bits.test(static_cast<uint32_t>(doc - kBegin));
   }
 
   size_t Bytes() const noexcept {
@@ -1145,7 +1146,7 @@ const ScaleData& Scale(int64_t docs_m, int64_t per_mille, int64_t shape) {
   gCache.hash.insert(deleted.begin(), deleted.end());
   gCache.bits.assign((docs + kBits - 1) / kBits, 0);
   for (const auto doc : deleted) {
-    const auto off = static_cast<size_t>(doc - kBegin);
+    const auto off = static_cast<uint32_t>(doc - kBegin);
     gCache.bits[off / kBits] |= uint64_t{1} << (off % kBits);
   }
 
@@ -1193,7 +1194,7 @@ void BmLookupScale(benchmark::State& state) {
       }
     } else {
       for (const auto doc : probes) {
-        const auto off = static_cast<size_t>(doc - kBegin);
+        const auto off = static_cast<uint32_t>(doc - kBegin);
         hits +=
           static_cast<size_t>((data.bits[off / kBits] >> (off % kBits)) & 1);
       }

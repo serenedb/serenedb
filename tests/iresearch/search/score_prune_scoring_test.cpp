@@ -160,7 +160,7 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
     if (!plan) {
       continue;
     }
-    const auto end = segment.Docs();
+    const irs::doc_id_t end = segment.Docs();
     for (auto min = irs::doc_limits::kMin; min < end; min += kBatch) {
       const auto max = std::min<irs::doc_id_t>(min + kBatch, end);
       const auto n = plan->Run(min, max, docs.data(), scores.data());
@@ -313,7 +313,7 @@ std::vector<irs::score_t> FilteredRanking(const tests::Reader& reader,
     }
     irs::ColumnArgsFetcher fetcher;
     auto plan = queries[i]->PlanScored({.scorer = scorer, .fetcher = fetcher});
-    const auto end = reader[i].Docs();
+    const irs::doc_id_t end = reader[i].Docs();
     for (auto min = irs::doc_limits::kMin; min < end; min += kBatch) {
       const auto max = std::min<irs::doc_id_t>(min + kBatch, end);
       const auto n = plan->Run(min, max, docs.data(), scores.data());

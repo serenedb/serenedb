@@ -40,7 +40,7 @@ class ColFilterLeafTestCase : public tests::FilterTestCaseBase {
   static Docs Members(const irs::Filter& filter,
                       const irs::SegmentView& segment) {
     irs::ColFilterLeaf leaf{filter, segment};
-    const auto end = segment.Docs();
+    const irs::doc_id_t end = segment.Docs();
     Docs docs;
     for (auto doc = irs::doc_limits::kMin; doc < end; ++doc) {
       if (leaf.Contains(doc)) {

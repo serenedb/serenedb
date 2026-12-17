@@ -775,7 +775,7 @@ TEST_P(IndexColumnTestCase,
   auto MakePayload = [](irs::doc_id_t doc) {
     irs::bstring buf;
     irs::tests::BstringDataOutput out{buf};
-    out.Write<uint64_t>(static_cast<uint64_t>(doc) * 11 + 3);
+    out.Write<uint64_t>(static_cast<uint32_t>(doc) * 11 + 3);
     return buf;
   };
   auto always_present = [](irs::doc_id_t) { return true; };
@@ -862,7 +862,7 @@ TEST_P(IndexColumnTestCase,
         for (int b = 0; b < 8; ++b) {
           decoded |= static_cast<uint64_t>(bytes[b]) << (8 * b);
         }
-        EXPECT_EQ(static_cast<uint64_t>(doc) * 11 + 3, decoded)
+        EXPECT_EQ(static_cast<uint32_t>(doc) * 11 + 3, decoded)
           << "doc=" << doc;
       }
     }
@@ -1094,7 +1094,7 @@ TEST_P(IndexColumnTestCase,
   auto MakePayload = [](irs::doc_id_t doc) {
     irs::bstring buf;
     irs::tests::BstringDataOutput out{buf};
-    out.Write<uint64_t>(static_cast<uint64_t>(doc) * 31 + 5);
+    out.Write<uint64_t>(static_cast<uint32_t>(doc) * 31 + 5);
     return buf;
   };
 

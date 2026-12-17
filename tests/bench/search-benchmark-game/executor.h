@@ -127,7 +127,7 @@ class Executor {
   irs::score_t SeedOf(size_t k, std::string_view query) const;
   void RecordSeed(size_t k, std::string_view query, size_t count) const;
 
-  static constexpr size_t kEmitWindow = STANDARD_VECTOR_SIZE;
+  static constexpr irs::doc_id_t kEmitWindow = STANDARD_VECTOR_SIZE;
 
   absl::flat_hash_map<std::string, irs::score_t> _seeds;
   std::FILE* _seed_out = nullptr;

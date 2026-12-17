@@ -134,7 +134,7 @@ class LoserScoreCollector {
     utils::Need<Keep, const uint64_t*> keep) noexcept {
     const auto old_threshold = ScoreThreshold();
     auto new_threshold = old_threshold;
-    for (size_t i = 0; i < num_blocks; ++i) {
+    for (uint32_t i = 0; i < num_blocks; ++i) {
       auto word = mask[i];
       if (word == 0) [[likely]] {
         SDB_ASSERT(std::all_of(scores + i * BitsRequired<uint64_t>(),
@@ -168,7 +168,7 @@ class LoserScoreCollector {
   IRS_FORCE_INLINE void ConsumeConstant(
     score_t score, uint64_t* mask, doc_id_t min, size_t num_blocks,
     utils::Need<Keep, const uint64_t*> keep) noexcept {
-    const auto take = [&](size_t i) IRS_FORCE_INLINE {
+    const auto take = [&](uint32_t i) IRS_FORCE_INLINE {
       const auto word = std::exchange(mask[i], 0);
       if constexpr (Keep) {
         return word != 0 ? keep[i] : 0;
@@ -178,7 +178,7 @@ class LoserScoreCollector {
     };
     const auto old_threshold = ScoreThreshold();
     auto new_threshold = old_threshold;
-    size_t i = 0;
+    uint32_t i = 0;
     for (; i != num_blocks && score > new_threshold; ++i) {
       auto word = take(i);
       _count += std::popcount(word);

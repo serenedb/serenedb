@@ -303,7 +303,7 @@ uint64_t FeedSegment(duckdb::ClientContext& context,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
       if (source.executor) {
-        const irs::doc_id_t first = row;
+        const uint32_t first = row;
         auto flags =
           duckdb::FlatVector::Writer<bool>(source.visible, chunk.size());
         for (duckdb::idx_t i = 0; i < chunk.size(); ++i) {
@@ -527,9 +527,9 @@ void AppendReplacements(const Slice& slice,
                  "index build: fed more rows than its segments hold");
       const uint64_t docs = rewritten[i].segment->Docs();
       const auto take = std::min(live - rank, docs - used);
-      const irs::doc_id_t rank_begin = rank;
-      const irs::doc_id_t rank_end = rank + take;
-      const irs::doc_id_t base = used;
+      const uint32_t rank_begin = rank;
+      const uint32_t rank_end = rank + take;
+      const uint32_t base = used;
       out[first + i].absorbed.push_back({
         .source = segment.Id(),
         .mask = piece.entry->deleted,

@@ -280,7 +280,7 @@ struct WrittenIndex {
 };
 
 WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
-                   bool ranges, irs::doc_id_t rows) {
+                   bool ranges, uint32_t rows) {
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, irs::FileName(kSegment)};

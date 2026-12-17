@@ -178,7 +178,7 @@ class PostingsWriter final {
 
   struct FieldStats {
     bool has_score_bounds;
-    doc_id_t docs_count;
+    uint32_t docs_count;
   };
 
   void Prepare(const FlushState& state);
@@ -202,7 +202,7 @@ class PostingsWriter final {
     const auto count = _docs.count(_docs_first_word, _docs_end_word);
     SDB_ASSERT(count < doc_limits::kEOF);
     return {.has_score_bounds = _valid_writer != nullptr,
-            .docs_count = static_cast<doc_id_t>(count)};
+            .docs_count = static_cast<uint32_t>(count)};
   }
 
   void End();
@@ -266,7 +266,7 @@ class PostingsWriter final {
     return PackBest(pair[0], pair[1]);
   }
 
-  void MarkDocs(doc_id_t first, doc_id_t last) noexcept {
+  void MarkDocs(uint32_t first, uint32_t last) noexcept {
     _docs_first_word = std::min(_docs_first_word, bitset::word(first));
     _docs_end_word = std::max(_docs_end_word, bitset::word(last) + 1);
   }
@@ -751,7 +751,7 @@ IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(
     _doc.Push(doc);
   }
 
-  _docs.set(doc);
+  _docs.set(static_cast<uint32_t>(doc));
 
   // First position offsets now is format dependent
   _pos.last = pos_limits::invalid();
@@ -803,7 +803,7 @@ inline void PostingsWriter::Write(TermPostings& docs, PostingRecord& record,
       auto* docs_out = _doc.docs + _doc.size;
       std::copy_n(run_docs + k, take, docs_out);
       for (uint32_t i = 0; i != take; ++i) {
-        _docs.set(docs_out[i]);
+        _docs.set(static_cast<uint32_t>(docs_out[i]));
       }
       uint64_t positions = 0;
       if (has_freq) {

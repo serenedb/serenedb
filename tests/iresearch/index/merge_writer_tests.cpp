@@ -183,7 +183,7 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
   ASSERT_EQ(30, segment.Docs());
   ASSERT_EQ(30, segment.LiveDocs());
 
-  const auto docs_count = segment.Docs();
+  const irs::doc_id_t docs_count = segment.Docs();
   const auto* col = segment.Column(kSeqId);
   ASSERT_NE(nullptr, col);
   irs::tests::BlobPointReader values{segment, *col};
@@ -1974,7 +1974,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     std::set<std::string> strings;
     std::set<int32_t> ints;
     std::set<std::string> anothers;
-    for (irs::doc_id_t doc = 0; doc < merged2.Docs(); ++doc) {
+    for (irs::doc_id_t doc = 0, end = merged2.Docs(); doc < end; ++doc) {
       if (sr.IsNull(doc)) {
         // The killed doc is still on disk; the live-docs filter is the
         // segment-level mask. Skip it for this aggregation.

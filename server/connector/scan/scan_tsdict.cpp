@@ -304,8 +304,8 @@ uint32_t TsDictLocalState::WalkLive(const irs::TermReader& reader,
   irs::SlackBuf<irs::doc_id_t, kPlanBatch, irs::doc_limits::kDocsSlack> docs;
   const auto stop = std::min<irs::doc_id_t>(_range.end, _seg->Docs());
   for (auto at = _range.begin; at < stop;) {
-    const auto upto = static_cast<irs::doc_id_t>(
-      std::min<int64_t>(int64_t{at} + kPlanBatch, stop));
+    const irs::doc_id_t upto =
+      at + std::min<irs::doc_id_t>(kPlanBatch, stop - at);
     const auto read = postings->Run(at, upto, docs.data());
     at = upto;
     if (read == 0) {

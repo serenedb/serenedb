@@ -64,7 +64,7 @@ class Format10TestCase : public tests::FormatTestCase {
     {
       irs::FlushState state{
         .tracker = dir->Tracker("segment_name"),
-        .doc_count = docs.back().first + 1,
+        .doc_count = static_cast<uint32_t>(docs.back().first) + 1,
         .index_features = field.index_features,
       };
 
@@ -912,7 +912,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
       {
         irs::FlushState state{
           .tracker = dir->Tracker("segment_name"),
-          .doc_count = docs.back().first + 1,
+          .doc_count = static_cast<uint32_t>(docs.back().first) + 1,
           .index_features = field.index_features,
         };
 

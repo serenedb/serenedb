@@ -173,11 +173,11 @@ bool MapDocs(const DocMap& map, const DocumentMask& docs,
       const auto from = std::max<uint64_t>(rank, map.rank_begin);
       const auto to = std::min<uint64_t>(end, map.rank_end);
       if (from < to) {
-        out.AddRange(static_cast<doc_id_t>(map.base + (from - map.rank_begin)),
-                     static_cast<doc_id_t>(map.base + (to - map.rank_begin)));
+        out.AddRange(map.base + (from - map.rank_begin),
+                     map.base + (to - map.rank_begin));
         mapped = true;
       }
-      if (std::cmp_greater_equal(end, map.rank_end)) {
+      if (end >= map.rank_end) {
         return mapped;
       }
     }
@@ -196,10 +196,10 @@ void MapRows(const DocMap& map, std::span<const uint64_t> rows,
       continue;
     }
     const uint64_t rank = rows[i] - masked;
-    if (std::cmp_less(rank, map.rank_begin)) {
+    if (rank < map.rank_begin) {
       continue;
     }
-    if (std::cmp_greater_equal(rank, map.rank_end)) {
+    if (rank >= map.rank_end) {
       return;
     }
     out.push_back({.index = i, .row = map.base + (rank - map.rank_begin)});

@@ -829,14 +829,14 @@ TEST(ObjectStoreIndexTest, a_long_one_time_read_fetches_every_block_in_runs) {
 struct LeafSink {
   static constexpr bool kOrdered = true;
 
-  void Run(uint64_t prev, uint32_t len) {
+  void Run(irs::doc_id_t prev, uint32_t len) {
     for (uint32_t i = 1; i <= len; ++i) {
-      docs.push_back(static_cast<irs::doc_id_t>(prev + i));
+      docs.push_back(prev + i);
     }
   }
 
-  void Bitset(uint64_t prev, const irs::UnalignedWord* bits, uint32_t words,
-              uint64_t) {
+  void Bitset(irs::doc_id_t prev, const irs::UnalignedWord* bits,
+              uint32_t words, irs::doc_id_t) {
     positions.push_back(in->Position());
     const auto origin = irs::block_codec::BitsetBase(prev);
     for (uint32_t i = 0; i != words * 64; ++i) {
@@ -846,7 +846,7 @@ struct LeafSink {
     }
   }
 
-  void Doc(size_t doc) { docs.push_back(static_cast<irs::doc_id_t>(doc)); }
+  void Doc(irs::doc_id_t doc) { docs.push_back(doc); }
 
   const duckdb::InputFileReader* in = nullptr;
   std::vector<irs::doc_id_t> docs;

@@ -89,7 +89,7 @@ inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {
   }
   const auto count = set.WordCount();
   const auto at = NextSetBit(set.Words(), from, count);
-  if (at == uint64_t{count} * kBits) {
+  if (at == count * kBits) {
     return doc_limits::kEOF;
   }
   return at;

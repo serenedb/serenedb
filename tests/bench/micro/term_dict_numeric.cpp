@@ -201,7 +201,7 @@ struct Data {
   std::vector<bstring> keys;
   std::vector<irs::doc_id_t> docs;
   std::vector<uint32_t> starts;
-  irs::doc_id_t doc_count = 0;
+  uint32_t doc_count = 0;
   std::vector<bstring> hits;
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
@@ -268,7 +268,7 @@ void SingleDocs(Data& data, std::mt19937_64& rng) {
   }
   data.starts.resize(terms + 1);
   std::iota(data.starts.begin(), data.starts.end(), uint32_t{0});
-  data.doc_count = static_cast<irs::doc_id_t>(terms);
+  data.doc_count = terms;
 }
 
 void ListDocs(Data& data, std::mt19937_64& rng) {
@@ -302,7 +302,7 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
       active.pop_back();
     }
   }
-  data.doc_count = doc - 1;
+  data.doc_count = doc;
 }
 
 const Data& Load(Variant variant) {
@@ -405,7 +405,7 @@ void Probes(benchmark::State& state, size_t count, Probe&& probe) {
 uint64_t SumDocs(const Data& data, const irs::PostingMeta& meta) {
   uint64_t sum = 0;
   data.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
-    sum += doc;
+    sum += static_cast<uint32_t>(doc);
     return true;
   });
   return sum;

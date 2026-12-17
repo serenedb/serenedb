@@ -257,7 +257,7 @@ void ScanLiveRows(duckdb::ClientContext& context,
                   absl::FunctionRef<bool(duckdb::DataChunk&, uint64_t,
                                          std::span<const duckdb::sel_t>)>
                     visit) {
-  SDB_ASSERT(begin <= end && std::cmp_less_equal(end, segment.Docs()));
+  SDB_ASSERT(begin <= end && end <= segment.Docs());
   FullScanner scanner{segment,  projections,   {},   {},
                       &context, filter_states, false};
   const bool has_mask = static_cast<bool>(segment.Deleted());

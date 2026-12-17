@@ -365,7 +365,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
       .tracker = dir.Tracker("segment_name"),
       .norms = &irs::SegmentView::Empty().Base().Reader().Norms(),
       .scorer = scorer,
-      .doc_count = docs.back().first + 1,
+      .doc_count = static_cast<uint32_t>(docs.back().first) + 1,
       .index_features = features,
     };
 

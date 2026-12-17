@@ -333,7 +333,7 @@ class RecordDecoder {
       return;
     }
     meta.docs_count = 2;
-    meta.last = meta.first + 1 + (span >> 1);
+    meta.last = meta.first + 1 + static_cast<uint32_t>(span >> 1);
     if (IsSubsetOf(IndexFeatures::Freq, _features)) {
       meta.freq = 2 + static_cast<uint32_t>(view.inline_excess.At(at));
       meta.index = meta.freq > 2

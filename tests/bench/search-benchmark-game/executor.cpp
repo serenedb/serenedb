@@ -314,7 +314,7 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
     if (!plan) {
       throw std::runtime_error{"no docs plan for this query"};
     }
-    const auto end = segment.Docs();
+    const irs::doc_id_t end = segment.Docs();
     for (auto min = irs::doc_limits::kMin; min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n = plan->Run(min, max, _emit_docs.data());
@@ -365,7 +365,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
     if (!plan) {
       throw std::runtime_error{"no scored plan for this query"};
     }
-    const auto end = segment.Docs();
+    const irs::doc_id_t end = segment.Docs();
     for (auto min = irs::doc_limits::kMin; min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n =

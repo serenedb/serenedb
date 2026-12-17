@@ -42,9 +42,9 @@ class BooleanBitset : public Root {
     constexpr auto kBits = detail::BitsetStorage::kBits;
     const auto* const words = _set.Words();
     const uint64_t total = uint64_t{_set.WordCount()} * kBits;
-    const uint64_t lo = min;
-    const uint64_t hi =
-      std::min<uint64_t>(doc_limits::eof(max) ? total : max, total);
+    const uint32_t lo = min;
+    const uint64_t hi = std::min<uint64_t>(
+      doc_limits::eof(max) ? total : static_cast<uint32_t>(max), total);
     if (lo >= hi) {
       return 0;
     }

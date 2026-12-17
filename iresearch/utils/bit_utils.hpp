@@ -80,11 +80,11 @@ IRS_FORCE_INLINE constexpr uint64_t SelectInWord(uint64_t bits,
   return at;
 }
 
-IRS_FORCE_INLINE constexpr uint64_t HeadMask(uint64_t begin) noexcept {
+IRS_FORCE_INLINE constexpr uint64_t HeadMask(uint32_t begin) noexcept {
   return ~uint64_t{0} << (begin % BitsRequired<uint64_t>());
 }
 
-IRS_FORCE_INLINE constexpr uint64_t TailMask(uint64_t end) noexcept {
+IRS_FORCE_INLINE constexpr uint64_t TailMask(uint32_t end) noexcept {
   return ~uint64_t{0} >> ((~end + 1) % BitsRequired<uint64_t>());
 }
 
@@ -150,9 +150,9 @@ inline IRS_FORCE_INLINE uint64_t CountBitRange(
          std::popcount(words[last] & TailMask(end));
 }
 
-inline IRS_FORCE_INLINE uint64_t
-NextSetBit(const UnalignedWord* IRS_RESTRICT words, uint64_t from,
-           uint64_t count) noexcept {
+inline IRS_FORCE_INLINE uint32_t
+NextSetBit(const UnalignedWord* IRS_RESTRICT words, uint32_t from,
+           uint32_t count) noexcept {
   constexpr auto kBits = BitsRequired<uint64_t>();
   SDB_ASSERT(from < count * kBits);
   auto w = from / kBits;
@@ -163,7 +163,7 @@ NextSetBit(const UnalignedWord* IRS_RESTRICT words, uint64_t from,
     }
     bits = words[w];
   }
-  return w * kBits + static_cast<uint64_t>(std::countr_zero(bits));
+  return w * kBits + std::countr_zero(bits);
 }
 
 template<typename Word, typename Apply>
@@ -326,7 +326,7 @@ IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
                                      uint64_t word,
                                      T* IRS_RESTRICT out) noexcept {
   static_assert(sizeof(T) == sizeof(uint32_t));
-  for (T b = 0; b != sizeof(word); ++b) {
+  for (uint32_t b = 0; b != sizeof(word); ++b) {
     const auto mask = static_cast<uint8_t>(word >> (b * 8));
     simd::Store(
       out, __builtin_convertvector(
@@ -437,13 +437,13 @@ template<bool Clear, typename T>
 IRS_TARGET_AVX512 T* MaterializeCompressWords(
   std::type_identity_t<T> base, RangeWord<Clear>* IRS_RESTRICT words,
   size_t count, T* IRS_RESTRICT out) noexcept {
-  constexpr size_t kBits = BitsRequired<uint64_t>();
-  const auto emit = [&](size_t w) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
+  constexpr uint32_t kBits = BitsRequired<uint64_t>();
+  const auto emit = [&](uint32_t w) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
     const auto word = words[w];
     if constexpr (Clear) {
       words[w] = 0;
     }
-    out = MaterializeWord16(base + BitsRequired<uint64_t>(w), word, out);
+    out = MaterializeWord16(base + w * kBits, word, out);
   };
   for (size_t at = 0; at < count; at += kBits) {
     const auto n = std::min<size_t>(count - at, kBits);
@@ -474,8 +474,8 @@ IRS_FORCE_INLINE T* MaterializeRange(std::type_identity_t<T> offset,
   } else
 #endif
   {
-    constexpr size_t kBits = BitsRequired<uint64_t>();
-    const auto emit = [&](size_t w) IRS_FORCE_INLINE {
+    constexpr uint32_t kBits = BitsRequired<uint64_t>();
+    const auto emit = [&](uint32_t w) IRS_FORCE_INLINE {
       const auto word = words[w];
       if constexpr (Clear) {
         words[w] = 0;

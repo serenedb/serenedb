@@ -199,7 +199,7 @@ void Write(Data& data) {
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
-  const irs::doc_id_t docs = data.keys.size();
+  const uint32_t docs = data.keys.size();
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = docs,

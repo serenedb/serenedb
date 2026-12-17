@@ -449,7 +449,8 @@ bool DocumentMask::Contains(doc_id_t doc) const noexcept {
 
 uint64_t DocumentMask::CountInRange(doc_id_t first,
                                     doc_id_t last) const noexcept {
-  return roaring::api::roaring_bitmap_range_cardinality(&_set, first, last);
+  return roaring::api::roaring_bitmap_range_cardinality(
+    &_set, static_cast<uint32_t>(first), static_cast<uint32_t>(last));
 }
 
 size_t DocumentMask::ByteSize() const noexcept { return ByteSizeOf(_set); }
@@ -528,7 +529,8 @@ bool DocumentMaskBuilder::Add(doc_id_t doc) {
 void DocumentMaskBuilder::AddRange(doc_id_t first, doc_id_t last) {
   SDB_ASSERT(doc_limits::valid(first));
   SDB_ASSERT(first <= last);
-  roaring::api::roaring_bitmap_add_range(&_set, first, last);
+  roaring::api::roaring_bitmap_add_range(&_set, static_cast<uint32_t>(first),
+                                         static_cast<uint32_t>(last));
 }
 
 void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
@@ -546,7 +548,7 @@ void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
     }
     if (values.size() > roaring::internal::DEFAULT_MAX_SIZE) {
       auto bits = NewBitset();
-      for (const auto doc : values) {
+      for (const uint32_t doc : values) {
         bits->words[(doc & 0xFFFF) >> 6] |= uint64_t{1} << (doc & 63);
       }
       AppendBitset(key, std::move(bits));
@@ -571,17 +573,17 @@ void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
 }
 
 void DocumentMaskBuilder::AddShifted(const DocumentMask& mask,
-                                     doc_id_t offset) {
+                                     uint32_t offset) {
   AddShifted(mask._set, offset);
 }
 
 void DocumentMaskBuilder::AddShifted(const DocumentMaskBuilder& other,
-                                     doc_id_t offset) {
+                                     uint32_t offset) {
   AddShifted(other._set, offset);
 }
 
 void DocumentMaskBuilder::AddShifted(const roaring_bitmap_t& set,
-                                     doc_id_t offset) {
+                                     uint32_t offset) {
   if (roaring::api::roaring_bitmap_is_empty(&set)) {
     return;
   }

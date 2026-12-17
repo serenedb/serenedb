@@ -212,8 +212,8 @@ class DocumentMaskBuilder final {
   bool Add(doc_id_t doc);
   void AddRange(doc_id_t first, doc_id_t last);
   void AddSorted(std::span<const doc_id_t> docs);
-  void AddShifted(const DocumentMask& mask, doc_id_t offset);
-  void AddShifted(const DocumentMaskBuilder& other, doc_id_t offset);
+  void AddShifted(const DocumentMask& mask, uint32_t offset);
+  void AddShifted(const DocumentMaskBuilder& other, uint32_t offset);
   void Merge(const DocumentMaskBuilder& other);
   void Merge(const DocumentMask& published);
   static std::vector<DocumentMaskBuilder> Union(
@@ -240,7 +240,7 @@ class DocumentMaskBuilder final {
  private:
   explicit DocumentMaskBuilder(const roaring::api::roaring_bitmap_t& set);
 
-  void AddShifted(const roaring::api::roaring_bitmap_t& set, doc_id_t offset);
+  void AddShifted(const roaring::api::roaring_bitmap_t& set, uint32_t offset);
 
   roaring::api::roaring_bitmap_t _set;
 };

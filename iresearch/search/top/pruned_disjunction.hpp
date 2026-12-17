@@ -454,7 +454,7 @@ class PrunedDisjunction : public Root {
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       postings += _sorted[i]->cost;
     }
-    return std::cmp_greater_equal(postings, _docs_end);
+    return postings >= static_cast<uint32_t>(_docs_end);
   }
 
   doc_id_t ComputeOuterWindow(doc_id_t min) {

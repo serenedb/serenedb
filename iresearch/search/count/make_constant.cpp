@@ -211,7 +211,7 @@ class AllCount : public Root {
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
     const auto stop = std::min(max, _end);
-    return stop > min ? stop - min : 0;
+    return stop > min ? static_cast<uint32_t>(stop - min) : 0;
   }
 
  private:

@@ -61,7 +61,7 @@ std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
 }
 
 irs::WrittenSegment MakeSegment(
-  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  uint64_t id, uint32_t docs, uint32_t live, uint64_t bytes,
   std::unique_ptr<const irs::SegmentReader> columns) {
   SDB_ASSERT(live <= docs);
   if (!columns) {
@@ -82,7 +82,7 @@ irs::WrittenSegment MakeSegment(
   return written;
 }
 
-EmptySegment::EmptySegment(irs::doc_id_t docs)
+EmptySegment::EmptySegment(uint32_t docs)
   : irs::WrittenSegment{MakeSegment(0, docs, docs, 0)},
     irs::SegmentView{*segment, nullptr, nullptr, 0} {}
 
@@ -146,7 +146,7 @@ void Reader::Remove(const irs::DocRemoval& removal) {
     if (it->deleted) {
       deleted.Merge(*it->deleted);
     }
-    if (std::cmp_greater_equal(deleted.Count(), it->segment->Docs())) {
+    if (deleted.Count() >= it->segment->Docs()) {
       _segments.erase(it);
       continue;
     }

@@ -249,13 +249,13 @@ void ForEachChunkKey(
   absl::FunctionRef<void(std::string_view key, irs::doc_id_t doc)> visit) {
   const auto count = chunk.size();
   auto values = key.Encode(chunk, column_ids).Values<duckdb::string_t>();
-  for (duckdb::idx_t row = 0; row != count; ++row) {
+  for (uint32_t row = 0; row != count; ++row) {
     const auto entry = values[row];
     if (!entry.IsValid()) {
       continue;
     }
     const auto& value = entry.GetValue();
-    visit(value.AsView(), static_cast<irs::doc_id_t>(first + row));
+    visit(value.AsView(), first + row);
   }
 }
 
@@ -475,7 +475,7 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
                                           store.GetId(), context);
       });
   }
-  irs::doc_id_t rank = 0;
+  uint32_t rank = 0;
   const auto first_map = w.own_maps.size();
   for (const auto& segment : trx->Flush(/*sync=*/true)) {
     const auto docs = segment.segment->Docs();
@@ -484,7 +484,7 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
       .target = segment.segment->Id(),
       .mask = mask,
       .rank_begin = rank,
-      .rank_end = static_cast<irs::doc_id_t>(rank + docs),
+      .rank_end = rank + docs,
     });
     rank += docs;
     w.own_segments.push_back(segment);
@@ -1368,7 +1368,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
         ForEachChunkKey(
           chunk, w.changes.column_ids, encoders[spec], first,
           [&](std::string_view key, irs::doc_id_t doc) {
-            if (std::cmp_less(doc, w.keyed_rows)) {
+            if (static_cast<uint32_t>(doc) < w.keyed_rows) {
               return;
             }
             const auto stored = keys.AddBlob(key.data(), key.size());

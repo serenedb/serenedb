@@ -340,7 +340,7 @@ void SearchSinkInsertBaseImpl::WriteKeywordColumn(const Field& field,
       if (flat && fmt.validity.CheckAllValid(n)) {
         duckdb::Vector blob_view{duckdb::LogicalType::BLOB};
         blob_view.Reinterpret(vec);
-        store_writer->Append(first_doc, blob_view, n);
+        store_writer->Append(static_cast<uint32_t>(first_doc), blob_view, n);
       } else {
         irs::analysis::ForEachValidRow(fmt, n, [&](uint32_t i, uint32_t idx) {
           AppendBlobAt(*store_writer, first_doc + i, data[idx]);
@@ -964,12 +964,14 @@ void SearchSinkInsertBaseImpl::AppendPkColumn(const duckdb::Vector& pk,
 void SearchSinkInsertBaseImpl::AppendBlobAt(irs::ColumnWriter& writer,
                                             irs::doc_id_t doc,
                                             duckdb::string_t bytes) {
-  writer.PushInStaging(doc, [bytes](duckdb::Vector& staging,
-                                    duckdb::idx_t slot) {
-    auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(staging);
-    slots[slot] = duckdb::StringVector::AddStringOrBlob(
-      staging, bytes.GetData(), bytes.GetSize());
-  });
+  writer.PushInStaging(
+    static_cast<uint32_t>(doc),
+    [bytes](duckdb::Vector& staging, duckdb::idx_t slot) {
+      auto* slots =
+        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(staging);
+      slots[slot] = duckdb::StringVector::AddStringOrBlob(
+        staging, bytes.GetData(), bytes.GetSize());
+    });
 }
 
 void SearchSinkInsertBaseImpl::Field::PrepareForKeywordStringValue() {

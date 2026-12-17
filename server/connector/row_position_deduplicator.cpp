@@ -86,7 +86,7 @@ duckdb::idx_t RowPositionDeduplicator::Register(duckdb::DataChunk& chunk,
   uint64_t* words = nullptr;
   for (duckdb::idx_t i = 0; i < count;) {
     const auto first = static_cast<uint64_t>(places.GetValueUnsafe(i));
-    const auto doc = RowPositionDoc(first);
+    const uint32_t doc = RowPositionDoc(first);
     const auto shift = doc % kWordBits;
     duckdb::idx_t run = 1;
     while (i + run < count && shift + run < kWordBits &&

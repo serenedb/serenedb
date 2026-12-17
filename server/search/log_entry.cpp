@@ -409,7 +409,7 @@ void ReadPatchGroup(duckdb::BinaryDeserializer& group,
     irs::DocumentMask::Cursor cursor{*mask};
     std::array<irs::doc_id_t, 1024> docs;
     while (const auto count = cursor.Read(docs)) {
-      for (const auto doc : std::span{docs}.first(count)) {
+      for (const uint32_t doc : std::span{docs}.first(count)) {
         rows->push_back(first + doc);
       }
     }

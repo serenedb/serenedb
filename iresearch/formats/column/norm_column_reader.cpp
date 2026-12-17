@@ -106,7 +106,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     _stats.push_back(m.stats);
     auto& r = _regions.emplace_back();
     r.first_doc = first;
-    r.end_doc = static_cast<doc_id_t>(first + m.stats.rows);
+    r.end_doc = first + static_cast<uint32_t>(m.stats.rows);
     r.bits = m.bits;
     r.value = m.value;
     _sum += m.stats.sum;
@@ -118,7 +118,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     const uint64_t bytes = m.bits / 8;
     const uint64_t size = NormSlotsSize(m);
     const auto* slots = Map(*file, m.file_offset, size);
-    r.base = slots - r.first_doc * bytes;
+    r.base = slots - static_cast<uint32_t>(r.first_doc) * bytes;
     r.window = _windows.size();
     const uint64_t window_bytes = (uint64_t{1} << kNormWindowShift) * bytes;
     for (uint64_t at = 0; at < size; at += window_bytes) {
@@ -169,7 +169,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
 
 const NormRegion& NormColumnReader::Locate(doc_id_t doc) const noexcept {
   SDB_ASSERT(doc_limits::valid(doc));
-  SDB_ASSERT(std::cmp_less(doc, _row_count));
+  SDB_ASSERT(static_cast<uint32_t>(doc) < _row_count);
   const auto it = absl::c_upper_bound(
     _regions, doc,
     [](doc_id_t d, const NormRegion& r) { return d < r.end_doc; });
@@ -183,7 +183,7 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
     return;
   }
   const auto& r = Locate(first);
-  SDB_ASSERT(std::cmp_less_equal(first + n, r.end_doc));
+  SDB_ASSERT(n <= static_cast<uint32_t>(r.end_doc - first));
   const uint32_t at = first;
   switch (r.bits) {
     case 0:
@@ -211,9 +211,9 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
   if (!r.exceptions) {
     return;
   }
-  for (size_t i = 0; i != n; ++i) {
+  for (uint32_t i = 0; i != n; ++i) {
     if (values[i] >= r.first_code) [[unlikely]] {
-      values[i] = r.Exception(static_cast<doc_id_t>(first + i), values[i]);
+      values[i] = r.Exception(first + i, values[i]);
     }
   }
 }

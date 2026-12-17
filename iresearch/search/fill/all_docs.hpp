@@ -36,7 +36,7 @@ namespace irs::fill {
 class AllDocs {
  public:
   explicit AllDocs(const SegmentView& segment) noexcept
-    : _last{segment.Docs() - 1} {}
+    : _last{static_cast<doc_id_t>(segment.Docs()) - 1} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     return FillOrImpl(min, max, mask, [](doc_id_t, doc_id_t) noexcept {});
@@ -46,7 +46,7 @@ class AllDocs {
   doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                      score_t* IRS_RESTRICT scores, score_t constant) {
     return FillOrImpl(min, max, mask,
-                      [=](doc_id_t begin, doc_id_t end) IRS_FORCE_INLINE {
+                      [=](uint32_t begin, uint32_t end) IRS_FORCE_INLINE {
                         for (auto i = begin; i != end; ++i) {
                           Merge<M>(scores[i], constant);
                         }

@@ -70,7 +70,7 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
   const irs::doc_id_t end = rows.end;
   return {
     .begin = begin,
-    .end = end == reader[unit.seg].Docs() ? irs::doc_limits::kEOF : end,
+    .end = rows.end == reader[unit.seg].Docs() ? irs::doc_limits::kEOF : end,
   };
 }
 

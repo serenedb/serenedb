@@ -33,7 +33,7 @@ namespace irs::lead {
 class AllDocs {
  public:
   explicit AllDocs(const SegmentView& segment) noexcept
-    : _last{segment.Docs() - 1} {}
+    : _last{static_cast<doc_id_t>(segment.Docs()) - 1} {}
 
   doc_id_t Next() noexcept {
     if (_doc >= _last) {
@@ -67,7 +67,7 @@ class AllDocs {
     }
     const auto stop = std::min(max, _last + 1);
     Seek(stop);
-    return stop - from;
+    return static_cast<uint32_t>(stop - from);
   }
 
  private:

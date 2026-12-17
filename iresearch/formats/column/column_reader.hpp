@@ -71,9 +71,7 @@ inline size_t ConsecutiveRunLength(const Rows& rows, size_t i) noexcept {
     return rows.size() - i;
   }
   size_t run = 1;
-  while (i + run < rows.size() &&
-         static_cast<uint64_t>(rows[i + run]) ==
-           static_cast<uint64_t>(rows[i + run - 1]) + 1) {
+  while (i + run < rows.size() && rows[i + run] == rows[i + run - 1] + 1) {
     ++run;
   }
   return run;
@@ -379,11 +377,15 @@ class ColumnReader {
       }
       return Bytes(buf, 0);
     }
-    bytes_view FetchDoc(doc_id_t doc) { return FetchRow(doc); }
+    bytes_view FetchDoc(doc_id_t doc) {
+      return FetchRow(static_cast<uint32_t>(doc));
+    }
     bool IsNullRow(uint64_t row) {
       return !PointReader::FetchRow(row, _buf.Reset(), 0);
     }
-    bool IsNullDoc(doc_id_t doc) { return IsNullRow(doc); }
+    bool IsNullDoc(doc_id_t doc) {
+      return IsNullRow(static_cast<uint32_t>(doc));
+    }
 
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);

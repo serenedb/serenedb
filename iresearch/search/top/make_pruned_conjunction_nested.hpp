@@ -196,8 +196,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       others < kNestedOthersOverLead * clauses.front().docs) {
     return {};
   }
-  if (constants && std::cmp_less(clauses.front().docs * kConstantLeadDensity,
-                                 segment.Docs())) {
+  if (constants &&
+      clauses.front().docs * kConstantLeadDensity < segment.Docs()) {
     return {};
   }
   const double matches =

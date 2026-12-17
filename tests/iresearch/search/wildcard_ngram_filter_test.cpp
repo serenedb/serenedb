@@ -446,11 +446,12 @@ TEST(WildcardNGramFilterTest, query) {
       if (!query || irs::QueryBuilder::IsEmpty(*query)) {
         continue;
       }
-      const auto end = reader[i].Docs();
-      auto probe = query->PlanProbe({}, end);
+      const auto docs_count = reader[i].Docs();
+      auto probe = query->PlanProbe({}, docs_count);
       if (!probe) {
         continue;
       }
+      const irs::doc_id_t end = docs_count;
       for (auto doc = irs::doc_limits::kMin; doc < end; ++doc) {
         if (probe->Probe(doc) == doc) {
           probed.push_back(doc);

@@ -172,8 +172,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
       entry->deleted =
         std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
     }
-    if (entry->deleted &&
-        std::cmp_greater_equal(entry->deleted->Count(), entry->Docs())) {
+    if (entry->deleted && entry->deleted->Count() >= entry->Docs()) {
       return;
     }
     if (!patches.empty()) {
@@ -195,10 +194,10 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     const auto chunks = Chunks(piece);
     auto entry = PieceEntry(std::move(piece.written), chunks.front().first);
     irs::DocumentMaskBuilder deleted;
-    irs::doc_id_t offset = 0;
+    uint32_t offset = 0;
     for (auto& chunk : chunks) {
       deleted.AddShifted(chunk.deleted, offset);
-      offset += static_cast<irs::doc_id_t>(chunk.rows->size());
+      offset += chunk.rows->size();
     }
     std::vector<irs::FieldPatch> patches;
     SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),

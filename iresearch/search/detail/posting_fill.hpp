@@ -407,9 +407,8 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     return origin >= min && end <= max;
   }
 
-  IRS_FORCE_INLINE uint64_t LeafWord(int64_t i) const noexcept {
-    const auto clamped =
-      static_cast<uint32_t>(std::clamp<int64_t>(i, 0, _words - 1));
+  IRS_FORCE_INLINE uint64_t LeafWord(uint32_t i) const noexcept {
+    const auto clamped = std::min(i, _words - 1);
     const uint64_t word = _bitset[clamped];
     return i == clamped ? word : 0;
   }
@@ -423,9 +422,9 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     SDB_ASSERT(lo < hi);
     const auto first = lo / kBits;
     const auto last = (hi - 1) / kBits;
-    const int64_t at = int64_t{first} * kBits + min - Origin();
+    const int32_t at = first * kBits + min - Origin();
     const uint32_t shift = at & (kBits - 1);
-    auto i = at >> 6;
+    uint32_t i = at >> 6;
     const auto head = ~uint64_t{0} << (lo % kBits);
     const auto tail = ~uint64_t{0} >> (kBits - 1 - (hi - 1) % kBits);
     const auto clip = [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
@@ -505,7 +504,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
         }
         const auto origin = Origin();
         const auto* const bitset = _bitset;
-        SDB_ASSERT(std::cmp_less(last - origin, _words * kBits));
+        SDB_ASSERT(static_cast<uint32_t>(last - origin) < _words * kBits);
         sweep([&](doc_id_t doc) IRS_FORCE_INLINE {
           const uint32_t bit = doc - origin;
           return ((bitset[bit / kBits] >> (bit % kBits)) & 1) != 0;

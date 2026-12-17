@@ -243,13 +243,11 @@ inline IRS_FORCE_INLINE uint32_t FoldAndNot(uint64_t* IRS_RESTRICT dst,
 }
 
 inline IRS_FORCE_INLINE uint64_t WordAt(const UnalignedWord* IRS_RESTRICT src,
-                                        uint32_t count, int64_t at) noexcept {
-  const int64_t idx = at >> 6;
-  const auto shift = static_cast<uint32_t>(at & 63);
-  const auto word = [&](int64_t i) noexcept -> uint64_t {
-    return i >= 0 && i < static_cast<int64_t>(count)
-             ? src[static_cast<size_t>(i)]
-             : uint64_t{0};
+                                        uint32_t count, int32_t at) noexcept {
+  const uint32_t idx = at >> 6;
+  const uint32_t shift = at & 63;
+  const auto word = [&](uint32_t i) noexcept -> uint64_t {
+    return i < count ? src[i] : uint64_t{0};
   };
   const auto lo = word(idx);
   if (shift == 0) {

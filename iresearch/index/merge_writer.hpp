@@ -40,13 +40,13 @@ struct DocRemap {
   doc_id_t base_id = doc_limits::kInvalid;
   std::vector<doc_id_t> id_map;
 
-  bool IsMasked(doc_id_t src) const noexcept {
-    SDB_ASSERT(std::cmp_less(src, id_map.size()));
+  bool IsMasked(uint32_t src) const noexcept {
+    SDB_ASSERT(src < id_map.size());
     return doc_limits::eof(id_map[src]);
   }
 
-  doc_id_t Remap(doc_id_t src) const noexcept {
-    SDB_ASSERT(std::cmp_less(src, id_map.size()));
+  doc_id_t Remap(uint32_t src) const noexcept {
+    SDB_ASSERT(src < id_map.size());
     return id_map[src];
   }
 };
@@ -72,7 +72,7 @@ class MergeWriter : public util::Noncopyable {
 
   WrittenSegment FlushPiece(uint64_t id);
 
-  doc_id_t Base(size_t i) const noexcept {
+  uint32_t Base(size_t i) const noexcept {
     SDB_ASSERT(i < _readers.size());
     return _readers[i].remap.base_id;
   }

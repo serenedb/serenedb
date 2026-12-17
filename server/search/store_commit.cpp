@@ -60,8 +60,7 @@ bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {
 }
 
 bool Mergeable(const StoreEntry& piece) noexcept {
-  return std::cmp_less(piece.Docs(),
-                       irs::doc_limits::kMaxDocs / (2 * kPieceFanIn));
+  return piece.Docs() < irs::doc_limits::kMaxDocs / (2 * kPieceFanIn);
 }
 
 class PieceRuns {
@@ -151,8 +150,7 @@ void AddDeletes(StoreEntry& entry, const irs::DocumentMask& docs,
 }
 
 bool Dead(const StoreEntry& entry) noexcept {
-  return entry.deleted &&
-         std::cmp_greater_equal(entry.deleted->Count(), entry.Docs());
+  return entry.deleted && entry.deleted->Count() >= entry.Docs();
 }
 
 bool LeaveDead(StoreVersion& state, Tick tick) {
@@ -212,7 +210,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
       irs::HotColumnReader::Make(db, std::move(column), nullptr));
   }
   return std::make_shared<const irs::Segment>(
-    id, static_cast<irs::doc_id_t>(rows.Count()), 0,
+    id, static_cast<uint32_t>(rows.Count()), 0,
     std::make_shared<const irs::SegmentReader>(db, std::move(readers)));
 }
 
@@ -1240,9 +1238,8 @@ Store::Replacement Store::PrepareReplace(
   for (const auto& map : replacement.maps) {
     const auto* source = positions.Find(map.source);
     if (!source) {
-      carried[map.target].AddRange(
-        map.base,
-        static_cast<irs::doc_id_t>(map.base + (map.rank_end - map.rank_begin)));
+      carried[map.target].AddRange(map.base,
+                                   map.base + (map.rank_end - map.rank_begin));
     } else if (source->deleted) {
       irs::MapDocs(map, *source->deleted, carried[map.target]);
     }

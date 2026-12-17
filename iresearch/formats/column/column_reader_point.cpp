@@ -131,8 +131,9 @@ void ColumnReader::PointReader::FetchPoints(std::span<const doc_id_t> docs,
     out.GetType().InternalType() == duckdb::PhysicalType::VARCHAR;
   for (size_t i = 0; i < docs.size(); ++i) {
     SDB_ASSERT(doc_limits::valid(docs[i]));
+    const uint32_t row = docs[i];
     const auto at = out_offset + i;
-    if (!_reader->FetchPoint(*this, docs[i], out, at) || !strings) {
+    if (!_reader->FetchPoint(*this, row, out, at) || !strings) {
       continue;
     }
     auto& value = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out)[at];
@@ -165,13 +166,18 @@ void ColumnReader::PointReader::FetchBlocks(Blocks& blocks,
                                             duckdb::Vector& out,
                                             duckdb::idx_t out_offset) {
   for (size_t i = 0; i < docs.size();) {
-    auto& block = Block(blocks, docs[i]);
+    const uint32_t first = docs[i];
+    auto& block = Block(blocks, first);
     const uint64_t begin = blocks.window.begin;
     const uint64_t end = blocks.window.end;
     _local.clear();
     auto j = i;
-    for (; j < docs.size() && std::cmp_less(docs[j], end); ++j) {
-      _local.push_back(docs[j] - begin);
+    for (; j < docs.size(); ++j) {
+      const uint32_t row = docs[j];
+      if (row >= end) {
+        break;
+      }
+      _local.push_back(row - begin);
     }
     FetchBlock(block, out, *duckdb::FlatVector::IncrementalSelectionVector(),
                out_offset + i);
@@ -191,7 +197,7 @@ void ColumnReader::PointReader::FetchStoredRows(std::span<const doc_id_t> docs,
     mask.SetValid(out_offset + i);
   }
   const uint64_t stored = _reader->RowCount();
-  while (count != 0 && std::cmp_greater_equal(docs[count - 1], stored)) {
+  while (count != 0 && static_cast<uint32_t>(docs[count - 1]) >= stored) {
     mask.SetInvalid(out_offset + --count);
   }
   docs = docs.first(count);
@@ -212,14 +218,19 @@ void ColumnReader::PointReader::FetchStoredRows(std::span<const doc_id_t> docs,
   }
   auto& sel = column_internal::Allocated(_sel);
   for (size_t i = 0; i < _fetched.size();) {
-    auto& block = Block(_data, docs[_fetched[i]]);
+    const uint32_t first = docs[_fetched[i]];
+    auto& block = Block(_data, first);
     const uint64_t begin = _data.window.begin;
     const uint64_t end = _data.window.end;
     _local.clear();
     auto j = i;
-    for (; j < _fetched.size() && std::cmp_less(docs[_fetched[j]], end); ++j) {
+    for (; j < _fetched.size(); ++j) {
+      const uint32_t row = docs[_fetched[j]];
+      if (row >= end) {
+        break;
+      }
       sel.set_index(_local.size(), out_offset + _fetched[j]);
-      _local.push_back(docs[_fetched[j]] - begin);
+      _local.push_back(row - begin);
     }
     FetchBlock(block, out, sel, 0);
     i = j;

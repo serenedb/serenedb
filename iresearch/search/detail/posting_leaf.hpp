@@ -447,8 +447,7 @@ class PostingLeaf {
   }
 
   IRS_NO_INLINE void HintFrom(doc_id_t from, doc_id_t max) {
-    _hinted_end = static_cast<doc_id_t>(
-      std::min<int64_t>(int64_t{max} + kHintDocs, doc_limits::kEOF));
+    _hinted_end = max + std::min(kHintDocs, doc_limits::kEOF - max);
     const DocSpan span{.first = from, .last = _hinted_end - 1};
     HintSpans({&span, 1});
   }

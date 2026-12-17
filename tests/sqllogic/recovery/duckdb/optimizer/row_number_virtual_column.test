@@ -24,8 +24,10 @@ RESET threads;
 statement error Referenced column "row_number" not found in FROM clause
 SELECT a, row_number FROM foo;
 
+# a scan on several threads can start with the table's second row group
+# (https://github.com/serenedb/serenedb/issues/2105): ORDER BY keeps the first three rows
 query rowsort
-SELECT a as row_number FROM foo limit 3;
+SELECT a as row_number FROM foo order by a limit 3;
 ----
 0
 1

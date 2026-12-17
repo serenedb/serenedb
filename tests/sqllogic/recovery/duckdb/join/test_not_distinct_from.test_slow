@@ -280,10 +280,12 @@ select count(*) from big  inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b) w
 1
 
 # Use with rowid column (non-flat and non-constant vector)
+# serened's rowid is a row's position in a snapshot (docs/reference/sql/select/index.md), so rowids 1 and 2 exist
+# only until serened writes the table into a new segment: the join must find the rows that hold them
 query
-select count(*) from big inner join tbl_2 on (big.rowid IS NOT DISTINCT FROM tbl_2.b)
+select count(*) = (select count(*) from big where rowid in (1, 2)) from big inner join tbl_2 on (big.rowid IS NOT DISTINCT FROM tbl_2.b)
 ----
-2
+t
 
 # Use in subqueries with correlated expressions
 query

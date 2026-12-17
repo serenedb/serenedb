@@ -156,6 +156,14 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 		return "DISCONNECT";
 	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:
 		return "EXTERNAL_RESOURCE";
+	case LogicalOperatorType::LOGICAL_DISCARD:
+		return "DISCARD";
+	case LogicalOperatorType::LOGICAL_CHECKPOINT:
+		return "CHECKPOINT";
+	case LogicalOperatorType::LOGICAL_EXECUTE_JOB:
+		return "EXECUTE_JOB";
+	case LogicalOperatorType::LOGICAL_REINDEX:
+		return "REINDEX";
 	}
 	return "INVALID";
 }

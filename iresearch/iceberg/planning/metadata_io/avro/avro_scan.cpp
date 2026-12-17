@@ -1,6 +1,6 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/database.hpp"
 
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"

@@ -31,8 +31,8 @@
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests {
 namespace {
@@ -66,7 +66,7 @@ irs::WrittenSegment MakeSegment(
   SDB_ASSERT(live <= docs);
   if (!columns) {
     columns = std::make_unique<const irs::SegmentReader>(
-      irs::DuckDBEngine::Instance().instance(),
+      irs::Runtime::Get().Db(),
       std::vector<std::unique_ptr<irs::ColumnReader>>{});
   }
   irs::WrittenSegment written{
@@ -299,7 +299,7 @@ irs::SegmentFiles IndexDir::Written(std::string_view segment) const {
     const auto kind = static_cast<uint8_t>(1U << i);
     if (const auto name = irs::FileName(segment, kind); Has(name)) {
       files.Add(kind, 0,
-                Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize());
+                Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize(), {});
     }
   }
   return files;
@@ -348,7 +348,7 @@ std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
   const auto files = Written(segment);
   const auto open = [&](uint8_t kind) {
     return irs::format_utils::OpenInput(
-      Fs(), Root(), irs::FileName(segment, kind), files.Size(kind),
+      Fs(), Root(), irs::FileName(segment, kind), files.Size(kind), {},
       duckdb::MappedFileAccess::RANDOM);
   };
   irs::IndexInputs inputs{

@@ -25,7 +25,6 @@
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/default/default_generator.hpp>
 #include <iresearch/catalog/default/default_schemas.hpp>
-#include <iresearch/main/extension_callback_manager.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
@@ -199,12 +198,11 @@ std::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo() const {
   return std::atomic_load(&_view.columns);
 }
 
-void SystemViewEntry::BindView(duckdb::ClientContext& context,
-                               duckdb::BindViewAction action) {
-  if (action == duckdb::BindViewAction::BIND_IF_UNBOUND && GetColumnInfo()) {
+void SystemViewEntry::BindView(duckdb::ClientContext& context) {
+  if (GetColumnInfo()) {
     return;
   }
-  duckdb::ViewCatalogEntry::BindView(context, action);
+  duckdb::ViewCatalogEntry::BindView(context);
   std::atomic_store(&_view.columns, duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 
@@ -230,9 +228,10 @@ void MountSystemSchemas(SereneDBCatalog& catalog) {
       ->Cast<Schema>();
   };
   for (const auto& [name, oid] :
-       {std::pair{irs::StaticStrings::kPgCatalogSchema, pg::kPgCatalogSchema},
+       {std::pair{irs::StaticStrings::kPgCatalogSchema,
+                  irs::pg::kPgCatalogSchema},
         std::pair{irs::StaticStrings::kInformationSchema,
-                  pg::kPgInformationSchema}}) {
+                  irs::pg::kPgInformationSchema}}) {
     duckdb::CreateSchemaInfo info;
     info.SetQualifiedName(duckdb::QualifiedName(
       {duckdb::Identifier{std::string{name}}}, duckdb::Identifier()));
@@ -257,17 +256,16 @@ void MountSystemSchemas(SereneDBCatalog& catalog) {
   if (catalog.GetAttached().IsTemporary()) {
     return;
   }
-  for (const auto& name :
-       duckdb::ExtensionCallbackManager::Get(catalog.GetDatabase())
-         .GetExtensionSchemas()) {
-    auto& source = builtin(name);
+  const duckdb::Identifier docs{std::string{irs::StaticStrings::kDocsSchema}};
+  if (auto source = builtins.GetCommitted(docs)) {
     duckdb::CreateSchemaInfo info;
-    info.SetQualifiedName(
-      duckdb::QualifiedName({duckdb::Identifier{name}}, duckdb::Identifier()));
+    info.SetQualifiedName(duckdb::QualifiedName({docs}, duckdb::Identifier()));
     info.internal = true;
-    info.oid = source.oid;
+    info.oid = source->oid;
     info.permissions = pg::SchemaPermissions();
-    catalog.CreateSchema(data, info)->Cast<Schema>().Inherit(source, false);
+    catalog.CreateSchema(data, info)
+      ->Cast<Schema>()
+      .Inherit(source->Cast<Schema>(), false);
   }
 }
 

@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: BLOB with invalid UTF-8
+
+statement ok
+CREATE TABLE b(b blob);
+
+statement ok
+INSERT INTO b VALUES (NULL);
+
+# serened reads a BYTEA string as PostgreSQL does, where \x makes every character after it a hex digit, so the byte 0x80 is the octal escape \200
+statement ok
+UPDATE b SET b=blob'\200abcdefghjijklmnopqrstuvwxyz';

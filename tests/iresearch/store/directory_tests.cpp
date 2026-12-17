@@ -35,10 +35,10 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/misc.hpp>
 #include <limits>
@@ -4220,7 +4220,9 @@ TEST_P(DirectoryTestCase, large_writes_between_buffered_bytes_round_trip) {
     ASSERT_EQ(written.size(), out->Position());
   }
   EXPECT_EQ(static_cast<uint32_t>(crc), out->Checksum());
-  const auto in_file = irs::format_utils::CloseOutput(*out);
+  out->Close();
+  const auto in_file =
+    out->fs.OpenInputFile(out->path, duckdb::MappedFileAccess::RANDOM);
   ASSERT_EQ(written.size(), in_file->GetSize());
   duckdb::InputFileReader in{*in_file};
   std::vector<irs::byte_type> read(written.size());
@@ -4261,7 +4263,9 @@ TEST_P(DirectoryTestCase, closed_output_reads_what_was_written) {
   auto out = _dir->Create("finish");
   ASSERT_FALSE(!out);
   out->WriteData(data.data(), data.size());
-  const auto in_file = irs::format_utils::CloseOutput(*out);
+  out->Close();
+  const auto in_file =
+    out->fs.OpenInputFile(out->path, duckdb::MappedFileAccess::RANDOM);
   ASSERT_EQ(data.size(), in_file->GetSize());
   duckdb::InputFileReader in{*in_file};
   std::vector<irs::byte_type> read(data.size());
@@ -4276,6 +4280,19 @@ TEST_P(DirectoryTestCase, closed_output_reads_what_was_written) {
   std::vector<irs::byte_type> again(data.size());
   again_in.ReadData(again.data(), again.size());
   EXPECT_EQ(0, std::memcmp(again.data(), data.data(), data.size()));
+}
+
+TEST_P(DirectoryTestCase, a_second_close_gives_no_tag) {
+  auto out = _dir->Create("twice");
+  ASSERT_FALSE(!out);
+  const irs::byte_type byte = 1;
+  out->WriteData(&byte, 1);
+  out->Close();
+  EXPECT_TRUE(out->Close().empty());
+  auto& fs = out->fs;
+  const auto writer = fs.OpenFileWriter(fs.JoinPath(_dir->Root(), "raw"));
+  writer->Close();
+  EXPECT_TRUE(writer->Close().empty());
 }
 
 TEST_P(DirectoryTestCase, evict_keeps_contents) {
@@ -4748,7 +4765,7 @@ INSTANTIATE_TEST_SUITE_P(
   ::tests::DirectoryTestCaseBase::to_string);
 
 TEST(DirectoryTest, memory_reader_reads_removed_files) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};
   ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                                 &::tests::GenericJsonFieldFactory);
@@ -4778,7 +4795,7 @@ TEST(DirectoryTest, memory_reader_reads_removed_files) {
 
 TEST(DirectoryTest, compacted_memory_files_map_in_place) {
   constexpr uint64_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};
   std::vector<irs::byte_type> data(2 * kBlock + 17);
   for (uint64_t i = 0; i != data.size(); ++i) {
@@ -4823,7 +4840,7 @@ size_t MemoryFilesInBlocks(const ::tests::IndexDir& files) {
 }
 
 TEST(DirectoryTest, memory_segments_are_compacted_when_written) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};
   ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                                 &::tests::GenericJsonFieldFactory);
@@ -4849,7 +4866,7 @@ TEST(DirectoryTest, memory_segments_without_memory_to_compact_stay_in_blocks) {
     GTEST_SKIP() << "built without fault injection";
   }
   absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};
   ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                                 &::tests::GenericJsonFieldFactory);
@@ -4870,7 +4887,7 @@ TEST(DirectoryTest, memory_segments_without_memory_to_compact_stay_in_blocks) {
 }
 
 TEST(DirectoryTest, private_memory) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   duckdb::MemoryFileSystem fs;
   const ::tests::IndexDir files{db, fs, TestEnv::MemoryRoot()};
   ASSERT_EQ(::tests::StorageKind::Memory, files.Kind());
@@ -4914,7 +4931,7 @@ TEST(DirectoryTest, private_memory) {
 
 TEST(DirectoryTest, private_memory_open_missing_file) {
   duckdb::MemoryFileSystem fs;
-  const ::tests::IndexDir files{irs::DuckDBEngine::Instance().instance(), fs,
+  const ::tests::IndexDir files{irs::Runtime::Get().Db(), fs,
                                 TestEnv::MemoryRoot()};
   ASSERT_THROW(files.Open("missing", duckdb::MappedFileAccess::NORMAL),
                duckdb::IOException);
@@ -4922,7 +4939,7 @@ TEST(DirectoryTest, private_memory_open_missing_file) {
 }
 
 TEST(DirectoryTest, private_memory_roots_are_separate) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   duckdb::MemoryFileSystem lhs_fs;
   duckdb::MemoryFileSystem rhs_fs;
   const ::tests::IndexDir lhs{db, lhs_fs, TestEnv::MemoryRoot()};
@@ -4960,7 +4977,7 @@ TEST(DirectoryTest, private_memory_roots_are_separate) {
 }
 
 TEST(DirectoryTest, memory_files_written_through_windows_read_back) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   duckdb::MemoryFileSystem heap;
   const ::tests::IndexDir private_files{db, heap, TestEnv::MemoryRoot()};
   const ::tests::IndexDir shared_files{db, TestEnv::MemoryRoot()};

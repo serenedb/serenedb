@@ -2180,16 +2180,16 @@ void CsvScan::FinishSniffChunk(idx_t count, idx_t max_rows, DataChunk &output) {
 	sniff_batches.clear();
 }
 
-bool CsvScan::Scan(DataChunk &output, idx_t max_rows) {
+bool CsvScan::Scan(DataChunk &output, idx_t max_rows, optional_ptr<TableFunctionInput> function_input) {
 	absl::Cleanup fail = [&] {
 		global.ranges->FailIntake();
 	};
-	const bool finished = ScanRange(output, max_rows);
+	const bool finished = ScanRange(output, max_rows, function_input);
 	std::move(fail).Cancel();
 	return finished;
 }
 
-bool CsvScan::ScanRange(DataChunk &output, idx_t max_rows) {
+bool CsvScan::ScanRange(DataChunk &output, idx_t max_rows, optional_ptr<TableFunctionInput> function_input) {
 	D_ASSERT(!done);
 	if (!started) {
 		started = true;
@@ -2198,16 +2198,28 @@ bool CsvScan::ScanRange(DataChunk &output, idx_t max_rows) {
 			             !global.columns.empty() && options.utf8_validation == Utf8Validation::STRICT_UTF8);
 		} else {
 			reserved = false;
-			if (!reader.StartIntake(range, !global.count_only, !source.sniffing,
-			                        !global.columns.empty() &&
-			                            options.utf8_validation == Utf8Validation::STRICT_UTF8)) {
+			if (!reader.ReadIntake(range, !global.count_only, !source.sniffing,
+			                       !global.columns.empty() &&
+			                           options.utf8_validation == Utf8Validation::STRICT_UTF8)) {
 				done = true;
 				return global.AllFinished();
 			}
+			cutting = true;
 		}
-		if (!prepared) {
-			Prepare();
+	}
+	if (cutting) {
+		const auto turn = reader.ClaimIntake(function_input);
+		if (turn == RowTurn::PARKED) {
+			return false;
 		}
+		cutting = false;
+		if (turn == RowTurn::ENDED) {
+			done = true;
+			return global.AllFinished();
+		}
+	}
+	if (!prepared) {
+		Prepare();
 	}
 	source.error_handler->ErrorIfNeeded();
 	if (ScanLean(output, max_rows)) {

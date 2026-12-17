@@ -180,7 +180,7 @@ void DuckDBIndexesFunction(ClientContext &context, TableFunctionInput &data_p, D
 }
 
 void DuckDBIndexesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("indexes"), {}, DuckDBIndexesFunction, DuckDBIndexesBind, DuckDBIndexesInit);
+	TableFunction fn(Identifier("sdb_indexes"), {}, DuckDBIndexesFunction, DuckDBIndexesBind, DuckDBIndexesInit);
 	fn.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
 	fn.GetSignature().AddKeywordOnly("include_hidden", LogicalType::BOOLEAN, Value::BOOLEAN(false));
 	fn.required_capability = RoleCapability::Superuser;

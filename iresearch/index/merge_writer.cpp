@@ -47,6 +47,7 @@
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/formats/piece_fields.hpp"
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
@@ -56,8 +57,6 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string.hpp"
@@ -118,16 +117,16 @@ class ProgressTracker {
 class CompoundPostings : public TermPostings {
  public:
   struct PostingsT {
-    TermPostings::ptr it;
+    TermPostings* it;
     const DocRemap* remap;
-    size_t source;
   };
   using IteratorsT = std::vector<PostingsT>;
 
   static constexpr auto kProgressStepDocs = size_t{1} << size_t{14};
 
-  explicit CompoundPostings(const MergeWriter::FlushProgress& progress) noexcept
-    : _progress(progress, kProgressStepDocs) {}
+  CompoundPostings(const MergeWriter::FlushProgress& progress,
+                   bool& aborted) noexcept
+    : _progress(progress, kProgressStepDocs), _aborted{&aborted} {}
 
   template<typename Func>
   void Reset(Func&& func, IndexFeatures features) {
@@ -160,6 +159,7 @@ class CompoundPostings : public TermPostings {
   std::vector<PostingsT> _iterators;
   size_t _current_itr{0};
   ProgressTracker _progress;
+  bool* _aborted;
   doc_id_t _docs[doc_limits::kBlockSize];
   uint32_t _freqs[doc_limits::kBlockSize];
   uint32_t _at{0};
@@ -170,7 +170,7 @@ class CompoundPostings : public TermPostings {
 
 uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
   for (; _current_itr < _iterators.size(); ++_current_itr) {
-    auto& [it, remap, source] = _iterators[_current_itr];
+    auto& [it, remap] = _iterators[_current_itr];
     uint32_t n = 0;
     if (remap->id_map.empty()) {
       n = it->NextDocs(docs, freqs);
@@ -183,6 +183,7 @@ uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
     }
     if (n != 0) {
       if (!_progress(n)) {
+        *_aborted = true;
         _iterators.clear();
         return 0;
       }
@@ -232,16 +233,14 @@ class CompoundTermIterator : public TermOnlyIterator {
   static constexpr const size_t kProgressStepTerms = size_t{1} << 7;
 
   explicit CompoundTermIterator(const MergeWriter::FlushProgress& progress)
-    : _doc_itr{progress}, _progress{progress, kProgressStepTerms} {}
+    : _progress{progress, kProgressStepTerms}, _postings{progress, _aborted} {}
 
-  bool Aborted() const {
-    return !static_cast<bool>(_progress) || _doc_itr.Aborted();
-  }
+  bool Aborted() const { return !static_cast<bool>(_progress) || _aborted; }
 
   void Reset(const FieldMeta& meta) noexcept {
     _current_term = {};
     _meta = &meta;
-    _doc_itr.Clear();
+    _postings.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
   }
@@ -257,23 +256,24 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bool next() final;
 
-  TermPostings::ptr postings(IndexFeatures features) const final;
+  TermPostings& postings() noexcept final { return _postings; }
 
   bytes_view value() const noexcept final { return _current_term; }
 
  private:
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
+    PostingsCursor::ptr postings;
     const DocRemap* remap;
-    mutable TermPostings::ptr postings;
   };
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
-  mutable CompoundPostings _doc_itr;
   ProgressTracker _progress;
+  bool _aborted{false};
+  CompoundPostings _postings;
 };
 
 void CompoundTermIterator::Add(const TermReader& reader,
@@ -281,8 +281,9 @@ void CompoundTermIterator::Add(const TermReader& reader,
   auto it = reader.iterator();
   SDB_ASSERT(it);
   if (it) [[likely]] {
+    auto postings = OpenPostings(reader, Meta().index_features);
     _term_iterator_mask.emplace_back(_term_iterators.size());
-    _term_iterators.emplace_back(std::move(it), &remap);
+    _term_iterators.emplace_back(std::move(it), std::move(postings), &remap);
   }
 }
 
@@ -290,6 +291,7 @@ bool CompoundTermIterator::next() {
   _progress();
 
   if (Aborted()) {
+    _postings.Clear();
     _term_iterators.clear();
     _term_iterator_mask.clear();
     return false;
@@ -327,34 +329,25 @@ bool CompoundTermIterator::next() {
     _term_iterator_mask.emplace_back(i);
   }
 
-  return !IsNull(_current_term);
-}
+  if (IsNull(_current_term)) {
+    return false;
+  }
 
-TermPostings::ptr CompoundTermIterator::postings(
-  IndexFeatures /*features*/) const {
-  auto add_iterators = [this](CompoundPostings::IteratorsT& itrs) {
-    const auto* const empty = TermPostings::empty().get();
-    for (auto& entry : itrs) {
-      if (entry.it.get() != empty) {
-        _term_iterators[entry.source].postings = std::move(entry.it);
+  _postings.Reset(
+    [this](CompoundPostings::IteratorsT& itrs) {
+      itrs.clear();
+      itrs.reserve(_term_iterator_mask.size());
+      for (const auto itr_id : _term_iterator_mask) {
+        auto& term_itr = _term_iterators[itr_id];
+        SDB_ASSERT(term_itr.it);
+        SDB_ASSERT(term_itr.postings);
+        term_itr.postings->Reset(term_itr.it->cookie());
+        itrs.emplace_back(term_itr.postings.get(), term_itr.remap);
       }
-    }
-    itrs.clear();
-    itrs.reserve(_term_iterator_mask.size());
-    for (auto& itr_id : _term_iterator_mask) {
-      auto& term_itr = _term_iterators[itr_id];
-      SDB_ASSERT(term_itr.it);
-      auto it = term_itr.it->ReusePostings(Meta().index_features,
-                                           std::move(term_itr.postings));
-      SDB_ASSERT(it);
-      if (it) [[likely]] {
-        itrs.emplace_back(std::move(it), term_itr.remap, itr_id);
-      }
-    }
-  };
+    },
+    Meta().index_features);
 
-  _doc_itr.Reset(add_iterators, Meta().index_features);
-  return memory::to_managed<TermPostings>(_doc_itr);
+  return true;
 }
 
 class CompoundFieldIterator final : public BasicTermReader {
@@ -388,7 +381,7 @@ class CompoundFieldIterator final : public BasicTermReader {
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
-  TermOnlyIterator::ptr iterator() const final;
+  TermOnlyIterator& iterator() const final;
 
   bool Aborted() const {
     return !static_cast<bool>(_progress) || _term_itr.Aborted();
@@ -495,10 +488,15 @@ bool CompoundFieldIterator::Next() {
 
   if (!field_limits::valid(_current.id)) {
     _current_meta = &FieldMeta::kEmpty;
+    _term_itr.Reset(*_current_meta);
     return false;
   }
   _synthesized_meta.id = _current.id;
   _current_meta = &_synthesized_meta;
+  _term_itr.Reset(Meta());
+  for (const auto& segment : _field_iterator_mask) {
+    _term_itr.Add(*(segment.reader), *(_field_iterators[segment.itr_id].remap));
+  }
   return true;
 }
 
@@ -514,13 +512,7 @@ void CompoundFieldIterator::SampleTerms(
   }
 }
 
-TermOnlyIterator::ptr CompoundFieldIterator::iterator() const {
-  _term_itr.Reset(Meta());
-  for (const auto& segment : _field_iterator_mask) {
-    _term_itr.Add(*(segment.reader), *(_field_iterators[segment.itr_id].remap));
-  }
-  return memory::to_managed<TermOnlyIterator>(_term_itr);
-}
+TermOnlyIterator& CompoundFieldIterator::iterator() const { return _term_itr; }
 
 bool ComputeFieldMeta(FieldMetaMapT& field_meta_map,
                       IndexFeatures& index_features, const SegmentView& reader,
@@ -730,10 +722,9 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
     const auto dict = field_itr.Dict();
     const DictKey key{.id = field_itr.Meta().id, .member = dict.member};
     if (!IsTermMember(dict.member)) {
-      if (auto terms = field_itr.iterator(); terms->next()) {
-        SDB_ASSERT(terms->value() == kSlotTerm);
-        field_writer.WriteSlot(key.id, dict,
-                               *terms->postings(IndexFeatures::None));
+      if (auto& terms = field_itr.iterator(); terms.next()) {
+        SDB_ASSERT(terms.value() == kSlotTerm);
+        field_writer.WriteSlot(key.id, dict, terms.postings());
       }
       continue;
     }

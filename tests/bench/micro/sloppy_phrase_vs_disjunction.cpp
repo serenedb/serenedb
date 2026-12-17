@@ -54,6 +54,7 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/docs/make.hpp>
@@ -61,7 +62,6 @@
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/queries/phrase_query.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
@@ -388,7 +388,7 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -435,7 +435,7 @@ Corpus BuildSyntheticIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -486,7 +486,7 @@ Corpus BuildDense3Index() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -530,7 +530,7 @@ Corpus BuildAllSameIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -578,7 +578,7 @@ Corpus BuildFarApartIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -829,24 +829,6 @@ irs::BooleanFilter MakeDisjunctionEquivalentN(
   return q;
 }
 
-// Tracks peak allocated bytes; reset between iterations.
-struct MaxMemoryCounter final : irs::IResourceManager {
-  void Reset() noexcept {
-    current = 0;
-    max = 0;
-  }
-
-  void Increase(size_t value) final {
-    current += value;
-    max = std::max(max, current);
-  }
-
-  void Decrease(size_t value) noexcept final { current -= value; }
-
-  size_t current{0};
-  size_t max{0};
-};
-
 // Per-segment prepared queries for unscored execution: the NoCollector shape
 // of tests::PreparedFilter, inlined here because the bench target has no
 // access to the test helpers.
@@ -859,15 +841,12 @@ struct BenchPrepared {
 };
 
 template<typename Filter>
-BenchPrepared Prepare(
-  const Filter& q, const tests::Reader& rdr,
-  irs::IResourceManager& memory = irs::IResourceManager::gNoop) {
+BenchPrepared Prepare(const Filter& q, const tests::Reader& rdr) {
   BenchPrepared out;
   out.queries.reserve(rdr.size());
   for (const auto& sub : rdr) {
     out.queries.emplace_back(q.PrepareSegment(sub, {
                                                      .collector = nullptr,
-                                                     .memory = memory,
                                                    }));
   }
   return out;
@@ -885,15 +864,11 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
     }
   }
 
-  MaxMemoryCounter counter;
   for (auto _ : state) {
-    counter.Reset();
     auto q = make();
-    auto prepared = Prepare(q, rdr, counter);
+    auto prepared = Prepare(q, rdr);
     benchmark::DoNotOptimize(prepared);
   }
-
-  state.counters["prepare_mem_bytes"] = static_cast<double>(counter.max);
 }
 
 template<typename MakeFn>

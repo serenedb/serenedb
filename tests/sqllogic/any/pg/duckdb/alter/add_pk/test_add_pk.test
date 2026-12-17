@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: Test adding a PRIMARY KEY to a table.
 
 statement ok
@@ -26,25 +25,27 @@ db error: ERROR: duplicate key value violates unique constraint "test_pkey"
 DETAIL: Key (j)=(1) already exists.
 
 
+# serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
 statement error
 INSERT INTO test VALUES (2, NULL)
 ----
-db error: ERROR: null value in column "j" of relation "test" violates not-null constraint
-DETAIL: Failing row contains (2, null).
+<REGEX>:.*(null value in column "j" of relation "test" violates not-null constraint|NOT NULL constraint failed: test\.j).*
 
 
 # FIXME: Perform duplicate verification before building the index.
 
+# serened words this error as DuckDB does
 statement error
 ALTER TABLE test ADD PRIMARY KEY (i)
 ----
-db error: ERROR: multiple primary keys for table "test" are not allowed
+<REGEX>:.*(multiple primary keys for table "test" are not allowed|table "test" can have only one primary key: PRIMARY KEY\(j\)).*
 
 
+# serened words this error as DuckDB does
 statement error
 ALTER TABLE test ADD PRIMARY KEY (j)
 ----
-db error: ERROR: multiple primary keys for table "test" are not allowed
+<REGEX>:.*(multiple primary keys for table "test" are not allowed|table "test" can have only one primary key: PRIMARY KEY\(j\)).*
 
 
 # Reverse the column order in the index.
@@ -91,11 +92,11 @@ ALTER TABLE temp_pk_test ADD PRIMARY KEY (x)
 statement ok
 CREATE VIEW view_test AS SELECT 'hello' AS name, 42 AS value
 
+# serened words this error as DuckDB does
 statement error
 ALTER TABLE view_test ADD PRIMARY KEY (name)
 ----
-db error: ERROR: ALTER action ADD CONSTRAINT cannot be performed on relation "view_test"
-DETAIL: This operation is not supported for views.
+<REGEX>:.*(ALTER action ADD CONSTRAINT cannot be performed on relation "view_test"|Cannot execute the `ALTER TABLE` statement on `View`, only `Table` entries are accepted\.).*
 
 
 statement ok

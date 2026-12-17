@@ -311,10 +311,15 @@ public:
 		return _total_committed.load(std::memory_order_relaxed);
 	}
 
+	size_t TotalConsumed() const {
+		return _total_consumed.load(std::memory_order_relaxed);
+	}
+
 	void Flush();
 	Chain ReleaseChain();
 	void SpliceCommitted(Chain &&chain, bool need_flush);
 	void FlushDone();
+	bool FlushDone(SequenceView &next);
 	void FlushStart();
 
 	std::span<uint8_t> Reserve(size_t min_capacity, size_t chunk_bytes = 0);

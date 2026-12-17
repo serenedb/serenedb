@@ -59,9 +59,7 @@ namespace {
 
 class IndexColumnTestCase : public ::testing::TestWithParam<bool> {
  protected:
-  duckdb::DatabaseInstance& Db() {
-    return ::irs::DuckDBEngine::Instance().instance();
-  }
+  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
 };
 
 // Encode a `std::string` with the legacy `WriteStr` shape (length-

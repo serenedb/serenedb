@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 # description: Test COUNT over a qualified star (COUNT(tbl.*))
 
 statement ok
@@ -299,11 +298,11 @@ count
 2
 
 # an alias hides the table name
+# serened words this error as DuckDB does
 statement error
 SELECT count(r.*) FROM l LEFT JOIN r rr ON l.id = rr.id;
 ----
-db error: ERROR: invalid reference to FROM-clause entry for table "r"
-HINT: Perhaps you meant to reference the table alias "rr".
+<REGEX>:.*(invalid reference to FROM-clause entry for table "r"|Referenced table "r" not found).*
 
 
 # quoted relation name

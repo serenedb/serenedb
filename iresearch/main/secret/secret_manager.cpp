@@ -49,7 +49,7 @@ void SecretManager::Initialize(DatabaseInstance &db) {
 	// Construct default path
 	auto &fs = FileSystem::GetLocal(db);
 	config.default_secret_path = fs.GetHomeDirectory();
-	std::vector<std::string> path_components = {".duckdb", "stored_secrets"};
+	std::vector<std::string> path_components = {".sdb", "stored_secrets"};
 	for (auto &path_ele : path_components) {
 		config.default_secret_path = fs.JoinPath(config.default_secret_path, path_ele);
 	}
@@ -60,9 +60,6 @@ void SecretManager::Initialize(DatabaseInstance &db) {
 
 	// Set the defaults for persistent storage
 	config.default_persistent_storage = LOCAL_FILE_STORAGE_NAME;
-
-	// Store the current db for enabling autoloading
-	this->db = &db;
 
 	// Register default types
 	for (auto &type : CreateHTTPSecretFunctions::GetDefaultSecretTypes()) {

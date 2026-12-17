@@ -1,13 +1,14 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 # description: Issue #4563: Correlated offset subquery
 
+# serened fails with DuckDB's error, since it takes no correlated column in LIMIT or OFFSET
 statement error
 SELECT (SELECT 1 OFFSET c0) FROM (VALUES(1)) c0;
 ----
-db error: ERROR: argument of OFFSET must be type bigint, not type record
+<REGEX>:.*(argument of OFFSET must be type bigint, not type record|Correlated columns not supported in LIMIT/OFFSET).*
 
 
+# serened fails with DuckDB's error, since it takes no correlated column in LIMIT or OFFSET
 statement error
 SELECT 0 FROM (SELECT 8 c0) WHERE (SELECT 1 LIMIT c0);
 ----
-db error: ERROR: argument of WHERE must be type boolean, not type integer
+<REGEX>:.*(argument of WHERE must be type boolean, not type integer|Correlated columns not supported in LIMIT/OFFSET).*

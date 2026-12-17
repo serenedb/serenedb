@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -25,7 +24,8 @@ endloop
 # we can cast nan, inf and -inf between floats and doubles, as well as to/from strings
 foreach source_type FLOAT DOUBLE VARCHAR
 
-foreach target_type FLOAT DOUBLE VARCHAR
+# the casts to VARCHAR have their own records below
+foreach target_type FLOAT DOUBLE
 
 query
 SELECT 'nan'::${source_type}::${target_type}
@@ -45,3 +45,38 @@ SELECT '-inf'::${source_type}::${target_type}
 endloop
 
 endloop
+
+# serened writes the NaN and the infinities of a float as text as PostgreSQL does
+foreach source_type FLOAT DOUBLE
+
+query
+SELECT 'nan'::${source_type}::VARCHAR
+----
+NaN
+
+query
+SELECT 'inf'::${source_type}::VARCHAR
+----
+Infinity
+
+query
+SELECT '-inf'::${source_type}::VARCHAR
+----
+-Infinity
+
+endloop
+
+query
+SELECT 'nan'::VARCHAR::VARCHAR
+----
+nan
+
+query
+SELECT 'inf'::VARCHAR::VARCHAR
+----
+inf
+
+query
+SELECT '-inf'::VARCHAR::VARCHAR
+----
+-inf

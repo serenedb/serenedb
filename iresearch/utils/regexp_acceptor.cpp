@@ -356,6 +356,36 @@ std::vector<bstring> SuffixesOf(re2::Regexp* re) {
   return out;
 }
 
+bool Constrain(re2::Regexp* re, std::vector<bstring>& suffixes,
+               std::vector<RegexpAcceptor::ExemptKey>& exempt) {
+  if (re->op() == re2::kRegexpAlternate) {
+    for (int i = 0; i != re->nsub(); ++i) {
+      if (!Constrain(re->sub()[i], suffixes, exempt)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (auto own = SuffixesOf(re); !own.empty()) {
+    suffixes.insert(suffixes.end(), std::make_move_iterator(own.begin()),
+                    std::make_move_iterator(own.end()));
+    return true;
+  }
+  std::vector<re2::Regexp*> pieces;
+  AppendPieces(re, pieces);
+  std::vector<re2::Rune> runes;
+  const auto end = absl::c_find_if_not(pieces, [&](re2::Regexp* piece) {
+    return EmptyWidth(piece->op()) || ExactRunes(piece, runes);
+  });
+  bstring key;
+  AppendExact({pieces.begin(), end}, key);
+  if (key.empty()) {
+    return false;
+  }
+  exempt.push_back({std::move(key), end != pieces.end()});
+  return true;
+}
+
 void NormalizeSuffixes(std::vector<bstring>& suffixes) {
   absl::c_sort(suffixes, [](const bstring& a, const bstring& b) {
     return a.size() != b.size() ? a.size() < b.size() : a < b;
@@ -1056,11 +1086,14 @@ void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
   re2::Regexp* re = wildcard ? WildcardTree(pattern, false)
                              : RegexpTree(pattern, syntax, false, _error);
   if (re) {
-    _suffixes = SuffixesOf(re);
+    const bool constrained = Constrain(re, _suffixes, _exempt);
     NormalizeSuffixes(_suffixes);
-    if (_suffixes.empty()) {
+    if (!constrained || _suffixes.empty()) {
+      _suffixes.clear();
+      _exempt.clear();
       _infix = InfixOf(re);
     }
+    NormalizeExempt(_exempt);
     if (!wildcard && FiniteLanguage(re, 0, _literals)) {
       absl::c_sort(_literals);
       _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
@@ -1123,12 +1156,8 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     }
     if (part.kind == PartKind::Term || part.kind == PartKind::Prefix) {
       _exempt.push_back({bstring{part.pattern}, part.kind == PartKind::Prefix});
-    } else if (auto suffixes = SuffixesOf(re); suffixes.empty()) {
+    } else if (!Constrain(re, _suffixes, _exempt)) {
       constrained = false;
-    } else {
-      _suffixes.insert(_suffixes.end(),
-                       std::make_move_iterator(suffixes.begin()),
-                       std::make_move_iterator(suffixes.end()));
     }
     (part.kind == PartKind::Perl || part.kind == PartKind::PosixEre ? text
                                                                     : bytes)

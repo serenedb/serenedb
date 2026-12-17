@@ -1,28 +1,31 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test the list_value function
 
 # nested lists
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query
-SELECT LIST_VALUE([1, 7], [2], [3]);
+SELECT LIST_VALUE([1, 7], [2], [3])::TEXT[];
 ----
-{{1,7},{2},{3}}
+{"[1, 7]",[2],[3]}
 
+# as above
 query
-SELECT LIST_VALUE([1, 7], [2], [3], NULL);
+SELECT LIST_VALUE([1, 7], [2], [3], NULL)::TEXT[];
 ----
-{{1,7},{2},{3},NULL}
+{"[1, 7]",[2],[3],NULL}
 
+# as above
 query
-SELECT LIST_VALUE([1, 7], [2], NULL, [3]);
+SELECT LIST_VALUE([1, 7], [2], NULL, [3])::TEXT[];
 ----
-{{1,7},{2},NULL,{3}}
+{"[1, 7]",[2],NULL,[3]}
 
+# as above
 query
-SELECT LIST_VALUE([1, 7], [NULL], [2], [3]);
+SELECT LIST_VALUE([1, 7], [NULL], [2], [3])::TEXT[];
 ----
-{{1,7},{NULL},{2},{3}}
+{"[1, 7]",[NULL],[2],[3]}
 
 # nested lists in table
 statement ok
@@ -43,30 +46,33 @@ INSERT INTO test_table VALUES ([], [], []);
 statement ok
 INSERT INTO test_table VALUES ([-1, -1, NULL], NULL, [-2, -2]);
 
+# as above
 query rowsort
-SELECT LIST_VALUE(c1, c2, c3) FROM test_table;
+SELECT LIST_VALUE(c1, c2, c3)::TEXT[] FROM test_table;
 ----
-{{-1,-1,NULL},NULL,{-2,-2}}
-{{1,1},{2,2},{3}}
-{{4},{5,5,5},{6,6}}
-{{7,7,7,7},{8},{9,9,9}}
-{{},{},{}}
+{"[-1, -1, NULL]",NULL,"[-2, -2]"}
+{"[1, 1]","[2, 2]",[3]}
+{"[7, 7, 7, 7]",[8],"[9, 9, 9]"}
+{[4],"[5, 5, 5]","[6, 6]"}
+{[],[],[]}
 
 # structs in nested lists
+# as above
 query
-SELECT LIST_VALUE([ROW(1, 1), ROW(2, 2)], [ROW(3, 3)]);
+SELECT LIST_VALUE([ROW(1, 1), ROW(2, 2)], [ROW(3, 3)])::TEXT[];
 ----
-{{"(1,1)","(2,2)"},{"(3,3)"}}
+{"[(1, 1), (2, 2)]","[(3, 3)]"}
 
 query
 SELECT LIST_VALUE([ROW(1, 1), ROW(2, 2)], [ROW(3, 3), NULL]);
 ----
 {{"(1,1)","(2,2)"},{"(3,3)",NULL}}
 
+# as above
 query
-SELECT LIST_VALUE([ROW(1, 1), ROW(NULL, 2)], [NULL], [ROW(3, 3)]);
+SELECT LIST_VALUE([ROW(1, 1), ROW(NULL, 2)], [NULL], [ROW(3, 3)])::TEXT[];
 ----
-{{"(1,1)","(,2)"},{NULL},{"(3,3)"}}
+{"[(1, 1), (NULL, 2)]",[NULL],"[(3, 3)]"}
 
 statement ok
 CREATE TABLE struct_table(a ROW(a INTEGER, b INTEGER)[], b ROW(a INTEGER, b INTEGER)[], c ROW(a INTEGER, b INTEGER)[]);
@@ -83,29 +89,33 @@ INSERT INTO STRUCT_TABLE VALUES ([ROW(13, 13)], [ROW(14, 14), ROW(15, 15), ROW(1
 statement ok
 INSERT INTO STRUCT_TABLE VALUES ([NULL, ROW(20, 20)], NULL, [ROW(23, 23), ROW(24, 24), ROW(25, 25), ROW(26, 26)]);
 
+# as above
 query rowsort
-SELECT LIST_VALUE([a, b], [c]) FROM struct_table;
+SELECT LIST_VALUE([a, b], [c])::TEXT[] FROM struct_table;
 ----
-{{{"(1,1)","(2,2)"},{"(3,3)","(4,4)"}},{{"(5,5)","(6,6)"}}}
-{{{"(13,13)"},{"(14,14)","(15,15)","(16,16)"}},{{"(17,17)","(18,18)"}}}
-{{{"(7,7)","(8,8)"},{"(9,9)"}},{{"(10,10)","(11,11)","(12,12)"}}}
-{{{NULL,"(20,20)"},NULL},{{"(23,23)","(24,24)","(25,25)","(26,26)"}}}
+{"[[NULL, {'a': 20, 'b': 20}], NULL]","[[{'a': 23, 'b': 23}, {'a': 24, 'b': 24}, {'a': 25, 'b': 25}, {'a': 26, 'b': 26}]]"}
+{"[[{'a': 1, 'b': 1}, {'a': 2, 'b': 2}], [{'a': 3, 'b': 3}, {'a': 4, 'b': 4}]]","[[{'a': 5, 'b': 5}, {'a': 6, 'b': 6}]]"}
+{"[[{'a': 13, 'b': 13}], [{'a': 14, 'b': 14}, {'a': 15, 'b': 15}, {'a': 16, 'b': 16}]]","[[{'a': 17, 'b': 17}, {'a': 18, 'b': 18}]]"}
+{"[[{'a': 7, 'b': 7}, {'a': 8, 'b': 8}], [{'a': 9, 'b': 9}]]","[[{'a': 10, 'b': 10}, {'a': 11, 'b': 11}, {'a': 12, 'b': 12}]]"}
 
 # strings in nested lists
+# as above
 query
-SELECT LIST_VALUE(['a', 'a'], ['b', 'b', 'b'], ['c']);
+SELECT LIST_VALUE(['a', 'a'], ['b', 'b', 'b'], ['c'])::TEXT[];
 ----
-{{a,a},{b,b,b},{c}}
+{"[a, a]","[b, b, b]",[c]}
 
+# as above
 query
-SELECT LIST_VALUE(['a', 'a'], ['b', 'b', 'b'], ['c'], NULL);
+SELECT LIST_VALUE(['a', 'a'], ['b', 'b', 'b'], ['c'], NULL)::TEXT[];
 ----
-{{a,a},{b,b,b},{c},NULL}
+{"[a, a]","[b, b, b]",[c],NULL}
 
+# as above
 query
-SELECT LIST_VALUE(['a', 'a'], ['b', 'b', NULL], NULL, ['c']);
+SELECT LIST_VALUE(['a', 'a'], ['b', 'b', NULL], NULL, ['c'])::TEXT[];
 ----
-{{a,a},{b,b,NULL},NULL,{c}}
+{"[a, a]","[b, b, NULL]",NULL,[c]}
 
 statement ok
 CREATE TABLE string_table(a VARCHAR[], b VARCHAR[], c VARCHAR[]);
@@ -125,30 +135,34 @@ INSERT INTO string_table VALUES (['j', 'j'], NULL, ['k', 'k', 'k']);
 statement ok
 INSERT INTO string_table VALUES (['l', 'l', 'l'], ['m', 'm'], [NULL, 'n', 'n']);
 
+# as above
 query rowsort
-SELECT LIST_VALUE(a, b, c) FROM string_table;
+SELECT LIST_VALUE(a, b, c)::TEXT[] FROM string_table;
 ----
-{{a,a},{b,b,b},{c}}
-{{d},{e,e,e,e},{f,f}}
-{{g,g,g,g},{h},{i,i,i}}
-{{j,j},NULL,{k,k,k}}
-{{l,l,l},{m,m},{NULL,n,n}}
+{"[a, a]","[b, b, b]",[c]}
+{"[g, g, g, g]",[h],"[i, i, i]"}
+{"[j, j]",NULL,"[k, k, k]"}
+{"[l, l, l]","[m, m]","[NULL, n, n]"}
+{[d],"[e, e, e, e]","[f, f]"}
 
 # nested lists in lists
+# as above
 query
-SELECT LIST_VALUE([[1, 1], [2]], [[3, 3], [4, 4, 4, 4], [5, 5]], [[6, 6]]);
+SELECT LIST_VALUE([[1, 1], [2]], [[3, 3], [4, 4, 4, 4], [5, 5]], [[6, 6]])::TEXT[];
 ----
-{{{1,1},{2}},{{3,3},{4,4,4,4},{5,5}},{{6,6}}}
+{"[[1, 1], [2]]","[[3, 3], [4, 4, 4, 4], [5, 5]]","[[6, 6]]"}
 
+# as above
 query
-SELECT LIST_VALUE([[1, 1], [2]], [[3, 3], [4, 4, 4, 4], [5, 5]], [[6, 6]], NULL);
+SELECT LIST_VALUE([[1, 1], [2]], [[3, 3], [4, 4, 4, 4], [5, 5]], [[6, 6]], NULL)::TEXT[];
 ----
-{{{1,1},{2}},{{3,3},{4,4,4,4},{5,5}},{{6,6}},NULL}
+{"[[1, 1], [2]]","[[3, 3], [4, 4, 4, 4], [5, 5]]","[[6, 6]]",NULL}
 
+# as above
 query
-SELECT LIST_VALUE([[1, 1], [2]], [[3, 3], [4, 4, NULL, 4], [5, 5]], NULL, [[6, 6]]);
+SELECT LIST_VALUE([[1, 1], [2]], [[3, 3], [4, 4, NULL, 4], [5, 5]], NULL, [[6, 6]])::TEXT[];
 ----
-{{{1,1},{2}},{{3,3},{4,4,NULL,4},{5,5}},NULL,{{6,6}}}
+{"[[1, 1], [2]]","[[3, 3], [4, 4, NULL, 4], [5, 5]]",NULL,"[[6, 6]]"}
 
 statement ok
 CREATE TABLE nested_list_table(a INTEGER[][], b INTEGER[][], c INTEGER[][]);
@@ -162,12 +176,13 @@ INSERT INTO nested_list_table VALUES ([[7, 7], [8, 8, 8]], [[9]], [[10, 10], [11
 statement ok
 INSERT INTO nested_list_table VALUES ([[12, NULL]], [NULL, [13, 13, 13]], NULL);
 
+# as above
 query rowsort
-SELECT LIST_VALUE(a, b, c) FROM nested_list_table;
+SELECT LIST_VALUE(a, b, c)::TEXT[] FROM nested_list_table;
 ----
-{{{1,1,1},{2}},{{3,3},{4,4,4,4},{5,5}},{{6,6}}}
-{{{12,NULL}},{NULL,{13,13,13}},NULL}
-{{{7,7},{8,8,8}},{{9}},{{10,10},{11,11,11}}}
+{"[[1, 1, 1], [2]]","[[3, 3], [4, 4, 4, 4], [5, 5]]","[[6, 6]]"}
+{"[[12, NULL]]","[NULL, [13, 13, 13]]",NULL}
+{"[[7, 7], [8, 8, 8]]",[[9]],"[[10, 10], [11, 11, 11]]"}
 
 # errors
 statement error Cannot deduce template type

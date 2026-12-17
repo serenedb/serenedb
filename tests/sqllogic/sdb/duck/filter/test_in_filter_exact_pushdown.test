@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3017
 show-column-names false
 control comparemode duckdb
 
@@ -24,6 +23,10 @@ FROM range(10000) t(i)
 
 statement ok
 COPY numbers TO '${__TEST_DIR__}/in_exact_numbers.parquet'
+
+# CREATE OR REPLACE VIEW can't change a column's type in serened, as in PostgreSQL: drop the view of the previous type first
+statement ok
+DROP VIEW IF EXISTS numbers_parquet
 
 statement ok
 CREATE OR REPLACE VIEW numbers_parquet AS SELECT * FROM read_parquet('${__TEST_DIR__}/in_exact_numbers.parquet')

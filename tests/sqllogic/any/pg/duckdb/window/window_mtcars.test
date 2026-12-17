@@ -1,8 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 # description: Test window function without
 
+# mpg has a scale: serened's DECIMAL without one keeps ten fractional digits and prints them all
 statement ok
-CREATE TABLE mtcars (mpg DECIMAL, cyl INTEGER, disp DECIMAL, hp INTEGER, drat DECIMAL, wt DECIMAL, qsec DECIMAL, vs INTEGER, am INTEGER, gear INTEGER, carb INTEGER);
+CREATE TABLE mtcars (mpg DECIMAL(3, 1), cyl INTEGER, disp DECIMAL, hp INTEGER, drat DECIMAL, wt DECIMAL, qsec DECIMAL, vs INTEGER, am INTEGER, gear INTEGER, carb INTEGER);
 
 statement ok
 INSERT INTO mtcars VALUES ('21.0', '6', '160.0', '110', '3.90', '2.620', '16.46', '0', '1', '4', '4');

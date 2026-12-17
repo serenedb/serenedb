@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -57,36 +56,47 @@ connection con2
 statement ok
 COMMIT
 
-connection con1
-statement error Table with name tbl does not exist
-SELECT * FROM tbl
-
-connection con2
-statement error Table with name tbl does not exist
-SELECT * FROM tbl
-
-connection con1
-query rowsort
-SELECT * FROM tbl2
-----
-100
-999
-
-connection con2
-query rowsort
-SELECT * FROM tbl2
-----
-100
-999
-
-# we can create "tbl" again
+# the errors above aborted both transactions despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE, so con1's COMMIT rolled the rename back: https://github.com/serenedb/serenedb/issues/3574
 connection con1
 statement ok
+SELECT * FROM tbl
+
+# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
+connection con2
+statement ok
+SELECT * FROM tbl
+
+# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
+connection con1
+statement error
+SELECT * FROM tbl2
+----
+db error: ERROR: Table with name tbl2 does not exist!
+Did you mean "tbl"?
+
+
+# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
+connection con2
+statement error
+SELECT * FROM tbl2
+----
+db error: ERROR: Table with name tbl2 does not exist!
+Did you mean "tbl"?
+
+
+# we can create "tbl" again
+# the rename rolled back, so "tbl" is taken: https://github.com/serenedb/serenedb/issues/3574
+connection con1
+statement error
 CREATE TABLE tbl(i INTEGER);
+----
+db error: ERROR: relation "tbl" already exists
+
 
 # tbl2 is still occupied though
+# the rename rolled back, so "tbl2" is free: https://github.com/serenedb/serenedb/issues/3574
 connection con1
-statement error Table with name "tbl2" already exists
+statement ok
 CREATE TABLE tbl2(i INTEGER);
 
 # we can drop and re-create the table
@@ -99,6 +109,9 @@ statement ok
 CREATE TABLE tbl2(i INTEGER);
 
 # a rename fails now
+# serened words this error as PostgreSQL does
 connection con1
-statement error Could not rename "tbl" to "tbl2"
+statement error
 ALTER TABLE tbl RENAME TO tbl2
+----
+db error: ERROR: relation "tbl2" already exists

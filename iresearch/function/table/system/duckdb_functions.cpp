@@ -91,9 +91,6 @@ static std::unique_ptr<FunctionData> DuckDBFunctionsBind(ClientContext &context,
 	names.emplace_back("internal");
 	return_types.emplace_back(LogicalType::BOOLEAN);
 
-	names.emplace_back("extension_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
 	names.emplace_back("function_oid");
 	return_types.emplace_back(LogicalType::BIGINT);
 
@@ -128,7 +125,9 @@ std::unique_ptr<GlobalTableFunctionState> DuckDBFunctionsInit(ClientContext &con
 	// scan all the schemas for tables and collect them and collect them
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
 	auto schemas = Catalog::GetAllSchemas(CatalogEntryRetriever(NoCheck, context), bind_data.include_hidden,
-	                                      bind_data.DatabaseFilter(context));
+	                                      bind_data.DatabaseFilter(context),
+	                                      {CatalogType::SCALAR_FUNCTION_ENTRY, CatalogType::TABLE_FUNCTION_ENTRY,
+	                                       CatalogType::PRAGMA_FUNCTION_ENTRY});
 	for (auto &schema : schemas) {
 		ExtractFunctionsFromSchema(context, schema.get(), *result);
 	};
@@ -768,9 +767,6 @@ bool ExtractFunctionData(ClientContext &context, SchemaCatalogEntry &schema, Cat
 	// internal, LogicalType::BOOLEAN
 	output.data[col++].Append(Value::BOOLEAN(function.internal));
 
-	// extension_name, LogicalType::VARCHAR - display empty as NULL
-	output.data[col++].Append(function.extension_name.empty() ? Value() : Value(function.extension_name));
-
 	// function_oid, LogicalType::BIGINT
 	output.data[col++].Append(Value::BIGINT(NumericCast<int64_t>(function.oid)));
 
@@ -837,7 +833,7 @@ void DuckDBFunctionsFunction(ClientContext &context, TableFunctionInput &data_p,
 			    context, schema, entry, data.offset_in_entry, output);
 			break;
 		default:
-			throw InternalException("FIXME: unrecognized function type in duckdb_functions");
+			throw InternalException("FIXME: unrecognized function type in sdb_functions");
 		}
 		if (finished) {
 			// finished with this function, move to the next function
@@ -863,7 +859,7 @@ static double DuckDBFunctionsProgress(ClientContext &context, const FunctionData
 }
 
 void DuckDBFunctionsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction functions(set.SystemObjectName("functions"), {}, DuckDBFunctionsFunction, DuckDBFunctionsBind,
+	TableFunction functions(Identifier("sdb_functions"), {}, DuckDBFunctionsFunction, DuckDBFunctionsBind,
 	                        DuckDBFunctionsInit);
 	functions.table_scan_progress = DuckDBFunctionsProgress;
 	functions.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;

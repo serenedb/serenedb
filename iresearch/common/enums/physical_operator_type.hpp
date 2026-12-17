@@ -141,6 +141,10 @@ enum class PhysicalOperatorType : uint8_t {
 	//! Source of a MERGE INTO action pipeline. Keep appended to preserve existing enum values.
 	MERGE_ACTION_SOURCE,
 	LOOKUP_JOIN,
+	DISCARD,
+	CHECKPOINT,
+	EXECUTE_JOB,
+	REINDEX,
 };
 
 std::string_view PhysicalOperatorToString(PhysicalOperatorType type);

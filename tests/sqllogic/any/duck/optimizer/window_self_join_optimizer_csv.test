@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 control substitution on
@@ -7,6 +6,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
 COPY (
     SELECT 'a' AS x, 10 AS a, 20 AS b, 30 AS c
@@ -14,7 +14,7 @@ COPY (
     SELECT 'b' AS x, 11 AS a, 21 AS b, 31 AS c
     UNION ALL BY NAME
     SELECT 'c' AS x, 12 AS a, 22 AS b, 32 AS c
-) TO '${__TEST_DIR__}/window_self_join_src.csv'
+) TO '${__TEST_DIR__}/window_self_join_src.csv' (HEADER)
 
 query rowsort
 SELECT

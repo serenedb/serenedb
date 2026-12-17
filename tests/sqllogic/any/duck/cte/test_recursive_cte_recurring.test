@@ -1,8 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 
 # description: Recursive CTEs with access to the UNION table
 
+# the list of lists is read as text: its lists differ in length, which PostgreSQL's binary array format can't carry
 query
 WITH RECURSIVE deduction AS (
 	-- P, (not P or Q), (not Q)
@@ -39,9 +39,9 @@ SELECT CASE WHEN EXISTS (SELECT 1 FROM deduction WHERE len(clause) = 0)
             THEN 'CONTRADICTION FOUND'
             ELSE 'LOGICALLY CONSISTENT'
        END AS result,
-       (SELECT list(clause ORDER BY clause) FROM deduction) AS all_deduced_clauses;
+       (SELECT list(clause ORDER BY clause) FROM deduction)::VARCHAR AS all_deduced_clauses;
 ----
-CONTRADICTION FOUND	{{},{-2},{-1},{-1,2},{1},{2}}
+CONTRADICTION FOUND	[[], [-2], [-1], [-1, 2], [1], [2]]
 
 # Find broken parts whose primary AND secondary supporting dependencies
 # are broken.  Derived from Example 1.2 (Nonlinear Query) in

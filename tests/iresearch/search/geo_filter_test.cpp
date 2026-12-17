@@ -22,13 +22,13 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/collectors.hpp>
 #include <iresearch/search/detail/geo_parsers.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/scorers/raw_boost.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/geo/geo_json.hpp>
 #include <set>
 
@@ -262,8 +262,7 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
     }
     dir.Commit(writer);
   };
-  const ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                              TestEnv::MemoryRoot()};
+  const ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   write(dir, true);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -306,7 +305,7 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
   q.mutable_options()->store_field_id = kGeo;
   EXPECT_EQ(std::set<std::string>{"Q"}, execute(q));
 
-  const ::tests::IndexDir unstored_dir{irs::DuckDBEngine::Instance().instance(),
+  const ::tests::IndexDir unstored_dir{irs::Runtime::Get().Db(),
                                        TestEnv::MemoryRoot()};
   write(unstored_dir, false);
   const auto unstored_reader = unstored_dir.Read();
@@ -388,8 +387,7 @@ TEST(GeoFilterTest, query) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data
@@ -432,26 +430,8 @@ TEST(GeoFilterTest, query) {
                                  const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
-    struct MaxMemoryCounter final : irs::IResourceManager {
-      void Reset() noexcept {
-        current = 0;
-        max = 0;
-      }
-
-      void Increase(size_t value) final {
-        current += value;
-        max = std::max(max, current);
-      }
-
-      void Decrease(size_t value) noexcept final { current -= value; }
-
-      size_t current{0};
-      size_t max{0};
-    };
-
-    MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, q, reader,
-                                                    nullptr, counter};
+                                                    nullptr};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
@@ -509,8 +489,6 @@ TEST(GeoFilterTest, query) {
     EXPECT_EQ(expected_cost, costs.end());
 
     prepared.reset();
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
 
     return actual_results;
   };
@@ -761,8 +739,7 @@ TEST(GeoFilterTest, checkScorer) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data
@@ -995,8 +972,7 @@ TEST(GeoFilterTest, per_node_scorer_override) {
     { "name": "C", "geometry": { "type": "Point", "coordinates": [ 37.75589,  55.798193 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::Reader reader;
   {
     GeoField geo_field;

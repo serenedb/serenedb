@@ -5,6 +5,7 @@
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/setting_info.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 
 namespace duckdb {
@@ -42,8 +43,10 @@ static void ClearCacheFunction(ClientContext &context, TableFunctionInput &data_
 	data.finished = true;
 }
 
-void PostgresClearCacheFunction::ClearCacheOnSetting(ClientContext &context, SetScope scope, Value &parameter) {
-	PostgresClearCacheFunction::ClearPostgresCaches(context);
+void PostgresClearCacheFunction::ClearCacheOnSetting(SettingCallbackInfo &info) {
+	if (info.context) {
+		PostgresClearCacheFunction::ClearPostgresCaches(*info.context);
+	}
 }
 
 PostgresClearCacheFunction::PostgresClearCacheFunction()

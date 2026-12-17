@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 control substitution on
@@ -254,20 +253,23 @@ SELECT array_push_front(NULL, 1);
 {1}
 
 # concat operator
+# serened's || takes a NULL list as an empty list, as its docs say and as PostgreSQL's does
 query
 SELECT [1, 2] || NULL
 ----
-NULL
+{1,2}
 
+# as above
 query
 SELECT [1, 2] || b FROM (VALUES (NULL::INT[])) t(b)
 ----
-NULL
+{1,2}
 
+# as above
 query
 SELECT a || b FROM (VALUES ([1,2,3], NULL::INT[])) t(a,b)
 ----
-NULL
+{1,2,3}
 
 # type mismatch
 statement error an explicit cast is required

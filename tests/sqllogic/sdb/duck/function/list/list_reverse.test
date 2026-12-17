@@ -37,6 +37,20 @@ CREATE TABLE palindromes (s VARCHAR);
 statement ok
 INSERT INTO palindromes VALUES ('racecar'), ('civic'), ('defied'), ('repaper'), ('kayak'), ('rotator'), ('tattarrattat'), ('saippuakivikauppias'), ('malayalam');
 
+# serened's str_split splits into characters for a NULL separator, as PostgreSQL's string_to_array does; DuckDB 2.0.1 keeps the string whole
+query
+SELECT list_aggr(list_reverse(str_split(s, NULL)), 'string_agg', '') FROM palindromes ORDER BY s;
+----
+civic
+deifed
+kayak
+malayalam
+racecar
+repaper
+rotator
+saippuakivikauppias
+tattarrattat
+
 statement ok
 DROP TABLE palindromes;
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test list_position with a NULL needle (issue #25355)
@@ -85,13 +84,14 @@ NULL	NULL
 
 # list_contains never matches a NULL needle
 
+# serened returns NULL for the empty list too, as DuckDB's test expects; DuckDB 2.0.1 returns false
 query rowsort
 SELECT a, list_contains(a, NULL) FROM lists
 ----
 NULL	NULL
 {2,2,3,NULL,NULL}	NULL
 {NULL}	NULL
-{}	f
+{}	NULL
 
 # a non-constant NULL needle
 

@@ -1,7 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
-# attaching the same database with a different alias throws an exception
-statement error already attached
+# DuckDB refuses a second alias for one database file; serened's databases have no file, so this creates db2
+statement ok
 CREATE DATABASE IF NOT EXISTS db2;

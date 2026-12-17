@@ -35,6 +35,7 @@
 #include <string>
 #include <string_view>
 
+#include "backup/backup_session.h"
 #include "catalog/entry/role.h"
 #include "catalog/transaction.h"
 #include "pg/progress_registry.h"
@@ -262,6 +263,8 @@ class ConnectionContext final : public duckdb::ClientContext {
   uint32_t job_depth = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;
+
+  backup::BackupSession::Lease backup_lease;
 
   void ValidateIsolationLevel(duckdb::TransactionIsolationLevel level) final;
   bool EmitWarning(const char* message, std::string_view subtype) final;

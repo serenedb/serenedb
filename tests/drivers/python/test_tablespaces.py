@@ -1024,6 +1024,144 @@ def test_a_flush_opens_the_files_it_wrote_without_a_head(tmp_path: Path) -> None
                 if entry["method"] == "HEAD" and entry["key"] in written], trace
 
 
+STORES = ["s3", "weak", "untagged", "downloaded", "gcs", "blob", "dfs"]
+
+
+def _fake_store(kind: str) -> FakeS3 | FakeAzure:
+    if kind in ("blob", "dfs"):
+        return FakeAzure()
+    return FakeS3(weak_etags=kind == "weak", read_etags=kind != "untagged")
+
+
+def _place_tablespace(server: _Server, fake: FakeS3 | FakeAzure, kind: str,
+                      prefix: str) -> None:
+    if kind == "blob":
+        _create_azure_secret(server, fake, f"az://indexes/{prefix}")
+    elif kind == "dfs":
+        _create_azure_secret(server, fake, f"abfss://indexes/{prefix}")
+    elif kind == "gcs":
+        location = f"s3://bucket/{prefix}"
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE PERSISTENT SECRET index_store (TYPE s3, KEY_ID 'key', "
+                f"SECRET 'secret', ENDPOINT '{GCS_HOST}', URL_STYLE 'path', "
+                f"USE_SSL false, HTTP_PROXY '{fake.endpoint}', SCOPE '{location}')")
+        _create_tablespace(server, location)
+    else:
+        _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                       f"s3://bucket/{prefix}")
+
+
+def _restarted(datadir: Path, kind: str) -> _Server:
+    server = _Server(datadir)
+    if kind == "downloaded":
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("SET GLOBAL force_download = true")
+        except BaseException:
+            server.stop()
+            raise
+    return server
+
+
+def _stored(fake: FakeS3 | FakeAzure, prefix: str) -> dict:
+    objects = fake.blobs if isinstance(fake, FakeAzure) else fake.objects
+    with fake.lock:
+        return {key: obj for key, obj in objects.items() if key[1].startswith(f"{prefix}/")}
+
+
+@pytest.mark.parametrize("kind", STORES)
+@pytest.mark.parametrize("checkpoint", [False, True])
+def test_a_restart_opens_its_index_files_without_a_head(tmp_path: Path, checkpoint: bool,
+                                                        kind: str) -> None:
+    datadir = tmp_path / "data"
+    with _fake_store(kind) as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _place_tablespace(server, fake, kind, f"reopened-{tmp_path.name}")
+            _create_index(server)
+            if checkpoint:
+                with server.connect() as conn:
+                    conn.execute("CHECKPOINT")
+        finally:
+            server.stop()
+        with fake.lock:
+            fake.requests.clear()
+        again = _restarted(datadir, kind)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+            with fake.lock:
+                requests = dict(fake.requests)
+        finally:
+            again.stop()
+    assert requests.get("GET") and not requests.get("HEAD"), requests
+
+
+@pytest.mark.parametrize("kind", STORES)
+def test_a_restart_reads_objects_restored_with_new_tags(tmp_path: Path, kind: str) -> None:
+    prefix = f"retagged-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with _fake_store(kind) as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _place_tablespace(server, fake, kind, prefix)
+            _create_index(server)
+        finally:
+            server.stop()
+        stored = _stored(fake, prefix)
+        assert stored
+        with fake.lock:
+            for obj in stored.values():
+                obj.etag = obj.etag[:-1] + '-restored"'
+                obj.modified += 1
+        again = _restarted(datadir, kind)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+        finally:
+            again.stop()
+
+
+@pytest.mark.parametrize("kind", STORES)
+def test_a_restart_refuses_an_object_replaced_after_it_was_read(tmp_path: Path,
+                                                                kind: str) -> None:
+    prefix = f"swapped-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with _fake_store(kind) as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _place_tablespace(server, fake, kind, prefix)
+            _create_index(server)
+        finally:
+            server.stop()
+        again = _restarted(datadir, kind)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+            columns = [key for key in _stored(fake, prefix) if key[1].endswith(".col")]
+            assert columns, _stored(fake, prefix)
+            for container, name in columns:
+                fake.replace(container, name, bytes(len(_stored(fake, prefix)[(container, name)].data)))
+            with again.connect() as conn:
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                query = "SELECT id FROM docs_body WHERE body @@ 'fox'"
+                if kind == "downloaded":
+                    assert conn.execute(query).fetchall() == [(1,)]
+                else:
+                    with pytest.raises(
+                            psycopg.Error,
+                            match="changed after it was opened|was initially|do not match"):
+                        conn.execute(query).fetchall()
+        finally:
+            again.stop()
+
+
 def test_a_checkpoint_asks_the_store_for_nothing(tmp_path: Path) -> None:
     location = f"s3://bucket/checkpoint-{tmp_path.name}"
     with FakeS3() as fake:
@@ -1328,7 +1466,7 @@ def test_a_lost_marker_response_is_retried(tmp_path: Path, kind: str) -> None:
         fake.dropped
 
 
-def test_a_store_down_at_startup_refuses_the_start(tmp_path: Path) -> None:
+def test_a_store_down_at_startup_fails_the_queries_that_read_it(tmp_path: Path) -> None:
     location = f"s3://bucket/down-{tmp_path.name}"
     datadir = tmp_path / "data"
     with FakeS3() as fake:
@@ -1340,12 +1478,17 @@ def test_a_store_down_at_startup_refuses_the_start(tmp_path: Path) -> None:
             _create_index(server)
         finally:
             server.stop()
-    output = _refused(datadir)
-    assert f"/bucket/down-{tmp_path.name}/" in output and "Failed to connect" in output, output
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with pytest.raises(psycopg.Error, match=r"Failed to connect.*/segments/\w+\.seg"):
+            _matches(again)
+    finally:
+        again.stop()
 
 
 @pytest.mark.parametrize("kind", ["table", "index"])
-def test_a_missing_storage_refuses_the_start(tmp_path: Path, kind: str) -> None:
+def test_a_missing_storage_fails_the_queries_that_read_it(tmp_path: Path, kind: str) -> None:
     prefix = f"missing-{tmp_path.name}/"
     datadir = tmp_path / "data"
     with FakeS3() as fake:
@@ -1355,9 +1498,7 @@ def test_a_missing_storage_refuses_the_start(tmp_path: Path, kind: str) -> None:
             _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
                            f"s3://bucket/{prefix}")
             if kind == "table":
-                with server.connect() as conn:
-                    conn.execute("CREATE TABLE notes(id INTEGER, body TEXT) "
-                                 "TABLESPACE idx")
+                _create_index(server)
             else:
                 with server.connect() as conn:
                     _create_view_index(conn, tmp_path / "notes.parquet")
@@ -1366,9 +1507,16 @@ def test_a_missing_storage_refuses_the_start(tmp_path: Path, kind: str) -> None:
         with fake.lock:
             for key in [key for _, key in fake.objects if key.startswith(prefix)]:
                 del fake.objects[("bucket", key)]
-        output = _refused(datadir)
-    assert f"/bucket/{prefix}" in output and "of notes" in output, output
-    assert "is missing" in output, output
+        again = _Server(datadir)
+        try:
+            assert again.wait_ready(), again.output()
+            query = ("SELECT id FROM docs_body WHERE body @@ 'fox'" if kind == "table"
+                     else "SELECT id FROM notes WHERE body @@ 'fox'")
+            with again.connect() as conn, \
+                    pytest.raises(psycopg.Error, match=r"/segments/\w+\.seg' \(HTTP 404"):
+                conn.execute(query).fetchall()
+        finally:
+            again.stop()
 
 
 def test_a_crash_while_creating_an_index_leaves_no_objects(tmp_path: Path) -> None:
@@ -1702,8 +1850,7 @@ def test_a_restart_reads_no_segment_and_a_query_opens_its_segments_at_once(
         finally:
             again.stop()
     assert started == [], started
-    assert [entry["method"] for entry in trace] == ["HEAD"], trace
-    assert trace[0]["key"].endswith("/"), trace
+    assert trace == [], trace
     opens: dict[str, dict] = {}
     for entry in sorted(read, key=lambda entry: entry["began"]):
         opens.setdefault(entry["key"].rsplit("/", 1)[1].split(".", 1)[0], entry)

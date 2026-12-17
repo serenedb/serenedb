@@ -311,3 +311,30 @@ group by
 order by all;
 ----
 physical_plan	<REGEX>:.*Join Type: INNER.*
+
+#
+# Prepared statement interaction
+#
+
+statement ok
+PREPARE partitioned AS 
+	SELECT 
+		i, 
+		count(*) OVER (PARTITION BY g) 
+	FROM (VALUES 
+		(0, 0), 
+		(1, 1), 
+		(2, 2), 
+		(3, 0)
+	) v(i, g) 
+	WHERE i < $1 
+	ORDER BY i;
+
+# serened's EXECUTE returns every row, as DuckDB's own test expects; DuckDB 2.0.1 returns none
+query rowsort
+EXECUTE partitioned(4);
+----
+0	2
+1	1
+2	1
+3	2

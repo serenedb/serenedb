@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -44,7 +43,9 @@ EXPLAIN ANALYZE SELECT count(*) FROM lineitem tablesample reservoir(0.1%)
 analyzed_plan	<REGEX>:.*RESERVOIR_SAMPLE.*TABLE_SCAN.*
 
 # tablesample system after a derived table: no pushdown
+# the plan alone, as sampling_pushdown.test checks it: the sample covers the cross product of the two tables, 90 billion
+# rows at this scale, and running it held every worker of a busy CI server for minutes
 query
-EXPLAIN ANALYZE SELECT count(*) FROM lineitem, orders where l_orderkey = o_orderkey USING SAMPLE SYSTEM(25%)
+EXPLAIN SELECT count(*) FROM lineitem, orders where l_orderkey = o_orderkey USING SAMPLE SYSTEM(25%)
 ----
-analyzed_plan	<REGEX>:.*System.*TABLE_SCAN.*
+physical_plan	<REGEX>:.*System.*IRESEARCH_SCAN.*

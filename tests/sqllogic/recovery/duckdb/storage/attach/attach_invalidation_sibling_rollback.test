@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -41,23 +40,18 @@ connection con2
 statement ok
 SET auto_checkpoint_skip_wal_threshold=9999999999;
 
+# serened never checkpoints at a commit: it does in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
 connection con2
-statement error
+statement ok
 INSERT INTO a.tbl SELECT range FROM range(10000);
-----
-<REGEX>:.*Transaction COMMIT succeeded.*autocheckpoint failed.*
 
-
+# as above, so a stays valid
 connection con2
-statement error
+statement ok
 SELECT COUNT(*) FROM a.tbl;
-----
-<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
-
 
 # con1 touched the invalidated "a", so its rollback fails
+# as above
 connection con1
-statement error
+statement ok
 ROLLBACK;
-----
-<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*

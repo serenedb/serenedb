@@ -1,0 +1,8 @@
+# description: Issue #4562: Subquery error
+
+# serened names a scalar VALUES subquery ?column?, where PostgreSQL names it column1: https://github.com/serenedb/serenedb/issues/3697
+query
+SELECT (VALUES(1 != ALL(SELECT 2)));
+----
+?column?
+t

@@ -218,7 +218,7 @@ Two caveats:
 
 `sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
 
-<SqlLogicTest id="sql/indexes/inverted/views/reindex_up_to_date" />
+<SqlLogicTest id="search/views/reindex_up_to_date" />
 
 ### Automatic refresh
 

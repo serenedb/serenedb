@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -9,20 +8,40 @@ control substitution on
 statement ok
 CREATE TABLE tbl (u_2 UNION("string" VARCHAR, "bool" BOOLEAN))
 
-statement ok
+# serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_1 ON tbl ((u_2.string));
+----
+db error: ERROR: column "string" not found in table
 
-statement ok
+
+# serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_2 ON tbl ((u_2.string));
+----
+db error: ERROR: column "string" not found in table
 
-statement ok
+
+# serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_3 ON tbl ((u_2.string));
+----
+db error: ERROR: column "string" not found in table
 
-statement ok
+
+# serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_4 ON tbl ((u_2.string));
+----
+db error: ERROR: column "string" not found in table
 
-statement ok
+
+# serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
+statement error
 CREATE UNIQUE INDEX idx_5 ON tbl ((u_2.string));
+----
+db error: ERROR: column "string" not found in table
+
 
 statement ok
 INSERT INTO tbl VALUES ('helloo');

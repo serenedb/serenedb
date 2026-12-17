@@ -377,8 +377,8 @@ duckdb::MemoryStream WriteSegment(FileTracker& tracker,
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
   format_utils::PackMeta(*out, body);
   out->Write(absl::little_endian::FromHost32(out->Checksum()));
-  tracker.Closed(kSegFile, out->Position());
-  out->Close();
+  const auto size = out->Position();
+  tracker.Closed(kSegFile, size, out->Close());
   return body;
 }
 
@@ -386,7 +386,8 @@ SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                         std::string_view root, const SegmentFiles& files) {
   const auto path = fs.JoinPath(root, SegFileName(files));
   const auto size = files.Size(kSegFile);
-  if (const auto blocks = fs.OpenBlockFile(path)) {
+  const duckdb::WrittenFile written{size, files.Tag(kSegFile), true};
+  if (const auto blocks = fs.OpenBlockFile(path, &written)) {
     CheckSegSize(files, blocks->GetSize());
     blocks->Prefetch(0, size);
     absl::Cleanup evict = [&] { blocks->Evict(0, size); };

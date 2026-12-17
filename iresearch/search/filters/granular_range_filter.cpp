@@ -23,6 +23,8 @@
 
 #include "granular_range_filter.hpp"
 
+#include <memory>
+
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
@@ -71,20 +73,18 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
     return nullptr;
   }
   if (inside == segment.Docs()) {
-    return memory::make_tracked<AllQuery>(ctx.memory, segment, ctx.boost);
+    return std::make_unique<AllQuery>(segment, ctx.boost);
   }
-  auto tails = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, kNoBoost, ScoreMergeType::Sum);
+  auto tails =
+    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Sum);
   if (!from.empty()) {
     VisitInto(*tails, ctx, reader, {}, from);
   }
   if (!to.empty()) {
     VisitInto(*tails, ctx, reader, to, {});
   }
-  BooleanBuilder builder{segment, ctx.memory, 0, ctx.boost,
-                         ScoreMergeType::Sum};
-  builder.Add(memory::make_tracked<AllQuery>(ctx.memory, segment, kNoBoost),
-              Occur::Must);
+  BooleanBuilder builder{segment, 0, ctx.boost, ScoreMergeType::Sum};
+  builder.Add(std::make_unique<AllQuery>(segment, kNoBoost), Occur::Must);
   builder.Add(MultiTermQuery::Finish(std::move(tails), ctx), Occur::MustNot);
   if (null_docs != 0) {
     const auto null_meta = nulls->Lookup(kSlotTerm);
@@ -119,8 +119,8 @@ QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,
   const bool has_max = rng.max_type != BoundType::Unbounded && !rng.max.empty();
   const bstring from = has_min ? RangeLower(rng.min, rng.min_type) : bstring{};
   const bstring to = has_max ? RangeUpper(rng.max, rng.max_type) : bstring{};
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, ScoreMergeType::Max);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, ScoreMergeType::Max);
   const auto inside = VisitInto(*query, ctx, *reader, from, to);
   if (auto complement = Complement(segment, ctx, *reader, from, to, inside)) {
     return complement;

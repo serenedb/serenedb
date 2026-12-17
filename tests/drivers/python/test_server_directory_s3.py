@@ -465,6 +465,41 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
         assert fetched < stored / 2, (fetched, stored)
 
 
+def test_a_clean_restart_asks_for_no_directory_and_for_each_file_once(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        prefix = f"asked-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (id INT, body TEXT)")
+                conn.execute("INSERT INTO t VALUES (1, 'kept')")
+                conn.execute("CHECKPOINT")
+        finally:
+            assert first.stop() == 0, first.output()
+        fake.trace = []
+        fake.log = []
+        again = _Server(url, tmp_path / "a", env)
+        try:
+            assert again.wait_ready(), again.output()
+            trace, fake.trace = fake.trace, None
+            read, fake.log = fake.log, None
+            assert _count(again) == 1
+        finally:
+            assert again.stop() == 0, again.output()
+    asked = sorted((entry["method"], entry["key"].removeprefix(f"{prefix}/"))
+                   for entry in trace)
+    assert asked == [("HEAD", "snapshot"), ("HEAD", "subscriptions.hold"),
+                     ("LIST", "backups/")], trace
+    whole = [entry["key"].removeprefix(f"{prefix}/") for entry in read
+             if entry["range"] is None]
+    assert sorted(whole) == ["OWNER", "snapshot"], read
+
+
 def test_a_snapshot_that_needs_its_wal_is_refused_without_the_owner(
         tmp_path: Path) -> None:
     with FakeS3() as fake:

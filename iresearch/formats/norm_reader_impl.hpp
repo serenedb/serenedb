@@ -25,13 +25,13 @@
 #include <bit>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -568,14 +568,14 @@ class PersistedNormReader : public NormReaderBase {
   }
 };
 
-inline memory::managed_ptr<NormReader> MakePersistedNormReader(
+inline std::unique_ptr<NormReader> MakePersistedNormReader(
   const NormColumnReader& column) {
   SDB_ASSERT(column.RegionCount() > 0);
-  const auto make = [&]<bool Paged> -> memory::managed_ptr<NormReader> {
+  const auto make = [&]<bool Paged> -> std::unique_ptr<NormReader> {
     if (column.RegionCount() == 1) {
-      return memory::make_managed<PersistedNormReader<false, Paged>>(column);
+      return std::make_unique<PersistedNormReader<false, Paged>>(column);
     }
-    return memory::make_managed<PersistedNormReader<true, Paged>>(column);
+    return std::make_unique<PersistedNormReader<true, Paged>>(column);
   };
   return column.Paged() ? make.template operator()<true>()
                         : make.template operator()<false>();

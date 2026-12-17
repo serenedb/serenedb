@@ -421,8 +421,8 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
                                           const irs::PostingMeta& meta) {
-  auto postings = reader.Postings(field_features, features, meta,
-                                  HasScoreBounds(field_features));
+  auto postings = tests::PostingsOf(reader, field_features, features, meta,
+                                    HasScoreBounds(field_features));
   ASSERT_NE(nullptr, postings);
   auto actual = tests::Docs(std::move(postings), features);
 

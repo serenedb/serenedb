@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -22,6 +21,8 @@ statement ok
 COPY (FROM range(700000, 1000000) tbl(i)) TO '${__TEST_DIR__}/mix_batches_odd_again.parquet' (ROW_GROUP_SIZE 99979)
 
 # create views that read the batches
+# a view reads the written file in its order: serened's tables keep no insertion order
+# (https://github.com/serenedb/serenedb/issues/2105)
 statement ok
 CREATE VIEW v1 AS SELECT * FROM parquet_scan(['${__TEST_DIR__}/mix_batches_small.parquet', '${__TEST_DIR__}/mix_batches_large.parquet', '${__TEST_DIR__}/mix_batches_odd.parquet',  '${__TEST_DIR__}/mix_batches_odd_again.parquet'])
 
@@ -41,7 +42,7 @@ statement count 1000000
 COPY v1 TO '${__TEST_DIR__}/mixed_batches_v1.csv' (HEADER)
 
 query
-CREATE TABLE mixed_batches_v1 AS FROM '${__TEST_DIR__}/mixed_batches_v1.csv'
+CREATE VIEW mixed_batches_v1 AS FROM '${__TEST_DIR__}/mixed_batches_v1.csv'
 ----
 
 foreach table v1 mixed_batches_v1
@@ -67,7 +68,7 @@ statement count 500000
 COPY v2 TO '${__TEST_DIR__}/mixed_batches_v2.csv' (HEADER)
 
 query
-CREATE TABLE mixed_batches_v2 AS FROM '${__TEST_DIR__}/mixed_batches_v2.csv'
+CREATE VIEW mixed_batches_v2 AS FROM '${__TEST_DIR__}/mixed_batches_v2.csv'
 ----
 
 foreach table v2 mixed_batches_v2
@@ -93,7 +94,7 @@ statement count 700000
 COPY v3 TO '${__TEST_DIR__}/mixed_batches_v3.csv' (HEADER)
 
 query
-CREATE TABLE mixed_batches_v3 AS FROM '${__TEST_DIR__}/mixed_batches_v3.csv'
+CREATE VIEW mixed_batches_v3 AS FROM '${__TEST_DIR__}/mixed_batches_v3.csv'
 ----
 
 foreach table v3 mixed_batches_v3
@@ -136,13 +137,13 @@ SELECT * FROM ${table} LIMIT 5
 endloop
 
 statement ok
-DROP TABLE mixed_batches_v1
+DROP VIEW mixed_batches_v1
 
 statement ok
-DROP TABLE mixed_batches_v2
+DROP VIEW mixed_batches_v2
 
 statement ok
-DROP TABLE mixed_batches_v3
+DROP VIEW mixed_batches_v3
 
 statement ok
 DROP TABLE mixed_batches_v4

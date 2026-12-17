@@ -37,6 +37,7 @@ class Logger;
 class AttachedDatabase;
 class Binder;
 class Catalog;
+class DatabasePin;
 class CatalogSearchPath;
 class ColumnDataCollection;
 class CopyOutputGate;
@@ -208,10 +209,10 @@ public:
 	DUCKDB_API bool IsConnected() const {
 		return is_connected;
 	}
-	//! Resolve the currently-connected AttachedDatabase. Returns nullptr if not connected or if the
+	//! Resolve the currently-connected AttachedDatabase. Returns an empty pin if not connected or if the
 	//! target has been detached out from under us (in that case IsConnected() is still true — call it
 	//! directly to disambiguate "never connected" from "was connected, target was detached elsewhere").
-	DUCKDB_API std::shared_ptr<AttachedDatabase> TryGetConnectedCatalog() const;
+	DUCKDB_API DatabasePin TryGetConnectedCatalog() const;
 
 	bool HasActiveTransaction() const {
 		return transaction.HasActiveTransaction();

@@ -6,6 +6,7 @@
 
 #include <cstring>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -174,6 +175,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		const bool binary = state.format == PostgresCopyFormat::BINARY;
 		auto types = chunk.GetTypes();
 		bool ewkb = false;
+		irs::containers::ReserveMore(state.srids, types.size());
 		for (auto &type : types) {
 			state.srids.push_back(binary ? GeometrySrid(type) : 0);
 			if (state.srids.back() != 0) {

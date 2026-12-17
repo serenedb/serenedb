@@ -77,7 +77,7 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
       return false;
     }
   } else if (segment.HasDeletes()) {
-    out = MakeAllQuery(segment, {.memory = ctx.memory}, kNoBoost);
+    out = MakeAllQuery(segment, {}, kNoBoost);
   }
   out = WithDocsMask(std::move(out), segment, inner_ctx);
   return true;

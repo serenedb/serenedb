@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: A macro of a DuckDB catalog prices a literal argument with the type it binds to
+
+statement ok
+CREATE MACRO pick(a) AS 'untyped', (a DATE) AS 'date';
+
+# a string literal has no type yet in serened, as in PostgreSQL, so the DATE overload takes it
+query
+SELECT pick('2024-01-31');
+----
+date
+
+query
+SELECT pick(DATE '2024-01-31');
+----
+date
+
+statement ok
+CREATE MACRO typed_next_day(d DATE) AS d + 1;
+
+# a string literal converts to the parameter's type DATE, as in PostgreSQL
+statement ok
+SELECT typed_next_day('2024-12-31');
+
+query
+SELECT typed_next_day(DATE '2024-12-31');
+----
+2025-01-01

@@ -86,7 +86,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
     bool normalize);
   ~IvfTermReader() final;
 
-  TermOnlyIterator::ptr iterator() const final;
+  TermOnlyIterator& iterator() const final;
   field_id id() const final { return _meta.id; }
   FieldProperties properties() const final { return _meta; }
 

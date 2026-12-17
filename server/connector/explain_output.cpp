@@ -182,6 +182,7 @@ class Emitter {
       bool gap;
     };
     absl::InlinedVector<Element, 8> elements;
+    elements.reserve(subject.phrase.size());
     for (const auto& position : subject.phrase) {
       if (position.gap_min != position.gap_max || position.gap_min < 0) {
         elements.push_back({&position, true});

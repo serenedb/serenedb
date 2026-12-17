@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -56,8 +55,10 @@ CREATE TABLE limits AS SELECT ts, label FROM (VALUES
 ) tbl(ts, label);
 
 # Forward from the minimum
+# read as text: a binary timestamp, which the extended protocol sends, counts from 2000 and reaches back only to about 290278 BC (https://github.com/serenedb/serenedb/issues/3009)
+# serened's text drops the seconds of the local mean time offset (https://github.com/serenedb/serenedb/issues/1965), as DuckDB's does
 query rowsort
-SELECT iv, ts + iv FROM limits, intervals
+SELECT iv, (ts + iv)::VARCHAR FROM limits, intervals
 WHERE label = 'tsmin'
   AND iv >= INTERVAL 0 SECONDS;
 ----
@@ -76,3 +77,21 @@ WHERE label = 'tsmin'
 1 year 1 mon	290307-01-21 (BC) 16:07:02-07:52
 11:00:00	290309-12-22 (BC) 03:07:02-07:52
 32 days	290308-01-22 (BC) 16:07:02-07:52
+
+# DST arithmetic
+statement ok
+set timezone = 'Europe/London';
+
+statement ok
+CREATE TABLE london AS (
+	SELECT *
+	FROM (VALUES
+		('2000-10-29 03:00:00+00'::TIMESTAMPTZ, '2000-03-26 03:00:00+01'::TIMESTAMPTZ, '2000-01-03 00:00:00+00'::TIMESTAMPTZ)
+		) tbl(dst2, dst1, origin)
+	);
+
+# serened counts the whole days of a difference of two TIMESTAMPTZs in the session time zone, as its docs on daylight saving time say
+query
+SELECT origin + (dst2 - origin) FROM london;
+----
+2000-10-29 03:00:00+00

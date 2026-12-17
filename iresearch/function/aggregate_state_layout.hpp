@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include <map>
@@ -356,6 +357,7 @@ struct AggregateStateField {
 		}
 		D_ASSERT(field.children.empty());
 		idx_t offset = 0;
+		irs::containers::ReserveMore(field.children, StructType::GetChildTypes(type).size());
 		for (auto &[name, child_type] : StructType::GetChildTypes(type)) {
 			idx_t child_size = GetPhysicalSize(child_type);
 			offset = AlignValue(offset, GetPhysicalAlignment(child_type));

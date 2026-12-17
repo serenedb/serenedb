@@ -42,6 +42,7 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <tuple>
 #include <vector>
@@ -307,8 +308,10 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
 
 std::vector<BuiltinFunction> CollectBuiltinFunctions(
   duckdb::ClientContext& context) {
+  const auto procs = BuiltinProcs();
   std::vector<BuiltinFunction> functions;
-  for (const auto& proc : BuiltinProcs()) {
+  functions.reserve(procs.size());
+  for (const auto& proc : procs) {
     functions.emplace_back(
       static_cast<duckdb::idx_t>(proc.oid), std::string{proc.name},
       irs::pg::kPgCatalogSchema, proc.kind,
@@ -328,6 +331,7 @@ std::vector<BuiltinFunction> CollectBuiltinFunctions(
     });
   std::bitset<irs::pg::kMinSystem> matched;
   auto next = kFirstBuiltinFunction;
+  irs::containers::ReserveMore(functions, overloads.size());
   for (auto& overload : overloads) {
     const auto pg = overload.exact ? PgProcOid(overload.function) : kInvalidOid;
     if (pg != kInvalidOid && !matched.test(pg)) {

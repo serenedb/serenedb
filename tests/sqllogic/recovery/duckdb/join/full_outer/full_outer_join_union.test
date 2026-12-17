@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test FULL OUTER JOIN with unions
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER, j INTEGER);
 
 statement ok
@@ -22,12 +25,12 @@ UNION ALL
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k
 ORDER BY i
 ----
+NULL	NULL	2	20
+NULL	NULL	2	20
 1	1	1	10
 1	1	1	10
 3	3	NULL	NULL
 3	3	NULL	NULL
-NULL	NULL	2	20
-NULL	NULL	2	20
 
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k
@@ -35,9 +38,9 @@ UNION
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k
 ORDER BY i
 ----
+NULL	NULL	2	20
 1	1	1	10
 3	3	NULL	NULL
-NULL	NULL	2	20
 
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k
@@ -51,6 +54,7 @@ UNION
 SELECT i+4, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k
 ORDER BY 1,2,3,4
 ----
+NULL	NULL	2	20
 1	1	1	10
 2	1	1	10
 3	1	1	10
@@ -61,7 +65,6 @@ ORDER BY 1,2,3,4
 5	3	NULL	NULL
 6	3	NULL	NULL
 7	3	NULL	NULL
-NULL	NULL	2	20
 
 query
 SELECT DISTINCT * FROM (
@@ -70,9 +73,9 @@ UNION ALL
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k) tbl
 ORDER BY i
 ----
+NULL	NULL	2	20
 1	1	1	10
 3	3	NULL	NULL
-NULL	NULL	2	20
 
 # many unions/full outer joins with views
 statement ok
@@ -84,15 +87,15 @@ SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers
 query
 SELECT * FROM v1 FULL OUTER JOIN v1 v2 USING (i, j) ORDER BY 1, 2, 3, 4, 5, 6
 ----
-1	1	1	10	1	10
-1	1	1	10	1	10
-1	1	1	10	1	10
-1	1	1	10	1	10
-3	3	NULL	NULL	NULL	NULL
-3	3	NULL	NULL	NULL	NULL
-3	3	NULL	NULL	NULL	NULL
-3	3	NULL	NULL	NULL	NULL
-NULL	NULL	2	20	NULL	NULL
-NULL	NULL	2	20	NULL	NULL
 NULL	NULL	NULL	NULL	2	20
 NULL	NULL	NULL	NULL	2	20
+NULL	NULL	2	20	NULL	NULL
+NULL	NULL	2	20	NULL	NULL
+1	1	1	10	1	10
+1	1	1	10	1	10
+1	1	1	10	1	10
+1	1	1	10	1	10
+3	3	NULL	NULL	NULL	NULL
+3	3	NULL	NULL	NULL	NULL
+3	3	NULL	NULL	NULL	NULL
+3	3	NULL	NULL	NULL	NULL

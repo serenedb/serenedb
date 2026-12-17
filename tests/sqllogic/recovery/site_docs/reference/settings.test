@@ -487,6 +487,60 @@ PRAGMA enable_optimizer;
 statement ok
 RESET SESSION enable_optimizer;
 
+# DOCS_TEST: null_order
+
+# DOCS_TEST_BODY
+
+statement ok
+SET SESSION default_null_order = 'nulls_first';
+
+query
+SELECT x
+FROM (VALUES (1), (NULL), (2)) AS t(x)
+ORDER BY x;
+----
+x
+NULL
+1
+2
+
+# DOCS_TEST_END
+
+statement ok
+RESET SESSION default_null_order;
+
+# DOCS_TEST: null_order_direction
+
+# DOCS_TEST_BODY
+
+statement ok
+SET SESSION default_null_order = 'nulls_last_on_asc_first_on_desc';
+
+query
+SELECT x
+FROM (VALUES (1), (NULL), (2)) AS t(x)
+ORDER BY x;
+----
+x
+1
+2
+NULL
+
+query
+SELECT x
+FROM (VALUES (1), (NULL), (2)) AS t(x)
+ORDER BY x DESC;
+----
+x
+NULL
+2
+1
+
+# DOCS_TEST_END
+
+statement ok
+RESET SESSION default_null_order;
+
 # DOCS_TEST: default_collation
 
 # DOCS_TEST_BODY

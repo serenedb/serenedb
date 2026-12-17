@@ -11,29 +11,32 @@ statement error
 SELECT CURRENT_SETTING('memori_limit');
 
 statement ok
-SELECT CURRENT_SETTING('integer_overflow');
+SELECT CURRENT_SETTING('default_null_order');
 
 statement ok
-SET integer_overflow = 'wrap';
+SET default_null_order = 'nulls_last';
 
 # set from a function
 statement ok
-SET integer_overflow = concat('wr', 'ap');
+SET default_null_order = concat('nulls', '_', 'last');
 
 query
-SELECT CURRENT_SETTING('integer_overflow');
+SELECT CURRENT_SETTING('default_null_order');
 ----
-wrap
+NULLS_LAST
 
 query
-SELECT CURRENT_SETTING('INTEGER_OVERFLOW');
+SELECT CURRENT_SETTING('DEFAULT_NULL_ORDER');
 ----
-wrap
+NULLS_LAST
 
 query
-SELECT 2147483647::INTEGER + 1
+SELECT * FROM range(3) UNION ALL SELECT NULL ORDER BY 1
 ----
--2147483648
+0
+1
+2
+NULL
 
 statement error
 SELECT CURRENT_SETTING(i::VARCHAR) FROM range(1) tbl(i)
@@ -48,7 +51,7 @@ statement error
 SELECT CURRENT_SETTING('')
 
 statement error cannot contain column names
-SET integer_overflow = colref || 'ap';
+SET default_null_order = colref || '_last';
 
 statement error cannot contain subqueries
-SET integer_overflow = (SELECT 'wrap')
+SET default_null_order = (SELECT 'nulls_last')

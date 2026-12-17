@@ -6,11 +6,17 @@ control substitution on
 # description: Test MEDIAN and QUANTILE aggregates as window functions
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 create table quantiles as select range r from range(10) union all values (NULL), (NULL), (NULL);
 
 query
 SELECT r % 2, r, median(r) over (partition by r % 2 order by r) FROM quantiles ORDER BY 1, 2
 ----
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	NULL	NULL
 0	0	0
 0	2	1
 0	4	2
@@ -21,13 +27,13 @@ SELECT r % 2, r, median(r) over (partition by r % 2 order by r) FROM quantiles O
 1	5	3
 1	7	4
 1	9	5
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	NULL
 
 query
 SELECT r, median(r) over (order by r rows between 1 preceding and 1 following) FROM quantiles ORDER BY 1, 2
 ----
+NULL	NULL
+NULL	NULL
+NULL	0
 0	0.5
 1	1
 2	2
@@ -38,13 +44,13 @@ SELECT r, median(r) over (order by r rows between 1 preceding and 1 following) F
 7	7
 8	8
 9	8.5
-NULL	9
-NULL	NULL
-NULL	NULL
 
 query
 SELECT r, median(r) over (order by r rows between 1 preceding and 3 following) FROM quantiles ORDER BY 1, 2
 ----
+NULL	0
+NULL	0.5
+NULL	1
 0	1.5
 1	2
 2	3
@@ -55,13 +61,13 @@ SELECT r, median(r) over (order by r rows between 1 preceding and 3 following) F
 7	7.5
 8	8
 9	8.5
-NULL	9
-NULL	NULL
-NULL	NULL
 
 query
 SELECT r, quantile(r, 0.5) over (order by r rows between 1 preceding and 3 following) FROM quantiles ORDER BY 1, 2
 ----
+NULL	0
+NULL	0
+NULL	1
 0	1
 1	2
 2	3
@@ -72,9 +78,6 @@ SELECT r, quantile(r, 0.5) over (order by r rows between 1 preceding and 3 follo
 7	7
 8	8
 9	8
-NULL	9
-NULL	NULL
-NULL	NULL
 
 #
 #  VARCHAR
@@ -82,6 +85,9 @@ NULL	NULL
 query
 SELECT r % 2, r, median(r::VARCHAR) over (partition by r % 2 order by r) FROM quantiles ORDER BY 1, 2
 ----
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	NULL	NULL
 0	0	0
 0	2	0
 0	4	2
@@ -92,13 +98,13 @@ SELECT r % 2, r, median(r::VARCHAR) over (partition by r % 2 order by r) FROM qu
 1	5	3
 1	7	3
 1	9	5
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	NULL
 
 query
 SELECT r, median(r::VARCHAR) over (order by r rows between 1 preceding and 1 following) FROM quantiles ORDER BY 1, 2
 ----
+NULL	NULL
+NULL	NULL
+NULL	0
 0	0
 1	1
 2	2
@@ -109,13 +115,13 @@ SELECT r, median(r::VARCHAR) over (order by r rows between 1 preceding and 1 fol
 7	7
 8	8
 9	8
-NULL	9
-NULL	NULL
-NULL	NULL
 
 query
 SELECT r, quantile(r::VARCHAR, 0.5) over (order by r rows between 1 preceding and 3 following) FROM quantiles ORDER BY 1, 2
 ----
+NULL	0
+NULL	0
+NULL	1
 0	1
 1	2
 2	3
@@ -126,14 +132,14 @@ SELECT r, quantile(r::VARCHAR, 0.5) over (order by r rows between 1 preceding an
 7	7
 8	8
 9	8
-NULL	9
-NULL	NULL
-NULL	NULL
 
 # Non-inlined
 query
 SELECT r, median('prefix-' || r::VARCHAR || '-suffix') over (order by r rows between 1 preceding and 1 following) FROM quantiles ORDER BY 1, 2
 ----
+NULL	NULL
+NULL	NULL
+NULL	prefix-0-suffix
 0	prefix-0-suffix
 1	prefix-1-suffix
 2	prefix-2-suffix
@@ -144,9 +150,6 @@ SELECT r, median('prefix-' || r::VARCHAR || '-suffix') over (order by r rows bet
 7	prefix-7-suffix
 8	prefix-8-suffix
 9	prefix-8-suffix
-NULL	prefix-9-suffix
-NULL	NULL
-NULL	NULL
 
 # Scattered NULLs
 query
@@ -154,6 +157,9 @@ SELECT r % 3, r, n, median(n) over (partition by r % 3 order by r)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM quantiles) nulls
 ORDER BY 1, 2
 ----
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
 0	0	0	0
 0	3	NULL	0
 0	6	6	3
@@ -164,15 +170,15 @@ ORDER BY 1, 2
 2	2	2	2
 2	5	NULL	2
 2	8	8	5
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
-NULL	NULL	NULL	NULL
 
 query
 SELECT r, n, median(n) over (order by r rows between 1 preceding and 1 following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM quantiles) nulls
 ORDER BY 1
 ----
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	NULL	0
 0	0	0
 1	NULL	1
 2	2	2
@@ -183,15 +189,15 @@ ORDER BY 1
 7	NULL	7
 8	8	8
 9	NULL	8
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	NULL
 
 query
 SELECT r, n, median(n) over (order by r rows between 1 preceding and 3 following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM quantiles) nulls
 ORDER BY 1
 ----
+NULL	NULL	0
+NULL	NULL	0
+NULL	NULL	1
 0	0	1
 1	NULL	2
 2	2	3
@@ -202,15 +208,15 @@ ORDER BY 1
 7	NULL	7
 8	8	8
 9	NULL	8
-NULL	NULL	NULL
-NULL	NULL	NULL
-NULL	NULL	NULL
 
 query
 SELECT r, n, median(n) over (order by r rows between unbounded preceding and unbounded following)
 FROM (SELECT r, CASE r % 2 WHEN 0 THEN r ELSE NULL END AS n FROM quantiles) nulls
 ORDER BY 1
 ----
+NULL	NULL	4
+NULL	NULL	4
+NULL	NULL	4
 0	0	4
 1	NULL	4
 2	2	4
@@ -221,9 +227,6 @@ ORDER BY 1
 7	NULL	4
 8	8	4
 9	NULL	4
-NULL	NULL	4
-NULL	NULL	4
-NULL	NULL	4
 
 #
 # Coverage tests

@@ -385,21 +385,21 @@ FROM customers
 ORDER BY discount DESC, name;
 ----
 name	discount
-Alan	NULL
-Edsger	NULL
 Ada	10
 Grace	5
+Alan	NULL
+Edsger	NULL
 
 query
 SELECT name, discount
 FROM customers
-ORDER BY discount DESC NULLS LAST, name;
+ORDER BY discount DESC NULLS FIRST, name;
 ----
 name	discount
-Ada	10
-Grace	5
 Alan	NULL
 Edsger	NULL
+Ada	10
+Grace	5
 
 # DOCS_TEST_END
 

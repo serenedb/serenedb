@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test inet operations
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE tbl(id INTEGER, i INET);
 
 statement ok
@@ -13,12 +16,12 @@ INSERT INTO tbl VALUES (1, '127.0.0.1'), (2, NULL), (3, '255.255.255.255/31'), (
 query
 SELECT i FROM tbl ORDER BY i
 ----
+NULL
 0.0.0.0/0
 127.0.0.1/31
 127.0.0.1
 127.0.0.1
 255.255.255.255/31
-NULL
 
 query
 SELECT i FROM tbl ORDER BY i DESC
@@ -34,11 +37,11 @@ NULL
 query
 SELECT i, COUNT(*) FROM tbl GROUP BY i ORDER BY i
 ----
+NULL	1
 0.0.0.0/0	1
 127.0.0.1/31	1
 127.0.0.1	2
 255.255.255.255/31	1
-NULL	1
 
 # min/max
 query

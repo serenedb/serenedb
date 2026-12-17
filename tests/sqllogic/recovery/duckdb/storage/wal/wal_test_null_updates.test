@@ -6,6 +6,9 @@ control substitution on
 
 # description: Test updates with storage and null values
 
+statement ok
+SET default_null_order='nulls_first';
+
 # load the DB from disk
 statement ok
 CREATE TABLE test (a INTEGER, b INTEGER);

@@ -6,6 +6,9 @@ control substitution on
 
 # description: UNION_BY_NAME test
 
+statement ok
+SET default_null_order='nulls_first';
+
 # Setup
 
 statement ok

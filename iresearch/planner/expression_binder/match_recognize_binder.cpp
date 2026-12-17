@@ -106,7 +106,7 @@ static std::unique_ptr<ParsedExpression> ClassifiedValue(const std::string &stat
 static void ResolveOrder(ClientContext &context, OrderType &type, OrderByNullType &null_order) {
 	auto &config = DBConfig::GetConfig(context);
 	type = config.ResolveOrder(type);
-	null_order = config.ResolveNullOrder(type, null_order);
+	null_order = config.ResolveNullOrder(context, type, null_order);
 }
 
 //! A reference to <symbol>.<column> resolves to that column on the last row the variable matched.

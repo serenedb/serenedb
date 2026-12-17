@@ -19,6 +19,9 @@ SELECT quantile_disc(0.1::decimal(4,1), [0.1, 0.5, 0.9]);
 statement ok
 SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY "l_extendedprice") FROM lineitem;
 
+statement ok
+SET default_null_order='nulls_first';
+
 foreach type decimal(4,1) decimal(8,1) decimal(12,1) decimal(18,1) decimal(24,1)
 
 query

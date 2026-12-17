@@ -17,6 +17,7 @@
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/common/enums/integer_overflow_mode.hpp"
+#include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/enums/output_type.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
 #include <optional>

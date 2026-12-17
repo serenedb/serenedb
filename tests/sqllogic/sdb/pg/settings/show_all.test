@@ -69,6 +69,7 @@ data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
+default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
@@ -364,6 +365,7 @@ data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
+default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).

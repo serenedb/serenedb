@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Test mode function
 
+statement ok
+SET default_null_order='nulls_first';
+
 #Corner cases
 statement error
 select mode()
@@ -125,9 +128,9 @@ select k, v, mode(v) over (partition by k)
     from dates
     order by k, v;
 ----
-1	2021-05-02	2021-05-02
-1	2021-05-02	2021-05-02
 1	NULL	2021-05-02
+1	2021-05-02	2021-05-02
+1	2021-05-02	2021-05-02
 2	2020-02-29	2020-02-29
 2	2020-02-29	2020-02-29
 2	2021-05-02	2020-02-29
@@ -163,9 +166,9 @@ select k, v, mode(v) over (partition by k)
     from times
     order by k, v;
 ----
-1	12:11:49.5	12:11:49.5
-1	12:11:49.5	12:11:49.5
 1	NULL	12:11:49.5
+1	12:11:49.5	12:11:49.5
+1	12:11:49.5	12:11:49.5
 2	06:30:00	06:30:00
 2	06:30:00	06:30:00
 2	12:11:49.5	06:30:00
@@ -201,9 +204,9 @@ select k, v, mode(v) over (partition by k)
     from timestamps
     order by k, v;
 ----
-1	2021-05-02 12:11:49.5	2021-05-02 12:11:49.5
-1	2021-05-02 12:11:49.5	2021-05-02 12:11:49.5
 1	NULL	2021-05-02 12:11:49.5
+1	2021-05-02 12:11:49.5	2021-05-02 12:11:49.5
+1	2021-05-02 12:11:49.5	2021-05-02 12:11:49.5
 2	2020-02-29 06:30:00	2020-02-29 06:30:00
 2	2020-02-29 06:30:00	2020-02-29 06:30:00
 2	2021-05-02 12:11:49.5	2020-02-29 06:30:00
@@ -239,9 +242,9 @@ select k, v, mode(v) over (partition by k)
     from intervals
     order by k, v;
 ----
-1	5 mons 2 days 12:11:49	5 mons 2 days 12:11:49
-1	5 mons 2 days 12:11:49	5 mons 2 days 12:11:49
 1	NULL	5 mons 2 days 12:11:49
+1	5 mons 2 days 12:11:49	5 mons 2 days 12:11:49
+1	5 mons 2 days 12:11:49	5 mons 2 days 12:11:49
 2	2 mons 29 days 06:30:00	2 mons 29 days 06:30:00
 2	2 mons 29 days 06:30:00	2 mons 29 days 06:30:00
 2	5 mons 2 days 12:11:49	2 mons 29 days 06:30:00
@@ -272,9 +275,9 @@ select k, v, mode(v) over (partition by k)
     from hugeints
     order by k, v;
 ----
-1	5	5
-1	5	5
 1	NULL	5
+1	5	5
+1	5	5
 2	2	2
 2	2	2
 2	5	2

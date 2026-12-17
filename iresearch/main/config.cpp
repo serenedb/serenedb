@@ -658,11 +658,24 @@ optional_idx DBConfig::TryGetSettingIndex(const Identifier &name,
 	return optional_idx();
 }
 
-OrderByNullType DBConfig::ResolveNullOrder(OrderType order_type, OrderByNullType null_type) {
+OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType order_type,
+                                           OrderByNullType null_type) const {
 	if (null_type != OrderByNullType::ORDER_DEFAULT) {
 		return null_type;
 	}
-	return order_type == OrderType::DESCENDING ? OrderByNullType::NULLS_FIRST : OrderByNullType::NULLS_LAST;
+	auto null_order = Settings::Get<DefaultNullOrderSetting>(context);
+	switch (null_order) {
+	case DefaultOrderByNullType::NULLS_FIRST:
+		return OrderByNullType::NULLS_FIRST;
+	case DefaultOrderByNullType::NULLS_LAST:
+		return OrderByNullType::NULLS_LAST;
+	case DefaultOrderByNullType::NULLS_FIRST_ON_ASC_LAST_ON_DESC:
+		return order_type == OrderType::ASCENDING ? OrderByNullType::NULLS_FIRST : OrderByNullType::NULLS_LAST;
+	case DefaultOrderByNullType::NULLS_LAST_ON_ASC_FIRST_ON_DESC:
+		return order_type == OrderType::ASCENDING ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
+	default:
+		throw InternalException("Unknown null order setting");
+	}
 }
 
 std::string DBConfig::UserAgent() const {

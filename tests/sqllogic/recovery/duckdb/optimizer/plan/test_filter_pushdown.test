@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test filter pushdown
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER)
 
 statement ok
@@ -44,10 +47,10 @@ SELECT * FROM integers i1 JOIN integers i2 ON i1.i=i2.i WHERE i1.i>1 ORDER BY 1
 query
 SELECT * FROM integers i1 LEFT OUTER JOIN integers i2 ON 1=1 WHERE i1.i>2 ORDER BY 2
 ----
+3	NULL
 3	1
 3	2
 3	3
-3	NULL
 
 # condition on RHS that eliminates NULL values
 query
@@ -67,10 +70,10 @@ SELECT * FROM integers i1 LEFT OUTER JOIN integers i2 ON 1=0 WHERE CASE WHEN i2.
 query
 SELECT DISTINCT * FROM integers i1 LEFT OUTER JOIN integers i2 ON 1=0 WHERE i2.i IS NULL ORDER BY 1
 ----
+NULL	NULL
 1	NULL
 2	NULL
 3	NULL
-NULL	NULL
 
 # conditions on both sides that guarantees to eliminate null values from RHS
 query

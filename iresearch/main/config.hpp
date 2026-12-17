@@ -221,7 +221,7 @@ public:
 	void SetDefaultTempDirectory();
 
 	static OrderType ResolveOrder(OrderType order_type);
-	static OrderByNullType ResolveNullOrder(OrderType order_type, OrderByNullType null_type);
+	OrderByNullType ResolveNullOrder(ClientContext &context, OrderType order_type, OrderByNullType null_type) const;
 	std::string UserAgent() const;
 
 	//! Returns the value of a setting currently. If the setting is not set by the user, returns the default value.

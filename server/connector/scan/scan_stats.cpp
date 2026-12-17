@@ -486,29 +486,10 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
     return nullptr;
   }
   const auto column_index = input.column_index.GetPrimaryIndex();
-  if (column_index < bind.columns.ids.size() &&
-      bind.columns.ids[column_index] == kInvertedIndexScoreId) {
-    if (bind.score.vector) {
-      return nullptr;
-    }
-    auto stats =
-      duckdb::BaseStatistics::CreateUnknown(bind.columns.types[column_index]);
-    stats.Set(duckdb::StatsInfo::CANNOT_HAVE_NULL_VALUES);
-    return stats.ToUnique();
-  }
   const auto& reader = *bind.Read(context).version;
   if (!input.column_index.HasChildren()) {
     auto stats = ColumnStats(bind, reader, column_index);
     SDB_ASSERT(!stats || stats->GetType() == bind.columns.types[column_index]);
-    if (column_index < bind.columns.ids.size() &&
-        bind.IsColumnNotNull(bind.columns.ids[column_index])) {
-      if (!stats) {
-        stats = duckdb::BaseStatistics::CreateUnknown(
-                  bind.columns.types[column_index])
-                  .ToUnique();
-      }
-      stats->Set(duckdb::StatsInfo::CANNOT_HAVE_NULL_VALUES);
-    }
     return stats;
   }
   if (column_index >= bind.columns.ids.size()) {

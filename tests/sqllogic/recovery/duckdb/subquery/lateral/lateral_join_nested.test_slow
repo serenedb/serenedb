@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Lateral join inside a lateral join
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER);
 
 statement ok
@@ -13,27 +16,27 @@ INSERT INTO integers VALUES (1), (2), (3), (NULL);
 query
 SELECT i1.i, SUM(r2.k), COUNT(*) FROM integers i1, LATERAL (SELECT i1.i+i2.i FROM integers i2, LATERAL (SELECT i2.i+i3.i FROM integers i3) r3) r2(k) GROUP BY i1.i ORDER BY i1.i;
 ----
+NULL	NULL	16
 1	36	16
 2	48	16
 3	60	16
-NULL	NULL	16
 
 query
 SELECT i1.i, SUM(r2.k), COUNT(*) FROM integers i1, LATERAL (SELECT i1.i+i2.i FROM integers i2, LATERAL (SELECT i1.i+i2.i+i3.i FROM integers i3) r3) r2(k) GROUP BY i1.i ORDER BY i1.i;
 ----
+NULL	NULL	16
 1	36	16
 2	48	16
 3	60	16
-NULL	NULL	16
 
 # lateral join inside correlated subquery
 query
 SELECT (SELECT k+l FROM (SELECT i1.i + 1) t1(k), LATERAL (SELECT k + 1) t2(l)) FROM integers i1 ORDER BY i;
 ----
+NULL
 5
 7
 9
-NULL
 
 # random stress tests for laterals and subqueries
 query

@@ -5,6 +5,9 @@ control substitution on
 
 # description: GROUP BY nested types (STRUCTs, LISTs)
 
+statement ok
+SET default_null_order='nulls_first';
+
 foreach storage_type VIEW TABLE
 
 # Key is LIST<INTEGER>
@@ -23,21 +26,21 @@ CREATE ${storage_type} intlists AS SELECT * FROM (VALUES
 query
 SELECT k, SUM(v) FROM intlists GROUP BY k ORDER BY 2
 ----
+{13}	NULL
 {1}	21
 {}	23
 {NULL}	54
 {2,3}	58
-{13}	NULL
 
 # Combined hash
 query
 SELECT k, LEAST(v, 21) as c, SUM(v) FROM intlists GROUP BY k, c ORDER BY 2, 3
 ----
+{13}	21	NULL
 {1}	21	21
 {}	21	23
 {NULL}	21	54
 {2,3}	21	58
-{13}	21	NULL
 
 # Key is LIST<VARCHAR>
 statement ok
@@ -55,21 +58,21 @@ CREATE ${storage_type} strlists AS SELECT * FROM (VALUES
 query
 SELECT k, SUM(v) FROM strlists GROUP BY k ORDER BY 2
 ----
+{"Somateria mollissima"}	NULL
 {a}	21
 {}	23
 {NULL}	54
 {"Branta Canadensis",c}	58
-{"Somateria mollissima"}	NULL
 
 # Combined hash
 query
 SELECT k, LEAST(v, 21) as c, SUM(v) FROM strlists GROUP BY k, c ORDER BY 2, 3
 ----
+{"Somateria mollissima"}	21	NULL
 {a}	21	21
 {}	21	23
 {NULL}	21	54
 {"Branta Canadensis",c}	21	58
-{"Somateria mollissima"}	21	NULL
 
 # Key is STRUCT<x: INTEGER, y: VARCHAR>
 statement ok
@@ -87,21 +90,21 @@ CREATE ${storage_type} structs AS SELECT * FROM (VALUES
 query
 SELECT k, SUM(v) FROM structs GROUP BY k ORDER BY 2
 ----
+(13,"Somateria mollissima")	NULL
 (1,a)	21
 (0,"")	23
 (,)	54
 (2,c)	58
-(13,"Somateria mollissima")	NULL
 
 # Combined hash
 query
 SELECT k, LEAST(v, 21) as c, SUM(v) FROM structs GROUP BY k, c ORDER BY 2, 3
 ----
+(13,"Somateria mollissima")	21	NULL
 (1,a)	21	21
 (0,"")	21	23
 (,)	21	54
 (2,c)	21	58
-(13,"Somateria mollissima")	21	NULL
 
 # Key is STRUCT<x: LIST<INTEGER>, y: LIST<VARCHAR> >
 statement ok
@@ -121,11 +124,11 @@ SELECT k, SUM(v) FROM struct_lint_lstr
 GROUP BY k
 ORDER BY 2
 ----
+({13},"{""Somateria mollissima""}")	NULL
 ({1},{a})	21
 ({},{})	23
 ({NULL},{NULL})	54
 ("{2,3}","{""Branta Canadensis"",c}")	58
-({13},"{""Somateria mollissima""}")	NULL
 
 # Combined hash
 query
@@ -133,11 +136,11 @@ SELECT k, LEAST(v, 21) as c, SUM(v) FROM struct_lint_lstr
 GROUP BY k, c
 ORDER BY 2, 3
 ----
+({13},"{""Somateria mollissima""}")	21	NULL
 ({1},{a})	21	21
 ({},{})	21	23
 ({NULL},{NULL})	21	54
 ("{2,3}","{""Branta Canadensis"",c}")	21	58
-({13},"{""Somateria mollissima""}")	21	NULL
 
 # Key is STRUCT<x: LIST<STRUCT<l4: LIST<INT>, i4 INT> >, y: LIST<VARCHAR> >.
 statement ok
@@ -157,11 +160,11 @@ SELECT k, SUM(v) FROM r2l3r4l5i4i2l3v
 GROUP BY k
 ORDER BY 2
 ----
+("{""({62},47)""}","{""Somateria mollissima""}")	NULL
 ("{""({51},41)""}",{a})	21
 ({},{})	23
 ({NULL},{NULL})	54
 ("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")	58
-("{""({62},47)""}","{""Somateria mollissima""}")	NULL
 
 # Combined hash
 query
@@ -169,11 +172,11 @@ SELECT k, LEAST(v, 21) as c, SUM(v) FROM r2l3r4l5i4i2l3v
 GROUP BY k, c
 ORDER BY 2, 3
 ----
+("{""({62},47)""}","{""Somateria mollissima""}")	21	NULL
 ("{""({51},41)""}",{a})	21	21
 ({},{})	21	23
 ({NULL},{NULL})	21	54
 ("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")	21	58
-("{""({62},47)""}","{""Somateria mollissima""}")	21	NULL
 
 # Key is LIST<INTEGER[2000]>
 statement ok
@@ -202,7 +205,7 @@ SELECT k, SUM(v) FROM longlists
 GROUP BY k
 ORDER BY 2
 ----
-10 values hashing to 8e5f095301a19c9728ac0f8f2720dee3
+10 values hashing to 84a164dd1cc3272550b757ae0947dabf
 
 hash-threshold 0
 
@@ -214,7 +217,7 @@ SELECT k, LEAST(v, 21) as c, SUM(v) FROM longlists
 GROUP BY k, c
 ORDER BY 2, 3
 ----
-15 values hashing to b36d9dfe0c088c637d662218aa0b3369
+15 values hashing to 221ccf64a566554dde15e57c459708c8
 
 hash-threshold 0
 

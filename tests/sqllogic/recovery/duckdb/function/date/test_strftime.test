@@ -5,6 +5,9 @@ control substitution on
 
 # description: Test strftime function
 
+statement ok
+SET default_null_order='nulls_first';
+
 # simple single specifier
 query
 SELECT strftime(DATE '1992-01-01', '%Y');
@@ -62,9 +65,9 @@ INSERT INTO dates VALUES ('1992-01-01'), ('1993-03-20'), (NULL);
 query
 SELECT strftime(d, '%d/%m/%Y') FROM dates ORDER BY d;
 ----
+NULL
 01/01/1992
 20/03/1993
-NULL
 
 # null date
 query

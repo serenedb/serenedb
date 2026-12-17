@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Issue 581
 
+statement ok
+SET default_null_order='nulls_first';
+
 # DISTINCT malfunctions for BOOLEAN
 statement ok
 CREATE TABLE t0(c0 BOOLEAN);
@@ -13,5 +16,5 @@ INSERT INTO t0 VALUES (NULL), (false);
 query
 SELECT DISTINCT t0.c0 FROM t0 ORDER BY 1;
 ----
-f
 NULL
+f

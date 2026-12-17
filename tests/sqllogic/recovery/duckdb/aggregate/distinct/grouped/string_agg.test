@@ -1,6 +1,9 @@
 show-column-names false
 control comparemode duckdb
 
+statement ok
+SET default_null_order='nulls_first';
+
 # test string aggregation on a set of values
 statement ok
 CREATE TABLE strings(

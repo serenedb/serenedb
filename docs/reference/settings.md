@@ -218,11 +218,17 @@ Setting `enable_optimizer` to `false` turns the whole optimizer off. Its scope i
 
 ## Sort order and collation
 
-`default_collation` applies a collation, such as `nocase`, to the comparisons that name none. Its scope is `GLOBAL`, so `SET SESSION` keeps a change to the current session:
+`default_null_order` and `default_collation` apply to the queries that do not name a `NULL` order or a collation. Their scope is `GLOBAL`, so `SET SESSION` keeps a change to the current session:
+
+<SqlLogicTest id="reference/settings/null_order" />
+
+Where `NULL` values sort can also depend on the direction. With `nulls_last_on_asc_first_on_desc`, they come last in ascending order and first in descending order, and `nulls_first_on_asc_last_on_desc` does the opposite:
+
+<SqlLogicTest id="reference/settings/null_order_direction" />
+
+`default_collation` applies a collation, such as `nocase`, to the comparisons that name none:
 
 <SqlLogicTest id="reference/settings/default_collation" />
-
-Where `NULL` values sort is described under [the `NULL` order modifier](sql/select/index.md#null-order-modifier).
 
 `ORDER BY` with a string literal fails, since the literal does not change the order:
 
@@ -542,6 +548,7 @@ Planning, join methods and the order of query results.
 | --- | --- | --- | --- | --- | --- |
 | `approximate_join_order_threshold` | Joins of at least this many tables get an approximate join order. Smaller joins get the best order the optimizer finds. | `UBIGINT` | `SESSION` | `user` | `12` |
 | `asof_loop_join_threshold` | An `ASOF` join whose left side has at most this many rows runs as a nested loop join. | `UBIGINT` | `SESSION` | `user` | `64` |
+| `default_null_order` | Where `NULL` values sort when `ORDER BY` has no `NULLS FIRST` or `NULLS LAST`: `nulls_first` or `nulls_last`. With `nulls_first_on_asc_last_on_desc` or `nulls_last_on_asc_first_on_desc`, it depends on the direction. `postgres`, `mysql` and `sqlite` sort them as those databases do. | `VARCHAR` | `GLOBAL` | `user` | `NULLS_LAST` |
 | `disabled_optimizers` | Optimizer rules to skip, separated by commas, such as `'filter_pushdown,statistics_propagation'`. For debugging; [`sdb_optimizers()`](./system-catalogs/sdb-functions.md#sdb_optimizers) lists the rules. | `VARCHAR` | `SESSION` | `user` |  |
 | `dynamic_or_filter_threshold` | The most `OR` filters a hash join generates while the query runs. | `UBIGINT` | `SESSION` | `user` | `50` |
 | `enable_optimizer` | Whether queries are optimized. Turn it off only to debug a plan. | `BOOLEAN` | `GLOBAL` | `user` | `on` |

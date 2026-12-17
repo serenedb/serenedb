@@ -1,0 +1,64 @@
+query
+SELECT "a" FROM (SELECT 1 AS "A", 2 AS "a") s;
+----
+a
+2
+
+
+query
+WITH s AS (SELECT 1 AS "A", 2 AS "a") SELECT "a" FROM s;
+----
+a
+2
+
+
+query
+SELECT "a" FROM (VALUES (1, 2)) v("A", "a");
+----
+a
+2
+
+
+statement ok
+CREATE VIEW cnc_v AS SELECT 1 AS "A", 2 AS "a";
+
+
+query
+SELECT "a" FROM cnc_v;
+----
+a
+2
+
+
+statement ok
+CREATE TABLE cnc_t ("K" int PRIMARY KEY, "A" int, "a" int);
+
+
+statement ok
+INSERT INTO cnc_t ("K", "A", "a") VALUES (5, 90, 100) ON CONFLICT ("K") DO UPDATE SET "A" = excluded."A";
+
+
+query
+SELECT * FROM cnc_t;
+----
+K	A	a
+5	90	100
+
+
+statement ok
+INSERT INTO cnc_t VALUES (5, 91, 101) ON CONFLICT ("K") DO UPDATE SET "a" = excluded."a";
+
+
+query
+SELECT * FROM cnc_t;
+----
+K	A	a
+5	90	101
+
+
+statement ok
+DROP VIEW cnc_v;
+
+
+statement ok
+DROP TABLE cnc_t;

@@ -44,7 +44,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, relpages, attname,
     NULL constraint_type, NULL constraint_key, type_ns.nspname AS type_schema,
     col_desc.description AS column_comment,
     tbl_desc.description AS table_comment, pg_type.typtype AS type_kind,
-    elem_type.typtype AS element_kind
+    elem_type.typtype AS element_kind, relkind
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_attribute ON pg_class.oid=pg_attribute.attrelid
@@ -59,7 +59,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, NULL relpages, NULL attname, N
     NULL type_modifier, NULL ndim, NULL attnum, NULL AS notnull,
     pg_constraint.oid AS constraint_id, contype AS constraint_type,
     conkey AS constraint_key, NULL AS type_schema,
-    NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind
+    NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind, relkind
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_constraint ON (pg_class.oid=pg_constraint.conrelid)
@@ -84,7 +84,9 @@ SELECT table_schema AS namespace_id, table_name AS relname, 0 AS relpages, colum
     data_type AS type_name, -1 AS type_modifier, 0 AS ndim, ordinal_position AS attnum,
     CASE WHEN is_nullable = 'NO' THEN 't' ELSE 'f' END AS notnull,
     NULL AS constraint_id, NULL AS constraint_type, NULL AS constraint_key,
-    NULL AS type_schema, NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind
+    NULL AS type_schema, NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind,
+    (SELECT CASE t.table_type WHEN 'VIEW' THEN 'v' ELSE 'r' END FROM information_schema.tables t
+     WHERE t.table_schema = columns.table_schema AND t.table_name = columns.table_name) AS relkind
 FROM information_schema.columns
 WHERE table_schema NOT IN ('information_schema', 'pg_catalog', 'pg_toast') ${CONDITION}
 ORDER BY table_schema, table_name, ordinal_position;
@@ -206,6 +208,7 @@ void PostgresTableSet::CreateEntries(PostgresTransaction &transaction, PostgresR
 			}
 			info = std::make_unique<PostgresTableInfo>(schema, table_name);
 			info->approx_num_pages = result.IsNull(row, 2) ? 0 : result.GetInt64(row, 2);
+			info->is_view = !result.IsNull(row, 17) && result.GetString(row, 17) == "v";
 			// Read table-level comment from column 14
 			if (!result.IsNull(row, 14)) {
 				info->create_info->comment = Value(result.GetString(row, 14));
@@ -274,6 +277,7 @@ std::unique_ptr<PostgresTableInfo> PostgresTableSet::GetTableInfo(PostgresTransa
 		AddColumnOrConstraint(&transaction, &schema, type_config, *result, row, *table_info);
 	}
 	table_info->approx_num_pages = result->IsNull(0, 2) ? 0 : result->GetInt64(0, 2);
+	table_info->is_view = !result->IsNull(0, 17) && result->GetString(0, 17) == "v";
 	// Read table-level comment from 14
 	if (!result->IsNull(0, 14)) {
 		table_info->create_info->comment = Value(result->GetString(0, 14));
@@ -297,6 +301,7 @@ std::unique_ptr<PostgresTableInfo> PostgresTableSet::GetTableInfo(ClientContext 
 		AddColumnOrConstraint(nullptr, nullptr, type_config, *result, row, *table_info);
 	}
 	table_info->approx_num_pages = result->IsNull(0, 2) ? 0 : result->GetInt64(0, 2);
+	table_info->is_view = !result->IsNull(0, 17) && result->GetString(0, 17) == "v";
 	// Read table-level comment
 	if (!result->IsNull(0, 14)) {
 		table_info->create_info->comment = Value(result->GetString(0, 14));

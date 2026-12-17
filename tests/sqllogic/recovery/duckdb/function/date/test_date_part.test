@@ -7,6 +7,9 @@ control substitution on
 # description: DATE_PART test
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE dates(d DATE, s VARCHAR);
 
 statement ok

@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: DISTINCT aggregations, without GROUP BY
 
+statement ok
+SET default_null_order='nulls_first';
+
 # Since these tests are made to test the ungrouped operator, and not necessarily the functions themselves
 # This test will mostly focus on the order and mixing of distinct and non-distinct aggregates
 # And not on variation between types and functions
@@ -12,10 +15,10 @@ control comparemode duckdb
 query
 with recursive t as (select 1 as x union select sum(distinct x+1) from t where x < 3) select * from t order by x;
 ----
+NULL
 1
 2
 3
-NULL
 
 # Prepared statement
 

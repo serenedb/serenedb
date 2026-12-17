@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Test value list in selection
 
+statement ok
+SET default_null_order='nulls_first';
+
 # value list can be a top-level statement
 query rowsort
 (VALUES (1, 3), (2, 4));
@@ -127,9 +130,9 @@ INSERT INTO varchars VALUES (1), ('hello'), (DEFAULT);
 query
 SELECT * FROM varchars ORDER BY 1
 ----
+NULL
 1
 hello
-NULL
 
 # too many columns provided
 statement error

@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test correlated aggregate subqueries
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE lists(l INTEGER[]);
 
 statement ok
@@ -13,59 +16,59 @@ INSERT INTO lists VALUES (ARRAY[1]), (ARRAY[2]), (ARRAY[3]), (NULL), (ARRAY[NULL
 query
 SELECT l, (SELECT MIN(l[1])+i1.l[1] FROM lists) FROM lists i1 ORDER BY l;
 ----
+NULL	NULL
 {1}	2
 {2}	3
 {3}	4
 {NULL}	NULL
-NULL	NULL
 
 # aggregate with correlation inside aggregation
 query
 SELECT l, (SELECT MIN(l[1]+2*i1.l[1]) FROM lists) FROM lists i1 ORDER BY l;
 ----
+NULL	NULL
 {1}	3
 {2}	5
 {3}	7
 {NULL}	NULL
-NULL	NULL
 
 query
 SELECT l, SUM(l[1]), (SELECT SUM(l[1])+SUM(i1.l[1]) FROM lists) FROM lists i1 GROUP BY l ORDER BY l;
 ----
+NULL	NULL	NULL
 {1}	1	7
 {2}	2	8
 {3}	3	9
 {NULL}	NULL	NULL
-NULL	NULL	NULL
 
 query
 SELECT l, SUM(l[1]), (SELECT SUM(l[1])+COUNT(i1.l[1]) FROM lists) FROM lists i1 GROUP BY l ORDER BY l;
 ----
+NULL	NULL	6
 {1}	1	7
 {2}	2	7
 {3}	3	7
 {NULL}	NULL	6
-NULL	NULL	6
 
 # correlated COUNT(*)
 query
 SELECT l, (SELECT COUNT(*) FROM lists i2 WHERE i2.l[1]>i1.l[1]) FROM lists i1 ORDER BY l;
 ----
+NULL	0
 {1}	2
 {2}	1
 {3}	0
 {NULL}	0
-NULL	0
 
 # aggregate with correlation inside aggregation
 query
 SELECT l, (SELECT MIN(l[1]+2*i1.l[1]) FROM lists) FROM lists i1 ORDER BY l;
 ----
+NULL	NULL
 {1}	3
 {2}	5
 {3}	7
 {NULL}	NULL
-NULL	NULL
 
 # aggregate ONLY inside subquery
 query
@@ -115,41 +118,41 @@ SELECT SUM((SELECT SUM(l[1]))) FROM lists
 query
 SELECT l, (SELECT MIN(l[1]) FROM lists WHERE l[1]>i1.l[1]) FROM lists i1 ORDER BY l;
 ----
+NULL	NULL
 {1}	2
 {2}	3
 {3}	NULL
 {NULL}	NULL
-NULL	NULL
 
 # aggregate with correlation in both filter and projection
 query
 SELECT l, (SELECT MIN(l[1])+i1.l[1] FROM lists WHERE l[1]>i1.l[1]) FROM lists i1 ORDER BY l;
 ----
+NULL	NULL
 {1}	3
 {2}	5
 {3}	NULL
 {NULL}	NULL
-NULL	NULL
 
 # aggregate with correlation in GROUP BY
 query
 SELECT l, (SELECT MIN(l[1]) FROM lists GROUP BY i1.l[1]) AS j FROM lists i1 ORDER BY l;
 ----
+NULL	1
 {1}	1
 {2}	1
 {3}	1
 {NULL}	1
-NULL	1
 
 # aggregate with correlation in HAVING clause
 query
 SELECT l, (SELECT l[1] FROM lists GROUP BY l[1] HAVING l[1]=i1.l[1]) AS j FROM lists i1 ORDER BY l;
 ----
+NULL	NULL
 {1}	1
 {2}	2
 {3}	3
 {NULL}	NULL
-NULL	NULL
 
 # correlated subquery in HAVING
 query
@@ -177,11 +180,11 @@ SELECT (SELECT SUM(l[1])+SUM(i1.l[1]) FROM lists) FROM lists i1 ORDER BY 1;
 query
 SELECT l, (SELECT l[1]+SUM(i1.l[1]) FROM lists WHERE l[1]=1) FROM lists i1 GROUP BY l ORDER BY l;
 ----
+NULL	NULL
 {1}	2
 {2}	3
 {3}	4
 {NULL}	NULL
-NULL	NULL
 
 # subquery inside aggregate
 query
@@ -192,60 +195,60 @@ SELECT SUM((SELECT l[1]+i1.l[1] FROM lists WHERE l[1]=1)) FROM lists i1;
 query
 SELECT l, SUM(i1.l[1]), (SELECT SUM(i1.l[1])) AS k FROM lists i1 GROUP BY l ORDER BY l;
 ----
+NULL	NULL	NULL
 {1}	1	1
 {2}	2	2
 {3}	3	3
 {NULL}	NULL	NULL
-NULL	NULL	NULL
 
 # aggregation of both entries inside subquery
 # aggregate on group inside subquery
 query
 SELECT i1.l AS j, (SELECT SUM(j[1]+l[1]) FROM lists) AS k FROM lists i1 GROUP BY j ORDER BY j;
 ----
+NULL	NULL
 {1}	9
 {2}	12
 {3}	15
 {NULL}	NULL
-NULL	NULL
 
 query
 SELECT (SELECT SUM(i1.l[1]*l[1]) FROM lists) FROM lists i1 ORDER BY l;
 ----
+NULL
 6
 12
 18
-NULL
 NULL
 
 # ORDER BY correlated subquery
 query
 SELECT l, SUM(i1.l[1]) FROM lists i1 GROUP BY l ORDER BY (SELECT SUM(i1.l[1])), l;
 ----
+NULL	NULL
+{NULL}	NULL
 {1}	1
 {2}	2
 {3}	3
-{NULL}	NULL
-NULL	NULL
 
 # LIMIT 0 on correlated subquery
 query
 SELECT l, SUM((SELECT SUM(l[1])*i1.l[1] FROM lists LIMIT 0)) AS k FROM lists i1 GROUP BY l ORDER BY l;
 ----
+NULL	NULL
 {1}	NULL
 {2}	NULL
 {3}	NULL
 {NULL}	NULL
-NULL	NULL
 
 # GROUP BY correlated subquery
 query
 SELECT (SELECT l[1]+i1.l[1] FROM lists WHERE l[1]=1) AS k, SUM(l[1]) AS j FROM lists i1 GROUP BY k ORDER BY 1;
 ----
+NULL	NULL
 2	1
 3	2
 4	3
-NULL	NULL
 
 # correlated subquery in WHERE
 query
@@ -263,8 +266,8 @@ SELECT SUM(l[1]) FROM lists i1 WHERE l[1]>(SELECT (SUM(l[1])+i1.l[1])/2 FROM lis
 query
 SELECT l, (SELECT MIN(l[1]) FROM lists WHERE l[1]=i1.l[1]) >= ALL(SELECT l[1] FROM lists WHERE l[1] IS NOT NULL) FROM lists i1 ORDER BY l;
 ----
+NULL	NULL
 {1}	f
 {2}	f
 {3}	t
 {NULL}	NULL
-NULL	NULL

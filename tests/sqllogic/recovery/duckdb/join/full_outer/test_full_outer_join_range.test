@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test range FULL OUTER JOIN
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER, j INTEGER)
 
 statement ok
@@ -19,8 +22,8 @@ INSERT INTO integers2 VALUES (1, 10)
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i<integers2.k ORDER BY 1, 2, 3, 4
 ----
-1	1	NULL	NULL
 NULL	NULL	1	10
+1	1	NULL	NULL
 
 # empty RHS
 query

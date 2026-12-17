@@ -43,6 +43,7 @@ struct PostgresTableInfo {
 	std::vector<std::string> postgres_names;
 	int64_t approx_num_pages = 0;
 	irs::containers::NodeHashMap<int64_t, idx_t> attnum_to_logical;
+	bool is_view = false;
 };
 
 class PostgresTableEntry : public TableCatalogEntry {
@@ -58,6 +59,10 @@ public:
 	TableFunction GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data) override;
 
 	TableStorageInfo GetStorageInfo(ClientContext &context) override;
+
+	bool IsView() const final {
+		return is_view;
+	}
 
 	void BindUpdateConstraints(Binder &binder, LogicalGet &get, LogicalProjection &proj, LogicalUpdate &update,
 	                           ClientContext &context) override;
@@ -79,6 +84,7 @@ public:
 	std::vector<std::string> postgres_names;
 	//! The approximate number of pages a table consumes in Postgres
 	std::atomic<int64_t> approx_num_pages;
+	bool is_view = false;
 };
 
 } // namespace duckdb

@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Test ORDER BY keyword (variable size sorting/payload columns)
 
+statement ok
+SET default_null_order='nulls_first';
+
 # first iteration runs externally, second runs normally
 loop i 0 2
 
@@ -64,6 +67,7 @@ INSERT INTO test1 VALUES ('2'), (NULL), ('3555555555552'), ('1'), ('355555555556
 query
 SELECT * FROM test1 ORDER BY s
 ----
+NULL
 1
 10
 2
@@ -71,7 +75,6 @@ SELECT * FROM test1 ORDER BY s
 3555555555552
 3555555555553
 355555555556
-NULL
 
 # sort on 10000 strings
 statement ok
@@ -152,30 +155,34 @@ insert into test5 values (3, 'ababa'), (1, 'babab'), (NULL, 'abbab'), (2, NULL);
 query
 select i, list(string_split(s, 'b')) from test5 group by i order by i;
 ----
+NULL	{{a,"",a,""}}
 1	{{"",a,a,""}}
 2	{NULL}
 3	{{a,a,a}}
-NULL	{{a,"",a,""}}
 
 query
 select i, struct_pack(i:=i, s:=s) from test5 order by i;
 ----
+NULL	(,abbab)
 1	(1,babab)
 2	(2,)
 3	(3,ababa)
-NULL	(,abbab)
 
 query
 select i, struct_pack(i:=i, s:=string_split(s, 'b')) from test5 order by i;
 ----
+NULL	(,"{a,"""",a,""""}")
 1	(1,"{"""",a,a,""""}")
 2	(2,)
 3	(3,"{a,a,a}")
-NULL	(,"{a,"""",a,""""}")
 
 query
 select i, struct_pack(i:=i, s:=UNNEST(string_split(s, 'b'))) from test5 order by i;
 ----
+NULL	(,a)
+NULL	(,"")
+NULL	(,a)
+NULL	(,"")
 1	(1,"")
 1	(1,a)
 1	(1,a)
@@ -183,34 +190,30 @@ select i, struct_pack(i:=i, s:=UNNEST(string_split(s, 'b'))) from test5 order by
 3	(3,a)
 3	(3,a)
 3	(3,a)
-NULL	(,a)
-NULL	(,"")
-NULL	(,a)
-NULL	(,"")
 
 query
 select i, struct_pack(i:=i, s:=list(s)) from test5 group by i order by i;
 ----
+NULL	(,{abbab})
 1	(1,{babab})
 2	(2,{NULL})
 3	(3,{ababa})
-NULL	(,{abbab})
 
 query
 select i, struct_pack(i:=i, s:=s) from test5 order by s;
 ----
+2	(2,)
 3	(3,ababa)
 NULL	(,abbab)
 1	(1,babab)
-2	(2,)
 
 query
 select i, struct_pack(i:=i, s:=list(string_split(s, 'b'))) from test5 group by i order by i;
 ----
+NULL	(,"{{a,"""",a,""""}}")
 1	(1,"{{"""",a,a,""""}}")
 2	(2,{NULL})
 3	(3,"{{a,a,a}}")
-NULL	(,"{{a,"""",a,""""}}")
 
 # sorting by a mix of variable size and constant size columns
 statement ok
@@ -385,26 +388,26 @@ insert into test8 values (3, 'aba'), (1, 'ccbcc'), (NULL, 'dbdbd'), (2, NULL);
 query
 select i, string_split(s, 'b') from test8 order by i;
 ----
+NULL	{d,d,d}
 1	{cc,cc}
 2	NULL
 3	{a,a}
-NULL	{d,d,d}
 
 query
 select i, list(s) from test8 group by i order by i;
 ----
+NULL	{dbdbd}
 1	{ccbcc}
 2	{NULL}
 3	{aba}
-NULL	{dbdbd}
 
 query
 select i, list(string_split(s, 'b')) from test8 group by i order by i;
 ----
+NULL	{{d,d,d}}
 1	{{cc,cc}}
 2	{NULL}
 3	{{a,a}}
-NULL	{{d,d,d}}
 
 # lists longer than STANDARD_VECTOR_SIZE
 # need single thread since order within list is otherwise undefined

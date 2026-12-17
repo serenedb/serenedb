@@ -60,7 +60,6 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 
 ## Literals and Identifiers
 
--   [Output columns of subqueries, CTEs and views that match in any case](../sql/identifiers-and-keywords.md#case-sensitivity-of-identifiers)
 -   [Underscores as digit separators in numeric literals](../sql/types/index.md#underscores-in-numeric-literals)
 
 ## Data Types

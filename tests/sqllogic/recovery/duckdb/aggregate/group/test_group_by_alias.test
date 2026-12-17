@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test aliases in group by/aggregation
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER)
 
 statement ok
@@ -40,45 +43,45 @@ SELECT i % 2 AS k, SUM(i) FROM integers WHERE i IS NOT NULL GROUP BY 42 HAVING i
 query
 SELECT i, i % 2 AS i, SUM(i) FROM integers GROUP BY i ORDER BY i, 3;
 ----
+NULL	NULL	NULL
 2	0	2
 1	1	1
 3	1	3
-NULL	NULL	NULL
 
 # changing the name of the alias makes it more explicit what should happen
 query
 SELECT i, i % 2 AS k, SUM(i) FROM integers GROUP BY i ORDER BY k, 3;
 ----
+NULL	NULL	NULL
 2	0	2
 1	1	1
 3	1	3
-NULL	NULL	NULL
 
 # this now orders by the actual grouping column
 query
 SELECT i, i % 2 AS k, SUM(i) FROM integers GROUP BY i ORDER BY i;
 ----
+NULL	NULL	NULL
 1	1	1
 2	0	2
 3	1	3
-NULL	NULL	NULL
 
 # we can use a GROUP BY alias in an aggregate
 query
 SELECT i % 2 AS k, SUM(k) FROM integers GROUP BY k ORDER BY ALL
 ----
+NULL	NULL
 0	0
 1	2
-NULL	NULL
 
 # also if it is one of the base columns
 query
 SELECT i, SUM(i) FROM integers GROUP BY i ORDER BY i
 ----
+NULL	NULL
 1	1
 2	2
 3	3
-NULL	NULL
 
 # ORDER on a non-grouping column
 # this query is refused by Postgres and MonetDB
@@ -91,7 +94,7 @@ SELECT (10-i) AS k, SUM(i) FROM integers GROUP BY k ORDER BY i;
 query
 SELECT (10-i) AS k, SUM(i) FROM integers GROUP BY k ORDER BY FIRST(i);
 ----
+NULL	NULL
 9	1
 8	2
 7	3
-NULL	NULL

@@ -440,7 +440,7 @@ IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context, const std:
 		auto source_id = source_columns[0].get().id;
 
 		auto direction = config.ResolveOrder(order.type);
-		auto null_order = config.ResolveNullOrder(direction, order.null_order);
+		auto null_order = config.ResolveNullOrder(context, direction, order.null_order);
 
 		IcebergSortOrderField field;
 		field.source_id = source_id;

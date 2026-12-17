@@ -417,7 +417,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	for (idx_t order_idx = 0; order_idx < window.OrderByMutable().size(); order_idx++) {
 		auto &order = window.OrderByMutable()[order_idx];
 		auto type = config.ResolveOrder(order.type);
-		auto null_order = config.ResolveNullOrder(type, order.null_order);
+		auto null_order = config.ResolveNullOrder(context, type, order.null_order);
 		result->OrderByMutable().emplace_back(type, null_order, std::move(bound_orders[order_idx]));
 	}
 
@@ -425,7 +425,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	for (idx_t order_idx = 0; order_idx < window.ArgOrdersMutable().size(); order_idx++) {
 		auto &order = window.ArgOrdersMutable()[order_idx];
 		auto type = config.ResolveOrder(order.type);
-		auto null_order = config.ResolveNullOrder(type, order.null_order);
+		auto null_order = config.ResolveNullOrder(context, type, order.null_order);
 		result->ArgOrdersMutable().emplace_back(type, null_order, std::move(bound_arg_orders[order_idx]));
 	}
 

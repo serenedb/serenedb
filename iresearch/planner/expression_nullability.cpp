@@ -207,11 +207,11 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 		std::unique_ptr<BaseStatistics> stats;
 		if (auto table = get.GetTable()) {
 			stats = table->GetStatistics(context, column_index.GetPrimaryIndex());
-		}
-		if (!stats && get.function.statistics_extended) {
+		} else if (get.function.statistics_extended) {
+			// a scan without a table (e.g. of files) knows the statistics of its columns itself
 			TableFunctionGetStatisticsInput input(get.bind_data.get(), column_index);
 			stats = get.function.statistics_extended(context, input);
-		} else if (!stats && get.function.statistics) {
+		} else if (get.function.statistics) {
 			stats = get.function.statistics(context, get.bind_data.get(), column_index.GetPrimaryIndex());
 		}
 		// unknown statistics must not count as proof of non-nullability

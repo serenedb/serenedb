@@ -22,8 +22,8 @@ SELECT count(*), sum(i) FROM read_parquet('${__TEST_DIR__}/readahead_without_wor
 ----
 10000	49995000
 
-query rowsort
-SELECT i FROM read_parquet('${__TEST_DIR__}/readahead_without_workers.parquet') LIMIT 3 OFFSET 6000
+query
+SELECT i FROM read_parquet('${__TEST_DIR__}/readahead_without_workers.parquet') ORDER BY i LIMIT 3 OFFSET 6000
 ----
 6000
 6001

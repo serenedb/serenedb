@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: MonetDB Test: null_matches_in_outer.Bug-6398.sql
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 create table "E" ("intCol" bigint, "stringCol" varchar);
 
 statement ok
@@ -33,7 +36,7 @@ insert into "I" values (null, 'this is not null')
 query
 select * from "E" left outer join "I" on "E"."intCol" = "I"."intCol" or ("E"."intCol" is null and  "I"."intCol" is null) ORDER BY 1;
 ----
+NULL	NULL	NULL	this is not null
 0	zero	NULL	NULL
 1	one	NULL	NULL
 2	two	2	due
-NULL	NULL	NULL	this is not null

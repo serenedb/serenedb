@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test conjunction statements that can be simplified
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER);
 
 statement ok
@@ -44,18 +47,18 @@ NULL
 query
 SELECT i FROM integers WHERE i=1 OR 1=1 ORDER BY i
 ----
+NULL
 1
 2
 3
-NULL
 
 query
 SELECT i FROM integers WHERE i=1 OR 1=0 OR 1=1 ORDER BY i
 ----
+NULL
 1
 2
 3
-NULL
 
 query
 SELECT i FROM integers WHERE (i=1 OR 1=0 OR i=1) AND (0=1 OR 1=0 OR 1=1) ORDER BY i
@@ -66,47 +69,47 @@ SELECT i FROM integers WHERE (i=1 OR 1=0 OR i=1) AND (0=1 OR 1=0 OR 1=1) ORDER B
 query
 SELECT (i=1 AND i>0) OR (i=1 AND i<3) FROM integers ORDER BY i
 ----
+NULL
 t
 f
 f
-NULL
 
 query
 SELECT (i=1) OR (i=1) FROM integers ORDER BY i
 ----
+NULL
 t
 f
 f
-NULL
 
 query
 SELECT (i=1) OR (i=1) OR (i=1) OR (i=1) OR (i=1) FROM integers ORDER BY i
 ----
+NULL
 t
 f
 f
-NULL
 
 query
 SELECT (i IS NULL AND i=1) OR (i IS NULL AND i<10) FROM integers ORDER BY i
 ----
-f
-f
-f
 NULL
+f
+f
+f
 
 query
 SELECT (i IS NOT NULL AND i>1) OR (i IS NOT NULL AND i<10) FROM integers ORDER BY i
 ----
-t
-t
-t
 f
+t
+t
+t
 
 query
 SELECT (i IS NULL AND (i+1) IS NULL) OR (i IS NULL AND (i+2) IS NULL) FROM integers ORDER BY i
 ----
-f
-f
-f
 t
+f
+f
+f

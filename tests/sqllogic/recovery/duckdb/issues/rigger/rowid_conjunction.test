@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: SQLancer bug that detected an error in using rowid in conjunctions
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE t0(c0 TINYINT);
 
 statement ok
@@ -20,7 +23,7 @@ ORDER BY 1
 query
 SELECT DISTINCT * FROM t0 ORDER BY 1
 ----
+NULL
 1
 2
 3
-NULL

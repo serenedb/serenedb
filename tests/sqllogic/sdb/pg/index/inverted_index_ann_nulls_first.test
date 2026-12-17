@@ -51,6 +51,9 @@ INSERT INTO annfc VALUES (1, [1, 0]), (2, NULL), (3, [0, 1]), (4, NULL), (5, [1,
 statement ok
 VACUUM (FLUSH_TABLE) annfc;
 
+statement ok
+SET SESSION default_null_order = 'NULLS_LAST_ON_ASC_FIRST_ON_DESC';
+
 query
 SELECT pk FROM (
   SELECT pk FROM annfc_idx ORDER BY cosine_similarity(emb, [1, 0]::FLOAT[2]) DESC LIMIT 2
@@ -59,3 +62,6 @@ SELECT pk FROM (
 pk
 2
 4
+
+statement ok
+RESET SESSION default_null_order;

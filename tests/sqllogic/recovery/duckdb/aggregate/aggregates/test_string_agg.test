@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Test STRING_AGG operator
 
+statement ok
+SET default_null_order='nulls_first';
+
 # test incorrect usage of STRING_AGG function
 
 statement error
@@ -125,7 +128,7 @@ SELECT STRING_AGG(g::VARCHAR, ',' ORDER BY CONCAT(x, y) ASC) FROM strings ORDER 
 query
 SELECT STRING_AGG(g::VARCHAR, ',' ORDER BY x, y) FROM strings ORDER BY 1
 ----
-1,1,2,2,3,4,4,4,2
+2,1,1,2,2,3,4,4,4
 
 # Two expressions with a different ORDER BY clause
 query

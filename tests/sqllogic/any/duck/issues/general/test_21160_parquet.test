@@ -57,7 +57,7 @@ SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY
 4
 5
 
-onlyif duckdb
+# ORDER BY DOUBLE DESC (NULLS LAST by default): non-null rows in descending order, then NULLs
 query
 SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY y DESC, id ASC LIMIT 10;
 ----
@@ -67,17 +67,6 @@ SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY
 1
 4
 5
-
-skipif duckdb
-query
-SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY y DESC, id ASC LIMIT 10;
-----
-1
-4
-5
-6
-2
-3
 
 # ORDER BY VARCHAR ASC (NULLS LAST by default): non-null rows in ascending order, then NULLs
 query
@@ -90,7 +79,7 @@ SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY
 4
 6
 
-onlyif duckdb
+# ORDER BY VARCHAR DESC (NULLS LAST by default): non-null rows in descending order, then NULLs
 query
 SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY x DESC, id ASC LIMIT 10;
 ----
@@ -100,17 +89,6 @@ SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY
 1
 4
 6
-
-skipif duckdb
-query
-SELECT id FROM read_parquet('${__TEST_DIR__}/test_21160_multi.parquet') ORDER BY x DESC, id ASC LIMIT 10;
-----
-1
-4
-6
-5
-2
-3
 
 # Explicit NULLS LAST - same as default
 query

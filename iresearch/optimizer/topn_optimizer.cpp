@@ -20,7 +20,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 
 #include <absl/algorithm/container.h>
@@ -291,7 +290,6 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContex
 	// found pushdown targets! generate dynamic filters
 	Value minimum_value = type.InternalType() == PhysicalType::VARCHAR ? Value("") : Value::MinimumValue(type);
 	auto filter_data = std::make_shared<DynamicFilterData>(comparison_type, std::move(minimum_value));
-	NotNullExpressionAnalyzer analyzer(context);
 
 	for (auto &target : pushdown_targets) {
 		auto &get = target.get;
@@ -311,8 +309,7 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContex
 
 		// create the actual dynamic filter
 		auto pushed_expr = CreateDynamicFilterExpression(filter_data, type, filter_input->Copy());
-		if (nulls_first &&
-		    !analyzer.IsNotNull(get, BoundColumnRefExpression(pushed_column.storage_type, col_binding))) {
+		if (nulls_first) {
 			// rows whose sort key evaluates to NULL must not be dropped by the filter: with
 			// NULLS FIRST they can be part of the top-N
 			auto or_filter = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);

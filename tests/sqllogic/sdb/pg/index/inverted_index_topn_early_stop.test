@@ -107,7 +107,7 @@ SET threads = 1
 
 
 query
-SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73727
@@ -129,7 +129,7 @@ id
 
 
 query
-SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 3 OFFSET 4;
+SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 3 OFFSET 4;
 ----
 id
 73699
@@ -147,7 +147,7 @@ NULL
 
 
 query
-SELECT id FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73000
@@ -159,7 +159,7 @@ id
 
 query
 SELECT count(*) AS n, count(ts) AS with_ts
-FROM (SELECT ts FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 80) x;
+FROM (SELECT ts FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 80) x;
 ----
 n	with_ts
 73	69
@@ -206,7 +206,7 @@ SET threads = 8
 
 
 query
-SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73727
@@ -228,7 +228,7 @@ id
 
 
 query
-SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 3 OFFSET 4;
+SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 3 OFFSET 4;
 ----
 id
 73699
@@ -246,7 +246,7 @@ NULL
 
 
 query
-SELECT id FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73000
@@ -258,7 +258,7 @@ id
 
 query
 SELECT count(*) AS n, count(ts) AS with_ts
-FROM (SELECT ts FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 80) x;
+FROM (SELECT ts FROM es_idx WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 80) x;
 ----
 n	with_ts
 73	69
@@ -305,7 +305,7 @@ SET threads = 1
 
 
 query
-SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73727
@@ -327,7 +327,7 @@ id
 
 
 query
-SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 3 OFFSET 4;
+SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 3 OFFSET 4;
 ----
 id
 73699
@@ -345,7 +345,7 @@ NULL
 
 
 query
-SELECT id FROM ess WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM ess WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73000
@@ -357,7 +357,7 @@ id
 
 query
 SELECT count(*) AS n, count(ts) AS with_ts
-FROM (SELECT ts FROM ess WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 80) x;
+FROM (SELECT ts FROM ess WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 80) x;
 ----
 n	with_ts
 73	69
@@ -404,7 +404,7 @@ SET threads = 8
 
 
 query
-SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73727
@@ -426,7 +426,7 @@ id
 
 
 query
-SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 3 OFFSET 4;
+SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 3 OFFSET 4;
 ----
 id
 73699
@@ -444,7 +444,7 @@ NULL
 
 
 query
-SELECT id FROM ess WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM ess WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73000
@@ -456,7 +456,7 @@ id
 
 query
 SELECT count(*) AS n, count(ts) AS with_ts
-FROM (SELECT ts FROM ess WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 80) x;
+FROM (SELECT ts FROM ess WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 80) x;
 ----
 n	with_ts
 73	69
@@ -499,7 +499,7 @@ r
 
 
 query
-SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73727
@@ -521,7 +521,7 @@ id
 
 
 query
-SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 3 OFFSET 4;
+SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 3 OFFSET 4;
 ----
 id
 73699
@@ -539,7 +539,7 @@ NULL
 
 
 query
-SELECT id FROM ess WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 5;
+SELECT id FROM ess WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 5;
 ----
 id
 73000
@@ -551,7 +551,7 @@ id
 
 query
 SELECT count(*) AS n, count(ts) AS with_ts
-FROM (SELECT ts FROM ess WHERE body @@ 'rare' ORDER BY ts DESC NULLS LAST LIMIT 80) x;
+FROM (SELECT ts FROM ess WHERE body @@ 'rare' ORDER BY ts DESC LIMIT 80) x;
 ----
 n	with_ts
 73	69
@@ -594,7 +594,7 @@ r
 
 
 query
-SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC NULLS LAST LIMIT 3 OFFSET 73728;
+SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 3 OFFSET 73728;
 ----
 id
 

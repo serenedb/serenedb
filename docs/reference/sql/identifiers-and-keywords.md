@@ -51,7 +51,6 @@ The names of tables, columns, schemas and other objects follow these rules:
 - An unquoted name folds to lowercase: `CREATE TABLE Customers` creates `customers`, and `FROM CUSTOMERS` finds it.
 - A quoted name keeps its case and matches only that spelling.
 - Folding changes only the ASCII letters `A` to `Z`.
-- Inside one query, the output columns of a subquery, a CTE or a view match regardless of case.
 
 A table created with a quoted name needs the quotes in every query:
 

@@ -333,6 +333,28 @@ void DefaultCollationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 }
 
 //===----------------------------------------------------------------------===//
+// Default Null Order
+//===----------------------------------------------------------------------===//
+void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
+	auto parameter = absl::AsciiStrToLower(input.ToString());
+
+	if (parameter == "nulls_first" || parameter == "nulls first" || parameter == "null first" || parameter == "first") {
+		input = Value("NULLS_FIRST");
+	} else if (parameter == "nulls_last" || parameter == "nulls last" || parameter == "null last" ||
+	           parameter == "last") {
+		input = Value("NULLS_LAST");
+	} else if (parameter == "nulls_first_on_asc_last_on_desc" || parameter == "sqlite" || parameter == "mysql") {
+		input = Value("NULLS_FIRST_ON_ASC_LAST_ON_DESC");
+	} else if (parameter == "nulls_last_on_asc_first_on_desc" || parameter == "postgres") {
+		input = Value("NULLS_LAST_ON_ASC_FIRST_ON_DESC");
+	} else {
+		throw ParserException("Unrecognized parameter for option NULL_ORDER \"%s\", expected either NULLS FIRST, NULLS "
+		                      "LAST, SQLite, MySQL or Postgres",
+		                      parameter);
+	}
+}
+
+//===----------------------------------------------------------------------===//
 // Default Secret Storage
 //===----------------------------------------------------------------------===//
 void DefaultSecretStorageSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {

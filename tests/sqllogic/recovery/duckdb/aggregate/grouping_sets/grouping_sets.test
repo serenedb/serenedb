@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test basic grouping sets
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 create table students (course VARCHAR, type VARCHAR);
 
 statement ok
@@ -31,20 +34,20 @@ select count(*) from students group by ();
 query
 select course, type, count(*) from students group by course, type order by 1, 2, 3;
 ----
+CS	NULL	2
 CS	Bachelor	2
 CS	PhD	1
-CS	NULL	2
-Math	Masters	1
 Math	NULL	1
+Math	Masters	1
 
 query
 select course, type, count(*) from students group by (course, type) order by 1, 2, 3;
 ----
+CS	NULL	2
 CS	Bachelor	2
 CS	PhD	1
-CS	NULL	2
-Math	Masters	1
 Math	NULL	1
+Math	Masters	1
 
 query
 select course, count(*) from students group by (), course, () ORDER BY 1;
@@ -61,8 +64,8 @@ select count(*), course, type
 ----
 1	NULL	Masters
 1	NULL	PhD
-2	Math	NULL
 2	NULL	Bachelor
+2	Math	NULL
 3	NULL	NULL
 5	CS	NULL
 
@@ -79,10 +82,10 @@ select count(*), course, type
 	order by 1, 2, 3;
 ----
 1	CS	PhD
-1	Math	Masters
 1	Math	NULL
-2	CS	Bachelor
+1	Math	Masters
 2	CS	NULL
+2	CS	Bachelor
 
 # combining grouping sets with non-grouping sets
 query
@@ -92,10 +95,10 @@ select count(*), course, type
 	order by 1, 2, 3;
 ----
 1	CS	PhD
-1	Math	Masters
 1	Math	NULL
-2	CS	Bachelor
+1	Math	Masters
 2	CS	NULL
+2	CS	Bachelor
 
 # with multiple grouping sets...
 query
@@ -105,10 +108,10 @@ select count(*), course, type
 	order by 1, 2, 3;
 ----
 1	CS	PhD
-1	Math	Masters
 1	Math	NULL
-2	CS	Bachelor
+1	Math	Masters
 2	CS	NULL
+2	CS	Bachelor
 2	Math	NULL
 5	CS	NULL
 
@@ -119,10 +122,10 @@ select count(*), course, type
 	order by 1, 2, 3;
 ----
 1	CS	PhD
-1	Math	Masters
 1	Math	NULL
-2	CS	Bachelor
+1	Math	Masters
 2	CS	NULL
+2	CS	Bachelor
 2	Math	NULL
 5	CS	NULL
 
@@ -137,8 +140,8 @@ select count(*), course, type
 ----
 1	NULL	Masters
 1	NULL	PhD
-2	Math	NULL
 2	NULL	Bachelor
+2	Math	NULL
 3	NULL	NULL
 5	CS	NULL
 
@@ -150,8 +153,8 @@ select count(*), course, type
 ----
 1	NULL	Masters
 1	NULL	PhD
-2	Math	NULL
 2	NULL	Bachelor
+2	Math	NULL
 3	NULL	NULL
 5	CS	NULL
 7	NULL	NULL
@@ -164,8 +167,8 @@ select count(*), course, type
 ----
 1	NULL	Masters
 1	NULL	PhD
-2	Math	NULL
 2	NULL	Bachelor
+2	Math	NULL
 3	NULL	NULL
 5	CS	NULL
 7	NULL	NULL
@@ -176,14 +179,14 @@ select count(*), course, type
         group by grouping sets(course, ()), grouping sets(type)
         order by 1, 2, 3;
 ----
-1	CS	PhD
-1	Math	Masters
-1	Math	NULL
 1	NULL	Masters
 1	NULL	PhD
-2	CS	Bachelor
-2	CS	NULL
+1	CS	PhD
+1	Math	NULL
+1	Math	Masters
 2	NULL	Bachelor
+2	CS	NULL
+2	CS	Bachelor
 3	NULL	NULL
 
 query
@@ -192,14 +195,14 @@ select count(*), course, type
         group by grouping sets(course, ()), type
         order by 1, 2, 3;
 ----
-1	CS	PhD
-1	Math	Masters
-1	Math	NULL
 1	NULL	Masters
 1	NULL	PhD
-2	CS	Bachelor
-2	CS	NULL
+1	CS	PhD
+1	Math	NULL
+1	Math	Masters
 2	NULL	Bachelor
+2	CS	NULL
+2	CS	Bachelor
 3	NULL	NULL
 
 query
@@ -208,14 +211,14 @@ select count(*), course, type
         group by grouping sets((course, type), (type))
         order by 1, 2, 3;
 ----
-1	CS	PhD
-1	Math	Masters
-1	Math	NULL
 1	NULL	Masters
 1	NULL	PhD
-2	CS	Bachelor
-2	CS	NULL
+1	CS	PhD
+1	Math	NULL
+1	Math	Masters
 2	NULL	Bachelor
+2	CS	NULL
+2	CS	Bachelor
 3	NULL	NULL
 
 # references to group ids by index
@@ -225,14 +228,14 @@ select count(*), course, type
         group by grouping sets((2, 3), (3))
         order by 1, 2, 3;
 ----
-1	CS	PhD
-1	Math	Masters
-1	Math	NULL
 1	NULL	Masters
 1	NULL	PhD
-2	CS	Bachelor
-2	CS	NULL
+1	CS	PhD
+1	Math	NULL
+1	Math	Masters
 2	NULL	Bachelor
+2	CS	NULL
+2	CS	Bachelor
 3	NULL	NULL
 
 query
@@ -241,14 +244,14 @@ select count(*), course AS crs, type AS tp
         group by grouping sets((crs, tp), (tp))
         order by 1, 2, 3;
 ----
-1	CS	PhD
-1	Math	Masters
-1	Math	NULL
 1	NULL	Masters
 1	NULL	PhD
-2	CS	Bachelor
-2	CS	NULL
+1	CS	PhD
+1	Math	NULL
+1	Math	Masters
 2	NULL	Bachelor
+2	CS	NULL
+2	CS	Bachelor
 3	NULL	NULL
 
 query
@@ -259,8 +262,8 @@ select count(*), course, type
 ----
 1	NULL	Masters
 1	NULL	PhD
-2	Math	NULL
 2	NULL	Bachelor
+2	Math	NULL
 3	NULL	NULL
 5	CS	NULL
 7	NULL	NULL

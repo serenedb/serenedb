@@ -160,6 +160,9 @@ public:
 	//! Returns the storage info of this table
 	virtual TableStorageInfo GetStorageInfo(ClientContext &context) = 0;
 	virtual std::string_view GetStorageLocation() const;
+	virtual bool IsView() const {
+		return false;
+	}
 
 	virtual void BindUpdateConstraints(Binder &binder, LogicalGet &get, LogicalProjection &proj, LogicalUpdate &update,
 	                                   ClientContext &context);

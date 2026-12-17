@@ -4,6 +4,9 @@ control comparemode duckdb
 
 # description: Test update behavior with multiple updaters and NULL values
 
+statement ok
+SET default_null_order='nulls_first';
+
 # this test contains five query connections (con1, con2, con3, con4, con5)
 # and one updating connection (updater)
 # create a table, filled with 3 values (1), (2), (3)

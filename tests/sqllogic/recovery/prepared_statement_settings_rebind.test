@@ -50,25 +50,27 @@ statement ok
 INSERT INTO pssr_order VALUES (1, 'B'), (NULL, 'a')
 
 statement ok
-PREPARE pssr_overflow AS SELECT x + 2147483647 AS y FROM pssr_order WHERE x IS NOT NULL
-
-statement error
-EXECUTE pssr_overflow
-----
-db error: ERROR: Overflow in addition of INT32 (1 + 2147483647)!
-
-
-statement ok
-SET integer_overflow = 'wrap'
+PREPARE pssr_nulls AS SELECT x FROM pssr_order ORDER BY x
 
 query
-EXECUTE pssr_overflow
+EXECUTE pssr_nulls
 ----
-y
--2147483648
+x
+1
+NULL
 
 statement ok
-RESET integer_overflow
+SET default_null_order = 'nulls_first'
+
+query
+EXECUTE pssr_nulls
+----
+x
+NULL
+1
+
+statement ok
+RESET default_null_order
 
 statement ok
 PREPARE pssr_collation AS SELECT s FROM pssr_order ORDER BY s

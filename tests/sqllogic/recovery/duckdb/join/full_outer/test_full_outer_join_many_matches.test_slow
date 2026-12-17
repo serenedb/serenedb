@@ -6,6 +6,9 @@ hash-threshold 2
 # description: Test FULL OUTER JOIN with many matches
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers AS SELECT a i, 1 j FROM generate_series(0, 1999, 1) t1(a);
 
 statement ok
@@ -20,7 +23,7 @@ SELECT COUNT(*) FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k ORDER BY 1, 2, 3, 4
 ----
-16000 values hashing to 5d0b407c9e1b12ed7b4b0d6351964002
+16000 values hashing to 8b9eab043624ff470b00a981c1d588d9
 
 # range join
 query
@@ -31,7 +34,7 @@ SELECT COUNT(*) FROM integers FULL OUTER JOIN integers2 ON integers.j>integers2.
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.j>integers2.l ORDER BY 1, 2, 3, 4
 ----
-16000 values hashing to 5d0b407c9e1b12ed7b4b0d6351964002
+16000 values hashing to 8b9eab043624ff470b00a981c1d588d9
 
 # inequality join
 query
@@ -42,7 +45,7 @@ SELECT COUNT(*) FROM integers FULL OUTER JOIN integers2 ON integers.j+1<>integer
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.j+1<>integers2.l ORDER BY 1, 2, 3, 4
 ----
-16000 values hashing to 5d0b407c9e1b12ed7b4b0d6351964002
+16000 values hashing to 8b9eab043624ff470b00a981c1d588d9
 
 # complex join condition
 query
@@ -53,4 +56,4 @@ SELECT COUNT(*) FROM integers FULL OUTER JOIN integers2 ON integers.j+integers2.
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.j+integers2.l<>3 ORDER BY 1, 2, 3, 4
 ----
-16000 values hashing to 5d0b407c9e1b12ed7b4b0d6351964002
+16000 values hashing to 8b9eab043624ff470b00a981c1d588d9

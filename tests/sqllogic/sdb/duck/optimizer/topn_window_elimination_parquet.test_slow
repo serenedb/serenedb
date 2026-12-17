@@ -62,30 +62,30 @@ SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_orde
 
 # min/max and nulls
 query
-EXPLAIN SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order} NULLS LAST) as rn, grp FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
+EXPLAIN SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order}) as rn, grp FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
 ----
 logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
 
 statement ok
-SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order} NULLS LAST) as rn, grp FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
+SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order}) as rn, grp FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
 
 # arg_min/max, no struct_pack and nulls
 query
-EXPLAIN SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order} NULLS LAST) as rn, grp, a FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
+EXPLAIN SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order}) as rn, grp, a FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
 ----
 logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
 
 statement ok
-SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order} NULLS LAST) as rn, grp, a FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
+SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order}) as rn, grp, a FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
 
 # arg_min/max with struct_pack and nulls
 query
-EXPLAIN SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order} NULLS LAST) as rn, grp, a, b FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
+EXPLAIN SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order}) as rn, grp, a, b FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
 ----
 logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
 
 statement ok
-SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order} NULLS LAST) as rn, grp, a, b FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
+SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ${sort_order}) as rn, grp, a, b FROM read_parquet('${__TEST_DIR__}/tbl_with_null.parquet') QUALIFY rn <= ${topn}) ORDER BY ALL
 
 # window function with join and one-sided projections
 query

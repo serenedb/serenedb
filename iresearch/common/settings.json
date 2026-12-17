@@ -189,6 +189,18 @@
         "context": "user"
     },
     {
+        "name": "default_null_order",
+        "description": "The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).",
+        "type": "ENUM<DefaultOrderByNullType>",
+        "default_value": "NULLS_LAST",
+        "default_scope": "global",
+        "custom_implementation": [
+            "set"
+        ],
+        "rebind": true,
+        "context": "user"
+    },
+    {
         "name": "default_secret_storage",
         "description": "Allows switching the default storage for secrets.",
         "type": "VARCHAR",

@@ -988,7 +988,7 @@ For a list that is not nested and holds at least one non-`NULL` element, `string
 
 `list_sort` sorts the elements of a list from smallest to largest or the other way round, and lets you choose whether `NULL` values go first or last. It compares values, nested ones included, exactly as `ORDER BY` does.
 
-Without extra arguments, the order is `ASC NULLS LAST`: smallest value first, `NULL` values at the end. `NULL` values go where `ORDER BY` puts them, as described under [`NULL` order modifier](../select/index.md#null-order-modifier).
+Without extra arguments, the order is `ASC NULLS LAST`: smallest value first, `NULL` values at the end. The setting `default_null_order` changes the default `NULL` order, as described under [`NULL` order modifier](../select/index.md#null-order-modifier).
 
 `list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`.
 
@@ -996,7 +996,7 @@ With no optional arguments, both defaults apply:
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/example_029" />
 
-With a direction only, `NULL` values go last with `'ASC'` and first with `'DESC'`:
+With a direction only, `NULL` values follow the `default_null_order` setting:
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/example_031" />
 
@@ -1006,7 +1006,7 @@ With a direction and a `NULL` order:
 
 `list_reverse_sort` takes one optional argument, the place of `NULL` values: `'NULLS FIRST'` or `'NULLS LAST'`.
 
-With the default `NULL` order, `NULL` values go first, where `ORDER BY ... DESC` puts them:
+With the default `NULL` order:
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/example_035" />
 

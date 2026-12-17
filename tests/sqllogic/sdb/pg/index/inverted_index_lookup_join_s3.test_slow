@@ -77,7 +77,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM read_csv('s3://${MINIO_BUCKET}/${__DATABA
 QUERY PLAN
 LOOKUP_JOIN (est=3) Key: file_index, file_offset
   TOP_N (est=3) Top: 3; Order By: n DESC
-    READ_CSV (est=8608) Function: READ_CSV; Projections: n; Column Filter: optional: ((n IS NULL) OR Dynamic Filter (n > ?))
+    READ_CSV (est=8608) Function: READ_CSV; Projections: n; Column Filter: optional: Dynamic Filter (n > ?)
   READ_CSV (est=3) Function: READ_CSV; Projections: id, title, body, note
 
 query
@@ -103,7 +103,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM read_json('s3://${MINIO_BUCKET}/${__DATAB
 QUERY PLAN
 LOOKUP_JOIN (est=3) Key: file_index, file_offset
   TOP_N (est=3) Top: 3; Order By: n DESC
-    READ_JSON (est=3019) Function: READ_JSON; Projections: n; Column Filter: optional: ((n IS NULL) OR Dynamic Filter (n > ?))
+    READ_JSON (est=3019) Function: READ_JSON; Projections: n; Column Filter: optional: Dynamic Filter (n > ?)
   READ_JSON (est=3) Function: READ_JSON; Projections: id, title, body, note
 
 query

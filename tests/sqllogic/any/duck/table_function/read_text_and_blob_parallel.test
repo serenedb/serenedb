@@ -77,14 +77,14 @@ rb_par_f120.txt	content-120
 
 query
 SELECT parse_filename(filename) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt')
-WHERE content LIKE '%xxx%' LIMIT 3;
+WHERE content LIKE '%xxx%' ORDER BY filename LIMIT 3;
 ----
 rb_par_f103.txt
 rb_par_f104.txt
 rb_par_f108.txt
 
 query
-SELECT parse_filename(filename), trim(content, chr(10)) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt') LIMIT 2 OFFSET 3;
+SELECT parse_filename(filename), trim(content, chr(10)) FROM read_text('${__TEST_DIR__}/rb_par_f*.txt') ORDER BY filename LIMIT 2 OFFSET 3;
 ----
 rb_par_f103.txt	content-103xxx
 rb_par_f104.txt	content-104xxxx

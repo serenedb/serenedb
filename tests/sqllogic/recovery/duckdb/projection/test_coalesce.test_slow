@@ -6,6 +6,9 @@ control substitution on
 
 # description: Test COALESCE expression
 
+statement ok
+SET default_null_order='nulls_first';
+
 foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double DECIMAL(4,0) DECIMAL(9,0) DECIMAL(18,0) DECIMAL(38,0)
 
 statement ok

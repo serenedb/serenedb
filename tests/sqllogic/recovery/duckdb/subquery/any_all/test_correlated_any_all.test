@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test correlated ANY/ALL subqueries
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER)
 
 statement ok
@@ -13,26 +16,26 @@ INSERT INTO integers VALUES (1), (2), (3), (NULL)
 query
 SELECT i=ANY(SELECT i FROM integers WHERE i=i1.i) FROM integers i1 ORDER BY i;
 ----
-t
-t
-t
 f
+t
+t
+t
 
 query
 SELECT i>ALL(SELECT (i+i1.i-1)/2 FROM integers WHERE i IS NOT NULL) FROM integers i1 ORDER BY i;
 ----
+NULL
 f
 f
 t
-NULL
 
 query
 SELECT i=ALL(SELECT i FROM integers WHERE i<>i1.i) FROM integers i1 ORDER BY i;
 ----
-f
-f
-f
 t
+f
+f
+f
 
 # correlated ANY/ALL
 query
@@ -74,18 +77,18 @@ t
 query
 SELECT i=ANY(SELECT i FROM integers WHERE i=i1.i) FROM integers i1 ORDER BY i;
 ----
-t
-t
-t
 f
+t
+t
+t
 
 query
 SELECT i<>ALL(SELECT i FROM integers WHERE i=i1.i) FROM integers i1 ORDER BY i;
 ----
-f
-f
-f
 t
+f
+f
+f
 
 query
 SELECT i<>ANY(SELECT i FROM integers WHERE i=i1.i) FROM integers i1 ORDER BY i;
@@ -98,10 +101,10 @@ f
 query
 SELECT i=ALL(SELECT i FROM integers WHERE i<>i1.i) FROM integers i1 ORDER BY i;
 ----
-f
-f
-f
 t
+f
+f
+f
 
 query
 SELECT i=ANY(SELECT i FROM integers WHERE i<>i1.i) FROM integers i1 ORDER BY i;
@@ -115,33 +118,33 @@ query
 SELECT i>ANY(SELECT i FROM integers WHERE i<>i1.i) FROM integers i1 ORDER BY i;
 ----
 f
-t
-t
 f
+t
+t
 
 query
 SELECT i>ALL(SELECT (i+i1.i-1)/2 FROM integers) FROM integers i1 ORDER BY i;
 ----
-f
-f
 NULL
+f
+f
 NULL
 
 query
 SELECT i>ALL(SELECT (i+i1.i-1)/2 FROM integers WHERE i IS NOT NULL) FROM integers i1 ORDER BY i;
 ----
+NULL
 f
 f
 t
-NULL
 
 query
 SELECT i=ANY(SELECT i FROM integers WHERE i=i1.i OR i IS NULL) FROM integers i1 ORDER BY i;
 ----
-t
-t
-t
 NULL
+t
+t
+t
 
 query
 SELECT i=ALL(SELECT i FROM integers WHERE i=i1.i OR i IS NULL) FROM integers i1 ORDER BY i;

@@ -6,6 +6,9 @@ control substitution on
 # description: Test aggregates that can trigger a perfect HT
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 PRAGMA perfect_ht_threshold=20;
 
 foreach type INTEGER UINTEGER BIGINT UBIGINT
@@ -25,19 +28,19 @@ INSERT INTO timeseries VALUES (1996, 10), (1997, 12), (1996, 20), (2001, 30), (N
 query
 SELECT year, SUM(val), COUNT(val), COUNT(*) FROM timeseries GROUP BY year ORDER BY year;
 ----
+NULL	1	1	1
 1996	30	2	3
 1997	12	1	1
 2001	30	1	1
-NULL	1	1	1
 
 # use aggregates with destructors
 query
 SELECT year, LIST(val), STRING_AGG(val::VARCHAR, ',') FROM timeseries GROUP BY year ORDER BY year;
 ----
+NULL	{1}	1
 1996	{10,20,NULL}	10,20
 1997	{12}	12
 2001	{30}	30
-NULL	{1}	1
 
 endloop
 

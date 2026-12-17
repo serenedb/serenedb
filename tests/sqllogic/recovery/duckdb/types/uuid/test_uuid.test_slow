@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test UUID type
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE IF NOT EXISTS uuid (u uuid);
 
 statement ok
@@ -71,6 +74,8 @@ SELECT uuid '47183823-2574-4bfd-b411-99ed177d3e4';
 query
 SELECT u FROM uuid ORDER BY u;
 ----
+NULL
+NULL
 00000000-0000-0000-0000-000000000000
 00000000-0000-0000-0000-000000000001
 00000000-0000-0000-8000-000000000001
@@ -89,13 +94,13 @@ SELECT u FROM uuid ORDER BY u;
 a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 ffffffff-ffff-ffff-ffff-ffffffffffff
-NULL
-NULL
 
 # need to convert to varchar to sort by the string format
 query
 SELECT u FROM uuid ORDER BY u::varchar;
 ----
+NULL
+NULL
 00000000-0000-0000-0000-000000000000
 00000000-0000-0000-0000-000000000001
 00000000-0000-0000-8000-000000000001
@@ -114,8 +119,6 @@ SELECT u FROM uuid ORDER BY u::varchar;
 a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 ffffffff-ffff-ffff-ffff-ffffffffffff
-NULL
-NULL
 
 query
 SELECT MIN(u) FROM uuid;

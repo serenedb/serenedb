@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test table macros with GROUP BY, HAVING
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE car_pool (
   -- define columns (name / type / default value / nullable)
   id           DECIMAL      ,

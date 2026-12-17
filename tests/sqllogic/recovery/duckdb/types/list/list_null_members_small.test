@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: LIST comparison semantics with NULLs
 
+statement ok
+SET default_null_order='nulls_first';
+
 # Integer lists with NULLs in various positions
 statement ok
 CREATE VIEW list_int AS

@@ -43,7 +43,7 @@ SELECT * FROM (FROM integers ORDER BY i) JOIN (SELECT MAX(i) AS max_i FROM integ
 
 # top-n
 query
-SELECT * FROM (FROM integers ORDER BY i DESC NULLS LAST LIMIT 10) JOIN (SELECT MAX(i) AS max_i FROM integers) ON i=max_i
+SELECT * FROM (FROM integers ORDER BY i DESC LIMIT 10) JOIN (SELECT MAX(i) AS max_i FROM integers) ON i=max_i
 ----
 999	999
 

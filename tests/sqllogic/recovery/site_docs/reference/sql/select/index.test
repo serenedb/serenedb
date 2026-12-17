@@ -118,27 +118,13 @@ FROM stacked_data;
 
 # DOCS_TEST_BODY
 
-query
-SELECT x
-FROM (VALUES (1), (NULL), (2)) AS t(x)
-ORDER BY x DESC;
-----
-x
-NULL
-2
-1
-
-query
-SELECT x
-FROM (VALUES (1), (NULL), (2)) AS t(x)
-ORDER BY x NULLS FIRST;
-----
-x
-NULL
-1
-2
+statement ok
+SET default_null_order = 'NULLS_FIRST';
 
 # DOCS_TEST: orderby_003
+
+statement ok
+RESET default_null_order;
 
 # DOCS_TEST_BODY
 

@@ -3,11 +3,14 @@ control comparemode duckdb
 
 # description: Test aggregations on strings
 
+statement ok
+SET default_null_order='nulls_first';
+
 query
 SELECT NULL as a, NULL as b, NULL as c, NULL as d, 1 as id UNION SELECT 'Кирилл' as a, 'Müller' as b, '我是谁' as c, 'ASCII' as d, 2 as id ORDER BY 1
 ----
-Кирилл	Müller	我是谁	ASCII	2
 NULL	NULL	NULL	NULL	1
+Кирилл	Müller	我是谁	ASCII	2
 
 statement ok
 CREATE TABLE test (a INTEGER, s VARCHAR);
@@ -32,9 +35,9 @@ SELECT a, COUNT(*), COUNT(s) FROM test GROUP BY a ORDER BY a;
 query
 SELECT s, SUM(a) FROM test GROUP BY s ORDER BY s;
 ----
+NULL	11
 hello	11
 world	12
-NULL	11
 
 # distinct aggregations ons tring
 statement ok

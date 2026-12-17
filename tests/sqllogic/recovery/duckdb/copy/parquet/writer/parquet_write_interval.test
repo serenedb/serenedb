@@ -6,6 +6,9 @@ control substitution on
 # description: Parquet interval round trip
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE IF NOT EXISTS intervals (i interval);
 
 statement ok
@@ -22,11 +25,11 @@ COPY intervals TO '${__TEST_DIR__}/intervals.parquet'
 query
 SELECT * FROM '${__TEST_DIR__}/intervals.parquet' ORDER BY 1
 ----
+NULL
 00:00:00
 00:00:01
 1 day
 1 mon
-NULL
 
 statement error
 COPY (SELECT -interval '1 day') TO '${__TEST_DIR__}/intervals.parquet'

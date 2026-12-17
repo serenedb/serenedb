@@ -6,6 +6,9 @@ control substitution on
 # description: Parquet UUID round trip
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE IF NOT EXISTS uuid (u uuid);
 
 statement ok
@@ -38,6 +41,8 @@ COPY uuid TO '${__TEST_DIR__}/uuid.parquet'
 query
 SELECT * FROM '${__TEST_DIR__}/uuid.parquet' ORDER BY 1
 ----
+NULL
+NULL
 00000000-0000-0000-0000-000000000000
 00000000-0000-0000-0000-000000000001
 00000000-0000-0000-8000-000000000001
@@ -57,8 +62,6 @@ SELECT * FROM '${__TEST_DIR__}/uuid.parquet' ORDER BY 1
 a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 ffffffff-ffff-ffff-ffff-ffffffffffff
-NULL
-NULL
 
 query
 SELECT stats_min, stats_max, stats_min_value, stats_max_value FROM parquet_metadata('${__TEST_DIR__}/uuid.parquet')

@@ -5,6 +5,9 @@ control substitution on
 
 # description: Test QUANTILE_CONT aggregate
 
+statement ok
+SET default_null_order='nulls_first';
+
 # Get around 1% approximately equal for R
 statement ok
 create table quantile as select range r, random() from range(0,1000000,100) union all values (NULL, 0.1), (NULL, 0.5), (NULL, 0.9) order by 2;
@@ -72,6 +75,7 @@ endloop
 query
 SELECT mod(r,1000) as g, quantile_cont(r, 0.25) FROM quantile GROUP BY 1 ORDER BY 1
 ----
+NULL	NULL
 0	249750
 100	249850
 200	249950
@@ -82,7 +86,6 @@ SELECT mod(r,1000) as g, quantile_cont(r, 0.25) FROM quantile GROUP BY 1 ORDER B
 700	250450
 800	250550
 900	250650
-NULL	NULL
 
 # temporal types
 query
@@ -199,6 +202,7 @@ SELECT quantile_cont(r, 0.25), quantile_cont(r, 0.5), quantile_cont(r, 0.75) fro
 query
 SELECT mod(r,1000) as g, quantile_cont(r, 0.25) FROM quantile GROUP BY 1 ORDER BY 1
 ----
+NULL	NULL
 0	249750
 100	249850
 200	249950
@@ -209,7 +213,6 @@ SELECT mod(r,1000) as g, quantile_cont(r, 0.25) FROM quantile GROUP BY 1 ORDER B
 700	250450
 800	250550
 900	250650
-NULL	NULL
 
 # constant input
 query

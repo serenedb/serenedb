@@ -1,5 +1,5 @@
 statement ok
-SET SESSION default_collation = 'nocase';
+SET SESSION default_null_order = 'nulls_first';
 
 
 statement ok
@@ -7,10 +7,12 @@ RESET ALL;
 
 
 query
-SELECT 'a' = 'A' AS same;
+SELECT x FROM (VALUES (1), (NULL), (2)) t(x) ORDER BY x;
 ----
-same
-f
+x
+1
+2
+NULL
 
 
 statement ok
@@ -63,7 +65,7 @@ CREATE ROLE rasv_alias LOGIN PASSWORD 'rasv';
 
 
 statement ok
-ALTER ROLE rasv_alias SET default_collation = 'nocase';
+ALTER ROLE rasv_alias SET default_null_order = 'nulls_first';
 
 
 statement ok
@@ -72,7 +74,7 @@ ALTER ROLE rasv_alias SET max_streaming_buffer_size = '1MB';
 
 connection rasv user=rasv_alias password=rasv
 statement ok
-SET SESSION default_collation = 'noaccent';
+SET SESSION default_null_order = 'nulls_last';
 
 
 connection rasv user=rasv_alias password=rasv
@@ -82,10 +84,12 @@ RESET ALL;
 
 connection rasv user=rasv_alias password=rasv
 query
-SELECT 'a' = 'A' AS same;
+SELECT x FROM (VALUES (1), (NULL), (2)) t(x) ORDER BY x;
 ----
-same
-t
+x
+NULL
+1
+2
 
 
 connection rasv user=rasv_alias password=rasv

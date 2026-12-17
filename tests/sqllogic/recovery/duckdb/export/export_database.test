@@ -6,6 +6,9 @@ control substitution on
 
 # description: Test export database
 
+statement ok
+SET default_null_order='nulls_first';
+
 statement error
 EXPORT DATABASE '' (FORMAT X!);
 ----

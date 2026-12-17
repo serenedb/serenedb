@@ -107,7 +107,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement ok
-ALTER ROLE esp_vedernikoff SET integer_overflow = 'wrap';
+ALTER ROLE esp_vedernikoff SET default_null_order = 'nulls_first';
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
@@ -321,7 +321,7 @@ SET explain_output = 'all';
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement ok
-SET SESSION default_collation = 'nocase';
+SET SESSION default_null_order = 'nulls_first';
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
@@ -373,6 +373,7 @@ compaction_max_segments_bytes
 createrole_self_grant
 DateStyle
 default_collation
+default_null_order
 default_table_access_method
 default_tablespace
 default_transaction_isolation

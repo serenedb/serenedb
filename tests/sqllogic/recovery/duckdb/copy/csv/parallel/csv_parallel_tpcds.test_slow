@@ -35,6 +35,9 @@ select count (*) from (SELECT * FROM ${tpcds_tbl}_og EXCEPT SELECT * FROM ${tpcd
 
 endloop
 
+statement ok
+PRAGMA default_null_order='NULLS LAST'
+
 # check table counts
 query
 SELECT COUNT(*) FROM call_center

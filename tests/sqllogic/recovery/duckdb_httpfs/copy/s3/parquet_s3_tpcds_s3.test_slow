@@ -27,6 +27,11 @@ statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
 # override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# answers are generated from postgres
+# hence check with NULLS LAST flag
+statement ok
+PRAGMA default_null_order='NULLS LAST'
+
 statement ok
 SET enable_http_metadata_cache=true;
 

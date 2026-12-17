@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test LIMIT keyword {% | PERCENT}
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE test (a INTEGER, b INTEGER);
 
 statement ok
@@ -229,10 +232,10 @@ SELECT STRUCT_PACK(a := 42, b := 43)
 query
 SELECT e, STRUCT_PACK(e) FROM struct_data ORDER BY e LIMIT 60%
 ----
+NULL	()
 1	(1)
 2	(2)
 3	(3)
-4	(4)
 
 # LIMIT % of NULL
 statement ok

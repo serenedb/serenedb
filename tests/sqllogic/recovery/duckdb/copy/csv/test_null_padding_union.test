@@ -6,6 +6,9 @@ control substitution on
 # description: Test CSV with null padding and union by name
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 create view v as
 SELECT a, b, c, d
 FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/null_padding/*.csv', UNION_BY_NAME=TRUE, sample_size = 1, null_padding = 1)
@@ -21,9 +24,9 @@ select * from v limit 10;
 1	2	3	NULL
 1	2	3	NULL
 1	2	3	NULL
-1	2	3	NULL
-1	2	3	NULL
-1	2	3	NULL
+1	2	NULL	NULL
+1	NULL	NULL	NULL
+NULL	NULL	NULL	1
 
 query
 select count(*) from v where a is null

@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test join with nested types in the payload
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(fk INTEGER)
 
 statement ok
@@ -23,22 +26,22 @@ CREATE VIEW intlists AS SELECT * FROM (VALUES
 query
 SELECT DISTINCT * FROM intlists ORDER BY ALL
 ----
+NULL	{13}
 1	{1}
 2	{NULL}
 3	{}
 4	{2,3}
 5	{9,10,11}
-NULL	{13}
 
 query
 SELECT pk, p FROM intlists ORDER BY pk;
 ----
+NULL	{13}
 1	{1}
 2	{NULL}
 3	{}
 4	{2,3}
 5	{9,10,11}
-NULL	{13}
 
 query
 SELECT fk, pk, p FROM integers, intlists WHERE fk = pk ORDER BY ALL
@@ -51,11 +54,11 @@ SELECT fk, pk, p FROM integers, intlists WHERE fk = pk ORDER BY ALL
 query
 SELECT fk, pk, p FROM integers LEFT OUTER JOIN intlists ON integers.fk=intlists.pk ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	{1}
 2	2	{NULL}
 3	3	{}
 5	5	{9,10,11}
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p
@@ -69,22 +72,22 @@ ORDER BY ALL
 query
 SELECT fk, pk, p FROM intlists RIGHT OUTER JOIN integers ON integers.fk=intlists.pk ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	{1}
 2	2	{NULL}
 3	3	{}
 5	5	{9,10,11}
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p FROM integers FULL OUTER JOIN intlists ON integers.fk=intlists.pk ORDER BY ALL
 ----
+NULL	NULL	NULL
+NULL	NULL	{13}
+NULL	4	{2,3}
 1	1	{1}
 2	2	{NULL}
 3	3	{}
 5	5	{9,10,11}
-NULL	4	{2,3}
-NULL	NULL	{13}
-NULL	NULL	NULL
 
 # Payload is LIST<VARCHAR>
 statement ok
@@ -100,12 +103,12 @@ CREATE VIEW strlists AS SELECT * FROM (VALUES
 query
 SELECT DISTINCT * FROM strlists ORDER BY ALL
 ----
+NULL	{"Somateria mollissima"}
 1	{a}
 2	{NULL}
 3	{}
 4	{"Branta Canadensis",c}
 5	{i,j,k}
-NULL	{"Somateria mollissima"}
 
 query
 SELECT fk, pk, p FROM integers, strlists WHERE fk = pk ORDER BY fk
@@ -118,11 +121,11 @@ SELECT fk, pk, p FROM integers, strlists WHERE fk = pk ORDER BY fk
 query
 SELECT fk, pk, p FROM integers LEFT OUTER JOIN strlists ON integers.fk=strlists.pk ORDER BY fk
 ----
+NULL	NULL	NULL
 1	1	{a}
 2	2	{NULL}
 3	3	{}
 5	5	{i,j,k}
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p
@@ -136,22 +139,22 @@ ORDER BY fk
 query
 SELECT fk, pk, p FROM strlists RIGHT OUTER JOIN integers ON integers.fk=strlists.pk ORDER BY fk
 ----
+NULL	NULL	NULL
 1	1	{a}
 2	2	{NULL}
 3	3	{}
 5	5	{i,j,k}
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p FROM integers FULL OUTER JOIN strlists ON integers.fk=strlists.pk ORDER BY ALL
 ----
+NULL	NULL	NULL
+NULL	NULL	{"Somateria mollissima"}
+NULL	4	{"Branta Canadensis",c}
 1	1	{a}
 2	2	{NULL}
 3	3	{}
 5	5	{i,j,k}
-NULL	4	{"Branta Canadensis",c}
-NULL	NULL	{"Somateria mollissima"}
-NULL	NULL	NULL
 
 # Payload is STRUCT<x: INTEGER, y: VARCHAR>
 statement ok
@@ -167,22 +170,22 @@ CREATE VIEW structs AS SELECT * FROM (VALUES
 query
 SELECT DISTINCT * FROM structs ORDER BY ALL
 ----
+NULL	(13,"Somateria mollissima")
 1	(1,a)
 2	(,)
 3	(0,"")
 4	(2,c)
 5	(9,i)
-NULL	(13,"Somateria mollissima")
 
 query
 SELECT pk, p FROM structs ORDER BY pk;
 ----
+NULL	(13,"Somateria mollissima")
 1	(1,a)
 2	(,)
 3	(0,"")
 4	(2,c)
 5	(9,i)
-NULL	(13,"Somateria mollissima")
 
 query
 SELECT fk, pk, p FROM integers, structs WHERE fk = pk ORDER BY ALL
@@ -195,11 +198,11 @@ SELECT fk, pk, p FROM integers, structs WHERE fk = pk ORDER BY ALL
 query
 SELECT fk, pk, p FROM integers LEFT OUTER JOIN structs ON integers.fk=structs.pk ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	(1,a)
 2	2	(,)
 3	3	(0,"")
 5	5	(9,i)
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p
@@ -213,22 +216,22 @@ ORDER BY ALL
 query
 SELECT fk, pk, p FROM structs RIGHT OUTER JOIN integers ON integers.fk=structs.pk ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	(1,a)
 2	2	(,)
 3	3	(0,"")
 5	5	(9,i)
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p FROM integers FULL OUTER JOIN structs ON integers.fk=structs.pk ORDER BY ALL
 ----
+NULL	NULL	NULL
+NULL	NULL	(13,"Somateria mollissima")
+NULL	4	(2,c)
 1	1	(1,a)
 2	2	(,)
 3	3	(0,"")
 5	5	(9,i)
-NULL	4	(2,c)
-NULL	NULL	(13,"Somateria mollissima")
-NULL	NULL	NULL
 
 # Payload is STRUCT<x: LIST<INTEGER>, y: LIST<VARCHAR> >
 statement ok
@@ -244,12 +247,12 @@ CREATE VIEW struct_lint_lstr AS SELECT * FROM (VALUES
 query
 SELECT DISTINCT * FROM struct_lint_lstr ORDER BY ALL
 ----
+NULL	({13},"{""Somateria mollissima""}")
 1	({1},{a})
 2	({NULL},{NULL})
 3	({},{})
 4	("{2,3}","{""Branta Canadensis"",c}")
 5	("{9,10,11}","{i,j,k}")
-NULL	({13},"{""Somateria mollissima""}")
 
 query
 SELECT fk, pk, p FROM integers, struct_lint_lstr WHERE fk = pk ORDER BY ALL
@@ -264,11 +267,11 @@ SELECT fk, pk, p
 FROM integers LEFT OUTER JOIN struct_lint_lstr ON integers.fk=struct_lint_lstr.pk
 ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	({1},{a})
 2	2	({NULL},{NULL})
 3	3	({},{})
 5	5	("{9,10,11}","{i,j,k}")
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p
@@ -284,24 +287,24 @@ SELECT fk, pk, p
 FROM struct_lint_lstr RIGHT OUTER JOIN integers ON integers.fk=struct_lint_lstr.pk
 ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	({1},{a})
 2	2	({NULL},{NULL})
 3	3	({},{})
 5	5	("{9,10,11}","{i,j,k}")
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p
 FROM integers FULL OUTER JOIN struct_lint_lstr ON integers.fk=struct_lint_lstr.pk
 ORDER BY ALL
 ----
+NULL	NULL	NULL
+NULL	NULL	({13},"{""Somateria mollissima""}")
+NULL	4	("{2,3}","{""Branta Canadensis"",c}")
 1	1	({1},{a})
 2	2	({NULL},{NULL})
 3	3	({},{})
 5	5	("{9,10,11}","{i,j,k}")
-NULL	4	("{2,3}","{""Branta Canadensis"",c}")
-NULL	NULL	({13},"{""Somateria mollissima""}")
-NULL	NULL	NULL
 
 # Payload is STRUCT<x: LIST<STRUCT<l4: LIST<INT>, i4 INT> >, y: LIST<VARCHAR> >.
 statement ok
@@ -317,12 +320,12 @@ CREATE VIEW r2l3r4l5i4i2l3v AS SELECT * FROM (VALUES
 query
 SELECT DISTINCT * FROM r2l3r4l5i4i2l3v ORDER BY ALL
 ----
+NULL	("{""({62},47)""}","{""Somateria mollissima""}")
 1	("{""({51},41)""}",{a})
 2	({NULL},{NULL})
 3	({},{})
 4	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")
 5	("{""({56},44)"",""(\\\\""{57,58}\\\\"",45)"",""(\\\\""{59,60,61}\\\\"",46)""}","{i,j,k}")
-NULL	("{""({62},47)""}","{""Somateria mollissima""}")
 
 query
 SELECT fk, pk, p FROM integers, r2l3r4l5i4i2l3v WHERE fk = pk ORDER BY ALL
@@ -337,11 +340,11 @@ SELECT fk, pk, p
 FROM integers LEFT OUTER JOIN r2l3r4l5i4i2l3v ON integers.fk=r2l3r4l5i4i2l3v.pk
 ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	("{""({51},41)""}",{a})
 2	2	({NULL},{NULL})
 3	3	({},{})
 5	5	("{""({56},44)"",""(\\\\""{57,58}\\\\"",45)"",""(\\\\""{59,60,61}\\\\"",46)""}","{i,j,k}")
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p
@@ -357,24 +360,24 @@ SELECT fk, pk, p
 FROM r2l3r4l5i4i2l3v RIGHT OUTER JOIN integers ON integers.fk=r2l3r4l5i4i2l3v.pk
 ORDER BY ALL
 ----
+NULL	NULL	NULL
 1	1	("{""({51},41)""}",{a})
 2	2	({NULL},{NULL})
 3	3	({},{})
 5	5	("{""({56},44)"",""(\\\\""{57,58}\\\\"",45)"",""(\\\\""{59,60,61}\\\\"",46)""}","{i,j,k}")
-NULL	NULL	NULL
 
 query
 SELECT fk, pk, p
 FROM integers FULL OUTER JOIN r2l3r4l5i4i2l3v ON integers.fk=r2l3r4l5i4i2l3v.pk
 ORDER BY ALL
 ----
+NULL	NULL	NULL
+NULL	NULL	("{""({62},47)""}","{""Somateria mollissima""}")
+NULL	4	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")
 1	1	("{""({51},41)""}",{a})
 2	2	({NULL},{NULL})
 3	3	({},{})
 5	5	("{""({56},44)"",""(\\\\""{57,58}\\\\"",45)"",""(\\\\""{59,60,61}\\\\"",46)""}","{i,j,k}")
-NULL	4	("{""(\\\\""{52,53}\\\\"",42)"",""(\\\\""{54,55}\\\\"",43)""}","{""Branta Canadensis"",c}")
-NULL	NULL	("{""({62},47)""}","{""Somateria mollissima""}")
-NULL	NULL	NULL
 
 # Payload is LIST<INTEGER[2000]>
 statement ok
@@ -398,7 +401,7 @@ hash-threshold 11
 query
 SELECT DISTINCT * FROM longlists ORDER BY ALL
 ----
-12 values hashing to d242d11c2aa2ad363f2b5fed98eb8e9a
+12 values hashing to 6ed3f1a5b7eb595d57083d74ce4a51df
 
 hash-threshold 0
 
@@ -407,7 +410,7 @@ hash-threshold 11
 query
 SELECT pk, p FROM longlists ORDER BY pk;
 ----
-12 values hashing to d242d11c2aa2ad363f2b5fed98eb8e9a
+12 values hashing to 6ed3f1a5b7eb595d57083d74ce4a51df
 
 hash-threshold 0
 
@@ -425,7 +428,7 @@ hash-threshold 14
 query
 SELECT fk, pk, p FROM integers LEFT OUTER JOIN longlists ON integers.fk=longlists.pk ORDER BY ALL
 ----
-15 values hashing to 45af68d1e77f1d6d342065e7ed91ac00
+15 values hashing to e7e8557f5d71ca6b20614e6cd6c35bbf
 
 hash-threshold 0
 
@@ -443,7 +446,7 @@ hash-threshold 14
 query
 SELECT fk, pk, p FROM longlists RIGHT OUTER JOIN integers ON integers.fk=longlists.pk ORDER BY ALL
 ----
-15 values hashing to 45af68d1e77f1d6d342065e7ed91ac00
+15 values hashing to e7e8557f5d71ca6b20614e6cd6c35bbf
 
 hash-threshold 0
 
@@ -452,7 +455,7 @@ hash-threshold 20
 query
 SELECT fk, pk, p FROM integers FULL OUTER JOIN longlists ON integers.fk=longlists.pk ORDER BY ALL
 ----
-21 values hashing to b25478788cb14be8bc1259aa7301f914
+21 values hashing to 397312e04f9a44a70a2672865240afb0
 
 hash-threshold 0
 

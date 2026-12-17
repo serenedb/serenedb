@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Test lateral join
 
+statement ok
+SET default_null_order='nulls_first';
+
 query
 select (select MIN(val) from unnest((select a)) t(val)) from (select ARRAY[1, 2, 3, NULL]) t(a);
 ----
@@ -67,9 +70,9 @@ select * from (select [42, 43, 44] union all select [45, NULL, 46]) t(a), (selec
 {42,43,44}	42
 {42,43,44}	43
 {42,43,44}	44
+{45,NULL,46}	NULL
 {45,NULL,46}	45
 {45,NULL,46}	46
-{45,NULL,46}	NULL
 
 query
 select sum(b) from (select [42, 43, 44] union all select [45, NULL, 46]) t(a), (select unnest(t.a)) t2(b);

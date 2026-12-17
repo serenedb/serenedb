@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Lateral join with aggregates
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER);
 
 statement ok
@@ -21,7 +24,7 @@ SELECT * FROM integers, LATERAL (SELECT SUM(i)) t(sum);
 query
 SELECT * FROM integers i1, LATERAL (SELECT SUM(i + i1.i) FROM integers) t(sum) ORDER BY i;
 ----
+NULL	NULL
 1	9
 2	12
 3	15
-NULL	NULL

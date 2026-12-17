@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test FULL OUTER JOIN
 
 statement ok
+SET default_null_order='nulls_first';
+
+statement ok
 CREATE TABLE integers(i INTEGER, j INTEGER)
 
 statement ok
@@ -19,26 +22,26 @@ INSERT INTO integers2 VALUES (1, 10), (2, 20)
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k ORDER BY i
 ----
+NULL	NULL	2	20
 1	1	1	10
 3	3	NULL	NULL
-NULL	NULL	2	20
 
 # equality join with additional non-equality predicate
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN integers2 ON integers.i=integers2.k AND integers.j > integers2.l ORDER BY 1, 2, 3, 4
 ----
-1	1	NULL	NULL
-3	3	NULL	NULL
 NULL	NULL	1	10
 NULL	NULL	2	20
+1	1	NULL	NULL
+3	3	NULL	NULL
 
 # equality join with varchar values
 query
 SELECT i, j, k, l FROM integers FULL OUTER JOIN (SELECT k, l::VARCHAR AS l FROM integers2) integers2 ON integers.i=integers2.k ORDER BY 1, 2, 3, 4
 ----
+NULL	NULL	2	20
 1	1	1	10
 3	3	NULL	NULL
-NULL	NULL	2	20
 
 # empty RHS
 query

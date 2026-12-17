@@ -291,10 +291,6 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(std::un
 	std::map<idx_t, idx_t> group_projection_idxs;
 	auto aggregate_payload = GenerateAggregatePayload(new_bindings, window, group_projection_idxs);
 	auto params = ExtractOptimizerParameters(window, filter, new_bindings, aggregate_payload);
-	if (params.key_can_be_null &&
-	    window.expressions[0]->Cast<BoundWindowExpression>().OrderBy()[0].null_order == OrderByNullType::NULLS_FIRST) {
-		return op;
-	}
 
 	std::unique_ptr<LogicalOperator> late_mat_lhs = nullptr;
 	if (params.payload_type == TopNPayloadType::STRUCT_PACK) {
@@ -667,8 +663,7 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator &op) {
 	    window_expr.OrderBy()[0].type != OrderType::ASCENDING) {
 		return false;
 	}
-	if (window_expr.OrderBy()[0].null_order != OrderByNullType::NULLS_LAST &&
-	    window_expr.OrderBy()[0].null_order != OrderByNullType::NULLS_FIRST) {
+	if (window_expr.OrderBy()[0].null_order != OrderByNullType::NULLS_LAST) {
 		return false;
 	}
 
@@ -904,26 +899,24 @@ TopNWindowElimination::ExtractOptimizerParameters(const LogicalWindow &window, c
 	params.partition_count = window_expr.Partitions().size();
 	params.order_type = window_expr.OrderBy()[0].type;
 
-	const auto references_can_be_null = [&] {
-		const bool result = absl::c_any_of(column_references, [&](const auto &column_ref) {
-			const auto &column_stats = stats->find(column_ref.first);
-			return column_stats == stats->end() || column_stats->second->CanHaveNull();
-		});
-		column_references.clear();
-		return result;
-	};
 	VisitExpression(&window_expr.OrderByMutable()[0].expression);
+	if (params.payload_type == TopNPayloadType::SINGLE_COLUMN && !aggregate_payload.empty()) {
+		VisitExpression(&aggregate_payload[0]);
+	}
+	for (const auto &column_ref : column_references) {
+		const auto &column_stats = stats->find(column_ref.first);
+		if (column_stats == stats->end() || column_stats->second->CanHaveNull()) {
+			params.can_be_null = true;
+			break;
+		}
+	}
 	// A compound ORDER BY expression (NULLIF, arithmetic, cast, ...) can produce NULLs even when its input
 	// columns are non-null. Only a direct column reference inherits the column's known nullability, so treat a
 	// non-column-reference as potentially null to keep the nulls-last aggregate variant.
-	params.key_can_be_null =
-	    references_can_be_null() ||
-	    window_expr.OrderBy()[0].expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF;
-	params.can_be_null = params.key_can_be_null;
-	if (params.payload_type == TopNPayloadType::SINGLE_COLUMN && !aggregate_payload.empty()) {
-		VisitExpression(&aggregate_payload[0]);
-		params.can_be_null = references_can_be_null() || params.can_be_null;
+	if (window_expr.OrderBy()[0].expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		params.can_be_null = true;
 	}
+	column_references.clear();
 
 	return params;
 }

@@ -102,17 +102,13 @@ struct Edge {
   Part part;
   duckdb::Identifier name;
   duckdb::DependencyDependentFlags flags;
-  // Keeps the catalog of a dependent in another database open while the edge
-  // lives: the temporary catalog of a session that ends closes with it.
-  std::shared_ptr<const duckdb::DatabasePin> pin;
 };
 
-std::shared_ptr<const duckdb::DatabasePin> Hold(duckdb::DatabasePin& pinned) {
-  if (!pinned) {
-    return nullptr;
-  }
-  return std::make_shared<const duckdb::DatabasePin>(std::move(pinned));
-}
+// The pins of the dependents a walk found in other databases. Its edges point
+// into those databases' catalogs, so the caller keeps the pins for as long as
+// it uses the edges: a session that ends meanwhile frees its temporary catalog
+// only after that.
+using Pins = std::vector<duckdb::DatabasePin>;
 
 Part PartOf(duckdb::AlterTableType alter) {
   switch (alter) {
@@ -210,14 +206,14 @@ std::string DescribeDependent(duckdb::ClientContext& context,
 void ForEachDependent(
   duckdb::CatalogTransaction transaction, BaseCatalog& catalog,
   duckdb::idx_t subject,
-  absl::FunctionRef<void(duckdb::CatalogEntry&, duckdb::DatabasePin&)>
+  absl::FunctionRef<void(duckdb::CatalogEntry&, duckdb::DatabasePin)>
     callback) {
   catalog.Oids().ForEachDependent(
     transaction, subject,
-    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin& pinned) {
+    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin pinned) {
       if (member.oid != subject &&
           member.type != duckdb::CatalogType::SCHEMA_ENTRY) {
-        callback(member, pinned);
+        callback(member, std::move(pinned));
       }
     });
 }
@@ -230,7 +226,7 @@ bool OwnedBy(const duckdb::CatalogEntry& entry, duckdb::idx_t owner) {
 }
 
 std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
-                                   duckdb::CatalogEntry& subject) {
+                                   duckdb::CatalogEntry& subject, Pins& pins) {
   std::vector<Edge> direct;
   if (subject.type == duckdb::CatalogType::SCHEMA_ENTRY) {
     subject.Cast<Schema>().ScanMembers(
@@ -249,11 +245,11 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
       irs::containers::FlatHashSet<duckdb::idx_t> seen;
       database->GetCatalog().Cast<BaseCatalog>().Oids().ForEachForeignDependent(
         transaction,
-        [&](duckdb::CatalogEntry& member, duckdb::DatabasePin& pinned) {
+        [&](duckdb::CatalogEntry& member, duckdb::DatabasePin pinned) {
           if (!seen.insert(member.oid).second) {
             return;
           }
-          const auto pin = Hold(pinned);
+          pins.push_back(std::move(pinned));
           std::vector<Edge> parts;
           bool whole = !DependsInParts(member);
           for (const auto& dependency :
@@ -271,12 +267,12 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
               if (absl::c_none_of(parts, [&](const Edge& edge) {
                     return edge.part == kind && edge.name == part.name;
                   })) {
-                parts.push_back({&member, &subject, kind, part.name, {}, pin});
+                parts.push_back({&member, &subject, kind, part.name});
               }
             }
           }
           if (whole || parts.empty()) {
-            direct.push_back({&member, &subject, Part::Whole, {}, {}, pin});
+            direct.push_back({&member, &subject, Part::Whole, {}});
             return;
           }
           direct.insert(direct.end(), parts.begin(), parts.end());
@@ -287,11 +283,13 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
   auto& catalog = subject.ParentCatalog().Cast<BaseCatalog>();
   ForEachDependent(
     transaction, catalog, subject.oid,
-    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin& pinned) {
-      const auto pin = Hold(pinned);
+    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin pinned) {
+      if (pinned) {
+        pins.push_back(std::move(pinned));
+      }
       if (member.type == duckdb::CatalogType::INDEX_ENTRY &&
           member.Cast<duckdb::IndexCatalogEntry>().table_oid == subject.oid) {
-        direct.push_back({&member, &subject, Part::Owned, {}, {}, pin});
+        direct.push_back({&member, &subject, Part::Owned, {}});
         return;
       }
       const bool own_trigger =
@@ -306,18 +304,18 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
         if (own_trigger || (dependency.owned_by &&
                             member.type != duckdb::CatalogType::TABLE_ENTRY)) {
           direct.push_back(
-            {&member, &subject, Part::Owned, {}, dependency.flags, pin});
+            {&member, &subject, Part::Owned, {}, dependency.flags});
           continue;
         }
         if (!DependsInParts(member) ||
             (dependency.subdependencies.empty() && !dependency.owned_by)) {
           direct.push_back(
-            {&member, &subject, Part::Whole, {}, dependency.flags, pin});
+            {&member, &subject, Part::Whole, {}, dependency.flags});
           continue;
         }
         for (const auto& part : dependency.subdependencies) {
           direct.push_back({&member, &subject, PartOf(part.alter), part.name,
-                            dependency.flags, pin});
+                            dependency.flags});
         }
       }
     });
@@ -340,7 +338,7 @@ class Closure {
 
  private:
   void Visit(duckdb::CatalogEntry& subject) {
-    for (auto& edge : DirectDependents(_transaction, subject)) {
+    for (auto& edge : DirectDependents(_transaction, subject, _pins)) {
       if (edge.part == Part::Owned &&
           edge.dependent->type == duckdb::CatalogType::TRIGGER_ENTRY) {
         continue;
@@ -362,16 +360,12 @@ class Closure {
       }
       Visit(*edge.dependent);
       drops.push_back(edge.dependent);
-      if (edge.pin) {
-        _pins.push_back(edge.pin);
-      }
     }
   }
 
   duckdb::CatalogTransaction _transaction;
   irs::containers::FlatHashSet<duckdb::idx_t> _seen;
-  // drops holds no edges, so the pins of its entries are kept here
-  std::vector<std::shared_ptr<const duckdb::DatabasePin>> _pins;
+  Pins _pins;
 };
 
 enum class Kind : uint8_t {
@@ -1223,7 +1217,8 @@ void Follow(duckdb::CatalogTransaction transaction,
   if (!kind) {
     return;
   }
-  for (const auto& edge : DirectDependents(transaction, subject)) {
+  Pins pins;
+  for (const auto& edge : DirectDependents(transaction, subject, pins)) {
     Rewrite(transaction, edge, *kind, new_schema, new_name, false, defaults);
   }
 }
@@ -1396,7 +1391,8 @@ void ScanSubjects(duckdb::CatalogTransaction transaction,
 void ScanDependents(duckdb::CatalogTransaction transaction,
                     duckdb::CatalogEntry& subject, EdgeVisitor visit) {
   irs::containers::FlatHashSet<duckdb::idx_t> seen;
-  for (const auto& edge : DirectDependents(transaction, subject)) {
+  Pins pins;
+  for (const auto& edge : DirectDependents(transaction, subject, pins)) {
     if (!seen.insert(edge.dependent->oid).second) {
       continue;
     }
@@ -1479,7 +1475,7 @@ duckdb::catalog_entry_vector_t OwnedEntries(
   auto& catalog =
     owner.Cast<duckdb::StandardEntry>().catalog.Cast<BaseCatalog>();
   ForEachDependent(transaction, catalog, owner.oid,
-                   [&](duckdb::CatalogEntry& member, duckdb::DatabasePin&) {
+                   [&](duckdb::CatalogEntry& member, duckdb::DatabasePin) {
                      if (member.type != duckdb::CatalogType::TABLE_ENTRY &&
                          OwnedBy(member, owner.oid)) {
                        owned.emplace_back(member);
@@ -1575,7 +1571,8 @@ void FollowRename(duckdb::CatalogTransaction transaction,
                   const duckdb::Identifier& new_name,
                   std::vector<PendingDefault>& defaults) {
   const bool rewrites = KindOf(entry.type).has_value();
-  const auto edges = DirectDependents(transaction, entry);
+  Pins pins;
+  const auto edges = DirectDependents(transaction, entry, pins);
   RefuseUnfollowable(transaction, entry, edges, {}, rewrites);
   if (rewrites) {
     Follow(transaction, entry, entry.ParentSchema(transaction).name, new_name,
@@ -1589,7 +1586,8 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       std::span<const duckdb::idx_t> moving,
                       std::vector<PendingDefault>& defaults) {
   const auto kind = KindOf(entry.type);
-  const auto edges = DirectDependents(transaction, entry);
+  Pins pins;
+  const auto edges = DirectDependents(transaction, entry, pins);
   RefuseUnfollowable(transaction, entry, edges, moving, kind.has_value());
   if (!kind) {
     return;
@@ -1665,7 +1663,8 @@ void FollowReferences(duckdb::CatalogTransaction transaction,
     }
   };
   irs::containers::FlatHashSet<duckdb::idx_t> seen;
-  for (const auto& edge : DirectDependents(transaction, table)) {
+  Pins pins;
+  for (const auto& edge : DirectDependents(transaction, table, pins)) {
     if (edge.part == Part::Constraint &&
         edge.dependent->type == duckdb::CatalogType::TABLE_ENTRY &&
         seen.insert(edge.dependent->oid).second) {
@@ -1682,7 +1681,8 @@ void FollowReferencedColumnRename(duckdb::CatalogTransaction transaction,
   const duckdb::IdentifierEquality equals{
     table.ParentCatalog().IsCaseSensitive()};
   irs::containers::FlatHashSet<duckdb::idx_t> seen;
-  for (const auto& edge : DirectDependents(transaction, table)) {
+  Pins pins;
+  for (const auto& edge : DirectDependents(transaction, table, pins)) {
     auto& referencing = *edge.dependent;
     if (edge.part != Part::Constraint ||
         referencing.type != duckdb::CatalogType::TABLE_ENTRY ||
@@ -1738,7 +1738,7 @@ bool ReferencedByForeignKey(duckdb::CatalogTransaction transaction,
   bool referenced = false;
   table.catalog.Cast<BaseCatalog>().Oids().ForEachDependent(
     transaction, table.oid,
-    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin&) {
+    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin) {
       if (referenced || member.type != duckdb::CatalogType::TABLE_ENTRY ||
           member.oid == table.oid) {
         return;
@@ -1761,7 +1761,8 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
                         const duckdb::Identifier& old_column,
                         const duckdb::Identifier& new_column) {
   irs::containers::FlatHashSet<duckdb::idx_t> seen;
-  for (const auto& edge : DirectDependents(transaction, table)) {
+  Pins pins;
+  for (const auto& edge : DirectDependents(transaction, table, pins)) {
     auto& dependent = *edge.dependent;
     if (!seen.insert(dependent.oid).second) {
       continue;
@@ -1872,13 +1873,14 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
                        std::span<const duckdb::LogicalIndex> columns,
                        bool cascade) {
   std::vector<duckdb::CatalogEntry*> readers;
+  Pins pins;
   std::vector<std::string> lines;
   irs::containers::FlatHashSet<duckdb::idx_t> hidden;
   auto& context = transaction.GetContext();
   for (const auto column : columns) {
     const auto& name = table.GetColumns().GetColumn(column).Name();
     irs::containers::FlatHashSet<duckdb::idx_t> seen;
-    for (const auto& edge : DirectDependents(transaction, table)) {
+    for (const auto& edge : DirectDependents(transaction, table, pins)) {
       auto& dependent = *edge.dependent;
       if (!seen.insert(dependent.oid).second) {
         continue;
@@ -2022,7 +2024,8 @@ bool IsNested(duckdb::CatalogTransaction transaction,
 void CollectNamingDependents(duckdb::CatalogTransaction transaction,
                              duckdb::CatalogEntry& subject,
                              NamingDependents& dependents) {
-  for (const auto& edge : DirectDependents(transaction, subject)) {
+  Pins pins;
+  for (const auto& edge : DirectDependents(transaction, subject, pins)) {
     if ((edge.part != Part::Owned ||
          edge.dependent->type == duckdb::CatalogType::TRIGGER_ENTRY) &&
         dependents.seen.insert(edge.dependent->oid).second) {

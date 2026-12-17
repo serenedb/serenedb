@@ -96,38 +96,63 @@ TEST(DatabaseDetach, AnInstanceClosesADatabaseAfterTheCollectorUnpinsIt) {
   closer.join();
 }
 
-TEST(DatabaseDetach, ADropKeepsTheTemporaryCatalogsItWalksOpen) {
-  constexpr std::string_view kWalked = "drop_dependents_walked";
-  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  auto admin = irs::Runtime::Get().CreateConnection();
-  auto created = admin->Query("CREATE DATABASE walked");
-  ASSERT_FALSE(created->HasError()) << created->GetError();
-  auto session = irs::Runtime::Get().CreateConnection();
-  for (const auto* sql : {"USE walked", "CREATE TABLE t (a INTEGER)",
-                          "CREATE TEMP VIEW v AS SELECT a FROM t"}) {
-    auto result = session->Query(sql);
-    ASSERT_FALSE(result->HasError()) << sql << ": " << result->GetError();
+constexpr std::string_view kWalked = "drop_dependents_walked";
+
+// Runs statement on admin and ends session while the statement is parked right
+// after the walk of its DropDependents, which reached the session's temporary
+// view. The session's temporary catalog stays open until the statement goes on.
+std::unique_ptr<duckdb::QueryResult> EndDuringWalk(
+  duckdb::Connection& admin, const std::string& statement,
+  std::unique_ptr<duckdb::Connection> session) {
+  const std::weak_ptr<duckdb::AttachedDatabase> temporary =
+    duckdb::ClientData::Get(*session->context).temporary_objects;
+  std::unique_ptr<duckdb::QueryResult> result;
+  std::thread runner{[&] {
+    result = admin.Query(statement);
+    duckdb::FaultPoints::Disarm(kWalked);
+  }};
+  duckdb::FaultPoints::WaitWhileArmed(kWalked);
+  const bool parked =
+    duckdb::FaultPoints::Armed(absl::StrCat(kWalked, ":parked"));
+  if (parked) {
+    session.reset();
+    EXPECT_FALSE(temporary.expired()) << statement;
+    duckdb::FaultPoints::Arm(absl::StrCat(kWalked, ":release"));
   }
+  runner.join();
+  EXPECT_TRUE(parked) << statement << ": " << result->GetError();
+  return result;
+}
+
+// A session of another database has a temporary view on a table of the
+// database the statement changes: DROP DATABASE does not wait for it.
+std::unique_ptr<duckdb::Connection> ViewOn(std::string_view database) {
+  auto session = irs::Runtime::Get().CreateConnection();
+  for (const auto& sql : {absl::StrCat("CREATE DATABASE ", database),
+                          absl::StrCat("CREATE TABLE ", database,
+                                       ".public.t (a INTEGER, b INTEGER)"),
+                          absl::StrCat("CREATE TEMP VIEW v AS SELECT a FROM ",
+                                       database, ".public.t")}) {
+    auto result = session->Query(sql);
+    EXPECT_FALSE(result->HasError()) << sql << ": " << result->GetError();
+    if (result->HasError()) {
+      return nullptr;
+    }
+  }
+  return session;
+}
+
+TEST(DatabaseDetach, ADropKeepsTheTemporaryCatalogsItWalksOpen) {
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto session = ViewOn("walked");
+  ASSERT_TRUE(session);
   const std::weak_ptr<duckdb::AttachedDatabase> temporary =
     duckdb::ClientData::Get(*session->context).temporary_objects;
   if (!duckdb::FaultPoints::Arm(kWalked)) {
     GTEST_SKIP() << "this build has no fault injection";
   }
-  std::unique_ptr<duckdb::QueryResult> drop;
-  std::thread dropper{[&] {
-    drop = admin->Query("DROP DATABASE walked");
-    duckdb::FaultPoints::Disarm(kWalked);
-  }};
-  duckdb::FaultPoints::WaitWhileArmed(kWalked);
-  const bool walked =
-    duckdb::FaultPoints::Armed(absl::StrCat(kWalked, ":parked"));
-  if (walked) {
-    session.reset();
-    EXPECT_FALSE(temporary.expired());
-    duckdb::FaultPoints::Arm(absl::StrCat(kWalked, ":release"));
-  }
-  dropper.join();
-  ASSERT_TRUE(walked) << drop->GetError();
+  auto admin = irs::Runtime::Get().CreateConnection();
+  auto drop = EndDuringWalk(*admin, "DROP DATABASE walked", std::move(session));
   ASSERT_TRUE(drop->HasError());
   EXPECT_NE(drop->GetError().find("other objects depend on it"),
             std::string::npos)
@@ -135,6 +160,22 @@ TEST(DatabaseDetach, ADropKeepsTheTemporaryCatalogsItWalksOpen) {
   EXPECT_TRUE(temporary.expired());
   auto again = admin->Query("DROP DATABASE walked");
   EXPECT_FALSE(again->HasError()) << again->GetError();
+}
+
+TEST(DatabaseDetach, ADropColumnKeepsTheTemporaryCatalogsOfItsReadersOpen) {
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto session = ViewOn("cascaded");
+  ASSERT_TRUE(session);
+  if (!duckdb::FaultPoints::Arm(kWalked)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  auto admin = irs::Runtime::Get().CreateConnection();
+  auto alter =
+    EndDuringWalk(*admin, "ALTER TABLE cascaded.public.t DROP COLUMN a CASCADE",
+                  std::move(session));
+  EXPECT_FALSE(alter->HasError()) << alter->GetError();
+  auto drop = admin->Query("DROP DATABASE cascaded");
+  EXPECT_FALSE(drop->HasError()) << drop->GetError();
 }
 
 }  // namespace

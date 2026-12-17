@@ -353,7 +353,7 @@ void BaseCatalog::ScanIndexes(
   absl::FunctionRef<void(duckdb::IndexCatalogEntry&)> callback) {
   _oids.ForEachDependent(
     GetCatalogTransaction(context), table.oid,
-    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin&) {
+    [&](duckdb::CatalogEntry& member, duckdb::DatabasePin) {
       if (member.type == duckdb::CatalogType::INDEX_ENTRY &&
           member.Cast<duckdb::IndexCatalogEntry>().table_oid == table.oid) {
         callback(member.Cast<duckdb::IndexCatalogEntry>());

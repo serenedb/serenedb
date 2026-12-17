@@ -37,6 +37,7 @@ class ApproxQuery : public QueryBuilderImpl<ApproxQuery> {
     SDB_ASSERT(!_approx->Scores());
     _estimate_matches = _approx->EstimateMatches();
     _postings = _approx->Postings();
+    _leaves = _approx->Leaves();
   }
 
   const QueryBuilder& Approx() const noexcept { return *_approx; }

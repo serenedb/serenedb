@@ -231,6 +231,10 @@ class Filter {
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
+  virtual irs::field_id FieldId() const noexcept {
+    return irs::field_limits::invalid();
+  }
+
   using ChildVisitor = absl::FunctionRef<void(Filter::ptr&, bool negated)>;
 
   virtual void VisitChildren(ChildVisitor) {}
@@ -313,6 +317,7 @@ class FilterWithField : public FilterWithOptions<Options> {
   using options_type = typename FilterWithOptions<Options>::options_type;
   using FilterType = typename options_type::FilterType;
 
+  irs::field_id FieldId() const noexcept final { return _field_id; }
   irs::field_id field_id() const noexcept { return _field_id; }
   irs::field_id* mutable_field_id() noexcept { return &_field_id; }
   DictRef dict() const noexcept { return _dict; }

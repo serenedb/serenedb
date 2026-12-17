@@ -312,28 +312,24 @@ QueryProfile::QueryProfile(std::span<const Filter* const> filters, bool nested)
   _nested = nested;
 }
 
+void QueryProfile::RecordNode(uint32_t id, const QueryBuilder& query,
+                              uint64_t ticks) noexcept {
+  auto& node = _nodes[id];
+  node.ticks.fetch_add(ticks, std::memory_order_relaxed);
+  node.segments.fetch_add(1, std::memory_order_relaxed);
+  if (!QueryBuilder::IsEmpty(query)) {
+    node.terms.fetch_add(query.Leaves(), std::memory_order_relaxed);
+    node.postings.fetch_add(query.Postings(), std::memory_order_relaxed);
+    node.matches.fetch_add(query.EstimateMatches(), std::memory_order_relaxed);
+    node.kind.store(query.Kind(), std::memory_order_relaxed);
+    query.SetProfile(*this, id);
+  }
+}
+
 QueryBuilder::ptr QueryProfile::Prepare(const Filter& filter,
                                         const SegmentView& segment,
                                         const PrepareContext& ctx) {
-  const auto id = _ids.find(&filter);
-  if (id == _ids.end()) {
-    return filter.PrepareSegment(segment, ctx);
-  }
-  const auto start = duckdb::TimePoint::Now();
-  auto query = filter.PrepareSegment(segment, ctx);
-  auto& node = _nodes[id->second];
-  node.ticks.fetch_add(static_cast<uint64_t>(duckdb::TimePoint::Now() - start),
-                       std::memory_order_relaxed);
-  node.segments.fetch_add(1, std::memory_order_relaxed);
-  SDB_ASSERT(query);
-  if (!QueryBuilder::IsEmpty(*query)) {
-    node.terms.fetch_add(query->Leaves(), std::memory_order_relaxed);
-    node.postings.fetch_add(query->Postings(), std::memory_order_relaxed);
-    node.matches.fetch_add(query->EstimateMatches(), std::memory_order_relaxed);
-    node.kind.store(query->Kind(), std::memory_order_relaxed);
-    query->SetProfile(*this, id->second);
-  }
-  return query;
+  return Record(filter, [&] { return filter.PrepareSegment(segment, ctx); });
 }
 
 QueryProfile::Executed& QueryProfile::Plan(uint32_t node,

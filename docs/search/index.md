@@ -105,6 +105,8 @@ WHERE body @@ 'search';    -- @@ match on an indexed column
 
 A `TSQUERY` predicate (`@@`, `ST_*`, range functions) needs **a column an inverted index covers**: it resolves against the table itself and against the index relation, and raises an error on any other column. [Vector kNN](./vector-search.md) reads the index the same way, against the table and against the index relation; without a matching vector index on the column, `ORDER BY emb <-> $q LIMIT k` still answers, from a full scan of the table.
 
+When a `WHERE` combines predicates on several columns of a table, each segment answers the most selective of them from the index and checks a multi-term predicate (such as a wide range, pattern, or disjunction) on the column values of the surviving rows where that costs less than reading its postings: a rare value combined with a wide range or pattern reads only the rows of the rare value. Predicates the index alone can answer, such as a full-text `@@` match, are always taken from the index. [`EXPLAIN ANALYZE`](../analytics/performance/query-plans.md) shows the predicates checked on columns under `Column Filter`, each with the number of segments that checked it.
+
 <DocCallout type="tip">
 
 **Filtering vs. ranking.** `WHERE col @@ query` is a yes/no filter (does the row match?). Relevance is separate: order matches with a scorer such as `ORDER BY BM25(idx.tableoid) DESC` — see [Ranking](./relevance.md).

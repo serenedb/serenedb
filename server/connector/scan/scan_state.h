@@ -348,10 +348,42 @@ enum class FetchedCopy : uint8_t {
   Copy,
 };
 
+struct ColumnCheckPlan {
+  static constexpr uint8_t kKeep = std::numeric_limits<uint8_t>::max();
+  static constexpr size_t kMaxDuals = 64;
+
+  struct Component {
+    uint64_t dual_mask = 0;
+    bool has_must = false;
+    bool has_deferred = false;
+    bool checkable = false;
+  };
+
+  struct Deferred {
+    uint64_t dual_mask = 0;
+    uint32_t col_filter = 0;
+  };
+
+  std::vector<uint8_t> must_terms;
+  std::vector<uint8_t> must_filters;
+  std::vector<uint8_t> must_not_terms;
+  std::vector<uint8_t> must_not_filters;
+  std::vector<Component> components;
+  std::vector<Deferred> deferred;
+
+  bool Active() const noexcept { return !components.empty(); }
+
+  bool IsDeferred(size_t col_filter) const noexcept {
+    return absl::c_any_of(
+      deferred, [&](const Deferred& d) { return d.col_filter == col_filter; });
+  }
+};
+
 struct ScanSegment {
   SegmentRowGroups groups;
   uint64_t first_row = 0;
   irs::BlockingOnce prepare;
+  uint64_t checked_duals = 0;
   bool skips = false;
   bool split = false;
 };
@@ -477,6 +509,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   irs::Filter::ptr owned_filter;
   std::shared_ptr<const irs::Filter> owned_where;
   std::shared_ptr<const irs::Filter> owned_index_only;
+  ColumnCheckPlan column_checks;
   std::vector<std::shared_ptr<irs::Scorer>> owned_where_scorers;
   std::unique_ptr<irs::Scorer> scorer_obj;
   bool needs_terms = false;
@@ -614,7 +647,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   irs::ColFilterStateCache filter_states;
   uint32_t classified_seg = std::numeric_limits<uint32_t>::max();
   irs::ColFilterClassification seg_cls;
-  irs::ColFilterClassification column_form_cls;
   uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;
@@ -745,6 +777,7 @@ struct AnnLocalState final : public RankedLocalState {
 
 struct TsDictLocalState;
 
+void InitColumnChecks(ScanGlobalState& g);
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);

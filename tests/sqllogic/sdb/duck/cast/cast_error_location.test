@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 
 # description: Test reporting error location of casts
@@ -213,10 +212,11 @@ SELECT [1,2,3]::INT[2]
 
 
 # blob
-statement error
+# serened reads '\x' as an empty bytea, as PostgreSQL does
+query
 SELECT '\x'::BYTEA
 ----
-<slt:ignore>^<slt:ignore>
+\\x
 
 
 # now with a table
@@ -227,38 +227,43 @@ statement ok
 INSERT INTO cast_table VALUES (1000, 'hello', 1000.0, [1000], {'i': 1000}, 1e308, 1000000000000000000000000000000, '\x')
 
 # out of range integer cast
+# serened sends an error's position in a field of its own, as PostgreSQL does, so the message has no caret
 statement error
 SELECT i::utinyint from cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Type INT32 with value 1000 can't be cast because the value is out of range for the destination type UINT8 when casting from source column i
 
 
 # string cast
+# as above
 statement error
 SELECT s::int FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Could not convert string 'hello' to INT32 when casting from source column s
 
 
 # numeric -> decimal cast
+# as above
 statement error
 SELECT i::decimal(2,1) FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Could not cast value 1000 to DECIMAL(2,1) when casting from source column i
 
 
 # decimal -> decimal cast
+# as above
 statement error
 SELECT d::decimal(2,1) FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Casting value "1000.0" to type DECIMAL(2,1) failed: value is out of range! when casting from source column d
 
 
 # list cast
+# as above
 statement error
 SELECT l::utinyint[] FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Type INT32 with value 1000 can't be cast because the value is out of range for the destination type UINT8
 
 
 statement error
@@ -269,38 +274,43 @@ SELECT int_struct::ROW(x TINYINT) FROM cast_table
 
 # DOUBLE to FLOAT cast.
 
+# as above
 statement error
 select dbl::float FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Type DOUBLE with value 1e+308 can't be cast because the value is out of range for the destination type FLOAT when casting from source column dbl
 
 
 # double -> hugeint
+# as above
 statement error
 select dbl::hugeint FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Type DOUBLE with value 1e+308 can't be cast because the value is out of range for the destination type INT128 when casting from source column dbl
 
 
 # hugeint -> int
+# as above
 statement error
 select hge::hugeint::int FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Type INT128 with value 1000000000000000000000000000000 can't be cast because the value is out of range for the destination type INT32 when casting from source column hge
 
 
 # array
+# as above
 statement error
 SELECT l::INT[3] FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Cannot cast list with length 1 to array with length 3 when casting from source column l
 
 
 # blob
-statement error
+# serened reads '\x' as an empty bytea, as PostgreSQL does
+query
 SELECT invalid_blob_str::BYTEA FROM cast_table
 ----
-<slt:ignore>^<slt:ignore>
+\\x
 
 
 # inserts into a table
@@ -313,16 +323,18 @@ CREATE TABLE str_tbl AS SELECT 'hello' my_str
 statement ok
 CREATE TABLE ts_tbl(ts TIMESTAMP)
 
+# serened sends an error's position in a field of its own, as PostgreSQL does, so the message has no caret
 statement error
 INSERT INTO ts_tbl SELECT my_integer FROM int_tbl
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP) when casting from source column my_integer
 
 
+# as above
 statement error
 INSERT INTO ts_tbl SELECT my_integer * 2 FROM int_tbl
 ----
-<slt:ignore>^<slt:ignore>
+db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
 
 
 statement error my_integer

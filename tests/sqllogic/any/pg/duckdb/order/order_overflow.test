@@ -1,7 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3029
 # description: Test overflow in ORDER BY
 
+# serened words this error as DuckDB does
 statement error
 SELECT 42 ORDER BY -9223372036854775808;
 ----
-db error: ERROR: non-integer constant in ORDER BY
+<REGEX>:.*(non-integer constant in ORDER BY|ORDER term out of range - should be between 1 and 1).*

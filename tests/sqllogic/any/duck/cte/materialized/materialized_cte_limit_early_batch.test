@@ -1,4 +1,4 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
+mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 
 # description: A buffered LIMIT consumer keeps its earliest batch when another of its threads fills the limit first

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3027
 # description: MERGE raises a cardinality error when a WHEN MATCHED action would affect a target row twice
 
 statement ok
@@ -15,21 +14,21 @@ statement ok
 INSERT INTO source VALUES (1, 100), (1, 200);
 
 # WHEN MATCHED UPDATE affecting the same target row twice -> cardinality error
+# serened words this error as DuckDB's test expects
 statement error
 MERGE INTO target USING source ON target.k = source.k
 WHEN MATCHED THEN UPDATE SET v = source.v;
 ----
-db error: ERROR: MERGE command cannot affect row a second time
-HINT: Ensure that not more than one source row matches any one target row.
+<REGEX>:.*(MERGE command cannot affect row a second time|MERGE INTO command cannot affect the same target row more than once).*
 
 
 # WHEN MATCHED DELETE with the same multi-match -> also an error
+# as above
 statement error
 MERGE INTO target USING source ON target.k = source.k
 WHEN MATCHED THEN DELETE;
 ----
-db error: ERROR: MERGE command cannot affect row a second time
-HINT: Ensure that not more than one source row matches any one target row.
+<REGEX>:.*(MERGE command cannot affect row a second time|MERGE INTO command cannot affect the same target row more than once).*
 
 
 # target unchanged after the failed merges
@@ -81,12 +80,12 @@ k	v
 statement ok
 UPDATE sc SET v = 150 WHERE v = 50;
 
+# serened words this error as DuckDB's test expects
 statement error
 MERGE INTO tc USING sc ON tc.k = sc.k
 WHEN MATCHED AND sc.v > 100 THEN UPDATE SET v = sc.v;
 ----
-db error: ERROR: MERGE command cannot affect row a second time
-HINT: Ensure that not more than one source row matches any one target row.
+<REGEX>:.*(MERGE command cannot affect row a second time|MERGE INTO command cannot affect the same target row more than once).*
 
 
 # ── multiple matches but no matched-modifying action: no error ──────────────────

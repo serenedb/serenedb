@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 
 # description: Test update and delete of the same tuple
@@ -45,9 +44,13 @@ connection con1
 statement ok
 COMMIT;
 
+# of two transactions that change the same rows, the first to commit wins in serened, as documented, so con2 fails at COMMIT
 connection con2
-statement ok
+statement error
 COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update
+
 
 connection con1
 statement ok

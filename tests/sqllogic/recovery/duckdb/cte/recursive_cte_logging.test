@@ -1,8 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 control comparemode duckdb
 
 # description: Structured PhysicalOperator logging for recursive CTE runtime metrics
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
 
 statement ok
 SET threads=8;

@@ -2,6 +2,7 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/common/postgres_bool.hpp"
 
 #include <absl/strings/ascii.h>
 
@@ -13,6 +14,18 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value &val) {
 	}
 	// the format name is validated when the renderer is created (needs a ClientContext); only normalize it here
 	return ProfilerPrintFormat(absl::AsciiStrToLower(val.GetValue<std::string>()));
+}
+
+static bool ParseExplainBoolean(const GenericCopyOption &option) {
+	if (!option.expression && option.children.empty()) {
+		return true;
+	}
+	bool result;
+	if (!option.expression && !option.children[0].IsNull() &&
+	    ParsePostgresBool(option.children[0].ToString(), result)) {
+		return result;
+	}
+	throw InvalidInputException("%s requires a Boolean value", option.name.GetIdentifierName());
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -47,7 +60,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 				}
 				sql_is_set = true;
 			} else if (option_name == "analyze") {
-				explain_type = ExplainType::EXPLAIN_ANALYZE;
+				explain_type =
+				    ParseExplainBoolean(option) ? ExplainType::EXPLAIN_ANALYZE : ExplainType::EXPLAIN_STANDARD;
 			} else {
 				throw NotImplementedException("Unimplemented explain type: %s", option_name);
 			}

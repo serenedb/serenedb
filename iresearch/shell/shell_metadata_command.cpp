@@ -1,4 +1,5 @@
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/client_data.hpp"
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/algorithm/container.h>
@@ -291,10 +292,10 @@ MetadataResult RenderLastResult(ShellState &state, const std::vector<std::string
 	if (RenderExpandedQueryTree(state)) {
 		return MetadataResult::SUCCESS;
 	}
-	if (state.last_result) {
+	if (const auto &last_result = state.conn->context->client_data->shell->last_result) {
 		auto renderer = state.GetRenderer();
 		renderer->RemoveRenderLimits();
-		auto res = state.RenderQueryResult(*renderer, *state.last_result);
+		auto res = state.RenderQueryResult(*renderer, *last_result);
 		if (res == SuccessState::FAILURE) {
 			return MetadataResult::FAIL;
 		}

@@ -8,6 +8,7 @@
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
 #include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -346,7 +347,7 @@ bool OpenProfileInBrowser(ShellState &state) {
 
 std::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(duckdb::ClientContext &context,
                                                                    const std::string &name) {
-	if (!duckdb_shell::ShellState::GetReference()) {
+	if (!context.client_data->shell) {
 		return nullptr;
 	}
 	if (absl::EqualsIgnoreCase(name, "query_tree")) {

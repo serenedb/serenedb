@@ -74,6 +74,8 @@ The shell speaks the same SQL as a SereneDB server: `/` between two integers tru
 
 Search works in the shell too: text search dictionaries, inverted indexes and `@@` queries run as they do on a server.
 
+In the same shell session, `.last` displays the last saved result again and `_` names it in a `FROM` clause. A server connection treats `_` as an ordinary table name.
+
 What lives in a server's catalog or session needs a server: the `pg_catalog` and `information_schema` objects, roles and privileges, jobs, replication, and the parameters of the server and its sessions, such as `statement_timeout`, `DateStyle` and `hba`. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 ## Safe mode

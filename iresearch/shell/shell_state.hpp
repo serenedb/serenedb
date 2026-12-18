@@ -227,8 +227,6 @@ public:
 	bool readStdin = true;
 	std::string initFile;
 	bool run_init = true;
-	std::unique_ptr<duckdb::QueryResult> last_result;
-	bool last_result_referenced = false;
 	//! Whether the last EXPLAIN ANALYZE tree folded any operators (so ".last" has a fuller tree to show)
 	bool last_explain_hid_content = false;
 	bool last_explain_analyze = false;

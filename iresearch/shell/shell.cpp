@@ -121,6 +121,7 @@
 #include "iresearch/shell/shell_docs.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_data.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <tuple>
@@ -1097,7 +1098,7 @@ SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> 
 	if (render_streaming) {
 		stream = std::make_unique<duckdb::QueryResultStream<>>(std::move(result));
 	} else {
-		last_result = std::move(result);
+		con.context->client_data->shell->last_result = std::move(result);
 	}
 	// A bareword "SHOW name" is optimistically routed to the describe renderer, but it may have resolved to a setting
 	// value rather than a table describe. Only a describe-shaped result can be rendered in describe mode - fall back to
@@ -1260,7 +1261,7 @@ SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 			}
 
 			// Reset before bind; the `_` replacement scan sets it to true if it fires.
-			last_result_referenced = false;
+			con.context->client_data->shell->last_result_referenced = false;
 			SuccessState forwarded_rc;
 			if (TryForwardClusterDdl(*statement, zStmtSql, forwarded_rc)) {
 				if (forwarded_rc != SuccessState::SUCCESS) {
@@ -1427,6 +1428,7 @@ void ShellState::OpenDB() {
 			db = std::make_unique<duckdb::DuckDB>(*engine.open());
 			RegisterShellLogger(*db, storage_ptr);
 			conn = std::make_unique<duckdb::Connection>(*db);
+			conn->context->client_data->shell = std::make_unique<duckdb::ShellData>();
 			interrupt_context.store(conn->context.get(), std::memory_order_release);
 		} catch (std::exception &ex) {
 			PrintDatabaseError(duckdb::ErrorData(ex));
@@ -4475,7 +4477,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 #endif
 	data.PrintExitHint(rc);
 	data.SetTableName(0);
-	data.last_result.reset();
+	data.conn->context->client_data->shell.reset();
 	data.interrupt_context.store(nullptr, std::memory_order_release);
 	data.StopInterruptWatcher();
 	data.db.reset();

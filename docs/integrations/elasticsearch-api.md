@@ -128,10 +128,24 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `object` and `nested`: fields are flat, and a field with `properties` of its own is rejected too.
 - A field name cannot start with `_` or contain `.`.
-- Only the `type` of each property is read. The request's `settings` and all other mapping parameters, such as `analyzer`, `fields`, `index` or `dynamic`, are accepted and ignored.
-- A `PUT` without a body creates an index with no fields. Its documents are stored and returned whole, but only `match_all` and queries on `_id` find them.
-- A mapping cannot change after the index exists.
+- Settings and mapping parameters such as `analyzer` and `index` are ignored.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
+
+### Dynamic mapping
+
+The first `index` or `create` write can create the index. A `PUT` without a body also works. The first non-null value for each new field determines its type, including fields that first appear in later batches.
+
+| First value | Mapping |
+|---|---|
+| Integer | `long` |
+| Fractional or exponential number | `float` |
+| Boolean | `boolean` |
+| ISO date or timestamp | `date` |
+| Other string | `text` with a `keyword` subfield |
+
+Use `match` on `title` to search words and `term` on `title.keyword` to match the full value. Strings above 256 characters are skipped for the keyword subfield. To choose another type, declare the property when creating the index. Only the table owner can add fields.
+
+Set `mappings.dynamic` to `false` to keep extra fields in `_source` alone or to `"strict"` to reject documents with extra fields. Existing indices created before dynamic mapping was available keep their original fields.
 
 ### Text analysis
 
@@ -175,8 +189,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_doc/1 \
 
 - Indexing returns `201 created` for a new ID and `200 updated` for a replacement. Replacement removes fields omitted from the new document. Use `_create` or `?op_type=create` to get `409 version_conflict_engine_exception` if the ID already exists.
 - Deleting a document returns `200 deleted` or, if the ID is absent, `404 not_found`.
-- The index must exist. A write to a missing index fails with `404 index_not_found_exception`, and no write creates an index.
-- A document is one JSON object. Fields outside the mapping are kept in `_source` and returned with the document, but queries, sorts and aggregations cannot use them.
+- A document is one JSON object. Reading or deleting from a missing index returns `404 index_not_found_exception`.
 - An ID is at most 512 bytes and cannot be empty.
 
 A mapped field takes a single JSON value. An array fails with `400 mapper_parsing_exception`, and so does a value the field does not accept:
@@ -207,7 +220,7 @@ EOF
 {"took":22,"errors":false,"items":[{"index":{"_index":"articles","_id":"2","_version":1,"result":"created",...,"status":201}},{"create":{"_index":"articles","_id":"3","_version":1,"result":"created",...,"status":201}}]}
 ```
 
-`draft` is not in the mapping, so it lives only in `_source`.
+The first write of `draft` adds it to the mapping.
 
 - Follow `index` or `create` with a document line. A `delete` action needs an `_id` and takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
@@ -516,8 +529,8 @@ None of them reflects the real state of the server.
 ## What is not supported
 
 - Partial updates, `_update`, `_update_by_query`, `_delete_by_query` and conditional writes.
-- Creating an index on first write, dynamic mapping and mapping changes.
-- `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
+- Changing an existing field's type or sending `PUT /<index>/_mapping`.
+- `object` and `nested` fields, arrays, other field types, custom analyzers and multi-fields other than `keyword` on `text`.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
 - The `q` URL parameter and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.

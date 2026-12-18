@@ -280,7 +280,7 @@ def test_bulk_index_and_create(conn, index):
         '{"create":{}}\n'
         '{"title":"A Time to Kill","year":1989,"published":612918000000}\n'
         '{"index":{"_id":"3","_index":"%s"}}\n'
-        '{"title":"The Firm","unmapped_extra":"source only"}\n'
+        '{"title":"The Firm","extra":"another field"}\n'
         '{"index":{"_id" : "q\\"uo\\\\te\\u00e9" }}\n'
         '{"title":"Escaped"}\n'
     ) % index
@@ -540,6 +540,94 @@ def test_es9_unknown_metadata(client, index, op):
     assert not client.exists(index=index, id="before")
 
 
+@pytest.fixture()
+def fresh_indices(client):
+    names = []
+
+    def fresh(suffix):
+        name = "drv_es_dynamic_" + suffix
+        assert not client.indices.exists(index=name)
+        names.append(name)
+        return name
+
+    yield fresh
+    for name in names:
+        client.options(ignore_status=404).indices.delete(index=name)
+
+
+def test_es9_dynamic_mapping(client, fresh_indices):
+    name = fresh_indices("fields")
+    client.indices.create(index=name)
+    client.index(index=name, id="a", document={"title": "Blue sky", "later": None,
+                                               "visible": True, "cost": 3.75})
+    client.index(index=name, id="b", refresh=True,
+                 document={"title": "Sky", "later": 23, "body": "Night sky",
+                           "time": "2026-03-26T14:00:00Z"})
+    props = client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
+    assert {key: value["type"] for key, value in props.items()} == {
+        "title": "text", "later": "long", "visible": "boolean",
+        "cost": "float", "body": "text", "time": "date"}
+    assert props["title"]["fields"]["keyword"] == {"type": "keyword", "ignore_above": 256}
+    for query, ids in [
+        ({"match": {"title": "sky"}}, ["a", "b"]),
+        ({"term": {"title.keyword": "Blue sky"}}, ["a"]),
+        ({"range": {"later": {"gte": 20}}}, ["b"]),
+        ({"match": {"body": "night"}}, ["b"]),
+        ({"bool": {"must": [{"match": {"title": "sky"}},
+                            {"match": {"body": "night"}}]}}, ["b"]),
+    ]:
+        hits = client.search(index=name, query=query)["hits"]["hits"]
+        assert sorted(hit["_id"] for hit in hits) == ids
+
+
+def test_es9_feeder(client, fresh_indices):
+    names = [fresh_indices(kind) for kind in
+             ["subjects", "comments", "tickets", "virtual_groups"]]
+    client.indices.create(index=names[0], mappings={"properties": {"title": {"type": "text"}}})
+    actions = ({"_index": name, "_id": str(i), "title": "Open issue", "priority": i}
+               for i in range(12) for name in names)
+    results = list(helpers.parallel_bulk(client, actions, thread_count=3,
+                                        chunk_size=8, refresh=True))
+    assert len(results) == 48 and all(ok for ok, _ in results)
+    for name in names:
+        assert client.count(index=name, query={"match": {"title": "open"}})["count"] == 12
+    deletes = ({"_op_type": "delete", "_index": names[3], "_id": str(i)}
+               for i in range(12))
+    assert all(ok for ok, _ in helpers.parallel_bulk(client, deletes, refresh=True))
+    assert client.count(index=names[3])["count"] == 0
+
+
+def test_es9_dynamic_modes(client, fresh_indices):
+    from elasticsearch import BadRequestError
+
+    for mode in (False, "strict"):
+        name = fresh_indices(str(mode).lower())
+        client.indices.create(index=name, mappings={
+            "dynamic": mode, "properties": {"known": {"type": "keyword"}}})
+        doc = {"known": "A", "other": "B"}
+        if mode == "strict":
+            with pytest.raises(BadRequestError):
+                client.index(index=name, document=doc)
+        else:
+            client.index(index=name, id="a", document=doc, refresh=True)
+            assert client.get(index=name, id="a")["_source"] == doc
+            assert client.count(index=name, query={"match": {"other": "B"}})["count"] == 0
+        props = client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
+        assert props == {"known": {"type": "keyword"}}
+
+
+def test_es9_auto_create(client, fresh_indices):
+    name = fresh_indices("auto")
+    assert client.index(index=name, id="1", document={"year": 2025})["result"] == "created"
+    response = client.bulk(index=name, refresh=True, operations=[
+        {"index": {"_id": "2"}}, {"year": 2026, "name": "blue"},
+        {"index": {"_id": "3"}}, {"year": "wrong"},
+        {"index": {"_id": "4"}}, {"year": 2027, "name": "green"}])
+    assert response["errors"]
+    assert [item["index"]["status"] for item in response["items"]] == [201, 400, 201]
+    assert client.count(index=name)["count"] == 3
+
+
 def test_bulk_partial_conflicts(conn, index):
     status, body = _bulk(conn, index,
                          '\n{"index":{"_id":"x"}}\r\n{"year":1}\r\n'
@@ -678,8 +766,10 @@ def test_bulk_after_index_recreated(conn):
         assert body["count"] == 1
         _request(conn, "DELETE", f"/{name}")
         status, body = _bulk(conn, name, '{"index":{}}\n{"code":"y"}\n')
-        assert status == 200 and body["errors"]
-        assert body["items"][0]["index"]["error"]["type"] == "index_not_found_exception"
+        assert status == 200 and body["errors"] is False
+        assert body["items"][0]["index"]["result"] == "created"
+        status, body = _request(conn, "GET", f"/{name}/_mapping")
+        assert body[name]["mappings"]["properties"]["code"]["type"] == "text"
     finally:
         _request(conn, "DELETE", f"/{name}")
 
@@ -832,8 +922,8 @@ def test_doc_conflict_and_errors(conn, index):
     assert body["error"]["type"] == "illegal_argument_exception"
 
     status, body = _request(conn, "PUT", "/drv_es_missing/_doc/1", {"a": 1})
-    assert status == 404
-    assert body["error"]["type"] == "index_not_found_exception"
+    assert status == 201 and body["result"] == "created"
+    assert _request(conn, "DELETE", "/drv_es_missing")[0] == 200
 
 
 def test_get_doc_missing(conn, index):

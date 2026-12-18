@@ -193,6 +193,30 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
                             const char* limit, size_t bytes) {
   auto result =
     co_await RunInsert(ctx, items, limit, bytes, InsertMode::Insert);
+  for (size_t attempt = 0; result->HasError() && attempt < 4; ++attempt) {
+    const auto code = irs::pg::ToSqlError(result->GetErrorObject()).errcode;
+    if (code != ERRCODE_UNDEFINED_TABLE && code != ERRCODE_UNDEFINED_SCHEMA &&
+        code != ERRCODE_UNDEFINED_COLUMN) {
+      break;
+    }
+    try {
+      connector::EnsureEsMapping(*ctx.Connection().context,
+                                 {items, limit, bytes});
+    } catch (const std::exception& ex) {
+      duckdb::ErrorData error{ex};
+      const auto failure = irs::pg::ToSqlError(error).errcode;
+      if (failure != ERRCODE_DUPLICATE_TABLE &&
+          failure != ERRCODE_DUPLICATE_COLUMN &&
+          failure != ERRCODE_T_R_SERIALIZATION_FAILURE) {
+        FailGroup(items, error);
+        co_return {};
+      }
+    }
+    ctx.PreparedSlot(PreparedSlotId::EsBulk).EraseIf([&](std::string_view key) {
+      return key.substr(3) == items.front()->index;
+    });
+    result = co_await RunInsert(ctx, items, limit, bytes, InsertMode::Insert);
+  }
   if (!result->HasError()) {
     co_return {};
   }
@@ -597,14 +621,8 @@ class GetSourceHandler final : public HttpHandler {
   }
 };
 
-// match queries plan only against the inverted index relation; the index
-// snapshot also gives them ES refresh visibility. Filter-only queries scan
-// the table.
-std::string SearchRelation(std::string_view index, const SearchRequest& spec) {
-  return spec.uses_match
-           ? absl::StrCat("\"es\".", SqlIdentifier(absl::StrCat(
-                                       index, connector::kEsTextIndexSuffix)))
-           : absl::StrCat("\"es\".", SqlIdentifier(index));
+std::string SearchRelation(std::string_view index) {
+  return absl::StrCat("\"es\".", SqlIdentifier(index));
 }
 
 // A wildcard index pattern resolves against nothing here (no pattern
@@ -974,7 +992,7 @@ class SearchHandler final : public HttpHandler {
       co_return {};
     }
 
-    const auto relation = SearchRelation(index, spec);
+    const auto relation = SearchRelation(index);
     // Relevance order: real BM25 over the index scan (pushes TopK down);
     // explicit field sorts render null scores like ES.
     const bool relevance = spec.uses_match && spec.order_by.empty();
@@ -1178,7 +1196,7 @@ class SearchHandler final : public HttpHandler {
       co_return {};
     }
 
-    const auto relation = SearchRelation(index, spec);
+    const auto relation = SearchRelation(index);
     std::string count_sql = absl::StrCat("SELECT count(*) FROM ", relation);
     if (!spec.where.empty()) {
       absl::StrAppend(&count_sql, " WHERE ", spec.where);
@@ -1240,8 +1258,8 @@ class ScrollHandler final : public HttpHandler {
     }
     spec.include_source = state.include_source;
     auto result = co_await RunSql(
-      ctx, ScrollPageSql(SearchRelation(state.index, spec), spec, state),
-      writer, state.index);
+      ctx, ScrollPageSql(SearchRelation(state.index), spec, state), writer,
+      state.index);
     if (!result) {
       co_return {};
     }
@@ -1314,8 +1332,7 @@ class CountHandler final : public HttpHandler {
     if (!ParseCountBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
-    auto sql =
-      absl::StrCat("SELECT count(*) FROM ", SearchRelation(index, spec));
+    auto sql = absl::StrCat("SELECT count(*) FROM ", SearchRelation(index));
     if (!spec.where.empty()) {
       absl::StrAppend(&sql, " WHERE ", spec.where);
     }
@@ -1353,8 +1370,7 @@ class ExplainHandler final : public HttpHandler {
       spec.uses_match
         ? "BM25(t.tableoid), ts_explain_json(ts_explain(t.tableoid))"
         : "TRUE",
-      " AS hit FROM ", SearchRelation(index, spec),
-      " AS t WHERE \"_id\" = ", key);
+      " AS hit FROM ", SearchRelation(index), " AS t WHERE \"_id\" = ", key);
     if (!spec.where.empty()) {
       absl::StrAppend(&sql, " AND (", spec.where, ")");
     }

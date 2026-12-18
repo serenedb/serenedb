@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/storage/object_cache.hpp"
+#include "iresearch/main/client_context_state.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/typedefs.hpp"
 #include <memory>
@@ -22,7 +22,7 @@ struct ReadCSVData;
 class TableCatalogEntry;
 class ClientContext;
 
-class CSVRejectsTable : public ObjectCacheEntry {
+class CSVRejectsTable : public ClientContextState {
 public:
 	CSVRejectsTable(std::string rejects_scan, std::string rejects_error)
 	    : count(0), scan_table(std::move(rejects_scan)), errors_table(std::move(rejects_error)) {
@@ -47,19 +47,6 @@ public:
 	idx_t GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count);
 	TableCatalogEntry &GetErrorsTable(ClientContext &context);
 	TableCatalogEntry &GetScansTable(ClientContext &context);
-
-	static std::string ObjectType() {
-		return "csv_rejects_table_cache";
-	}
-
-	std::string GetObjectType() override {
-		return ObjectType();
-	}
-
-	// Rejects table records the overall error counts, which is relatively small and should not be evicted.
-	optional_idx GetEstimatedCacheMemory() const override {
-		return optional_idx {};
-	}
 
 private:
 	//! Current File Index being used in the query

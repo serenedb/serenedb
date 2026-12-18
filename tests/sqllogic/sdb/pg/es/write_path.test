@@ -81,7 +81,6 @@ query
 SELECT _id, n FROM es_bulk('slt_es_w', '
 {"index":{"_id":42}}
 {"n":1}
-
 {"create":{"_id":"a\u0062"}}
 {"n":2}
 ');

@@ -48,6 +48,7 @@ SIGNATURE_SUITES = ("server", "cancellation", "fuzz", "stress")
 BUNDLE_CACHE = Path(os.environ.get("SDB_BUNDLE_CACHE", "/mnt/data/sdb-ci/bundles"))
 MACHINE = ROOT / "scripts" / "ci" / "machine.sh"
 BUNDLE_MIN_FREE = 200 << 30
+TEST_CPUS = 32
 ARCHES = ("x86_64", "aarch64")
 DOCKER_ARCHES = {"x86_64": "amd64", "aarch64": "arm64"}
 IMAGE_REPO = "serenedb/serenedb-build-ubuntu"
@@ -347,6 +348,10 @@ def cmd_exists(args):
     sys.exit(0 if found else 1)
 
 
+def shard_count(work, target_seconds, max_shards):
+    return max(1, min(max_shards, round(work / TEST_CPUS / target_seconds + 0.5)))
+
+
 def cmd_shards(args):
     extra = args.test_args[1:] if args.test_args[:1] == ["--"] else args.test_args
     res = subprocess.run([sys.executable, str(ROOT / "scripts" / "ci" / "test.py"), "--build-dir",
@@ -364,9 +369,7 @@ def cmd_shards(args):
             total += cost * int(parts[2])
             biggest = max(biggest, cost)
     plan = next(line.split()[1] for line in res.stderr.splitlines() if line.startswith("plan "))
-    cpus = args.cpus
-    wall = total / cpus
-    count = max(1, min(args.max_shards, round(wall / args.target_seconds + 0.5)))
+    count = shard_count(total, args.target_seconds, args.max_shards)
     prefix = f"{args.check}-" if args.check else ""
     print(json.dumps([{"spec": f"{i}/{count}", "name": f"{prefix}{i}of{count}", "plan": plan,
                        "check": args.check} for i in range(1, count + 1)]))
@@ -758,7 +761,6 @@ def main(argv):
     p.add_argument("--build-dir", required=True)
     p.add_argument("--config", required=True)
     p.add_argument("--timing", required=True)
-    p.add_argument("--cpus", type=int, default=32)
     p.add_argument("--target-seconds", type=float, default=900.0)
     p.add_argument("--max-shards", type=int, default=64)
     p.add_argument("--check", default="", help="a second test run on the build (biglake): names "

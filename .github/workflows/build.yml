@@ -176,7 +176,7 @@ jobs:
             docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
               -v "$PWD:$PWD" -w "$PWD" -v "$bundle:$bundle" "$BUILD_IMAGE" \
               python3 scripts/ci/ci.py shards --build-dir "$bundle" --config "$CONFIG" \
-                --timing out/timing.json --cpus "$(nproc)" "$@"
+                --timing out/timing.json "$@"
           }
           lists=("$(plan -- ${{ inputs.TEST_ARGS }})")
           if [[ -n "$BIGLAKE_TEST_ARGS" ]]; then

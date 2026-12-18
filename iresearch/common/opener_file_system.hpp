@@ -261,18 +261,6 @@ public:
 		return GetFileSystem().ExtractSubSystem(name);
 	}
 
-	void SetDisabledFileSystems(const std::vector<std::string> &names) override {
-		GetFileSystem().SetDisabledFileSystems(names);
-	}
-
-	bool SubSystemIsDisabled(const std::string &name) override {
-		return GetFileSystem().SubSystemIsDisabled(name);
-	}
-
-	bool IsDisabledForPath(const std::string &path) override {
-		return GetFileSystem().IsDisabledForPath(path);
-	}
-
 	std::vector<std::string> ListSubSystems() override {
 		return GetFileSystem().ListSubSystems();
 	}

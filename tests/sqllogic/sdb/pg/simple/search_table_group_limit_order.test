@@ -47,6 +47,35 @@ row_groups_scanned
 
 
 statement ok
+SET enable_profiling = 'json'
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/glo_plain.json'
+
+
+query
+SELECT k, count(*) AS n FROM glo GROUP BY k LIMIT 3
+----
+k	n
+59041177123	1
+59042177126	1
+59043177129	1
+
+
+statement ok
+RESET enable_profiling
+
+
+query
+SELECT json_extract(content, '$.operator[0].children[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/glo_plain.json')
+----
+row_groups_scanned
+1
+
+
+statement ok
 RESET threads
 
 

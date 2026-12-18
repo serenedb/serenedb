@@ -143,8 +143,8 @@ struct QualifiedName {
 		result.main_is_default = main_is_default;
 		return result;
 	}
-	void ShowMainSchema() {
-		main_is_default = false;
+	void HideMainSchema() {
+		main_is_default = true;
 	}
 
 	//! Parse the (optional) schema and a name from a string in the format of e.g. "schema"."table"; if there is no dot
@@ -169,7 +169,7 @@ private:
 	std::vector<Identifier> path;
 	//! Always-empty identifier, returned by the accessors when a catalog/schema/name component is absent
 	Identifier empty;
-	bool main_is_default = true;
+	bool main_is_default = false;
 };
 
 struct QualifiedColumnName {

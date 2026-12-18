@@ -48,6 +48,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/geometry_column_reader.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
@@ -56,7 +57,6 @@
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -251,28 +251,38 @@ void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
 
 uint64_t ColumnReader::RowGroupEnd(uint64_t row) const noexcept {
   SDB_ASSERT(row < _row_count);
-  return Locate(row).end;
+  return ZoneAt(row, {}).end;
 }
 
 BlockWindow ColumnReader::Locate(uint64_t row,
                                  BlockWindow hint) const noexcept {
   SDB_ASSERT(!_segments.empty(), "Locate on a column without own blocks");
-  if (hint.end != 0) {
-    if (row >= hint.begin && row < hint.end) {
-      return hint;
-    }
-    const auto next = hint.block + 1;
-    if (next < _segments.size() && row >= _offsets[next] &&
-        row < _offsets[next + 1]) {
-      return BlockWindow{next, _offsets[next], _offsets[next + 1]};
-    }
+  return LocateWindow(_offsets, row, hint);
+}
+
+ColumnReader::Zone ColumnReader::ZoneAt(uint64_t row,
+                                        const Zone& hint) const noexcept {
+  if (_segments.empty()) {
+    return {.end = _row_count, .statistics = &MergedStatistics()};
   }
-  SDB_ASSERT(row < _row_count);
-  const auto it =
-    BranchlessPartitionPoint(_offsets.data(), _offsets.size(),
-                             [row](uint64_t offset) { return offset <= row; });
-  const auto rg = static_cast<size_t>(it - _offsets.data()) - 1;
-  return BlockWindow{rg, _offsets[rg], _offsets[rg + 1]};
+  const auto block =
+    Locate(row, {.block = hint.index, .begin = hint.begin, .end = hint.end});
+  return {
+    .index = block.block,
+    .begin = block.begin,
+    .end = block.end,
+    .statistics = &_segments[block.block].statistics,
+  };
+}
+
+void ColumnReader::ForEachZone(
+  uint64_t begin, uint64_t end,
+  absl::FunctionRef<void(const Zone&)> visit) const {
+  Zone zone;
+  for (auto row = begin; row < end; row = zone.end) {
+    zone = ZoneAt(row, zone);
+    visit(zone);
+  }
 }
 
 uint64_t ColumnReader::CollectBlocks(
@@ -1885,7 +1895,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
     case duckdb::LogicalTypeId::VARIANT:
       SDB_ASSERT(children.empty());
       col = std::make_unique<VariantColumnReader>(
-        meta.id, meta.type, std::move(validity), meta.variant_rgs, cache_id);
+        meta.id, meta.type, std::move(validity), meta.row_groups, cache_id);
       break;
     case duckdb::LogicalTypeId::UNION:
     case duckdb::LogicalTypeId::STRUCT:
@@ -1903,6 +1913,14 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
                                                std::move(validity),
                                                std::move(children));
       break;
+    case duckdb::LogicalTypeId::GEOMETRY:
+      if (!meta.row_groups.empty()) {
+        SDB_ASSERT(!validity && children.empty());
+        col = std::make_unique<GeometryColumnReader>(meta.id, meta.type,
+                                                     meta.row_groups, cache_id);
+        break;
+      }
+      [[fallthrough]];
     default:
       col.reset(new ColumnReader{
         meta.id,

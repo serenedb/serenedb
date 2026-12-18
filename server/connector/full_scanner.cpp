@@ -56,7 +56,7 @@ FullScanner::FullScanner(
     auto& filter = _multi.emplace_back(MultiFilter{
       .filter = check.filter,
       .readers = check.readers,
-      .windows = std::vector<irs::BlockWindow>(check.readers.size()),
+      .zones = std::vector<irs::ColumnReader::Zone>(check.readers.size()),
       .loaded = std::vector<size_t>(check.readers.size(), kNotLoaded),
     });
     filter.stats.reserve(check.readers.size());
@@ -209,12 +209,12 @@ uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
     }
     for (size_t i = 0; i != multi.readers.size(); ++i) {
       const auto* reader = multi.readers[i];
-      auto& window = multi.windows[i];
-      window = reader->Locate(row, window);
-      end = std::min<uint64_t>(end, window.end);
-      if (multi.loaded[i] != window.block) {
-        multi.stats[i].Copy(reader->DataBlocks()[window.block].statistics);
-        multi.loaded[i] = window.block;
+      auto& zone = multi.zones[i];
+      zone = reader->ZoneAt(row, zone);
+      end = std::min<uint64_t>(end, zone.end);
+      if (multi.loaded[i] != zone.index) {
+        multi.stats[i].Copy(*zone.statistics);
+        multi.loaded[i] = zone.index;
       }
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(

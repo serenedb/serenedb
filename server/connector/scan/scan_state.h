@@ -594,7 +594,7 @@ struct RowGroupCheck {
   const irs::ColumnReader* reader;
   const duckdb::ExpressionFilter* filter;
   duckdb::TableFilterState* state;
-  irs::BlockWindow window;
+  irs::ColumnReader::Zone zone;
 };
 
 struct RowGroupChecks {

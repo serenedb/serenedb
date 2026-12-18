@@ -300,7 +300,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
     const bool direct = leaf_type == scan_type;
     duckdb::idx_t i = 0;
     while (i < n) {
-      const auto rg = variant_col.VariantRgSpan(static_cast<uint64_t>(rows[i]));
+      const auto rg = variant_col.RowGroupSpan(static_cast<uint64_t>(rows[i]));
       duckdb::idx_t j = i + 1;
       while (j < n && static_cast<uint64_t>(rows[j]) < rg.end) {
         ++j;

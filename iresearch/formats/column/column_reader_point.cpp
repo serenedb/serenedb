@@ -45,7 +45,8 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
                                        bool random_access)
   : _ctx{col_reader, random_access},
     _reader{&col},
-    _stored{!col.InMemory() && !col.Patched()},
+    _stored{!col.InMemory() && !col.Patched() &&
+            col._row_group_columns.empty()},
     _data{col.Patched() ? col.PatchBase() : &col},
     _validity{col.Validity()} {}
 

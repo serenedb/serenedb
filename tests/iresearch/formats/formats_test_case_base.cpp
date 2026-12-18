@@ -847,6 +847,55 @@ TEST_P(FormatTestCase, segment_file_damaged) {
   Refusal(dir(), {}, ERRCODE_INDEX_CORRUPTED);
 }
 
+TEST_P(FormatTestCase, segment_file_rejects_a_row_group_without_data) {
+  const auto column = [](duckdb::LogicalType type, bool shredded) {
+    irs::ColumnMeta meta;
+    meta.id = 5;
+    meta.type = std::move(type);
+    auto& rg = meta.row_groups.emplace_back();
+    rg.row_count = 1;
+    if (shredded) {
+      rg.shredded = std::make_unique<irs::ColumnMeta>();
+      rg.shredded->id = 5;
+      rg.shredded->type = duckdb::LogicalType::DOUBLE;
+    }
+    return meta;
+  };
+  const auto segment = [](const irs::ColumnMeta& meta) {
+    return Sealed([&](duckdb::BinarySerializer& out) {
+      out.WriteOptionalList(
+        irs::kSegColumns, "columns", 1,
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            irs::SerializeColumnMeta(obj, meta);
+          });
+        });
+    });
+  };
+  struct Damaged {
+    duckdb::LogicalType type;
+    bool shredded;
+  };
+  for (const auto& damaged : {Damaged{duckdb::LogicalType::GEOMETRY(), false},
+                              Damaged{duckdb::LogicalType::VARIANT(), true}}) {
+    SCOPED_TRACE(damaged.type.ToString());
+    const auto message =
+      Refusal(dir(), segment(column(damaged.type, damaged.shredded)),
+              ERRCODE_INDEX_CORRUPTED);
+    EXPECT_NE(std::string::npos,
+              message.find("a row group of column id 5 has no data"))
+      << message;
+  }
+
+  constexpr uint64_t kId = 1;
+  const auto shredded =
+    segment(column(duckdb::LogicalType::GEOMETRY(), /*shredded=*/true));
+  ReplaceSeg(dir(), kId, shredded);
+  const auto meta = ReadSeg(dir(), SegFiles(kId, shredded.size()));
+  ASSERT_EQ(1U, meta.columns.size());
+  EXPECT_EQ(1U, meta.columns.front().row_groups.size());
+}
+
 TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
   const auto message = Refusal(dir(), Sealed([](duckdb::BinarySerializer& out) {
                                  out.WriteProperty<uint32_t>(20, "layout", 1);

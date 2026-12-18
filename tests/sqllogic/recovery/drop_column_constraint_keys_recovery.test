@@ -1,0 +1,99 @@
+control substitution on
+
+statement ok
+CREATE TABLE keys_before_drop (x INT, k INT PRIMARY KEY, y INT);
+
+statement count 1
+INSERT INTO keys_before_drop VALUES (0, 1, 10);
+
+statement count 1
+INSERT INTO keys_before_drop VALUES (0, 2, 20);
+
+statement ok
+ALTER TABLE keys_before_drop DROP COLUMN x;
+
+statement count 1
+INSERT INTO keys_before_drop VALUES (3, 30);
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection recovered
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT k, y FROM keys_before_drop ORDER BY k;
+----
+k	y
+1	10
+2	20
+3	30
+
+connection recovered
+statement error
+INSERT INTO keys_before_drop VALUES (3, 31);
+----
+db error: ERROR: duplicate key value violates unique constraint "keys_before_drop_pkey"
+DETAIL: Key (k)=(3) already exists.
+
+
+connection recovered
+statement count 1
+INSERT INTO keys_before_drop VALUES (30, 0);
+
+connection recovered
+statement error
+INSERT INTO keys_before_drop VALUES (2, 21);
+----
+db error: ERROR: duplicate key value violates unique constraint "keys_before_drop_pkey"
+DETAIL: Key (k)=(2) already exists.
+
+
+connection recovered
+statement ok
+CREATE TABLE last_key (x INT, k INT CONSTRAINT last_key_unique UNIQUE);
+
+connection recovered
+statement count 1
+INSERT INTO last_key VALUES (0, 1);
+
+connection recovered
+statement ok
+ALTER TABLE last_key DROP COLUMN x;
+
+connection recovered
+statement count 1
+INSERT INTO last_key VALUES (2);
+
+connection recovered
+statement ok
+CHECKPOINT;
+
+connection recovered
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+connection recovered
+statement error connection closed
+SELECT 1;
+
+connection restarted
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT k FROM last_key ORDER BY k;
+----
+k
+1
+2
+
+connection restarted
+statement error
+INSERT INTO last_key VALUES (2);
+----
+db error: ERROR: duplicate key value violates unique constraint "last_key_unique"
+DETAIL: Key (k)=(2) already exists.
+
+
+connection restarted
+statement count 1
+INSERT INTO last_key VALUES (3);

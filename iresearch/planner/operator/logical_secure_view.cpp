@@ -88,6 +88,16 @@ std::vector<ColumnBinding> LogicalSecureView::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 
+idx_t LogicalSecureView::EstimateCardinality(ClientContext &context) {
+	if (has_estimated_cardinality) {
+		return estimated_cardinality;
+	}
+	if (!propagate_statistics) {
+		return children[0]->EstimateCardinality(context);
+	}
+	return LogicalOperator::EstimateCardinality(context);
+}
+
 InsertionOrderPreservingMap<std::string> LogicalSecureView::ParamsToString() const {
 	InsertionOrderPreservingMap<std::string> result;
 	result["View"] = view_name;

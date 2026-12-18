@@ -17,6 +17,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
@@ -40,7 +41,6 @@ std::string_view NormalizeSegment(std::string_view segment ABSL_ATTRIBUTE_LIFETI
 //! The SDK's non-RFC path encoder (urlEncodeSegment with s_compliantRfc3986Encoding false).
 //! Unreserved characters plus the reserved set AWS chose to leave alone for compatibility.
 std::string WireEncodeSegment(std::string_view segment) {
-	static const char *HEX_DIGIT = "0123456789ABCDEF";
 	std::string result;
 	for (auto character : segment) {
 		auto ch = static_cast<unsigned char>(character);
@@ -65,9 +65,9 @@ std::string WireEncodeSegment(std::string_view segment) {
 			result += character;
 			break;
 		default:
-			result += '%';
-			result += HEX_DIGIT[ch >> 4];
-			result += HEX_DIGIT[ch & 15];
+			char escape[3] = {'%'};
+			absl::BytesToHexStringInternal<true>(&ch, escape + 1, 1);
+			result.append(escape, sizeof(escape));
 		}
 	}
 	return result;

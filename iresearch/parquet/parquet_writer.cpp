@@ -4,6 +4,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <functional>
@@ -20,6 +21,7 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/uuid.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -999,18 +1001,7 @@ struct StringStatsUnifier : public BaseStringStatsUnifier {
 
 struct BlobStatsUnifier : public BaseStringStatsUnifier {
 	std::string StatsToString(const std::string &stats) override {
-		// convert blobs to hexadecimal
-		auto data = const_data_ptr_cast(stats.c_str());
-		auto len = stats.size();
-		std::string result;
-		result.reserve(len * 2);
-		for (idx_t i = 0; i < len; i++) {
-			auto byte_a = data[i] >> 4;
-			auto byte_b = data[i] & 0x0F;
-			result += Blob::HEX_TABLE[byte_a];
-			result += Blob::HEX_TABLE[byte_b];
-		}
-		return result;
+		return absl::BytesToHexString<true>(stats);
 	}
 };
 
@@ -1063,18 +1054,11 @@ struct UUIDStatsUnifier : public BaseStringStatsUnifier {
 		if (stats.size() != 16) {
 			return {};
 		}
-		auto data_ptr = const_data_ptr_cast(stats.c_str());
-		static char const UUID_DIGITS[] = "0123456789abcdef";
 		std::string result;
-		// UUID format is XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXX
-		// i.e. dashes are at bytes 4, 6, 8, 10
-		for (idx_t i = 0; i < 16; i++) {
-			if (i == 4 || i == 6 || i == 8 || i == 10) {
-				result += "-";
-			}
-			result += UUID_DIGITS[data_ptr[i] >> 4];
-			result += UUID_DIGITS[data_ptr[i] & 0xf];
-		}
+		result.resize_and_overwrite(UUID::STRING_SIZE, [&](char *buf, size_t size) {
+			UUID::BytesToString(const_data_ptr_cast(stats.c_str()), buf);
+			return size;
+		});
 		return result;
 	}
 };

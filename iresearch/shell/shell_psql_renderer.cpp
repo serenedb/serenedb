@@ -3,6 +3,7 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <cstring>
@@ -51,7 +52,6 @@ public:
 
 private:
 	void Format(idx_t end, PsqlLine &line) {
-		static constexpr char HEX_DIGITS[] = "0123456789ABCDEF";
 		buffer.clear();
 		idx_t width = 0;
 		idx_t run_start = position;
@@ -68,7 +68,9 @@ private:
 					width++;
 				} while (width % 8 != 0);
 			} else {
-				buffer.append({'\\', 'x', HEX_DIGITS[c >> 4], HEX_DIGITS[c & 0xf]});
+				char escape[4] = {'\\', 'x'};
+				absl::BytesToHexStringInternal<true>(&c, escape + 2, 1);
+				buffer.append(escape, sizeof(escape));
 				width += 4;
 			}
 			run_start = i + 1;

@@ -86,8 +86,8 @@ struct EsBatch {
   std::vector<EsBulkItem> items;
   std::optional<duckdb::ArenaAllocator> storage;
 
-  void Parse(duckdb::ClientContext& context, std::string_view index, std::string_view body, size_t capacity,
-             bool http);
+  void Parse(duckdb::ClientContext& context, std::string_view index,
+             std::string_view body, size_t capacity, bool http);
 };
 
 struct EsBulkInput {

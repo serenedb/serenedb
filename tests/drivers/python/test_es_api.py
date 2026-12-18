@@ -789,7 +789,7 @@ def test_bulk_bare_url_with_line_index(conn, index):
     response = conn.getresponse()
     body = json.loads(response.read())
     assert response.status == 400
-    assert body["error"]["type"] == "illegal_argument_exception"
+    assert body["error"]["type"] == "action_request_validation_exception"
 
 
 def test_doc_lifecycle(conn, index):

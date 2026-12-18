@@ -304,13 +304,6 @@
       "paths": ["third_party/fast_float"]
     },
     {
-      "name": "FastPFor",
-      "url": "https://github.com/lemire/FastPFor",
-      "license": "Apache-2.0",
-      "files": ["third_party/fastpforlib/LICENSE"],
-      "paths": ["third_party/fastpforlib"]
-    },
-    {
       "name": "fastText",
       "url": "https://github.com/facebookresearch/fastText",
       "license": "MIT",

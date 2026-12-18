@@ -20,6 +20,8 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
+#include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/simd.hpp>
 #include <random>
 #include <vector>
@@ -98,7 +100,51 @@ void CheckDotI16(std::mt19937& gen) {
   ASSERT_EQ(want, Sum(simd::DotI16<N>(acc, a, b)));
 }
 
+template<typename V>
+void CheckScanCarry(std::mt19937_64& gen) {
+  using T = irs::simd::Element<V>;
+  constexpr size_t kN = irs::simd::kLanes<V>;
+  for (int rep = 0; rep != 1000; ++rep) {
+    V values;
+    for (size_t i = 0; i != kN; ++i) {
+      values[i] = static_cast<T>(gen());
+    }
+    auto expected = static_cast<T>(gen());
+    V carry = V{} + expected;
+    V sums = values;
+    irs::simd::ScanCarry(sums, carry);
+    for (size_t i = 0; i != kN; ++i) {
+      expected = static_cast<T>(expected + values[i]);
+      ASSERT_EQ(expected, sums[i]) << "lane " << i;
+    }
+    for (size_t i = 0; i != kN; ++i) {
+      ASSERT_EQ(expected, carry[i]) << "lane " << i;
+    }
+  }
+}
+
 }  // namespace
+
+TEST(simd_test, scan_carry_continues_a_running_sum) {
+  std::mt19937_64 gen{7};
+  ASSERT_NO_FATAL_FAILURE(CheckScanCarry<irs::simd::U32x8>(gen));
+  ASSERT_NO_FATAL_FAILURE(CheckScanCarry<irs::simd::U32x16>(gen));
+  ASSERT_NO_FATAL_FAILURE(CheckScanCarry<irs::simd::U64x4>(gen));
+}
+
+TEST(simd_test, baseline_level_turns_off_every_runtime_extension) {
+  setenv("IRS_SIMD_LEVEL", "baseline", 1);
+  const auto features = irs::DetectCpuFeatures();
+  unsetenv("IRS_SIMD_LEVEL");
+  EXPECT_FALSE(features.avx512);
+  EXPECT_FALSE(features.avx512_vbmi2);
+  EXPECT_FALSE(features.avx512_vpopcntdq);
+  EXPECT_FALSE(features.avx512_vnni);
+  EXPECT_FALSE(features.dotprod);
+  EXPECT_FALSE(features.sve);
+  EXPECT_FALSE(features.sve2);
+  EXPECT_EQ(features.sve_bytes, 0);
+}
 
 TEST(simd_test, mul_add_pairs_sums_adjacent_products) {
   std::mt19937 gen{1};

@@ -35,6 +35,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bitpack.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -329,29 +330,15 @@ IRS_FORCE_INLINE Lanes<U> WidenLanes(const uint8_t* in) noexcept {
                                  Lanes<U>);
 }
 
-IRS_FORCE_INLINE inline Lanes<uint32_t> PrefixSums(Lanes<uint32_t> x) noexcept {
-  const Lanes<uint32_t> zero{};
-  x += __builtin_shufflevector(zero, x, 0, 8, 9, 10, 0, 12, 13, 14);
-  x += __builtin_shufflevector(zero, x, 0, 0, 8, 9, 0, 0, 12, 13);
-  return x + __builtin_shufflevector(zero, x, 0, 0, 0, 0, 11, 11, 11, 11);
-}
-
-IRS_FORCE_INLINE inline Lanes<uint64_t> PrefixSums(Lanes<uint64_t> x) noexcept {
-  const Lanes<uint64_t> zero{};
-  x += __builtin_shufflevector(zero, x, 0, 4, 0, 6);
-  return x + __builtin_shufflevector(zero, x, 0, 0, 5, 5);
-}
-
 template<typename S, typename U>
 size_t WidenPrefixSumLanes(const uint8_t* in, size_t n, U& acc, U offset,
                            U* out) noexcept {
   Lanes<U> carry = Lanes<U>{} + acc;
   size_t i = 0;
   for (; i + kLaneCount<U> <= n; i += kLaneCount<U>) {
-    const auto x = PrefixSums(WidenLanes<U, S>(in + i * sizeof(S)) + offset);
-    const Lanes<U> sums = x + carry;
-    std::memcpy(out + i, &sums, sizeof(sums));
-    carry += x[kLaneCount<U> - 1];
+    auto sums = WidenLanes<U, S>(in + i * sizeof(S)) + offset;
+    simd::ScanCarry(sums, carry);
+    simd::Store(out + i, sums);
   }
   acc = carry[0];
   return i;
@@ -400,13 +387,11 @@ size_t PrefixRunEndsLanes(const uint8_t* in, size_t n, uint32_t* out,
   Lengths high{};
   size_t i = 0;
   for (; i + kLaneCount<uint32_t> <= n; i += kLaneCount<uint32_t>) {
-    const auto length = WidenLanes<uint32_t, S>(in + i * sizeof(S));
-    low = __builtin_elementwise_min(low, length);
-    high = __builtin_elementwise_max(high, length);
-    const auto x = PrefixSums(length);
-    const Lengths ends = x + carry;
-    std::memcpy(out + i, &ends, sizeof(ends));
-    carry += x[kLaneCount<uint32_t> - 1];
+    auto ends = WidenLanes<uint32_t, S>(in + i * sizeof(S));
+    low = __builtin_elementwise_min(low, ends);
+    high = __builtin_elementwise_max(high, ends);
+    simd::ScanCarry(ends, carry);
+    simd::Store(out + i, ends);
   }
   shortest = __builtin_reduce_min(low);
   longest = __builtin_reduce_max(high);
@@ -640,113 +625,118 @@ constexpr size_t PackedBytes(unsigned bits, size_t values) noexcept {
   return (rows * bits + kWordBits - 1) / kWordBits * (kBlockValues / 8);
 }
 
-template<typename U, unsigned W, unsigned J>
-IRS_FORCE_INLINE void PackStep(const U* IRS_RESTRICT in,
-                               LaneWord<U>* IRS_RESTRICT out, U base,
-                               unsigned l, LaneWord<U>& acc) noexcept {
-  using Word = LaneWord<U>;
-  constexpr unsigned kWordBits = 8 * sizeof(Word);
-  constexpr unsigned kBit = J * W;
-  constexpr unsigned kShift = kBit % kWordBits;
-  const auto v =
-    static_cast<Word>(static_cast<U>(in[J * kLanes<U> + l] - base));
-  if constexpr (kShift == 0) {
-    acc = v;
-  } else {
-    acc |= static_cast<Word>(v << kShift);
-  }
-  if constexpr (kShift + W >= kWordBits) {
-    out[kBit / kWordBits * kLanes<U> + l] = acc;
-    if constexpr (kShift + W > kWordBits) {
-      acc = static_cast<Word>(v >> (kWordBits - kShift));
-    }
-  }
-}
+template<typename U>
+using LaneRow = bitpack::Row<LaneWord<U>, kLanes<U>>;
 
-template<typename U, unsigned W, unsigned... J>
-IRS_FORCE_INLINE void PackLane(const U* IRS_RESTRICT in,
-                               LaneWord<U>* IRS_RESTRICT out, U base,
-                               unsigned l,
-                               std::integer_sequence<unsigned, J...>) noexcept {
-  LaneWord<U> acc = 0;
-  (PackStep<U, W, J>(in, out, base, l, acc), ...);
+template<typename U, size_t kVector>
+inline constexpr size_t kPackLanes =
+  sizeof(U) < sizeof(LaneWord<U>) ? kVector / sizeof(LaneWord<U>) : kLanes<U>;
+
+template<typename U, unsigned W, size_t kVector>
+IRS_FORCE_INLINE void PackLaneRows(const U* IRS_RESTRICT in,
+                                   LaneWord<U>* IRS_RESTRICT out,
+                                   U base) noexcept {
+  constexpr size_t kChunk = kPackLanes<U, kVector>;
+  using Row = bitpack::Row<LaneWord<U>, kChunk>;
+  for (size_t lane = 0; lane != kLanes<U>; lane += kChunk) {
+    bitpack::PackRows<LaneWord<U>, kChunk, W, sizeof(LaneRow<U>)>(
+      reinterpret_cast<byte_type*>(out + lane),
+      [&]<unsigned J>(Row& row) IRS_FORCE_INLINE {
+        simd::Vec<U, kChunk> values;
+        std::memcpy(&values, in + J * kLanes<U> + lane, sizeof(values));
+        row = __builtin_convertvector(values - base, Row);
+      });
+  }
 }
 
 template<typename U, unsigned W>
 void PackBlock(const U* IRS_RESTRICT in, LaneWord<U>* IRS_RESTRICT out,
                U base) noexcept {
-  if constexpr (W == 8 * sizeof(LaneWord<U>)) {
-    for (unsigned i = 0; i < kBlockValues; ++i) {
-      out[i] = static_cast<LaneWord<U>>(static_cast<U>(in[i] - base));
-    }
-  } else if constexpr (W != 0) {
-    constexpr unsigned kRows = 8 * sizeof(LaneWord<U>);
-    for (unsigned l = 0; l < kLanes<U>; ++l) {
-      PackLane<U, W>(in, out, base, l,
-                     std::make_integer_sequence<unsigned, kRows>{});
-    }
+  PackLaneRows<U, W, sizeof(simd::U32x8)>(in, out, base);
+}
+
+#if defined(__x86_64__)
+template<typename U, unsigned W>
+IRS_TARGET_AVX512 void PackBlockAvx512(const U* IRS_RESTRICT in,
+                                       LaneWord<U>* IRS_RESTRICT out,
+                                       U base) noexcept {
+  PackLaneRows<U, W, sizeof(simd::U32x16)>(in, out, base);
+}
+#endif
+
+template<typename U>
+using PackBlockKernel = void (*)(const U*, LaneWord<U>*, U) noexcept;
+
+template<typename U, bool kAvx512, uint32_t W>
+consteval PackBlockKernel<U> PackBlockOf() noexcept {
+#if defined(__x86_64__)
+  if constexpr (kAvx512) {
+    return &PackBlockAvx512<U, W>;
   }
+#endif
+  return &PackBlock<U, W>;
 }
 
-template<typename U, unsigned W, unsigned J>
-IRS_FORCE_INLINE void UnpackStep(const LaneWord<U>* IRS_RESTRICT in,
-                                 U* IRS_RESTRICT out, U base,
-                                 unsigned l) noexcept {
-  using Word = LaneWord<U>;
-  constexpr unsigned kWordBits = 8 * sizeof(Word);
-  constexpr unsigned kBit = J * W;
-  constexpr unsigned kWord = kBit / kWordBits;
-  constexpr unsigned kShift = kBit % kWordBits;
-  constexpr auto kMask = static_cast<Word>(~Word{0} >> (kWordBits - W));
-  Word v = in[kWord * kLanes<U> + l] >> kShift;
-  if constexpr (kShift + W > kWordBits) {
-    v |= in[(kWord + 1) * kLanes<U> + l] << (kWordBits - kShift);
-  }
-  out[J * kLanes<U> + l] = static_cast<U>(static_cast<U>(v & kMask) + base);
-}
+template<typename U, bool kAvx512>
+inline constexpr auto kPackBlocksOf =
+  []<uint32_t... W>(std::integer_sequence<uint32_t, W...>) {
+    return std::array<PackBlockKernel<U>, sizeof...(W)>{
+      PackBlockOf<U, kAvx512, W>()...};
+  }(std::make_integer_sequence<uint32_t, kMaxBits<U> + 1>{});
 
-template<typename U, unsigned W, unsigned... J>
-IRS_FORCE_INLINE void UnpackLane(
-  const LaneWord<U>* IRS_RESTRICT in, U* IRS_RESTRICT out, U base, unsigned l,
-  std::integer_sequence<unsigned, J...>) noexcept {
-  (UnpackStep<U, W, J>(in, out, base, l), ...);
-}
+template<typename U>
+inline const PackBlockKernel<U>* const kPackBlocks =
+  HasAvx512() ? kPackBlocksOf<U, true>.data() : kPackBlocksOf<U, false>.data();
 
-template<typename U, unsigned W, unsigned J>
-IRS_FORCE_INLINE void UnpackRow(const LaneWord<U>* IRS_RESTRICT in,
-                                U* IRS_RESTRICT out, U base) noexcept {
-  for (unsigned l = 0; l < kLanes<U>; ++l) {
-    UnpackStep<U, W, J>(in, out, base, l);
-  }
-}
-
-template<typename U, unsigned W, unsigned... J>
-IRS_FORCE_INLINE void UnpackRows(
-  const LaneWord<U>* IRS_RESTRICT in, U* IRS_RESTRICT out, U base,
-  std::integer_sequence<unsigned, J...>) noexcept {
-  (UnpackRow<U, W, J>(in, out, base), ...);
+template<typename U, unsigned W>
+IRS_FORCE_INLINE void UnpackLaneRows(const LaneWord<U>* IRS_RESTRICT in,
+                                     U* IRS_RESTRICT out, U base) noexcept {
+  bitpack::UnpackRows<LaneWord<U>, kLanes<U>, W>(
+    reinterpret_cast<const byte_type*>(in),
+    [&]<unsigned J>(const LaneRow<U>& row) IRS_FORCE_INLINE {
+      simd::Store(out + J * kLanes<U>,
+                  __builtin_convertvector(row, simd::Vec<U, kLanes<U>>) + base);
+    });
 }
 
 template<typename U, unsigned W>
 void UnpackBlock(const LaneWord<U>* IRS_RESTRICT in, U* IRS_RESTRICT out,
                  U base) noexcept {
-  constexpr unsigned kRows = 8 * sizeof(LaneWord<U>);
-  if constexpr (W == 0) {
-    std::fill_n(out, kBlockValues, base);
-  } else if constexpr (W == kRows) {
-    for (unsigned i = 0; i < kBlockValues; ++i) {
-      out[i] = static_cast<U>(in[i] + base);
-    }
-  } else if constexpr (kRows == 64 && W > 32) {
-    UnpackRows<U, W>(in, out, base,
-                     std::make_integer_sequence<unsigned, kRows>{});
-  } else {
-    for (unsigned l = 0; l < kLanes<U>; ++l) {
-      UnpackLane<U, W>(in, out, base, l,
-                       std::make_integer_sequence<unsigned, kRows>{});
-    }
-  }
+  UnpackLaneRows<U, W>(in, out, base);
 }
+
+#if defined(__x86_64__)
+template<typename U, unsigned W>
+IRS_TARGET_AVX512 void UnpackBlockAvx512(const LaneWord<U>* IRS_RESTRICT in,
+                                         U* IRS_RESTRICT out, U base) noexcept {
+  UnpackLaneRows<U, W>(in, out, base);
+}
+#endif
+
+template<typename U>
+using UnpackBlockKernel = void (*)(const LaneWord<U>*, U*, U) noexcept;
+
+template<typename U, bool kAvx512, uint32_t W>
+consteval UnpackBlockKernel<U> UnpackBlockOf() noexcept {
+#if defined(__x86_64__)
+  if constexpr (kAvx512) {
+    return &UnpackBlockAvx512<U, W>;
+  }
+#endif
+  return &UnpackBlock<U, W>;
+}
+
+template<typename U, bool kAvx512>
+inline constexpr auto kUnpackBlocksOf =
+  []<uint32_t... W>(std::integer_sequence<uint32_t, W...>) {
+    return std::array<UnpackBlockKernel<U>, sizeof...(W)>{
+      UnpackBlockOf<U, kAvx512, W>()...};
+  }(std::make_integer_sequence<uint32_t, kMaxBits<U> + 1>{});
+
+template<typename U>
+inline const UnpackBlockKernel<U>* const kUnpackBlocks =
+  HasAvx512() ? kUnpackBlocksOf<U, true>.data()
+              : kUnpackBlocksOf<U, false>.data();
 
 template<typename U>
 IRS_FORCE_INLINE U UnpackValue(const uint8_t* packed, unsigned bits,
@@ -776,17 +766,15 @@ IRS_FORCE_INLINE U UnpackValue(const uint8_t* packed, unsigned bits,
 template<typename U>
 IRS_FORCE_INLINE void Pack(unsigned bits, const U* IRS_RESTRICT in,
                            LaneWord<U>* IRS_RESTRICT out, U base) noexcept {
-  [&]<unsigned... W>(std::integer_sequence<unsigned, W...>) IRS_FORCE_INLINE {
-    (void)((bits == W && (PackBlock<U, W>(in, out, base), true)) || ...);
-  }(std::make_integer_sequence<unsigned, kMaxBits<U> + 1>{});
+  SDB_ASSERT(bits <= kMaxBits<U>);
+  kPackBlocks<U>[bits](in, out, base);
 }
 
 template<typename U>
 IRS_FORCE_INLINE void Unpack(unsigned bits, const LaneWord<U>* IRS_RESTRICT in,
                              U* IRS_RESTRICT out, U base) noexcept {
-  [&]<unsigned... W>(std::integer_sequence<unsigned, W...>) IRS_FORCE_INLINE {
-    (void)((bits == W && (UnpackBlock<U, W>(in, out, base), true)) || ...);
-  }(std::make_integer_sequence<unsigned, kMaxBits<U> + 1>{});
+  SDB_ASSERT(bits <= kMaxBits<U>);
+  kUnpackBlocks<U>[bits](in, out, base);
 }
 
 }  // namespace irs::codecs::numeric

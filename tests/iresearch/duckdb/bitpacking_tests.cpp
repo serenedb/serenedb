@@ -1,0 +1,240 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <cstdint>
+#include <cstring>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/utils/cpu_features.hpp>
+#include <random>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "guarded_memory.hpp"
+#include "tests_shared.hpp"
+
+namespace {
+
+using duckdb::bitpacking_width_t;
+using duckdb::BitpackingPrimitives;
+using duckdb::idx_t;
+
+constexpr idx_t kGroup = BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE;
+constexpr uint8_t kCanary = 0xa5;
+constexpr idx_t kCounts[] = {
+  32,     2 * 32,  3 * 32,  4 * 32,  5 * 32,   6 * 32,   7 * 32, 8 * 32,
+  9 * 32, 10 * 32, 63 * 32, 64 * 32, 65 * 32,  1,        2,      31,
+  33,     63,      65,      100,     1000 + 7, 2048 + 31};
+
+template<typename T>
+constexpr unsigned kBits = 8 * sizeof(T);
+
+template<typename T>
+using Unsigned = std::make_unsigned_t<T>;
+
+template<typename T>
+Unsigned<T> LowBits(T value, unsigned width) {
+  const auto bits = static_cast<Unsigned<T>>(value);
+  if (width == kBits<T>) {
+    return bits;
+  }
+  return static_cast<Unsigned<T>>(bits & ((uint64_t{1} << width) - 1));
+}
+
+template<typename T>
+std::vector<uint8_t> Reference(const std::vector<T>& values, unsigned width) {
+  std::vector<uint8_t> bytes(
+    BitpackingPrimitives::GetRequiredSize(values.size(), width));
+  for (idx_t i = 0; i < values.size(); ++i) {
+    const uint64_t value = LowBits(values[i], width);
+    for (unsigned bit = 0; bit < width; ++bit) {
+      const idx_t at = i * width + bit;
+      bytes[at / 8] |= static_cast<uint8_t>(((value >> bit) & 1) << (at % 8));
+    }
+  }
+  return bytes;
+}
+
+template<typename T>
+T Framed(T value, unsigned width, T frame) {
+  return static_cast<T>(LowBits(value, width) +
+                        static_cast<Unsigned<T>>(frame));
+}
+
+template<typename T>
+using UnpackKernel = duckdb::bitpacking::UnpackKernel<Unsigned<T>>;
+
+template<typename T>
+std::vector<std::pair<std::string_view, const UnpackKernel<T>*>>
+UnpackKernels() {
+  std::vector<std::pair<std::string_view, const UnpackKernel<T>*>> kernels{
+    {"baseline",
+     duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, false>.data()}};
+#if defined(__x86_64__)
+  if (irs::HasAvx512Vbmi2()) {
+    kernels.emplace_back(
+      "avx512",
+      duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, true>.data());
+  }
+#endif
+  return kernels;
+}
+
+template<typename T>
+void CheckLayout(std::mt19937_64& rng, idx_t count) {
+  const idx_t padded = BitpackingPrimitives::RoundUpToAlgorithmGroupSize(count);
+  for (unsigned width = 0; width <= kBits<T>; ++width) {
+    SCOPED_TRACE(testing::Message() << "bits " << kBits<T> << ", width "
+                                    << width << ", count " << count);
+    std::vector<T> values(count);
+    for (auto& value : values) {
+      value = static_cast<T>(rng());
+    }
+    const auto expected = Reference(values, width);
+    const auto size = expected.size();
+    std::vector<uint8_t> packed(size + 2, kCanary);
+    BitpackingPrimitives::PackBuffer<T>(packed.data() + 1, values.data(), count,
+                                        static_cast<bitpacking_width_t>(width));
+    ASSERT_EQ(kCanary, packed.front());
+    ASSERT_EQ(kCanary, packed.back());
+    ASSERT_EQ(0, std::memcmp(expected.data(), packed.data() + 1, size));
+
+    tests::GuardedMemory guarded{size};
+    auto* input = guarded.Last(size);
+    std::memcpy(input, expected.data(), size);
+    std::vector<uint8_t> decoded(padded * sizeof(T) + 1);
+    const auto frame = static_cast<T>(rng());
+    BitpackingPrimitives::UnPackBufferWithFrame<T>(
+      decoded.data() + 1, input, count, static_cast<bitpacking_width_t>(width),
+      frame);
+    for (idx_t i = 0; i < padded; ++i) {
+      const T value = i < count ? values[i] : T{0};
+      ASSERT_EQ(Framed(value, width, frame),
+                duckdb::Load<T>(decoded.data() + 1 + i * sizeof(T)))
+        << "value " << i;
+    }
+
+    for (const auto& [level, kernels] : UnpackKernels<T>()) {
+      std::vector<Unsigned<T>> unpacked(padded);
+      kernels[width](input, unpacked.data(), padded / kGroup,
+                     static_cast<Unsigned<T>>(frame));
+      for (idx_t i = 0; i < padded; ++i) {
+        const T value = i < count ? values[i] : T{0};
+        ASSERT_EQ(Framed(value, width, frame), static_cast<T>(unpacked[i]))
+          << level << " value " << i;
+      }
+    }
+
+    std::vector<T> block(kGroup);
+    for (idx_t group = 0; group < padded / kGroup; ++group) {
+      BitpackingPrimitives::UnPackBlock<T>(
+        reinterpret_cast<duckdb::data_ptr_t>(block.data()),
+        input + group * kGroup * width / 8,
+        static_cast<bitpacking_width_t>(width), true);
+      for (idx_t i = 0; i < kGroup; ++i) {
+        const idx_t row = group * kGroup + i;
+        const T value = row < count ? values[row] : T{0};
+        ASSERT_EQ(Framed(value, width, T{0}), block[i]) << "value " << row;
+      }
+    }
+  }
+}
+
+template<typename T>
+void CheckLayouts() {
+  std::mt19937_64 rng{kBits<T>};
+  for (const auto count : kCounts) {
+    ASSERT_NO_FATAL_FAILURE(CheckLayout<T>(rng, count));
+  }
+}
+
+template<typename T>
+void CheckSignedRoundTrip() {
+  static_assert(std::is_signed_v<T>);
+  std::mt19937_64 rng{kBits<T>};
+  for (const auto count : kCounts) {
+    const idx_t padded =
+      BitpackingPrimitives::RoundUpToAlgorithmGroupSize(count);
+    for (unsigned width = 1; width <= kBits<T>; ++width) {
+      SCOPED_TRACE(testing::Message() << "bits " << kBits<T> << ", width "
+                                      << width << ", count " << count);
+      std::vector<T> values(count);
+      for (auto& value : values) {
+        value = static_cast<T>(static_cast<T>(rng()) >> (kBits<T> - width));
+      }
+      std::vector<uint8_t> packed(
+        BitpackingPrimitives::GetRequiredSize(count, width));
+      BitpackingPrimitives::PackBuffer<T>(
+        packed.data(), values.data(), count,
+        static_cast<bitpacking_width_t>(width));
+      std::vector<T> decoded(padded);
+      BitpackingPrimitives::UnPackBuffer<T>(
+        reinterpret_cast<duckdb::data_ptr_t>(decoded.data()), packed.data(),
+        count, static_cast<bitpacking_width_t>(width));
+      for (idx_t i = 0; i < count; ++i) {
+        ASSERT_EQ(values[i], decoded[i]) << "value " << i;
+      }
+      BitpackingPrimitives::UnPackBuffer<T>(
+        reinterpret_cast<duckdb::data_ptr_t>(decoded.data()), packed.data(),
+        count, static_cast<bitpacking_width_t>(width), true);
+      for (idx_t i = 0; i < count; ++i) {
+        ASSERT_EQ(static_cast<T>(LowBits(values[i], width)), decoded[i])
+          << "value " << i;
+      }
+    }
+  }
+}
+
+}  // namespace
+
+TEST(bitpacking_test, unsigned_values_pack_into_the_reference_bit_stream) {
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<uint8_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<uint16_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<uint32_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<uint64_t>());
+}
+
+TEST(bitpacking_test, signed_values_pack_into_the_reference_bit_stream) {
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<int8_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<int16_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<int32_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckLayouts<int64_t>());
+}
+
+TEST(bitpacking_test, signed_values_round_trip_with_sign_extension) {
+  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int8_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int16_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int32_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int64_t>());
+}
+
+TEST(bitpacking_test, a_width_wider_than_the_type_is_an_error) {
+  std::vector<uint8_t> values(kGroup);
+  std::vector<uint8_t> packed(BitpackingPrimitives::GetRequiredSize(kGroup, 9));
+  EXPECT_THROW(BitpackingPrimitives::PackBuffer<uint8_t>(
+                 packed.data(), values.data(), kGroup, 9),
+               duckdb::InternalException);
+  EXPECT_THROW(BitpackingPrimitives::UnPackBuffer<uint8_t>(
+                 values.data(), packed.data(), kGroup, 9),
+               duckdb::InternalException);
+}

@@ -815,15 +815,10 @@ class FrameReader {
       }
       if (count == kBlockValues) {
         Unpack<V>(bits, Words<LaneWord<V>>(src + off), block, from);
-      } else if (bits == 0) {
-        std::fill_n(block, count, from);
       } else {
-        duckdb::BitpackingPrimitives::UnPackBuffer<V>(
+        duckdb::BitpackingPrimitives::UnPackBufferWithFrame<V>(
           reinterpret_cast<duckdb::data_ptr_t>(block), src + off, count, bits,
-          true);
-        for (size_t i = 0; i < count; ++i) {
-          block[i] = static_cast<V>(block[i] + from);
-        }
+          from);
       }
       if (stepped) {
         V value = base;

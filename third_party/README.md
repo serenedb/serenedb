@@ -31,8 +31,8 @@ headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.
 
-14 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`fastpforlib`, `fsst`, `jaro_winkler`, `mbedtls`, `parquet`, `pcg`, `pdqsort`,
+13 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`fsst`, `jaro_winkler`, `mbedtls`, `parquet`, `pcg`, `pdqsort`,
 `shapelib`, `ska_sort`, `skiplist`, `tdigest`, `utf8proc`, `vergesort`.
 
 Anything non-obvious about a specific library is commented where it happens in

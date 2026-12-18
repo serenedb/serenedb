@@ -193,7 +193,7 @@ verdict=$(awk "BEGIN{print ($wmin>=1.0)?\"win\":\"regress\"}")
 		echo "(\`${wlbl}\`); the widest is **${bmax}x** (\`${blbl}\`)."
 		echo
 		echo "The former anti-/mid-correlated regression is gone: the root cause was a **per-doc random"
-		echo "read of the bitpacked filter column** (\`FetchRow\`->\`Skip\`->\`fastunpack\`, ~70% of the bad-case"
+		echo "read of the bitpacked filter column** (\`FetchRow\`->\`Skip\`->group unpacking, ~70% of the bad-case"
 		echo "profile), not anything fundamental to WAND. Batching the filter read per score block"
 		echo "(\`process_block\` -> \`AddDocs\` -> \`MatchesBatch\`/\`RangeScan\`) decodes each bitpacked group once"
 		echo "and closed the gap."

@@ -466,4 +466,62 @@ IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
 #endif
 }
 
+IRS_FORCE_INLINE inline U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
+#if defined(__AVX2__)
+  return Permute(v, Opaque(U32x8{} + lane));
+#else
+  return U32x8{} + v[lane];
+#endif
+}
+
+IRS_FORCE_INLINE inline void BroadcastLast(U32x8& out,
+                                           const U32x8& v) noexcept {
+  out = SpreadLane(v, 7);
+}
+
+IRS_FORCE_INLINE inline void BroadcastLast(U32x16& out,
+                                           const U32x16& v) noexcept {
+  out = __builtin_shufflevector(v, v, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+                                15, 15, 15, 15, 15, 15);
+}
+
+IRS_FORCE_INLINE inline void BroadcastLast(U64x4& out,
+                                           const U64x4& v) noexcept {
+  out = __builtin_shufflevector(v, v, 3, 3, 3, 3);
+}
+
+IRS_FORCE_INLINE inline void InclusiveScan(U32x8& v) noexcept {
+  const U32x8 zero{};
+  v += __builtin_shufflevector(zero, v, 0, 8, 9, 10, 0, 12, 13, 14);
+  v += __builtin_shufflevector(zero, v, 0, 0, 8, 9, 0, 0, 12, 13);
+  v += SpreadLane(v, 3) & U32x8{0, 0, 0, 0, ~0U, ~0U, ~0U, ~0U};
+}
+
+IRS_FORCE_INLINE inline void InclusiveScan(U32x16& v) noexcept {
+  const U32x16 zero{};
+  v += __builtin_shufflevector(zero, v, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+                               25, 26, 27, 28, 29, 30);
+  v += __builtin_shufflevector(zero, v, 0, 1, 16, 17, 18, 19, 20, 21, 22, 23,
+                               24, 25, 26, 27, 28, 29);
+  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 16, 17, 18, 19, 20, 21, 22,
+                               23, 24, 25, 26, 27);
+  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19,
+                               20, 21, 22, 23);
+}
+
+IRS_FORCE_INLINE inline void InclusiveScan(U64x4& v) noexcept {
+  const U64x4 zero{};
+  v += __builtin_shufflevector(zero, v, 0, 4, 0, 6);
+  v += __builtin_shufflevector(zero, v, 0, 0, 5, 5);
+}
+
+template<typename V>
+IRS_FORCE_INLINE void ScanCarry(V& v, V& carry) noexcept {
+  InclusiveScan(v);
+  V last;
+  BroadcastLast(last, v);
+  v += carry;
+  carry += last;
+}
+
 }  // namespace irs::simd

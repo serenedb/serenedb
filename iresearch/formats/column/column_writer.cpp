@@ -591,12 +591,8 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
       duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
-    if (const auto forced =
-          duckdb::Settings::Get<duckdb::ForceVariantShredding>(config);
-        !forced.empty()) {
-      _force_variant_shredding =
-        duckdb::VariantShredding::ForcedShreddingType(forced);
-    }
+    _force_variant_shredding = duckdb::VariantShredding::ForcedShreddingType(
+      duckdb::Settings::Get<duckdb::ForceVariantShredding>(config));
   }
   _meta.id = _id;
   _meta.type = _type;

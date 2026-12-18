@@ -726,9 +726,7 @@ void EnableLogging::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 //===----------------------------------------------------------------------===//
 
 void ForceVariantShredding::OnSet(SettingCallbackInfo &, Value &input) {
-	if (const auto type = input.ToString(); !type.empty()) {
-		VariantShredding::ForcedShreddingType(type);
-	}
+	VariantShredding::ForcedShreddingType(input.ToString());
 }
 
 //===----------------------------------------------------------------------===//

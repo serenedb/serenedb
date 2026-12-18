@@ -709,8 +709,7 @@ void DuckDBVariantShredding::WriteVariantValues(UnifiedVariantVectorData &varian
 LogicalType VariantShredding::ForcedShreddingType(const std::string &type_name) {
 	auto logical_type = UnboundType::TryParseAndDefaultBind(type_name);
 	if (logical_type.id() == LogicalTypeId::INVALID) {
-		throw InvalidInputException(
-		    "Could not parse the argument '%s' to 'debug_force_variant_shredding' as a built in type", type_name);
+		return logical_type;
 	}
 
 	TypeVisitor::Contains(logical_type, [](const LogicalType &type) {

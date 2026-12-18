@@ -20,14 +20,12 @@
 
 #include "catalog/database_directory.h"
 
-#include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <filesystem>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_system.hpp>
@@ -43,6 +41,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -110,15 +109,17 @@ std::string_view LocationOf(std::string_view store) {
   return store;
 }
 
-bool SameLocation(const std::string& lhs, const std::string& rhs) {
-  if (lhs == rhs) {
-    return true;
+using DirectoryId = std::pair<duckdb::idx_t, duckdb::idx_t>;
+
+std::optional<DirectoryId> LocalDirectoryId(duckdb::FileSystem& fs,
+                                            const std::string& location) {
+  if (!duckdb::Path::IsRemote(location)) {
+    if (const auto stats = fs.GetStatsIfExists(location)) {
+      return DirectoryId{stats->device_id.GetIndex(),
+                         stats->file_id.GetIndex()};
+    }
   }
-  if (duckdb::Path::IsRemote(lhs) || duckdb::Path::IsRemote(rhs)) {
-    return false;
-  }
-  std::error_code ec;
-  return std::filesystem::equivalent(lhs, rhs, ec);
+  return std::nullopt;
 }
 
 bool ReleaseIfEmpty(Ownership& owners, const std::string& location) noexcept
@@ -348,17 +349,24 @@ bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
                       std::vector<std::string>& stores) {
   auto& owners = Owners();
   absl::MutexLock lock{&owners.mutex};
+  if (owners.released.empty()) {
+    return false;
+  }
   auto& fs = StorageFileSystem();
+  irs::containers::FlatHashSet<DirectoryId> live_ids;
+  for (const auto& location : live) {
+    if (const auto id = LocalDirectoryId(fs, location)) {
+      live_ids.insert(*id);
+    }
+  }
   const auto self = Owner();
   const auto listed = stores.size();
   for (auto it = owners.released.begin(); it != owners.released.end();) {
     const auto& location = it->first;
     try {
       const auto owner = fs.JoinPath(location, kOwnerFile);
-      if (absl::c_any_of(live,
-                         [&](const std::string& claimed) {
-                           return SameLocation(claimed, location);
-                         }) ||
+      const auto id = LocalDirectoryId(fs, location);
+      if (live.contains(location) || (id && live_ids.contains(*id)) ||
           !fs.FileExists(owner) ||
           irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) !=
             self) {

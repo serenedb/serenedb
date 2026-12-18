@@ -14,6 +14,10 @@ CREATE TABLESPACE not_owned_claimed LOCATION '${__TEST_DIR__}/not_owned_claimed'
 
 
 statement ok
+CREATE TABLESPACE not_owned_removed LOCATION '${__TEST_DIR__}/not_owned_removed';
+
+
+statement ok
 DROP TABLESPACE not_owned_released;
 
 
@@ -21,11 +25,19 @@ statement ok
 DROP TABLESPACE not_owned_claimed;
 
 
+statement ok
+DROP TABLESPACE not_owned_removed;
+
+
 query ok retry 240 backoff 250ms
 SELECT count(*) AS owners FROM glob('${__TEST_DIR__}/not_owned_*/OWNER');
 ----
 owners
 0
+
+
+system ok
+rmdir $__TEST_DIR__/not_owned_removed/segments $__TEST_DIR__/not_owned_removed
 
 
 system ok

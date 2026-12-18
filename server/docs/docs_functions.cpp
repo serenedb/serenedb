@@ -545,7 +545,8 @@ std::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
   }
   const auto table = absl::c_find_if(kTables, [&](const Table& candidate) {
     return candidate.arguments.empty() &&
-           absl::EqualsIgnoreCase(candidate.name, input.name.Name().GetIdentifierName());
+           absl::EqualsIgnoreCase(candidate.name,
+                                  input.name.Name().GetIdentifierName());
   });
   if (table == kTables.end()) {
     return nullptr;

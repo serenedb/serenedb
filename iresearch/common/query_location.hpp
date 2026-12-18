@@ -32,7 +32,8 @@ struct QueryLocation {
 		}
 	}
 	//! Bridge from optional_idx (start-only), yielding a zero-length QueryLocation. An invalid or out-of-range idx
-	//! yields an invalid QueryLocation.
+	//! yields an invalid QueryLocation. Intended mainly for extensions and the few core sites that only have an
+	//! offset (casts, raw parser byte positions, legacy deserialization); prefer threading a real QueryLocation.
 	QueryLocation(optional_idx idx) { // NOLINT: allow implicit conversion from optional_idx
 		if (idx.IsValid() && idx.GetIndex() < INVALID_OFFSET) {
 			offset = static_cast<uint32_t>(idx.GetIndex());
@@ -58,6 +59,15 @@ struct QueryLocation {
 	//! One-past-the-end byte of the region
 	uint32_t End() const {
 		return offset + length;
+	}
+
+	//! Bridge back to optional_idx (start offset only) for legacy single-position consumers
+	optional_idx GetOffset() const {
+		return IsValid() ? optional_idx(offset) : optional_idx();
+	}
+	//! Implicit bridge to optional_idx (start offset only). Length is dropped.
+	operator optional_idx() const { // NOLINT: allow implicit conversion to optional_idx
+		return GetOffset();
 	}
 
 	//! Returns the smallest QueryLocation enclosing both this and other. Invalid locations are ignored.

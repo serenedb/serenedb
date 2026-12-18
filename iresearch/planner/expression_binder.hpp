@@ -257,7 +257,7 @@ public:
 
 	static LogicalType GetExpressionReturnType(const Expression &expr);
 
-	virtual std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
+	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
 
 	//! Returns true if the function name is an alias for the UNNEST function
 	static bool IsUnnestFunction(const Identifier &function_name);
@@ -318,7 +318,7 @@ protected:
 
 protected:
 	virtual BindResult BindGroupingFunction(OperatorExpression &op, idx_t depth);
-	virtual BindResult BindFunction(FunctionExpression &expr, ScalarFunctionCatalogEntry &function, idx_t depth);
+	BindResult BindFunction(FunctionExpression &expr, ScalarFunctionCatalogEntry &function, idx_t depth);
 	virtual BindResult BindLambdaFunction(FunctionExpression &expr, ScalarFunctionCatalogEntry &function, idx_t depth);
 	BindResult BindLambdaFunction(const FunctionExpression &function, ScalarFunctionCatalogEntry &func,
 	                              LambdaExpression &lambda_expr, idx_t lambda_expr_idx,
@@ -327,10 +327,10 @@ protected:
 	bool IsArgumentReference(const ColumnRefExpression &col_ref);
 	BindResult BindChunkColumn(const Identifier &name, const LogicalType &type, idx_t position);
 	virtual BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth);
-	virtual BindResult BindWindow(FunctionExpression &expr, WindowFunctionCatalogEntry &function, idx_t depth);
+	BindResult BindWindow(FunctionExpression &expr, WindowFunctionCatalogEntry &function, idx_t depth);
 	virtual BindResult BindUnnest(FunctionExpression &expr, idx_t depth, bool root_expression);
 	virtual BindResult BindStar(StarExpression &expr, idx_t depth, bool root_expression);
-	virtual BindResult BindMacro(FunctionExpression &expr, ScalarMacroCatalogEntry &macro, idx_t depth,
+	BindResult BindMacro(FunctionExpression &expr, ScalarMacroCatalogEntry &macro, idx_t depth,
 	                             std::unique_ptr<ParsedExpression> &expr_ptr);
 	void FindAggregateExprs(std::unique_ptr<ParsedExpression> &expr, std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> &exprs);
 	void UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpression> &expr, ScalarMacroFunction &macro_def);
@@ -371,8 +371,8 @@ protected:
 	const MacroArgumentScan &ScanMacroArgument(ParsedExpression &argument, std::optional<MacroArgumentScan> &scan);
 
 	virtual std::string UnsupportedAggregateMessage();
-	virtual std::string UnsupportedWindowMessage();
-	virtual std::string UnsupportedUnnestMessage();
+	std::string UnsupportedWindowMessage();
+	std::string UnsupportedUnnestMessage();
 	//! Look up an entry using the (possibly nested) qualification carried in the lookup itself
 	optional_ptr<CatalogEntry> GetCatalogEntry(AclMode use, const EntryLookupInfo &lookup_info,
 	                                           OnEntryNotFound on_entry_not_found);

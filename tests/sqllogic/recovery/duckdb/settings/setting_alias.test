@@ -4,22 +4,22 @@ control comparemode duckdb
 # description: Test behavior of aliased settings
 
 query
-SELECT current_setting('null_order'), (SELECT value FROM sdb_settings() WHERE name='null_order')
+SELECT current_setting('memory_limit') = current_setting('max_memory'), (SELECT value FROM sdb_settings() WHERE name='memory_limit') = current_setting('max_memory')
 ----
-NULLS_LAST	NULLS_LAST
+true	true
 
 statement ok
-SET null_order='NULLS_FIRST'
+SET memory_limit='1GB'
 
 query
-SELECT current_setting('null_order'), (SELECT value FROM sdb_settings() WHERE name='null_order')
+SELECT current_setting('memory_limit'), (SELECT value FROM sdb_settings() WHERE name='memory_limit'), current_setting('max_memory')
 ----
-NULLS_FIRST	NULLS_FIRST
+953.6 MiB	953.6 MiB	953.6 MiB
 
 statement ok
-RESET null_order
+RESET memory_limit
 
 query
-SELECT current_setting('null_order'), (SELECT value FROM sdb_settings() WHERE name='null_order')
+SELECT current_setting('memory_limit') = current_setting('max_memory'), (SELECT value FROM sdb_settings() WHERE name='memory_limit') = current_setting('max_memory')
 ----
-NULLS_LAST	NULLS_LAST
+true	true

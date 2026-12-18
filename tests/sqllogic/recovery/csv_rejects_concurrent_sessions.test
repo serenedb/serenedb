@@ -24,7 +24,7 @@ SET sdb_faults = '-pause_csv_scan_finished:parked'
 
 connection other
 statement ok
-SELECT count(*)
+SELECT sum(num)
 FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
     columns = {'num': 'INTEGER', 'str': 'VARCHAR'},

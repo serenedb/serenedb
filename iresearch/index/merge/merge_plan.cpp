@@ -135,7 +135,8 @@ std::vector<uint64_t> PlanRowGroups(
   kept.assign(sources.size(), {});
   std::vector<size_t> isolated;
   for (size_t si = 0; si != sources.size(); ++si) {
-    if (begins[si] != KeyOrder::kNotIsolated && sources[si].col_reader &&
+    SDB_ASSERT(sources[si].col_reader);
+    if (begins[si] != KeyOrder::kNotIsolated &&
         sources[si].reader->Docs() >= row_group_size) {
       isolated.push_back(si);
     }

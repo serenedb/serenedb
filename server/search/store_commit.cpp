@@ -638,9 +638,8 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
   }
   std::vector<SegmentPatch> carried;
   for (auto& [target, fields_of] : by_target) {
-    if (!fields_of.empty()) {
-      carried.push_back({.segment = target, .fields = std::move(fields_of)});
-    }
+    SDB_ASSERT(!fields_of.empty());
+    carried.push_back({.segment = target, .fields = std::move(fields_of)});
   }
   MergeSegmentPatches(patches, std::move(carried));
 }

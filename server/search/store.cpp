@@ -518,7 +518,8 @@ void Store::MaintainPieces() {
 }
 
 void Store::RewriteDirtiest() {
-  if (!_versions || OwnerDropped()) {
+  SDB_ASSERT(_versions);
+  if (OwnerDropped()) {
     return;
   }
   uint64_t target = 0;
@@ -539,7 +540,8 @@ void Store::RewriteDirtiest() {
     }
   }
   auto options = CompactionOptions();
-  if (most == 0 || !options) {
+  SDB_ASSERT(options);
+  if (most == 0) {
     return;
   }
   const irs::CompactionPolicy fold =
@@ -911,6 +913,7 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
 
 void Store::Merge::Submit(std::shared_ptr<Merge> merge,
                           const MergeWorkers& workers, MergeDone done) {
+  SDB_ASSERT(done);
   auto& self = *merge;
   self._done = std::move(done);
   if (self.Empty()) {
@@ -940,9 +943,7 @@ void Store::Merge::End(std::shared_ptr<Merge> merge) {
   const auto outcome = merge->Commit();
   auto done = std::move(merge->_done);
   merge.reset();
-  if (done) {
-    done(outcome);
-  }
+  done(outcome);
 }
 
 bool Store::Merge::Progress() {
@@ -952,7 +953,8 @@ bool Store::Merge::Progress() {
 MergeOutcome Store::Merge::Commit() {
   auto& store = *_store;
   MergeOutcome outcome;
-  if (_running && _error.ok()) {
+  if (_running) {
+    SDB_ASSERT(_error.ok());
     try {
       auto written = _running->Finish();
       if (written.segment) {

@@ -79,10 +79,8 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
                            std::span<const MergeSource> sources,
                            const MergedFieldMap& fields,
                            const IndexFieldOptions* field_options) {
+  SDB_ASSERT(field_options);
   MergedNormIdMap out;
-  if (!field_options) {
-    return out;
-  }
   for (const auto& [id, field] : fields) {
     const auto& strings =
       field.members[static_cast<size_t>(DictMember::Strings)];
@@ -104,7 +102,7 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
   return out;
 }
 
-bool WriteFields(FieldSink& field_writer, const FlushState& flush_state,
+void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
                  CompoundFieldIterator<CompoundPostings>& fields,
                  const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts) {
   field_writer.prepare(flush_state, keyed_dicts);
@@ -122,7 +120,7 @@ bool WriteFields(FieldSink& field_writer, const FlushState& flush_state,
     field_writer.write(meta.dict, fields);
   }
   field_writer.end();
-  return !fields.Aborted();
+  SDB_ASSERT(!fields.Aborted());
 }
 
 }  // namespace
@@ -184,10 +182,8 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   };
   CompoundFieldIterator<CompoundPostings> field_itr{_readers, kProgressNoop,
                                                     field_options};
-  if (!WriteFields(field_writer, state, field_itr, merged_norm_ids,
-                   KeyedDicts(fields))) {
-    return {};
-  }
+  WriteFields(field_writer, state, field_itr, merged_norm_ids,
+              KeyedDicts(fields));
   return MakePiece(tracker, id, docs, std::move(reader), std::move(norms.norms),
                    field_writer.TakePostings(), nullptr);
 }

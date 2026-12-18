@@ -219,9 +219,8 @@ void Settled(const std::weak_ptr<Target>& weak, bool settled, bool failed) {
 
 void StartSettle(const std::shared_ptr<Target>& target,
                  const std::shared_ptr<Store>& store) {
-  if (!GetSearchEngine().EnterMerge()) {
-    return;
-  }
+  [[maybe_unused]] const bool entered = GetSearchEngine().EnterMerge();
+  SDB_ASSERT(entered);
   absl::Cleanup leave = [] { GetSearchEngine().LeaveMerge(); };
   {
     absl::MutexLock lock{&GetTargets().mutex};

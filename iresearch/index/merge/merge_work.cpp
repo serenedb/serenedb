@@ -63,10 +63,8 @@ MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
       case MergeUnitKind::TermPart:
         _parts.push_back(unit);
         _parts_rem += work.cost;
-        if (_part_of.size() <= work.part) {
-          _part_of.resize(work.part + 1, kNone);
-        }
-        _part_of[work.part] = unit;
+        SDB_ASSERT(work.part == _part_of.size());
+        _part_of.push_back(unit);
         break;
       case MergeUnitKind::Postings:
         _links.push_back(unit);

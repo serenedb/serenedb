@@ -63,9 +63,7 @@ class FieldsWriter {
 
   bool Step(size_t parts) {
     SDB_ASSERT(!_done);
-    if (_fields.Aborted()) {
-      return false;
-    }
+    SDB_ASSERT(!_fields.Aborted());
     if (_writer.Step(PostingsStepBudget())) {
       return !_fields.Aborted();
     }

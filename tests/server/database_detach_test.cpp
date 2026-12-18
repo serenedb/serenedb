@@ -29,9 +29,12 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <memory>
 #include <optional>
+#include <string>
 #include <thread>
 
 #include "app/embedded.h"
@@ -91,6 +94,83 @@ TEST(DatabaseDetach, AnInstanceClosesADatabaseAfterTheCollectorUnpinsIt) {
   EXPECT_FALSE(closed.WaitForNotificationWithTimeout(absl::Milliseconds(200)));
   duckdb::FaultPoints::Arm(absl::StrCat(kPinned, ":release"));
   closer.join();
+}
+
+constexpr std::string_view kWalked = "drop_dependents_walked";
+
+std::unique_ptr<duckdb::QueryResult> EndDuringWalk(
+  duckdb::Connection& admin, const std::string& statement,
+  std::unique_ptr<duckdb::Connection> session) {
+  const std::weak_ptr<duckdb::AttachedDatabase> temporary =
+    duckdb::ClientData::Get(*session->context).temporary_objects;
+  std::unique_ptr<duckdb::QueryResult> result;
+  std::thread runner{[&] {
+    result = admin.Query(statement);
+    duckdb::FaultPoints::Disarm(kWalked);
+  }};
+  duckdb::FaultPoints::WaitWhileArmed(kWalked);
+  const bool parked =
+    duckdb::FaultPoints::Armed(absl::StrCat(kWalked, ":parked"));
+  if (parked) {
+    session.reset();
+    EXPECT_FALSE(temporary.expired()) << statement;
+    duckdb::FaultPoints::Arm(absl::StrCat(kWalked, ":release"));
+  }
+  runner.join();
+  EXPECT_TRUE(parked) << statement << ": " << result->GetError();
+  return result;
+}
+
+std::unique_ptr<duckdb::Connection> ViewOn(std::string_view database) {
+  auto session = irs::Runtime::Get().CreateConnection();
+  for (const auto& sql : {absl::StrCat("CREATE DATABASE ", database),
+                          absl::StrCat("CREATE TABLE ", database,
+                                       ".public.t (a INTEGER, b INTEGER)"),
+                          absl::StrCat("CREATE TEMP VIEW v AS SELECT a FROM ",
+                                       database, ".public.t")}) {
+    auto result = session->Query(sql);
+    EXPECT_FALSE(result->HasError()) << sql << ": " << result->GetError();
+    if (result->HasError()) {
+      return nullptr;
+    }
+  }
+  return session;
+}
+
+TEST(DatabaseDetach, ADropKeepsTheTemporaryCatalogsItWalksOpen) {
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto session = ViewOn("walked");
+  ASSERT_TRUE(session);
+  const std::weak_ptr<duckdb::AttachedDatabase> temporary =
+    duckdb::ClientData::Get(*session->context).temporary_objects;
+  if (!duckdb::FaultPoints::Arm(kWalked)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  auto admin = irs::Runtime::Get().CreateConnection();
+  auto drop = EndDuringWalk(*admin, "DROP DATABASE walked", std::move(session));
+  ASSERT_TRUE(drop->HasError());
+  EXPECT_NE(drop->GetError().find("other objects depend on it"),
+            std::string::npos)
+    << drop->GetError();
+  EXPECT_TRUE(temporary.expired());
+  auto again = admin->Query("DROP DATABASE walked");
+  EXPECT_FALSE(again->HasError()) << again->GetError();
+}
+
+TEST(DatabaseDetach, ADropColumnKeepsTheTemporaryCatalogsOfItsReadersOpen) {
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto session = ViewOn("cascaded");
+  ASSERT_TRUE(session);
+  if (!duckdb::FaultPoints::Arm(kWalked)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  auto admin = irs::Runtime::Get().CreateConnection();
+  auto alter =
+    EndDuringWalk(*admin, "ALTER TABLE cascaded.public.t DROP COLUMN a CASCADE",
+                  std::move(session));
+  EXPECT_FALSE(alter->HasError()) << alter->GetError();
+  auto drop = admin->Query("DROP DATABASE cascaded");
+  EXPECT_FALSE(drop->HasError()) << drop->GetError();
 }
 
 }  // namespace

@@ -70,6 +70,14 @@ struct Dependent {
   std::weak_ptr<duckdb::AttachedDatabase> database;
 };
 
+class DependencyPins {
+ public:
+  bool Pin(const Dependent& dependent);
+
+ private:
+  irs::containers::FlatHashMap<OidIndex*, duckdb::DatabasePin> _pins;
+};
+
 class DependentIndex final {
  public:
   void Add(duckdb::idx_t subject, duckdb::idx_t dependent, OidIndex& index);
@@ -134,10 +142,11 @@ class OidIndex {
 
   void ForEachDependent(
     duckdb::CatalogTransaction transaction, duckdb::idx_t subject,
+    DependencyPins& pins,
     absl::FunctionRef<void(duckdb::CatalogEntry&)> callback);
 
   void ForEachForeignDependent(
-    duckdb::CatalogTransaction transaction,
+    duckdb::CatalogTransaction transaction, DependencyPins& pins,
     absl::FunctionRef<void(duckdb::CatalogEntry&)> callback);
 
   void CheckCreated(const duckdb::SnapshotView& view,

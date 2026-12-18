@@ -409,18 +409,23 @@ void OidIndex::RemoveDependents(const duckdb::CatalogEntry& version,
   });
 }
 
+bool DependencyPins::Pin(const Dependent& dependent) {
+  const auto [it, inserted] = _pins.try_emplace(dependent.index);
+  if (inserted) {
+    it->second = duckdb::AttachedDatabase::TryPin(dependent.database);
+  }
+  return it->second && !Dropped(*it->second);
+}
+
 void OidIndex::ForEachDependent(
   duckdb::CatalogTransaction transaction, duckdb::idx_t subject,
+  DependencyPins& pins,
   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
   for (const auto& dependent : _dependents->Of(subject)) {
-    duckdb::DatabasePin pinned;
-    if (dependent.index != this) {
-      pinned = duckdb::AttachedDatabase::TryPin(dependent.database);
-      if (!pinned || Dropped(*pinned)) {
-        continue;
-      }
-    }
     const bool local = dependent.index == this;
+    if (!local && !pins.Pin(dependent)) {
+      continue;
+    }
     if (auto member = dependent.index->Find(transaction, dependent.oid);
         member && DependsOn(*member, subject, _database.GetName(), local)) {
       callback(*member);
@@ -429,7 +434,7 @@ void OidIndex::ForEachDependent(
 }
 
 void OidIndex::ForEachForeignDependent(
-  duckdb::CatalogTransaction transaction,
+  duckdb::CatalogTransaction transaction, DependencyPins& pins,
   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
   std::vector<duckdb::idx_t> oids;
   {
@@ -441,11 +446,7 @@ void OidIndex::ForEachForeignDependent(
   }
   for (const auto oid : oids) {
     for (const auto& dependent : _dependents->Of(oid)) {
-      if (dependent.index == this) {
-        continue;
-      }
-      const auto pinned = duckdb::AttachedDatabase::TryPin(dependent.database);
-      if (!pinned || Dropped(*pinned)) {
+      if (dependent.index == this || !pins.Pin(dependent)) {
         continue;
       }
       if (auto member = dependent.index->Find(transaction, dependent.oid);

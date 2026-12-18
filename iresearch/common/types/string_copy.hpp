@@ -20,7 +20,7 @@ static constexpr idx_t STRING_COPY_SLACK = 64;
 //! Copies [size] bytes to [out], which has STRING_COPY_SLACK bytes of room past them: as one constant-size copy where
 //! the source can be read that far within its page
 [[gnu::always_inline]] inline void CopyBytesWithSlack(void *out, const char *data, idx_t size) {
-	if (size - 1 < STRING_COPY_SLACK) {
+	if (size <= STRING_COPY_SLACK) {
 		if (const char *readable = ReadableWithinPage(data, STRING_COPY_SLACK)) {
 			memcpy(out, readable, STRING_COPY_SLACK);
 			return;

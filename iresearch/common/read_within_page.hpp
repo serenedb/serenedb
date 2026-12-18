@@ -32,14 +32,12 @@ namespace duckdb {
 
 static constexpr idx_t READ_WITHIN_PAGE_BYTES = 4096;
 
-[[gnu::nonnull]] inline const char *ReadableWithinPage(const char *data, idx_t count) {
+inline const char *ReadableWithinPage(const char *data, idx_t count) {
 #if DUCKDB_READS_PAST_OBJECTS
 	if (count <= READ_WITHIN_PAGE_BYTES &&
 	    (reinterpret_cast<uintptr_t>(data) & (READ_WITHIN_PAGE_BYTES - 1)) <= READ_WITHIN_PAGE_BYTES - count) {
-		const char *readable = data;
-		asm("" : "+r"(readable) : "m"(*data));
-		[[assume(readable != nullptr)]];
-		return readable;
+		asm("" : "+r"(data) : "m"(*data));
+		return data;
 	}
 #endif
 	return nullptr;

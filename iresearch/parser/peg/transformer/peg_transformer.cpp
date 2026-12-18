@@ -11,6 +11,8 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/tableref/subqueryref.hpp"
 #include "utf8proc_wrapper.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -603,9 +605,8 @@ std::unique_ptr<SQLStatement> PEGTransformer::GenerateCreateEnumStmt(std::unique
 	info->on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
 
 	// generate the query that will result in the enum creation
-	std::unique_ptr<QueryNode> subselect;
+	auto select_node = std::move(entry->base);
 	if (!entry->subquery) {
-		auto select_node = std::move(entry->base);
 		auto columnref = entry->column->Copy();
 		auto cast = std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(columnref));
 		select_node->select_list.push_back(std::move(cast));
@@ -620,13 +621,15 @@ std::unique_ptr<SQLStatement> PEGTransformer::GenerateCreateEnumStmt(std::unique
 		modifier->orders.emplace_back(OrderType::ASCENDING, OrderByNullType::ORDER_DEFAULT,
 		                              ConstantExpression::Integer(1));
 		select_node->modifiers.push_back(std::move(modifier));
-		subselect = std::move(select_node);
 	} else {
-		subselect = std::move(entry->subquery);
+		auto inner = std::make_unique<SelectStatement>();
+		inner->node = std::move(entry->subquery);
+		select_node->from_table = std::make_unique<SubqueryRef>(std::move(inner));
+		select_node->select_list.push_back(std::make_unique<StarExpression>());
 	}
 
 	auto select = std::make_unique<SelectStatement>();
-	select->node = std::move(subselect);
+	select->node = std::move(select_node);
 	info->query = std::move(select);
 	info->type = LogicalType::INVALID;
 
@@ -672,7 +675,9 @@ void PEGTransformer::ExtractCTEsRecursive(CommonTableExpressionMap &cte_map) {
 		for (auto &entry : current_scope.map) {
 			// Check if this CTE name is already in our result map
 			if (cte_map.map.find(entry.first) == cte_map.map.end()) {
-				cte_map.map[entry.first] = entry.second->Copy();
+				auto copy = entry.second->Copy();
+				copy->is_pivot_copy = true;
+				cte_map.map[entry.first] = std::move(copy);
 			}
 		}
 	}

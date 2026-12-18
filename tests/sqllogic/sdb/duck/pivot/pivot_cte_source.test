@@ -1,0 +1,35 @@
+statement ok
+CREATE TABLE src(k VARCHAR, v INT);
+
+statement ok
+INSERT INTO src VALUES ('a', 1);
+
+statement ok
+CREATE TABLE target(k VARCHAR, v INT);
+
+statement error
+WITH src AS (INSERT INTO target VALUES ('b', 2) RETURNING k, v),
+     input AS (SELECT * FROM src)
+PIVOT input ON k USING sum(v);
+----
+db error: ERROR: PIVOT cannot discover columns from a data-modifying or COPY CTE. Specify the values in an IN list.
+
+
+query
+SELECT count(*) AS n FROM target;
+----
+n
+0
+
+query
+WITH src AS (INSERT INTO target VALUES ('b', 2) RETURNING k, v)
+PIVOT src ON k IN ('b') USING sum(v);
+----
+b
+2
+
+query
+SELECT count(*) AS n FROM target;
+----
+n
+1

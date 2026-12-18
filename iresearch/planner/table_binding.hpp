@@ -31,6 +31,7 @@ class TableCatalogEntry;
 class TableFunctionCatalogEntry;
 class StandardEntry;
 struct ColumnBinding;
+struct CommonTableExpressionInfo;
 
 enum class BindingType { BASE, TABLE, DUMMY, CATALOG_ENTRY, CTE };
 
@@ -197,14 +198,11 @@ enum class CTEType { CAN_BE_REFERENCED, CANNOT_BE_REFERENCED };
 struct CTEBinding;
 
 struct CTEBindState {
-	CTEBindState(Binder &parent_binder, QueryNode &cte_def, const std::vector<Identifier> &aliases,
-	             optional_ptr<const TriggerCatalogEntry> trigger);
+	CTEBindState(Binder &parent_binder, const CommonTableExpressionInfo &cte);
 	~CTEBindState();
 
 	Binder &parent_binder;
-	QueryNode &cte_def;
-	const std::vector<Identifier> &aliases;
-	optional_ptr<const TriggerCatalogEntry> trigger;
+	const CommonTableExpressionInfo &cte;
 	idx_t active_binder_count;
 	std::shared_ptr<Binder> query_binder;
 	BoundStatement query;

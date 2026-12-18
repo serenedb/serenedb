@@ -557,8 +557,8 @@ public:
 	static void VerifyColumnRefs(const ParsedExpression &expr);
 	static void RemoveOrderQualificationRecursive(std::unique_ptr<ParsedExpression> &root_expr);
 	static bool TransformPivotInList(std::unique_ptr<ParsedExpression> &expr, PivotColumnEntry &entry);
-	static void AddPivotEntry(PEGTransformer &transformer, std::string enum_name, std::unique_ptr<SelectNode> base,
-	                          std::unique_ptr<ParsedExpression> column, std::unique_ptr<QueryNode> subquery, bool has_parameters);
+	static void AddPivotEntries(PEGTransformer &transformer, TableRef &source, std::vector<PivotColumn> &columns,
+	                            bool has_parameters);
 	static Value GetConstantExpressionValue(std::unique_ptr<ParsedExpression> &expr);
 	static void SplitGenericOptions(const std::vector<GenericCopyOption> &options_in,
 	                                case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,

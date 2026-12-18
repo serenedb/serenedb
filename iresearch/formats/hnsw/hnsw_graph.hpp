@@ -42,6 +42,7 @@
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
@@ -1081,6 +1082,7 @@ void HnswInsert(HnswGraphWriter& graph, uint32_t node, Dist& dist,
       }
       graph.SetProcessed(node, level, static_cast<uint32_t>(s.selected.size()));
     }
+    irs::containers::ReserveMore(s.pending, s.selected.size());
     for (const auto peer : s.selected) {
       s.pending.push_back({.peer = peer, .level = level});
     }
@@ -1148,6 +1150,7 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
   s.scores.resize(s.batch.size());
   dist.Batch(s.batch, s.scores.data(), kHnswNoThreshold);
   s.scored += s.batch.size();
+  irs::containers::ReserveMore(s.frontier, s.batch.size());
   for (size_t i = 0; i < s.batch.size(); ++i) {
     const HnswCandidate cand{s.scores[i], s.batch[i]};
     s.frontier.push_back(cand);

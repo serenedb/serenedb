@@ -42,6 +42,7 @@
 #include <iresearch/parallel/task_scheduler_token.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -856,6 +857,7 @@ const AIQuery::Target& AIQuery::Resolve(duckdb::ClientContext& context,
     owned.emplace_back("Authorization",
                        absl::StrCat("Bearer ", target->endpoint.api_key));
   }
+  target->headers.reserve(owned.size());
   for (const auto& [name, value] : owned) {
     target->headers.push_back({name, value});
   }
@@ -929,6 +931,7 @@ void BatchWork::Decode(size_t k, simdjson::ondemand::object& reply,
 }
 
 void BatchWork::QueueBatches(size_t n, size_t batch_size) {
+  irs::containers::ReserveMore(_batches, (n + batch_size - 1) / batch_size);
   for (size_t begin = 0; begin < n; begin += batch_size) {
     _batches.push_back({
       .begin = begin,

@@ -1,5 +1,6 @@
 #include "iresearch/tpcds/dsdgen/dsdgen.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/tpcds/dsdgen/append_info-c.hpp"
 #include "iresearch/tpcds/dsdgen/dsdgen_helpers.hpp"
 #include "iresearch/common/exception.hpp"
@@ -605,6 +606,7 @@ private:
 				parallel_work_offset++;
 			}
 			executor.WorkOnTasks();
+			irs::containers::ReserveMore(finished_appenders, new_appenders.size());
 			for (idx_t appender_idx = 0; appender_idx < new_appenders.size(); appender_idx++) {
 				auto work_item_idx = parallel_work_offset - new_appenders.size() + appender_idx;
 				finished_appenders.push_back(std::make_unique<FinishedDSDGenAppender>(

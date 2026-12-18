@@ -265,9 +265,12 @@ void ResetOptions(duckdb::ClientContext& context, WithOptions& options,
 
 std::shared_ptr<const InvertedIndexConfig> PrimaryKeyConfig(
   const duckdb::TableCatalogEntry& table) {
+  const auto key_columns = connector::primary_key::KeyColumns(table);
   std::vector<InvertedIndexKey> keys;
+  keys.reserve(key_columns.size());
   InvertedIndexFields fields;
-  for (const auto index : connector::primary_key::KeyColumns(table)) {
+  fields.reserve(key_columns.size());
+  for (const auto index : key_columns) {
     const auto column = connector::TableColumnId(table.GetColumn(index));
     fields.emplace(column, InvertedIndexField{{.indexed_term_dict = true}});
     keys.push_back({{.field_id = column, .column_id = column}, {}});
@@ -828,6 +831,8 @@ class SearchAppend final : public duckdb::TableAppend {
     _target.catalog = &table.catalog;
     _target.table_id = table.oid;
     _target.buffer_bytes = _target.store->InlineRowsMax();
+    _target.column_ids.reserve(table.GetColumns().PhysicalColumnCount());
+    _target.types.reserve(table.GetColumns().PhysicalColumnCount());
     for (const auto& column : table.GetColumns().Physical()) {
       _target.column_ids.emplace_back(connector::TableColumnId(column));
       _target.types.push_back(column.Type());
@@ -1784,6 +1789,7 @@ connector::SearchBackfillTarget SearchTableEntry::BackfillTarget(
     .column_types = GetTypes(),
     .group_bytes = connector::SearchBackfillGroupBytes(context),
   };
+  target.column_ids.reserve(_columns.PhysicalColumnCount());
   for (const auto& column : _columns.Physical()) {
     target.column_ids.emplace_back(connector::TableColumnId(column));
   }

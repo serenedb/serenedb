@@ -104,7 +104,7 @@ std::vector<Identifier> SchemaCatalogEntry::GetParentSchemaPath(CatalogTransacti
 }
 
 QualifiedName SchemaCatalogEntry::GetQualifiedName(const Identifier &entry_name) const {
-	return QualifiedName::FromCatalogSchema(catalog.GetName(), GetSchemaPath(), entry_name);
+	return Qualify(GetSchemaPath(), entry_name);
 }
 
 std::string SchemaCatalogEntry::GetSchemaName() const {

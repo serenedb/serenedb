@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_add_snapshot.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
 
 #include "iresearch/common/enums/catalog_type.hpp"
@@ -207,6 +208,7 @@ void IcebergAddSnapshot::CreateUpdate(DatabaseInstance &db, ClientContext &conte
 		new_snapshot.added_rows = 0;
 	}
 
+	irs::containers::ReserveMore(commit_state.created_metadata_files, uncommitted_manifest_files.size());
 	for (auto &manifest_list_entry : uncommitted_manifest_files) {
 		auto &manifest_file = manifest_list_entry.file;
 		new_snapshot.metrics.AddManifestListEntry(manifest_list_entry);

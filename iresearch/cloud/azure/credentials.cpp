@@ -502,6 +502,7 @@ std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
   return Shared(absl::StrCat("chain\n", name), proxy, [&] {
     std::vector<std::pair<std::string, std::shared_ptr<cloud::TokenSource>>>
       sources;
+    sources.reserve(items.size());
     for (const auto& item : items) {
       sources.emplace_back(item, Item(item, proxy));
     }

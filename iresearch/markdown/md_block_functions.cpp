@@ -10,6 +10,7 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 
@@ -461,6 +462,7 @@ void MdBlockFunctions::ParsePandocTable(const JSONNode *root, std::vector<std::s
 		// Legacy format: [caption, alignments, widths, headers, rows]
 		auto headers_arr = root->Get(3);
 		if (headers_arr && headers_arr->type == JSONValueType::ARRAY) {
+			irs::containers::ReserveMore(headers, headers_arr->size);
 			for (auto &cell : headers_arr->Elements()) {
 				headers.push_back(ExtractPandocCellText(&cell));
 			}
@@ -487,6 +489,7 @@ void MdBlockFunctions::ParsePandocTable(const JSONNode *root, std::vector<std::s
 			for (auto &row : rows_arr->Elements()) {
 				if (row.type == JSONValueType::ARRAY) {
 					std::vector<std::string> r;
+					r.reserve(row.size);
 					for (auto &cell : row.Elements()) {
 						r.push_back(ExtractPandocCellText(&cell));
 					}

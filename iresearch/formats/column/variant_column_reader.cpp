@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {
 
@@ -39,6 +40,7 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
   : RowGroupColumnReader{id, std::move(type), std::move(validity), rgs.size()} {
   _intermediate_types.reserve(rgs.size());
   auto stats = duckdb::VariantStats::CreateEmpty(_type);
+  irs::containers::ReserveMore(_row_group_columns, rgs.size());
   for (const auto& rg : rgs) {
     RowGroup parts;
     parts.unshredded = Make(*rg.unshredded, cache_id);

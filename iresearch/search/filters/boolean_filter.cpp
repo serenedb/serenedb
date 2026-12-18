@@ -30,6 +30,7 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
@@ -172,6 +173,7 @@ bool CompileBucketInto(const Clauses& clauses,
   if (fuse_terms && clauses.terms.size() > 1 && SingleField(clauses.terms)) {
     preds.push_back(std::make_unique<TermSetPredicate>(clauses.terms));
   } else {
+    irs::containers::ReserveMore(preds, clauses.terms.size());
     for (const auto& term : clauses.terms) {
       preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
     }

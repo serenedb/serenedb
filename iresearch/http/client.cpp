@@ -356,6 +356,7 @@ std::optional<std::string_view> HeaderMap::Find(
 
 std::span<const Header> HeaderMap::View() {
   _view.clear();
+  _view.reserve(_entries.size());
   for (const auto& [name, value] : _entries) {
     _view.push_back({name, value});
   }
@@ -997,6 +998,7 @@ bool Exchange::Attempt() {
                            _foreign);
       auto& pieces = connection.stream.Outgoing();
       pieces.clear();
+      pieces.reserve(_body_out.size() + 1);
       pieces.emplace_back(connection.head.data(), connection.head.size());
       for (const auto& piece : _body_out) {
         pieces.emplace_back(piece.data(), piece.size());
@@ -1021,6 +1023,7 @@ bool Exchange::Attempt() {
     _head = connection.MakeHead();
     _head_headers.clear();
     if (Logged()) {
+      _head_headers.reserve(_head->headers.size());
       for (size_t i = 0; i != _head->headers.size(); ++i) {
         const auto header = _head->headers[i];
         _head_headers.emplace_back(header.name, header.value);
@@ -1182,7 +1185,9 @@ void Exchange::Log() {
       }
     });
     std::vector<duckdb::Value> keys;
+    keys.reserve(fields.size());
     std::vector<duckdb::Value> values;
+    values.reserve(fields.size());
     for (auto& [name, value] : fields) {
       keys.emplace_back(std::move(name));
       values.emplace_back(std::move(value));
@@ -1320,6 +1325,7 @@ Response Fetch(const Request& request, const Options& options) {
 
     bool OnHead(const Head& head) {
       response.headers.clear();
+      response.headers.reserve(head.headers.size());
       for (size_t i = 0; i != head.headers.size(); ++i) {
         const auto header = head.headers[i];
         response.headers.emplace_back(header.name, header.value);

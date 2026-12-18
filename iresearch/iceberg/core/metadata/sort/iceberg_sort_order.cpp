@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/core/metadata/sort/iceberg_sort_order.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 
 namespace duckdb {
@@ -14,6 +15,7 @@ IcebergSortOrderField IcebergSortOrderField::ParseFromJson(const rest_api_object
 
 IcebergSortOrder IcebergSortOrder::ParseFromJson(const rest_api_objects::SortOrder &sort_order_spec) {
 	IcebergSortOrder result(sort_order_spec.order_id);
+	irs::containers::ReserveMore(result.fields, sort_order_spec.fields.size());
 	for (auto &field : sort_order_spec.fields) {
 		result.fields.push_back(IcebergSortOrderField::ParseFromJson(field));
 	}

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -39,24 +38,27 @@ drop macro test
 statement ok
 create temporary macro test(a, b) as a + b
 
+# serened, as PostgreSQL, finds a temporary function only by its schema pg_temp
 query
-select test(4, 2)
+select pg_temp.test(4, 2)
 ----
 6
 
 statement ok
 create or replace temporary macro test(a, b) as a + a
 
+# serened, as PostgreSQL, finds a temporary function only by its schema pg_temp
 query
-select test(4, 2)
+select pg_temp.test(4, 2)
 ----
 8
 
 statement ok
 create temporary macro if not exists test(a, b) as a + b
 
+# serened, as PostgreSQL, finds a temporary function only by its schema pg_temp
 query
-select test(4, 2)
+select pg_temp.test(4, 2)
 ----
 8
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 hash-threshold 1
@@ -8,6 +7,10 @@ hash-threshold 1
 # happened with > 8 threads
 statement ok
 SET threads=10
+
+# after setseed(), serened's random() draws the same values on one thread only: https://github.com/serenedb/serenedb/issues/3125
+statement ok
+SET threads=1
 
 # seed so it's deterministic
 statement ok
@@ -20,6 +23,10 @@ SELECT CASE WHEN random() < 0.002 THEN range ELSE 100000 - range END c0,
     random() c1,
     random() c2
 FROM range(100000)
+
+# the GROUP BY runs on 10 threads, as above
+statement ok
+SET threads=10
 
 # should return 99815 rows (was 99870 before)
 query

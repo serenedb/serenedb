@@ -38,6 +38,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -195,6 +196,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
     }
   }
   std::vector<irs::ColumnstoreProjection> projections;
+  projections.reserve(column_ids.size());
   for (size_t i = 0; i != column_ids.size(); ++i) {
     projections.push_back({.output_slot = i, .column_id = column_ids[i]});
   }
@@ -477,7 +479,10 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   }
   irs::doc_id_t rank = 0;
   const auto first_map = w.own_maps.size();
-  for (const auto& segment : trx->Flush(/*sync=*/true)) {
+  const auto flushed = trx->Flush(/*sync=*/true);
+  irs::containers::ReserveMore(w.own_maps, flushed.size());
+  irs::containers::ReserveMore(w.own_segments, flushed.size());
+  for (const auto& segment : flushed) {
     const auto docs = segment.segment->Docs();
     w.own_maps.push_back({
       .source = rows_id,
@@ -661,6 +666,7 @@ void Writes::RewriteOwn(
       return;
     }
     std::vector<uint64_t> own{OwnRowsId(w.rows_generation)};
+    irs::containers::ReserveMore(own, w.own_segments.size());
     for (const auto& segment : w.own_segments) {
       own.push_back(segment.segment->Id());
     }
@@ -1385,6 +1391,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   LiveSegments live{store.State(), w.changes.removals};
   const auto rows_id = OwnRowsId(w.rows_generation);
   std::vector<KeyProbe::Segment> segments;
+  segments.reserve(w.own_segments.size() - w.checked_segments);
   for (size_t i = w.checked_segments; i < w.own_segments.size(); ++i) {
     segments.push_back(OwnSegmentSource(w.own_segments[i], live));
   }
@@ -1611,6 +1618,7 @@ void ConflictArbiter::ForEachHolder(
     }
     absl::c_sort(rows);
     sorted.clear();
+    irs::containers::ReserveMore(sorted, rows.size());
     for (const auto& [key, row] : rows) {
       sorted.push_back(key);
     }
@@ -1806,6 +1814,7 @@ std::shared_ptr<const StoreVersion> Writes::VerifyAllReferences(
   const auto read = table.Storage()->Read(
     own == _writes.end() ? OwnWrites{} : OwnOf(own->second));
   std::vector<KeyProbe::Segment> segments;
+  segments.reserve(read.Version().Segments().size());
   for (const auto& segment : read.Version().Segments()) {
     segments.push_back({.sub = segment});
   }
@@ -1853,6 +1862,7 @@ void Writes::VerifyUniqueKey(duckdb::ClientContext& context,
   const auto& store = table.Storage();
   auto read = LatestView(context, *store);
   std::vector<KeyProbe::Segment> segments;
+  segments.reserve(read.Version().Segments().size());
   for (const auto& segment : read.Version().Segments()) {
     segments.push_back({.sub = segment});
   }

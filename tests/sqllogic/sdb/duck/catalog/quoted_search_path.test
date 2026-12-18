@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: Search paths retain escaped quotes and their permissive quoting rules
+
+statement ok
+CREATE SCHEMA "sch,ema""name";
+
+# serened reads a string as one schema name, as PostgreSQL does (any/pg/system/functions.test), so the path names the schema as an identifier
+statement ok
+SET search_path = "sch,ema""name";
+
+statement ok
+CREATE TABLE t AS SELECT 42 AS i;
+
+query
+SELECT * FROM "sch,ema""name".t;
+----
+42
+
+query
+SELECT current_schema();
+----
+sch,ema"name
+
+statement ok
+CREATE SCHEMA prequotedsuffix;
+
+statement ok
+SET search_path = 'pre"quoted"suffix,"sch,ema""name"';
+
+# serened reads the string as one schema name, as PostgreSQL does (any/pg/system/functions.test), and no schema has that name
+query
+SELECT current_schema();
+----
+NULL
+
+# as above
+statement error
+SELECT * FROM t;
+----
+db error: ERROR: Table with name t does not exist!
+Did you mean "<slt:ignore>"?
+
+
+# serened reads the string as one schema name, as PostgreSQL does (any/pg/system/functions.test)
+statement ok
+SET search_path = '"unterminated';

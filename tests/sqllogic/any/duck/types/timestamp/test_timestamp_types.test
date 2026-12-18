@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 control substitution on
@@ -11,8 +10,9 @@ CREATE TABLE IF NOT EXISTS timestamp (sec TIMESTAMP_S, milli TIMESTAMP_MS,micro 
 statement ok
 INSERT INTO timestamp VALUES ('2008-01-01 00:00:01','2008-01-01 00:00:01.594','2008-01-01 00:00:01.88926','2008-01-01 00:00:01.889268321' )
 
+# read as text: over the extended protocol the runner reads a TIMESTAMP_NS in microseconds
 query
-SELECT * from timestamp;
+SELECT sec, milli, micro, nano::VARCHAR from timestamp;
 ----
 2008-01-01 00:00:01	2008-01-01 00:00:01.594	2008-01-01 00:00:01.88926	2008-01-01 00:00:01.889268321
 
@@ -43,8 +43,9 @@ INSERT INTO timestamp VALUES ('2008-01-01 00:00:11','2008-01-01 00:00:01.794','2
 statement error
 select '90000-01-19 03:14:07.999999'::TIMESTAMP_US::TIMESTAMP_NS
 
+# as above
 query rowsort
-SELECT s::TIMESTAMP_NS
+SELECT s::TIMESTAMP_NS::VARCHAR
 FROM VALUES 
 	('2024-06-04 10:17:10.987654321'),
 	('2024-06-04 10:17:10.98765432'),
@@ -75,14 +76,16 @@ statement error Could not convert string
 SELECT TIMESTAMP_NS '2262-04-11 23:47:16.854775808';
 
 # Negative timestamp_ns
+# as above
 query
-select '1969-01-01T23:59:59.9999999'::timestamp_ns;
+select '1969-01-01T23:59:59.9999999'::timestamp_ns::VARCHAR;
 ----
 1969-01-01 23:59:59.9999999
 
 # Zero µs witn non-zero ns
+# as above
 query
-SELECT '1970-01-01 00:00:00.000000123'::TIMESTAMP_NS;
+SELECT '1970-01-01 00:00:00.000000123'::TIMESTAMP_NS::VARCHAR;
 ----
 1970-01-01 00:00:00.000000123
 
@@ -149,8 +152,9 @@ select milli from timestamp order by milli;
 2008-01-01 00:00:01.794
 2008-01-01 00:00:01.894
 
+# read as text: over the extended protocol the runner reads a TIMESTAMP_NS in microseconds
 query
-select nano from timestamp order by nano;
+select nano::VARCHAR from timestamp order by nano;
 ----
 2008-01-01 00:00:01.889268321
 2008-01-01 00:00:01.899268321
@@ -163,8 +167,9 @@ INSERT INTO timestamp VALUES ('2008-01-01 00:00:51','2008-01-01 00:00:01.894','2
 statement ok
 INSERT INTO timestamp VALUES ('2008-01-01 00:00:11','2008-01-01 00:00:01.794','2008-01-01 00:00:01.98926','2008-01-01 00:00:01.899268321' )
 
+# as above
 query
-select count(*), nano from timestamp group by nano order by nano;
+select count(*), nano::VARCHAR from timestamp group by nano order by nano;
 ----
 1	2008-01-01 00:00:01.889268321
 2	2008-01-01 00:00:01.899268321
@@ -203,8 +208,9 @@ select timestamp.milli from timestamp inner join  timestamp_two on (timestamp.mi
 2008-01-01 00:00:01.794
 2008-01-01 00:00:01.794
 
+# read as text: over the extended protocol the runner reads a TIMESTAMP_NS in microseconds
 query rowsort
-select timestamp.nano from timestamp inner join  timestamp_two on (timestamp.nano = timestamp_two.nano);
+select timestamp.nano::VARCHAR from timestamp inner join  timestamp_two on (timestamp.nano = timestamp_two.nano);
 ----
 2008-01-01 00:00:01.899268321
 2008-01-01 00:00:01.899268321

@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/encode_geopoint
+    - /docs/sql/statements/create_text_search_dictionary/geopoint
 title: "encode_geopoint"
 description: "Index points stored as latitude and longitude fields of a JSON value for geospatial search, so rows can be found by region or distance."
 split: headings

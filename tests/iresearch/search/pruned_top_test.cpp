@@ -990,6 +990,79 @@ TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
   EXPECT_EQ(costs.Probed(), irs::detail::ExcludeForm::Probes);
 }
 
+TEST(PrunedExcludeCosts,
+     dense_exclusion_folds_only_a_segment_the_plan_reaches) {
+  constexpr irs::doc_id_t kSegmentDocs = 7142871;
+  constexpr irs::doc_id_t kUnitDocs = 122880;
+  constexpr uint64_t kCandidates = 170000;
+  irs::PostingMeta excluded;
+  excluded.docs_count = 7000000;
+  const irs::detail::PostingClause clause{irs::TermState{nullptr, excluded}};
+  const auto costs = [&] {
+    return irs::detail::ExcludeCosts<irs::detail::PostingClause>{
+      std::span{&clause, 1}, {},           kCandidates,
+      kCandidates,           kSegmentDocs, irs::detail::ExcludeUse::PerDoc};
+  };
+  EXPECT_EQ(costs().Windowed(), irs::detail::ExcludeForm::Bitset);
+  const irs::detail::FoldReachScope unit{kUnitDocs};
+  EXPECT_NE(costs().Windowed(), irs::detail::ExcludeForm::Bitset);
+  EXPECT_NE(costs().Probed(), irs::detail::ExcludeForm::Bitset);
+}
+
+TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
+  using irs::detail::ExcludeForm;
+  using irs::detail::ExcludeUse;
+  constexpr irs::doc_id_t kUnitDocs = 122880;
+  size_t replaced = 0;
+  size_t kept = 0;
+  const auto check = [&](ExcludeForm whole, ExcludeForm unit) {
+    EXPECT_NE(unit, ExcludeForm::Bitset);
+    if (whole == ExcludeForm::Bitset) {
+      ++replaced;
+    } else {
+      EXPECT_EQ(unit, whole);
+      ++kept;
+    }
+  };
+  for (const irs::doc_id_t segment_docs : {500000, 7142871, 100000000}) {
+    for (const double lead : {0.0001, 0.001, 0.02, 0.2, 0.9}) {
+      for (const double excluded : {0.0001, 0.01, 0.3, 0.98}) {
+        for (const size_t terms : {1, 2, 64}) {
+          for (const auto use : {ExcludeUse::PerDoc, ExcludeUse::PerBlock}) {
+            SCOPED_TRACE(testing::Message()
+                         << "segment=" << segment_docs << " lead=" << lead
+                         << " excluded=" << excluded << " terms=" << terms
+                         << " per_doc=" << (use == ExcludeUse::PerDoc));
+            irs::PostingMeta meta;
+            meta.docs_count = static_cast<uint32_t>(
+              std::max(1.0, segment_docs * excluded / terms));
+            const std::vector<irs::detail::PostingClause> clauses(
+              terms, irs::detail::PostingClause{irs::TermState{nullptr, meta}});
+            const auto candidates = static_cast<uint64_t>(segment_docs * lead);
+            const auto costs = [&](irs::doc_id_t span) {
+              const irs::detail::FoldReachScope reach{span};
+              return irs::detail::ExcludeCosts<irs::detail::PostingClause>{
+                std::span{clauses}, {},           candidates,
+                candidates,         segment_docs, use};
+            };
+            const auto whole = costs(0);
+            const auto unit = costs(kUnitDocs);
+            check(whole.Probed(), unit.Probed());
+            check(whole.Windowed(), unit.Windowed());
+            EXPECT_GE(unit.Best(), whole.Best());
+            const auto covering = costs(segment_docs);
+            EXPECT_EQ(covering.Probed(), whole.Probed());
+            EXPECT_EQ(covering.Windowed(), whole.Windowed());
+            EXPECT_EQ(covering.Best(), whole.Best());
+          }
+        }
+      }
+    }
+  }
+  EXPECT_GT(replaced, 0);
+  EXPECT_GT(kept, 0);
+}
+
 TEST(PrunedPhraseGate, bound_checks_pay_when_checked_docs_reach_the_bound) {
   EXPECT_GT(
     irs::detail::BoundCheckSaving(7.28, irs::detail::kLeafReadCost,

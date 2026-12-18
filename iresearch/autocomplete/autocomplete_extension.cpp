@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/parser/peg/sql_formatter.hpp"
@@ -136,6 +137,7 @@ static std::vector<std::reference_wrapper<CatalogEntry>> GetAllTypes(ClientConte
 static std::vector<AutoCompleteCandidate> SuggestCatalogName(ClientContext &context, const RoleAccess &role) {
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = GetAllCatalogs(context, role);
+	suggestions.reserve(all_entries.size());
 	for (auto &entry_ref : all_entries) {
 		auto &entry = *entry_ref;
 		AutoCompleteCandidate candidate(entry.name.GetIdentifierName(), SuggestionState::SUGGEST_CATALOG_NAME, 0);
@@ -148,6 +150,7 @@ static std::vector<AutoCompleteCandidate> SuggestCatalogName(ClientContext &cont
 static std::vector<AutoCompleteCandidate> SuggestSchemaName(ClientContext &context, const RoleAccess &role) {
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = Catalog::GetAllSchemas(CatalogEntryRetriever(context, role));
+	suggestions.reserve(all_entries.size());
 	for (auto &entry_ref : all_entries) {
 		auto &entry = entry_ref.get();
 		AutoCompleteCandidate candidate(entry.name.GetIdentifierName(), SuggestionState::SUGGEST_SCHEMA_NAME, 0);
@@ -160,6 +163,7 @@ static std::vector<AutoCompleteCandidate> SuggestSchemaName(ClientContext &conte
 static std::vector<AutoCompleteCandidate> SuggestTableName(ClientContext &context, const RoleAccess &role) {
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = GetAllTables(context, role, true);
+	suggestions.reserve(all_entries.size());
 	for (auto &entry_ref : all_entries) {
 		auto &entry = entry_ref.get();
 		// prioritize user-defined entries (views & tables)
@@ -172,6 +176,7 @@ static std::vector<AutoCompleteCandidate> SuggestTableName(ClientContext &contex
 static std::vector<AutoCompleteCandidate> SuggestType(ClientContext &context, const RoleAccess &role) {
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = GetAllTypes(context, role);
+	suggestions.reserve(all_entries.size());
 	for (auto &entry_ref : all_entries) {
 		auto &entry = entry_ref.get();
 		// prioritize user-defined types
@@ -189,6 +194,7 @@ static std::vector<AutoCompleteCandidate> SuggestColumnName(ClientContext &conte
 		if (entry.type == CatalogType::TABLE_ENTRY) {
 			auto &table = entry.Cast<TableCatalogEntry>();
 			int32_t bonus = entry.internal ? 0 : 3;
+			irs::containers::ReserveMore(suggestions, table.GetColumns().LogicalColumnCount());
 			for (auto &col : table.GetColumns().Logical()) {
 				suggestions.emplace_back(col.GetName(), SuggestionState::SUGGEST_COLUMN_NAME, bonus);
 			}
@@ -198,12 +204,14 @@ static std::vector<AutoCompleteCandidate> SuggestColumnName(ClientContext &conte
 			auto column_info = view.GetColumnInfo();
 			if (column_info) {
 				// view has names
+				irs::containers::ReserveMore(suggestions, column_info->names.size());
 				for (idx_t n = 0; n < column_info->names.size(); n++) {
 					auto name = n < view.aliases.size() ? view.aliases[n] : column_info->names[n];
 					suggestions.emplace_back(name, SuggestionState::SUGGEST_COLUMN_NAME, bonus);
 				}
 			} else {
 				// add only aliases
+				irs::containers::ReserveMore(suggestions, view.aliases.size());
 				for (auto &col : view.aliases) {
 					suggestions.emplace_back(col, SuggestionState::SUGGEST_COLUMN_NAME, bonus);
 				}
@@ -232,6 +240,7 @@ static bool KnownExtension(const std::string &fname) {
 static std::vector<AutoCompleteCandidate> SuggestPragmaName(ClientContext &context, const RoleAccess &role) {
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_pragmas = Catalog::GetAllEntries(CatalogEntryRetriever(context, role), CatalogType::PRAGMA_FUNCTION_ENTRY);
+	suggestions.reserve(all_pragmas.size());
 	for (const auto &pragma : all_pragmas) {
 		AutoCompleteCandidate candidate(pragma.get().name.GetIdentifierName(), SuggestionState::SUGGEST_PRAGMA_NAME, 0);
 		suggestions.push_back(std::move(candidate));
@@ -243,11 +252,13 @@ static std::vector<AutoCompleteCandidate> SuggestSettingName(ClientContext &cont
 	auto &db_config = DBConfig::GetConfig(context);
 	const auto &options = db_config.GetOptions();
 	std::vector<AutoCompleteCandidate> suggestions;
+	suggestions.reserve(options.size());
 	for (const auto &option : options) {
 		AutoCompleteCandidate candidate(option.name, SuggestionState::SUGGEST_SETTING_NAME, 0);
 		suggestions.push_back(std::move(candidate));
 	}
 	const auto &option_aliases = db_config.GetAliases();
+	irs::containers::ReserveMore(suggestions, option_aliases.size());
 	for (const auto &option_alias : option_aliases) {
 		AutoCompleteCandidate candidate(option_alias.alias, SuggestionState::SUGGEST_SETTING_NAME, 0);
 		suggestions.push_back(std::move(candidate));
@@ -259,6 +270,7 @@ static std::vector<AutoCompleteCandidate> SuggestScalarFunctionName(ClientContex
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto scalar_functions =
 	    Catalog::GetAllEntries(CatalogEntryRetriever(context, role), CatalogType::SCALAR_FUNCTION_ENTRY);
+	suggestions.reserve(scalar_functions.size());
 	for (const auto &scalar_function : scalar_functions) {
 		AutoCompleteCandidate candidate(scalar_function.get().name.GetIdentifierName(),
 		                                SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME, 0);
@@ -272,6 +284,7 @@ static std::vector<AutoCompleteCandidate> SuggestTableFunctionName(ClientContext
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto table_functions =
 	    Catalog::GetAllEntries(CatalogEntryRetriever(context, role), CatalogType::TABLE_FUNCTION_ENTRY);
+	suggestions.reserve(table_functions.size());
 	for (const auto &table_function : table_functions) {
 		AutoCompleteCandidate candidate(table_function.get().name.GetIdentifierName(),
 		                                SuggestionState::SUGGEST_TABLE_FUNCTION_NAME, 0);

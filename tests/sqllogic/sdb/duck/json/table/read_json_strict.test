@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -82,7 +81,7 @@ COPY (SELECT '{"a": "NaN,]", "b": ["Infinity", "inf,}"], "c": null, "d": "nan"}'
 query
 SELECT a, b, c, d FROM read_ndjson('${__TEST_DIR__}/strings.ndjson', strict := true);
 ----
-NaN,]	{Infinity,"inf,}"}	NULL	NaN
+NaN,]	{Infinity,"inf,}"}	NULL	nan
 
 statement ok
 COPY (SELECT '{"a": inf}' AS line) TO '${__TEST_DIR__}/inf.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');

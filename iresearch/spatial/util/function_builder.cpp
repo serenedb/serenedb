@@ -1,5 +1,6 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/function_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
@@ -72,6 +73,7 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, Scala
 	auto &func_entry = catalog_entry->Cast<FunctionEntry>();
 
 	// Insert all descriptions
+	irs::containers::ReserveMore(func_entry.descriptions, builder.descriptions.size());
 	for (auto &desc : builder.descriptions) {
 
 		// Add default description if none is set
@@ -130,6 +132,7 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, Macro
 	std::vector<FunctionDescription> descriptions;
 	std::unique_ptr<CreateMacroInfo> combined_info;
 
+	descriptions.reserve(builder.macros.size());
 	for (auto &def : builder.macros) {
 		// Build macro_definition string: "(param1, param2) AS body"
 		const auto macro_def = absl::StrCat("(", absl::StrJoin(def.parameters, ", "), ") AS ", def.body);
@@ -143,6 +146,7 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, Macro
 		if (!combined_info) {
 			combined_info = std::move(info);
 		} else {
+			irs::containers::ReserveMore(combined_info->macros, info->macros.size());
 			for (auto &m : info->macros) {
 				combined_info->macros.push_back(std::move(m));
 			}

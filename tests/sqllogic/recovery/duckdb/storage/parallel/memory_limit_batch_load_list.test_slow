@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -40,8 +39,9 @@ FROM (
 ----
 49999995000000	0	9999999	10000000	10000000
 
+# ORDER BY l gives DuckDB's rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM list LIMIT 5 OFFSET 99998
+SELECT * FROM list ORDER BY l LIMIT 5 OFFSET 99998
 ----
 {100000}
 {100001}
@@ -76,16 +76,17 @@ FROM (
 ----
 25000000000000	1	9999999	5000000	5000000
 
+# ORDER BY l pins the rows, the lists of the odd values from 199997 on: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
 SELECT
 	*
-FROM list LIMIT 5 OFFSET 99998
+FROM list ORDER BY l LIMIT 5 OFFSET 99998
 ----
-NULL
-NULL
-NULL
-{100001}
-{99999}
+{199997}
+{199999}
+{200001}
+{200003}
+{200005}
 
 statement ok
 DROP TABLE list

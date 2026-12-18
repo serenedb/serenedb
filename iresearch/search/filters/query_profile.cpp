@@ -292,7 +292,7 @@ class ProfiledChecks final : public detail::TableFilter {
 
 template<typename Wrapper, typename Ptr>
 Ptr WrapPart(QueryProfile& profile, Ptr node, uint32_t id) {
-  if (typeid(*node) == typeid(memory::OnHeap<Wrapper>)) {
+  if (typeid(*node) == typeid(Wrapper)) {
     node = utils::downCast<Wrapper>(*node).Release();
   }
   return profile.WrapAs<Wrapper>(std::move(node), id);
@@ -387,8 +387,7 @@ Ptr QueryProfile::WrapRootAs(Ptr root, uint32_t id, uint64_t ticks,
   }
   auto& slot = Plan(id, typeid(*root));
   slot.plan_ticks.fetch_add(ticks, std::memory_order_relaxed);
-  return memory::make_managed<Wrapper>(std::move(root), slot,
-                                       std::move(checks));
+  return std::make_unique<Wrapper>(std::move(root), slot, std::move(checks));
 }
 
 docs::Root::ptr QueryProfile::WrapRoot(docs::Root::ptr root, uint32_t id,

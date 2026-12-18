@@ -20,10 +20,10 @@
 
 #include "iresearch/search/queries/nested_query.hpp"
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -38,7 +38,7 @@ struct EmptyParentsNode : ParentDocs {
 };
 
 ParentDocs::ptr EmptyParentDocs() {
-  return memory::make_managed<ParentDocs, EmptyParentsNode>();
+  return std::make_unique<EmptyParentsNode>();
 }
 
 }  // namespace

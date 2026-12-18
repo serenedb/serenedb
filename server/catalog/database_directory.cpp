@@ -109,14 +109,24 @@ std::string_view LocationOf(std::string_view store) {
   return store;
 }
 
-using DirectoryId = std::pair<duckdb::idx_t, duckdb::idx_t>;
+struct DirectoryId {
+  duckdb::idx_t device;
+  duckdb::idx_t file;
+
+  bool operator==(const DirectoryId&) const = default;
+};
+
+template<typename H>
+H AbslHashValue(H h, const DirectoryId& id) {
+  return H::combine(std::move(h), id.device, id.file);
+}
 
 std::optional<DirectoryId> LocalDirectoryId(duckdb::FileSystem& fs,
                                             const std::string& location) {
   if (!duckdb::Path::IsRemote(location)) {
     if (const auto stats = fs.GetStatsIfExists(location)) {
-      return DirectoryId{stats->device_id.GetIndex(),
-                         stats->file_id.GetIndex()};
+      return DirectoryId{.device = stats->device_id.GetIndex(),
+                         .file = stats->file_id.GetIndex()};
     }
   }
   return std::nullopt;
@@ -131,9 +141,8 @@ bool ReleaseIfEmpty(Ownership& owners, const std::string& location) noexcept
     }
     const auto owner = fs.JoinPath(location, kOwnerFile);
     owners.locked.erase(location);
-    if (fs.FileExists(owner) &&
-        irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) ==
-          Owner()) {
+    if (irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) ==
+        Owner()) {
       fs.RemoveFile(owner);
     }
     return true;
@@ -292,16 +301,16 @@ void ClaimLocation(const std::string& location) {
   auto& fs = StorageFileSystem();
   const auto owner = fs.JoinPath(location, kOwnerFile);
   const auto self = Owner();
-  if (!fs.FileExists(owner)) {
+  const auto named =
+    irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
+  if (!named) {
     irs::WriteWhole(fs, owner, self, true);
-  } else if (const auto named =
-               irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
-             named != self) {
+  } else if (*named != self) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_IN_USE),
       ERR_MSG("tablespace location \"", location,
               "\" belongs to another server"),
-      ERR_DETAIL("Its ", kOwnerFile, " file names ", OwnerName(named), "."),
+      ERR_DETAIL("Its ", kOwnerFile, " file names ", OwnerName(*named), "."),
       ERR_HINT(
         "Use another location, or remove this one once no server uses it."));
   }
@@ -367,8 +376,7 @@ bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
       const auto owner = fs.JoinPath(location, kOwnerFile);
       const auto id = LocalDirectoryId(fs, location);
       if (live.contains(location) || (id && live_ids.contains(*id)) ||
-          !fs.FileExists(owner) ||
-          irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) !=
+          irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) !=
             self) {
         owners.Forget(it++);
         continue;

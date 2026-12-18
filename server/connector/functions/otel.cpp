@@ -36,6 +36,7 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -81,9 +82,12 @@ void BindTarget(duckdb::ClientContext& context,
                             "\" does not exist; create the OpenTelemetry "
                             "schema first"));
   }
+  const auto& columns = table->Cast<duckdb::TableCatalogEntry>().GetColumns();
+  irs::containers::ReserveMore(return_types, columns.LogicalColumnCount());
+  irs::containers::ReserveMore(names, columns.LogicalColumnCount());
+  irs::containers::ReserveMore(data.columns, columns.LogicalColumnCount());
   size_t index = 0;
-  for (const auto& column :
-       table->Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
+  for (const auto& column : columns.Logical()) {
     return_types.push_back(column.Type());
     names.emplace_back(column.Name().GetIdentifierName());
     data.columns.emplace(column.Name().GetIdentifierName(), index);

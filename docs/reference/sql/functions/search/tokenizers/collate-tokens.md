@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/collate_tokens
+    - /docs/sql/statements/create_text_search_dictionary/collation
 title: "collate_tokens"
 description: "Turn each value into a locale-aware collation key, so an indexed column sorts and compares by the rules of a language such as Swedish or German."
 split: headings

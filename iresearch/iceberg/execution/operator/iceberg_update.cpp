@@ -60,6 +60,7 @@ IcebergUpdate &IcebergUpdate::PlanUpdateOperator(ClientContext &context, Physica
 	for (idx_t i = 0; i < op.columns.size(); i++) {
 		expression_map[op.columns[i].index] = i;
 	}
+	expressions.reserve(op.columns.size());
 	for (idx_t i = 0; i < op.columns.size(); i++) {
 		expressions.push_back(op.expressions[expression_map[i]]->Copy());
 	}
@@ -72,6 +73,7 @@ IcebergUpdate &IcebergUpdate::PlanUpdateOperator(ClientContext &context, Physica
 
 	// Set output types: physical columns + optional _row_id for v3
 	std::vector<LogicalType> update_output_types;
+	update_output_types.reserve(update_op.expressions.size());
 	for (auto &expr : update_op.expressions) {
 		update_output_types.push_back(expr->GetReturnType());
 	}
@@ -116,6 +118,7 @@ std::unique_ptr<OperatorState> IcebergUpdate::GetOperatorState(ExecutionContext 
 
 	std::vector<LogicalType> expression_types;
 	result->expression_executor = std::make_unique<ExpressionExecutor>(context.client, expressions);
+	expression_types.reserve(result->expression_executor->expressions.size());
 	for (auto &expr : result->expression_executor->expressions) {
 		expression_types.push_back(expr->GetReturnType());
 	}

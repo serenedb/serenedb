@@ -12,6 +12,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
 #include "iresearch/common/types/value_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/database.hpp"
@@ -1224,7 +1225,7 @@ void ColumnDataCollection::Combine(ColumnDataCollection &other) {
 		throw InternalException("Attempting to combine ColumnDataCollections with mismatching types");
 	}
 	this->count += other.count;
-	this->segments.reserve(segments.size() + other.segments.size());
+	irs::containers::ReserveMore(segments, other.segments.size());
 	for (auto &other_seg : other.segments) {
 		segments.push_back(std::move(other_seg));
 	}

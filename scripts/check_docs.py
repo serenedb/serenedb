@@ -41,6 +41,7 @@ SGML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 ENTITY_RE = re.compile(r"&[a-z0-9_.-]+;")
 LINK_RE = re.compile(r"\]\(\s*<?([^)\s#>]*\.mdx?)>?(?:#[^)\s]*)?(?:\s+\"[^\"]*\")?\s*\)")
 EXTERNAL_LINK_RE = re.compile(r"\]\(\s*<?(https?://[^)\s>]+)>?")
+SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 FUNCTION_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)\(")
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
@@ -183,6 +184,31 @@ def page_links(pages):
     return drafts, links
 
 
+def prose(body):
+    """The page's text outside fenced code, where a markdown link is a link the site resolves."""
+    kept, fence = [], False
+    for line in body.splitlines():
+        if FENCE_RE.match(line):
+            fence = not fence
+        elif not fence:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def missing_links(pages, drafts):
+    """Each published page's links to a page that does not exist: the site's build fails on every one of them."""
+    known, missing = set(pages), {}
+    for page in pages:
+        if page in drafts:
+            continue
+        _, body = generate_docs.split_frontmatter((DOCS / page).read_text(encoding="utf-8"))
+        targets = [target for target in LINK_RE.findall(prose(body)) if not SCHEME_RE.match(target)]
+        gone = {generate_docs.linked_page(page, target) for target in targets} - known - {None}
+        if gone:
+            missing[page] = gone
+    return missing
+
+
 def unlinked(pages, drafts, links):
     published = [page for page in pages if page not in drafts]
     inbound = {target for page in published for target in links[page]}
@@ -232,6 +258,10 @@ def check_pages(problems):
             for target in sorted(links[page] & drafts):
                 problems.append(f"docs/{page}: links to the draft docs/{target}, which the site leaves out: "
                                 f"link a published page instead")
+    for page, gone in missing_links(pages, drafts).items():
+        for target in sorted(gone):
+            problems.append(f"docs/{page}: links to docs/{target}, which does not exist, and the site's build "
+                            f"fails on it: link the page where it is now")
     return listed
 
 

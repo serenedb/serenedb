@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -94,10 +93,11 @@ SELECT count(*) FROM s1.s2.s3.tbl;
 statement ok
 ALTER TABLE s1.s2.s3.tbl RENAME TO tbl_renamed;
 
+# DuckDB's memory catalog is the test's database, whose name changes from run to run
 query
 SELECT database_name, schema_name, table_name FROM sdb_tables() WHERE table_name = 'tbl_renamed';
 ----
-memory	s3	tbl_renamed
+<slt:ignore>	s3	tbl_renamed
 
 statement ok
 DROP TABLE ${__DATABASE__}.s1.s2.s3.tbl_renamed;

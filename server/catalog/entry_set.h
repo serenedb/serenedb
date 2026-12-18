@@ -70,6 +70,14 @@ struct Dependent {
   std::weak_ptr<duckdb::AttachedDatabase> database;
 };
 
+class DependencyPins {
+ public:
+  bool Pin(const Dependent& dependent);
+
+ private:
+  irs::containers::FlatHashMap<OidIndex*, duckdb::DatabasePin> _pins;
+};
+
 class DependentIndex final {
  public:
   void Add(duckdb::idx_t subject, duckdb::idx_t dependent, OidIndex& index);
@@ -132,18 +140,14 @@ class OidIndex {
   void RemoveDependents(const duckdb::CatalogEntry& version,
                         duckdb::idx_t dependent);
 
-  // A member of another database comes with the pin that keeps its catalog
-  // open, and one of this database with an empty pin: a caller that uses the
-  // member after the callback returns takes the pin.
   void ForEachDependent(
     duckdb::CatalogTransaction transaction, duckdb::idx_t subject,
-    absl::FunctionRef<void(duckdb::CatalogEntry&, duckdb::DatabasePin&)>
-      callback);
+    DependencyPins& pins,
+    absl::FunctionRef<void(duckdb::CatalogEntry&)> callback);
 
   void ForEachForeignDependent(
-    duckdb::CatalogTransaction transaction,
-    absl::FunctionRef<void(duckdb::CatalogEntry&, duckdb::DatabasePin&)>
-      callback);
+    duckdb::CatalogTransaction transaction, DependencyPins& pins,
+    absl::FunctionRef<void(duckdb::CatalogEntry&)> callback);
 
   void CheckCreated(const duckdb::SnapshotView& view,
                     const duckdb::CatalogEntry& version);

@@ -117,7 +117,7 @@ add_library(sdb-test-adbc-driver SHARED driver_fixture/test_adbc_driver.cpp)
 target_include_directories(
     sdb-test-adbc-driver
     SYSTEM
-    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/adbc
+    PRIVATE ${CMAKE_SOURCE_DIR}/iresearch/adbc
 )
 set_target_properties(
     sdb-test-adbc-driver

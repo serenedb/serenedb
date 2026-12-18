@@ -42,6 +42,7 @@ SUFFIX_SERVICES = {
     "_pgscan_tls": ("postgres",),
     "_chscan": ("clickhouse",),
     "_adbc": ("adbc",),
+    "_adbcpg": ("adbc", "postgres"),
 }
 DEPENDS = {"iceberg": ("minio",)}
 DATA_SERVICES = {"${RESOURCES}/tests/iceberg": "iceberg-data", "${TEST_RESOURCES}": "resources"}
@@ -67,6 +68,13 @@ def check_out(root, submodule):
 
 
 def adbc_driver(name):
+    if path := os.environ.get(f"ADBC_{name.upper()}_DRIVER"):
+        return path
+    if name == "duckdb":
+        if directory := os.environ.get("DUCKDB_LIB_DIR"):
+            return str(Path(directory) / "libduckdb.so")
+        raise RuntimeError("DuckDB's library is missing: set DUCKDB_LIB_DIR to its directory "
+                           "(tests/sqllogic/README.md) or ADBC_DUCKDB_DRIVER to the library")
     spec = importlib.util.find_spec(f"adbc_driver_{name}")
     if spec is None:
         raise RuntimeError(f"the ADBC {name} driver is missing: install adbc-driver-{name} "
@@ -409,7 +417,8 @@ class ServiceSet:
             psql("postgresscanner", data=(REPO / TEST_RESOURCES / "duckdb_postgres" / "test" / fixture).read_bytes())
 
     def _start_adbc(self):
-        self.env.update(ADBC_SQLITE_DRIVER=os.environ.get("ADBC_SQLITE_DRIVER") or adbc_driver("sqlite"))
+        self.env.update({f"ADBC_{name.upper()}_DRIVER": adbc_driver(name)
+                         for name in ("sqlite", "postgresql", "duckdb")})
 
     def _start_clickhouse(self):
         fixtures_sql = FIXTURES / "clickhouse" / "01_init.sql"

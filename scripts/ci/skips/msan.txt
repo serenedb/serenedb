@@ -197,3 +197,5 @@ sqllogic:*:sdb/pg/system/catalog_pushdown.1.gen.test	slow	takes 3 min under msan
 sqllogic:*:sdb/pg/system/catalog_pushdown.12.gen.test	slow	takes 4 min under msan; dev runs it
 sqllogic:*:sdb/pg/system/catalog_pushdown.3.gen.test	slow	takes 3 min under msan; dev runs it
 sqllogic:*:sdb/pg/system/catalog_pushdown.6.gen.test	slow	takes 3 min under msan; dev runs it
+sqllogic:*:sdb/adbc/*	uninstrumented	the ADBC drivers are vendor binaries msan cannot instrument, so what they write reads as uninitialized; dev, asan and tsan run it
+sqllogic:*:sdb/pg/site_docs/integrations/databases/adbc_adbc.test_slow	uninstrumented	the ADBC drivers are vendor binaries msan cannot instrument, so what they write reads as uninitialized; dev, asan and tsan run it

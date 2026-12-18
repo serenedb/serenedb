@@ -55,7 +55,7 @@ std::string FixturePath(std::string_view file) {
 }
 
 template<int32_t Expected>
-std::string VerifyAbi(const DriverLibrary& library) {
+std::string VerifyAbi(const DriverLibrary& library, std::string_view) {
   auto* version = library.Symbol<int32_t()>("sdb_test_driver_abi_version");
   if (!version) {
     return "sdb_test_driver_abi_version symbol missing";
@@ -67,7 +67,7 @@ std::string VerifyAbi(const DriverLibrary& library) {
   return {};
 }
 
-std::string InitDriver(const DriverLibrary& library) {
+std::string InitDriver(const DriverLibrary& library, std::string_view) {
   auto* init = library.Symbol<void()>("sdb_test_driver_init");
   if (!init) {
     return "sdb_test_driver_init symbol missing";
@@ -234,12 +234,12 @@ TEST(DriverLoaderTest, FailedInitializeIsRetriedOnNextUse) {
     .name = "loader_test_init_retry",
     .verify = VerifyAbi<2>,
     .initialize =
-      [](const DriverLibrary& library) {
+      [](const DriverLibrary& library, std::string_view) {
         if (gFailuresLeft > 0) {
           --gFailuresLeft;
           return std::string{"first initialisation failed"};
         }
-        return InitDriver(library);
+        return InitDriver(library, {});
       },
   };
   const auto error = LoadError(spec, FixturePath(kV2File));
@@ -331,12 +331,62 @@ TEST(DriverLoaderTest, DirectoryPinFallsThroughWhenNothingMatches) {
   EXPECT_TRUE(absl::StrContains(library.Path(), kV2File)) << library.Path();
 }
 
+TEST(DriverLoaderTest, EnvironmentListsSeveralPlaces) {
+  const auto value =
+    absl::StrCat(FixturePath("gone"), ":", BinaryDir().string());
+  ASSERT_EQ(setenv("SDB_LOADER_TEST_LIST", value.c_str(), 1), 0);
+  const absl::Cleanup unset = [] { unsetenv("SDB_LOADER_TEST_LIST"); };
+  const std::string_view defaults[]{kV2File};
+  const DriverSpec spec{
+    .name = "loader_test_env_list",
+    .env_var = "SDB_LOADER_TEST_LIST",
+    .default_filenames = defaults,
+    .verify = VerifyAbi<2>,
+  };
+  const auto& library = LoadDriver(spec);
+  EXPECT_TRUE(absl::StrContains(library.Path(), kV2File)) << library.Path();
+}
+
+TEST(DriverLoaderTest, SearchDirectoriesComeBeforeTheDefaultSearch) {
+  const std::string directories[]{FixturePath("gone"), BinaryDir().string()};
+  const std::string_view defaults[]{kV2File};
+  const DriverSpec spec{
+    .name = "loader_test_directories",
+    .default_filenames = defaults,
+    .search_directories = directories,
+    .verify = VerifyAbi<2>,
+  };
+  const auto& library = LoadDriver(spec);
+  EXPECT_TRUE(absl::StrContains(library.Path(), kV2File)) << library.Path();
+}
+
+TEST(DriverLoaderTest, CallbacksGetTheArgument) {
+  const DriverSpec spec{
+    .name = "loader_test_argument",
+    .verify =
+      [](const DriverLibrary&, std::string_view argument) {
+        return argument == "expected" ? std::string{}
+                                      : std::string{"no argument"};
+      },
+    .version = [](const DriverLibrary&,
+                  std::string_view argument) { return std::string{argument}; },
+    .argument = "expected",
+  };
+  LoadDriver(spec, FixturePath(kV2File));
+  const auto drivers = LoadedDrivers();
+  const auto it = absl::c_find_if(drivers, [](const DriverStatus& status) {
+    return status.name == "loader_test_argument";
+  });
+  ASSERT_NE(it, drivers.end());
+  EXPECT_EQ(it->version, "expected");
+}
+
 TEST(DriverLoaderTest, VersionIsReportedAndListed) {
   const DriverSpec spec{
     .name = "loader_test_version",
     .verify = VerifyAbi<2>,
     .version =
-      [](const DriverLibrary& library) {
+      [](const DriverLibrary& library, std::string_view) {
         return std::string{
           library.Symbol<const char*()>("sdb_test_driver_name")()};
       },
@@ -358,7 +408,7 @@ TEST(DriverLoaderTest, SqlListsLoadedDrivers) {
     .name = "loader_test_sql",
     .verify = VerifyAbi<2>,
     .version =
-      [](const DriverLibrary& library) {
+      [](const DriverLibrary& library, std::string_view) {
         return std::string{
           library.Symbol<const char*()>("sdb_test_driver_name")()};
       },

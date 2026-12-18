@@ -131,9 +131,30 @@ db error: ERROR: permission denied for function sdb_loaded_drivers
 
 connection c_ved user=esf_vedernikoff password=esf_pw
 statement error
-SELECT * FROM adbc_query('sqlite', 'SELECT 1');
+SELECT * FROM read_adbc('sqlite::memory:', 'SELECT 1');
 ----
-db error: ERROR: permission denied for function adbc_query
+db error: ERROR: permission denied for function read_adbc
+
+
+connection c_ved user=esf_vedernikoff password=esf_pw
+statement error
+SELECT * FROM adbc_execute('sqlite::memory:', 'SELECT 1');
+----
+db error: ERROR: permission denied for function adbc_execute
+
+
+connection c_ved user=esf_vedernikoff password=esf_pw
+statement error
+SELECT * FROM adbc_load_driver('sqlite');
+----
+db error: ERROR: permission denied for function adbc_load_driver
+
+
+connection c_ved user=esf_vedernikoff password=esf_pw
+statement error
+SELECT * FROM adbc_clear_cache();
+----
+db error: ERROR: permission denied for function adbc_clear_cache
 
 
 connection c_ved user=esf_vedernikoff password=esf_pw

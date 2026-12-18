@@ -24,10 +24,14 @@
 #ifdef __linux__
 #include <link.h>
 #endif
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#endif
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdlib>
@@ -100,7 +104,17 @@ Request ResolveRequest(const DriverSpec& spec,
   if (!spec.env_var.empty()) {
     const char* env = std::getenv(std::string{spec.env_var}.c_str());
     if (env && *env) {
-      AppendExpanded(spec, env, spec.env_var, request.candidates);
+      for (const auto path :
+           absl::StrSplit(env, absl::ByChar(':'), absl::SkipEmpty{})) {
+        AppendExpanded(spec, path, spec.env_var, request.candidates);
+      }
+    }
+  }
+  for (const auto& directory : spec.search_directories) {
+    for (const auto name : spec.default_filenames) {
+      request.candidates.emplace_back(
+        (std::filesystem::path{directory} / name).string(),
+        "the driver directories");
     }
   }
   for (const auto name : spec.default_filenames) {
@@ -112,8 +126,14 @@ Request ResolveRequest(const DriverSpec& spec,
 std::string ResolvedPath(void* handle, std::string_view requested) {
 #ifdef __linux__
   link_map* map = nullptr;
-  if (::dlinfo(handle, RTLD_DI_LINKMAP, &map) == 0 && map && *map->l_name) {
-    return map->l_name;
+  if (::dlinfo(handle, RTLD_DI_LINKMAP, &map) == 0 && map) {
+#if __has_feature(memory_sanitizer)
+    __msan_unpoison(map, sizeof(*map));
+    __msan_unpoison_string(map->l_name);
+#endif
+    if (*map->l_name) {
+      return map->l_name;
+    }
   }
 #endif
   return std::string{requested};
@@ -198,7 +218,7 @@ const DriverLibrary& LoadDriver(const DriverSpec& spec,
   }
   auto library =
     std::make_unique<const DriverLibrary>(handle, std::move(loaded_path));
-  if (const auto error = spec.verify(*library); !error.empty()) {
+  if (const auto error = spec.verify(*library, spec.argument); !error.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYSTEM_ERROR),
                     ERR_MSG("the ", spec.name, " driver at ", library->Path(),
                             " is not usable: ", error),
@@ -206,10 +226,11 @@ const DriverLibrary& LoadDriver(const DriverSpec& spec,
   }
   std::string version;
   if (spec.version) {
-    version = spec.version(*library);
+    version = spec.version(*library, spec.argument);
   }
   if (spec.initialize) {
-    if (const auto error = spec.initialize(*library); !error.empty()) {
+    if (const auto error = spec.initialize(*library, spec.argument);
+        !error.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYSTEM_ERROR),
                       ERR_MSG("the ", spec.name, " driver at ", library->Path(),
                               " failed to initialize: ", error));

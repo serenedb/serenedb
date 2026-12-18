@@ -1,49 +1,168 @@
 control substitution on
 
-# DOCS_TEST: query
+# DOCS_TEST: execute
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM adbc_execute('sqlite:games.sqlite', 'CREATE TABLE games (id INTEGER, name TEXT, price REAL)');
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM adbc_execute('file:${__TEST_DIR__}/${__DATABASE__}_games.sqlite',
+                  'CREATE TABLE games (id INTEGER, name TEXT, price REAL)',
+                  driver := '${ADBC_SQLITE_DRIVER}');
+----
+Success
+t
+
+query
+SELECT *
+FROM adbc_execute('file:${__TEST_DIR__}/${__DATABASE__}_games.sqlite',
+                  'INSERT INTO games VALUES (1, ''Monopoly'', 19.99), (2, ''Scrabble'', 17.99)',
+                  driver := '${ADBC_SQLITE_DRIVER}');
+----
+Success
+t
+
+# DOCS_TEST: read
 
 # DOCS_TEST_RAW
 #| SELECT id, name
-#| FROM adbc_query('sqlite', 'SELECT 1 AS id, ''widget'' AS name', uri := ':memory:');
+#| FROM read_adbc('sqlite:games.sqlite', 'SELECT id, name FROM games WHERE price < 19');
 
 # DOCS_TEST_BODY
 
 query
 SELECT id, name
-FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT 1 AS id, ''widget'' AS name', uri := ':memory:');
+FROM read_adbc('file:${__TEST_DIR__}/${__DATABASE__}_games.sqlite',
+               'SELECT id, name FROM games WHERE price < 19',
+               driver := '${ADBC_SQLITE_DRIVER}');
 ----
 id	name
-1	widget
+2	Scrabble
+
+# DOCS_TEST: attach
+
+# DOCS_TEST_RAW
+#| ATTACH 'sqlite:games.sqlite' AS shop (TYPE adbc);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_games.sqlite' AS shop_${__DATABASE__} (TYPE adbc, DRIVER '${ADBC_SQLITE_DRIVER}');
+
+# DOCS_TEST: attach_read
+
+# DOCS_TEST_RAW
+#| SELECT id, name, price
+#| FROM shop.games
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name, price
+FROM shop_${__DATABASE__}.games
+ORDER BY id;
+----
+id	name	price
+1	Monopoly	19.99
+2	Scrabble	17.99
+
+# DOCS_TEST: attach_write
+
+# DOCS_TEST_RAW
+#| INSERT INTO shop.games VALUES (3, 'Risk', 29.99);
+#|
+#| CREATE TABLE shop.cheap AS
+#| SELECT id, name
+#| FROM shop.games
+#| WHERE price < 19;
+#|
+#| SELECT id, name
+#| FROM shop.cheap;
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO shop_${__DATABASE__}.games VALUES (3, 'Risk', 29.99);
+
+statement ok
+CREATE TABLE shop_${__DATABASE__}.cheap AS
+SELECT id, name
+FROM shop_${__DATABASE__}.games
+WHERE price < 19;
+
+query
+SELECT id, name
+FROM shop_${__DATABASE__}.cheap;
+----
+id	name
+2	Scrabble
+
+# DOCS_TEST: clear_cache
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM adbc_clear_cache();
+----
+Success
+t
 
 # DOCS_TEST: path
 
 # DOCS_TEST_RAW
 #| SELECT id
-#| FROM adbc_query('/opt/adbc/libadbc_driver_sqlite.so', 'SELECT 1 AS id', uri := ':memory:');
+#| FROM read_adbc(':memory:', 'SELECT 1 AS id', driver := '/opt/adbc/libadbc_driver_sqlite.so');
 
 # DOCS_TEST_BODY
 
 query
 SELECT id
-FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT 1 AS id', uri := ':memory:');
+FROM read_adbc(':memory:', 'SELECT 1 AS id', driver := '${ADBC_SQLITE_DRIVER}');
 ----
 id
 1
 
-# DOCS_TEST: options
+# DOCS_TEST: entrypoint
 
 # DOCS_TEST_RAW
-#| SELECT id
-#| FROM adbc_query('sqlite', 'SELECT 1 AS id', options := MAP {'uri': ':memory:'});
+#| SELECT answer
+#| FROM read_adbc('', 'SELECT 42 AS answer',
+#|                driver := '/opt/duckdb/libduckdb.so',
+#|                entrypoint := 'duckdb_adbc_init',
+#|                options := MAP {'path': 'analytics.duckdb'});
 
 # DOCS_TEST_BODY
 
 query
-SELECT id
-FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT 1 AS id', options := MAP {'uri': ':memory:'});
+SELECT answer
+FROM read_adbc('', 'SELECT 42 AS answer',
+               driver := '${ADBC_DUCKDB_DRIVER}',
+               entrypoint := 'duckdb_adbc_init',
+               options := MAP {'path': '${__TEST_DIR__}/${__DATABASE__}_analytics.duckdb'});
 ----
-id
-1
+answer
+42
+
+# DOCS_TEST: load_driver
+
+# DOCS_TEST_RAW
+#| SELECT version
+#| FROM adbc_load_driver('sqlite');
+
+# DOCS_TEST_BODY
+
+query
+SELECT version
+FROM adbc_load_driver('${ADBC_SQLITE_DRIVER}');
+----
+version
+ADBC 1.1.0
 
 # DOCS_TEST: loaded_drivers
 
@@ -52,9 +171,12 @@ id
 query
 SELECT driver_name, version
 FROM sdb_loaded_drivers()
-WHERE driver_name = 'adbc_driver_sqlite';
+WHERE driver_name = 'adbc_sqlite';
 ----
 driver_name	version
-adbc_driver_sqlite	ADBC 1.1.0
+adbc_sqlite	ADBC 1.1.0
 
 # DOCS_TEST_END
+
+statement ok
+DETACH shop_${__DATABASE__};

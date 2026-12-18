@@ -1,6 +1,13 @@
-build_extension_library(adbc_scanner adbc_extension.cpp adbc_driver.cpp)
-target_include_directories(
-    adbc_scanner_extension
-    SYSTEM
-    PUBLIC ${CMAKE_SOURCE_DIR}/third_party/adbc
+build_extension_library(
+  adbc_scanner
+  adbc_driver.cpp
+  adbc_extension.cpp
+  adbc_scan.cpp
+  storage/adbc_catalog.cpp
+  storage/adbc_insert.cpp
+  storage/adbc_schema_entry.cpp
+  storage/adbc_storage.cpp
+  storage/adbc_table_entry.cpp
+  storage/adbc_transaction.cpp
 )
+target_link_libraries(adbc_scanner_extension PRIVATE arrow_extension)

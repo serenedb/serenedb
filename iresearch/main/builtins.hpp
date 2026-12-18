@@ -86,6 +86,7 @@ IndexType &InvertedIndexType();
 
 StorageExtension &PostgresStorage();
 StorageExtension &IcebergStorage();
+StorageExtension &AdbcStorage();
 StorageExtension &ClickHouseStorage();
 StorageExtension &SereneDBStorage();
 

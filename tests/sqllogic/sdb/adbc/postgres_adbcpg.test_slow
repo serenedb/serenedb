@@ -1,0 +1,136 @@
+control substitution on
+
+# PostgreSQL through its ADBC driver: the database has schemas, and its types
+# arrive as the driver maps them (numeric as text). One query reads
+# PostgreSQL and SQLite, two drivers loaded into the server at once.
+
+query
+SELECT * FROM adbc_execute('postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres',
+                           'CREATE SCHEMA a${__DATABASE__}',
+                           driver := '${ADBC_POSTGRESQL_DRIVER}');
+----
+Success
+t
+
+query
+SELECT * FROM adbc_execute('postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres',
+                           'CREATE TABLE a${__DATABASE__}.cities (id int, name text, population bigint, founded date, seen timestamptz)',
+                           driver := '${ADBC_POSTGRESQL_DRIVER}');
+----
+Success
+t
+
+query
+SELECT * FROM adbc_execute('postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres',
+                           'INSERT INTO a${__DATABASE__}.cities VALUES (1, ''Berlin'', 3700000, ''1237-01-01'', ''2026-01-02 03:04:05+00''), (2, ''Paris'', 2100000, NULL, NULL)',
+                           driver := '${ADBC_POSTGRESQL_DRIVER}');
+----
+Success
+t
+
+query
+SELECT * FROM adbc_execute('postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres',
+                           'CREATE TABLE a${__DATABASE__}.areas AS SELECT 1 AS id, 891.70::numeric(10, 2) AS area',
+                           driver := '${ADBC_POSTGRESQL_DRIVER}');
+----
+Success
+t
+
+query
+SELECT id, name, population, founded
+FROM read_adbc('postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres',
+               'SELECT * FROM a${__DATABASE__}.cities ORDER BY id',
+               driver := '${ADBC_POSTGRESQL_DRIVER}');
+----
+id	name	population	founded
+1	Berlin	3700000	1237-01-01
+2	Paris	2100000	NULL
+
+query
+SELECT typeof(id), typeof(name), typeof(population), typeof(founded), typeof(seen)
+FROM read_adbc('postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres',
+               'SELECT * FROM a${__DATABASE__}.cities',
+               driver := '${ADBC_POSTGRESQL_DRIVER}')
+LIMIT 1;
+----
+typeof	typeof	typeof	typeof	typeof
+INTEGER	VARCHAR	BIGINT	DATE	TIMESTAMP WITH TIME ZONE
+
+statement ok
+ATTACH 'postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres' AS p_${__DATABASE__} (TYPE adbc, DRIVER '${ADBC_POSTGRESQL_DRIVER}');
+
+query
+SELECT id, name, population, founded FROM p_${__DATABASE__}.a${__DATABASE__}.cities ORDER BY id;
+----
+id	name	population	founded
+1	Berlin	3700000	1237-01-01
+2	Paris	2100000	NULL
+
+query
+SELECT name FROM p_${__DATABASE__}.a${__DATABASE__}.cities WHERE population > 3000000;
+----
+name
+Berlin
+
+query
+SELECT id, area, typeof(area) FROM p_${__DATABASE__}.a${__DATABASE__}.areas;
+----
+id	area	typeof
+1	891.70	VARCHAR
+
+statement ok
+INSERT INTO p_${__DATABASE__}.a${__DATABASE__}.cities VALUES (3, 'Rome', 2800000, DATE '1871-02-03', TIMESTAMPTZ '2026-05-06 07:08:09+00');
+
+query
+SELECT count(*), sum(population), max(seen) FROM p_${__DATABASE__}.a${__DATABASE__}.cities;
+----
+count	sum	max
+3	8600000	2026-05-06 07:08:09+00
+
+statement ok
+CREATE TABLE p_${__DATABASE__}.a${__DATABASE__}.big AS SELECT id, name FROM p_${__DATABASE__}.a${__DATABASE__}.cities WHERE population > 2500000;
+
+query
+SELECT * FROM p_${__DATABASE__}.a${__DATABASE__}.big ORDER BY id;
+----
+id	name
+1	Berlin
+3	Rome
+
+query
+SELECT c.name, s.note
+FROM p_${__DATABASE__}.a${__DATABASE__}.cities AS c
+JOIN read_adbc(':memory:', 'SELECT 1 AS id, ''capital'' AS note UNION ALL SELECT 3, ''eternal''',
+               driver := '${ADBC_SQLITE_DRIVER}') AS s USING (id)
+ORDER BY c.id;
+----
+name	note
+Berlin	capital
+Rome	eternal
+
+statement error
+SELECT * FROM p_${__DATABASE__}.a${__DATABASE__}.missing;
+----
+db error: ERROR: Table with name missing does not exist!
+Did you mean "information_schema.sql_sizing or temp.information_schema.sql_sizing"?
+
+
+statement ok
+DROP TABLE p_${__DATABASE__}.a${__DATABASE__}.big;
+
+statement ok
+DETACH p_${__DATABASE__};
+
+query
+SELECT * FROM adbc_execute('postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres',
+                           'DROP SCHEMA a${__DATABASE__} CASCADE',
+                           driver := '${ADBC_POSTGRESQL_DRIVER}');
+----
+Success
+t
+
+query
+SELECT driver_name, version FROM sdb_loaded_drivers() WHERE driver_name = 'adbc_postgresql';
+----
+driver_name	version
+adbc_postgresql	ADBC 1.1.0

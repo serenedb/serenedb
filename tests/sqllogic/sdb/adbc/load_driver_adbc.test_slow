@@ -1,0 +1,44 @@
+control substitution on
+
+# adbc_load_driver loads a driver before a query needs it and reports where
+# it came from; sdb_loaded_drivers() lists it.
+
+query
+SELECT path = '${ADBC_SQLITE_DRIVER}', version FROM adbc_load_driver('${ADBC_SQLITE_DRIVER}');
+----
+?column?	version
+t	ADBC 1.1.0
+
+query
+SELECT version FROM adbc_load_driver('${ADBC_DUCKDB_DRIVER}', entrypoint := 'duckdb_adbc_init');
+----
+version
+ADBC 1.1.0
+
+query
+SELECT driver_name, path = '${ADBC_SQLITE_DRIVER}', version, initialized
+FROM sdb_loaded_drivers()
+WHERE driver_name = 'adbc_sqlite';
+----
+driver_name	?column?	version	initialized
+adbc_sqlite	t	ADBC 1.1.0	f
+
+statement error
+SELECT * FROM adbc_load_driver('no_such_database');
+----
+db error: ERROR: the adbc_no_such_database driver library was not found
+DETAIL: tried: <slt:ignore>
+HINT: Install the ADBC driver of the database, or pass the path of its library as the driver. Set ADBC_DRIVER_PATH to the library file or its directory.
+
+
+statement error
+SELECT * FROM adbc_load_driver('${__TEST_DIR__}/no/such/libadbc_driver_sqlite.so');
+----
+db error: ERROR: the adbc_sqlite driver is already loaded from <slt:ignore>
+HINT: Restart the server to load a different adbc_sqlite driver.
+
+
+statement error
+SELECT * FROM adbc_load_driver(NULL);
+----
+db error: ERROR: the driver cannot be NULL

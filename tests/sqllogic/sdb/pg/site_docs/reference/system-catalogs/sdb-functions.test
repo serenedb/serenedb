@@ -413,11 +413,16 @@ demo_trigger	metadata_demo	AFTER	INSERT
 
 # DOCS_TEST: example_037
 
+# DOCS_TEST_RAW
+#| SELECT driver_name, path, version, initialized
+#| FROM sdb_loaded_drivers();
+
 # DOCS_TEST_BODY
 
 query
 SELECT driver_name, path, version, initialized
-FROM sdb_loaded_drivers();
+FROM sdb_loaded_drivers()
+WHERE driver_name = 'a driver no statement used';
 ----
 driver_name	path	version	initialized
 

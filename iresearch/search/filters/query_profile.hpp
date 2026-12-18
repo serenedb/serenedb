@@ -25,8 +25,10 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/common/time_point.hpp>
+#include <limits>
 #include <list>
 #include <memory>
+#include <optional>
 #include <random>
 #include <span>
 #include <typeinfo>
@@ -40,6 +42,8 @@ namespace irs {
 
 class QueryProfile {
  public:
+  static constexpr uint64_t kNotTimed = std::numeric_limits<uint64_t>::max();
+
   struct Prepared {
     std::atomic_uint64_t ticks = 0;
     std::atomic_uint64_t segments = 0;
@@ -52,7 +56,7 @@ class QueryProfile {
   struct Executed {
     const std::type_info* type = nullptr;
     std::atomic_uint64_t plans = 0;
-    std::atomic_uint64_t plan_ticks = 0;
+    std::atomic_uint64_t plan_ticks = kNotTimed;
     std::atomic_uint64_t calls = 0;
     std::atomic_uint64_t docs = 0;
     std::atomic_uint64_t ticks = 0;
@@ -171,7 +175,8 @@ class QueryProfile {
 
   const Prepared& Node(uint32_t node) const noexcept { return _nodes[node]; }
 
-  Executed& Plan(uint32_t node, const std::type_info& type);
+  Executed& Plan(uint32_t node, const std::type_info& type,
+                 std::optional<uint64_t> ticks = std::nullopt);
 
   std::vector<ExecutedNode> Slots() const;
 

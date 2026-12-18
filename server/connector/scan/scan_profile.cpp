@@ -30,6 +30,7 @@
 #include <iresearch/common/string_format.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -55,6 +56,13 @@ double Seconds(uint64_t ticks) {
 
 duckdb::ExplainValue Timing(uint64_t ticks) {
   return duckdb::ExplainValue::Timing(Seconds(ticks));
+}
+
+std::optional<uint64_t> MeasuredTicks(uint64_t ticks) {
+  if (ticks == irs::QueryProfile::kNotTimed) {
+    return std::nullopt;
+  }
+  return ticks;
 }
 
 std::string Count(uint64_t count) {
@@ -90,12 +98,6 @@ std::string ShapeName(const std::type_info& type) {
     absl::StrAppend(&name, "<", ClassName(parts.second), ">");
   }
   return name;
-}
-
-void AddTiming(Info& info, std::string_view key, uint64_t ticks) {
-  if (ticks != 0) {
-    info[std::string{key}] = Timing(ticks);
-  }
 }
 
 uint64_t EstimatedTicks(const irs::QueryProfile::Executed& slot,
@@ -228,14 +230,16 @@ duckdb::ExplainNode ScanProfile::Prepared(bool draws_filter) const {
       children[parent].push_back(i);
     }
   }
-  const uint64_t stats_ticks = _stats_ticks;
+  const auto stats_ticks = MeasuredTicks(_stats_ticks);
   duckdb::ExplainNode prepared;
   prepared.attributes["Total"] =
-    Timing(_snapshot_ticks + stats_ticks + filter_ticks);
-  AddTiming(prepared.attributes, "Snapshot", _snapshot_ticks);
+    Timing(_snapshot_ticks + stats_ticks.value_or(0) + filter_ticks);
+  prepared.attributes["Snapshot"] = Timing(_snapshot_ticks);
   prepared.attributes["Segments"] =
     absl::StrCat(Count(_segments_kept), " of ", Count(_segments_total));
-  AddTiming(prepared.attributes, "Stats", stats_ticks);
+  if (stats_ticks) {
+    prepared.attributes["Stats"] = Timing(*stats_ticks);
+  }
   if (!draws_filter) {
     return prepared;
   }
@@ -287,7 +291,7 @@ duckdb::ExplainNode ScanProfile::Executed() const {
     slot_ticks[s] = EstimatedTicks(slot, _query.TimerTicks());
     if (slots[s].node == 0) {
       plans.push_back(s);
-      plan_ticks += slot.plan_ticks;
+      plan_ticks += MeasuredTicks(slot.plan_ticks).value_or(0);
       run_ticks += slot_ticks[s];
       rows += slot.docs;
     }
@@ -335,7 +339,9 @@ duckdb::ExplainNode ScanProfile::Executed() const {
     }
     node.attributes["Plans"] = Count(slot.plans);
     node.attributes["Calls"] = Count(slot.calls);
-    AddTiming(node.attributes, "Plan", slot.plan_ticks);
+    if (const auto ticks = MeasuredTicks(slot.plan_ticks)) {
+      node.attributes["Plan"] = Timing(*ticks);
+    }
     if (slot.timed_calls < slot.calls) {
       node.attributes["Timed"] = Count(slot.timed_calls);
     }

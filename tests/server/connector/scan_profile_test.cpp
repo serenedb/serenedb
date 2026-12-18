@@ -107,17 +107,30 @@ TEST(scan_profile, each_report_renders_the_plans_made_so_far) {
     Entry(*first.final_extra_info, "Index Filter Prepare").IsSection());
   EXPECT_FALSE(first.final_extra_info->contains("Index Filter Execute"));
 
-  profile.Query().Plan(0, typeid(FakeDocs));
+  const auto& initial =
+    Entry(*first.final_extra_info, "Index Filter Prepare").Structured();
+  EXPECT_TRUE(initial.attributes.contains("Snapshot"));
+  EXPECT_FALSE(initial.attributes.contains("Stats"));
+
+  profile.SetStats(0);
+  auto planned =
+    profile.Query().WrapRoot(std::make_unique<FakeDocs>(), 0, 0, {});
+  ASSERT_TRUE(planned);
   profile.Query().Plan(1, typeid(FakeDocs));
   duckdb::OperatorMetrics last;
   profile.Report(last);
   EXPECT_LT(first.final_extra_info_version, last.final_extra_info_version);
   ASSERT_TRUE(last.final_extra_info);
+  const auto& prepared =
+    Entry(*last.final_extra_info, "Index Filter Prepare").Structured();
+  EXPECT_TRUE(prepared.attributes.contains("Stats"));
   const auto& execute = Entry(*last.final_extra_info, "Index Filter Execute");
   ASSERT_TRUE(execute.IsSection());
   const auto& plans = execute.Structured().children;
   ASSERT_EQ(1, plans.size());
   ASSERT_EQ(1, plans.front().children.size());
+  EXPECT_TRUE(plans.front().attributes.contains("Plan"));
+  EXPECT_FALSE(plans.front().children.front().attributes.contains("Plan"));
   EXPECT_EQ(plans.front().label, plans.front().children.front().label);
 }
 

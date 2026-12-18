@@ -92,7 +92,7 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
           const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
           g.collector->Finish();
           if (g.profile) {
-            g.profile->AddStats(ElapsedTicks(start));
+            g.profile->SetStats(ElapsedTicks(start));
           }
           if (g.ScanExplain()) {
             g.filter->ExplainStats(g.collector->Get(), g.explain_stats);

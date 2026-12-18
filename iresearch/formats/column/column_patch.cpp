@@ -731,17 +731,13 @@ PatchedColumnReader::PatchedColumnReader(
     return;
   }
   const bool covered = _patch->Count() == _row_count;
-  _zone_offsets.push_back(0);
-  BlockWindow window;
-  for (uint64_t row = 0; row < _row_count; row = window.end) {
-    const auto zone = base.ZoneAt(row, window);
-    window = zone.window;
-    auto& stats =
-      _zones.emplace_back(covered ? duckdb::BaseStatistics::CreateEmpty(_type)
-                                  : zone.statistics->Copy());
-    _patch->MergeStats(window.begin, window.end, stats);
-    _zone_offsets.push_back(window.end);
-  }
+  base.ForEachZone(0, _row_count, [&](const auto& zone) {
+    SDB_ASSERT(zone.index == _zone_stats.size());
+    auto& stats = _zone_stats.emplace_back(
+      covered ? duckdb::BaseStatistics::CreateEmpty(_type)
+              : zone.statistics->Copy());
+    _patch->MergeStats(zone.begin, zone.end, stats);
+  });
 }
 
 duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,

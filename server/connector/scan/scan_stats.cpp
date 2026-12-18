@@ -253,7 +253,7 @@ struct CoveringZones {
     : column{column_p} {
     if (column) {
       first = column->ZoneAt(begin, {});
-      last = column->ZoneAt(end - 1, first.window);
+      last = column->ZoneAt(end - 1, first);
     }
   }
 
@@ -261,20 +261,16 @@ struct CoveringZones {
     return *first.statistics;
   }
 
-  bool OneZone() const noexcept {
-    return first.window.begin == last.window.begin;
-  }
+  bool OneZone() const noexcept { return first.index == last.index; }
 
   bool HoldOnly(uint64_t begin, uint64_t end) const noexcept {
-    return first.window.begin == begin && last.window.end == end;
+    return first.begin == begin && last.end == end;
   }
 
   void MergeOthers(duckdb::BaseStatistics& stats) const {
-    for (auto window = first.window; window.end < last.window.end;) {
-      const auto zone = column->ZoneAt(window.end, window);
-      window = zone.window;
+    column->ForEachZone(first.end, last.end, [&](const auto& zone) {
       stats.Merge(*zone.statistics);
-    }
+    });
   }
 
   const irs::ColumnReader* column = nullptr;
@@ -314,8 +310,7 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
     const auto& zones = Zones(index.GetPrimaryIndex());
     return zones.column && !zones.column->Patched() &&
            (zones.HoldOnly(_begin, _end) ||
-            DeletedRows(_segment, zones.first.window.begin,
-                        zones.last.window.end) == 0);
+            DeletedRows(_segment, zones.first.begin, zones.last.end) == 0);
   }
 
   bool HasPendingWrites() final { return false; }

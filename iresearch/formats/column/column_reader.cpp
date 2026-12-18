@@ -251,7 +251,7 @@ void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
 
 uint64_t ColumnReader::RowGroupEnd(uint64_t row) const noexcept {
   SDB_ASSERT(row < _row_count);
-  return Locate(row).end;
+  return ZoneAt(row, {}).end;
 }
 
 BlockWindow ColumnReader::Locate(uint64_t row,
@@ -261,12 +261,28 @@ BlockWindow ColumnReader::Locate(uint64_t row,
 }
 
 ColumnReader::Zone ColumnReader::ZoneAt(uint64_t row,
-                                        BlockWindow hint) const noexcept {
+                                        const Zone& hint) const noexcept {
   if (_segments.empty()) {
-    return {{.end = _row_count}, &MergedStatistics()};
+    return {.end = _row_count, .statistics = &MergedStatistics()};
   }
-  const auto window = Locate(row, hint);
-  return {window, &_segments[window.block].statistics};
+  const auto block =
+    Locate(row, {.block = hint.index, .begin = hint.begin, .end = hint.end});
+  return {
+    .index = block.block,
+    .begin = block.begin,
+    .end = block.end,
+    .statistics = &_segments[block.block].statistics,
+  };
+}
+
+void ColumnReader::ForEachZone(
+  uint64_t begin, uint64_t end,
+  absl::FunctionRef<void(const Zone&)> visit) const {
+  Zone zone;
+  for (auto row = begin; row < end; row = zone.end) {
+    zone = ZoneAt(row, zone);
+    visit(zone);
+  }
 }
 
 uint64_t ColumnReader::CollectBlocks(

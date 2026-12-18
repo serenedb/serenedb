@@ -7340,18 +7340,18 @@ TEST_F(ColumnReaderTest, GeometryPointReadsCrossShreddedAndBinaryRowGroups) {
   EXPECT_TRUE(col.PointReadsDecodeFrames());
 
   const auto shredded = col.ZoneAt(130, {});
-  EXPECT_EQ(shredded.window.begin, 128u);
-  EXPECT_EQ(shredded.window.end, 256u);
+  EXPECT_EQ(shredded.begin, 128u);
+  EXPECT_EQ(shredded.end, 256u);
   const auto& extent = duckdb::GeometryStats::GetExtent(*shredded.statistics);
   EXPECT_EQ(extent.x_min, 128.0);
   EXPECT_EQ(extent.x_max, 255.0);
   EXPECT_EQ(extent.y_min, -255.0);
   EXPECT_EQ(extent.y_max, -128.0);
   const auto binary = col.ZoneAt(300, {});
-  EXPECT_LE(binary.window.begin, 300u);
-  EXPECT_GT(binary.window.end, 300u);
-  EXPECT_GE(binary.window.begin, 256u);
-  EXPECT_LE(binary.window.end, 512u);
+  EXPECT_LE(binary.begin, 300u);
+  EXPECT_GT(binary.end, 300u);
+  EXPECT_GE(binary.begin, 256u);
+  EXPECT_LE(binary.end, 512u);
   EXPECT_EQ(binary.statistics->GetStatsType(),
             duckdb::StatisticsType::GEOMETRY_STATS);
 }
@@ -7393,14 +7393,14 @@ TEST_F(ColumnReaderTest, GeometryFiltersAndPatchesOverShreddedRowGroups) {
                                             : expected[row];
   };
   const auto shredded = patched.ZoneAt(130, {});
-  EXPECT_EQ(shredded.window.begin, 128u);
-  EXPECT_EQ(shredded.window.end, 256u);
+  EXPECT_EQ(shredded.begin, 128u);
+  EXPECT_EQ(shredded.end, 256u);
   EXPECT_EQ(duckdb::GeometryStats::GetExtent(*shredded.statistics).y_max, 9.0);
-  const auto binary = patched.ZoneAt(300, shredded.window);
-  EXPECT_LE(binary.window.begin, 300u);
-  EXPECT_GT(binary.window.end, 300u);
-  EXPECT_GE(binary.window.begin, 256u);
-  EXPECT_LE(binary.window.end, 512u);
+  const auto binary = patched.ZoneAt(300, shredded);
+  EXPECT_LE(binary.begin, 300u);
+  EXPECT_GT(binary.end, 300u);
+  EXPECT_GE(binary.begin, 256u);
+  EXPECT_LE(binary.end, 512u);
   EXPECT_EQ(duckdb::GeometryStats::GetExtent(*binary.statistics).y_max, 9.0);
   const auto actual = ScanValues(patched, r.Ctx());
   for (uint64_t i = 0; i < expected.size(); ++i) {
@@ -7440,25 +7440,25 @@ TEST_F(ColumnReaderTest, GeometryZonesSplitShreddedRowGroups) {
   EXPECT_EQ(GeometryParts(col), parts);
 
   const auto first = col.ZoneAt(100, {});
-  EXPECT_EQ(first.window.begin, 0u);
-  EXPECT_EQ(first.window.end, 8192u);
+  EXPECT_EQ(first.begin, 0u);
+  EXPECT_EQ(first.end, 8192u);
   EXPECT_TRUE(first.statistics->CanHaveNull());
   const auto& first_extent =
     duckdb::GeometryStats::GetExtent(*first.statistics);
   EXPECT_EQ(first_extent.x_min, 2048.0);
   EXPECT_EQ(first_extent.x_max, 8191.0);
-  const auto second = col.ZoneAt(9000, first.window);
-  EXPECT_EQ(second.window.begin, 8192u);
-  EXPECT_EQ(second.window.end, 10240u);
+  const auto second = col.ZoneAt(9000, first);
+  EXPECT_EQ(second.begin, 8192u);
+  EXPECT_EQ(second.end, 10240u);
   const auto& second_extent =
     duckdb::GeometryStats::GetExtent(*second.statistics);
   EXPECT_EQ(second_extent.x_min, 8192.0);
   EXPECT_EQ(second_extent.x_max, 10239.0);
-  EXPECT_EQ(col.ZoneAt(8192, second.window).statistics, second.statistics);
+  EXPECT_EQ(col.ZoneAt(8192, second).statistics, second.statistics);
   const auto binary = col.ZoneAt(15000, {});
-  EXPECT_LE(binary.window.begin, 15000u);
-  EXPECT_GT(binary.window.end, 15000u);
-  EXPECT_GE(binary.window.begin, 10240u);
+  EXPECT_LE(binary.begin, 15000u);
+  EXPECT_GT(binary.end, 15000u);
+  EXPECT_GE(binary.begin, 10240u);
 
   const auto actual = ScanValues(col, r.Ctx());
   ASSERT_EQ(actual.size(), expected.size());
@@ -7497,8 +7497,8 @@ TEST_F(ColumnReaderTest, RowGroupColumnsWithoutTheirOwnZonesAnswerForAllRows) {
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
   const auto& col = *r.Column(37);
   const auto zone = col.ZoneAt(200, {});
-  EXPECT_EQ(zone.window.begin, 0u);
-  EXPECT_EQ(zone.window.end, 300u);
+  EXPECT_EQ(zone.begin, 0u);
+  EXPECT_EQ(zone.end, 300u);
   EXPECT_EQ(zone.statistics, &col.MergedStatistics());
 }
 

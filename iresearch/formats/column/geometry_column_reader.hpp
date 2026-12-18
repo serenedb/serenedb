@@ -32,11 +32,7 @@ class GeometryColumnReader final : public RowGroupColumnReader {
   GeometryColumnReader(field_id id, duckdb::LogicalType type,
                        std::span<const RowGroupMeta> rgs, uint64_t cache_id);
 
-  uint64_t RowGroupEnd(uint64_t row) const noexcept final {
-    return LocateWindow(_zone_offsets, row, {}).end;
-  }
-
-  Zone ZoneAt(uint64_t row, BlockWindow hint) const noexcept final;
+  Zone ZoneAt(uint64_t row, const Zone& hint) const noexcept final;
 
  private:
   void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,

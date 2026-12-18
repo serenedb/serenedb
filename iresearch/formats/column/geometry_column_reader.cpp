@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {
 
@@ -42,18 +43,17 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
       parts.unshredded = Make(*rg.unshredded, cache_id);
       const auto& part = *parts.unshredded;
       stats.Merge(part.MergedStatistics());
-      BlockWindow window;
-      for (uint64_t row = 0; row < rg.row_count; row = window.end) {
-        const auto zone = part.ZoneAt(row, window);
-        window = zone.window;
-        _zone_offsets.push_back(begin + window.end);
+      part.ForEachZone(0, rg.row_count, [&](const auto& zone) {
+        _zone_offsets.push_back(begin + zone.end);
         _zone_stats.push_back(zone.statistics);
-      }
+      });
     } else {
       parts.shredded = Make(*rg.shredded, cache_id);
       SDB_ASSERT(parts.shredded->Type() ==
                  duckdb::Geometry::GetVectorizedType(rg.geometry, rg.vertex));
       auto end = begin;
+      irs::containers::ReserveMore(_zone_offsets, rg.zones.size());
+      irs::containers::ReserveMore(_zone_stats, rg.zones.size());
       for (const auto& zone : rg.zones) {
         end += zone.row_count;
         _zone_offsets.push_back(end);
@@ -67,9 +67,16 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
 }
 
 ColumnReader::Zone GeometryColumnReader::ZoneAt(
-  uint64_t row, BlockWindow hint) const noexcept {
-  const auto window = LocateWindow(_zone_offsets, row, hint);
-  return {window, _zone_stats[window.block]};
+  uint64_t row, const Zone& hint) const noexcept {
+  const auto window =
+    LocateWindow(_zone_offsets, row,
+                 {.block = hint.index, .begin = hint.begin, .end = hint.end});
+  return {
+    .index = window.block,
+    .begin = window.begin,
+    .end = window.end,
+    .statistics = _zone_stats[window.block],
+  };
 }
 
 void GeometryColumnReader::ScanRun(ScanState& s, size_t rg,

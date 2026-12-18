@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -265,11 +267,16 @@ class ColumnReader {
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
 
   struct Zone {
-    BlockWindow window;
+    size_t index = 0;
+    uint64_t begin = 0;
+    uint64_t end = 0;
     const duckdb::BaseStatistics* statistics = nullptr;
   };
 
-  virtual Zone ZoneAt(uint64_t row, BlockWindow hint) const noexcept;
+  virtual Zone ZoneAt(uint64_t row, const Zone& hint) const noexcept;
+
+  void ForEachZone(uint64_t begin, uint64_t end,
+                   absl::FunctionRef<void(const Zone&)> visit) const;
 
   virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
                                  std::vector<duckdb::FileRange>& out) const;

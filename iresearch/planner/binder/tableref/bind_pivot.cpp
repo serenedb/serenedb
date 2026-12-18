@@ -196,8 +196,13 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(CatalogEntryRetriever 
 			ExtractPivotAggregateExpression(retriever, copied_aggr, aggregates);
 			D_ASSERT(aggregates.size() == 1);
 
-			auto &aggr = aggregates[0].get().Cast<FunctionExpression>();
-			aggr.FilterMutable() = filter->Copy();
+			auto pivot_filter = aggregate == ref.aggregates.back() ? std::move(filter) : filter->Copy();
+			auto &aggregate_filter = aggregates[0].get().FilterMutable();
+			if (aggregate_filter) {
+				pivot_filter = std::make_unique<ConjunctionExpression>(
+				    ExpressionType::CONJUNCTION_AND, std::move(aggregate_filter), std::move(pivot_filter));
+			}
+			aggregate_filter = std::move(pivot_filter);
 			auto &aggr_name = aggregate->GetAlias();
 			// if there are multiple aggregates specified we add the name of the aggregate as well
 			auto name = ref.aggregates.size() > 1 || !aggr_name.empty()

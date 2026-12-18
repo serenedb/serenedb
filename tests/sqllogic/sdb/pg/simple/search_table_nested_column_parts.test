@@ -1,0 +1,83 @@
+statement ok
+CREATE VIEW nested_rows AS
+SELECT
+  i AS id,
+  CASE WHEN i % 11 = 4 THEN NULL
+    ELSE map(list_transform(range(i % 4), lambda k: 'key' || k),
+             list_transform(range(i % 4), lambda k: 'service-name-' || (i % 7) || '-' || k))
+  END AS attrs,
+  CASE WHEN i % 17 = 3 THEN NULL
+    WHEN i % 5 = 0 THEN []::TEXT[]
+    ELSE list_transform(range(i % 3 + 1), lambda t: 'a-longer-tag-value-' || ((i + t) % 50))
+  END AS tags,
+  list_transform(range(i % 3), lambda a: CASE WHEN (i + a) % 13 = 0 THEN NULL
+    ELSE list_transform(range((i + a) % 4), lambda b: ((i * 31 + a * 7 + b) % 1000)::INTEGER) END) AS grid
+FROM range(36000) t(i);
+
+statement ok
+CREATE TABLE nested_parts (id BIGINT, attrs MAP(TEXT, TEXT), tags TEXT[], grid INTEGER[][])
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+statement ok
+INSERT INTO nested_parts SELECT * FROM nested_rows WHERE id < 12000;
+
+statement ok
+VACUUM (FLUSH_TABLE) nested_parts;
+
+statement ok
+INSERT INTO nested_parts SELECT * FROM nested_rows WHERE id >= 12000 AND id < 24000;
+
+statement ok
+VACUUM (FLUSH_TABLE) nested_parts;
+
+statement ok
+INSERT INTO nested_parts SELECT * FROM nested_rows WHERE id >= 24000;
+
+statement ok
+VACUUM (FLUSH_TABLE) nested_parts;
+
+statement ok
+DELETE FROM nested_parts WHERE id % 13 = 0;
+
+query
+SELECT count(DISTINCT rowid >> 32) > 1 AS several_segments FROM nested_parts;
+----
+several_segments
+t
+
+statement ok
+SET threads = 4;
+
+statement ok
+VACUUM (COMPACT_TABLE) nested_parts;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS n FROM nested_parts;
+----
+segments	n
+1	33230
+
+query
+SELECT count(*) AS wrong FROM nested_parts p JOIN nested_rows r USING (id)
+WHERE p.attrs IS DISTINCT FROM r.attrs OR p.tags IS DISTINCT FROM r.tags OR p.grid IS DISTINCT FROM r.grid;
+----
+wrong
+0
+
+query
+SELECT count(*) AS picked, count(*) FILTER (WHERE attrs IS DISTINCT FROM (SELECT r.attrs FROM nested_rows r WHERE r.id = p.id)
+  OR tags IS DISTINCT FROM (SELECT r.tags FROM nested_rows r WHERE r.id = p.id)
+  OR grid IS DISTINCT FROM (SELECT r.grid FROM nested_rows r WHERE r.id = p.id)) AS wrong
+FROM nested_parts p WHERE id % 997 = 5;
+----
+picked	wrong
+35	0
+
+statement ok
+RESET threads;
+
+statement ok
+DROP TABLE nested_parts;
+
+statement ok
+DROP VIEW nested_rows;

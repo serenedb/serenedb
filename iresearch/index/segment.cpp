@@ -191,8 +191,8 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   }
   const auto& directory = segments.front().segment->Directory();
   SyncFiles files{.fs = &directory.Fs()};
-  for (const auto& [segment, deleted] : segments) {
-    const auto names = SegmentFileNames(segment->Files());
+  for (const auto& written : segments) {
+    const auto names = SegmentFileNames(written.segment->Files());
     irs::containers::ReserveMore(files.paths, names.size());
     for (const auto& name : names) {
       files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));

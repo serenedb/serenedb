@@ -1395,31 +1395,27 @@ static bool ToPoints(const Vector &source_vec, Vector &target_vec, idx_t row_cou
 
 template <class V = VertexXY>
 static void FromPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
+	static constexpr idx_t BLOB_SIZE = WKB_HEADER_SIZE + sizeof(V);
+	static constexpr auto META =
+	    static_cast<uint32_t>(GeometryType::POINT) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
 	auto vert_iter = source_vec.Values<typename V::STRUCT_TYPE>();
 	auto result_data = RowWriter(target_vec, row_count, result_offset);
+	const auto blobs = result_data.GetHeap().GetAllocator().Allocate(row_count * BLOB_SIZE);
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto vert_entry = vert_iter[row_idx];
 		if (!vert_entry.IsValid()) {
 			result_data.WriteNull();
 			continue;
 		}
-
-		// byte order + type/meta + vertex data
-		const auto blob_size = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(V);
-		auto &blob = result_data.WriteEmptyString(blob_size);
-		const auto blob_data = blob.GetDataWriteable();
-
-		FixedSizeBlobWriter writer(blob_data, static_cast<uint32_t>(blob_size));
-
-		const auto meta = static_cast<uint32_t>(GeometryType::POINT) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-
-		writer.Write<uint8_t>(1);     // Little-endian
-		writer.Write<uint32_t>(meta); // Type/meta
-
-		// Write vertex data
-		vert_entry.ForEach([&](const auto &v) { writer.Write<double>(v.GetValueUnsafe()); });
-
-		blob.Finalize();
+		const auto blob = blobs + row_idx * BLOB_SIZE;
+		Store<uint8_t>(1, blob);
+		Store<uint32_t>(META, blob + sizeof(uint8_t));
+		auto vertex = blob + WKB_HEADER_SIZE;
+		vert_entry.ForEach([&](const auto &v) {
+			Store<double>(v.GetValueUnsafe(), vertex);
+			vertex += sizeof(double);
+		});
+		result_data.WriteStringRef(string_t(const_char_ptr_cast(blob), static_cast<uint32_t>(BLOB_SIZE)));
 	}
 }
 

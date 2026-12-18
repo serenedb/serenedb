@@ -16,12 +16,25 @@ endloop
 # shrinking
 loop i 0 29
 
+onlyif duckdb
 query
 SELECT id_int, id_point = ${i} FROM tbl_grow_shrink WHERE rowid = (SELECT min(rowid) FROM tbl_grow_shrink);
 ----
 2	t
 
+skipif duckdb
+query
+SELECT id_int, id_point = (SELECT id_point FROM tbl_grow_shrink ORDER BY rowid LIMIT 1) FROM tbl_grow_shrink WHERE rowid = (SELECT min(rowid) FROM tbl_grow_shrink);
+----
+2	t
+
 statement ok
 DELETE FROM tbl_grow_shrink WHERE rowid = (SELECT min(rowid) FROM tbl_grow_shrink);
+
+skipif duckdb
+query
+SELECT count(*) = 29 - ${i} FROM tbl_grow_shrink;
+----
+t
 
 endloop

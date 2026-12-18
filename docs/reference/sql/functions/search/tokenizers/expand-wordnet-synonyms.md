@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/expand_wordnet_synonyms
+    - /docs/sql/statements/create_text_search_dictionary/wordnet-synonyms
 title: "expand_wordnet_synonyms"
 description: "Map each word to its WordNet synset ID, so synonyms such as `quick` and `fast` match in full-text search. Takes an inline WordNet Prolog database."
 split: headings

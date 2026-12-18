@@ -13,10 +13,13 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -173,9 +176,51 @@ static void PushdownProjectionColumns(LogicalProjection &proj, const std::vector
 	}
 }
 
+static bool PushdownAggregateColumns(LogicalAggregate &aggr, std::vector<JoinFilterPushdownColumn> &columns) {
+	for (auto &filter : columns) {
+		if (filter.probe_column_index.table_index != aggr.group_index) {
+			// index does not refer to a group - bail-out
+			return false;
+		}
+		auto &expr = aggr.GetExpression(filter.probe_column_index);
+		if (!JoinFilterPushdownUtil::PushdownJoinFilterExpression(expr, filter)) {
+			// cannot push through this expression - bail-out
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool PushdownDistinctColumns(const LogicalDistinct &distinct,
+                                    const std::vector<JoinFilterPushdownColumn> &columns) {
+	if (distinct.distinct_type != DistinctType::DISTINCT_ON) {
+		return true;
+	}
+	return absl::c_all_of(columns, [&](const JoinFilterPushdownColumn &filter) {
+		return absl::c_any_of(distinct.distinct_targets, [&](const std::unique_ptr<Expression> &target) {
+			return target->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+			       target->Cast<BoundColumnRefExpression>().Binding() == filter.probe_column_index;
+		});
+	});
+}
+
+void JoinFilterPushdownOptimizer::GetBoundFilterTargets(LogicalOperator &producer,
+                                                        std::vector<JoinFilterPushdownColumn> columns,
+                                                        std::vector<PushdownFilterTarget> &targets,
+                                                        bool for_scan_order) {
+	D_ASSERT(producer.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+	         producer.type == LogicalOperatorType::LOGICAL_DISTINCT);
+	if (producer.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
+	    !PushdownAggregateColumns(producer.Cast<LogicalAggregate>(), columns)) {
+		return;
+	}
+	GetPushdownFilterTargets(*producer.children[0], std::move(columns), targets, for_scan_order, true);
+}
+
 void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
                                                            std::vector<JoinFilterPushdownColumn> columns,
-                                                           std::vector<PushdownFilterTarget> &targets, bool for_scan_order) {
+                                                           std::vector<PushdownFilterTarget> &targets, bool for_scan_order,
+                                                           bool stop_at_breakers) {
 	auto &probe_child = op;
 	switch (probe_child.type) {
 	case LogicalOperatorType::LOGICAL_LIMIT:
@@ -183,19 +228,28 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 		// LIMIT/TOP_N determines which rows are part of the probe side before the join.
 		// Pushing a join filter below it can change which rows survive the limit/offset.
 		break;
-	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_DISTINCT:
+		if (stop_at_breakers || !PushdownDistinctColumns(probe_child.Cast<LogicalDistinct>(), columns)) {
+			return;
+		}
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
+		break;
+	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
 		// does not affect probe side - recurse into left child
 		// FIXME: we can probably recurse into more operators here (e.g. window, unnest)
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
+		if (stop_at_breakers && probe_child.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
+			return;
+		}
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order,
+		                         stop_at_breakers);
 		break;
 	case LogicalOperatorType::LOGICAL_FILTER:
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets);
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, false, stop_at_breakers);
 		break;
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 		if (FilterTargetPreservesLeftInput(probe_child.Cast<LogicalComparisonJoin>().join_type)) {
-			GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets);
+			GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, false, stop_at_breakers);
 		}
 		break;
 	case LogicalOperatorType::LOGICAL_UNNEST: {
@@ -207,13 +261,17 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 				return;
 			}
 		}
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order,
+		                         stop_at_breakers);
 		break;
 	}
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 	case LogicalOperatorType::LOGICAL_INTERSECT:
 	case LogicalOperatorType::LOGICAL_UNION: {
 		auto &setop = probe_child.Cast<LogicalSetOperation>();
+		if (stop_at_breakers && (probe_child.type != LogicalOperatorType::LOGICAL_UNION || !setop.setop_all)) {
+			return;
+		}
 		for (auto &child : probe_child.children) {
 			// rewrite the filters for each of the children of the union
 			std::vector<JoinFilterPushdownColumn> child_columns;
@@ -234,7 +292,7 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 				continue;
 			}
 			// then recurse into the child
-			GetPushdownFilterTargets(*child, std::move(child_columns), targets, for_scan_order);
+			GetPushdownFilterTargets(*child, std::move(child_columns), targets, for_scan_order, stop_at_breakers);
 
 			// for EXCEPT we can only recurse into the first (left) child
 			if (probe_child.type == LogicalOperatorType::LOGICAL_EXCEPT) {
@@ -285,26 +343,17 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 		if (projected_columns.empty()) {
 			return;
 		}
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(projected_columns), targets, for_scan_order);
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(projected_columns), targets, for_scan_order,
+		                         stop_at_breakers);
 		break;
 	}
-	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 		// we can push filters through aggregates IF they all point to groups
-		auto &aggr = probe_child.Cast<LogicalAggregate>();
-		for (auto &filter : columns) {
-			if (filter.probe_column_index.table_index != aggr.group_index) {
-				// index does not refer to a group - bail-out
-				return;
-			}
-			auto &expr = aggr.GetExpression(filter.probe_column_index);
-			if (!JoinFilterPushdownUtil::PushdownJoinFilterExpression(expr, filter)) {
-				// cannot push through this expression - bail-out
-				return;
-			}
+		if (stop_at_breakers || !PushdownAggregateColumns(probe_child.Cast<LogicalAggregate>(), columns)) {
+			return;
 		}
 		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
 		break;
-	}
 	default:
 		// unsupported child type
 		break;

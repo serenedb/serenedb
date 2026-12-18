@@ -965,13 +965,9 @@ bool ExternalFileCache::HoldsCopy(const InputFile &file, idx_t offset, idx_t siz
 }
 
 void ExternalFileCache::TightenDeadline(const InputFile &file, timestamp_t deadline) {
-	auto &valid_until = file.blocks->valid_until;
-	auto current = valid_until.load(std::memory_order_relaxed);
-	do {
-		if (deadline.value >= current) {
-			return;
-		}
-	} while (!valid_until.compare_exchange_weak(current, deadline.value, std::memory_order_relaxed));
+	if (file.blocks->valid_until.fetch_min(deadline.value, std::memory_order_relaxed) <= deadline.value) {
+		return;
+	}
 	absl::MutexLock guard(file_lock);
 	const auto entry = files.find(file.path);
 	if (entry != files.end() && entry->second.blocks == file.blocks) {

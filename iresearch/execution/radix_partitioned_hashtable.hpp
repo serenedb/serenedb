@@ -8,36 +8,21 @@
 
 #pragma once
 
-#include "iresearch/common/types/row/tuple_data_layout.hpp"
-#include "iresearch/execution/physical_operator_states.hpp"
-#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
-#include "iresearch/execution/progress_data.hpp"
-#include "iresearch/parser/group_by_node.hpp"
+#include "iresearch/execution/grouping_set_table.hpp"
 
 namespace duckdb {
 class GlobalSinkState;
 class LocalSinkState;
 
-class GroupedAggregateHashTable;
 struct AggregatePartition;
 
-class RadixPartitionedHashTable {
+class RadixPartitionedHashTable final : public GroupingSetTable {
 public:
 	RadixPartitionedHashTable(GroupingSet &grouping_set, const GroupedAggregateData &op,
 	                          TupleDataValidityType group_validity);
-	std::unique_ptr<GroupedAggregateHashTable> CreateHT(ClientContext &context, const idx_t capacity,
-	                                               const idx_t radix_bits) const;
 
 public:
-	GroupingSet &grouping_set;
-	//! The indices specified in the groups_count that do not appear in the grouping_set
-	std::vector<idx_t> null_groups;
-	const GroupedAggregateData &op;
-	std::vector<LogicalType> group_types;
-	//! The GROUPING values that belong to this hash table
-	std::vector<Value> grouping_values;
-	//! Whether there are no NULLs in the groups
-	const TupleDataValidityType group_validity;
+	void AddParams(InsertionOrderPreservingMap<std::string> &result) const;
 
 public:
 	//! Sink Interface
@@ -50,6 +35,7 @@ public:
 	          const std::vector<idx_t> &filter) const;
 	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
 	void Finalize(ClientContext &context, GlobalSinkState &gstate) const;
+	static void SetMultiScan(GlobalSinkState &sink);
 
 public:
 	//! Source interface
@@ -63,16 +49,7 @@ public:
 
 	ProgressData GetProgress(ClientContext &context, GlobalSinkState &sink_p, GlobalSourceState &gstate) const;
 
-	std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
-	const TupleDataLayout &GetLayout() const;
 	idx_t MaxThreads(GlobalSinkState &sink) const;
-	static void SetMultiScan(GlobalSinkState &sink);
-
-private:
-	void SetGroupingValues();
-	void PopulateGroupChunk(DataChunk &group_chunk, DataChunk &input_chunk) const;
-
-	std::shared_ptr<TupleDataLayout> layout_ptr;
 };
 
 } // namespace duckdb

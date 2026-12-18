@@ -24,8 +24,13 @@
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
+#include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
+#include <iresearch/search/filters/levenshtein_filter.hpp>
+#include <iresearch/search/filters/prefix_filter.hpp>
+#include <iresearch/search/filters/range_filter.hpp>
+#include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iterator>
@@ -430,6 +435,53 @@ TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
     }
     EXPECT_EQ(MultiIn(lo, hi), parts + count->Finish());
   }
+}
+
+TEST_P(CountSingleValuedTest, term_filters_count_from_terms) {
+  auto writer = open_writer(tests::kOmCreate);
+  Build(writer);
+  auto reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  const auto& segment = reader[0];
+
+  const auto make = []<typename F>(irs::field_id field) -> irs::Filter::ptr {
+    auto filter = std::make_unique<F>();
+    *filter->mutable_field_id() = field;
+    *filter->mutable_dict() = irs::NumericLayout::kNumbers;
+    return filter;
+  };
+  const auto check = [&]<typename F> {
+    EXPECT_TRUE(make.template operator()<F>(kSingle)->CountsFromTerms(segment));
+    EXPECT_FALSE(make.template operator()<F>(kMulti)->CountsFromTerms(segment));
+    EXPECT_FALSE(
+      make.template operator()<F>(kHead + 1)->CountsFromTerms(segment));
+    irs::BooleanFilter wrapped;
+    wrapped.Add(make.template operator()<F>(kSingle), irs::Occur::Must);
+    EXPECT_TRUE(wrapped.CountsFromTerms(segment));
+    wrapped.Add(Term(kUnique, 5), irs::Occur::Must);
+    EXPECT_FALSE(wrapped.CountsFromTerms(segment));
+  };
+  check.operator()<irs::ByPrefix>();
+  check.operator()<irs::ByPrefixes>();
+  check.operator()<irs::ByRange>();
+  check.operator()<irs::AutomatonFilter>();
+  check.operator()<irs::LevenshteinAutomatonFilter>();
+
+  EXPECT_TRUE(make.operator()<irs::ByTerm>(kMulti)->CountsFromTerms(segment));
+  EXPECT_FALSE(irs::All{}.CountsFromTerms(segment));
+  EXPECT_FALSE(Range(kSingle, 100, 4100)->CountsFromTerms(segment));
+
+  irs::BooleanFilter list;
+  list.Add(Term(kSingle, 5), irs::Occur::Should);
+  list.SetMinShouldMatch(1);
+  EXPECT_TRUE(list.CountsFromTerms(segment));
+  list.Add(Term(kSingle, 6), irs::Occur::Should);
+  EXPECT_FALSE(list.CountsFromTerms(segment));
+
+  irs::BooleanFilter negated;
+  negated.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+  negated.Add(Term(kSingle, 5), irs::Occur::MustNot);
+  EXPECT_FALSE(negated.CountsFromTerms(segment));
 }
 
 INSTANTIATE_TEST_SUITE_P(

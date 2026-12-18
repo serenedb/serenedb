@@ -102,6 +102,7 @@ class OwnedSegment final : private irs::WrittenSegment,
 using SegmentPtr = std::shared_ptr<const OwnedSegment>;
 
 SegmentPtr Own(irs::WrittenSegment written);
+SegmentPtr Own(std::optional<irs::WrittenSegment> merged);
 
 class Writer {
  public:

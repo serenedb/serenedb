@@ -105,15 +105,17 @@ irs::WrittenSegment MergeAll(const tests::IndexDir& dir,
   const tests::merge::MergeSession session{1};
   return irs::MergeSegments(session.Context(), dir.Directory(),
                             irs::NextSegmentId(dir.SegmentIds()), doc_map,
-                            options, {}, profile);
+                            options, {}, profile)
+    .value_or(irs::WrittenSegment{});
 }
 
 irs::WrittenSegment FlushInto(
   irs::MergeWriter& writer, const tests::IndexDir& dir,
   const irs::MergeWriter::FlushProgress& progress = {}) {
   const tests::merge::MergeSession session{1};
-  return writer.Flush(session.Context(), irs::NextSegmentId(dir.SegmentIds()),
-                      progress);
+  return writer
+    .Flush(session.Context(), irs::NextSegmentId(dir.SegmentIds()), progress)
+    .value_or(irs::WrittenSegment{});
 }
 
 }  // namespace

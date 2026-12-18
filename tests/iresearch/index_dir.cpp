@@ -176,7 +176,7 @@ size_t Reader::Merge(
   merger.Reset(sources);
   const tests::merge::MergeSession session{1};
   auto merged = merger.Flush(session.Context(), id, progress);
-  if (!merged.segment) {
+  if (!merged || !merged->segment) {
     return 0;
   }
   std::erase_if(_segments, [&](const irs::WrittenSegment& segment) {
@@ -184,7 +184,7 @@ size_t Reader::Merge(
       return source.Id() == segment.segment->Id();
     });
   });
-  _segments.push_back(std::move(merged));
+  _segments.push_back(std::move(*merged));
   Rebuild();
   return candidates.size();
 }

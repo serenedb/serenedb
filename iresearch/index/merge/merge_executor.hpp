@@ -75,7 +75,7 @@ class RunningMerge {
 
   void OnFinished(std::function<void()> callback);
 
-  [[nodiscard]] WrittenSegment Finish();
+  [[nodiscard]] std::optional<WrittenSegment> Finish();
 
   const MergeProfile& Profile() const noexcept { return _plan.Profile(); }
 
@@ -88,7 +88,7 @@ class RunningMerge {
   bool _merged = false;
 };
 
-[[nodiscard]] WrittenSegment MergeSegments(
+[[nodiscard]] std::optional<WrittenSegment> MergeSegments(
   duckdb::ClientContext& context,
   std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
   MergeDocMap& doc_map, const SegmentWriterOptions& options,

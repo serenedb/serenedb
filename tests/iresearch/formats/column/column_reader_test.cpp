@@ -168,7 +168,8 @@ irs::WrittenSegment MergeColumnsOf(
   const tests::merge::MergeSession session{1};
   return irs::MergeSegments(session.Context(), dir.Directory(),
                             irs::NextSegmentId(dir.SegmentIds()), doc_map,
-                            {.field_options = options.get()}, progress);
+                            {.field_options = options.get()}, progress)
+    .value_or(irs::WrittenSegment{});
 }
 
 bool CopiedVerbatim(const irs::SegmentReader& source,

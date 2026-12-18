@@ -41,6 +41,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <numeric>
 #include <random>
@@ -198,9 +199,26 @@ TEST_F(MergePlanTest, OnlyDeletedDocsGiveNoSegment) {
   auto plan = MakePlan(out);
   ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(0, plan.Docs());
-  EXPECT_FALSE(ExecutePlan(plan));
+  EXPECT_TRUE(ExecutePlan(plan));
   EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Postings), 0);
   EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Commit), 0);
+}
+
+TEST_F(MergePlanTest, AMergeOfOnlyDeletedDocsFinishesWithoutFiles) {
+  std::vector<std::shared_ptr<const irs::SegmentView>> deleted;
+  _doc_map.clear();
+  for (size_t i = 0; i < 2; ++i) {
+    deleted.push_back(AllDeleted(_reader[i]));
+    _doc_map.emplace_back(deleted.back().get());
+  }
+  const auto out = MemoryDir();
+  const MergeSession session{1};
+  const auto merged = irs::MergeSegments(
+    session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
+    _doc_map, {.field_options = &_field_options});
+  ASSERT_TRUE(merged);
+  EXPECT_FALSE(merged->segment);
+  EXPECT_TRUE(out.Files().empty());
 }
 
 using OversizedSegment = tests::EmptySegment;
@@ -315,7 +333,7 @@ TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {
   _doc_map.emplace_back(&one);
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
-  EXPECT_FALSE(PreparePlan(plan, 1));
+  EXPECT_THROW(std::ignore = PreparePlan(plan, 1), irs::SqlException);
   EXPECT_TRUE(plan.Units().empty());
   EXPECT_LT(irs::kMergeDocsMax + irs::doc_limits::min(),
             irs::doc_limits::eof());

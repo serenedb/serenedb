@@ -424,7 +424,7 @@ TEST_F(MergeExecutorTest, FailedMergeReleasesItsInputs) {
   };
   const auto everything =
     irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{});
-  EXPECT_EQ(0, _writer->Compact(everything));
+  EXPECT_THROW(std::ignore = _writer->Compact(everything), irs::SqlException);
   EXPECT_EQ(4, _writer->GetSnapshot().size());
   std::move(disarm).Invoke();
   EXPECT_EQ(4, _writer->Compact(everything));

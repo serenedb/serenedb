@@ -26,6 +26,7 @@
 #include <functional>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -54,9 +55,11 @@ class MergeWriter : public util::Noncopyable {
     const FlushProgress& progress = {}, const Workers* workers = nullptr,
     bool presorted = true);
 
-  WrittenSegment Flush(duckdb::ClientContext& context, uint64_t id,
-                       const FlushProgress& progress = {},
-                       const Workers* workers = nullptr, bool presorted = true);
+  std::optional<WrittenSegment> Flush(duckdb::ClientContext& context,
+                                      uint64_t id,
+                                      const FlushProgress& progress = {},
+                                      const Workers* workers = nullptr,
+                                      bool presorted = true);
 
   WrittenSegment FlushPiece(uint64_t id);
 

@@ -243,11 +243,11 @@ void BM_Merge(benchmark::State& state) {
     const auto merged = irs::MergeSegments(session.Context(), out.Directory(),
                                            irs::NextSegmentId(out.SegmentIds()),
                                            doc_map, options, {}, &profile);
-    if (!merged.segment) {
+    if (!merged || !merged->segment) {
       state.SkipWithError("merge failed");
       return;
     }
-    benchmark::DoNotOptimize(merged.segment->Bytes());
+    benchmark::DoNotOptimize(merged->segment->Bytes());
     state.PauseTiming();
     peak_kb = std::max(peak_kb, StatusKb("VmHWM:") - base_kb);
     for (size_t step = 0; step != irs::kMergeStepCount; ++step) {

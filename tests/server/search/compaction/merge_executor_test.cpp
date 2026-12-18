@@ -53,6 +53,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -204,9 +205,9 @@ class EngineMergeExecutorTest : public ::testing::Test {
     _dir.Commit(trx);
   }
 
-  irs::WrittenSegment Compact(size_t threads = 1,
-                              const irs::MergeProgress& progress = {},
-                              irs::MergeProfile* profile = nullptr) {
+  std::optional<irs::WrittenSegment> Compact(
+    size_t threads = 1, const irs::MergeProgress& progress = {},
+    irs::MergeProfile* profile = nullptr) {
     const auto reader = _dir.Read();
     auto doc_map = DocMapOf(reader);
     const tests::merge::MergeSession session{threads};
@@ -233,7 +234,8 @@ class EngineMergeExecutorTest : public ::testing::Test {
       calls.fetch_add(1);
       return true;
     });
-    EXPECT_TRUE(merge->Finish().segment);
+    const auto merged = merge->Finish();
+    EXPECT_TRUE(merged && merged->segment);
     return calls.load();
   }
 
@@ -330,9 +332,9 @@ TEST_F(EngineMergeExecutorTest, MergesKeepEveryRow) {
   ASSERT_EQ(4, _dir.Read().size());
   irs::MergeProfile profile;
   const auto merged = Compact(1, {}, &profile);
-  ASSERT_TRUE(merged.segment);
+  ASSERT_TRUE(merged && merged->segment);
   EXPECT_GT(profile.TotalNanos(), 0);
-  const auto view = merged.View();
+  const auto view = merged->View();
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
@@ -340,8 +342,8 @@ TEST_F(EngineMergeExecutorTest, MergedPostingsKeepEveryRowsTerms) {
   const auto before = Postings();
   ASSERT_EQ(Rows().size(), before.size());
   const auto merged = Compact();
-  ASSERT_TRUE(merged.segment);
-  const auto view = merged.View();
+  ASSERT_TRUE(merged && merged->segment);
+  const auto view = merged->View();
   EXPECT_EQ(before, Postings({&view, 1}));
 }
 
@@ -349,8 +351,8 @@ TEST_F(EngineMergeExecutorTest, MergesNeedNoSchedulerWorker) {
   const auto before = Rows();
   const auto restore = PinWorkers(1, 1);
   const auto merged = Compact();
-  ASSERT_TRUE(merged.segment);
-  const auto view = merged.View();
+  ASSERT_TRUE(merged && merged->segment);
+  const auto view = merged->View();
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
@@ -358,7 +360,7 @@ TEST_F(EngineMergeExecutorTest, StoppedMergeKeepsTheInputs) {
   const auto before = Rows();
   std::atomic<size_t> calls{0};
   const auto merged = Compact(1, [&] { return calls.fetch_add(1) < 2; });
-  EXPECT_FALSE(merged.segment);
+  EXPECT_FALSE(merged);
   EXPECT_EQ(4, _dir.Read().size());
   EXPECT_EQ(before, Rows());
 }
@@ -403,9 +405,9 @@ TEST_F(EngineMergeExecutorTest, SortedMergesInterleaveTheirInputs) {
   const auto postings = Postings();
   irs::MergeProfile profile;
   const auto merged = Compact(1, {}, &profile);
-  ASSERT_TRUE(merged.segment);
+  ASSERT_TRUE(merged && merged->segment);
   EXPECT_GT(profile.Nanos(irs::MergeStep::Prepare), 0);
-  const auto view = merged.View();
+  const auto view = merged->View();
   EXPECT_EQ(before, Read(view, kGeneratedPKId));
   EXPECT_EQ(postings, Postings({&view, 1}));
 }
@@ -423,9 +425,9 @@ TEST_F(EngineMergeExecutorTest, SortedMergesPartitionOnSeveralThreads) {
   const auto postings = Postings();
   irs::MergeProfile profile;
   const auto merged = Compact(4, {}, &profile);
-  ASSERT_TRUE(merged.segment);
+  ASSERT_TRUE(merged && merged->segment);
   EXPECT_GT(profile.Nanos(irs::MergeStep::Postings), 0);
-  const auto view = merged.View();
+  const auto view = merged->View();
   EXPECT_EQ(before, Read(view, kGeneratedPKId));
   EXPECT_EQ(postings, Postings({&view, 1}));
 }
@@ -530,8 +532,8 @@ TEST_F(EngineMergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
   ASSERT_TRUE(finished.Await());
   EXPECT_NE(std::this_thread::get_id(), finished.thread.load());
   const auto merged = merge->Finish();
-  ASSERT_TRUE(merged.segment);
-  const auto view = merged.View();
+  ASSERT_TRUE(merged && merged->segment);
+  const auto view = merged->View();
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
@@ -566,7 +568,7 @@ TEST_F(EngineMergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
     Start(session, doc_map, out, [&] { return calls.fetch_add(1) < stop; });
   merge->OnFinished(finished.Callback());
   ASSERT_TRUE(finished.Await());
-  EXPECT_FALSE(merge->Finish().segment);
+  EXPECT_FALSE(merge->Finish());
   merge.reset();
   EXPECT_TRUE(out.Files().empty());
   EXPECT_EQ(before, Rows());
@@ -630,10 +632,10 @@ TEST_F(EngineMergeExecutorTest, AnIdleMergeWaitsWhileAnotherMergeHasAUnitOpen) {
   ASSERT_TRUE(second_finished.Await());
   const auto second_merged = second->Finish();
   const auto first_merged = first->Finish();
-  ASSERT_TRUE(first_merged.segment);
-  ASSERT_TRUE(second_merged.segment);
-  const auto first_view = first_merged.View();
-  const auto second_view = second_merged.View();
+  ASSERT_TRUE(first_merged && first_merged->segment);
+  ASSERT_TRUE(second_merged && second_merged->segment);
+  const auto first_view = first_merged->View();
+  const auto second_view = second_merged->View();
   EXPECT_EQ(before, Rows({&first_view, 1}));
   EXPECT_EQ(before, Rows({&second_view, 1}));
 }
@@ -707,8 +709,8 @@ TEST_F(EngineMergeExecutorTest,
   }
   for (auto* merge : {running.get(), waiting.get(), idle.get()}) {
     const auto merged = merge->Finish();
-    ASSERT_TRUE(merged.segment);
-    const auto view = merged.View();
+    ASSERT_TRUE(merged && merged->segment);
+    const auto view = merged->View();
     EXPECT_EQ(before, Rows({&view, 1}));
   }
 }
@@ -741,8 +743,8 @@ TEST_F(EngineMergeExecutorTest, MergesThatNeverFitTakeTurnsAndAllFinish) {
   for (size_t i = 0; i != kMerges; ++i) {
     ASSERT_TRUE(finished[i].Await()) << i;
     const auto merged = merges[i]->Finish();
-    ASSERT_TRUE(merged.segment) << i;
-    const auto view = merged.View();
+    ASSERT_TRUE(merged && merged->segment) << i;
+    const auto view = merged->View();
     EXPECT_EQ(before, Rows({&view, 1})) << i;
   }
 }

@@ -61,6 +61,6 @@ TEST(CatalogLessInstance, MergesSegments) {
   merger.Reset(inputs.Segments());
   const auto merged =
     merger.Flush(*connection.context, irs::NextSegmentId(dir.SegmentIds()));
-  ASSERT_TRUE(merged.segment);
-  EXPECT_EQ(2, merged.segment->Docs());
+  ASSERT_TRUE(merged && merged->segment);
+  EXPECT_EQ(2, merged->segment->Docs());
 }

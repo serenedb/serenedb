@@ -43,6 +43,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -980,7 +981,7 @@ TEST_F(SortedMergeTest, FullyDeletedInputsAddNoRows) {
   auto& plan = MakePlan(out, only_deleted, spec);
   ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(0, plan.Docs());
-  EXPECT_FALSE(ExecutePlan(plan));
+  EXPECT_TRUE(ExecutePlan(plan));
 }
 
 TEST_F(SortedMergeTest, LargeInputsSpanWindowsAndCheckpoints) {
@@ -1181,12 +1182,13 @@ TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, many, spec);
-  EXPECT_FALSE(PreparePlan(plan, 1));
+  EXPECT_THROW(std::ignore = PreparePlan(plan, 1), irs::SqlException);
   const auto merged = MemoryDir();
   bool flushed = true;
-  EXPECT_EQ(nullptr, SortedMerge(merged, many, &spec, DEFAULT_ROW_GROUP_SIZE,
-                                 PlainColumns, flushed, 4));
-  EXPECT_FALSE(flushed);
+  EXPECT_THROW(std::ignore = SortedMerge(merged, many, &spec,
+                                         DEFAULT_ROW_GROUP_SIZE, PlainColumns,
+                                         flushed, 4),
+               irs::SqlException);
   EXPECT_TRUE(merged.Files().empty());
 }
 

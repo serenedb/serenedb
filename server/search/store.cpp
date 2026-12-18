@@ -212,7 +212,10 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
   const auto merge = engine.BackgroundMerges();
   const auto workers = engine.BackgroundWorkers(merge.threads);
   const MergeContexts::Lease context{engine.Merges(), merge};
-  return merger.Flush(*context, id, [] { return true; }, &workers, presorted);
+  auto merged =
+    merger.Flush(*context, id, [] { return true; }, &workers, presorted);
+  SDB_ASSERT(merged);
+  return std::move(*merged);
 }
 
 }  // namespace
@@ -957,15 +960,15 @@ MergeOutcome Store::Merge::Commit() {
   if (_running) {
     SDB_ASSERT(_error.ok());
     try {
-      auto written = _running->Finish();
-      if (written.segment) {
-        irs::SyncSegments({&written, 1});
+      if (auto written = _running->Finish()) {
+        SDB_ASSERT(written->segment);
+        irs::SyncSegments({&*written, 1});
         SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
         auto maps =
           MergeMaps(_entries, _views, _merger, _id, !store._sort.empty());
         store.SyncSegments();
         std::vector<std::shared_ptr<StoreEntry>> added;
-        added.push_back(store.SegmentEntry(std::move(written)));
+        added.push_back(store.SegmentEntry(std::move(*written)));
         store.CommitReplace(Ids(_entries), Folded(_entries), std::move(added),
                             std::move(maps), 0, /*logged=*/true);
         outcome.merged = true;

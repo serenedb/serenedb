@@ -321,8 +321,9 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   const auto written =
     writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
                  [] { return true; });
-  ASSERT_NE(nullptr, written.segment);
-  ExpectSameSegment(flushed[0], written.View());
+  ASSERT_TRUE(written);
+  ASSERT_NE(nullptr, written->segment);
+  ExpectSameSegment(flushed[0], written->View());
 }
 
 TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
@@ -377,9 +378,10 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   const auto written = writer.Flush(
     session.Context(), NextSegmentId(written_dir.SegmentIds()),
     [] { return true; }, nullptr, /*presorted=*/false);
-  ASSERT_NE(nullptr, written.segment);
-  ExpectSameSegment(flushed[0], written.View());
-  const auto values = ::tests::merge::LiveValues(written.View(), kKey);
+  ASSERT_TRUE(written);
+  ASSERT_NE(nullptr, written->segment);
+  ExpectSameSegment(flushed[0], written->View());
+  const auto values = ::tests::merge::LiveValues(written->View(), kKey);
   ASSERT_EQ(kDocs, values.size());
   for (uint32_t row = 0; row != kDocs; ++row) {
     ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>()) << row;

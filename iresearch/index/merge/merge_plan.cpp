@@ -55,7 +55,6 @@
 #include "iresearch/index/merge/term_split.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/log.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -710,7 +709,7 @@ bool MergePlan::EndPostings(size_t link) {
 
 bool MergePlan::WriteIndex() {
   _inputs = _idx->Commit(std::move(_postings), std::move(_norms));
-  return _progress() && _docs != 0;
+  return _progress();
 }
 
 std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
@@ -722,22 +721,23 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
                                            _progress, std::move(steps),
                                            std::move(finish));
   };
-  const auto refused = [] { return false; };
   uint64_t live_docs = 0;
   for (const auto& input : _doc_map) {
     live_docs += input.reader->LiveDocs();
   }
   if (live_docs > kMergeDocsMax) {
-    SDB_ERROR(IRESEARCH, "Refusing to merge ", _doc_map.size(),
-              " segments: their ", live_docs,
-              " live documents exceed the segment limit of ", kMergeDocsMax);
-    return make(nullptr, refused);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("cannot merge ", _doc_map.size(),
+                            " segments: their ", live_docs,
+                            " live documents exceed the segment limit of ",
+                            kMergeDocsMax));
   }
   if (_key_order && _doc_map.size() > kSortedMergeInputsMax) {
-    SDB_ERROR(IRESEARCH, "Refusing to merge ", _doc_map.size(),
-              " segments in key order: a sorted merge takes at most ",
-              kSortedMergeInputsMax);
-    return make(nullptr, refused);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("cannot merge ", _doc_map.size(),
+                            " segments in key order: a sorted merge takes at "
+                            "most ",
+                            kSortedMergeInputsMax));
   }
   std::unique_ptr<MergeItem> inputs;
   if (!_doc_map.empty()) {

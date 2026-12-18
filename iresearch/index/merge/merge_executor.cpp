@@ -42,6 +42,7 @@
 #include "iresearch/index/merge/merge_work.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
@@ -253,7 +254,9 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
 
 std::unique_ptr<duckdb::QueryResult> SubmitMerge(duckdb::ClientContext& context,
                                                  StatementRun& run) {
-  SDB_IF_FAILURE("irs::ExecuteMerge") { return nullptr; }
+  SDB_IF_FAILURE("irs::ExecuteMerge") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
   auto root = std::make_unique<LogicalMergeWork>(run);
   root->ResolveOperatorTypes();
   duckdb::QueryParameters parameters;
@@ -274,17 +277,10 @@ MergeStatement::MergeStatement(duckdb::ClientContext& context, MergePlan& plan)
   : _run{context, plan}, _result{SubmitMerge(context, _run)} {}
 
 void MergeStatement::OnFinished(std::function<void()> callback) {
-  if (!_result) {
-    callback();
-    return;
-  }
   _result->OnFinished(std::move(callback));
 }
 
 bool MergeStatement::Finish() {
-  if (!_result) {
-    return false;
-  }
   _result->Complete();
   if (_result->HasError()) {
     _result->ThrowError();
@@ -316,9 +312,12 @@ void RunningMerge::OnFinished(std::function<void()> callback) {
   _statement->OnFinished(std::move(callback));
 }
 
-WrittenSegment RunningMerge::Finish() {
+std::optional<WrittenSegment> RunningMerge::Finish() {
   if (!_statement->Finish()) {
-    return {};
+    return std::nullopt;
+  }
+  if (_plan.Docs() == 0) {
+    return WrittenSegment{};
   }
   WrittenSegment written{
     .segment = OpenWritten(_directory, _tracker, _id, _plan.Docs(),
@@ -328,12 +327,11 @@ WrittenSegment RunningMerge::Finish() {
   return written;
 }
 
-WrittenSegment MergeSegments(duckdb::ClientContext& context,
-                             std::shared_ptr<const SegmentDirectory> directory,
-                             uint64_t id, MergeDocMap& doc_map,
-                             const SegmentWriterOptions& options,
-                             const MergeProgress& progress,
-                             MergeProfile* profile, bool presorted) {
+std::optional<WrittenSegment> MergeSegments(
+  duckdb::ClientContext& context,
+  std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
+  MergeDocMap& doc_map, const SegmentWriterOptions& options,
+  const MergeProgress& progress, MergeProfile* profile, bool presorted) {
   RunningMerge merge{
     context, std::move(directory), id, doc_map, options, progress, presorted};
   const absl::Cleanup report = [&merge, profile]() noexcept {

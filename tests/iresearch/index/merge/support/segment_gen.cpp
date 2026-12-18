@@ -155,6 +155,10 @@ SegmentPtr Own(irs::WrittenSegment written) {
   return std::make_shared<const OwnedSegment>(std::move(written));
 }
 
+SegmentPtr Own(std::optional<irs::WrittenSegment> merged) {
+  return merged ? Own(std::move(*merged)) : nullptr;
+}
+
 tests::IndexOptions WriterOptions(uint32_t row_group_size,
                                   irs::ColumnOptionsProvider columns,
                                   std::vector<irs::SortKey> sort,

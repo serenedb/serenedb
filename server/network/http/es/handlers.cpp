@@ -308,6 +308,9 @@ yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsBulkItem> items,
     pending;
   PendingWrites first;
   for (auto& item : items) {
+    if (item.error) {
+      continue;
+    }
     auto& group = [&]() -> PendingWrites& {
       if (item.index == items.front().index) {
         return first;
@@ -411,8 +414,7 @@ class BulkHandler final : public HttpHandler {
                                 padded.size() - simdjson::SIMDJSON_PADDING};
     connector::EsBatch batch;
     try {
-      ctx.Connection();
-      batch.Parse(request.Param("index"), body, padded.size(), true);
+      batch.Parse(*ctx.Connection().context, request.Param("index"), body, padded.size(), true);
     } catch (const std::exception& e) {
       WriteSqlError(writer, duckdb::ErrorData{e});
       co_return {};

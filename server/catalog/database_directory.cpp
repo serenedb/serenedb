@@ -41,6 +41,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -106,6 +107,29 @@ std::string_view LocationOf(std::string_view store) {
   absl::ConsumeSuffix(&store, kStoreDir);
   absl::ConsumeSuffix(&store, "/");
   return store;
+}
+
+struct DirectoryId {
+  duckdb::idx_t device;
+  duckdb::idx_t file;
+
+  bool operator==(const DirectoryId&) const = default;
+};
+
+template<typename H>
+H AbslHashValue(H h, const DirectoryId& id) {
+  return H::combine(std::move(h), id.device, id.file);
+}
+
+std::optional<DirectoryId> LocalDirectoryId(duckdb::FileSystem& fs,
+                                            const std::string& location) {
+  if (!duckdb::Path::IsRemote(location)) {
+    if (const auto stats = fs.GetStatsIfExists(location)) {
+      return DirectoryId{.device = stats->device_id.GetIndex(),
+                         .file = stats->file_id.GetIndex()};
+    }
+  }
+  return std::nullopt;
 }
 
 bool ReleaseIfEmpty(Ownership& owners, const std::string& location) noexcept
@@ -334,14 +358,24 @@ bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
                       std::vector<std::string>& stores) {
   auto& owners = Owners();
   absl::MutexLock lock{&owners.mutex};
+  if (owners.released.empty()) {
+    return false;
+  }
   auto& fs = StorageFileSystem();
+  irs::containers::FlatHashSet<DirectoryId> live_ids;
+  for (const auto& location : live) {
+    if (const auto id = LocalDirectoryId(fs, location)) {
+      live_ids.insert(*id);
+    }
+  }
   const auto self = Owner();
   const auto listed = stores.size();
   for (auto it = owners.released.begin(); it != owners.released.end();) {
     const auto& location = it->first;
     try {
       const auto owner = fs.JoinPath(location, kOwnerFile);
-      if (live.contains(location) ||
+      const auto id = LocalDirectoryId(fs, location);
+      if (live.contains(location) || (id && live_ids.contains(*id)) ||
           irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) !=
             self) {
         owners.Forget(it++);

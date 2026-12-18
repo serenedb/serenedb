@@ -1,0 +1,61 @@
+control substitution on
+
+# A dropped tablespace's location can be used again through a symlink: the
+# restart replays the drop and keeps what the newer tablespace stores in the
+# directory both names reach.
+
+statement ok
+CREATE TABLESPACE symlink_gone LOCATION '${__TEST_DIR__}/symlink_real';
+
+statement ok
+DROP TABLESPACE symlink_gone;
+
+query ok retry 240 backoff 250ms
+SELECT count(*) AS owners FROM glob('${__TEST_DIR__}/symlink_real/OWNER');
+----
+owners
+0
+
+system ok
+ln -s $__TEST_DIR__/symlink_real $__TEST_DIR__/symlink_alias
+
+statement ok
+CREATE TABLESPACE symlink_kept LOCATION '${__TEST_DIR__}/symlink_alias';
+
+statement ok
+CREATE TABLE symlink_rows (id INT, body TEXT) TABLESPACE symlink_kept;
+
+statement ok
+INSERT INTO symlink_rows SELECT i, 'row ' || i FROM range(1, 101) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) symlink_rows;
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS total, max(body) AS last_body FROM symlink_rows;
+----
+n	total	last_body
+100	5050	row 99
+
+connection after_crash
+query
+SELECT count(*) AS owners FROM glob('${__TEST_DIR__}/symlink_alias/OWNER');
+----
+owners
+1
+
+connection after_crash
+statement ok
+DROP TABLE symlink_rows;
+
+connection after_crash
+statement ok
+DROP TABLESPACE symlink_kept;

@@ -13,7 +13,6 @@
 
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
@@ -115,17 +114,6 @@ void RefuseNull(const char *name, const Value &input) {
 }
 
 } // namespace
-
-//===----------------------------------------------------------------------===//
-// Access Mode
-//===----------------------------------------------------------------------===//
-bool AccessModeSetting::OnGlobalSet(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	if (db) {
-		throw InvalidInputException("Cannot change access_mode setting while database is running - it must be set when "
-		                            "opening or attaching the database");
-	}
-	return true;
-}
 
 //===----------------------------------------------------------------------===//
 // Allocator Background Threads
@@ -338,28 +326,6 @@ void BlockAllocatorMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &co
 Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
 	return StringUtil::BytesToHumanReadableString(config.options.block_allocator_size);
-}
-
-//===----------------------------------------------------------------------===//
-// Custom User Agent
-//===----------------------------------------------------------------------===//
-void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	auto new_value = input.GetValue<std::string>();
-	if (db) {
-		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
-	}
-	if (config.options.custom_user_agent.empty()) {
-		config.options.custom_user_agent = std::move(new_value);
-	} else {
-		absl::StrAppend(&config.options.custom_user_agent, " ", new_value);
-	}
-}
-
-void CustomUserAgentSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	if (db) {
-		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
-	}
-	config.options.custom_user_agent = DBConfigOptions().custom_user_agent;
 }
 
 //===----------------------------------------------------------------------===//
@@ -1391,22 +1357,6 @@ void SearchPathSetting::ResetLocal(ClientContext &context) {
 
 Value SearchPathSetting::GetSetting(const ClientContext &context) {
 	return Value(ClientData::Get(context).catalog_search_path->SettingValue());
-}
-
-//===----------------------------------------------------------------------===//
-// Secret Directory
-//===----------------------------------------------------------------------===//
-void SecretDirectorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	config.secret_manager->SetPersistentSecretPath(input.ToString());
-}
-
-void SecretDirectorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	config.secret_manager->ResetPersistentSecretPath();
-}
-
-Value SecretDirectorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return config.secret_manager->PersistentSecretPath();
 }
 
 //===----------------------------------------------------------------------===//

@@ -104,12 +104,6 @@ BufferHandle BufferManager::Allocate(QueryContext context, MemoryTag tag, BlockM
 	return Allocate(tag, block_manager, can_destroy);
 }
 
-std::vector<std::unique_ptr<AsyncTask>> BufferManager::CreatePrefetchTasks(QueryContext context,
-                                                                 std::vector<std::shared_ptr<BlockHandle>> &handles) {
-	Prefetch(context, handles);
-	return std::vector<std::unique_ptr<AsyncTask>>();
-}
-
 void BufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer,
                                          optional_idx used_size) {
 	throw NotImplementedException("This type of BufferManager does not support 'WriteTemporaryBuffer");

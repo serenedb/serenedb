@@ -76,8 +76,7 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 		try {
 			ApplyLaunchedResource(launched, attach_info);
 
-			auto &config = DBConfig::GetConfig(client);
-			AttachOptions options(attach_info.options, config.options.access_mode);
+			AttachOptions options(attach_info.options, AccessMode::AUTOMATIC);
 			options.visibility = AttachVisibility::HIDDEN;
 			options.ephemeral = true;
 			if (owns_resource) {
@@ -122,8 +121,7 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 		attach_info.path = info->name.GetIdentifierName();
 		attach_info.options = info->options;
 
-		auto &config = DBConfig::GetConfig(client);
-		AttachOptions options(attach_info.options, config.options.access_mode);
+		AttachOptions options(attach_info.options, AccessMode::AUTOMATIC);
 		options.visibility = AttachVisibility::HIDDEN;
 		options.ephemeral = true;
 		options.original_path = attach_info.path;

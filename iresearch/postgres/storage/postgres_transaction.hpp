@@ -11,6 +11,7 @@
 #include "iresearch/transaction/transaction.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/enums/access_mode.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/postgres/postgres_connection.hpp"
 #include "iresearch/postgres/storage/postgres_connection_pool.hpp"

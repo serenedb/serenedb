@@ -100,9 +100,6 @@ public:
 	BufferHandle Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) override {
 		return buffer_manager.Pin(context, handle);
 	}
-	void Prefetch(QueryContext context, std::vector<std::shared_ptr<BlockHandle>> &handles) override {
-		return buffer_manager.Prefetch(context, handles);
-	}
 	void Unpin(BlockMemory &memory) override {
 		return buffer_manager.Unpin(memory);
 	}

@@ -13,7 +13,6 @@
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
@@ -82,8 +81,6 @@ struct DBConfigOptions {
 	std::string database_path;
 	//! Database type. If empty, automatically extracted from `database_path`, where a `type:path` syntax is expected
 	std::string database_type;
-	//! Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE)
-	AccessMode access_mode = AccessMode::AUTOMATIC;
 	//! The maximum memory used by the database system (in bytes). Default: 80% of System available memory
 	idx_t maximum_memory = DConstants::INVALID_INDEX;
 	//! The maximum size of the 'temp_directory' folder when set (in bytes). Default: 90% of available disk space.
@@ -124,8 +121,6 @@ struct DBConfigOptions {
 	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
 	//! Delta Only! - Fall back to recognizing Variant columns structurally
 	bool variant_legacy_encoding = false;
-	//! Metadata from DuckDB callers
-	std::string custom_user_agent;
 	std::string client_name;
 	//! HTTP proxy host (defaults to the HTTP_PROXY environment variable when unset)
 	std::string http_proxy;

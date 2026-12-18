@@ -1,14 +1,5 @@
 [
     {
-        "name": "access_mode",
-        "description": "Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).",
-        "type": "ENUM<AccessMode>",
-        "scope": "global",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "allocator_background_threads",
         "description": "Whether to enable the allocator background threads.",
         "type": "BOOLEAN",
@@ -184,16 +175,6 @@
         "default_value": "STANDARD_POLICY",
         "on_callbacks": [
             "set"
-        ]
-    },
-    {
-        "name": "custom_user_agent",
-        "description": "HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": [
-            "set",
-            "reset"
         ]
     },
     {
@@ -1129,14 +1110,6 @@
         "context": "user"
     },
     {
-        "name": "secret_directory",
-        "description": "Set the directory in which persistent secrets are stored.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "superuser_read": true
-    },
-    {
         "name": "standard_vector_size",
         "description": "The compiled-in STANDARD_VECTOR_SIZE (read-only).",
         "type": "UBIGINT",
@@ -1146,13 +1119,6 @@
             "set",
             "reset"
         ]
-    },
-    {
-        "name": "storage_block_prefetch",
-        "description": "Configures the scenario in which to use storage block prefetching.",
-        "type": "ENUM<StorageBlockPrefetch>",
-        "scope": "global",
-        "default_value": "REMOTE_ONLY"
     },
     {
         "name": "storage_compatibility_version",

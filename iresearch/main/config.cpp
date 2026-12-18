@@ -638,8 +638,7 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 
 std::string DBConfig::UserAgent() const {
 	return absl::StrCat("serenedb/", DuckDB::LibraryVersion(), "(", DuckDB::Platform(), ")",
-	                    options.client_name.empty() ? "" : " ", options.client_name,
-	                    options.custom_user_agent.empty() ? "" : " ", options.custom_user_agent);
+	                    options.client_name.empty() ? "" : " ", options.client_name);
 }
 
 std::string DBConfig::SanitizeAllowedPath(const std::string &path_p) const {

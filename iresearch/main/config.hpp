@@ -50,8 +50,6 @@ class OperatorExtension;
 class StorageExtension;
 class SecretManager;
 class EncryptionUtil;
-class HTTPTransportManager;
-class HTTPUtil;
 class TypeManager;
 class AttachedDatabase;
 class Catalog;
@@ -228,6 +226,7 @@ public:
 	DUCKDB_API TypeManager &GetTypeManager();
 	static idx_t GetSystemMaxThreads(FileSystem &fs);
 	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
+	idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
 	static idx_t GetSystemAvailableMemory(FileSystem &fs);
 	static optional_idx ParseMemoryLimitSlurm(const std::string &arg);
 	void SetDefaultMaxMemory();
@@ -255,11 +254,6 @@ public:
 	std::vector<std::string> GetAllowedPaths() const;
 	std::string SanitizeAllowedPath(const std::string &path) const;
 
-	void SetHTTPUtil(const std::shared_ptr<HTTPUtil> &new_http_util);
-	HTTPUtil &GetHTTPUtil() const;
-	DUCKDB_API HTTPTransportManager &GetHTTPTransportManager();
-	DUCKDB_API const HTTPTransportManager &GetHTTPTransportManager() const;
-
 private:
 	mutable absl::Mutex config_lock;
 	//! Guards allowed_paths and allowed_directories, which a running instance can extend while files are being opened
@@ -268,8 +262,6 @@ private:
 	std::vector<CompressionType> disabled_compression_methods;
 	std::unique_ptr<TypeManager> type_manager;
 	bool is_user_config = true;
-	//! HTTP provider publication and bounded client ownership
-	std::unique_ptr<HTTPTransportManager> http_transport_manager;
 };
 
 } // namespace duckdb

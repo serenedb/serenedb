@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
@@ -30,13 +31,13 @@
 namespace irs::probe {
 
 Node::ptr MakeAllDocs(const SegmentView& segment) {
-  return memory::make_managed<Impl<AllDocs>>(segment);
+  return std::make_unique<Impl<AllDocs>>(segment);
 }
 
 Node::ptr MakeLiveDocs(const SegmentView& segment) {
   return ResolveDocsMask(
     segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Node::ptr {
-      return memory::make_managed<Impl<detail::LiveDocs<Mask>>>(
+      return std::make_unique<Impl<detail::LiveDocs<Mask>>>(
         std::move(docs_mask), LiveEnd(segment));
     });
 }

@@ -60,6 +60,7 @@ static Value RefreshInfoToStruct(const Value &refresh_info) {
 	}
 
 	child_list_t<Value> struct_fields;
+	struct_fields.reserve(MapValue::GetChildren(refresh_info).size());
 	for (const auto &kv_child : MapValue::GetChildren(refresh_info)) {
 		auto kv_pair = StructValue::GetChildren(kv_child);
 		if (kv_pair.size() != 2) {
@@ -188,8 +189,8 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 		throw HTTPException(absl::StrCat("Could not refresh Iceberg vended credentials for table '",
 		                                 table_name.GetIdentifierName(),
 		                                 "': GetTableInformation returned response code ",
-		                                 magic_enum::enum_name(refreshed_credentials.status_), " with message \"",
-		                                 refreshed_credentials.error_->_error.message, "\""));
+		                                 magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
+		                                 " with message \"", refreshed_credentials.error_->_error.message, "\""));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);
 

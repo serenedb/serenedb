@@ -31,13 +31,24 @@ CREATE OR REPLACE SECRET os_temporary_${__DATABASE__} (
 
 # DOCS_TEST: credential_chain
 
-statement error
-CREATE SECRET (
+# DOCS_TEST_RAW
+#| CREATE SECRET aws_profile (
+#|     TYPE s3,
+#|     PROVIDER credential_chain,
+#|     PROFILE '⟨analytics⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_chain_${__DATABASE__} (
     TYPE s3,
-    PROVIDER credential_chain
+    PROVIDER credential_chain,
+    CHAIN 'config',
+    PROFILE 'serenedb-docs-missing-profile',
+    VALIDATION 'none',
+    SCOPE 's3://os-chain-${__DATABASE__}'
 );
-----
-db error: ERROR: Secret provider "credential_chain" not found for type "s3"
 
 
 # DOCS_TEST: express_secret
@@ -224,6 +235,9 @@ DETAIL: Only roles with privileges of the "pg_write_server_files" role may write
 
 statement ok
 DROP SECRET os_temporary_${__DATABASE__};
+
+statement ok
+DROP SECRET os_chain_${__DATABASE__};
 
 statement ok
 DROP SECRET os_express_${__DATABASE__};

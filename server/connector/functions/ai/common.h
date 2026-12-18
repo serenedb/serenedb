@@ -30,11 +30,12 @@
 #include <atomic>
 #include <cstdint>
 #include <exception>
-#include <iresearch/common/http_util.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/function.hpp>
 #include <iresearch/function/scalar_function.hpp>
+#include <iresearch/http/client.hpp>
 #include <iresearch/main/client_context_state.hpp>
+#include <iresearch/parallel/interrupt_listeners.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -183,7 +184,10 @@ class Limiter {
  public:
   void Reset(size_t permits);
 
-  bool AcquireFor(absl::Duration timeout);
+  //! Takes a permit, waiting for one: false when [interrupts] fire first
+  bool Acquire(duckdb::InterruptListeners* interrupts);
+
+  bool TryAcquire();
 
   void Release();
 
@@ -198,8 +202,9 @@ class AIQuery final : public duckdb::ClientContextState {
  public:
   struct Target {
     Endpoint endpoint;
-    std::unique_ptr<duckdb::HTTPParams> params;
-    duckdb::HTTPHeaders headers;
+    irs::http::Options options;
+    std::vector<std::pair<std::string, std::string>> owned_headers;
+    std::vector<irs::http::Header> headers;
   };
 
   static AIQuery& Get(duckdb::ClientContext& context);

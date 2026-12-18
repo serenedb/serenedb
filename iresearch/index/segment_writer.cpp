@@ -70,10 +70,8 @@ SegmentWriter::SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
                              const SegmentWriterOptions& options)
   : _directory{std::move(directory)},
     _options{options},
-    _fields{
-      InverterMemory{duckdb::BufferManager::GetBufferManager(_directory->Db())
-                       .GetBufferAllocator(),
-                     IResourceManager::gNoop}} {}
+    _fields{duckdb::BufferManager::GetBufferManager(_directory->Db())
+              .GetBufferAllocator()} {}
 
 SegmentWriter::~SegmentWriter() { ResetState(); }
 
@@ -197,9 +195,11 @@ WrittenSegment SegmentWriter::Seal() {
              !_kept.from);
   _fields.FinalizeNorms();
   auto norms = _norms_writer->Commit(_docs);
+  auto staged = _col_writer->Snapshot(_docs);
   std::vector<std::unique_ptr<ColumnReader>> columns;
+  columns.reserve(staged.size());
   HotChunkStats stats;
-  for (auto& column : _col_writer->Snapshot(_docs)) {
+  for (auto& column : staged) {
     columns.push_back(
       HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
   }

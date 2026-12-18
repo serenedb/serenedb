@@ -101,8 +101,8 @@ class BuiltinWrappers final : public duckdb::DefaultGenerator {
 
   std::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
     duckdb::CatalogTransaction, const duckdb::Identifier& name) final {
-    const auto* wrapper =
-      pg::FindSystemObject(pg::kForeignDataWrappers, name.GetIdentifierName());
+    const auto* wrapper = irs::pg::FindSystemObject(pg::kForeignDataWrappers,
+                                                    name.GetIdentifierName());
     if (!wrapper) {
       return nullptr;
     }
@@ -115,6 +115,7 @@ class BuiltinWrappers final : public duckdb::DefaultGenerator {
 
   std::vector<duckdb::Identifier> GetDefaultEntries() final {
     std::vector<duckdb::Identifier> names;
+    names.reserve(pg::kForeignDataWrappers.size());
     for (const auto& wrapper : pg::kForeignDataWrappers) {
       names.emplace_back(wrapper.name);
     }
@@ -356,7 +357,7 @@ void SereneDBCatalog::Initialize(bool) {
                        : pg::PublicSchemaPermissions();
   info.oid = GetAttached().IsTemporary()
                ? duckdb::DatabaseManager::Get(GetDatabase()).NextOid()
-               : pg::kPgPublicSchema;
+               : irs::pg::kPgPublicSchema;
   BaseCatalog::CreateSchema(data, info);
   MountSystemSchemas(*this);
 }
@@ -820,6 +821,7 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   const bool in_place = replace && op.replace_in_place;
   std::vector<connector::ReplacedColumn> patched;
   if (in_place) {
+    patched.reserve(op.set_columns.size());
     for (const auto index : op.set_columns) {
       const auto& column = table.GetColumns().GetColumn(index);
       patched.push_back({

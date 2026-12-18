@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -34,9 +33,10 @@ SET partitioned_write_flush_threshold=2048;
 
 # The next input run must stop growing at its flush threshold while the previous run is flushing.
 # Without backpressure this spills even though the bounded runs fit in memory.
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement count 524288
 COPY (SELECT * FROM read_parquet('${__TEST_DIR__}/wide_source.parquet'))
-TO '${__TEST_DIR__}/wide_partitioned' (FORMAT CSV, PARTITION_BY(p));
+TO '${__TEST_DIR__}/wide_partitioned' (FORMAT CSV, HEADER, PARTITION_BY(p));
 
 # Reading back the large CSV output needs more than the limit above
 statement ok

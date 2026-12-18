@@ -43,11 +43,13 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/pg/types/json.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -61,7 +63,6 @@
 #include <vector>
 
 #include "connector/functions/function_alias.h"
-#include "pg/types/json.h"
 
 namespace sdb::connector {
 namespace {
@@ -108,7 +109,7 @@ void ReadJson(duckdb::JSONTreeParser& parser, std::string_view json,
   duckdb::JSONParseError error;
   if (!duckdb::JSONReader::Read(parser, json.data(), json.size(), error,
                                 std::forward<Read>(read))) {
-    pg::ThrowInvalidJson(error.message);
+    irs::pg::ThrowInvalidJson(error.message);
   }
 }
 
@@ -126,7 +127,7 @@ void MatchJson(
   duckdb::JSONParseError error;
   if (!parser.MatchPaths<Output>(json.data(), json.size(), tree, matches,
                                  error)) {
-    pg::ThrowInvalidJson(error.message);
+    irs::pg::ThrowInvalidJson(error.message);
   }
   if (matches.nul) {
     ThrowNulText();
@@ -177,7 +178,7 @@ void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     if (!input.validity.RowIsValid(index)) {
       continue;
     }
-    pg::ValidateJson(parser, values[index].AsView());
+    irs::pg::ValidateJson(parser, values[index].AsView());
   }
   result.Reinterpret(args.data[0]);
 }
@@ -1012,6 +1013,7 @@ class RecordWriter {
                                            duckdb::LogicalType::VARCHAR);
     std::vector<bool> staged;
     _field_nodes.reserve(fields.size());
+    staged.reserve(fields.size());
     for (const auto& field : fields) {
       staged.push_back(field.kind == FieldKind::Cast);
       _field_nodes.push_back(field.kind == FieldKind::List ||
@@ -1121,6 +1123,8 @@ class RecordWriter {
     if (type.id() == duckdb::LogicalTypeId::LIST) {
       children.push_back(PlanNode(duckdb::ListType::GetChildType(type)));
     } else if (type.id() == duckdb::LogicalTypeId::STRUCT) {
+      irs::containers::ReserveMore(
+        children, duckdb::StructType::GetChildTypes(type).size());
       for (const auto& child : duckdb::StructType::GetChildTypes(type)) {
         children.push_back(PlanNode(child.second));
       }
@@ -1503,6 +1507,8 @@ std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordsetBind(
   std::vector<duckdb::Identifier>& names) {
   const auto& children = duckdb::StructType::GetChildTypes(
     RowType(input.input_table_types[0], "json_populate_recordset"));
+  irs::containers::ReserveMore(names, children.size());
+  irs::containers::ReserveMore(return_types, children.size());
   for (const auto& [name, type] : children) {
     names.push_back(name);
     return_types.push_back(type);

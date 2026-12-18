@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -40,6 +41,7 @@ static std::vector<std::string> ExtractSchemas(Value &value) {
 			    value.type().ToString());
 		}
 		std::vector<std::string> res;
+		irs::containers::ReserveMore(res, ListValue::GetChildren(value).size());
 		for (const Value &en : ListValue::GetChildren(value)) {
 			if (en.IsNull()) {
 				throw BinderException("Values for \"SCHEMA\" option must not be null");

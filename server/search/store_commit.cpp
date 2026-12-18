@@ -33,9 +33,10 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -468,6 +469,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
     }
     std::vector<uint64_t> sliced_rows;
     duckdb::SelectionVector sel{static_cast<duckdb::idx_t>(stop - begin)};
+    sliced_rows.reserve(stop - begin);
     for (auto i = begin; i < stop; ++i) {
       sel.set_index(sliced_rows.size(), i);
       sliced_rows.push_back(rows[i] - first);
@@ -835,8 +837,8 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     add_own(segment.segment, segment.deleted);
   }
   if (own.rows && own.rows->Count() != 0) {
-    add_own(OwnRowsSegment(irs::DuckDBEngine::Instance().instance(),
-                           own.rows_id, *own.rows, own.row_columns),
+    add_own(OwnRowsSegment(irs::Runtime::Get().Db(), own.rows_id, *own.rows,
+                           own.row_columns),
             nullptr);
   }
   if (scope == Scope::Cold) {
@@ -980,6 +982,7 @@ Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
     return 0;
   }
   EntryIds ids;
+  ids.reserve(removal.groups.size());
   for (const auto& group : removal.groups) {
     ids.push_back(group.segment);
   }
@@ -1139,6 +1142,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     next->memory_end += entry->Docs();
     entries.push_back(std::move(entry));
   }
+  irs::containers::ReserveMore(entries, commit.segments.size());
   for (auto& segment : commit.segments) {
     entries.push_back(SegmentEntry(std::move(segment)));
   }
@@ -1158,6 +1162,11 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     return changes[change_of[i]];
   };
   EntryIds ids;
+  size_t id_count = commit.patches.size();
+  for (const auto& removal : commit.removals) {
+    id_count += removal->groups.size();
+  }
+  ids.reserve(id_count);
   for (const auto& removal : commit.removals) {
     for (const auto& group : removal->groups) {
       ids.push_back(group.segment);
@@ -1229,6 +1238,7 @@ Store::Replacement Store::PrepareReplace(
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
   EntryIds ids{replaced.begin(), replaced.end()};
+  irs::containers::ReserveMore(ids, replacement.maps.size());
   for (const auto& map : replacement.maps) {
     ids.push_back(map.source);
   }

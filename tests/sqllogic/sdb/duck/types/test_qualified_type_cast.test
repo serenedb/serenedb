@@ -1,0 +1,45 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+select 'abc'::text;
+
+# serened has no schema main: its types are in pg_catalog, as PostgreSQL's are
+statement error
+select 'abc'::main.text;
+----
+db error: ERROR: Type with name text does not exist!
+Did you mean "pg_catalog.text"?
+
+
+# serened's types are in pg_catalog, as PostgreSQL's are
+statement ok
+select 'abc'::pg_catalog.text;
+
+# serened's types are in pg_catalog, as PostgreSQL's are, and it has no schema main
+statement ok
+select 'abc'::pg_catalog.char;
+
+# a deeper qualification is read as a nested schema path
+statement error
+select cast(1 as ${__DATABASE__}.public.bla.text);
+----
+<REGEX>:.*does not exist.*
+
+
+foreach type boolean varchar tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double decimal(4,1) decimal(9,4) decimal(18,6) decimal(38,10)
+
+# serened's types are in pg_catalog, as PostgreSQL's are, and it has no schema main
+statement ok
+SELECT cast (1 as pg_catalog.${type})
+
+endloop
+
+foreach type date time timestamp timestamp_s timestamp_ms timestamp_ns timetz timestamptz blob
+
+# as above
+statement ok
+SELECT cast('2026-01-01' as pg_catalog.${type})
+
+endloop

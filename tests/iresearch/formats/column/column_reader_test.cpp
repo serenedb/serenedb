@@ -74,8 +74,8 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -118,7 +118,7 @@ std::unique_ptr<const irs::SegmentReader> OpenNorms(
   auto norms =
     irs::SegmentNorms{irs::format_utils::OpenInput(
                         fs, dir.Root(), irs::FileName(segment, irs::kNrmFile),
-                        dir.Written(segment).Size(irs::kNrmFile),
+                        dir.Written(segment).Size(irs::kNrmFile), {},
                         duckdb::MappedFileAccess::RANDOM),
                       meta.norms};
   auto reader = std::make_unique<irs::SegmentReader>(
@@ -2855,7 +2855,7 @@ TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
   irs::SegmentReader r{Db(),
                        irs::format_utils::OpenInput(
                          fs, mem.Root(), irs::FileName("seg", irs::kColFile),
-                         mem.Written("seg").Size(irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
                          duckdb::MappedFileAccess::SEQUENTIAL),
                        std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
@@ -2913,7 +2913,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   irs::SegmentReader r{Db(),
                        irs::format_utils::OpenInput(
                          fs, mem.Root(), irs::FileName("seg", irs::kColFile),
-                         mem.Written("seg").Size(irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
                          duckdb::MappedFileAccess::SEQUENTIAL),
                        std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
@@ -3000,7 +3000,7 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   irs::SegmentReader r{Db(),
                        irs::format_utils::OpenInput(
                          fs, mem.Root(), irs::FileName("seg", irs::kColFile),
-                         mem.Written("seg").Size(irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
                          duckdb::MappedFileAccess::SEQUENTIAL),
                        std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
@@ -3164,7 +3164,7 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   irs::SegmentReader r{Db(),
                        irs::format_utils::OpenInput(
                          fs, mem.Root(), irs::FileName("seg", irs::kColFile),
-                         mem.Written("seg").Size(irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
                          duckdb::MappedFileAccess::SEQUENTIAL),
                        std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
@@ -5680,7 +5680,7 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     out->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
                    data.size());
     tracker.Add(irs::kColFile);
-    tracker.Closed(irs::kColFile, out->Position());
+    tracker.Closed(irs::kColFile, out->Position(), {});
     out->Close();
   }
   {
@@ -5688,7 +5688,7 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     out->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
                    data.size());
     tracker.Add(irs::kNrmFile);
-    tracker.Closed(irs::kNrmFile, out->Position());
+    tracker.Closed(irs::kNrmFile, out->Position(), {});
     out->Close();
   }
   dir.Seal("nseg", [&](duckdb::BinarySerializer& meta) {
@@ -7515,11 +7515,11 @@ TEST_F(ColumnReaderTest, TwoColumnSparsePrefixRepro) {
 }
 
 // Same as the sparse-prefix repro, but uses the PROCESS-WIDE serenedb engine DB
-// (DuckDBEngine::Instance) exactly like the failing index tests -- its
+// (irs::Runtime::Get) exactly like the failing index tests -- its
 // compression config may differ from the fixture's vanilla duckdb::DuckDB and
 // select a codec the read path mishandles.
 TEST_F(ColumnReaderTest, SparsePrefixEngineDbRepro) {
-  auto& edb = ::irs::DuckDBEngine::Instance().instance();
+  auto& edb = ::irs::Runtime::Get().Db();
   constexpr irs::field_id kPrefix = 1;
   tests::IndexDir dir{edb, TestEnv::MemoryRoot()};
   {

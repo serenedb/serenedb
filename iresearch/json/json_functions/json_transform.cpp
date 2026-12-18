@@ -64,7 +64,9 @@ static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext
 
 static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &context) {
 	irs::containers::FlatHashSet<std::string_view> names;
+	names.reserve(obj.size);
 	child_list_t<LogicalType> child_types;
+	child_types.reserve(obj.size);
 	for (auto &key : obj.Keys()) {
 		auto &val = *(&key + 1);
 		const auto key_str = key.GetString();
@@ -169,6 +171,7 @@ static bool FormatStringVector(const Vector &string_vector, Vector &result, cons
 	const auto &source_validity = FlatVector::Validity(string_vector);
 	auto &target_validity = FlatVector::ValidityMutable(result);
 	std::vector<bool> iso_dates;
+	iso_dates.reserve(formats.size());
 	for (auto &format : formats) {
 		iso_dates.push_back(result_type_id == LogicalTypeId::DATE && IsIsoDateFormat(format));
 	}

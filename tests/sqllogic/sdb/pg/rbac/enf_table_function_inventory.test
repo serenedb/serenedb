@@ -12,7 +12,6 @@ arrow_scan_dumb
 avro_metadata
 check_peg_parser
 clickhouse_clear_cache
-clickhouse_configure_pool
 clickhouse_execute
 clickhouse_lookup
 clickhouse_query
@@ -132,7 +131,6 @@ read_ndjson
 read_ndjson_auto
 read_ndjson_objects
 read_parquet
-read_postgres_binary
 read_single_arrow_file
 read_single_avro_file
 read_single_binary_file

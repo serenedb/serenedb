@@ -1,5 +1,17 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 # description: Test interleaved versions of tuples
+
+# each connection runs at READ COMMITTED, PostgreSQL's default: serened's default isolation is REPEATABLE READ
+connection con1
+statement ok
+SET default_transaction_isolation = 'read committed'
+
+connection con2
+statement ok
+SET default_transaction_isolation = 'read committed'
+
+connection con3
+statement ok
+SET default_transaction_isolation = 'read committed'
 
 statement ok
 CREATE TABLE integers(i INTEGER)

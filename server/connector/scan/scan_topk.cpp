@@ -26,6 +26,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/search/top/make.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <numeric>
 
@@ -308,6 +309,7 @@ void MaterializeHits(duckdb::ClientContext& ctx, const ScanGlobalState& g,
   CopyFetched(g, fetched, batch, hits.size(), 0);
   const auto rows = l.index_source->Materialize(ctx, pk, hits.size(), batch);
   const auto survivors = l.index_source->Survivors();
+  irs::containers::ReserveMore(row_hits, rows);
   for (duckdb::idx_t i = 0; i < rows; ++i) {
     row_hits.push_back(hits[survivors[i]]);
   }

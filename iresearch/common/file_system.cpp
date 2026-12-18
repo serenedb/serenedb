@@ -793,12 +793,13 @@ void FileSystem::SyncDirectory(const std::string &directory, optional_ptr<FileOp
 void FileSystem::SyncFiles(const std::vector<std::string> &paths, optional_ptr<FileOpener> opener) {
 }
 
-std::shared_ptr<InputFile> FileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> FileSystem::OpenBlockFile(const std::string &path, optional_ptr<const WrittenFile> written) {
 	return nullptr;
 }
 
-std::shared_ptr<InputFile> FileSystem::OpenInputFile(const std::string &path, MappedFileAccess access) {
-	if (auto blocks = OpenBlockFile(path)) {
+std::shared_ptr<InputFile> FileSystem::OpenInputFile(const std::string &path, MappedFileAccess access,
+                                                optional_ptr<const WrittenFile> written) {
+	if (auto blocks = OpenBlockFile(path, written)) {
 		return blocks;
 	}
 	auto mapping = MemoryMapFile(OpenFileInfo(path), FileFlags::FILE_FLAGS_READ, MMapOptions());
@@ -1188,7 +1189,7 @@ idx_t FileHandle::GetProgress() {
 
 bool FileSystem::IsRemoteFile(const std::string &path) {
 	static constexpr const char *REMOTE_PREFIXES[] = {"http://", "https://", "s3://",    "s3a://", "s3n://",   "gcs://",
-	                                                  "gs://",   "r2://",    "azure://", "az://",  "abfss://", "hf://"};
+	                                                  "gs://",   "gcss://",  "r2://",    "azure://", "az://",  "abfss://", "abfs://", "hf://"};
 	for (auto prefix : REMOTE_PREFIXES) {
 		if (absl::StartsWith(path, prefix)) {
 			return true;

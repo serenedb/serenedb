@@ -87,12 +87,16 @@ add_library(
     analysis/tokenizer_tests.cpp
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
+    cloud/aws_credentials_test.cpp
+    cloud/azure_test.cpp
+    cloud/gcp_credentials_test.cpp
+    cloud/httpfs_test.cpp
+    cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/row_lexer_tests.cpp
-    duckdb/s3_provider_tests.cpp
     duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
@@ -229,6 +233,17 @@ add_library(
     utils/re2_segment_plan_test.cpp
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
+    network/http_client_test.cpp
+    network/io_thread_pool_test.cpp
+    network/stream_test.cpp
+    network/stream_tls_test.cpp
+    pg/client_test.cpp
+    pg/conninfo_test.cpp
+    pg/frame_reader_test.cpp
+    pg/handshake_test.cpp
+    pg/scram_test.cpp
+    pg/wire_test.cpp
+    utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp

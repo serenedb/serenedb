@@ -46,6 +46,7 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -61,7 +62,6 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/search/scorers/tfidf.hpp>
 #include <iresearch/types.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 
 #include "index/index_tests.hpp"
 #include "tests_shared.hpp"
@@ -122,7 +122,7 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
   // score column -- the shape `ColFilterChain::FilterScores` applies.
   const auto score_filter = ScoreBelow(reject_score);
 
-  duckdb::Connection con{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection con{irs::Runtime::Get().Db()};
   duckdb::ClientContext& ctx = *con.context;
 
   auto& allocator = duckdb::Allocator::DefaultAllocator();
@@ -1297,7 +1297,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
       std::move(filter));
   }
   constexpr auto kAllRows = std::numeric_limits<irs::doc_id_t>::max();
-  duckdb::Connection con{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection con{irs::Runtime::Get().Db()};
   for (const auto& [query, filter] : filters) {
     ASSERT_NE(nullptr, filter);
     auto distinct = FilteredRanking(reader, *filter, scorer, kAllRows, nullptr,

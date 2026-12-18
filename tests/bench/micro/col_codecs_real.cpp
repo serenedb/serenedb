@@ -54,11 +54,11 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_index.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <limits>
 #include <map>
@@ -90,9 +90,7 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Column {
   duckdb::LogicalType type;
@@ -321,7 +319,7 @@ irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
   if (fs.FileExists(path)) {
     files.Add(
       irs::kColFile, 0,
-      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ)->GetFileSize());
+      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ)->GetFileSize(), {});
   }
   return files;
 }
@@ -335,7 +333,7 @@ void OpenReader(ColSeg& seg) {
     CsDb(),
     irs::format_utils::OpenInput(
       fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),
-      files.Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+      files.Size(irs::kColFile), {}, duckdb::MappedFileAccess::RANDOM),
     std::move(meta));
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {
@@ -457,7 +455,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   irs::SegmentReader reader{
     CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                 files.Size(irs::kColFile),
+                                 files.Size(irs::kColFile), {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta)};
   const auto* col = reader.Column(kField);

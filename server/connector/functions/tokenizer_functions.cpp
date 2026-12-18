@@ -618,6 +618,7 @@ TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
   value.definition = "[";
   value.full_definition = "[";
   pg::TokenizerOptionsList children;
+  children.reserve(branches.size());
   for (auto& branch : branches) {
     const std::string_view separator = value.definition.size() == 1 ? "" : ", ";
     absl::StrAppend(&value.definition, separator, branch.definition);
@@ -888,6 +889,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
   }
   if (auto* list = TokenizerListValue(*expr)) {
     std::vector<TokenizerValue> branches;
+    branches.reserve(list->GetChildrenMutable().size());
     for (auto& branch : list->GetChildrenMutable()) {
       branches.push_back(TakeValueFrom(context, binder, branch, operation));
     }

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3043
 # description: NULL handling in uncorrelated multi-column MARK joins
 
 # A non-matching NULL row only makes the result unknown when no column is decisively unequal.
@@ -77,6 +76,7 @@ SELECT row(1, 2) IN (SELECT * FROM (VALUES (NULL::INT, NULL::INT)) rhs(x, y)),
 NULL	NULL
 
 # A single tuple-valued condition is still a correlated multi-column comparison.
+# serened words this error as DuckDB's test expects
 statement error
 SELECT row(a, b) = ANY (
 	SELECT s
@@ -85,4 +85,4 @@ SELECT row(a, b) = ANY (
 )
 FROM (VALUES (1, 1)) lhs(a, b)
 ----
-db error: ERROR: subquery has too few columns
+<REGEX>:.*(subquery has too few columns|Correlated IN/ANY/ALL with multiple columns not yet supported).*

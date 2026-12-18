@@ -39,14 +39,15 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/parser/statement/discard_statement.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
 #include <iresearch/planner/operator/logical_discard.hpp>
 #include <iresearch/planner/operator/logical_execute.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -157,12 +158,7 @@ void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname) {
 namespace sdb {
 namespace {
 
-template<typename T>
-T GetEnumValue(std::string_view value) noexcept {
-  const auto r = magic_enum::enum_cast<T>(value, magic_enum::case_insensitive);
-  SDB_ASSERT(r, "enum value is not validated");
-  return *r;
-}
+std::atomic<uint64_t> gGlobalSettingsEpoch{0};
 
 std::string RoleName(const duckdb::SecuritySnapshot& roles, duckdb::idx_t role,
                      std::string_view fallback) {
@@ -265,6 +261,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
 }
 
 ConnectionContext::~ConnectionContext() {
+  SDB_ASSERT(!irs::network::IoThreadPool::OnIoThread());
   _commit_pass.reset();
   if (!duckdb::Exception::UncaughtException()) {
     try {
@@ -276,7 +273,6 @@ ConnectionContext::~ConnectionContext() {
     }
   }
   ConsumeNotices([](auto&) {});
-  backup::BackupSession::Instance().AbortIfOwnedBy(this);
   pg::ProgressRegistry::Instance().CollectTransactions(*_progress);
   ReleaseSnapshot();
   catalog::Transactions::Get().Leave(_slot);
@@ -329,19 +325,6 @@ void ConnectionContext::PreventInTransactionBlock(
       ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
       ERR_MSG(statement, " cannot run inside a transaction block"));
   }
-}
-
-int8_t ConnectionContext::GetExtraFloatDigits() const {
-  duckdb::Value value;
-  auto ok = TryGetCurrentSetting("extra_float_digits", value);
-  SDB_ASSERT(ok);
-  return static_cast<int8_t>(value.GetValue<int32_t>());
-}
-
-ByteaOutput ConnectionContext::GetByteaOutput() {
-  auto value = Get("bytea_output");
-  SDB_ASSERT(value);
-  return GetEnumValue<ByteaOutput>(*value);
 }
 
 std::string ConnectionContext::GetTimeZone() const {
@@ -575,10 +558,15 @@ bool ConnectionContext::EmitWarning(const char* message,
   return true;
 }
 
+uint64_t ConnectionContext::GlobalSettingsEpoch() noexcept {
+  return gGlobalSettingsEpoch.load(std::memory_order_acquire);
+}
+
 void ConnectionContext::OnSettingChange(const std::string& name,
                                         duckdb::SetScope scope,
                                         const duckdb::Value& previous) {
   if (scope == duckdb::SetScope::GLOBAL) {
+    gGlobalSettingsEpoch.fetch_add(1, std::memory_order_acq_rel);
     return;
   }
   MarkSettingsChanged();
@@ -803,7 +791,7 @@ void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {
 
 SystemConnection::SystemConnection(const SystemSession& session,
                                    const NoticeTarget& notices)
-  : conn{MakeConnection(irs::DuckDBEngine::Instance().instance(),
+  : conn{MakeConnection(irs::Runtime::Get().Db(),
                         {.user = session.user,
                          .system_user = session.system_user,
                          .role = session.role,

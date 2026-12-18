@@ -47,7 +47,7 @@
 #include <functional>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <span>
 #include <string>
@@ -566,6 +566,10 @@ TEST(StackTrace, UnwindsOutOfAPltEntry) {
     std::atomic_ref{SdbPltSlot}.store(reinterpret_cast<void*>(&SdbPltReturn),
                                       std::memory_order_release);
   };
+  // The thread notifies its creator before it calls SpinInPltEntry, so a
+  // sample taken at once can find it still in its start
+  const std::vector<Expectation> expected{{plt, "SpinInPltEntry"}};
+  EXPECT_TRUE(Capture(expected));
   for (int sample = 0; sample < 20; ++sample) {
     const auto stacks = CollectAnswered(plt.Tid());
     EXPECT_TRUE(HasFrameIn(stacks, plt.Tid(), "SpinInPltEntry"))
@@ -629,7 +633,7 @@ TEST(StackTrace, AHandlerStuckUnwindingStopsUnwindingUntilItReturns) {
 bool InStackHandler(pid_t tid) { return SignalInMask(tid, "SigBlk", SIGRTMIN); }
 
 TEST(StackTrace, AQueryWaitingForAnotherCollectionStopsWhenInterrupted) {
-  duckdb::Connection waiter{irs::DuckDBEngine::Instance().instance()};
+  duckdb::Connection waiter{irs::Runtime::Get().Db()};
   std::atomic<uint64_t> hold = 1;
   std::atomic<bool> stop = false;
   Thread held{[&] { SdbHeldCfiSpin(&hold, &stop); }};

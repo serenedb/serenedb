@@ -44,6 +44,7 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include "connector/column_id.h"
@@ -136,7 +137,7 @@ void StartProfile(ScanGlobalState& g, const ScanBindData& bind,
     g.filter ? IndexFilterTree(bind, *g.filter)
              : irs::FilterTree{duckdb::ExplainNode{}},
     ColumnChecks(g), bind.lookup.label,
-    GetBoolSetting(*g.client_context, "sdb_index_profile_nodes"),
+    irs::GetBoolSetting(*g.client_context, "sdb_index_profile_nodes"),
     snapshot_ticks);
 }
 
@@ -438,7 +439,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     }
   } else if (state->shape == ScanShape::Stream) {
     const bool topk_disabled =
-      GetBoolSetting(context, "sdb_disable_top_k_optimization");
+      irs::GetBoolSetting(context, "sdb_disable_top_k_optimization");
     const bool dynamic_bound =
       state->score_dynamic_filter &&
       (state->score_dynamic_filter->comparison_type ==
@@ -512,9 +513,15 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Stream: {
-      auto l = std::make_unique<StreamLocalState>();
-      l->BindOffsets(g);
-      result = std::move(l);
+      if (g.ScanScore()) {
+        auto l = std::make_unique<StreamLocalState<true>>();
+        l->BindOffsets(g);
+        result = std::move(l);
+      } else {
+        auto l = std::make_unique<StreamLocalState<false>>();
+        l->BindOffsets(g);
+        result = std::move(l);
+      }
       break;
     }
   }
@@ -569,8 +576,15 @@ void IResearchScanFunction(duckdb::ClientContext& context,
                  out);
       break;
     case ScanShape::Stream:
-      RunStreamScan(context, data, g,
-                    data.local_state->Cast<StreamLocalState>(), out);
+      if (g.ScanScore()) {
+        RunStreamScan<true>(context, data, g,
+                            data.local_state->Cast<StreamLocalState<true>>(),
+                            out);
+      } else {
+        RunStreamScan<false>(context, data, g,
+                             data.local_state->Cast<StreamLocalState<false>>(),
+                             out);
+      }
       break;
   }
   base.produced_rows += out.size();
@@ -627,7 +641,7 @@ void IResearchSetScanOrder(
     bd.scan_order = order();
     return;
   }
-  if (GetBoolSetting(context, "sdb_disable_top_k_optimization") ||
+  if (irs::GetBoolSetting(context, "sdb_disable_top_k_optimization") ||
       order_col >= bd.columns.ids.size()) {
     return;
   }

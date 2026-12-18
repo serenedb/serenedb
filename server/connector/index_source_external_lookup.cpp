@@ -42,6 +42,7 @@
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
@@ -286,6 +287,7 @@ void ExternalLookupIndexSource::BorrowKeyColumns(duckdb::Vector& pk,
   // Refilled, not rebuilt: clear() keeps the column vector's capacity, so only
   // the first batch allocates.
   _key_chunk.data.clear();
+  irs::containers::ReserveMore(_key_chunk.data, sources.size());
   for (const auto& source : sources) {
     _key_chunk.data.emplace_back(duckdb::Vector::Ref(source));
   }

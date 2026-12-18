@@ -23,12 +23,13 @@ RANGE_COLUMNS = ('rngtypid', 'rngsubtype', 'rngmultitypid', 'rngcollation',
                  'rngsubopc', 'rngcanonical', 'rngsubdiff')
 RANGE_PROCS = ('rngcanonical', 'rngsubdiff')
 
-TYPE_MAPPINGS = os.path.join(REPO_ROOT, 'server', 'pg', 'types', 'mapping.cpp')
+TYPE_MAPPINGS = os.path.join(REPO_ROOT, 'iresearch', 'pg', 'types',
+                             'mapping.cpp')
 MAPPINGS_TABLE = re.compile(r'kMappings\[\] = \{\n(.*?)\n\};', re.S)
 MAPPED_TYPE = re.compile(r'^\s*\{k(\w+),', re.M)
 
-SDB_TYPES = os.path.join(REPO_ROOT, 'server', 'pg', 'catalog', 'builtin',
-                         'builtin.h')
+SDB_TYPES = os.path.join(REPO_ROOT, 'iresearch', 'pg', 'catalog',
+                         'builtin_types.hpp')
 SDB_TYPE = re.compile(r'Sdb(?:Type|Array)\(\s*k\w+,\s*"(\w+)"')
 
 
@@ -167,9 +168,9 @@ def generate(gen):
          row['collcollate'] or '') for row in gen.rows['pg_collation']
         if row['collnamespace'] == PG_CATALOG and
         row['collname'] in config.COLLATIONS)
-    gen.write('builtin_type_oids.gen.inc',
+    gen.write_types('builtin_type_oids.gen.inc',
               [f'{name} = {oid},' for oid, name in constants.items()])
-    gen.write('builtin_types.gen.inc', [
+    gen.write_types('builtin_types.gen.inc', [
         f'{{{oid}, {cpp_str(name)}, {config.SCHEMAS[namespace]}, {length}, '
         f'{cpp_bool(byval)}, {cpp_char(typtype)}, {cpp_char(category)}, '
         f'{cpp_bool(preferred)}, {cpp_char(delim)}, {subscript}, {elem}, '

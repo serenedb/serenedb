@@ -4,8 +4,7 @@
 #include "iresearch/main/profiler/metrics_manager.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/http/http_util.hpp"
-#include "iresearch/main/http/http_transport_manager.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -56,7 +55,6 @@ DBConfig::DBConfig() {
 	type_manager = std::make_unique<TypeManager>();
 	error_manager = std::make_unique<ErrorManager>();
 	secret_manager = std::make_unique<SecretManager>();
-	http_transport_manager = HTTPTransportManager::Create(std::make_shared<HTTPUtil>());
 }
 
 DBConfig::~DBConfig() {
@@ -71,7 +69,6 @@ DatabaseInstance::~DatabaseInstance() {
 	if (db_manager) {
 		db_manager->ResetDatabases();
 	}
-	config.http_transport_manager->Close();
 	// destroy child elements
 	connection_manager.reset();
 	object_cache.reset();
@@ -328,9 +325,10 @@ void DatabaseFileSystem::ForgetRemoteFile(const std::string &path) {
 	}
 }
 
-std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path,
+                                                        optional_ptr<const WrittenFile> written) {
 	if (!IsRemote(path)) {
-		return OpenerFileSystem::OpenBlockFile(path);
+		return OpenerFileSystem::OpenBlockFile(path, written);
 	}
 	auto &cache = ExternalFileCache::Get(db);
 	const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
@@ -339,7 +337,18 @@ std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &
 	auto &options = file.extended_info->options;
 	options.emplace("validate_external_file_cache", Value::BOOLEAN(false));
 	ExternalFileCacheFileInfo known;
-	if (cache.TryGetFile(path, known) && !known.validation.version_tag.empty()) {
+	bool versioned = cache.TryGetFile(path, known) && !known.validation.version_tag.empty();
+	if (!versioned && written && !written->version_tag.empty()) {
+		known = ExternalFileCacheFileInfo();
+		known.validation.file_size = written->size;
+		known.validation.version_tag = written->version_tag;
+		known.recorded = written->recorded;
+		versioned = true;
+	}
+	if (versioned) {
+		if (known.recorded) {
+			options.emplace("recorded_version", Value::BOOLEAN(true));
+		}
 		file.extended_info->file_size = known.validation.file_size;
 		file.extended_info->etag = known.validation.version_tag;
 		file.extended_info->last_modified = known.validation.last_modified;
@@ -430,21 +439,23 @@ public:
 		return true;
 	}
 
-	void Close() override {
+	std::string Close() override {
 		if (!handle) {
-			return;
+			return {};
 		}
 		handle->Close();
+		auto &fs = handle->file_system;
+		auto version_tag = fs.GetVersionTag(*handle);
 		if (appender) {
-			auto &fs = handle->file_system;
 			try {
-				appender->Finish(fs.GetVersionTag(*handle), fs.GetLastModifiedTime(*handle));
+				appender->Finish(version_tag, fs.GetLastModifiedTime(*handle));
 			} catch (std::exception &) {
 				appender->Abandon();
 			}
 			appender.reset();
 		}
 		Finished();
+		return version_tag;
 	}
 
 	void Abort() noexcept override {
@@ -646,7 +657,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		memory_file_system = memory_fs.get();
 		config.file_system->RegisterSubSystem(std::move(memory_fs));
 	}
-	config.http_transport_manager->Initialize(config);
+	irs::http::SetPoolCapacity(config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
 	if (database_path && !Settings::Get<EnableExternalAccessSetting>(*this)) {
 		config.AddAllowedDatabasePath(database_path);
 		if (!config.options.temporary_directory.empty()) {

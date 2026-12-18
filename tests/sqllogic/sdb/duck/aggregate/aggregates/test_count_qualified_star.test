@@ -82,6 +82,13 @@ INSERT INTO r VALUES (2, NULL), (3, 'x');
 statement ok
 INSERT INTO s VALUES (1, 10), (2, NULL);
 
+# the rewrite is not visible in the column name
+# serened names a function call's column after the function, as PostgreSQL does
+query
+SELECT column_name FROM (DESCRIBE SELECT count(r.*) FROM r);
+----
+count
+
 # ---- statements that re-bind the expression ----
 
 statement ok

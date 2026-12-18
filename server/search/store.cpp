@@ -34,6 +34,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/path.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -42,13 +43,14 @@
 #include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block_manager.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -66,7 +68,6 @@
 #include "connector/search_sink_writer.hpp"
 #include "connector/term_dict.h"
 #include "pg/connection_context.h"
-#include "runtime/runtime.h"
 #include "search/engine.h"
 #include "search/log_entry.h"
 #include "search/scorer_options.h"
@@ -283,7 +284,7 @@ bool Store::CloseFiles() {
 }
 
 void Store::Open() {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = catalog::StorageFileSystem();
   _on_disk = !_in_memory;
   const auto memory = MemoryRoot(_db_id, _id);
@@ -316,7 +317,8 @@ void Store::EnsureOpen() {
 }
 
 bool Store::Absent() const {
-  return _on_disk && !catalog::StorageFileSystem().DirectoryExists(_path);
+  return _on_disk && !duckdb::Path::IsRemote(_path) &&
+         !catalog::StorageFileSystem().DirectoryExists(_path);
 }
 
 void Store::SyncSegments() const {
@@ -360,8 +362,10 @@ void Store::Pack() {
     if (entry->Piece() || files.kinds == 0) {
       continue;
     }
+    const auto names = irs::SegmentFileNames(files);
     std::vector<std::string> paths;
-    for (const auto& name : irs::SegmentFileNames(files)) {
+    paths.reserve(names.size());
+    for (const auto& name : names) {
       paths.push_back(fs.JoinPath(_root, name));
     }
     if (fs.OpenBlockFile(paths.front())) {
@@ -423,7 +427,7 @@ void Store::PiecesAdded() noexcept {
 
 void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
                          void (*work)(Store&), std::string_view what) noexcept {
-  auto& runtime = Runtime::Get();
+  auto& runtime = irs::Runtime::Get();
   if (lifecycle::IsStopping() || runtime.IsStopping() ||
       (this->*requests).fetch_add(1, std::memory_order_acq_rel) != 0) {
     return;
@@ -860,7 +864,7 @@ std::shared_ptr<const irs::IndexFieldOptions> Store::CompactionOptions() {
   // Cloned for this merge: the merge encodes against what it took for its
   // whole length, and an ALTER writes a new configuration rather than mutating
   // this one, while a DROP destroys the bound index but not this clone.
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   for (auto& attached : duckdb::DatabaseManager::Get(db).GetDatabases()) {
     if (attached->oid != _db_id) {
       continue;
@@ -1006,9 +1010,11 @@ std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
   SDB_IF_FAILURE("search_replacement_swap_fails") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
+  added.reserve(replacements.size());
   for (auto& [written, absorbed] : replacements) {
     SDB_ASSERT(written.segment);
     const auto target = written.segment->Id();
+    irs::containers::ReserveMore(maps, absorbed.size());
     for (auto& map : absorbed) {
       map.target = target;
       maps.push_back(std::move(map));

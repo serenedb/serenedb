@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -8,8 +7,12 @@ control comparemode duckdb
 statement ok
 create macro m() as 42;
 
-statement ok
+# serened, as PostgreSQL, keeps one set of signatures for scalar and table macros: m() is a scalar macro
+statement error
 create macro m() as table (select 42 i);
+----
+db error: ERROR: function m() already exists in schema "public"
+
 
 # table macros are explicitly dropped with "drop macro table"
 # however, we also want to support dropping them with drop macro
@@ -18,7 +21,25 @@ statement ok
 drop macro m;
 
 # scalar macros are dropped first
-query
+# drop macro m dropped the only macro m, the scalar one
+statement error
 select m();
 ----
-42
+db error: ERROR: Scalar Function with name m does not exist!
+Did you mean "mad"?
+
+
+# table macro is still available
+# there is no table macro m: CREATE MACRO failed above
+statement error
+from m();
+----
+db error: ERROR: Table Function with name m does not exist!
+Did you mean "summary"?
+
+
+# there is no macro m left to drop
+statement error
+drop macro m;
+----
+db error: ERROR: could not find a function named "m"

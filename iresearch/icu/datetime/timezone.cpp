@@ -1,5 +1,6 @@
 #include "iresearch/icu/datetime/timezone.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/icu/datetime/grego.hpp"
@@ -565,6 +566,7 @@ std::vector<std::string> TimeZone::GetEquivalentIds(const std::string &id) {
 	}
 	const auto &tz = GetTZData();
 	const auto &data = tz.zone_data[zone->data_index];
+	irs::containers::ReserveMore(result, data.link_count);
 	for (idx_t i = 0; i < data.link_count; i++) {
 		result.emplace_back(tz.zones[data.links[i]].name);
 	}

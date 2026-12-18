@@ -51,9 +51,6 @@ public:
 	std::unique_ptr<duckdb::CryptoHashState> CreateHashState(duckdb::CryptoHashFunction function) const override;
 	void Hash(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t input, duckdb::idx_t input_len,
 	          duckdb::data_ptr_t output) const override;
-	void Hmac(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t key, duckdb::idx_t key_len,
-	          duckdb::const_data_ptr_t input, duckdb::idx_t input_len, duckdb::data_ptr_t output) const override;
 	bool SupportsHash(duckdb::CryptoHashFunction function) const override;
-	bool SupportsHmac(duckdb::CryptoHashFunction function) const override;
 };
 }

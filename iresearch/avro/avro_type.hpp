@@ -1,5 +1,6 @@
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/limits.hpp"
@@ -58,6 +59,8 @@ public:
 		switch (id) {
 		case LogicalTypeId::STRUCT: {
 			child_list_t<LogicalType> type_children;
+			children.reserve(avro_type.children.size());
+			type_children.reserve(avro_type.children.size());
 			for (auto &child : avro_type.children) {
 				auto child_col = TransformAvroType(child.first.GetIdentifierName(), child.second);
 				type_children.emplace_back(child_col.name, child_col.type);
@@ -127,6 +130,7 @@ public:
 			}
 
 			child_list_t<LogicalType> type_children;
+			irs::containers::ReserveMore(type_children, children.size());
 			for (auto &child : children) {
 				type_children.emplace_back(child.name, child.type);
 			}

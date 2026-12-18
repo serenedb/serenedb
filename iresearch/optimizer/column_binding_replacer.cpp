@@ -1,5 +1,6 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/operator/logical_cte.hpp"
@@ -112,7 +113,7 @@ void ColumnBindingReplacer::AddReplacements(const std::vector<ColumnBinding> &ol
 	if (old_bindings.size() != new_bindings.size()) {
 		throw InternalException("Column binding replacement lists must have the same size");
 	}
-	replacement_bindings.reserve(replacement_bindings.size() + old_bindings.size());
+	irs::containers::ReserveMore(replacement_bindings, old_bindings.size());
 	for (idx_t i = 0; i < old_bindings.size(); i++) {
 		if (old_bindings[i] != new_bindings[i]) {
 			replacement_bindings.emplace_back(old_bindings[i], new_bindings[i]);

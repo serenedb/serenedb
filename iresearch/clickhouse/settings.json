@@ -11,17 +11,6 @@
     "superuser_read": true
   },
   {
-    "name": "ch_connection_cache",
-    "description": "Whether to reuse (pool) ClickHouse connections across statements; setting this to false bypasses the connection pool entirely (dynamic kill switch)",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "true",
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
     "name": "ch_experimental_filter_pushdown",
     "description": "Whether or not to use filter pushdown",
     "type": "BOOLEAN",
@@ -35,65 +24,6 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
-  },
-  {
-    "name": "ch_pool_acquire_mode",
-    "description": "How to acquire connections from the pool: 'force' (always connect, ignore pool limit), 'wait' (block until available), 'try' (fail immediately if unavailable) (default: force)",
-    "type": "VARCHAR",
-    "scope": "global",
-    "default_function": true,
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
-    "name": "ch_pool_enable_reaper_thread",
-    "description": "Whether to run the pool reaper thread that periodically closes connections exceeding 'ch_pool_max_lifetime_millis' or 'ch_pool_idle_timeout_millis'",
-    "type": "BOOLEAN",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "ch_pool_enable_thread_local_cache",
-    "description": "Whether to enable the connection caching in thread-local cache. Such connections are pinned to their threads and are not made available to other threads, while still taking a place in the pool",
-    "type": "BOOLEAN",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "ch_pool_idle_timeout_millis",
-    "description": "Maximum number of milliseconds a connection can sit idle in the pool; checked on lease and, with the reaper thread enabled, in the background",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "ch_pool_max_connections",
-    "description": "Maximum number of connections that are allowed to be cached in a connection pool for each attached ClickHouse database",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "ch_pool_max_lifetime_millis",
-    "description": "Maximum number of milliseconds a connection can be kept open; checked on lease/return and, with the reaper thread enabled, in the background",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
-    "superuser_read": true
-  },
-  {
-    "name": "ch_pool_wait_timeout_millis",
-    "description": "Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken",
-    "type": "UBIGINT",
-    "scope": "global",
-    "default_function": true,
     "superuser_read": true
   },
   {

@@ -270,14 +270,14 @@ uint64_t ScatteredField::PrefixSums() {
   return sum;
 }
 
-uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
+uint32_t** ScatteredField::AssignBlocks(std::vector<uint32_t*>& col,
                                         size_t nblocks, size_t& next) {
   auto& pool = _s->blocks;
   col.resize(nblocks);
   for (auto& block : col) {
     if (next == pool.size()) {
-      pool.push_back(_mem->allocator.Allocate(ScatterScratch::kBlockValues *
-                                              sizeof(uint32_t)));
+      pool.push_back(
+        _allocator->Allocate(ScatterScratch::kBlockValues * sizeof(uint32_t)));
     }
     block = reinterpret_cast<uint32_t*>(pool[next++].get());
   }

@@ -61,8 +61,9 @@ struct SchedulerWorker {
 	duckdb_moodycamel::LightweightSemaphore semaphore;
 };
 
-static thread_local SchedulerWorker *current_worker = nullptr; // NOLINT
-static thread_local int64_t driver_slice_start = 0;            // NOLINT
+static thread_local SchedulerWorker *current_worker = nullptr;                             // NOLINT
+static thread_local int64_t driver_slice_start = 0;                                        // NOLINT
+static thread_local const TaskScheduler::InterruptScope *thread_interrupts = nullptr;     // NOLINT
 
 static int64_t MinSliceTicks() {
 	static const int64_t ticks = TimePoint::FromNanos(MIN_SLICE_NANOS);
@@ -70,7 +71,6 @@ static int64_t MinSliceTicks() {
 }
 
 static constexpr const char *WORKER_THREAD_NAME = "sdb_worker";
-static constexpr const char *BLOCKING_THREAD_NAME = "sdb_blocking";
 
 static void SetThreadName(const char *name) {
 #if defined(__linux__)
@@ -83,19 +83,11 @@ static void SetThreadName(const char *name) {
 }
 
 static bool EnterBlocking(SchedulerWorker &worker) {
-	if (worker.blocking_depth++ > 0) {
-		return false;
-	}
-	SetThreadName(BLOCKING_THREAD_NAME);
-	return true;
+	return worker.blocking_depth++ == 0;
 }
 
 static bool LeaveBlocking(SchedulerWorker &worker) {
-	if (--worker.blocking_depth > 0) {
-		return false;
-	}
-	SetThreadName(WORKER_THREAD_NAME);
-	return true;
+	return --worker.blocking_depth == 0;
 }
 
 TaskScheduler::BlockingScope::BlockingScope() : BlockingScope(true) {
@@ -127,6 +119,14 @@ TaskScheduler::BlockingScope::~BlockingScope() {
 	if (worker->released_slot) {
 		worker->scheduler.ReacquireSlot(*worker);
 	}
+}
+
+TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account_p)
+    : account(std::move(account_p)), previous(std::exchange(thread_interrupts, this)) {
+}
+
+TaskScheduler::InterruptScope::~InterruptScope() {
+	thread_interrupts = previous;
 }
 
 TaskScheduler::DriverSlice::DriverSlice() : previous(driver_slice_start) {
@@ -793,6 +793,14 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 	}
 	Allocator::ThreadIdle();
 	worker.idle_phase = 2;
+}
+
+std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
+	if (const auto *scope = thread_interrupts) {
+		return scope->account;
+	}
+	auto worker = current_worker;
+	return worker && worker->in_task ? worker->account : nullptr;
 }
 
 bool TaskScheduler::ShouldYield() {

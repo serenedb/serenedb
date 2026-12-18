@@ -1,16 +1,5 @@
 [
   {
-    "name": "pg_array_as_varchar",
-    "description": "Read Postgres arrays as varchar - enables reading mixed dimensional arrays",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
     "name": "pg_experimental_filter_pushdown",
     "description": "Whether or not to use filter pushdown",
     "type": "BOOLEAN",
@@ -32,17 +21,6 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
-    "name": "pg_numeric_as_varchar",
-    "description": "Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
     "on_callbacks": [
       "set"
     ],
@@ -209,7 +187,7 @@
   },
   {
     "name": "pg_use_text_protocol",
-    "description": "Whether or not to use TEXT protocol to read data. This is slower, but provides better compatibility with non-Postgres systems",
+    "description": "Whether or not to use the TEXT protocol: reads use plain queries and writes use INSERT statements instead of COPY. This is slower, but provides better compatibility with non-Postgres systems",
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "false",

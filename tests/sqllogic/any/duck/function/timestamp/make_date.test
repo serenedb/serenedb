@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test the MAKE_DATE/TIME/TIMESTAMP functions
@@ -226,14 +225,16 @@ statement error Timestamp microseconds out of range
 SELECT make_timestamp(9223372036854775807); -- Infinity
 
 # From nanoseconds
+# read as text: over the extended protocol the runner reads a TIMESTAMP_NS in microseconds
 query
-SELECT make_timestamp_ns(0), make_timestamp_ns(1684509234845000123);
+SELECT make_timestamp_ns(0)::VARCHAR, make_timestamp_ns(1684509234845000123)::VARCHAR;
 ----
 1970-01-01 00:00:00	2023-05-19 15:13:54.845000123
 
 # Maximum value for make_timestamp_ns().
+# as above
 query
-SELECT make_timestamp_ns(9223372036854775806);
+SELECT make_timestamp_ns(9223372036854775806)::VARCHAR;
 ----
 2262-04-11 23:47:16.854775806
 
@@ -303,5 +304,8 @@ SELECT
 12:41:46.123456	NULL	NULL	NULL
 
 # Overflow
-statement error Date and time not in timestamp range
+# serened words the overflow timestamp out of range, as PostgreSQL does
+statement error
 SELECT make_timestamp(294247, 1, 10, 4, 0, 54.775807);
+----
+<REGEX>:.*(Date and time not in timestamp range|timestamp out of range).*

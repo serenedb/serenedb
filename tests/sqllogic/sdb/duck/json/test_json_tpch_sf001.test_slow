@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -19,6 +18,13 @@ create table lineitem_j as
     select json_quote(struct_pack(l_orderkey,l_partkey,l_suppkey,l_linenumber,l_quantity,l_extendedprice,l_discount,l_tax,l_returnflag,
                           l_linestatus,l_shipdate,l_commitdate,l_receiptdate,l_shipinstruct,l_shipmode,l_comment)) as j
     from lineitem
+
+# get the json structure
+# serened types a JSON integer in the BIGINT range as BIGINT, as DuckDB's own test expects
+query
+select json_structure(j) from lineitem_j limit 1
+----
+{"l_orderkey":"BIGINT","l_partkey":"BIGINT","l_suppkey":"BIGINT","l_linenumber":"BIGINT","l_quantity":"DOUBLE","l_extendedprice":"DOUBLE","l_discount":"DOUBLE","l_tax":"DOUBLE","l_returnflag":"VARCHAR","l_linestatus":"VARCHAR","l_shipdate":"VARCHAR","l_commitdate":"VARCHAR","l_receiptdate":"VARCHAR","l_shipinstruct":"VARCHAR","l_shipmode":"VARCHAR","l_comment":"VARCHAR"}
 
 # run TPCH-Q1 straight on JSON
 query

@@ -1,0 +1,31 @@
+control substitution on
+
+statement error
+COPY (SELECT 1 AS id, '..\sibling' AS p) TO '${__TEST_DIR__}/out'
+(FORMAT parquet, PARTITION_BY (p), PARTITION_PATH p);
+----
+db error: ERROR: PARTITION_PATH cannot contain "..", but got "..\sibling"
+
+
+query
+SELECT count(*) AS files FROM glob('${__TEST_DIR__}/sibling/*.parquet');
+----
+files
+0
+
+statement error
+COPY (SELECT 1 AS id, 'north/zone\../west' AS p) TO '${__TEST_DIR__}/mixed'
+(FORMAT parquet, PARTITION_BY (p), PARTITION_PATH p);
+----
+db error: ERROR: PARTITION_PATH cannot contain "..", but got "north/zone\../west"
+
+
+statement ok
+COPY (SELECT 42 AS id, 'north\west/./day..1' AS p) TO '${__TEST_DIR__}/nested'
+(FORMAT parquet, PARTITION_BY (p), PARTITION_PATH p);
+
+query
+SELECT id FROM read_parquet('${__TEST_DIR__}/nested/north/west/day..1/*.parquet');
+----
+id
+42

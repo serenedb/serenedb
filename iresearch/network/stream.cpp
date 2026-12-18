@@ -61,6 +61,10 @@ constexpr const char* kCaBundles[] = {
 
 constexpr auto kDnsTtl = std::chrono::seconds{5};
 
+// A TLS 1.3 ticket is good for one connection, and a query opens several
+// connections to a host at once: each of them resumes with a ticket of its own.
+constexpr size_t kSessionsPerPeer = 64;
+
 using Endpoint = asio_ns::ip::tcp::endpoint;
 
 struct Dns {
@@ -130,7 +134,7 @@ struct Tls {
   absl::Mutex mutex;
   containers::FlatHashMap<std::string, SSL_CTX*> contexts
     ABSL_GUARDED_BY(mutex);
-  containers::FlatHashMap<std::string, SSL_SESSION*> sessions
+  containers::FlatHashMap<std::string, std::vector<SSL_SESSION*>> sessions
     ABSL_GUARDED_BY(mutex);
 
   static Tls& Get() {
@@ -141,23 +145,35 @@ struct Tls {
   SSL_CTX* Context(const TlsOptions& options, std::string& key,
                    std::string& error);
 
-  SSL_SESSION* FindSession(const std::string& peer) {
+  // A handshake writes into the session it resumes, so it gets one that no
+  // other connection holds: a TLS 1.3 session leaves the cache, a TLS 1.2 one
+  // stays for the next connection and the handshake gets a copy.
+  SSL_SESSION* TakeSession(const std::string& peer) {
     absl::MutexLock lock{&mutex};
     auto it = sessions.find(peer);
     if (it == sessions.end()) {
       return nullptr;
     }
-    SSL_SESSION_up_ref(it->second);
-    return it->second;
+    auto& kept = it->second;
+    auto* session = kept.back();
+    if (SSL_SESSION_get_protocol_version(session) < TLS1_3_VERSION) {
+      return SSL_SESSION_dup(session);
+    }
+    kept.pop_back();
+    if (kept.empty()) {
+      sessions.erase(it);
+    }
+    return session;
   }
 
   void StoreSession(const std::string& peer, SSL_SESSION* session) {
     absl::MutexLock lock{&mutex};
-    auto [it, inserted] = sessions.try_emplace(peer, session);
-    if (!inserted) {
-      SSL_SESSION_free(it->second);
-      it->second = session;
+    auto& kept = sessions[peer];
+    if (kept.size() == kSessionsPerPeer) {
+      SSL_SESSION_free(kept.front());
+      kept.erase(kept.begin());
     }
+    kept.push_back(session);
   }
 };
 
@@ -195,8 +211,12 @@ struct TlsGlue {
     if (stream == nullptr) {
       return 0;
     }
-    Tls::Get().StoreSession(stream->_peer, session);
-    return 1;
+    // The connection goes on using its session, and closing it without a
+    // close_notify marks that session unresumable: the cache keeps a copy.
+    if (auto* copy = SSL_SESSION_dup(session)) {
+      Tls::Get().StoreSession(stream->_peer, copy);
+    }
+    return 0;
   }
 
   static int OnCertificateRequest(SSL* ssl, void*) {
@@ -702,7 +722,7 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
       X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(_ssl), name.c_str());
     }
   }
-  if (auto* session = Tls::Get().FindSession(_peer)) {
+  if (auto* session = Tls::Get().TakeSession(_peer)) {
     SSL_set_session(_ssl, session);
     SSL_SESSION_free(session);
   }

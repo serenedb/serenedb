@@ -43,14 +43,6 @@
     "superuser_read": true
   },
   {
-    "name": "enable_server_cert_verification",
-    "description": "Has no effect; enable_curl_server_cert_verification turns certificate verification off.",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "superuser_read": true
-  },
-  {
     "name": "extra_http_headers",
     "description": "Extra HTTP headers added to every request",
     "type": "MAP(VARCHAR, VARCHAR)",

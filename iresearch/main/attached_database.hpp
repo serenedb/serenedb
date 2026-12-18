@@ -12,6 +12,7 @@
 #include <optional>
 #include "iresearch/main/config.hpp"
 #include "iresearch/catalog/catalog_entry.hpp"
+#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/main/valid_checker.hpp"
 

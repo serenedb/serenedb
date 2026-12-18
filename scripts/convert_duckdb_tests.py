@@ -590,11 +590,15 @@ AREAS = [
     ("table_function/*", "duck", "DuckDB's table functions"),
     ("secrets/secret_compatibility_http.test", "drop",
      "its expected rows hold Stripe's published test key, which the key scan and GitHub's push protection refuse"),
+    ("secrets/secret_compatibility_httpfs.test", "drop", "DuckDB's secret_directory setting, which serened doesn't have"),
+    ("secrets/create_secret_non_writable_persistent_dir.test", "drop",
+     "DuckDB's secret_directory setting, which serened doesn't have"),
     ("secrets/*", "duck", "DuckDB's secrets"),
     ("settings/set_schema_temp_main.test", "sdb",
      "serened has no `system` catalog, and it creates a schema in the temporary catalog "
      "(serenedb/serenedb#3647)"),
     ("settings/user_agent.test", "sdb", "serened's user agent names SereneDB, and it has no `duckdb_api` setting"),
+    ("settings/access_mode.test", "drop", "DuckDB's access_mode setting, which serened doesn't have"),
     ("settings/*", "duck", "DuckDB's settings"),
     ("pragma/test_pragma_database_list.test", "drop",
      "DuckDB's PRAGMA database_list and `pragma_database_list`, which serened doesn't have: `sdb_databases()` lists "

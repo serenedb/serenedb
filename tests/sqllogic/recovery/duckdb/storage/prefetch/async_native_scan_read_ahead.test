@@ -31,9 +31,6 @@ statement ok
 SET async_threads=4
 
 statement ok
-SET storage_block_prefetch='debug_force_always'
-
-statement ok
 CALL enable_logging('AsyncTaskSchedule')
 
 query

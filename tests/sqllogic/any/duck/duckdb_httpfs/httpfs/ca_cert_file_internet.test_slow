@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Test that invalid ca_cert_file causes SSL connection to fail
 
+onlyif duckdb
 statement ok
 SET enable_server_cert_verification = true;
 

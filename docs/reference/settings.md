@@ -554,7 +554,6 @@ The write-ahead log, snapshots and the layout of data on disk.
 | `fsync_mode` | How changes to database files are synced to storage: `STANDARD`, `FULL` or `NONE`. With `NONE`, a crash of the operating system or the machine can corrupt the database. | `VARCHAR` | `GLOBAL` | `superuser` | `STANDARD` |
 | `max_wal_size` | The size of the write-ahead log written since the last snapshot at which the server writes a snapshot and removes the log files it covers, such as `1GB` or `64MB`. It bounds the log on disk and the part of it a restart replays. A snapshot larger than this value raises the threshold to its own size. | `VARCHAR` | `GLOBAL` | `superuser` | `1GB` |
 | `row_group_size` | Rows per row group in tables and inverted indexes on views created afterwards. `WITH (row_group_size = ...)` overrides it, and existing ones keep their size. | `UINTEGER` | `SESSION` | `user` | `122880` |
-| `storage_block_prefetch` | When storage blocks are read ahead: `REMOTE_ONLY` for remote files, `ALWAYS_PREFETCH` for all files, `NEVER` for none. | `VARCHAR` | `GLOBAL` | `superuser` | `REMOTE_ONLY` |
 | `storage_compatibility_version` | The storage version, such as `sdb_v1`, whose format `json_serialize_sql` writes: the fields that version lacks are left out. `sdb_latest` writes them all. | `VARCHAR` | `GLOBAL` | `superuser` | `sdb_latest` |
 
 ### Query execution and the optimizer
@@ -595,7 +594,6 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `access_mode` | Whether databases open read-only: `automatic`, `read_only` or `read_write`. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` | `automatic` |
 | `application_name` | The name of the client application, shown in `pg_stat_activity`. Clients usually set it when they connect. | `VARCHAR` | `SESSION` | `user` |  |
 | `archive_command` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed. | `VARCHAR` | read-only | `internal` |  |
 | `archive_mode` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed. | `VARCHAR` | read-only | `internal` | `off` |
@@ -606,7 +604,6 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `client_encoding` | The character set encoding of the client. Only `UTF8` is supported. | `VARCHAR` | `SESSION` | `user` | `UTF8` |
 | `client_min_messages` | Accepted for PostgreSQL compatibility. Another value gives a warning, and the messages sent to the client stay the same. | `VARCHAR` | `SESSION` | `user` | `notice` |
 | `current_transaction_invalidation_policy` | Which errors make the current transaction unusable: `STANDARD_POLICY`, `ALL_ERRORS_INVALIDATE_TRANSACTION` or `SYNTACTIC_ERRORS_DO_NOT_INVALIDATE`. | `VARCHAR` | `GLOBAL` | `superuser` | `STANDARD_POLICY` |
-| `custom_user_agent` | Text added to the user agent of the server's HTTP requests. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `data_directory` | The server directory. | `VARCHAR` | read-only | `internal` | the directory the server was started with |
 | `DateStyle` | Accepted for PostgreSQL clients, which often set it when they connect. Dates and times print in ISO format, such as `2024-03-01`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `ISO, MDY` |
 | `default_table_access_method` | Accepted for PostgreSQL compatibility. Another value gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `heap` |
@@ -679,7 +676,6 @@ Authentication, [secrets](./sql/statements/create-secret.md), and what queries m
 | `password_encryption` | How `CREATE ROLE` and `ALTER ROLE` store a password given in clear text: `scram-sha-256` stores a SCRAM-SHA-256 verifier, and `md5` stores an MD5 hash, which only `md5` authentication accepts. A password given already hashed is stored as it is. | `VARCHAR` | `SESSION` | `user` | `scram-sha-256` |
 | `scram_iterations` | The iteration count of the SCRAM-SHA-256 verifiers created for passwords. | `INTEGER` | `SESSION` | `user` | `4096` |
 | `sdb_ident` | User name maps, in `pg_ident.conf` syntax, as one string with one `map system-user role` line per mapping. The `map` option of the `ident`, `peer`, `cert`, `oauth` and `jwt` rules of `hba` uses them. A change applies to connections opened afterwards, and the maps are kept in `pg_ident.conf` in the server directory or in the file `--ident_config` names. Empty removes every map. | `VARCHAR` | `GLOBAL` | `superuser` |  |
-| `secret_directory` | Not used: the server keeps persistent secrets in the server directory with the rest of the catalog, and their values are stored unencrypted. | `VARCHAR` | `GLOBAL` | `superuser` | the `secrets` folder in `temp_directory` |
 
 ### Logging, metrics and profiling
 
@@ -727,7 +723,6 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 | `azure_write_staged_blocks_per_commit` | How many blocks a write uploads before it commits the blocks written so far. `0` commits only when the file is closed. Other values make partial writes visible sooner and cost more requests. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `ca_cert_file` | The path of a certificate file to trust, for servers with self-signed certificates. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `cache_local_files` | Whether the external file cache also caches local files. It always caches remote files. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `enable_server_cert_verification` | Has no effect; `enable_curl_server_cert_verification` turns certificate verification off. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `external_file_cache_local_max_block_size` | The size in bytes of the pieces a long read of a cached local file is split into. The pieces are fetched in parallel. | `UBIGINT` | `GLOBAL` | `superuser` | `4194304` |
 | `external_file_cache_min_memory` | The memory the external file cache keeps for remote files when queries need memory, such as `1GB`. Below it, queries spill to the temporary directory first. | `VARCHAR` | `GLOBAL` | `superuser` | 5% of `max_memory` |
 | `external_file_cache_remote_max_block_size` | The size in bytes of the pieces a long read of a remote file, such as over HTTP or S3, is split into. The pieces are fetched in parallel. | `UBIGINT` | `GLOBAL` | `superuser` | `4194304` |

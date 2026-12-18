@@ -43,20 +43,8 @@ constexpr const char *SecretManager::TEMPORARY_STORAGE_NAME;
 constexpr const char *SecretManager::LOCAL_FILE_STORAGE_NAME;
 constexpr const char *SecretManager::TRANSACTION_STORAGE_NAME;
 
-void SecretManager::Initialize(DatabaseInstance &db) {
+void SecretManager::Initialize() {
 	absl::MutexLock lck(manager_lock);
-
-	// Construct default path
-	auto &fs = FileSystem::GetLocal(db);
-	config.default_secret_path = fs.GetHomeDirectory();
-	std::vector<std::string> path_components = {".sdb", "stored_secrets"};
-	for (auto &path_ele : path_components) {
-		config.default_secret_path = fs.JoinPath(config.default_secret_path, path_ele);
-	}
-	// Use default path if none has been specified by the user configuration
-	if (config.secret_path.empty()) {
-		config.secret_path = config.default_secret_path;
-	}
 
 	// Set the defaults for persistent storage
 	config.default_persistent_storage = LOCAL_FILE_STORAGE_NAME;
@@ -568,20 +556,6 @@ void SecretManager::ResetDefaultStorage() {
 
 std::string SecretManager::DefaultStorage() {
 	return config.default_persistent_storage;
-}
-
-void SecretManager::SetPersistentSecretPath(const std::string &path) {
-	ThrowOnSettingChangeIfInitialized();
-	config.secret_path = path;
-}
-
-void SecretManager::ResetPersistentSecretPath() {
-	ThrowOnSettingChangeIfInitialized();
-	config.secret_path = config.default_secret_path;
-}
-
-std::string SecretManager::PersistentSecretPath() {
-	return config.secret_path;
 }
 
 void SecretManager::InitializeSecrets(CatalogTransaction transaction) {

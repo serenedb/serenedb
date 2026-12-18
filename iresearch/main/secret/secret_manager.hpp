@@ -77,10 +77,6 @@ struct SecretManagerConfig {
 	static constexpr const bool DEFAULT_ALLOW_PERSISTENT_SECRETS = true;
 	//! The default persistence type for secrets
 	SecretPersistType default_persist_type = SecretPersistType::TEMPORARY;
-	//! Secret Path can be changed by until the secret manager is initialized, after that it will be set automatically
-	std::string secret_path = "";
-	//! The default secret path is determined on startup and can be used to reset the secret path
-	std::string default_secret_path = "";
 	//! The storage type for persistent secrets when none is specified;
 	std::string default_persistent_storage = "";
 	//! Persistent secrets are enabled by default
@@ -106,8 +102,7 @@ public:
 	DUCKDB_API static SecretManager &Get(ClientContext &context);
 	DUCKDB_API static SecretManager &Get(DatabaseInstance &db);
 
-	// Initialize the secret manager with the DB instance
-	DUCKDB_API void Initialize(DatabaseInstance &db);
+	DUCKDB_API void Initialize();
 	//! Load a secret storage
 	DUCKDB_API void LoadSecretStorage(std::unique_ptr<SecretStorage> storage);
 
@@ -148,10 +143,6 @@ public:
 	DUCKDB_API virtual void SetDefaultStorage(const std::string &storage);
 	DUCKDB_API virtual void ResetDefaultStorage();
 	DUCKDB_API virtual std::string DefaultStorage();
-
-	DUCKDB_API virtual void SetPersistentSecretPath(const std::string &path);
-	DUCKDB_API virtual void ResetPersistentSecretPath();
-	DUCKDB_API virtual std::string PersistentSecretPath();
 
 	//! Utility functions
 	DUCKDB_API void DropSecretByName(ClientContext &context, const Identifier &name, OnEntryNotFound on_entry_not_found,

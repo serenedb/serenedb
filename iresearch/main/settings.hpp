@@ -11,7 +11,6 @@
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/enums/checkpoint_abort.hpp"
@@ -27,7 +26,6 @@
 #include "iresearch/common/enums/integer_overflow_mode.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/enums/output_type.hpp"
-#include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include <optional>

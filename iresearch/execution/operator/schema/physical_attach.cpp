@@ -18,8 +18,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 SourceResultType PhysicalAttach::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                  OperatorSourceInput &input) const {
-	auto &config = DBConfig::GetConfig(context.client);
-
 	// Attach mutates the info (name resolution, path prefix stripping) and the external-resource path
 	// writes the provisioned endpoint into it, so work on a copy and leave the plan-owned info pristine.
 	auto attach_info = info->Copy();
@@ -66,7 +64,7 @@ SourceResultType PhysicalAttach::GetDataInternal(ExecutionContext &context, Data
 		}
 
 		// construct the options
-		AttachOptions options(attach_info->options, config.options.access_mode);
+		AttachOptions options(attach_info->options, AccessMode::AUTOMATIC);
 		if (owns_resource) {
 			options.deleter_function = launched.deleter_function;
 			options.deleter_payload = launched.deleter_payload;

@@ -238,7 +238,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	connection_manager = std::make_unique<ConnectionManager>();
 
 	// initialize the secret manager
-	config.secret_manager->Initialize(*this);
+	config.secret_manager->Initialize();
 
 	// initialize the system catalog
 	db_manager->InitializeSystemCatalog();
@@ -646,9 +646,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		HTTPProxySetting::ResetGlobal(this, config);
 	}
 
-	if (config.options.access_mode == AccessMode::UNDEFINED) {
-		config.options.access_mode = AccessMode::READ_WRITE;
-	}
 	if (new_config.file_system) {
 		config.file_system = std::move(new_config.file_system);
 	} else {

@@ -133,9 +133,6 @@ void ConfigureServerDBConfig(duckdb::DBConfig& config) {
       !size.empty()) {
     config.SetOptionByName("max_temp_directory_size", duckdb::Value{size});
   }
-  config.SetOptionByName(
-    "secret_directory",
-    duckdb::Value{duckdb::FileSystem::JoinPath(layout.temp, "secrets")});
   // DuckDB's own auto-detect uses std::thread::hardware_concurrency(), which
   // ignores cgroup CPU limits and would over-thread in a container. Pin it to
   // our cgroup-aware logical core count when unset, and publish the resolved

@@ -33,7 +33,7 @@ EXTENSIONS = ("core_functions", "parquet", "json", "arrow", "avro", "markdown",
               "icu", "tpch", "tpcds", "autocomplete")
 BUNDLED = ("concurrentqueue", "fastpforlib", "fsst", "hyperloglog",
            "jaro_winkler", "mbedtls", "parquet", "pcg", "pdqsort", "ska_sort",
-           "skiplist", "tdigest", "utf8proc", "vergesort")
+           "tdigest", "utf8proc", "vergesort")
 FORKS = {"duckdb_httpfs": "httpfs", "duckdb_azure": "azure",
          "duckdb_iceberg": "iceberg", "duckdb_postgres": "postgres",
          "duckdb_inet": "inet", "duckdb_spatial": "spatial",

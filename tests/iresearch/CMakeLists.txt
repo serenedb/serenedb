@@ -241,6 +241,7 @@ add_library(
     utils/numeric_utils_test.cpp
     utils/object_pool_tests.cpp
     utils/pg_errcodes_test.cpp
+    utils/ranked_multiset_test.cpp
     utils/re2_literal_finder_test.cpp
     utils/re2_owned_dfa_test.cpp
     utils/re2_required_literal_test.cpp
@@ -263,6 +264,7 @@ add_library(
     utils/simd_test.cpp
     utils/string_tests.cpp
     utils/utf8_utils_test.cpp
+    utils/wavelet_matrix_test.cpp
     utils/wildcard_utils_test.cpp
     utils/wkb_parser_test.cpp
     utils/write_helpers.cpp

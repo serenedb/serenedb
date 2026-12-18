@@ -528,13 +528,6 @@
       "paths": ["third_party/ska_sort"]
     },
     {
-      "name": "skiplist",
-      "url": "https://github.com/paulross/skiplist",
-      "license": "MIT",
-      "files": ["third_party/skiplist/LICENSE"],
-      "paths": ["third_party/skiplist"]
-    },
-    {
       "name": "Snappy",
       "url": "https://github.com/google/snappy",
       "license": "BSD-3-Clause",

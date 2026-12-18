@@ -51,6 +51,7 @@ public:
 	Vector statef;
 	//! The frame boundaries, used for the window functions
 	SubFrames frames;
+	std::vector<SubFrames> batch_frames;
 };
 
 class WindowCustomAggregatorGlobalState : public WindowAggregatorGlobalState {
@@ -164,12 +165,14 @@ void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk
 	// overhead (e.g., RPC extensions that would otherwise fire one call per
 	// output row).
 	if (aggr.function.HasWindowBatchCallback()) {
-		std::vector<SubFrames> all_frames;
-		all_frames.reserve(count);
-		EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) { all_frames.push_back(frames); });
+		auto &batch_frames = lcstate.batch_frames;
+		if (batch_frames.size() < count) {
+			batch_frames.resize(count);
+		}
+		EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) { batch_frames[i] = frames; });
 		AggregateInputData aggr_input_data(aggr, lcstate.allocator);
 		aggr.function.GetWindowBatchCallback()(aggr_input_data, partition, gstate_p, lcstate.state.data(),
-		                                       all_frames.data(), count, result, row_idx);
+		                                       batch_frames.data(), count, result, row_idx);
 		return;
 	}
 

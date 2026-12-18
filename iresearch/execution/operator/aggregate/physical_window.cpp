@@ -455,8 +455,8 @@ public:
 protected:
 	//! Build task list
 	void CreateTaskList();
-	//! Finish a task
-	void FinishTask(TaskPtr task);
+	//! Finish a task, handing over its hash group when that was the last one
+	WindowHashGroupPtr FinishTask(TaskPtr task);
 };
 
 WindowGlobalSourceState::WindowGlobalSourceState(ClientContext &client, WindowGlobalSinkState &gsink_p)
@@ -934,8 +934,9 @@ WindowLocalSourceState::WindowLocalSourceState(WindowGlobalSourceState &gsource)
 }
 
 bool WindowGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
+	WindowHashGroupPtr finished_hash_group;
 	absl::MutexLock guard(lock);
-	FinishTask(task);
+	finished_hash_group = FinishTask(task);
 
 	if (!HasMoreTasks()) {
 		task = nullptr;
@@ -979,23 +980,25 @@ bool WindowGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
 	return false;
 }
 
-void WindowGlobalSourceState::FinishTask(TaskPtr task) {
+WindowGlobalSourceState::WindowHashGroupPtr WindowGlobalSourceState::FinishTask(TaskPtr task) {
 	if (!task) {
-		return;
+		return nullptr;
 	}
 
 	const auto group_idx = task->group_idx;
-	auto &finished_hash_group = window_hash_groups[group_idx];
-	D_ASSERT(finished_hash_group);
+	auto &window_hash_group = window_hash_groups[group_idx];
+	D_ASSERT(window_hash_group);
 
-	if (++finished_hash_group->completed >= finished_hash_group->GetTaskCount()) {
-		finished_hash_group.reset();
+	WindowHashGroupPtr finished_hash_group;
+	if (++window_hash_group->completed >= window_hash_group->GetTaskCount()) {
+		finished_hash_group = std::move(window_hash_group);
 		//	Remove it from the active groups
 		std::erase(active_groups, group_idx);
 	}
 
 	//	Count the global tasks completed.
 	++completed;
+	return finished_hash_group;
 }
 
 bool WindowLocalSourceState::TryAssignTask() {

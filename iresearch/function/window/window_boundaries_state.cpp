@@ -5,6 +5,7 @@
 #include "iresearch/function/window/window_executor.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 
 namespace duckdb {
 
@@ -77,111 +78,6 @@ idx_t WindowBoundariesState::FindPrevStart(const ValidityMask &mask, const idx_t
 	return l;
 }
 
-//===--------------------------------------------------------------------===//
-// WindowColumnIterator
-//===--------------------------------------------------------------------===//
-template <typename T>
-struct WindowColumnIterator {
-	using iterator = WindowColumnIterator<T>;
-	using iterator_category = std::random_access_iterator_tag;
-	using difference_type = std::ptrdiff_t;
-	using value_type = T;
-	using reference = T;
-	using pointer = idx_t;
-
-	explicit WindowColumnIterator(WindowCursor &coll, pointer pos = 0) : coll(&coll), pos(pos) {
-	}
-
-	//	Forward iterator
-	inline reference operator*() const {
-		return coll->GetCell<T>(0, pos);
-	}
-	inline explicit operator pointer() const {
-		return pos;
-	}
-
-	inline iterator &operator++() {
-		++pos;
-		return *this;
-	}
-	inline iterator operator++(int) {
-		auto result = *this;
-		++(*this);
-		return result;
-	}
-
-	//	Bidirectional iterator
-	inline iterator &operator--() {
-		--pos;
-		return *this;
-	}
-	inline iterator operator--(int) {
-		auto result = *this;
-		--(*this);
-		return result;
-	}
-
-	//	Random Access
-	inline iterator &operator+=(difference_type n) {
-		pos += UnsafeNumericCast<pointer>(n);
-		return *this;
-	}
-	inline iterator &operator-=(difference_type n) {
-		pos -= UnsafeNumericCast<pointer>(n);
-		return *this;
-	}
-
-	inline reference operator[](difference_type m) const {
-		return coll->GetCell<T>(0, pos + m);
-	}
-
-	friend inline iterator operator+(const iterator &a, difference_type n) {
-		return iterator(a.coll, a.pos + n);
-	}
-
-	friend inline iterator operator-(const iterator &a, difference_type n) {
-		return iterator(a.coll, a.pos - n);
-	}
-
-	friend inline iterator operator+(difference_type n, const iterator &a) {
-		return a + n;
-	}
-	friend inline difference_type operator-(const iterator &a, const iterator &b) {
-		return difference_type(a.pos - b.pos);
-	}
-
-	friend inline bool operator==(const iterator &a, const iterator &b) {
-		return a.pos == b.pos;
-	}
-	friend inline bool operator!=(const iterator &a, const iterator &b) {
-		return a.pos != b.pos;
-	}
-	friend inline bool operator<(const iterator &a, const iterator &b) {
-		return a.pos < b.pos;
-	}
-	friend inline bool operator<=(const iterator &a, const iterator &b) {
-		return a.pos <= b.pos;
-	}
-	friend inline bool operator>(const iterator &a, const iterator &b) {
-		return a.pos > b.pos;
-	}
-	friend inline bool operator>=(const iterator &a, const iterator &b) {
-		return a.pos >= b.pos;
-	}
-
-private:
-	// optional_ptr does not allow us to modify this, but the constructor enforces it.
-	WindowCursor *coll;
-	pointer pos;
-};
-
-template <typename T, typename OP>
-struct OperationCompare : public std::function<bool(T, T)> {
-	inline bool operator()(const T &lhs, const T &val) const {
-		return OP::template Operation<T>(lhs, val);
-	}
-};
-
 template <typename T, typename OP, bool FROM>
 static idx_t FindTypedRangeBound(WindowCursor &range_lo, WindowCursor &range_hi, const idx_t order_begin,
                                  const idx_t order_end, const WindowBoundary range, WindowInputExpression &boundary,
@@ -189,58 +85,34 @@ static idx_t FindTypedRangeBound(WindowCursor &range_lo, WindowCursor &range_hi,
 	D_ASSERT(!boundary.CellIsNull(chunk_idx));
 	const auto val = boundary.GetCell<T>(chunk_idx);
 
-	OperationCompare<T, OP> comp;
-
 	// Check that the value we are searching for is in range.
-	if (range == WindowBoundary::EXPR_PRECEDING_RANGE) {
+	const auto preceding = range == WindowBoundary::EXPR_PRECEDING_RANGE;
+	if (preceding) {
 		//	Preceding but value past the current value
 		const auto cur_val = range_hi.GetCell<T>(0, order_end - 1);
-		if (comp(cur_val, val)) {
+		if (OP::template Operation<T>(cur_val, val)) {
 			throw OutOfRangeException("Invalid RANGE PRECEDING value");
 		}
 	} else {
 		//	Following but value before the current value
 		D_ASSERT(range == WindowBoundary::EXPR_FOLLOWING_RANGE);
 		const auto cur_val = range_lo.GetCell<T>(0, order_begin);
-		if (comp(val, cur_val)) {
+		if (OP::template Operation<T>(val, cur_val)) {
 			throw OutOfRangeException("Invalid RANGE FOLLOWING value");
 		}
 	}
-	//	Try to reuse the previous bounds to restrict the search.
-	//	This is only valid if the previous bounds were non-empty
-	WindowColumnIterator<T> begin(range_lo, order_begin);
-	WindowColumnIterator<T> end(range_hi, order_end);
-	if (prev.start < prev.end) {
-		if (order_begin <= prev.start && prev.start < order_end) {
-			const auto first = range_lo.GetCell<T>(0, prev.start);
-			if (FROM && !comp(val, first)) {
-				// If prev.start == val and we are looking for a lower bound, then we are done
-				if (!comp(first, val)) {
-					return prev.start;
-				}
-				//	prev.start <= val, so we can start further forward
-				begin += UnsafeNumericCast<int64_t>(prev.start - order_begin);
-			}
-		}
-		if (order_begin < prev.end && prev.end < order_end) {
-			const auto second = range_hi.GetCell<T>(0, prev.end - 1);
-			if (!comp(second, val)) {
-				//  If val == prev.end and we are looking for an upper bound, then we are done
-				if (!FROM && !comp(val, second)) {
-					return prev.end;
-				}
-				//	val <= prev.end, so we can end further back
-				// (prev.second is the largest peer)
-				end -= UnsafeNumericCast<int64_t>(order_end - prev.end - 1);
-			}
-		}
-	}
 
-	if (FROM) {
-		return idx_t(std::lower_bound(begin, end, val, comp));
-	} else {
-		return idx_t(std::upper_bound(begin, end, val, comp));
+	auto &cursor = preceding ? range_lo : range_hi;
+	const auto is_before = [&](const idx_t row) {
+		const auto cell = cursor.GetCell<T>(0, row);
+		return FROM ? OP::template Operation<T>(cell, val) : !OP::template Operation<T>(val, cell);
+	};
+	const auto hint = MinValue(MaxValue(FROM ? prev.start : prev.end, order_begin), order_end);
+	if (hint < order_end && is_before(hint)) {
+		return irs::GallopIndex(hint + 1, order_end, is_before);
 	}
+	const auto is_after = [&](const idx_t distance) { return !is_before(hint - 1 - distance); };
+	return hint - irs::GallopIndex(0, hint - order_begin, is_after);
 }
 
 template <typename OP, bool FROM>

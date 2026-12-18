@@ -1,0 +1,12 @@
+query
+SELECT * FROM (VALUES ('a', 1), ('a', 5), ('b', 7)) t(k, n)
+PIVOT (sum(n) FILTER (WHERE n > 1) AS total, count(*) AS rows FOR k IN ('a', 'b'));
+----
+a_total	a_rows	b_total	b_rows
+5	2	7	1
+
+query
+PIVOT (VALUES ('a', 1), ('a', 5), ('b', 7)) t(k, n) ON k USING sum(n) FILTER (WHERE n < 6);
+----
+a	b
+6	NULL

@@ -506,6 +506,40 @@ def test_es9_empty_id(client, index, op):
     assert client.count(index=index)["count"] == 1
 
 
+@pytest.mark.parametrize("meta", [
+    {"delete": {}},
+    {"delete": {"_id": None}},
+    {"index": {"_id": "é" * 257}},
+    {"create": {"_id": "a" * 513}},
+    {"create": {"_id": "bad", "if_primary_term": 4}},
+    {"index": {"_id": "bad", "if_seq_no": 5}},
+])
+def test_es9_reject_invalid_batch(client, index, meta):
+    from elasticsearch import BadRequestError
+
+    operations = [{"index": {"_id": "before"}}, {"year": 2024}, meta]
+    if "delete" not in meta:
+        operations.append({"year": 2025})
+    with pytest.raises(BadRequestError) as exc:
+        client.bulk(index=index, refresh=True, operations=operations)
+    assert exc.value.body["error"]["type"] == "action_request_validation_exception"
+    assert not client.exists(index=index, id="before")
+
+
+@pytest.mark.parametrize("op", ["index", "create", "delete"])
+def test_es9_unknown_metadata(client, index, op):
+    from elasticsearch import BadRequestError
+
+    operations = [{"index": {"_id": "before"}}, {"year": 2024},
+                  {op: {"_id": "bad", "unknown": 1}}]
+    if op != "delete":
+        operations.append({"year": 2025})
+    with pytest.raises(BadRequestError) as exc:
+        client.bulk(index=index, operations=operations)
+    assert exc.value.body["error"]["type"] == "illegal_argument_exception"
+    assert not client.exists(index=index, id="before")
+
+
 def test_bulk_partial_conflicts(conn, index):
     status, body = _bulk(conn, index,
                          '\n{"index":{"_id":"x"}}\r\n{"year":1}\r\n'
@@ -525,7 +559,7 @@ def test_bulk_partial_conflicts(conn, index):
 
 def test_bulk_errors(conn, index):
     cases = [
-        ('{"delete":{}}\n', "illegal_argument_exception"),
+        ('{"delete":{}}\n', "action_request_validation_exception"),
         ('{}\n{"f":1}\n', "illegal_argument_exception"),
         ('{"index":{"_index":2}}\n{"f":1}\n', "illegal_argument_exception"),
         ('{"index":{"_id":[]}}\n{}\n', "illegal_argument_exception"),

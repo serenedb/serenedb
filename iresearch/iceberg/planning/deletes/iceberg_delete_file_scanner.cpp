@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
@@ -154,6 +155,7 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 
 static void InitializeFromOtherChunk(DataChunk &target, DataChunk &other, const std::vector<column_t> &column_ids) {
 	std::vector<LogicalType> types;
+	types.reserve(column_ids.size());
 	for (auto id : column_ids) {
 		types.push_back(other.data[id].GetType());
 	}
@@ -172,6 +174,7 @@ static void ColumnsReferencedByEqualityIds(DataChunk &source, DataChunk &result,
 	}
 
 	std::vector<column_t> column_ids;
+	column_ids.reserve(equality_ids.size());
 	for (auto id : equality_ids) {
 		auto entry = id_to_column.find(id);
 		if (entry == id_to_column.end()) {
@@ -320,6 +323,7 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	ThreadContext thread_context(context.context);
 	ExecutionContext execution_context(context.context, thread_context, nullptr);
 	std::vector<column_t> column_ids;
+	column_ids.reserve(return_types.size());
 	for (idx_t i = 0; i < return_types.size(); i++) {
 		column_ids.push_back(i);
 	}
@@ -330,6 +334,8 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 
 	std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>> equality_delete_files;
 	if (content == IcebergManifestEntryContentType::EQUALITY_DELETES) {
+		equality_delete_files.reserve(scan_entries.size());
+		irs::containers::ReserveMore(scan_result.equality_delete_data, scan_entries.size());
 		for (auto &scan_entry_ref : scan_entries) {
 			auto &scan_entry = scan_entry_ref.get();
 			auto &data_file = scan_entry.file;

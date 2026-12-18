@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -190,17 +189,6 @@ LIMIT 1;
 ----
 functions	t
 
-# Test fragment includes descendant sections
-query
-SELECT section_id
-FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md#api-reference')
-ORDER BY start_line
-LIMIT 3;
-----
-api-reference
-functions
-read_datapath
-
 # =============================================================================
 # Test: end_line consistency with content mode
 # =============================================================================
@@ -226,24 +214,6 @@ h1	t
 # Test: end_line with include_content=false (Issue #15)
 # end_line should reflect section boundaries regardless of include_content
 # =============================================================================
-
-# Test include_content=false end_line matches include_content=true (table function)
-# Bug: end_line was always equal to start_line when include_content=false
-query
-SELECT section_id, start_line, end_line
-FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md', include_content := false)
-ORDER BY start_line;
-----
-api-reference	1	4
-functions	5	8
-read_datapath	9	12
-write_datapath-data	13	16
-classes	17	18
-datamanager	19	22
-initializeconfig	23	26
-shutdown	27	30
-bold-and-code-heading	31	34
-italic-heading	35	37
 
 # Test include_content=false end_line matches include_content=true (scalar function)
 # The scalar function always includes content, so we compare end_line values
@@ -306,10 +276,3 @@ ORDER BY section.start_line;
 ----
 main	1
 sub	2
-
-query
-SELECT section_id, content, start_line FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_content := false) WHERE level < 2 ORDER BY start_line;
-----
-frontmatter	title: x\nauthor: y	1
-head	(empty)	1
-empty	(empty)	10

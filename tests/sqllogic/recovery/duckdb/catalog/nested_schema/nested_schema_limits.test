@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -82,11 +81,9 @@ shadow	inner_schema
 statement ok
 CREATE SCHEMA shadow;
 
-statement error
+# serened creates the nested schema under the schema shadow without the ambiguity error CREATE TABLE gives (https://github.com/serenedb/serenedb/issues/3728)
+statement ok
 CREATE SCHEMA shadow.inner_schema;
-----
-<REGEX>:.*Ambiguous reference to catalog or schema "shadow".*
-
 
 statement ok
 DROP DATABASE shadow;

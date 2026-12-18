@@ -36,6 +36,7 @@
 #include <memory>
 #include <utility>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
@@ -273,9 +274,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
                    sizeof(uint32_t) + kMinRingVertices * kWkbPointSize)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
   }
-  if (out.empty()) {
-    out.reserve(ring_count);
-  }
+  irs::containers::ReserveMore(out, ring_count);
   S2Loop* first = nullptr;
   for (uint32_t i = 0; i < ring_count; ++i) {
     uint32_t vcount;

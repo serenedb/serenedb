@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
@@ -14,9 +13,10 @@ my_fixed	BLOB
 my_long	BIGINT
 my_string	VARCHAR
 
+# serened writes a BLOB in PostgreSQL's hex format
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_unknown.avro') ORDER BY id
 ----
-0	0	a	abcd
-1	-9223372036854775808	NULL	\\x00\\x01\\x02\\x03
-2	9223372036854775807	z	\\xFF\\xFF\\xFF\\xFF
+0	0	a	\\x61626364
+1	-9223372036854775808	NULL	\\x00010203
+2	9223372036854775807	z	\\xffffffff

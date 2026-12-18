@@ -24,6 +24,7 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
 		// Create a vector with all the buffers and their sizes
 		std::vector<ArrowIPCBuffer> buffers;
 		const auto buffer_ptr_list = ListValue::GetChildren(input.inputs[0]);
+		buffers.reserve(buffer_ptr_list.size());
 		for (auto &buffer_ptr_struct : buffer_ptr_list) {
 			auto unpacked = StructValue::GetChildren(buffer_ptr_struct);
 			buffers.emplace_back(unpacked[0].GetPointer(), unpacked[1].GetValue<uint64_t>());

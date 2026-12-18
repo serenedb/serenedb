@@ -57,6 +57,7 @@
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/settings.hpp>
@@ -395,6 +396,8 @@ inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
   if (copy.info->select_list.empty()) {
     node->select_list.push_back(std::make_unique<duckdb::StarExpression>());
   } else {
+    irs::containers::ReserveMore(node->select_list,
+                                 copy.info->select_list.size());
     for (auto& name : copy.info->select_list) {
       node->select_list.push_back(
         std::make_unique<duckdb::ColumnRefExpression>(name));
@@ -1496,6 +1499,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
 
 yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
                                                 CopyFormat format) {
+  const auto pin = this->Pin();
   co_await _feeder_task->Park();
   absl::Cleanup done_guard = [this] {
     _feeder_done.store(true, std::memory_order_release);
@@ -2051,6 +2055,7 @@ void PgWireSession::RegisterUnprepared(
     return;
   }
   auto unbound = std::make_unique<duckdb::MultiStatement>();
+  irs::containers::ReserveMore(unbound->statements, body.size());
   for (const auto& part : body) {
     unbound->statements.push_back(part->Copy());
   }
@@ -2539,8 +2544,8 @@ void PgWireSession::HandleClose(std::string_view payload) {
   WriteEmptyFrame(this->_send, PQ_MSG_CLOSE_COMPLETE);
 }
 
-yaclib::Future<> PgWireSession::Run() {
-  auto self = this->shared_from_this();
+yaclib::Future<> PgWireSession::Run(std::shared_ptr<PgWireSession> session) {
+  const auto self = std::move(session);
   co_await this->Park();
   absl::Cleanup finish_guard = [this] { _task->Finish(); };
   if (_active) {
@@ -2553,14 +2558,7 @@ yaclib::Future<> PgWireSession::Run() {
     }
     metrics::Sub(metrics::Gauge::PgConnections);
   };
-  // Detach-then-Unregister on every exit path, while _conn is still alive, so
-  // a racing Cancel/Terminate can never touch a torn-down context or session.
-  absl::Cleanup cancel_guard = [this] {
-    _cancel_token->Detach();
-    if (_cancel && _cancel_key) {
-      _cancel->Unregister(_cancel_key);
-    }
-  };
+  const auto cancel_guard = this->CancelGuard();
   if (co_await Negotiate()) {
     this->CaptureNetwork();
     co_await Serve();

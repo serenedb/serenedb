@@ -1,11 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 
 # description: Test the debug_force_update_to_del_and_insert setting
 
 # default value is off
+# ::BOOLEAN gives both engines the same value: serened's current_setting returns text, on or off, as PostgreSQL's does
 query
-SELECT current_setting('debug_force_update_to_del_and_insert')
+SELECT current_setting('debug_force_update_to_del_and_insert')::BOOLEAN
 ----
 f
 
@@ -18,8 +18,9 @@ INSERT INTO t VALUES (1, 10, 100), (2, 20, 200), (3, 30, 300);
 statement ok
 SET debug_force_update_to_del_and_insert=true;
 
+# as above
 query
-SELECT current_setting('debug_force_update_to_del_and_insert')
+SELECT current_setting('debug_force_update_to_del_and_insert')::BOOLEAN
 ----
 t
 
@@ -38,8 +39,9 @@ SELECT * FROM t ORDER BY i
 statement ok
 RESET debug_force_update_to_del_and_insert;
 
+# as above
 query
-SELECT current_setting('debug_force_update_to_del_and_insert')
+SELECT current_setting('debug_force_update_to_del_and_insert')::BOOLEAN
 ----
 f
 

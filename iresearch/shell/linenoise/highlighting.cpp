@@ -51,8 +51,7 @@ static std::vector<highlightToken> GetParseTokens(char *buf, size_t len) {
 	auto &keyword_helper = DuckDBKeywordHelper::Instance();
 	Tokenizer tokenizer(keyword_helper);
 	tokenizer.TokenizeInput(behavior);
-	std::vector<SimplifiedToken> result;
-	result.reserve(matcher_tokens.size());
+	tokens.reserve(matcher_tokens.size());
 	for (auto &token : matcher_tokens) {
 		highlightToken new_token;
 		if (token.unterminated) {

@@ -46,6 +46,8 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/utils/containers/reserve.hpp"
+
 namespace irs::network {
 namespace {
 
@@ -104,6 +106,7 @@ struct Dns {
       return ec;
     }
     endpoints.clear();
+    irs::containers::ReserveMore(endpoints, results.size());
     for (const auto& result : results) {
       endpoints.push_back(result.endpoint());
     }

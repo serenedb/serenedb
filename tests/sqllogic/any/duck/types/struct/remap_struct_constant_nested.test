@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: remap_struct with a constant MAP/LIST source must broadcast the value to all rows
@@ -26,16 +25,17 @@ FROM range(3) t(id)
 (2,"{1,2,3}")
 
 # nested constant list within a list
+# read the struct as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length
 query rowsort
 SELECT remap_struct(struct_pack(id := id, l := [[1, 2], [3]]),
                     NULL::STRUCT(id INTEGER, l2 INTEGER[][]),
                     {'id': 'id', 'l2': ROW('l', {'list': ROW('list', {'list': 'list'})})},
-                    NULL)
+                    NULL)::TEXT
 FROM range(3) t(id)
 ----
-(0,"{{1,2},{3}}")
-(1,"{{1,2},{3}}")
-(2,"{{1,2},{3}}")
+{'id': 0, 'l2': [[1, 2], [3]]}
+{'id': 1, 'l2': [[1, 2], [3]]}
+{'id': 2, 'l2': [[1, 2], [3]]}
 
 # constant NULL source
 query rowsort

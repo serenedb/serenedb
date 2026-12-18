@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -13,6 +12,7 @@ query rowsort describeresult
 DESCRIBE "${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet"
 ----
 
+# the path is a string literal: serened reads a double-quoted name among a table function's arguments as a column, as PostgreSQL does (sdb/duck/table_function/warn_deprecated_identifier_conversion.test)
 query rowsort describeresult
-DESCRIBE FROM read_parquet("${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet")
+DESCRIBE FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet')
 ----

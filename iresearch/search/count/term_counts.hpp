@@ -23,10 +23,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::detail {
 
@@ -35,8 +35,10 @@ class LazyBitset;
 }  // namespace irs::detail
 namespace irs::count {
 
-struct TermCounts : memory::Managed {
-  using ptr = memory::managed_ptr<TermCounts>;
+struct TermCounts {
+  using ptr = std::unique_ptr<TermCounts>;
+
+  virtual ~TermCounts() = default;
 
   static constexpr uint32_t kNoOrdinal = std::numeric_limits<uint32_t>::max();
 

@@ -71,16 +71,16 @@ QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
     return QueryBuilder::Empty();
   }
   if (!matcher || !field_limits::valid(store_field_id)) {
-    auto query = memory::make_tracked<ApproxQuery>(ctx.memory, segment,
-                                                   std::move(approx), boost);
+    auto query =
+      std::make_unique<ApproxQuery>(segment, std::move(approx), boost);
     query->SetStats(ctx.Record());
     return query;
   }
   if (!segment.Column(store_field_id)) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<WildcardNGramQuery>(
-    ctx.memory, segment, matcher, std::move(approx), store_field_id, boost);
+  auto query = std::make_unique<WildcardNGramQuery>(
+    segment, matcher, std::move(approx), store_field_id, boost);
   query->SetStats(ctx.Record());
   return query;
 }
@@ -252,9 +252,8 @@ class GramQueryPreparer {
 
   BooleanBuilder MakeBuilder(uint32_t min_should_match) const {
     return {
-      _segment,         _ctx.memory,         min_should_match,
-      _sub_ctx.boost,   ScoreMergeType::Sum, nullptr,
-      _ctx.needs_terms,
+      _segment, min_should_match, _sub_ctx.boost, ScoreMergeType::Sum,
+      nullptr,  _ctx.needs_terms,
     };
   }
 

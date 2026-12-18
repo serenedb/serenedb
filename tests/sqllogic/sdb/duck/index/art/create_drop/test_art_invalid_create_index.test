@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: Test triggering different exceptions
+
+statement ok
+CREATE TABLE integers(i integer, j integer, k BOOLEAN)
+
+statement error
+CREATE INDEX ON integers(i)
+----
+<REGEX>:.*provide an index name.*
+
+
+statement error
+CREATE INDEX i_index ON integers(i COLLATE "NOCASE")
+----
+<REGEX>:.*Index with collation not supported yet.*
+
+
+statement error
+CREATE INDEX i_index ON integers(i COLLATE "de_DE")
+----
+<REGEX>:.*Index with collation not supported yet.*
+
+
+onlyif duckdb
+statement error
+CREATE INDEX i_index ON integers using blabla(i)
+----
+<REGEX>:.*Unknown index type.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Unknown index type.*
+skipif duckdb
+statement error
+CREATE INDEX i_index ON integers using blabla(i)
+
+
+statement error
+CREATE INDEX i_index ON integers(f)
+----
+<REGEX>:.*does not have a column.*
+
+
+# index on list columns
+statement ok
+create table lists(id int, l int[]);
+
+# serened indexes a list column element by element, as its CREATE INDEX docs say
+statement ok
+create index i_index on lists(l);
+
+# serened built i_index above
+statement error
+create index i_index on lists(id, l);
+----
+db error: ERROR: relation "i_index" already exists
+
+
+# index on constant columns
+# serened built i_index above
+statement error
+create index i_index on integers(('hello'));
+----
+db error: ERROR: relation "i_index" already exists

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -44,8 +43,9 @@ statement ok
 UPDATE integers SET i=i+1
 
 # create an index, this fails because we have outstanding updates
+# serened builds an index while other transactions are open, as its CREATE INDEX docs say
 connection con1
-statement error
+statement ok
 CREATE INDEX i_index ON integers(i)
 
 # con2

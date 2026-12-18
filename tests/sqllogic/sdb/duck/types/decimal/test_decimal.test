@@ -1,0 +1,138 @@
+show-column-names false
+
+# description: Test basic decimals
+
+# default decimal type is (18,3)
+# serened's DECIMAL without a width is DECIMAL(38,10), as its docs say; DuckDB's is DECIMAL(18,3)
+query
+SELECT typeof('0.1'::DECIMAL);
+----
+DECIMAL(38,10)
+
+# test basic string conversions
+# as above, so the text has ten decimals; PostgreSQL's numeric keeps the digits as written
+query
+SELECT '0.1'::DECIMAL::VARCHAR, '922337203685478.758'::DECIMAL::VARCHAR;
+----
+0.1000000000	922337203685478.7580000000
+
+# negative values
+# as above
+query
+SELECT '-0.1'::DECIMAL::VARCHAR, '-922337203685478.758'::DECIMAL::VARCHAR;
+----
+-0.1000000000	-922337203685478.7580000000
+
+# some more difficult string conversions
+# as above
+query
+SELECT '   7   '::DECIMAL::VARCHAR, '9.'::DECIMAL::VARCHAR, '.1'::DECIMAL::VARCHAR;
+----
+7.0000000000	9.0000000000	0.1000000000
+
+# trailing decimals get truncated
+# as above
+query
+SELECT '0.123456789'::DECIMAL::VARCHAR, '-0.123456789'::DECIMAL::VARCHAR;
+----
+0.1234567890	-0.1234567890
+
+# overflow in conversion
+# as above: the value fits the 28 integer digits of DECIMAL(38,10)
+statement ok
+SELECT '9223372036854788.758'::DECIMAL;
+
+# trailing decimals with scale=0
+# serened's VARCHAR is text, so the cast names its column text; PostgreSQL names it varchar
+query
+SELECT '0.1'::DECIMAL(3, 0)::VARCHAR;
+----
+0
+
+# default scale is 0
+# as above
+query
+SELECT '123.4'::DECIMAL(9)::VARCHAR;
+----
+123
+
+# scale = width also works
+# as above
+query
+SELECT '0.1'::DECIMAL(3, 3)::VARCHAR, '-0.1'::DECIMAL(3, 3)::VARCHAR;
+----
+0.100	-0.100
+
+# repeat the same cast many times
+# serened's DECIMAL without a width is DECIMAL(38,10), as its docs say, so the value has ten decimals; PostgreSQL's numeric keeps the digits as written
+query
+select '0.1'::decimal::decimal::decimal;
+----
+0.1000000000
+
+# string casts of various decimal sizes
+# serened's VARCHAR is text, so the cast names its column text; PostgreSQL names it varchar
+query
+select '123.4'::DECIMAL(4,1)::VARCHAR
+----
+123.4
+
+# as above
+query
+select '2.001'::DECIMAL(4,3)::VARCHAR
+----
+2.001
+
+# as above
+query
+select '123456.789'::DECIMAL(9,3)::VARCHAR
+----
+123456.789
+
+# as above
+query
+select '123456789'::DECIMAL(9,0)::VARCHAR
+----
+123456789
+
+# as above
+query
+select '123456789'::DECIMAL(18,3)::VARCHAR
+----
+123456789.000
+
+# as above
+query
+select '1701411834604692317316873037.1588410572'::DECIMAL(38,10)::VARCHAR
+----
+1701411834604692317316873037.1588410572
+
+# as above
+query
+select '0'::DECIMAL(38,10)::VARCHAR
+----
+0.0000000000
+
+# as above
+query
+select '0.00003'::DECIMAL(38,10)::VARCHAR
+----
+0.0000300000
+
+# width/scale out of range
+statement error
+SELECT '0.1'::DECIMAL(40);
+----
+<REGEX>:.*DECIMAL type width must be between 1 and 38.*
+
+
+statement error
+SELECT '0.1'::DECIMAL(1, 2, 3);
+----
+<REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
+
+
+statement error
+SELECT '1'::INTEGER(1000);
+----
+<REGEX>:.*syntax error.*

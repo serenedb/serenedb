@@ -1,18 +1,18 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 531
 
 # SELECT on DATE column with a large negative value results in a 'double free or corruption'
 statement ok
 CREATE TABLE t0(c0 DATE);
 
+# serened words this error as DuckDB does
 statement error
 INSERT INTO t0 VALUES (-10000000);
 ----
-db error: ERROR: column "c0" is of type date but expression is of type integer
-HINT: You will need to rewrite or cast the expression.
+<REGEX>:.*(column "c0" is of type date but expression is of type integer|Unimplemented type for cast \(INTEGER -> DATE\)).*
 
 
+# serened words this error as DuckDB does
 statement error
 SELECT (-10000000)::DATE;
 ----
-db error: ERROR: cannot cast type integer to date
+<REGEX>:.*(cannot cast type integer to date|Unimplemented type for cast \(INTEGER -> DATE\)).*

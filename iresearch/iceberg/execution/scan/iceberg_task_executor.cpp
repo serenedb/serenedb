@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/execution/scan/iceberg_task_executor.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
@@ -52,6 +53,9 @@ struct IcebergTaskReader : public IcebergMultiFileReader {
 	bool Bind(MultiFileOptions &, MultiFileList &, std::vector<LogicalType> &types, std::vector<Identifier> &names,
 	          MultiFileReaderBindData &bind) override {
 		auto &info = function_info->Cast<IcebergTaskScanInfo>();
+		irs::containers::ReserveMore(bind.schema, info.execution->schema.columns.size());
+		irs::containers::ReserveMore(names, info.execution->schema.columns.size());
+		irs::containers::ReserveMore(types, info.execution->schema.columns.size());
 		for (auto &column : info.execution->schema.columns) {
 			types.push_back(column->type);
 			names.emplace_back(column->name);
@@ -109,11 +113,13 @@ IcebergTaskExecutor::IcebergTaskExecutor(ClientContext &context, std::shared_ptr
 	std::vector<LogicalType> types;
 	std::vector<Identifier> names;
 	bind = function.bind(context, bind_input, types, names);
+	irs::containers::ReserveMore(output_columns, column_indexes.size());
 	for (idx_t i = 0; i < column_indexes.size(); i++) {
 		output_columns.push_back(i);
 	}
 	if (row_filter) {
 		std::vector<ColumnIndex> schema_columns;
+		schema_columns.reserve(types.size());
 		for (idx_t i = 0; i < types.size(); i++) {
 			schema_columns.emplace_back(i);
 		}
@@ -148,6 +154,7 @@ IcebergTaskExecutor::IcebergTaskExecutor(ClientContext &context, std::shared_ptr
 			}
 		}
 	}
+	irs::containers::ReserveMore(scan_types, column_indexes.size());
 	for (auto &column : column_indexes) {
 		scan_types.push_back(types[column.GetPrimaryIndex()]);
 	}

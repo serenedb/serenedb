@@ -68,6 +68,8 @@ The new query must return the existing columns first, with the same names and ty
 
 To change the existing columns, drop the view and create it again.
 
+If a view picks up a new column name or type from a table or macro it reads, a successful replacement keeps that name or type after a restart.
+
 ## Give access through a view
 
 A view can give a role some rows or columns of a table. Grant `SELECT` on the view and nothing on the table:

@@ -33,6 +33,7 @@
 #include <iresearch/formats/column/hot_column_reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -42,7 +43,7 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <tuple>
+#include <iterator>
 #include <utility>
 
 #include "catalog/transaction.h"
@@ -926,7 +927,7 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     for (size_t j = begin; j <= i; ++j) {
       docs += pieces[j]->Docs();
     }
-    for (; docs > irs::doc_limits::kMaxDocs; ++begin) {
+    for (; docs > irs::kMergeDocsMax; ++begin) {
       docs -= pieces[begin]->Docs();
     }
     if (begin == i) {
@@ -935,7 +936,7 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     auto end = i + 1;
     for (; end != pieces.size() && Adjacent(*pieces[end - 1], *pieces[end]) &&
            Mergeable(*pieces[end]) && PieceTier(pieces[end]->Docs()) <= tier &&
-           docs + pieces[end]->Docs() <= irs::doc_limits::kMaxDocs;
+           docs + pieces[end]->Docs() <= irs::kMergeDocsMax;
          ++end) {
       docs += pieces[end]->Docs();
     }
@@ -1256,41 +1257,47 @@ Store::Replacement Store::PrepareReplace(
   std::vector<std::shared_ptr<StoreEntry>>&& added,
   std::vector<irs::DocMap>&& maps, uint64_t memory_below) const {
   SDB_ASSERT(folded.size() == replaced.size());
+  SDB_ASSERT(absl::c_is_sorted(maps, irs::kBySourceRank));
+  SDB_ASSERT(absl::c_none_of(maps, [](const irs::DocMap& map) {
+    return map.rank_begin == map.rank_end;
+  }));
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
-  SDB_ASSERT(absl::c_none_of(replacement.maps, [](const irs::DocMap& map) {
-    return map.rank_begin == map.rank_end;
-  }));
-  absl::c_sort(replacement.maps,
-               [](const irs::DocMap& lhs, const irs::DocMap& rhs) {
-                 return std::tie(lhs.source, lhs.rank_begin) <
-                        std::tie(rhs.source, rhs.rank_begin);
-               });
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
   EntryIds ids{replaced.begin(), replaced.end()};
-  irs::containers::ReserveMore(ids, replacement.maps.size());
-  for (const auto& map : replacement.maps) {
-    ids.push_back(map.source);
-  }
+  std::vector<std::span<const irs::DocMap>> by_source;
+  irs::ForEachSourceMaps(
+    replacement.maps, [&](std::span<const irs::DocMap> source_maps) {
+      ids.push_back(source_maps.front().source);
+      by_source.push_back(source_maps);
+    });
+  const auto maps_of = [&](uint64_t source) {
+    const auto it = absl::c_lower_bound(
+      by_source, source, [](std::span<const irs::DocMap> maps, uint64_t id) {
+        return maps.front().source < id;
+      });
+    return it != by_source.end() && it->front().source == source
+             ? *it
+             : std::span<const irs::DocMap>{};
+  };
   const EntryPositions positions{state.entries, std::move(ids)};
   Mapped carried;
   const auto to_carried =
     [&](const irs::DocMap& map) -> irs::DocumentMaskBuilder& {
     return carried[map.target];
   };
-  irs::ForEachSourceMaps(
-    replacement.maps, [&](std::span<const irs::DocMap> source_maps) {
-      const auto* source = positions.Find(source_maps.front().source);
-      if (!source) {
-        for (const auto& map : source_maps) {
-          irs::AddTargets(map, carried[map.target]);
-        }
-      } else if (source->deleted) {
-        irs::MapDocs(source_maps, *source->deleted, to_carried);
+  for (const auto source_maps : by_source) {
+    const auto* source = positions.Find(source_maps.front().source);
+    if (!source) {
+      for (const auto& map : source_maps) {
+        irs::AddTargets(map, carried[map.target]);
       }
-    });
+    } else if (source->deleted) {
+      irs::MapDocs(source_maps, *source->deleted, to_carried);
+    }
+  }
   irs::containers::FlatHashMap<uint64_t, std::vector<irs::FieldPatch>>
     carried_patches;
   irs::containers::FlatHashMap<
@@ -1306,7 +1313,7 @@ Store::Replacement Store::PrepareReplace(
     if (!source->piece) {
       delta.drop.push_back(replaced[r]);
     }
-    const auto source_maps = irs::MapsOf(replacement.maps, replaced[r]);
+    const auto source_maps = maps_of(replaced[r]);
     for (const auto& [field, patch] : source->patches
                                         ? source->patches->Fields()
                                         : std::span<const irs::FieldPatch>{}) {
@@ -1394,11 +1401,14 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
       at = std::min(at, i);
     }
   }
-  for (const auto& map : replacement.maps) {
-    if (const auto it = sources.find(map.source); it != sources.end()) {
-      it->second.maps.push_back(map);
-    }
-  }
+  irs::ForEachSourceMaps(
+    replacement.maps, [&](std::span<irs::DocMap> source_maps) {
+      if (const auto it = sources.find(source_maps.front().source);
+          it != sources.end()) {
+        it->second.maps.assign(std::make_move_iterator(source_maps.begin()),
+                               std::make_move_iterator(source_maps.end()));
+      }
+    });
   for (auto& [id, source] : sources) {
     moved->insert_or_assign(
       id, std::make_shared<const MovedSegment>(std::move(source)));

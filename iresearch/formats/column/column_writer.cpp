@@ -101,14 +101,6 @@ duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
   return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
 }
 
-uint64_t AllocatedBytes(std::span<const WriteChunk> chunks) noexcept {
-  uint64_t bytes = 0;
-  for (const auto& chunk : chunks) {
-    bytes += chunk.data.GetAllocationSize();
-  }
-  return bytes;
-}
-
 struct SharedBlock {
   uint64_t offset = 0;
   uint64_t size = 0;
@@ -541,12 +533,11 @@ void ColumnWriter::SealColumn(
   SealValidity(rows, meta.validity);
 }
 
-bool StagingBudget::Grow(std::span<const WriteChunk> staged) {
-  if (!_memory || staged.empty()) {
+bool StagingBudget::Grow(uint64_t staged_bytes, uint64_t chunks) {
+  if (!_memory || chunks == 0) {
     return true;
   }
-  const auto bytes = AllocatedBytes(staged);
-  const auto next = bytes + bytes / staged.size();
+  const auto next = staged_bytes + staged_bytes / chunks;
   if (next <= _admitted + _extra) {
     return true;
   }
@@ -558,13 +549,12 @@ bool StagingBudget::Grow(std::span<const WriteChunk> staged) {
   return true;
 }
 
-void StagingBudget::Sealed(std::span<const WriteChunk> staged,
-                           uint64_t rows) noexcept {
+void StagingBudget::Sealed(uint64_t staged_bytes, uint64_t rows) noexcept {
   if (!_memory) {
     return;
   }
   SDB_ASSERT(rows != 0);
-  _row_bytes->store(math::DivCeil64(AllocatedBytes(staged), rows),
+  _row_bytes->store(math::DivCeil64(staged_bytes, rows),
                     std::memory_order_relaxed);
   if (_extra != 0) {
     _memory->Release(std::exchange(_extra, 0));
@@ -626,6 +616,7 @@ void ColumnWriter::Reorder(std::span<const uint32_t> new2old) {
   auto caches = std::exchange(_staged_caches, {});
   const auto chunks = std::exchange(_staged_chunks, 0);
   _staged_rows = 0;
+  _full_chunk_bytes = 0;
   duckdb::Vector all{_type, rows};
   duckdb::idx_t at = 0;
   for (duckdb::idx_t c = 0; c != chunks; ++c) {
@@ -660,7 +651,7 @@ WriteChunk& ColumnWriter::OpenChunk() {
       _staged[_staged_chunks - 1].count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
     return _staged[_staged_chunks - 1];
   }
-  if (!_deferred && !_budget.Grow(Staged())) {
+  if (!_deferred && !_budget.Grow(StagedBytes(), _staged_chunks)) {
     SealRowGroup();
   }
   SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
@@ -693,6 +684,7 @@ void ColumnWriter::Stage(uint64_t count, Fill&& fill) {
     back.count += take;
     if (back.count == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
       DropAllValidMask(back);
+      _full_chunk_bytes += back.data.GetAllocationSize();
       for (auto& ingest : _ingest) {
         if (ingest) {
           ingest->CheckDistinct();
@@ -1111,7 +1103,7 @@ void ColumnWriter::SealRowGroup() {
   if (_staged_rows == 0) {
     return;
   }
-  _budget.Sealed(Staged(), _staged_rows);
+  _budget.Sealed(StagedBytes(), _staged_rows);
   std::span<WriteChunk> chunks{_staged.data(), _staged_chunks};
   DropAllValidMask(chunks.back());
   if (_options.distinct != DistinctStats::None) {
@@ -1149,6 +1141,7 @@ void ColumnWriter::SealRowGroup() {
   }
   _staged_chunks = 0;
   _staged_rows = 0;
+  _full_chunk_bytes = 0;
   OpenRowGroup();
 }
 
@@ -1174,7 +1167,13 @@ std::vector<WriteChunk> ColumnWriter::Snapshot(uint64_t rows) const {
 }
 
 size_t ColumnWriter::StagedBytes() const noexcept {
-  return AllocatedBytes(Staged());
+  if (_staged_chunks == 0) {
+    return 0;
+  }
+  const auto& last = _staged[_staged_chunks - 1];
+  return _full_chunk_bytes + (last.count < duckdb::idx_t{STANDARD_VECTOR_SIZE}
+                                ? last.data.GetAllocationSize()
+                                : 0);
 }
 
 void ColumnWriter::SetDistinct(

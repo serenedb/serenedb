@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <tuple>
 #include <vector>
 
 #include "iresearch/index/document_mask.hpp"
@@ -89,14 +90,20 @@ class DocRemovalBuilder {
   size_t _last = 0;
 };
 
-template<typename Visit>
-void ForEachSourceMaps(std::span<const DocMap> maps, Visit&& visit) {
-  for (size_t first = 0; first != maps.size();) {
+inline constexpr auto kBySourceRank = [](const DocMap& lhs,
+                                         const DocMap& rhs) noexcept {
+  return std::tie(lhs.source, lhs.rank_begin) <
+         std::tie(rhs.source, rhs.rank_begin);
+};
+
+void ForEachSourceMaps(auto&& maps, auto&& visit) {
+  const std::span all{maps};
+  for (size_t first = 0; first != all.size();) {
     auto end = first + 1;
-    while (end != maps.size() && maps[end].source == maps[first].source) {
+    while (end != all.size() && all[end].source == all[first].source) {
       ++end;
     }
-    visit(maps.subspan(first, end - first));
+    visit(all.subspan(first, end - first));
     first = end;
   }
 }

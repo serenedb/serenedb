@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/index/merge/merge_order.hpp>
+
 namespace sdb::search {
 
 auto CompactionClaims::Claim::operator=(Claim&& other) noexcept -> Claim& {
@@ -112,7 +114,7 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
   candidates.erase(absl::c_find_if(candidates,
                                    [&](const irs::SegmentView* candidate) {
                                      docs += candidate->LiveDocs();
-                                     return docs > irs::doc_limits::kMaxDocs;
+                                     return docs > irs::kMergeDocsMax;
                                    }),
                    candidates.end());
   if (candidates.size() > inputs_max) {

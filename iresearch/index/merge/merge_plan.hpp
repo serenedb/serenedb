@@ -123,9 +123,6 @@ class MergeUnitItem final : public MergeItem {
   bool _failed = false;
 };
 
-inline constexpr uint64_t kMergeDocsMax =
-  doc_limits::eof() - doc_limits::min() - (uint64_t{1} << 16);
-
 struct MergedMember {
   IndexFeatures features = IndexFeatures::None;
   bytes_view single;

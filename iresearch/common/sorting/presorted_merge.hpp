@@ -26,9 +26,11 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/vector.hpp"
+#include <span>
 #include <vector>
 #include "iresearch/function/create_sort_key.hpp"
+
+#include <absl/container/fixed_array.h>
 
 namespace duckdb {
 
@@ -57,12 +59,13 @@ class PresortedKeyEncoder {
 public:
 	PresortedKeyEncoder(const std::vector<LogicalType> &types, const std::vector<OrderModifiers> &modifiers);
 
-	std::unique_ptr<Vector> Load(PresortedMergeReader &reader, idx_t begin, idx_t count);
-	std::string Encode(PresortedMergeReader &reader, idx_t row);
+	void Load(PresortedMergeReader &reader, idx_t begin, idx_t count, DataChunk &keys);
+	string_t Encode(PresortedMergeReader &reader, idx_t row);
 
 private:
 	const std::vector<OrderModifiers> &modifiers;
 	DataChunk chunk;
+	DataChunk row_key;
 };
 
 struct PresortedKeyRow {
@@ -85,7 +88,7 @@ struct PresortedCursor {
 	idx_t next;
 	idx_t end;
 	std::unique_ptr<PresortedMergeReader> reader;
-	std::unique_ptr<Vector> keys;
+	DataChunk keys;
 	const string_t *data = nullptr;
 	idx_t window_begin = 0;
 	idx_t size = 0;
@@ -105,7 +108,8 @@ struct PresortedCursor {
 
 class PresortedMergeState {
 public:
-	PresortedMergeState(std::vector<PresortedCursor> cursors, const std::vector<LogicalType> &types,
+	PresortedMergeState(std::span<const std::shared_ptr<PresortedMergeInput>> inputs, std::span<const idx_t> begins,
+	                    std::span<const idx_t> ends, const std::vector<LogicalType> &types,
 	                    const std::vector<OrderModifiers> &modifiers);
 
 	bool Done() const {
@@ -121,7 +125,7 @@ private:
 	idx_t RunnerUp() const;
 	idx_t RunEnd(PresortedCursor &cursor, idx_t rival);
 
-	std::vector<PresortedCursor> cursors;
+	absl::FixedArray<PresortedCursor> cursors;
 	PresortedKeyEncoder encoder;
 	LoserTree<> tree;
 	idx_t last = 0;

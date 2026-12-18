@@ -132,9 +132,9 @@ class StagingBudget {
                 uint64_t admitted) noexcept
     : _memory{&memory}, _row_bytes{&row_bytes}, _admitted{admitted} {}
 
-  [[nodiscard]] bool Grow(std::span<const WriteChunk> staged);
+  [[nodiscard]] bool Grow(uint64_t staged_bytes, uint64_t chunks);
 
-  void Sealed(std::span<const WriteChunk> staged, uint64_t rows) noexcept;
+  void Sealed(uint64_t staged_bytes, uint64_t rows) noexcept;
 
  private:
   MergeMemory* _memory = nullptr;
@@ -287,6 +287,7 @@ class ColumnWriter final {
   std::unique_ptr<duckdb::Vector> _null_pad;
   duckdb::idx_t _staged_chunks = 0;
   uint64_t _staged_rows = 0;
+  uint64_t _full_chunk_bytes = 0;
   uint64_t _row_start = 0;
   uint64_t _rg_rows = 0;
   const ReadContext* _shared_source = nullptr;

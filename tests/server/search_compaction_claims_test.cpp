@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -30,6 +31,7 @@
 #include <limits>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "search/compaction_claims.h"
 #include "search_test_utils.h"
@@ -105,6 +107,19 @@ TEST_F(CompactionClaimsTest, AClaimTakesAtMostTheInputsMax) {
   EXPECT_EQ(3, _dir.Merge(claim.Segments()));
   EXPECT_EQ(3, _dir.Read().size());
   EXPECT_EQ(5, _dir.Read().LiveDocs());
+}
+
+TEST_F(CompactionClaimsTest, AClaimStaysWithinTheDocsAMergeTakes) {
+  const ::tests::EmptySegment most{
+    static_cast<irs::doc_id_t>(irs::kMergeDocsMax - 1)};
+  const ::tests::EmptySegment one{1};
+  const ::tests::EmptySegment past{1};
+  const std::vector<irs::SegmentView> segments{most, one, past};
+  const auto claim = _claims.Select(BudgetedPolicy(segments.size()), segments,
+                                    std::numeric_limits<size_t>::max());
+  ASSERT_EQ(2, claim.Segments().size());
+  EXPECT_EQ(&segments[0], claim.Segments()[0]);
+  EXPECT_EQ(&segments[1], claim.Segments()[1]);
 }
 
 TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {

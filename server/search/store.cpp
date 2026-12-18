@@ -612,6 +612,7 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
   std::vector<std::shared_ptr<StoreEntry>> added, std::vector<irs::DocMap> maps,
   uint64_t memory_below, bool logged) {
   SDB_ASSERT(!_read_only);
+  absl::c_sort(maps, irs::kBySourceRank);
   std::optional<Store::Replacement> prepared;
   std::shared_ptr<const StoreVersion> published;
   catalog::Transactions::Get().CommitStorage(
@@ -661,7 +662,7 @@ bool Store::WriteOutLocked() {
   uint64_t docs = 0;
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
-    if (docs > irs::doc_limits::kMaxDocs ||
+    if (docs > irs::kMergeDocsMax ||
         (!_sort.empty() && i == irs::kSortedMergeInputsMax)) {
       SDB_ASSERT(i != 0);
       memory.end = pieces[i]->first;

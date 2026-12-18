@@ -301,7 +301,13 @@ FROM (
     ) AS w,
     quantile_cont(v, [0.25, 0.5, 0.75]) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 300 PRECEDING AND CURRENT ROW) AS l,
     median(s) FILTER (WHERE i % 4 <> 1) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 300 PRECEDING AND CURRENT ROW) AS m,
-    quantile_disc(s, [0.2, 0.8]) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 300 PRECEDING AND CURRENT ROW) AS sl
+    quantile_disc(s, [0.2, 0.8]) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 300 PRECEDING AND CURRENT ROW) AS sl,
+    quantile_disc(v, 0.6) OVER (
+      ORDER BY i ROWS BETWEEN (i * 7919) % 300 PRECEDING AND 10 FOLLOWING EXCLUDE TIES
+    ) AS t,
+    mad(d) OVER (
+      ORDER BY i ROWS BETWEEN (i * 7919) % 300 PRECEDING AND 10 FOLLOWING EXCLUDE GROUP
+    ) AS g
   FROM wq
 ) w
 JOIN (
@@ -316,10 +322,16 @@ JOIN (
       SELECT median(b.s) FROM wq b
       WHERE b.i BETWEEN a.i - (a.i * 7919) % 300 AND a.i AND b.i % 4 <> 1
     ) AS qm,
-    (SELECT quantile_disc(b.s, [0.2, 0.8]) FROM wq b WHERE b.i BETWEEN a.i - (a.i * 7919) % 300 AND a.i) AS qsl
+    (SELECT quantile_disc(b.s, [0.2, 0.8]) FROM wq b WHERE b.i BETWEEN a.i - (a.i * 7919) % 300 AND a.i) AS qsl,
+    (SELECT quantile_disc(b.v, 0.6) FROM wq b WHERE b.i BETWEEN a.i - (a.i * 7919) % 300 AND a.i + 10) AS qt,
+    (
+      SELECT mad(b.d) FROM wq b
+      WHERE b.i BETWEEN a.i - (a.i * 7919) % 300 AND a.i + 10 AND b.i <> a.i
+    ) AS qg
   FROM wq a
 ) q USING (i)
-WHERE w IS DISTINCT FROM q OR l IS DISTINCT FROM ql OR m IS DISTINCT FROM qm OR sl IS DISTINCT FROM qsl;
+WHERE w IS DISTINCT FROM q OR l IS DISTINCT FROM ql OR m IS DISTINCT FROM qm OR sl IS DISTINCT FROM qsl
+  OR t IS DISTINCT FROM qt OR g IS DISTINCT FROM qg;
 ----
 mismatches
 0
@@ -403,6 +415,63 @@ mismatches
 
 
 statement ok
+CREATE TABLE wr AS
+SELECT
+  i,
+  p,
+  CASE WHEN i % 97 = 5 THEN NULL ELSE (i * 3) // 4 + (i // 1000) * 500 END AS k
+FROM wq;
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    count(*) OVER (
+      ORDER BY k RANGE BETWEEN (i * 7919) % 300 PRECEDING AND (i * 104729) % 200 FOLLOWING
+    ) AS n,
+    median(k) OVER (
+      ORDER BY k RANGE BETWEEN (i * 7919) % 300 PRECEDING AND (i * 104729) % 200 FOLLOWING
+    ) AS m,
+    count(*) OVER (
+      PARTITION BY p ORDER BY k DESC RANGE BETWEEN 9 PRECEDING AND 3 PRECEDING
+    ) AS b,
+    count(*) OVER (
+      PARTITION BY p ORDER BY k RANGE BETWEEN 2 FOLLOWING AND 2 + (i * 7919) % 300 FOLLOWING
+    ) AS f
+  FROM wr
+) w
+JOIN (
+  SELECT
+    a.i,
+    (
+      SELECT count(*) FROM wr b
+      WHERE b.k BETWEEN a.k - (a.i * 7919) % 300 AND a.k + (a.i * 104729) % 200
+        OR (a.k IS NULL AND b.k IS NULL)
+    ) AS qn,
+    (
+      SELECT median(b.k) FROM wr b
+      WHERE b.k BETWEEN a.k - (a.i * 7919) % 300 AND a.k + (a.i * 104729) % 200
+    ) AS qm,
+    (
+      SELECT count(*) FROM wr b
+      WHERE b.p = a.p AND (b.k BETWEEN a.k + 3 AND a.k + 9 OR (a.k IS NULL AND b.k IS NULL))
+    ) AS qb,
+    (
+      SELECT count(*) FROM wr b
+      WHERE b.p = a.p
+        AND (b.k BETWEEN a.k + 2 AND a.k + 2 + (a.i * 7919) % 300 OR (a.k IS NULL AND b.k IS NULL))
+    ) AS qf
+  FROM wr a
+) q USING (i)
+WHERE n IS DISTINCT FROM qn OR m IS DISTINCT FROM qm OR b IS DISTINCT FROM qb OR f IS DISTINCT FROM qf;
+----
+mismatches
+0
+
+
+statement ok
 SET debug_force_external = true;
 
 
@@ -447,20 +516,86 @@ SELECT count(*) AS mismatches
 FROM (
   SELECT
     i,
-    quantile_disc(v, 0.3) OVER (ORDER BY i RANGE BETWEEN 20 PRECEDING AND CURRENT ROW) AS w,
-    median(s) FILTER (WHERE i % 4 <> 1) OVER (ORDER BY i RANGE BETWEEN 20 PRECEDING AND CURRENT ROW) AS m,
-    mad(d) OVER (ORDER BY i RANGE BETWEEN 20 PRECEDING AND CURRENT ROW) AS a
+    quantile_disc(v, 0.3) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 50 PRECEDING AND CURRENT ROW) AS w,
+    median(s) FILTER (WHERE i % 4 <> 1) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 50 PRECEDING AND CURRENT ROW) AS m,
+    mad(d) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 50 PRECEDING AND CURRENT ROW) AS a
   FROM wl
+) w
+LEFT JOIN (
+  SELECT
+    a.i,
+    quantile_disc(b.v, 0.3) AS q,
+    median(b.s) FILTER (WHERE b.i % 4 <> 1) AS qm,
+    mad(b.d) AS qa
+  FROM wl a
+  JOIN range(50) o(k) ON o.k <= (a.i * 7919) % 50
+  JOIN wl b ON b.i = a.i - o.k
+  GROUP BY a.i
+) q USING (i)
+WHERE w IS DISTINCT FROM q OR m IS DISTINCT FROM qm OR a IS DISTINCT FROM qa;
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    quantile_disc(v, 0.3) OVER (
+      ORDER BY i ROWS BETWEEN CASE WHEN i < 50000 THEN (i * 7919) % 50 ELSE 40 END PRECEDING AND CURRENT ROW
+    ) AS w,
+    mad(d) OVER (
+      ORDER BY i ROWS BETWEEN CASE WHEN i < 50000 THEN (i * 7919) % 50 ELSE 40 END PRECEDING AND CURRENT ROW
+    ) AS a
+  FROM wl
+) w
+LEFT JOIN (
+  SELECT
+    a.i,
+    quantile_disc(b.v, 0.3) AS q,
+    mad(b.d) AS qa
+  FROM wl a
+  JOIN range(50) o(k) ON o.k <= CASE WHEN a.i < 50000 THEN (a.i * 7919) % 50 ELSE 40 END
+  JOIN wl b ON b.i = a.i - o.k
+  GROUP BY a.i
+) q USING (i)
+WHERE w IS DISTINCT FROM q OR a IS DISTINCT FROM qa;
+----
+mismatches
+0
+
+
+statement ok
+CREATE TABLE ww AS
+SELECT
+  i,
+  CASE WHEN i % 7 = 3 THEN NULL ELSE (i * 7919) % 300007 END AS v,
+  'value-' || lpad(((i * 7919) % 300007)::VARCHAR, 12, '0') AS s
+FROM range(300000) r(i);
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    quantile_disc(v, 0.3) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS w,
+    mad(v) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS a,
+    median(s) OVER (ORDER BY i ROWS BETWEEN 90000 PRECEDING AND CURRENT ROW) AS m
+  FROM ww
 ) w
 JOIN (
   SELECT
     a.i,
-    (SELECT quantile_disc(b.v, 0.3) FROM wl b WHERE b.i BETWEEN a.i - 20 AND a.i) AS q,
-    (SELECT median(b.s) FROM wl b WHERE b.i BETWEEN a.i - 20 AND a.i AND b.i % 4 <> 1) AS qm,
-    (SELECT mad(b.d) FROM wl b WHERE b.i BETWEEN a.i - 20 AND a.i) AS qa
-  FROM wl a
+    (SELECT quantile_disc(b.v, 0.3) FROM ww b WHERE b.i <= a.i) AS q,
+    (SELECT mad(b.v) FROM ww b WHERE b.i <= a.i) AS qa,
+    (SELECT median(b.s) FROM ww b WHERE b.i BETWEEN a.i - 90000 AND a.i) AS qm
+  FROM ww a
+  WHERE a.i % 9973 = 9972
 ) q USING (i)
-WHERE w IS DISTINCT FROM q OR m IS DISTINCT FROM qm OR a IS DISTINCT FROM qa;
+WHERE w IS DISTINCT FROM q OR a IS DISTINCT FROM qa OR m IS DISTINCT FROM qm;
 ----
 mismatches
 0

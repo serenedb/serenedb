@@ -106,7 +106,11 @@ class RankedMultiset {
     }
     _size = count;
     RebuildTree();
-    _staged = {};
+    if (_staged.capacity() > 16 * kBlockCapacity) {
+      _staged = {};
+    } else {
+      _staged.clear();
+    }
   }
 
   T Erase(const T& value) {

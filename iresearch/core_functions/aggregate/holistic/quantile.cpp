@@ -205,34 +205,24 @@ struct QuantileScalarOperation : public QuantileOperation {
 		auto &rmask = FlatVector::ValidityMutable(result);
 
 		const auto &quantile = bind_data.quantiles[0];
-		if (gstate && gstate->HasTree()) {
-			auto &window_state = gstate->GetWindowState();
-			for (idx_t ridx = 0; ridx < count; ++ridx) {
-				const auto &frames = subframes_per_row[ridx];
-				const auto n = window_state.qst->FrameSize(partition, frames);
-				if (!n) {
-					rmask.Set(ridx, false);
-					continue;
-				}
-
-				rdata[ridx] = window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile,
-				                                                                        bind_data.desc);
-			}
-		} else {
-			auto &window_state = state.GetOrCreateWindowState();
-
-			for (idx_t ridx = 0; ridx < count; ++ridx) {
-				const auto &frames = subframes_per_row[ridx];
+		auto &window_state = state.GetOrCreateWindowState();
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree = gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                                DISCRETE ? 1 : 2, window_state.prevs);
+		for (idx_t ridx = 0; ridx < count; ++ridx) {
+			const auto &frames = subframes_per_row[ridx];
+			if (!tree) {
 				window_state.UpdateFrames(partition, data, included, frames);
-				const auto n = window_state.values.Size();
-				if (!n) {
-					rmask.Set(ridx, false);
-					continue;
-				}
-
-				rdata[ridx] = window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile,
-				                                                                        bind_data.desc);
 			}
+			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			if (!n) {
+				rmask.Set(ridx, false);
+				continue;
+			}
+
+			rdata[ridx] = tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile)
+			                   : window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(n, result, quantile,
+			                                                                              bind_data.desc);
 		}
 	}
 };
@@ -379,31 +369,27 @@ struct QuantileListOperation : QuantileOperation {
 		// Result is a constant LIST<RESULT_TYPE> with a fixed length
 		auto &lmask = FlatVector::ValidityMutable(list);
 
-		if (gstate && gstate->HasTree()) {
-			auto &window_state = gstate->GetWindowState();
-			for (idx_t lidx = 0; lidx < count; ++lidx) {
-				const auto &frames = subframes_per_row[lidx];
-				const auto n = window_state.qst->FrameSize(partition, frames);
-				if (!n) {
-					lmask.Set(lidx, false);
-					continue;
-				}
-
-				window_state.template WindowList<CHILD_TYPE, DISCRETE>(data, frames, n, list, lidx, bind_data);
-			}
-		} else {
-			auto &window_state = state.GetOrCreateWindowState();
-			for (idx_t lidx = 0; lidx < count; ++lidx) {
-				const auto &frames = subframes_per_row[lidx];
+		auto &window_state = state.GetOrCreateWindowState();
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree =
+		    gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                  bind_data.quantiles.size() * (DISCRETE ? 1 : 2), window_state.prevs);
+		for (idx_t lidx = 0; lidx < count; ++lidx) {
+			const auto &frames = subframes_per_row[lidx];
+			if (!tree) {
 				window_state.UpdateFrames(partition, data, included, frames);
-				const auto n = window_state.values.Size();
-				if (!n) {
-					lmask.Set(lidx, false);
-					continue;
-				}
-
-				window_state.template WindowList<CHILD_TYPE, DISCRETE>(data, frames, n, list, lidx, bind_data);
 			}
+			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			if (!n) {
+				lmask.Set(lidx, false);
+				continue;
+			}
+
+			WriteQuantileList<CHILD_TYPE>(list, lidx, bind_data, [&](const QuantileValue &quantile, Vector &result) {
+				return tree ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(data, frames, n, result, quantile)
+				            : window_state.template WindowScalar<CHILD_TYPE, DISCRETE>(n, result, quantile,
+				                                                                      bind_data.desc);
+			});
 		}
 	}
 };

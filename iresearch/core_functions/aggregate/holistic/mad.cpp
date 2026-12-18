@@ -189,6 +189,7 @@ static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool ne
 template <typename MEDIAN_TYPE>
 struct MedianAbsoluteDeviationOperation : QuantileOperation {
 	static constexpr idx_t kMaxScannedDeviations = 32;
+	static constexpr idx_t kDeviationSelects = 8;
 
 	template <class T, class STATE>
 	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
@@ -232,9 +233,10 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 		D_ASSERT(bind_data.quantiles.size() == 1);
 		const auto &quantile = bind_data.quantiles[0];
 
-		const auto has_tree = gstate && gstate->HasTree();
-		auto &local_state = state.GetOrCreateWindowState();
-		const auto &window_state = has_tree ? gstate->GetWindowState() : local_state;
+		auto &window_state = state.GetOrCreateWindowState();
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree = gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                                kDeviationSelects, window_state.prevs);
 		std::vector<RESULT_TYPE> deviations;
 		MEDIAN_TYPE med;
 		int64_t hint = 0;
@@ -242,23 +244,22 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 
 		for (idx_t ridx = 0; ridx < count; ++ridx) {
 			const auto &frames = subframes_per_row[ridx];
-			if (!has_tree) {
-				local_state.UpdateFrames(partition, data, included, frames);
+			if (!tree) {
+				window_state.UpdateFrames(partition, data, included, frames);
 			}
-			const auto n =
-			    has_tree ? window_state.qst->FrameRanges(partition, frames, ranges) : window_state.values.Size();
+			const auto n = tree ? tree->FrameRanges(partition, frames, ranges) : window_state.values.Size();
 			if (!n) {
 				rmask.Set(ridx, false);
 				continue;
 			}
 
-			med = window_state.template WindowScalar<MEDIAN_TYPE, false>(data, frames, n, result, quantile,
-			                                                             bind_data.desc);
+			med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(data, frames, n, result, quantile)
+			           : window_state.template WindowScalar<MEDIAN_TYPE, false>(n, result, quantile, bind_data.desc);
 
 			QuantileInterpolator<false> interp(quantile, n, false);
 			MAD mad(med);
 
-			if ((has_tree && n <= kMaxScannedDeviations) || !Value::IsFinite(med)) {
+			if ((tree && n <= kMaxScannedDeviations) || !Value::IsFinite(med)) {
 				deviations.clear();
 				deviations.reserve(n);
 
@@ -286,8 +287,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 				// the median. Reading the lower half in reverse therefore produces two non-decreasing deviation ranges
 				// without materializing or sorting those ranges.
 				const auto select = [&](auto ranks) {
-					if (has_tree) {
-						return window_state.qst->SelectValues(data, ranges, frames.size(), ranks);
+					if (tree) {
+						return tree->SelectValues(data, ranges, frames.size(), ranks);
 					}
 					std::array<INPUT_TYPE, std::tuple_size_v<decltype(ranks)>> values;
 					for (idx_t r = 0; r < values.size(); ++r) {

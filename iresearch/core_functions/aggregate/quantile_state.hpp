@@ -15,11 +15,16 @@
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/ranked_multiset.hpp"
 
+#include <absl/synchronization/mutex.h>
+
 #include <array>
+#include <atomic>
 #include <bit>
 #include <limits>
+#include <memory>
 #include <tuple>
 
 namespace duckdb {
@@ -69,10 +74,108 @@ struct FlattenedQuantileValues : FunctionLocalState {
 	idx_t capacity;
 };
 
-struct QuantileOperation {
-	static constexpr int64_t kMaxIncrementalDrift = 16;
-	static constexpr int64_t kMaxIncrementalSpan = int64_t {1} << 18;
+inline idx_t FrameWidth(const SubFrames &frames) {
+	idx_t width = 0;
+	for (const auto &frame : frames) {
+		width += frame.end - frame.start;
+	}
+	return width;
+}
 
+inline idx_t FrameDifference(const SubFrames &lhs, const SubFrames &rhs) {
+	D_ASSERT(lhs.size() == rhs.size());
+	const auto distance = [](idx_t a, idx_t b) { return a < b ? b - a : a - b; };
+	idx_t difference = 0;
+	for (idx_t f = 0; f < lhs.size(); ++f) {
+		difference += distance(lhs[f].start, rhs[f].start) + distance(lhs[f].end, rhs[f].end);
+	}
+	return difference;
+}
+
+template <typename INPUT_TYPE>
+struct QuantileWindowCosts {
+	static constexpr bool kString = std::is_same_v<INPUT_TYPE, string_t>;
+	static constexpr idx_t kEntryBytes = kString ? 24 : sizeof(INPUT_TYPE);
+	static constexpr idx_t kWideFrame = (idx_t {1} << 17) / kEntryBytes;
+	static constexpr idx_t kWidestFrame = (idx_t {1} << 21) / kEntryBytes;
+	static constexpr idx_t kUpdate = kString ? 4 : 2;
+	static constexpr idx_t kWideUpdate = kString ? 6 : 3;
+	static constexpr idx_t kFill = kString ? 3 : 1;
+	static constexpr idx_t kFillBase = 8;
+	static constexpr idx_t kFrameSelect = 1;
+	static constexpr idx_t kTreeSelect = kString ? 24 : 4;
+	static constexpr idx_t kTreeBuild = 12;
+
+	static bool Refills(const SubFrames &prevs, const SubFrames &frames) {
+		return prevs.empty() || FrameDifference(prevs, frames) * kUpdate > FrameWidth(frames) * kFill + kFillBase;
+	}
+};
+
+template <typename INPUT_TYPE>
+class QuantileWindowTree {
+public:
+	using Tree = QuantileSortTree<INPUT_TYPE>;
+	using Costs = QuantileWindowCosts<INPUT_TYPE>;
+
+	explicit QuantileWindowTree(const idx_t rows_per_task) : rows_per_task(rows_per_task) {
+	}
+
+	const Tree *ForBatch(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
+	                     const SubFrames *frames, const idx_t count, const idx_t selects, const SubFrames &prevs) {
+		auto updating = count * selects * Costs::kFrameSelect;
+		auto previous = &prevs;
+		for (idx_t i = 0; i < count; ++i) {
+			const auto &frame = frames[i];
+			const auto width = FrameWidth(frame);
+			if (width > Costs::kWidestFrame) {
+				return GetOrCreate(aggr_input_data, partition);
+			}
+			if (Costs::Refills(*previous, frame)) {
+				const auto fill = width * Costs::kFill + Costs::kFillBase;
+				updating += i ? fill : fill * count / rows_per_task;
+			} else {
+				updating += FrameDifference(*previous, frame) *
+				            (width > Costs::kWideFrame ? Costs::kWideUpdate : Costs::kUpdate);
+			}
+			previous = &frame;
+		}
+		const auto seen = rows.fetch_add(count, std::memory_order_relaxed) + count;
+		const auto reading = count * selects * Costs::kTreeSelect;
+		if (updating <= reading) {
+			return nullptr;
+		}
+		if (const auto existing = tree.load(std::memory_order_acquire)) {
+			return existing;
+		}
+		const auto excess = updating - reading;
+		if (excesses.fetch_add(excess, std::memory_order_relaxed) + excess < seen * Costs::kTreeBuild) {
+			return nullptr;
+		}
+		return GetOrCreate(aggr_input_data, partition);
+	}
+
+private:
+	const Tree *GetOrCreate(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition) {
+		if (const auto existing = tree.load(std::memory_order_acquire)) {
+			return existing;
+		}
+		absl::MutexLock guard(lock);
+		if (!owned) {
+			owned = std::make_unique<Tree>(aggr_input_data, partition);
+			tree.store(owned.get(), std::memory_order_release);
+		}
+		return owned.get();
+	}
+
+	const idx_t rows_per_task;
+	absl::Mutex lock;
+	std::unique_ptr<Tree> owned ABSL_GUARDED_BY(lock);
+	std::atomic<const Tree *> tree {nullptr};
+	std::atomic<idx_t> rows {0};
+	std::atomic<idx_t> excesses {0};
+};
+
+struct QuantileOperation {
 	template <class STATE>
 	static void Initialize(STATE &state) {
 		new (&state) STATE();
@@ -93,17 +196,10 @@ struct QuantileOperation {
 	                       data_ptr_t g_state) {
 		D_ASSERT(partition.inputs);
 
-		const auto &stats = partition.stats;
-		const auto drift = (stats[0].end - stats[0].begin) + (stats[1].end - stats[1].begin);
-		const auto span = stats[1].end - stats[0].begin;
-		if (drift <= kMaxIncrementalDrift && span <= kMaxIncrementalSpan) {
-			return;
-		}
-
-		//	Build the tree
+		const auto threads = MaxValue<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
+		const auto rows_per_task = MaxValue(partition.count / threads, MinValue<idx_t>(partition.count, STANDARD_VECTOR_SIZE));
 		auto &state = *reinterpret_cast<STATE *>(g_state);
-		auto &window_state = state.GetOrCreateWindowState();
-		window_state.qst = std::make_unique<QuantileSortTree<INPUT_TYPE>>(aggr_input_data, partition);
+		state.window_tree = std::make_unique<QuantileWindowTree<INPUT_TYPE>>(MaxValue<idx_t>(rows_per_task, 1));
 	}
 };
 
@@ -318,9 +414,6 @@ using QuantileWindowValues = typename QuantileWindowValuesOf<T>::Type;
 
 template <typename INPUT_TYPE>
 struct WindowQuantileState {
-	// Windowed Quantile merge sort trees
-	std::unique_ptr<QuantileSortTree<INPUT_TYPE>> qst;
-
 	using IncludedType = QuantileIncluded<INPUT_TYPE>;
 	using CursorType = QuantileCursor<INPUT_TYPE>;
 
@@ -360,7 +453,7 @@ struct WindowQuantileState {
 
 	void UpdateFrames(const WindowPartitionInput &partition, CursorType &data, IncludedType &included,
 	                  const SubFrames &frames) {
-		if (prevs.empty() || prevs.back().end <= frames.front().start || frames.back().end <= prevs.front().start) {
+		if (QuantileWindowCosts<INPUT_TYPE>::Refills(prevs, frames)) {
 			values.Clear();
 			for (const auto &frame : frames) {
 				for (auto i = frame.start; i < frame.end; ++i) {
@@ -381,17 +474,9 @@ struct WindowQuantileState {
 		prevs = frames;
 	}
 
-	bool HasTree() const {
-		return qst.get();
-	}
-
 	template <typename RESULT_TYPE, bool DISCRETE>
-	RESULT_TYPE WindowScalar(CursorType &data, const SubFrames &frames, const idx_t n, Vector &result,
-	                         const QuantileValue &q, const bool desc) const {
+	RESULT_TYPE WindowScalar(const idx_t n, Vector &result, const QuantileValue &q, const bool desc) const {
 		D_ASSERT(n > 0);
-		if (qst) {
-			return qst->template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, q);
-		}
 		D_ASSERT(n == values.Size());
 		QuantileInterpolator<DISCRETE> interp(q, n, false);
 		const auto select = [&](idx_t index) {
@@ -402,29 +487,25 @@ struct WindowQuantileState {
 		dest[1] = interp.CRN == interp.FRN ? dest[0] : select(interp.CRN);
 		return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(dest.data(), result);
 	}
-
-	template <typename CHILD_TYPE, bool DISCRETE>
-	void WindowList(CursorType &data, const SubFrames &frames, const idx_t n, Vector &list, const idx_t lidx,
-	                const QuantileBindData &bind_data) const {
-		D_ASSERT(n > 0);
-		// Result is a constant LIST<CHILD_TYPE> with a fixed length
-		auto ldata = FlatVector::GetDataMutable<list_entry_t>(list);
-		auto &lentry = ldata[lidx];
-		lentry.offset = ListVector::GetListSize(list);
-		lentry.length = bind_data.quantiles.size();
-
-		ListVector::Reserve(list, lentry.offset + lentry.length);
-		ListVector::SetListSize(list, lentry.offset + lentry.length);
-		auto &result = ListVector::GetChildMutable(list);
-		auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
-
-		for (const auto &q : bind_data.order) {
-			const auto &quantile = bind_data.quantiles[q];
-			rdata[lentry.offset + q] =
-			    WindowScalar<CHILD_TYPE, DISCRETE>(data, frames, n, result, quantile, bind_data.desc);
-		}
-	}
 };
+
+template <typename CHILD_TYPE, typename SCALAR>
+void WriteQuantileList(Vector &list, const idx_t lidx, const QuantileBindData &bind_data, SCALAR &&scalar) {
+	// Result is a constant LIST<CHILD_TYPE> with a fixed length
+	auto ldata = FlatVector::GetDataMutable<list_entry_t>(list);
+	auto &lentry = ldata[lidx];
+	lentry.offset = ListVector::GetListSize(list);
+	lentry.length = bind_data.quantiles.size();
+
+	ListVector::Reserve(list, lentry.offset + lentry.length);
+	ListVector::SetListSize(list, lentry.offset + lentry.length);
+	auto &result = ListVector::GetChildMutable(list);
+	auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
+
+	for (const auto &q : bind_data.order) {
+		rdata[lentry.offset + q] = scalar(bind_data.quantiles[q], result);
+	}
+}
 
 //! Regular aggregation buffers the values in the linked list of the ListAggState base,
 //! shared with the "list" aggregate callbacks
@@ -434,22 +515,14 @@ struct QuantileState : ListAggState {
 	using CursorType = QuantileCursor<INPUT_TYPE>;
 
 	// Window Quantile State (only used for window execution)
+	std::unique_ptr<QuantileWindowTree<INPUT_TYPE>> window_tree;
 	std::unique_ptr<WindowQuantileState<INPUT_TYPE>> window_state;
 	std::unique_ptr<CursorType> window_cursor;
 
-	bool HasTree() const {
-		return window_state && window_state->HasTree();
-	}
 	WindowQuantileState<INPUT_TYPE> &GetOrCreateWindowState() {
 		if (!window_state) {
 			window_state = std::make_unique<WindowQuantileState<INPUT_TYPE>>();
 		}
-		return *window_state;
-	}
-	WindowQuantileState<INPUT_TYPE> &GetWindowState() {
-		return *window_state;
-	}
-	const WindowQuantileState<INPUT_TYPE> &GetWindowState() const {
 		return *window_state;
 	}
 
@@ -457,12 +530,6 @@ struct QuantileState : ListAggState {
 		if (!window_cursor) {
 			window_cursor = std::make_unique<CursorType>(partition);
 		}
-		return *window_cursor;
-	}
-	CursorType &GetWindowCursor() {
-		return *window_cursor;
-	}
-	const CursorType &GetWindowCursor() const {
 		return *window_cursor;
 	}
 };

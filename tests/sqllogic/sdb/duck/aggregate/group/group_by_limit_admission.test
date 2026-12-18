@@ -449,6 +449,24 @@ WITH RECURSIVE q(i, m, c) AS (SELECT 0, MAP {1: CASE WHEN range % 2 = 0 THEN INT
 3	1	4096
 
 statement ok
+CREATE TABLE interval_maps AS SELECT MAP {range % 3000: INTERVAL 1 DAY} AS m FROM range(300000)
+
+query
+EXPLAIN SELECT m, count(*) AS c FROM interval_maps GROUP BY m LIMIT 5000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 5000.*
+
+query
+SELECT count(*), sum(c) FROM (SELECT m, count(*) AS c FROM interval_maps GROUP BY m LIMIT 5000) r
+----
+3000	300000
+
+query
+SELECT count(*), bool_and(c = 100) FROM (SELECT m, count(*) AS c FROM interval_maps GROUP BY m LIMIT 2000) r
+----
+2000	true
+
+statement ok
 SET threads = 1
 
 query

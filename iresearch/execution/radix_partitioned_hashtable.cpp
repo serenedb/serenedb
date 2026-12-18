@@ -708,20 +708,6 @@ void RadixPartitionedHashTable::ResetLocalSinkState(ExecutionContext &context, G
 	lstate.ResetForReuse(*this, gstate);
 }
 
-void CopyGroups(GroupedAggregateHashTable &source, GroupedAggregateHashTable &target,
-                const std::vector<LogicalType> &types) {
-	AggregateHTScanState scan_state;
-	source.InitializeScan(scan_state);
-	DataChunk keys;
-	keys.Initialize(Allocator::DefaultAllocator(), types);
-	Vector addresses(LogicalType::POINTER);
-	while (source.ScanGroups(scan_state, keys)) {
-		if (keys.size() != 0) {
-			target.FindOrCreateGroups(keys, addresses);
-		}
-	}
-}
-
 idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix_ht, RadixHTGlobalSinkState &gstate,
                   RadixHTLocalSinkState &lstate, DataChunk &groups) {
 	if (!lstate.lookup_state) {
@@ -741,6 +727,21 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 	if (found == groups.size()) {
 		return found;
 	}
+	bool is_found[STANDARD_VECTOR_SIZE] = {};
+	for (idx_t i = 0; i < found; i++) {
+		is_found[lstate.admitted_sel.get_index(i)] = true;
+	}
+	SelectionVector missing(STANDARD_VECTOR_SIZE);
+	idx_t missing_count = 0;
+	for (idx_t row = 0; row < groups.size(); row++) {
+		if (!is_found[row]) {
+			missing.set_index(missing_count++, row);
+		}
+	}
+	DataChunk candidates;
+	candidates.InitializeEmpty(radix_ht.group_types);
+	candidates.Slice(groups, missing, missing_count);
+	Vector addresses(LogicalType::POINTER);
 	const auto limit = radix_ht.op.group_limit.limit.GetIndex();
 	{
 		const absl::MutexLock guard {gstate.admission_lock};
@@ -749,40 +750,25 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 			    std::make_unique<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
 		}
 		auto &global = *gstate.admitted;
-		if (global.Count() < limit) {
-			bool is_found[STANDARD_VECTOR_SIZE] = {};
-			for (idx_t i = 0; i < found; i++) {
-				is_found[lstate.admitted_sel.get_index(i)] = true;
-			}
-			SelectionVector missing(STANDARD_VECTOR_SIZE);
-			idx_t missing_count = 0;
-			for (idx_t row = 0; row < groups.size(); row++) {
-				if (!is_found[row]) {
-					missing.set_index(missing_count++, row);
-				}
-			}
-			DataChunk candidates;
-			candidates.InitializeEmpty(radix_ht.group_types);
-			Vector addresses(LogicalType::POINTER);
-			if (global.Count() + missing_count <= limit) {
-				candidates.Slice(groups, missing, missing_count);
-				global.FindOrCreateGroups(candidates, addresses);
-			} else {
-				for (idx_t i = 0; i < missing_count && global.Count() < limit; i++) {
-					SelectionVector row(1);
-					row.set_index(0, missing.get_index(i));
-					candidates.Slice(groups, row, 1);
-					global.FindOrCreateGroups(candidates, addresses);
-				}
+		if (global.Count() + missing_count <= limit) {
+			global.FindOrCreateGroups(candidates, addresses);
+		} else {
+			DataChunk candidate;
+			candidate.InitializeEmpty(radix_ht.group_types);
+			for (idx_t i = 0; i < missing_count && global.Count() < limit; i++) {
+				SelectionVector row(1);
+				row.set_index(0, missing.get_index(i));
+				candidate.Slice(groups, row, 1);
+				global.FindOrCreateGroups(candidate, addresses);
 			}
 		}
 		if (global.Count() >= limit) {
 			gstate.full_admitted.store(&global, std::memory_order_release);
 			return global.LookupGroups(groups, *lstate.full_lookup_state, lstate.admitted_sel);
 		}
-		CopyGroups(global, local, radix_ht.group_types);
 	}
-	return local.LookupGroups(groups, *lstate.lookup_state, lstate.admitted_sel);
+	local.FindOrCreateGroups(candidates, addresses);
+	return groups.size();
 }
 
 static idx_t UniqueCountBound(const GroupedAggregateHashTable &ht) {

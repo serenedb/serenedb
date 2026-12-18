@@ -192,7 +192,8 @@ void FailGroup(WriteGroup items, const duckdb::ErrorData& error) {
   }
 }
 
-bool RefreshMapping(RequestContext& ctx, WriteGroup items, const EsBulkInput& input) {
+bool RefreshMapping(RequestContext& ctx, WriteGroup items,
+                    const EsBulkInput& input) {
   const auto index = items.front()->index;
   try {
     connector::EnsureEsMapping(*ctx.Connection().context, index, input);
@@ -345,8 +346,8 @@ yaclib::Task<> ApplyUpdates(RequestContext& ctx, WriteGroup items) {
         batch.emplace(*result, items);
         const auto input = batch->Input();
         if (!input.items.empty()) {
-          result = co_await RunInsert(ctx, input.items, input.limit, input.bytes,
-                                      InsertMode::Replace);
+          result = co_await RunInsert(ctx, input.items, input.limit,
+                                      input.bytes, InsertMode::Replace);
         }
       }
     } catch (const std::exception& ex) {
@@ -366,9 +367,9 @@ yaclib::Task<> ApplyUpdates(RequestContext& ctx, WriteGroup items) {
     }
     const auto& error = result->GetErrorObject();
     const auto code = irs::pg::ToSqlError(error).errcode;
-    if (attempt >= 3 || (code != ERRCODE_UNDEFINED_TABLE &&
-                         code != ERRCODE_UNDEFINED_SCHEMA &&
-                         code != ERRCODE_UNDEFINED_COLUMN)) {
+    if (attempt >= 3 ||
+        (code != ERRCODE_UNDEFINED_TABLE && code != ERRCODE_UNDEFINED_SCHEMA &&
+         code != ERRCODE_UNDEFINED_COLUMN)) {
       FailGroup(items, error);
       co_return {};
     }
@@ -403,7 +404,8 @@ struct PendingWrites {
     deletes.clear();
     remaining = updates;
     while (!remaining.empty()) {
-      const auto count = std::min<size_t>(remaining.size(), STANDARD_VECTOR_SIZE);
+      const auto count =
+        std::min<size_t>(remaining.size(), STANDARD_VECTOR_SIZE);
       co_await ApplyUpdates(ctx, remaining.first(count));
       remaining = remaining.subspan(count);
     }

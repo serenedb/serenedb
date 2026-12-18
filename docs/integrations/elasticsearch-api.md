@@ -103,7 +103,7 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | `PUT /<index>` or first write to a missing index | `CREATE` on the `es` schema, or on the database while `es` does not exist |
 | adding fields to an existing index | ownership of the index's table |
 | creating documents | `INSERT` on the index's table |
-| replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
+| replacing or updating documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
 | deleting documents | `DELETE` and `SELECT` on the index's table |
 | reading documents, searching | `SELECT` on the index's table |
 | `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` | any privilege on the index's table |
@@ -194,6 +194,7 @@ SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
 | `PUT /<index>/_doc/<id>` | add or replace the document under that ID. `POST` works too |
 | `PUT /<index>/_create/<id>` | add a document only if the ID is unused. `POST` works too |
 | `DELETE /<index>/_doc/<id>` | remove one document |
+| `POST /<index>/_update/<id>` | merge fields into one document, optionally creating it if missing |
 | `POST /<index>/_doc` | one document under a generated 20-character ID |
 | `POST /<index>/_bulk` | many documents from NDJSON; `PUT` works too |
 | `POST /_bulk` | write to the index each action names in `_index` |
@@ -225,6 +226,17 @@ A mapped field takes a single JSON value. An array fails with `400 mapper_parsin
 
 `null` leaves the column NULL, and so does an empty string for any type other than `text` and `keyword`.
 
+### Partial updates
+
+Send the fields to change in `doc`. Omitted fields keep their values. A field set to `null` remains in `_source` and has no searchable value.
+
+```bash
+curl -s -u postgres: -X POST 'http://127.0.0.1:9200/articles/_update/1' \
+  -H 'Content-Type: application/json' -d '{"doc":{"draft":false}}'
+```
+
+An unchanged document returns `noop`. Set `detect_noop` to `false` to write the document anyway. A missing ID returns `404 document_missing_exception`. Set `doc_as_upsert` to `true` to create the missing document from `doc`, or supply a separate `upsert` object for the initial document. A newly inserted document returns `201 created`.
+
 ### Bulk requests
 
 ```bash
@@ -243,7 +255,7 @@ EOF
 
 The first write of `draft` adds it to the mapping.
 
-- Follow `index` or `create` with a document line. A `delete` action needs an `_id` and takes just one line. End the last line with a newline.
+- Follow `index` or `create` with a document line. Follow `update` with a partial update request, such as `{"doc":{"draft":false},"doc_as_upsert":true}`. A `delete` action takes just one line. Both `update` and `delete` require an `_id`. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
 - A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates an ID. An empty string fails that item. Unsupported action parameters and missing delete IDs fail the request before any write.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts.
@@ -264,7 +276,7 @@ The first write of `draft` adds it to the mapping.
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
 | `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
 
-`_source` is the document exactly as it was sent. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
+`_source` contains the original document or, after a partial update, the merged document. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
 
 ## Indices in SQL
 
@@ -549,7 +561,7 @@ None of them reflects the real state of the server.
 
 ## What is not supported
 
-- Partial updates, `_update`, `_update_by_query`, `_delete_by_query` and conditional writes.
+- Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Changing an existing field's type or sending `PUT /<index>/_mapping`.
 - `object` and `nested` fields, arrays, other field types, custom analyzers and multi-fields other than `keyword` on `text`.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
@@ -577,6 +589,7 @@ Errors use the Elasticsearch envelope:
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
 | 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist |
+| 404 | `document_missing_exception` | an update without an upsert targets a missing document |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |

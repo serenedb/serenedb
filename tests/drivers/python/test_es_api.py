@@ -829,6 +829,74 @@ def test_es9_update_siblings(client, index):
         {"title": f"book {i}", "year": i + 10} for i in range(size)]
 
 
+@pytest.mark.parametrize("as_bulk", [True, False], ids=["bulk", "single"])
+def test_es9_update_objects(client, fresh_indices, as_bulk):
+    name = fresh_indices("objects")
+    client.indices.create(index=name, mappings={"dynamic": False})
+    client.index(index=name, id="a", document={
+        "owner": {"name": "A", "props": {"x": 1, "y": True}}, "tags": ["old"], "key": 1})
+    changes = {"owner": {"props": {"x": None, "z": 2}}, "tags": ["new"], "key": {"k": 3}}
+    if as_bulk:
+        result = client.bulk(index=name, operations=[{"update": {"_id": "a"}}, {"doc": changes}])
+        assert result["items"][0]["update"]["result"] == "updated"
+    else:
+        assert client.update(index=name, id="a", doc=changes)["result"] == "updated"
+    assert client.get(index=name, id="a")["_source"] == {
+        "owner": {"name": "A", "props": {"x": None, "y": True, "z": 2}},
+        "tags": ["new"], "key": {"k": 3}}
+    assert client.update(index=name, id="a", doc=changes)["result"] == "noop"
+
+
+def test_es9_update_concurrency(client, index):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from elasticsearch import ConflictError
+
+    fields = {"title": "first", "author": "Ann", "year": 1970, "rating": 1.0,
+              "in_print": True, "published": "2020-01-01"}
+    client.index(index=index, id="shared", document={})
+    barrier = Barrier(len(fields), timeout=10)
+
+    def update(key):
+        barrier.wait()
+        try:
+            response = client.update(index=index, id="shared", doc={key: fields[key]})
+        except ConflictError as exc:
+            assert exc.body["error"]["type"] == "version_conflict_engine_exception"
+            return None
+        assert response["result"] == "updated"
+        return key
+
+    with ThreadPoolExecutor(max_workers=len(fields)) as pool:
+        changed = [key for key in pool.map(update, fields) if key is not None]
+    assert changed
+    assert client.get(index=index, id="shared")["_source"] == {
+        key: fields[key] for key in changed}
+
+
+@pytest.mark.parametrize("invalid", [
+    {"doc": []}, {}, {"doc_as_upsert": True}, {"doc": {}, "upsert": 3},
+    {"doc": {}, "detect_noop": 42}, {"unexpected": True},
+])
+def test_es9_update_invalid(client, index, invalid):
+    from elasticsearch import BadRequestError
+
+    client.index(index=index, id="keep", document={"title": "Original"})
+    with pytest.raises(BadRequestError):
+        client.perform_request("POST", f"/{index}/_update/keep", body=invalid,
+                               headers={"content-type": "application/json"})
+    assert client.get(index=index, id="keep")["_source"] == {"title": "Original"}
+
+
+def test_update_reject_script(client, index):
+    from elasticsearch import BadRequestError
+
+    client.index(index=index, id="keep", document={"year": 2025})
+    with pytest.raises(BadRequestError):
+        client.update(index=index, id="keep", script="ctx._source.year++")
+    assert client.get(index=index, id="keep")["_source"] == {"year": 2025}
+
+
 def test_bulk_partial_conflicts(conn, index):
     status, body = _bulk(conn, index,
                          '\n{"index":{"_id":"x"}}\r\n{"year":1}\r\n'

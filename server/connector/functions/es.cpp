@@ -1265,10 +1265,11 @@ void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item,
       item.action = EsAction::Update;
     } else if (key != "index") {
       ThrowMalformedAction(
-        line, absl::StrCat(
-                http ? "expected one of [create, delete, index, update] but found ["
-                     : "expected one of [create, index] but found [",
-                key, "]"));
+        line,
+        absl::StrCat(
+          http ? "expected one of [create, delete, index, update] but found ["
+               : "expected one of [create, index] but found [",
+          key, "]"));
     }
     simdjson::ondemand::object params;
     if (action.value().get_object().get(params) != simdjson::SUCCESS) {
@@ -1541,8 +1542,7 @@ void ApplyMapping(duckdb::ClientContext& context, std::string_view index,
 void EnsureEsMapping(duckdb::ClientContext& context, std::string_view index,
                      const EsBulkInput& input) {
   const auto db = duckdb::DatabaseManager::GetDefaultDatabase(context);
-  const auto key =
-    absl::StrCat(db.GetIdentifierName(), ":", index);
+  const auto key = absl::StrCat(db.GetIdentifierName(), ":", index);
   duckdb::TaskScheduler::BlockingScope blocking;
   context.db->GetSharedObjectCache().GetOrBuild<MappingUpdate>(key, [&] {
     ApplyMapping(context, index, input);

@@ -48,21 +48,32 @@ const JSONNode& ReadObject(JSONTreeParser& parser, std::string_view input) {
   return *node;
 }
 
-bool Merge(const JSONNode& doc, const JSONNode& changes, JSONStringWriter& out, size_t depth) {
+bool Merge(const JSONNode& doc, const JSONNode& changes, JSONStringWriter& out,
+           size_t depth) {
   if (depth > 20) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("update exceeds the maximum object depth"));
+  }
+  irs::containers::FlatHashMap<std::string_view, const JSONNode*> fields;
+  fields.reserve(changes.size);
+  for (const auto& key : changes.Keys()) {
+    fields.emplace(key.GetString(), key.Next());
   }
   bool modified = false;
   out.StartObject();
   for (const auto& key : doc.Keys()) {
     const auto name = key.GetString();
     const auto& value = *key.Next();
-    const auto* change = changes.Get(name);
+    auto it = fields.find(name);
     out.Key(name);
-    if (!change) {
+    if (it == fields.end()) {
       out.Value(value);
-    } else if (value.type == JSONValueType::OBJECT && change->type == JSONValueType::OBJECT) {
+      continue;
+    }
+    const auto* change = it->second;
+    fields.erase(it);
+    if (value.type == JSONValueType::OBJECT &&
+        change->type == JSONValueType::OBJECT) {
       modified |= Merge(value, *change, out, depth + 1);
     } else {
       modified |= !duckdb::JSONEquals(value, *change);
@@ -70,7 +81,7 @@ bool Merge(const JSONNode& doc, const JSONNode& changes, JSONStringWriter& out, 
     }
   }
   for (const auto& key : changes.Keys()) {
-    if (!doc.Get(key.GetString())) {
+    if (fields.contains(key.GetString())) {
       out.Key(key.GetString());
       out.Value(*key.Next());
       modified = true;
@@ -96,7 +107,8 @@ connector::EsResult Update(const JSONNode& request, const JSONNode* source,
                            std::string_view id, JSONStringWriter& writer) {
   for (const auto& key : request.Keys()) {
     const auto name = key.GetString();
-    if (name != "doc" && name != "upsert" && name != "doc_as_upsert" && name != "detect_noop") {
+    if (name != "doc" && name != "upsert" && name != "doc_as_upsert" &&
+        name != "detect_noop") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("unsupported update field [", name, "]"));
     }
@@ -105,8 +117,9 @@ connector::EsResult Update(const JSONNode& request, const JSONNode* source,
   const auto* upsert = request.Get("upsert");
   if (!doc || doc->type != JSONValueType::OBJECT ||
       (upsert && upsert->type != JSONValueType::OBJECT)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("update requires an object in [doc] and, if set, [upsert]"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("update requires an object in [doc] and, if set, [upsert]"));
   }
   const bool use_doc = Flag(request, "doc_as_upsert", false);
   const bool detect = Flag(request, "detect_noop", true);
@@ -118,10 +131,12 @@ connector::EsResult Update(const JSONNode& request, const JSONNode* source,
     writer.Value(use_doc ? *doc : *upsert);
     return connector::EsResult::Created;
   }
-  return Merge(*source, *doc, writer, 0) || !detect ? connector::EsResult::Updated : connector::EsResult::Noop;
+  return Merge(*source, *doc, writer, 0) || !detect
+           ? connector::EsResult::Updated
+           : connector::EsResult::Noop;
 }
 
-}
+}  // namespace
 
 UpdateBatch::UpdateBatch(duckdb::QueryResult& existing,
                          std::span<connector::EsBulkItem*> items) {
@@ -146,9 +161,10 @@ UpdateBatch::UpdateBatch(duckdb::QueryResult& existing,
     writer.Clear();
     try {
       const auto it = found.find(item->id);
-      item->result = Update(ReadObject(request, item->source),
-                            it == found.end() ? nullptr : &ReadObject(previous, it->second),
-                            item->id, writer);
+      item->result =
+        Update(ReadObject(request, item->source),
+               it == found.end() ? nullptr : &ReadObject(previous, it->second),
+               item->id, writer);
     } catch (const irs::SqlException& ex) {
       item->error = std::make_shared<duckdb::ErrorData>(ex);
       continue;
@@ -175,7 +191,8 @@ UpdateBatch::~UpdateBatch() {
 }
 
 connector::EsBulkInput UpdateBatch::Input() {
-  return {_items, _body.data() + _body.size(), _body.size() - simdjson::SIMDJSON_PADDING};
+  return {_items, _body.data() + _body.size(),
+          _body.size() - simdjson::SIMDJSON_PADDING};
 }
 
-}
+}  // namespace sdb::network::http::es

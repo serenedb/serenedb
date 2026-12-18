@@ -27,6 +27,7 @@
 #include "connector/functions/es.h"
 
 namespace duckdb {
+
 class QueryResult;
 }
 
@@ -34,7 +35,8 @@ namespace sdb::network::http::es {
 
 class UpdateBatch {
  public:
-  UpdateBatch(duckdb::QueryResult& existing, std::span<connector::EsBulkItem*> items);
+  UpdateBatch(duckdb::QueryResult& existing,
+              std::span<connector::EsBulkItem*> items);
   ~UpdateBatch();
   UpdateBatch(const UpdateBatch&) = delete;
   UpdateBatch& operator=(const UpdateBatch&) = delete;
@@ -47,4 +49,4 @@ class UpdateBatch {
   std::string _body;
 };
 
-}
+}  // namespace sdb::network::http::es

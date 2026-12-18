@@ -656,6 +656,15 @@ std::unique_ptr<MergeItem> MergePlan::MergeColumn(const MergeUnit& unit) {
     *_col_writer, budget);
 }
 
+uint64_t MergePlan::PrepMemory(size_t unit) const noexcept {
+  const auto& work = _prep_units[unit];
+  if (work.group == kPlanGroup ||
+      _prep_groups[work.group].kind != PrepKind::Order) {
+    return work.memory;
+  }
+  return _key_order->Memory(work.phase, work.index).open;
+}
+
 uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {
   const auto& work = _units[unit];
   if (work.kind != MergeUnitKind::Column) {
@@ -786,7 +795,6 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
           .phase = phase,
           .index = index,
           .cost = order.cost,
-          .memory = _key_order->Memory(phase, index).open,
         });
       }
       ++phase;

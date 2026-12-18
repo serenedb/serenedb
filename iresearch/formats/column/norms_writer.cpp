@@ -98,7 +98,9 @@ void SegmentNormsWriter::Reorder(uint64_t rows,
   SDB_ASSERT(_deferred && !_reordered);
   _reordered = true;
   for (auto& writer : _writers) {
-    writer->PadTo(rows);
+    if (!new2old.empty()) {
+      writer->PadTo(rows);
+    }
     writer->Reorder(new2old, _row_group_size);
   }
 }

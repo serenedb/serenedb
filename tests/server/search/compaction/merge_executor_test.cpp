@@ -527,8 +527,13 @@ TEST_F(EngineMergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
   const auto out = MemoryDir();
   const tests::merge::MergeSession session{4};
   Finished finished;
-  const auto merge = Start(session, doc_map, out);
+  absl::Notification installed;
+  const auto merge = Start(session, doc_map, out, [&] {
+    installed.WaitForNotification();
+    return true;
+  });
   merge->OnFinished(finished.Callback());
+  installed.Notify();
   ASSERT_TRUE(finished.Await());
   EXPECT_NE(std::this_thread::get_id(), finished.thread.load());
   const auto merged = merge->Finish();
@@ -546,8 +551,13 @@ TEST_F(EngineMergeExecutorTest,
   const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
   const tests::merge::MergeSession session{4};
   Finished finished;
-  auto merge = Start(session, doc_map, failing);
+  absl::Notification installed;
+  auto merge = Start(session, doc_map, failing, [&] {
+    installed.WaitForNotification();
+    return true;
+  });
   merge->OnFinished(finished.Callback());
+  installed.Notify();
   ASSERT_TRUE(finished.Await());
   EXPECT_NE(std::this_thread::get_id(), finished.thread.load());
   EXPECT_THROW(std::ignore = merge->Finish(), irs::SqlException);

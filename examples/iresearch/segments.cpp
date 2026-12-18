@@ -103,6 +103,9 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
   merger.Reset(sources);
   duckdb::Connection connection{_directory->Db()};
   auto segment = merger.Flush(*connection.context, irs::NextSegmentId(*_ids));
+  if (!segment) {
+    return 0;
+  }
   absl::c_sort(merged, std::greater<>{});
   for (const auto index : merged) {
     _segments.erase(_segments.begin() + static_cast<ptrdiff_t>(index));

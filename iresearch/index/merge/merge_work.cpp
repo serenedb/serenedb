@@ -398,7 +398,7 @@ std::optional<StageUnit> MergeStages::Pick(MergeFits fits) const {
   }
   if (_prep) {
     if (const auto unit = _prep->Pick(
-          [&](size_t unit) { return fits(_plan.PrepUnits()[unit].memory); })) {
+          [&](size_t unit) { return fits(_plan.PrepMemory(unit)); })) {
       return StageUnit{.stage = MergeStage::Prep, .unit = *unit};
     }
     return std::nullopt;
@@ -450,7 +450,7 @@ uint64_t MergeStages::Memory(StageUnit unit) const noexcept {
     case MergeStage::Setup:
       return 0;
     case MergeStage::Prep:
-      return _plan.PrepUnits()[unit.unit].memory;
+      return _plan.PrepMemory(unit.unit);
     case MergeStage::Work:
       return _plan.UnitMemory(unit.unit);
   }

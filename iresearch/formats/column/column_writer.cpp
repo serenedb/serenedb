@@ -237,14 +237,14 @@ void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   sink.push_back(std::move(m));
 }
 
-}  // namespace
-
 void DropAllValidMask(WriteChunk& chunk) {
   auto& validity = duckdb::FlatVector::ValidityMutable(chunk.data);
   if (validity.CheckAllValid(chunk.count)) {
     validity.Reset();
   }
 }
+
+}  // namespace
 
 WriteContext& ColumnWriter::WriteCtx() const noexcept {
   return _owner->WriteCtx();
@@ -554,8 +554,10 @@ void StagingBudget::Sealed(uint64_t staged_bytes, uint64_t rows) noexcept {
     return;
   }
   SDB_ASSERT(rows != 0);
-  _row_bytes->store(math::DivCeil64(staged_bytes, rows),
-                    std::memory_order_relaxed);
+  if (rows >= STANDARD_VECTOR_SIZE) {
+    _row_bytes->store(math::DivCeil64(staged_bytes, rows),
+                      std::memory_order_relaxed);
+  }
   if (_extra != 0) {
     _memory->Release(std::exchange(_extra, 0));
   }
@@ -671,6 +673,16 @@ WriteChunk& ColumnWriter::OpenChunk() {
   return chunk;
 }
 
+void ColumnWriter::CloseChunk(WriteChunk& chunk) {
+  DropAllValidMask(chunk);
+  _full_chunk_bytes += chunk.data.GetAllocationSize();
+  for (auto& ingest : _ingest) {
+    if (ingest) {
+      ingest->CheckDistinct();
+    }
+  }
+}
+
 template<typename Fill>
 void ColumnWriter::Stage(uint64_t count, Fill&& fill) {
   uint64_t off = 0;
@@ -683,13 +695,7 @@ void ColumnWriter::Stage(uint64_t count, Fill&& fill) {
     fill(back, static_cast<duckdb::idx_t>(off), take);
     back.count += take;
     if (back.count == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
-      DropAllValidMask(back);
-      _full_chunk_bytes += back.data.GetAllocationSize();
-      for (auto& ingest : _ingest) {
-        if (ingest) {
-          ingest->CheckDistinct();
-        }
-      }
+      CloseChunk(back);
     }
     duckdb::FlatVector::SetSize(back.data, back.count);
     _staged_rows += take;
@@ -1167,13 +1173,19 @@ std::vector<WriteChunk> ColumnWriter::Snapshot(uint64_t rows) const {
 }
 
 size_t ColumnWriter::StagedBytes() const noexcept {
-  if (_staged_chunks == 0) {
-    return 0;
+  size_t bytes = _full_chunk_bytes;
+  for (const auto& ingest : _ingest) {
+    if (ingest) {
+      bytes += ingest->Bytes();
+    }
   }
-  const auto& last = _staged[_staged_chunks - 1];
-  return _full_chunk_bytes + (last.count < duckdb::idx_t{STANDARD_VECTOR_SIZE}
-                                ? last.data.GetAllocationSize()
-                                : 0);
+  if (_staged_chunks != 0) {
+    const auto& last = _staged[_staged_chunks - 1];
+    if (last.count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
+      bytes += last.data.GetAllocationSize();
+    }
+  }
+  return bytes;
 }
 
 void ColumnWriter::SetDistinct(

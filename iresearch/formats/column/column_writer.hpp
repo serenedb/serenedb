@@ -52,8 +52,6 @@ namespace irs {
 
 class ColWriter;
 
-void DropAllValidMask(WriteChunk& chunk);
-
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
                     duckdb::Vector& hashes);
@@ -159,12 +157,13 @@ class ColumnWriter final {
 
   template<typename Fill>
   void PushInStaging(uint64_t row, Fill&& fill) {
+    SDB_ASSERT(_ingest.empty());
     PadNullsTo(row);
     auto& back = OpenChunk();
     fill(back.data, back.count);
     ++back.count;
     if (back.count == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
-      DropAllValidMask(back);
+      CloseChunk(back);
     }
     duckdb::FlatVector::SetSize(back.data, back.count);
     ++_staged_rows;
@@ -212,6 +211,7 @@ class ColumnWriter final {
   void AppendList(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendStruct(const duckdb::Vector& vec, duckdb::idx_t count);
   WriteChunk& OpenChunk();
+  void CloseChunk(WriteChunk& chunk);
   bool IngestsList() const noexcept {
     return !_ingest.empty() &&
            _type.InternalType() == duckdb::PhysicalType::LIST;

@@ -169,6 +169,8 @@ class MergePlan {
 
   std::span<const PrepUnit> PrepUnits() const noexcept { return _prep_units; }
 
+  uint64_t PrepMemory(size_t unit) const noexcept;
+
   std::unique_ptr<MergeUnitItem> StartPrepUnit(size_t unit);
 
   std::span<const MergeUnit> Units() const noexcept { return _units; }

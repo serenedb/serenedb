@@ -12,7 +12,13 @@ statement ok
 CREATE TABLE failed_write_out (id BIGINT, v TEXT) WITH (compaction_interval = 0);
 
 statement ok
-INSERT INTO failed_write_out SELECT i, 'v' || i FROM generate_series(1, 5000) g(i);
+INSERT INTO failed_write_out SELECT i, 'v' || i FROM generate_series(1, 2000) g(i);
+
+statement ok
+INSERT INTO failed_write_out SELECT i, 'v' || i FROM generate_series(2001, 4000) g(i);
+
+statement ok
+INSERT INTO failed_write_out SELECT i, 'v' || i FROM generate_series(4001, 5000) g(i);
 
 statement ok
 SET sdb_faults = 'irs::ExecuteMerge';

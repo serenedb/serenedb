@@ -118,7 +118,7 @@ class NormColumnWriter final {
   void Reorder(std::span<const uint32_t> new2old, uint32_t row_group_size);
 
   uint64_t StagedBytes() const noexcept {
-    return _values.size() * sizeof(uint32_t);
+    return _values.capacity() * sizeof(uint32_t);
   }
 
   void OpenRegion(const NormStats& planned);

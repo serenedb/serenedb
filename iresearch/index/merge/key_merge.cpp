@@ -96,6 +96,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
       if (!column.state.ctx) {
         column.state = column.reader->InitScan(
           MergeReadContext(*_cs, _cache, StreamsFrames(column.type)));
+        column.scratch.emplace(column.type);
       }
       SDB_ASSERT(begin >= column.position);
       if (begin > column.position) {
@@ -103,7 +104,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
       }
       const auto stored =
         std::min<uint64_t>(count, column.reader->RowCount() - begin);
-      auto& batch = column.scratch.Reset();
+      auto& batch = column.scratch->Reset();
       column.reader->Scan(column.state, batch, stored);
       column.position = begin + stored;
       if (stored == count) {
@@ -124,18 +125,14 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
  private:
   struct Column {
     explicit Column(const duckdb::LogicalType& type, const ColumnReader* reader)
-      : type{type},
-        reader{reader},
-        scratch{type},
-        probe_scratch{type},
-        value{type, 1} {}
+      : type{type}, reader{reader}, value{type, 1} {}
 
     duckdb::LogicalType type;
     const ColumnReader* reader;
     ColumnReader::ScanState state;
-    ColumnReader::VectorScratch scratch;
+    std::optional<ColumnReader::VectorScratch> scratch;
     ColumnReader::ScanState probe;
-    ColumnReader::VectorScratch probe_scratch;
+    std::optional<ColumnReader::VectorScratch> probe_scratch;
     uint64_t probe_position = 0;
     std::unique_ptr<ColumnReader::PointReader> point;
     ColumnReader::VectorScratch value;
@@ -149,6 +146,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
         ctx->SetCache(_cache);
       }
       column.probe = column.reader->InitScan(std::move(ctx));
+      column.probe_scratch.emplace(column.type);
     } else if (row < column.probe_position) {
       column.probe = column.reader->InitScan(column.probe.ctx);
       column.probe_position = 0;
@@ -156,7 +154,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
     if (row > column.probe_position) {
       column.reader->Skip(column.probe, row - column.probe_position);
     }
-    auto& value = column.probe_scratch.Reset();
+    auto& value = column.probe_scratch->Reset();
     column.reader->Scan(column.probe, value, 1);
     column.probe_position = row + 1;
     out.Reference(value);
@@ -435,10 +433,19 @@ class KeyOrder::ExpandItem final : public MergeItem {
   uint64_t _offset = 0;
 };
 
+uint64_t KeyOrder::CursorBytes(uint64_t rows) const noexcept {
+  if (rows == 0) {
+    return 0;
+  }
+  return std::min<uint64_t>(rows, STANDARD_VECTOR_SIZE) * _cursor_row_bytes +
+         STANDARD_VECTOR_SIZE * _key_row_bytes;
+}
+
 void KeyOrder::PlanParts() {
   const auto& merge = *_merge;
   const auto count = static_cast<size_t>(merge.PartitionCount());
   std::vector<uint64_t> live_in(count);
+  std::vector<uint64_t> memory(count, PartitionBytes());
   for (size_t i = 0; i != _doc_map.size(); ++i) {
     const auto mask = MakeGenericDocsMask(Reader(i));
     for (size_t p = 0; p != count; ++p) {
@@ -448,9 +455,13 @@ void KeyOrder::PlanParts() {
         end - first -
         mask.CountIn(static_cast<doc_id_t>(first + doc_limits::min()),
                      static_cast<doc_id_t>(end + doc_limits::min()));
+      memory[p] += CursorBytes(end - first);
     }
   }
   _parts.resize(count);
+  for (size_t p = 0; p != count; ++p) {
+    _parts[p].memory = memory[p];
+  }
   uint64_t next = 0;
   for (size_t p = 0; p != count; ++p) {
     _parts[p].next = next;
@@ -490,6 +501,13 @@ void KeyOrder::Begin(size_t partitions) {
                    : _key_width + width;
   }
   _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(_key_bytes, docs);
+  const auto out_of_line = [&] -> uint64_t {
+    if (_key_width == duckdb::DConstants::INVALID_INDEX) {
+      return _key_row_bytes;
+    }
+    return _key_width > duckdb::string_t::INLINE_LENGTH ? _key_width : 0;
+  }();
+  _cursor_row_bytes = sizeof(duckdb::string_t) + out_of_line;
   const auto inputs = static_cast<uint32_t>(_doc_map.size());
   const Phase init{
     .kind = PhaseKind::Init,
@@ -525,6 +543,10 @@ void KeyOrder::Begin(size_t partitions) {
   }
   _merge.emplace(_types, _modifiers, std::move(keys));
   _partition.emplace(_merge->BeginPartition(partitions));
+  _expand_bytes = PartitionBytes();
+  for (const auto& input : _doc_map) {
+    _expand_bytes += CursorBytes(input.reader->Docs());
+  }
   const auto parts = static_cast<uint32_t>(std::max<size_t>(partitions, 1));
   _phases = {
     init,
@@ -607,7 +629,10 @@ KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
       };
     }
     case PhaseKind::Expand:
-      return {.open = inputs * STANDARD_VECTOR_SIZE * _key_row_bytes};
+      if (_parts.empty()) {
+        return {.open = _expand_bytes};
+      }
+      return {.open = index < _parts.size() ? _parts[index].memory : 0};
     case PhaseKind::Concat:
     case PhaseKind::Split:
     case PhaseKind::Locate:

@@ -110,7 +110,7 @@ PresortedMergeState::PresortedMergeState(std::span<const std::shared_ptr<Presort
 		cursor->next = begins[i];
 		cursor->end = ends[i];
 		cursor->reader = inputs[i]->CreateReader();
-		InitializeKeys(cursor->keys, STANDARD_VECTOR_SIZE);
+		InitializeKeys(cursor->keys, MinValue<idx_t>(STANDARD_VECTOR_SIZE, ends[i] - begins[i]));
 		++cursor;
 	}
 }

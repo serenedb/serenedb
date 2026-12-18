@@ -552,6 +552,62 @@ TEST_F(SortedMergeTest, PartitionsExpandedOnSeveralThreadsGiveOneOrder) {
   EXPECT_FALSE(OrderKeys(stopped, 4, [] { return false; }));
 }
 
+TEST_F(SortedMergeTest,
+       AnExpandIsChargedOnlyForTheInputsWithRowsInItsPartition) {
+  constexpr size_t kPartitions = 2;
+  constexpr uint64_t kLongRows = 6000;
+  for (int64_t i = 0; i != 6; ++i) {
+    AddSegment(Keys(i, 6, kLongRows));
+  }
+  for (int64_t i = 0; i != 24; ++i) {
+    AddSegment(Keys(i, 24, 100));
+  }
+  const auto all = Snapshot();
+  std::vector<const irs::SegmentView*> long_only;
+  for (const auto* input : all) {
+    if (input->Docs() == kLongRows) {
+      long_only.push_back(input);
+    }
+  }
+  ASSERT_EQ(6, long_only.size());
+  const std::vector<irs::SortKey> spec{{.column = kBigint}};
+  const auto charges = [&](std::span<const irs::SegmentView* const> inputs) {
+    irs::MergeDocMap map;
+    for (const auto* input : inputs) {
+      map.emplace_back(input);
+    }
+    irs::KeyOrder order{map, spec, nullptr};
+    order.Begin(kPartitions);
+    const auto phases = order.Phases();
+    const auto expand = static_cast<size_t>(
+      absl::c_find_if(phases,
+                      [](const irs::KeyOrder::Phase& phase) {
+                        return phase.kind == irs::KeyOrder::PhaseKind::Expand;
+                      }) -
+      phases.begin());
+    EXPECT_LT(expand, phases.size());
+    const auto bound = order.Memory(expand, 0).open;
+    std::vector<uint64_t> charged;
+    for (size_t phase = 0; phase != phases.size(); ++phase) {
+      for (size_t index = 0; index != phases[phase].items; ++index) {
+        if (phase == expand) {
+          charged.push_back(order.Memory(phase, index).open);
+          EXPECT_LE(charged.back(), bound);
+        }
+        const auto item = order.StartItem(phase, index);
+        EXPECT_TRUE(!item || RunSteps(*item, [] { return true; }));
+      }
+    }
+    return charged;
+  };
+  const auto with_short = charges(all);
+  const auto without_short = charges(long_only);
+  ASSERT_EQ(kPartitions, with_short.size());
+  ASSERT_EQ(kPartitions, without_short.size());
+  EXPECT_LT(without_short[0], with_short[0]);
+  EXPECT_EQ(without_short[1], with_short[1]);
+}
+
 TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
   std::mt19937_64 gen{17};
   std::vector<std::vector<int64_t>> keys;

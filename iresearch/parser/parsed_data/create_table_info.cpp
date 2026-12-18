@@ -4,6 +4,7 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -31,7 +32,7 @@ std::unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 		result->partition_keys.push_back(partition->Copy());
 	}
 	for (auto &order : sort_keys) {
-		result->sort_keys.push_back(order->Copy());
+		result->sort_keys.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
 	result->serial_columns = serial_columns;
 	result->row_type_oid = row_type_oid;
@@ -53,7 +54,7 @@ std::string CreateTableInfo::ExtraOptionsToString() const {
 	const bool with_options = !options.empty();
 	return absl::StrCat(partitioned ? " PARTITIONED BY (" : "", absl::StrJoin(partition_keys, ",", ToStringFormatter()),
 	                    partitioned ? ")" : "", sorted ? " SORTED BY (" : "",
-	                    absl::StrJoin(sort_keys, ",", ToStringFormatter()), sorted ? ")" : "",
+	                    absl::StrJoin(sort_keys, ", ", ToStringFormatter()), sorted ? ")" : "",
 	                    with_options ? " WITH (" : "", options_sql, with_options ? ")" : "");
 }
 

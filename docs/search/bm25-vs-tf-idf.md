@@ -1,9 +1,9 @@
 ---
 redirect_from:
     - /docs/cookbook/search/ranking
-title: "BM25 vs TF-IDF: ranking search results"
+title: "BM25 vs TF-IDF: formulas, differences and SQL"
 sidebar_label: BM25 vs TF-IDF
-description: "BM25 and TF-IDF both rank by how often a word occurs and how rare it is. BM25 also caps repeats and adjusts for length. Formulas, examples and SQL."
+description: "BM25 caps repeated words and adjusts for length; TF-IDF does neither. Compare the IDF formulas, a worked example and when to use each."
 sidebar_position: 6
 split: page
 ---
@@ -82,7 +82,7 @@ The BM25 fraction approaches 1 as `tf` grows, so a word never adds more than its
 
 [`TFIDF(tableoid[, with_norms])`](../reference/sql/functions/search/scoring.md#tfidf) takes one: `with_norms` (default `false`) divides the score by `√dl`.
 
-Length normalization needs each row's length, which the index stores only when the column's dictionary sets the `norm` [feature flag](../reference/sql/statements/create-text-search-dictionary/index.md#feature-flags). Without it every row counts as one token long, so neither scorer can tell long rows from short ones. The shared dataset doesn't set `norm`; the example below does.
+Length normalization needs each row's length, which the index stores only when the column's dictionary sets the `norm` [feature flag](../reference/sql/statements/create-text-search-dictionary/index.md#feature-flags). Without it every row counts as one token long, so neither scorer can tell long rows from short ones. The column's average length is still counted from its real values, though, so with `b` above `0` BM25 compares a length of one token with that average, and the score still moves with `b`. The shared dataset doesn't set `norm` and its descriptions average 23.6 words, which is why the [default `BM25`](#bm25-scoring) returns 1.4889598 for "alien" and the BM15 variant, with `b = 0`, returns 0.90565. The example below sets `norm`.
 
 ### Same query, two rankings
 

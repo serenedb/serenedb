@@ -74,6 +74,7 @@ class BlockIndex {
   static constexpr uint8_t kNarrowBounds = 4;
   static constexpr uint8_t kNarrowRuns = 8;
   static constexpr uint32_t kNarrowSpan = std::numeric_limits<uint16_t>::max();
+  static constexpr uint64_t kAlignment = sizeof(uint32_t);
 
   static_assert(std::endian::native == std::endian::little);
 
@@ -86,7 +87,7 @@ class BlockIndex {
   }
 
   static constexpr uint32_t Pad(uint64_t offset) noexcept {
-    return static_cast<uint32_t>(-offset & (sizeof(uint32_t) - 1));
+    return static_cast<uint32_t>(-offset & (kAlignment - 1));
   }
 
   static constexpr uint32_t EndBytes(uint8_t flags) noexcept {

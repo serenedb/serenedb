@@ -45,7 +45,9 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/operator_expression.hpp>
@@ -58,6 +60,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -1458,9 +1461,13 @@ std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
   return data;
 }
 
-}  // namespace
+struct MappingUpdate final : duckdb::ObjectCacheEntry {
+  static constexpr std::string_view ObjectType() { return "es.mapping"; }
+  std::string GetObjectType() final { return std::string{ObjectType()}; }
+  duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
+};
 
-void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
+void ApplyMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
   context.RunFunctionInTransaction([&] {
     const auto& role = duckdb::Role(context);
     duckdb::CatalogEntryRetriever retriever{context, role};
@@ -1522,6 +1529,18 @@ void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
       CreateTextIndex(context, *table, texts,
                       absl::StrCat(table->GetColumns().LogicalColumnCount()));
     }
+  });
+}
+
+}  // namespace
+
+void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
+  const auto db = duckdb::DatabaseManager::GetDefaultDatabase(context);
+  const auto key = absl::StrCat(db.GetIdentifierName(), ":", input.items.front()->index);
+  duckdb::TaskScheduler::BlockingScope blocking;
+  context.db->GetSharedObjectCache().GetOrBuild<MappingUpdate>(key, [&] {
+    ApplyMapping(context, input);
+    return std::make_unique<MappingUpdate>();
   });
 }
 

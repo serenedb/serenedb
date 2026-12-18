@@ -46,7 +46,7 @@ statement ok
 SET debug_physical_table_scan_execution_strategy=DEFAULT
 
 statement ok
-CALL enable_logging('AsyncTaskSchedule')
+CALL enable_logging('AsyncTaskSchedule', storage='memory')
 
 query
 SELECT count(*) FROM integers WHERE i BETWEEN 10000000 AND 20999999

@@ -34,7 +34,7 @@ statement ok
 SET storage_block_prefetch='debug_force_always'
 
 statement ok
-CALL enable_logging('AsyncTaskSchedule')
+CALL enable_logging('AsyncTaskSchedule', storage='memory')
 
 query
 SELECT count(*), sum(i) FROM integers

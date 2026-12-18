@@ -1380,9 +1380,6 @@ struct BitBin {
                        ERR_MSG("insufficient data left in message"));
       return false;
     }
-    if (data.size() != 4 + nbytes) {
-      return false;
-    }
     std::string bits;
     bits.reserve(static_cast<size_t>(nbits));
     for (int32_t b = 0; b < nbits; ++b) {

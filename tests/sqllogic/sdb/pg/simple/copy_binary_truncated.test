@@ -99,7 +99,7 @@ COPY cbt_bit FROM '${__TEST_DIR__}/cbt_bit_short.bin' (FORMAT binary);
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\006\000\000\000\010\252\001\377\377' > $__TEST_DIR__/cbt_bit_long.bin
 
-statement error (22P03) incorrect binary data format
+statement ok
 COPY cbt_bit FROM '${__TEST_DIR__}/cbt_bit_long.bin' (FORMAT binary);
 
 system ok

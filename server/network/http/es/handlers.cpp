@@ -195,17 +195,14 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
     co_await RunInsert(ctx, items, limit, bytes, InsertMode::Insert);
   for (size_t attempt = 0; result->HasError() && attempt < 4; ++attempt) {
     const auto code = irs::pg::ToSqlError(result->GetErrorObject()).errcode;
-    const bool unmapped = code == ERRCODE_UNDEFINED_TABLE ||
-                          code == ERRCODE_UNDEFINED_SCHEMA ||
-                          code == ERRCODE_UNDEFINED_COLUMN;
-    if (!unmapped && code != ERRCODE_T_R_SERIALIZATION_FAILURE) {
+    if (code != ERRCODE_UNDEFINED_TABLE && code != ERRCODE_UNDEFINED_SCHEMA &&
+        code != ERRCODE_UNDEFINED_COLUMN &&
+        code != ERRCODE_T_R_SERIALIZATION_FAILURE) {
       break;
     }
     try {
-      if (unmapped) {
-        connector::EnsureEsMapping(*ctx.Connection().context,
-                                   {items, limit, bytes});
-      }
+      connector::EnsureEsMapping(*ctx.Connection().context,
+                                 {items, limit, bytes});
     } catch (const std::exception& ex) {
       duckdb::ErrorData error{ex};
       const auto failure = irs::pg::ToSqlError(error).errcode;

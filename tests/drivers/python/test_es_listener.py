@@ -21,7 +21,8 @@ def test_es_feeder_listener(tmp_path):
         with psycopg.connect(server.dsn(), autocommit=True) as db:
             db.execute("ALTER ROLE postgres PASSWORD 'local-admin-test'")
             db.execute("CREATE ROLE feeder LOGIN")
-            db.execute("CREATE SCHEMA es AUTHORIZATION feeder")
+            db.execute("CREATE SCHEMA es")
+            db.execute("GRANT USAGE, CREATE ON SCHEMA es TO feeder")
             db.execute("SET hba = 'host postgres feeder 127.0.0.1/32 trust\n"
                        "host all all 127.0.0.1/32 scram-sha-256'")
             normal, trusted = [f"http://127.0.0.1:{port}" for port in server.http_ports]
@@ -44,6 +45,8 @@ def test_es_feeder_listener(tmp_path):
                     assert feeder.delete(index=name, id="1")["result"] == "deleted"
                 assert feeder.indices.delete(index="subjects")["acknowledged"]
                 db.execute("CREATE TABLE es.private_data (_id TEXT PRIMARY KEY, _source TEXT)")
+                assert not anon.indices.exists(index="private_data")
+                db.execute("GRANT SELECT ON es.private_data TO feeder")
                 with pytest.raises(AuthorizationException):
                     anon.indices.delete(index="private_data")
                 db.execute("SET hba = 'host all all 127.0.0.1/32 scram-sha-256'")

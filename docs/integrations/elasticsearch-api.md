@@ -80,7 +80,8 @@ Some clients omit credentials on `HEAD` and `PUT` but send their hostname as the
 
 ```sql
 CREATE ROLE feeder LOGIN;
-CREATE SCHEMA es AUTHORIZATION feeder;
+CREATE SCHEMA es;
+GRANT USAGE, CREATE ON SCHEMA es TO feeder;
 ```
 
 Add a rule before the password rules for the feeder's address, replacing `192.0.2.10` with the source address the server sees. A `trust` rule accepts any password for that role. The same rule applies to PostgreSQL connections, so restrict network access to both ports.

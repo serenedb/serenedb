@@ -20,9 +20,15 @@ class CatalogSearchPath;
 class FileOpener;
 class FileSystem;
 class QueryProfiler;
+class QueryResult;
 class PreparedStatementEntry;
 class RandomEngine;
 class BufferManager;
+
+struct ShellData {
+	std::unique_ptr<QueryResult> last_result;
+	bool last_result_referenced = false;
+};
 
 struct ClientData {
 public:
@@ -55,6 +61,7 @@ public:
 	std::unique_ptr<FileSystem> client_file_system;
 	//! The clients' buffer manager wrapper.
 	std::unique_ptr<BufferManager> client_buffer_manager;
+	std::unique_ptr<ShellData> shell;
 
 public:
 	DUCKDB_API static ClientData &Get(ClientContext &context);

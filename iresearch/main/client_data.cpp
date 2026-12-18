@@ -14,6 +14,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"

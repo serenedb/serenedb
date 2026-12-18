@@ -5,13 +5,13 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/shell/shell_state.hpp"
 #include "iresearch/parser/tableref/column_data_ref.hpp"
-#include "iresearch/shell/shell_renderer.hpp"
+#include "iresearch/shell/shell_state.hpp"
 #ifdef HAVE_LINENOISE
 #include "iresearch/shell/linenoise/history.hpp"
 #endif
@@ -42,33 +42,25 @@ static std::unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) 
 }
 
 std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input) {
-	auto &table_name = input.table_name;
-	if (table_name != "_" || !duckdb_shell::ShellState::GetReference()) {
+	auto &shell = context.client_data->shell;
+	if (input.table_name != "_" || !shell) {
 		return nullptr;
 	}
-	auto &state = duckdb_shell::ShellState::Get();
-	state.last_result_referenced = true;
-	if (!state.last_result) {
+	shell->last_result_referenced = true;
+	if (!shell->last_result) {
 		throw BinderException("Failed to query last result \"_\": no result available");
 	}
-	return std::make_unique<ColumnDataRef>(state.last_result->Collection(), state.last_result->GetNames());
+	return std::make_unique<ColumnDataRef>(shell->last_result->Collection(), shell->last_result->GetNames());
 }
 
 // Runs after the binder has finished. Releases the previous last_result early if it's
 // safe — i.e. the new query doesn't statically reference `_` (the replacement scan
 // would have fired)
 void ShellPostBind(PlannerPassInput &input, BoundStatement &statement) {
-	if (!duckdb_shell::ShellState::GetReference()) {
-		return;
+	auto &shell = input.context.client_data->shell;
+	if (shell && !shell->last_result_referenced) {
+		shell->last_result.reset();
 	}
-	auto &state = duckdb_shell::ShellState::Get();
-	if (!state.conn || !RefersToSameObject(*state.conn->context, input.context)) {
-		return;
-	}
-	if (state.last_result_referenced) {
-		return;
-	}
-	state.last_result.reset();
 }
 
 //===--------------------------------------------------------------------===//

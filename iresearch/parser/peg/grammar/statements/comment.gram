@@ -1,11 +1,12 @@
 CommentStatement <- 'COMMENT' 'ON' CommentOnType CommentTarget 'IS' CommentValue
+CommentDomainStatement <- 'COMMENT' 'ON' 'DOMAIN' CommentTarget 'IS' CommentValue
 CommentRoutineStatement <- 'COMMENT' 'ON' GrantRoutineKind RoutineSignature 'IS' CommentValue
 
 CommentTarget <- DottedIdentifier / CommentStringLiteralIdentifier
 CommentStringLiteralIdentifier <- StringLiteralIdentifier
 
 CommentOnType <-    CommentTable / CommentSequence / CommentMacroTable / CommentMacro /
-                    CommentView / CommentDatabase / CommentIndex / CommentSchema / CommentType / CommentDomain /
+                    CommentView / CommentDatabase / CommentIndex / CommentSchema / CommentType /
                     CommentColumn / CommentRole
 
 CommentTable <- 'TABLE'
@@ -17,7 +18,6 @@ CommentDatabase <- 'DATABASE'
 CommentIndex <- 'INDEX'
 CommentSchema <- 'SCHEMA'
 CommentType <- 'TYPE'
-CommentDomain <- 'DOMAIN'
 CommentColumn <- 'COLUMN'
 CommentRole <- 'ROLE'
 

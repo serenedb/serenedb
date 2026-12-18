@@ -11,6 +11,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/alter_job_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_job_info.hpp"
@@ -232,8 +233,8 @@ static void WriteOwnedEntries(std::string &out, Catalog &catalog, CatalogTransac
 	}
 }
 
-static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTransaction transaction,
-                                catalog_entry_vector_t &entries) {
+static void WriteCatalogEntries(std::string &out, std::string &post_data, Catalog &catalog,
+                                CatalogTransaction transaction, catalog_entry_vector_t &entries) {
 	irs::containers::NodeHashMap<idx_t, QualifiedName> user_types;
 	for (auto &entry : entries) {
 		if (entry.get().type == CatalogType::TYPE_ENTRY && !entry.get().internal) {
@@ -249,6 +250,7 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 			continue;
 		}
 		auto create_info = entry.get().GetInfo(transaction);
+		std::vector<std::unique_ptr<Constraint>> not_valid;
 		if (create_info->type == CatalogType::TABLE_ENTRY) {
 			auto &columns = create_info->Cast<CreateTableInfo>().columns;
 			for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
@@ -259,7 +261,15 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 				}
 			}
 		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
-			PhysicalExport::QualifyUserTypes(create_info->Cast<CreateTypeInfo>().type, user_types, true);
+			auto &type_info = create_info->Cast<CreateTypeInfo>();
+			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
+			if (type_info.domain_info) {
+				auto &constraints = type_info.domain_info->constraints;
+				auto valid_end =
+				    absl::c_stable_partition(constraints, [](const auto &constraint) { return constraint->validated; });
+				std::move(valid_end, constraints.end(), std::back_inserter(not_valid));
+				constraints.erase(valid_end, constraints.end());
+			}
 		} else if (create_info->type == CatalogType::MACRO_ENTRY ||
 		           create_info->type == CatalogType::TABLE_MACRO_ENTRY) {
 			for (auto &macro : create_info->Cast<CreateMacroInfo>().macros) {
@@ -285,6 +295,12 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 			out += create_info->ToString();
 		} catch (const NotImplementedException &) {
 			out += entry.get().ToSQL();
+		}
+		for (auto &constraint : not_valid) {
+			AlterDomainInfo alter(AlterDomainType::ADD_CONSTRAINT,
+			                      AlterEntryData(create_info->GetQualifiedName(), OnEntryNotFound::THROW_EXCEPTION));
+			alter.constraint = std::move(constraint);
+			absl::StrAppend(&post_data, alter.ToString(), "\n");
 		}
 		absl::StrAppend(&out, "\n", setval);
 		WriteComments(out, entry.get());
@@ -513,7 +529,8 @@ SourceResultType PhysicalExport::GetDataInternal(ExecutionContext &context, Data
 
 	// write the schema.sql file
 	std::string schema_sql;
-	WriteCatalogEntries(schema_sql, catalog, transaction, catalog_entries);
+	std::string post_data_sql;
+	WriteCatalogEntries(schema_sql, post_data_sql, catalog, transaction, catalog_entries);
 	WriteStringToFile(fs, schema_sql, fs.JoinPath(info->file_path, "schema.sql"));
 
 	// write the load.sql file
@@ -523,6 +540,7 @@ SourceResultType PhysicalExport::GetDataInternal(ExecutionContext &context, Data
 		auto exported_table_info = exported_tables->data[i].table_data;
 		WriteCopyStatement(fs, load_sql, *info, exported_table_info, exported_tables->data[i].entry);
 	}
+	load_sql += post_data_sql;
 	WriteStringToFile(fs, load_sql, fs.JoinPath(info->file_path, "load.sql"));
 	state.finished = true;
 

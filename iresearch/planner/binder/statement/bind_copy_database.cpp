@@ -5,12 +5,14 @@
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/planner/operator/logical_copy_database.hpp"
 #include "iresearch/execution/operator/persistent/physical_export.hpp"
 #include "iresearch/planner/operator/logical_create_table.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
@@ -39,7 +41,7 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 		if (entry.get().type == CatalogType::JOB_ENTRY || entry.get().type == CatalogType::INDEX_ENTRY) {
 			continue;
 		}
-		auto create_info = entry.get().GetInfo();
+		auto create_info = entry.get().GetInfo(transaction);
 		create_info->permissions = entry.get().permissions;
 		if (create_info->type == CatalogType::TABLE_ENTRY) {
 			auto &columns = create_info->Cast<CreateTableInfo>().columns;
@@ -52,6 +54,20 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 			}
 			RerootTableExpressions(context, create_info->Cast<CreateTableInfo>(), from_database.GetName(),
 			                       target_database_name);
+		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
+			auto &type_info = create_info->Cast<CreateTypeInfo>();
+			if (auto &domain_info = type_info.domain_info) {
+				if (domain_info->base_domain_oid) {
+					type_info.type = LogicalType::UNBOUND(std::make_unique<TypeExpression>(
+					    user_types.at(domain_info->base_domain_oid), std::vector<std::unique_ptr<ParsedExpression>>()));
+				}
+				std::erase_if(domain_info->constraints,
+				              [](const std::unique_ptr<Constraint> &constraint) { return !constraint->validated; });
+				for (auto &constraint : domain_info->constraints) {
+					constraint->oid = 0;
+				}
+			}
+			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
 		}
 		// re-root the entry (keeping its possibly nested schema path) in the target database
 		create_info->SetQualifiedName(create_info->GetQualifiedName().WithCatalog(target_database_name));

@@ -1261,12 +1261,15 @@ void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item,
       item.action = EsAction::Create;
     } else if (http && key == "delete") {
       item.action = EsAction::Delete;
+    } else if (http && key == "update") {
+      item.action = EsAction::Update;
     } else if (key != "index") {
       ThrowMalformedAction(
-        line, absl::StrCat(
-                http ? "expected one of [create, delete, index] but found ["
-                     : "expected one of [create, index] but found [",
-                key, "]"));
+        line,
+        absl::StrCat(
+          http ? "expected one of [create, delete, index, update] but found ["
+               : "expected one of [create, index] but found [",
+          key, "]"));
     }
     simdjson::ondemand::object params;
     if (action.value().get_object().get(params) != simdjson::SUCCESS) {
@@ -1320,7 +1323,7 @@ void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item,
                     ERR_MSG("index is missing"));
   }
   if (item.id.empty() && !item.error) {
-    if (item.action == EsAction::Delete) {
+    if (item.action == EsAction::Delete || item.action == EsAction::Update) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                       ERR_MSG("id is missing"));
     }
@@ -1469,11 +1472,11 @@ struct MappingUpdate final : duckdb::ObjectCacheEntry {
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
 };
 
-void ApplyMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
+void ApplyMapping(duckdb::ClientContext& context, std::string_view index,
+                  const EsBulkInput& input) {
   context.RunFunctionInTransaction([&] {
     const auto& role = duckdb::Role(context);
     duckdb::CatalogEntryRetriever retriever{context, role};
-    const auto index = input.items.front()->index;
     auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, index);
     if (table && !CanExpand(*table)) {
       return;
@@ -1536,13 +1539,13 @@ void ApplyMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
 
 }  // namespace
 
-void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
+void EnsureEsMapping(duckdb::ClientContext& context, std::string_view index,
+                     const EsBulkInput& input) {
   const auto db = duckdb::DatabaseManager::GetDefaultDatabase(context);
-  const auto key =
-    absl::StrCat(db.GetIdentifierName(), ":", input.items.front()->index);
+  const auto key = absl::StrCat(db.GetIdentifierName(), ":", index);
   duckdb::TaskScheduler::BlockingScope blocking;
   context.db->GetSharedObjectCache().GetOrBuild<MappingUpdate>(key, [&] {
-    ApplyMapping(context, input);
+    ApplyMapping(context, index, input);
     return std::make_unique<MappingUpdate>();
   });
 }

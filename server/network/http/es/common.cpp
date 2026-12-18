@@ -58,6 +58,12 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
       return {HttpStatus::NotFound, "index_not_found_exception",
               index.empty() ? std::move(data.errmsg)
                             : absl::StrCat("no such index [", index, "]")};
+    case ERRCODE_NO_DATA_FOUND:
+      return {HttpStatus::NotFound, "document_missing_exception",
+              std::move(data.errmsg)};
+    case ERRCODE_T_R_SERIALIZATION_FAILURE:
+      return {HttpStatus::Conflict, "version_conflict_engine_exception",
+              std::move(data.errmsg)};
     case ERRCODE_DUPLICATE_TABLE:
       return {HttpStatus::BadRequest, "resource_already_exists_exception",
               std::move(data.errmsg)};

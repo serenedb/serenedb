@@ -96,14 +96,13 @@ struct EsBulkInput {
   size_t bytes = 0;
 };
 
+void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input);
+
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);
 std::string GenerateEsDocId();
 
 bool EsBulkIsParallel(size_t body_size) noexcept;
 
-// The inverted index on an ES index's text properties is the relation
-// "<index>$text" ('$' cannot appear in a validated index name); _search
-// queries with match clauses run against it.
 inline constexpr std::string_view kEsTextIndexSuffix = "$text";
 
 }  // namespace sdb::connector

@@ -97,6 +97,23 @@ CREATE TABLE d AS SELECT CASE WHEN i % 11 = 0 THEN NULL ELSE 2000000 - i END AS 
 statement ok
 CREATE TABLE narrow AS SELECT (1000 + i % 100)::INTEGER AS x, 'a string longer than its inline bytes ' || (i % 7) AS s FROM range(2400000) r(i)
 
+query
+EXPLAIN SELECT DISTINCT x FROM narrow ORDER BY x LIMIT 3
+----
+physical_plan	<REGEX>:.*Dynamic Filter \(x ?<= ?\?\).*
+
+query
+EXPLAIN SELECT DISTINCT x FROM narrow ORDER BY x LIMIT 3
+----
+physical_plan	<!REGEX>:.*__internal_compress_integral.*
+
+query I
+SELECT DISTINCT x FROM narrow ORDER BY x LIMIT 3
+----
+1000
+1001
+1002
+
 statement ok
 CREATE TABLE w AS SELECT i // 7 AS a, (1000 + i % 50)::INTEGER AS b FROM range(2000000) r(i)
 

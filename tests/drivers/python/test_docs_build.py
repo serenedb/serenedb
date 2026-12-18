@@ -16,6 +16,27 @@ SERENEDB_BIN = os.environ.get("SDB_DRV_SERENEDB_BIN",
                               str(REPO / "build" / "bin" / "serenedb"))
 
 
+@pytest.mark.parametrize("images", [False, True])
+def test_catalog_claims_keep_statuses_with_images(monkeypatch, tmp_path, images):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    from pg_catalog import claims
+
+    supported = '<img src={require("./images/supported.jpg").default} alt="Supported" width="24" height="24" />' if images else "🟢"
+    stubbed = '<img src={require("./images/stubbed.jpg").default} alt="Stubbed for compatibility" width="24" height="24" />' if images else "🟡"
+    page = tmp_path / "pg-catalog.md"
+    page.write_text(
+        f"## System Tables\n| pg_class | {supported} | Tables |\n"
+        f"## System Views\n| pg_available_extensions | {stubbed} | Extensions |\n"
+        f"## Information Schema\n| tables | {supported} | Tables |\n"
+        "| unsupported | 🔴 | Unsupported |\n", encoding="utf-8")
+    assert claims.parse(page) == [
+        ("sys_tables", "pg_catalog", "pg_class", "🟢"),
+        ("sys_views", "pg_catalog", "pg_available_extensions", "🟡"),
+        ("sys_infoschema", "information_schema", "tables", "🟢"),
+        ("sys_infoschema", "information_schema", "unsupported", "🔴"),
+    ]
+
+
 def _run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, *args], capture_output=True,
                           text=True, timeout=300)

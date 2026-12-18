@@ -1319,44 +1319,44 @@ namespace {
 template <class V>
 class VectorizedWKBReader {
 public:
-	explicit VectorizedWKBReader(const string_t &blob) : reader(blob.GetData(), static_cast<uint32_t>(blob.GetSize())) {
+	explicit VectorizedWKBReader(const string_t &blob) : _reader(blob.GetData(), static_cast<uint32_t>(blob.GetSize())) {
 	}
 
 	void Header(GeometryType type) {
-		static constexpr uint32_t FLAGS = (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-		ok = ok && Fits(sizeof(uint8_t) + sizeof(uint32_t)) && reader.Read<uint8_t>() == 1 &&
-		     reader.Read<uint32_t>() == static_cast<uint32_t>(type) + FLAGS;
+		static constexpr uint32_t kFlags = (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
+		_ok = _ok && Fits(sizeof(uint8_t) + sizeof(uint32_t)) && _reader.Read<uint8_t>() == 1 &&
+		     _reader.Read<uint32_t>() == static_cast<uint32_t>(type) + kFlags;
 	}
 
 	void Vertex() {
-		ok = ok && Fits(sizeof(V));
+		_ok = _ok && Fits(sizeof(V));
 	}
 
 	uint32_t Count(idx_t item_size) {
-		ok = ok && Fits(sizeof(uint32_t));
-		const auto count = ok ? reader.Read<uint32_t>() : 0;
-		ok = ok && Fits(count * item_size);
-		return ok ? count : 0;
+		_ok = _ok && Fits(sizeof(uint32_t));
+		const auto count = _ok ? _reader.Read<uint32_t>() : 0;
+		_ok = _ok && Fits(count * item_size);
+		return _ok ? count : 0;
 	}
 
 	double Coordinate() {
-		return ok ? reader.Read<double>() : 0;
+		return _ok ? _reader.Read<double>() : 0;
 	}
 
 	bool Done() const {
-		return ok && reader.IsAtEnd();
+		return _ok && _reader.IsAtEnd();
 	}
 
 private:
 	bool Fits(idx_t size) const {
-		return size <= reader.Remaining();
+		return size <= _reader.Remaining();
 	}
 
-	WKBReader reader;
-	bool ok = true;
+	WKBReader _reader;
+	bool _ok = true;
 };
 
-constexpr idx_t WKB_HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
+constexpr idx_t kWkbHeaderSize = sizeof(uint8_t) + sizeof(uint32_t);
 
 VectorWriter<string_t> RowWriter(Vector &target, idx_t count, idx_t offset) {
 	if (target.size() < offset + count) {
@@ -1395,27 +1395,27 @@ static bool ToPoints(const Vector &source_vec, Vector &target_vec, idx_t row_cou
 
 template <class V = VertexXY>
 static void FromPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
-	static constexpr idx_t BLOB_SIZE = WKB_HEADER_SIZE + sizeof(V);
-	static constexpr auto META =
+	static constexpr idx_t kBlobSize = kWkbHeaderSize + sizeof(V);
+	static constexpr auto kMeta =
 	    static_cast<uint32_t>(GeometryType::POINT) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
 	auto vert_iter = source_vec.Values<typename V::STRUCT_TYPE>();
 	auto result_data = RowWriter(target_vec, row_count, result_offset);
-	const auto blobs = result_data.GetHeap().GetAllocator().Allocate(row_count * BLOB_SIZE);
+	const auto blobs = result_data.GetHeap().GetAllocator().Allocate(row_count * kBlobSize);
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		const auto vert_entry = vert_iter[row_idx];
 		if (!vert_entry.IsValid()) {
 			result_data.WriteNull();
 			continue;
 		}
-		const auto blob = blobs + row_idx * BLOB_SIZE;
+		const auto blob = blobs + row_idx * kBlobSize;
 		Store<uint8_t>(1, blob);
-		Store<uint32_t>(META, blob + sizeof(uint8_t));
-		auto vertex = blob + WKB_HEADER_SIZE;
+		Store<uint32_t>(kMeta, blob + sizeof(uint8_t));
+		auto vertex = blob + kWkbHeaderSize;
 		vert_entry.ForEach([&](const auto &v) {
 			Store<double>(v.GetValueUnsafe(), vertex);
 			vertex += sizeof(double);
 		});
-		result_data.WriteStringRef(string_t(const_char_ptr_cast(blob), static_cast<uint32_t>(BLOB_SIZE)));
+		result_data.WriteStringRef(string_t(const_char_ptr_cast(blob), static_cast<uint32_t>(kBlobSize)));
 	}
 }
 
@@ -1550,7 +1550,7 @@ static bool ToMultiPoints(const Vector &source_vec, Vector &target_vec, idx_t ro
 		}
 		VectorizedWKBReader<V> reader(geom_value.GetValue());
 		reader.Header(GeometryType::MULTIPOINT);
-		for (auto &vert_writer : mult_writer.WriteList(reader.Count(WKB_HEADER_SIZE + sizeof(V)))) {
+		for (auto &vert_writer : mult_writer.WriteList(reader.Count(kWkbHeaderSize + sizeof(V)))) {
 			reader.Header(GeometryType::POINT);
 			reader.Vertex();
 			vert_writer.ForEach([&](auto &dim_writer) { dim_writer.WriteValue(reader.Coordinate()); });
@@ -1614,7 +1614,7 @@ static bool ToMultiLineStrings(const Vector &source_vec, Vector &target_vec, idx
 		}
 		VectorizedWKBReader<V> reader(geom_value.GetValue());
 		reader.Header(GeometryType::MULTILINESTRING);
-		for (auto &line_writer : mult_writer.WriteList(reader.Count(WKB_HEADER_SIZE + sizeof(uint32_t)))) {
+		for (auto &line_writer : mult_writer.WriteList(reader.Count(kWkbHeaderSize + sizeof(uint32_t)))) {
 			reader.Header(GeometryType::LINESTRING);
 			for (auto &vert_writer : line_writer.WriteList(reader.Count(sizeof(V)))) {
 				vert_writer.ForEach([&](auto &dim_writer) { dim_writer.WriteValue(reader.Coordinate()); });
@@ -1685,7 +1685,7 @@ static bool ToMultiPolygons(const Vector &source_vec, Vector &target_vec, idx_t 
 		}
 		VectorizedWKBReader<V> reader(geom_value.GetValue());
 		reader.Header(GeometryType::MULTIPOLYGON);
-		for (auto &poly_writer : mult_writer.WriteList(reader.Count(WKB_HEADER_SIZE + sizeof(uint32_t)))) {
+		for (auto &poly_writer : mult_writer.WriteList(reader.Count(kWkbHeaderSize + sizeof(uint32_t)))) {
 			reader.Header(GeometryType::POLYGON);
 			for (auto &ring_writer : poly_writer.WriteList(reader.Count(sizeof(uint32_t)))) {
 				for (auto &vert_writer : ring_writer.WriteList(reader.Count(sizeof(V)))) {

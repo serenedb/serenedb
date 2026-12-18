@@ -411,6 +411,7 @@ class BulkHandler final : public HttpHandler {
                                 padded.size() - simdjson::SIMDJSON_PADDING};
     connector::EsBatch batch;
     try {
+      ctx.Connection();
       batch.Parse(request.Param("index"), body, padded.size(), true);
     } catch (const std::exception& e) {
       WriteSqlError(writer, duckdb::ErrorData{e});

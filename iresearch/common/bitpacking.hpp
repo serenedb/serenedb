@@ -159,23 +159,72 @@ void UnpackBuffer(const_data_ptr_t IRS_RESTRICT in, T *IRS_RESTRICT out, idx_t g
 }
 
 #if defined(__x86_64__)
+template <uint32_t WIDTH>
+void UnpackBufferPdep(const_data_ptr_t IRS_RESTRICT in, uint8_t *IRS_RESTRICT out, idx_t groups, uint8_t frame) {
+	constexpr idx_t READS = sizeof(uint64_t);
+	constexpr idx_t UNSAFE = (READS + WIDTH - 1) / WIDTH - 1;
+	const idx_t windows = groups * GROUP_WINDOWS;
+	const idx_t safe = windows > UNSAFE ? windows - UNSAFE : 0;
+	for (idx_t i = 0; i < safe; i++) {
+		const auto values = irs::bitpack::DepositByteWindow<WIDTH>(in + i * WIDTH);
+		std::memcpy(out + i * irs::bitpack::kWindow, &values, sizeof(values));
+	}
+	for (idx_t i = safe; i < windows; i++) {
+		uint8_t tail[READS] = {};
+		std::memcpy(tail, in + i * WIDTH, WIDTH);
+		const auto values = irs::bitpack::DepositByteWindow<WIDTH>(tail);
+		std::memcpy(out + i * irs::bitpack::kWindow, &values, sizeof(values));
+	}
+	if (frame != 0) {
+		for (idx_t i = 0; i < windows * irs::bitpack::kWindow; i++) {
+			out[i] = static_cast<uint8_t>(out[i] + frame);
+		}
+	}
+}
+
 template <uint32_t WIDTH, class T>
-using WideLane =
-    std::conditional_t<(sizeof(T) <= sizeof(uint16_t)), uint16_t, std::conditional_t<(WIDTH < 32), uint32_t, uint64_t>>;
+using WideLane = std::conditional_t<
+    (WIDTH < 8), uint8_t,
+    std::conditional_t<(sizeof(T) == sizeof(uint16_t) || (sizeof(T) == sizeof(uint64_t) && WIDTH < 16)), uint16_t,
+                       std::conditional_t<(WIDTH < 32), uint32_t, uint64_t>>>;
+
+template <uint32_t VALUES, bool FRAME, class V, class T>
+IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 void StoreWide(const V &lanes, T *IRS_RESTRICT out, T frame) {
+	constexpr uint32_t PART = std::min<uint32_t>(VALUES, irs::bitpack::kWideBytes / sizeof(T));
+	const auto store = [&]<uint32_t P>() IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+		const auto part = [&]<uint32_t... J>(std::integer_sequence<uint32_t, J...>)
+		                      IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+			                      return __builtin_shufflevector(lanes, lanes, (P * PART + J)...);
+		                      }(std::make_integer_sequence<uint32_t, PART> {});
+		auto values = __builtin_convertvector(part, irs::simd::Vec<T, PART>);
+		if constexpr (FRAME) {
+			values += frame;
+		}
+		irs::simd::Store(out + P * PART, values);
+	};
+	[&]<uint32_t... P>(std::integer_sequence<uint32_t, P...>) IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+		(store.template operator()<P>(), ...);
+	}(std::make_integer_sequence<uint32_t, VALUES / PART> {});
+}
 
 template <uint32_t WIDTH, class T>
 IRS_TARGET_AVX512_VBMI2 void UnpackBufferWide(const_data_ptr_t IRS_RESTRICT in, T *IRS_RESTRICT out, idx_t groups,
                                               T frame) {
 	using L = WideLane<WIDTH, T>;
-	constexpr uint32_t count = irs::bitpack::kLaneCount<L, irs::bitpack::kWideBytes>;
+	constexpr uint32_t COUNT = irs::bitpack::kLaneCount<L, irs::bitpack::kWideBytes>;
+	constexpr uint32_t STEP = COUNT * WIDTH / 8;
+	const idx_t values = groups * BITPACKING_GROUP_SIZE;
+	const idx_t steps = values / COUNT;
 	const auto decode = [&]<bool FRAME>() IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
-		for (idx_t i = 0; i < groups * BITPACKING_GROUP_SIZE / count; i++) {
-			auto values = __builtin_convertvector(irs::bitpack::UnpackWideLanes<WIDTH, L>(in + i * count * WIDTH / 8),
-			                                      irs::simd::Vec<T, count>);
-			if constexpr (FRAME) {
-				values += frame;
+		for (idx_t i = 0; i < steps; i++) {
+			StoreWide<COUNT, FRAME>(irs::bitpack::UnpackWideLanes<WIDTH, L>(in + i * STEP), out + i * COUNT, frame);
+		}
+		if constexpr (COUNT > BITPACKING_GROUP_SIZE) {
+			if (values % COUNT != 0) {
+				StoreWide<BITPACKING_GROUP_SIZE, FRAME>(
+				    irs::bitpack::UnpackWideLanes<WIDTH, L, BITPACKING_GROUP_SIZE>(in + steps * STEP),
+				    out + steps * COUNT, frame);
 			}
-			irs::simd::Store(out + i * count, values);
 		}
 	};
 	if (frame != 0) {
@@ -186,27 +235,35 @@ IRS_TARGET_AVX512_VBMI2 void UnpackBufferWide(const_data_ptr_t IRS_RESTRICT in, 
 }
 #endif
 
+enum class UnpackLevel : uint8_t { BASELINE, PDEP, AVX512 };
+
 template <class T>
 using UnpackKernel = void (*)(const_data_ptr_t, T *, idx_t, T);
 
-template <class T, bool AVX512, uint32_t WIDTH>
+template <class T, UnpackLevel LEVEL, uint32_t WIDTH>
 consteval UnpackKernel<T> UnpackKernelOf() {
 #if defined(__x86_64__)
-	if constexpr (AVX512 && 0 < WIDTH && WIDTH < 8 * sizeof(T) && WIDTH != irs::bitpack::kMaxWindowBits) {
+	constexpr bool PACKED = 0 < WIDTH && WIDTH < 8 * sizeof(T);
+	if constexpr (LEVEL == UnpackLevel::AVX512 && PACKED && WIDTH != irs::bitpack::kMaxWindowBits) {
 		return &UnpackBufferWide<WIDTH, T>;
+	} else if constexpr (LEVEL == UnpackLevel::PDEP && PACKED && std::is_same_v<T, uint8_t> &&
+	                     !irs::bitpack::kSubBytes<WIDTH>) {
+		return &UnpackBufferPdep<WIDTH>;
 	}
 #endif
 	return &UnpackBuffer<WIDTH, T>;
 }
 
-template <class T, bool AVX512>
+template <class T, UnpackLevel LEVEL>
 inline constexpr auto UNPACK_KERNELS_OF = []<uint32_t... WIDTH>(std::integer_sequence<uint32_t, WIDTH...>) {
-	return std::array<UnpackKernel<T>, sizeof...(WIDTH)> {UnpackKernelOf<T, AVX512, WIDTH>()...};
+	return std::array<UnpackKernel<T>, sizeof...(WIDTH)> {UnpackKernelOf<T, LEVEL, WIDTH>()...};
 }(std::make_integer_sequence<uint32_t, 8 * sizeof(T) + 1> {});
 
 template <class T>
 inline const UnpackKernel<T> *const UNPACK_KERNELS =
-    irs::HasAvx512Vbmi2() ? UNPACK_KERNELS_OF<T, true>.data() : UNPACK_KERNELS_OF<T, false>.data();
+    irs::HasAvx512Vbmi2() ? UNPACK_KERNELS_OF<T, UnpackLevel::AVX512>.data()
+    : irs::HasFastPdep()  ? UNPACK_KERNELS_OF<T, UnpackLevel::PDEP>.data()
+                          : UNPACK_KERNELS_OF<T, UnpackLevel::BASELINE>.data();
 
 template <uint32_t WIDTH, class T>
 void PackBuffer(const T *IRS_RESTRICT in, data_ptr_t IRS_RESTRICT out, idx_t groups) {
@@ -248,6 +305,45 @@ void Unpack(const_data_ptr_t IRS_RESTRICT in, T *IRS_RESTRICT out, uint32_t widt
 	using U = std::make_unsigned_t<T>;
 	CheckWidth<T>(width);
 	UNPACK_KERNELS<U>[width](in, reinterpret_cast<U *>(out), groups, static_cast<U>(frame));
+}
+
+template <class T>
+void UnpackValues(const_data_ptr_t IRS_RESTRICT in, uint32_t bit, T *IRS_RESTRICT out, idx_t count, uint32_t width) {
+	static_assert(std::is_unsigned_v<T>);
+	CheckWidth<T>(width);
+	if (width == 0) {
+		std::fill_n(out, count, T(0));
+		return;
+	}
+	const idx_t bytes = (bit + count * width + 7) / 8;
+	const uint64_t mask = width == 64 ? ~uint64_t(0) : (uint64_t(1) << width) - 1;
+	idx_t head = 0;
+	for (; head < count && (bit + head * width) % 8 != 0; head++) {
+		const idx_t first = (bit + head * width) / 8;
+		const uint32_t shift = (bit + head * width) % 8;
+		uint64_t low = 0;
+		std::memcpy(&low, in + first, std::min<idx_t>(sizeof(low), bytes - first));
+		uint64_t value = low >> shift;
+		if (shift + width > 64) {
+			value |= uint64_t(in[first + sizeof(low)]) << (64 - shift);
+		}
+		out[head] = static_cast<T>(value & mask);
+	}
+	const auto *from = in + (bit + head * width) / 8;
+	const auto kernel = UNPACK_KERNELS<T>[width];
+	const idx_t groups = (count - head) / BITPACKING_GROUP_SIZE;
+	kernel(from, out + head, groups, T(0));
+	const idx_t tail = (count - head) % BITPACKING_GROUP_SIZE;
+	if (tail != 0) {
+		const idx_t group_bytes = BITPACKING_GROUP_SIZE * width / 8;
+		const idx_t tail_bytes = (tail * width + 7) / 8;
+		uint8_t packed[BITPACKING_GROUP_SIZE * sizeof(T)];
+		T values[BITPACKING_GROUP_SIZE];
+		std::memcpy(packed, from + groups * group_bytes, tail_bytes);
+		std::memset(packed + tail_bytes, 0, group_bytes - tail_bytes);
+		kernel(packed, values, 1, T(0));
+		std::memcpy(out + head + groups * BITPACKING_GROUP_SIZE, values, tail * sizeof(T));
+	}
 }
 
 } // namespace bitpacking

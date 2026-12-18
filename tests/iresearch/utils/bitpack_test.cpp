@@ -18,11 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/utils/bitpack.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 #include <random>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -240,6 +242,32 @@ IRS_TARGET_AVX512_VBMI2 void CheckWideLanes() {
   for (size_t i = 0; i != kCount; ++i) {
     EXPECT_EQ(values[i], unpacked[i]) << "value " << i;
   }
+  if constexpr (std::is_same_v<L, uint8_t>) {
+    constexpr uint32_t kHalf = kCount / 2;
+    GuardedMemory half{kHalf * W / 8};
+    auto* from = half.Last(kHalf * W / 8);
+    std::memcpy(from, packed.data(), kHalf * W / 8);
+    const auto first = bitpack::UnpackWideLanes<W, L, kHalf>(from);
+    for (size_t i = 0; i != kHalf; ++i) {
+      EXPECT_EQ(values[i], first[i]) << "half value " << i;
+    }
+  }
+}
+
+template<uint32_t W>
+void CheckDeposit() {
+  SCOPED_TRACE(testing::Message() << "width " << W);
+  const auto values = RandomValues<uint8_t>(bitpack::kWindow, W, W);
+  const auto packed = PackStream(values, W);
+  std::array<irs::byte_type, sizeof(uint64_t)> window;
+  window.fill(0xFF);
+  std::memcpy(window.data(), packed.data(), W);
+  const uint64_t deposited = bitpack::DepositByteWindow<W>(window.data());
+  std::array<uint8_t, bitpack::kWindow> unpacked;
+  std::memcpy(unpacked.data(), &deposited, sizeof(deposited));
+  for (size_t i = 0; i != bitpack::kWindow; ++i) {
+    EXPECT_EQ(values[i], unpacked[i]) << "value " << i;
+  }
 }
 
 template<typename L>
@@ -284,8 +312,19 @@ TEST(bitpack_test, avx512_lanes_read_only_their_values) {
   if (!irs::HasAvx512Vbmi2()) {
     GTEST_SKIP() << "no AVX-512 VBMI2";
   }
+  ASSERT_NO_FATAL_FAILURE(CheckWideLanesOfEveryWidth<uint8_t>());
   ASSERT_NO_FATAL_FAILURE(CheckWideLanesOfEveryWidth<uint16_t>());
   ASSERT_NO_FATAL_FAILURE(CheckWideLanesOfEveryWidth<uint32_t>());
   ASSERT_NO_FATAL_FAILURE(CheckWideLanesOfEveryWidth<uint64_t>());
+}
+
+TEST(bitpack_test, deposited_windows_unpack_to_bytes) {
+  ASSERT_NO_FATAL_FAILURE(CheckDeposit<1>());
+  ASSERT_NO_FATAL_FAILURE(CheckDeposit<2>());
+  ASSERT_NO_FATAL_FAILURE(CheckDeposit<3>());
+  ASSERT_NO_FATAL_FAILURE(CheckDeposit<4>());
+  ASSERT_NO_FATAL_FAILURE(CheckDeposit<5>());
+  ASSERT_NO_FATAL_FAILURE(CheckDeposit<6>());
+  ASSERT_NO_FATAL_FAILURE(CheckDeposit<7>());
 }
 #endif

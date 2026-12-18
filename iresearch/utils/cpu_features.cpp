@@ -33,6 +33,33 @@
 
 namespace irs {
 
+#if defined(__x86_64__)
+
+namespace {
+
+bool HasMicrocodedPdep() noexcept {
+  constexpr uint32_t kAmd = 0x68747541;
+  constexpr uint32_t kHygon = 0x6f677948;
+  constexpr uint32_t kZen3Family = 0x19;
+  uint32_t eax = 0;
+  uint32_t ebx = 0;
+  uint32_t ecx = 0;
+  uint32_t edx = 0;
+  if (__get_cpuid(0, &eax, &ebx, &ecx, &edx) == 0 ||
+      (ebx != kAmd && ebx != kHygon)) {
+    return false;
+  }
+  if (__get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0) {
+    return true;
+  }
+  const uint32_t base = (eax >> 8) & 0xF;
+  const uint32_t family = base == 0xF ? base + ((eax >> 20) & 0xFF) : base;
+  return family < kZen3Family;
+}
+
+}  // namespace
+#endif
+
 CpuFeatures DetectCpuFeatures() noexcept {
   CpuFeatures features;
 #if defined(__x86_64__)
@@ -50,6 +77,7 @@ CpuFeatures DetectCpuFeatures() noexcept {
     features.avx512 && __builtin_cpu_supports("avx512vpopcntdq");
   features.avx512_vnni =
     features.avx512 && __builtin_cpu_supports("avx512vnni");
+  features.fast_pdep = __builtin_cpu_supports("bmi2") && !HasMicrocodedPdep();
 #elif defined(__aarch64__) && defined(__linux__)
   features.dotprod = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
   features.sve = (getauxval(AT_HWCAP) & HWCAP_SVE) != 0;
@@ -60,9 +88,14 @@ CpuFeatures DetectCpuFeatures() noexcept {
       vl > 0 ? static_cast<uint32_t>(vl & PR_SVE_VL_LEN_MASK) : 0;
   }
 #endif
-  if (const char* level = std::getenv("IRS_SIMD_LEVEL");
-      level != nullptr && std::string_view{level} == "baseline") {
-    return {};
+  if (const char* level = std::getenv("IRS_SIMD_LEVEL"); level != nullptr) {
+    const std::string_view name{level};
+    if (name == "baseline") {
+      return {};
+    }
+    if (name == "pdep") {
+      return {.fast_pdep = features.fast_pdep};
+    }
   }
   return features;
 }

@@ -20,10 +20,14 @@
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/bitpacking.hpp>
+#include <iresearch/parquet/parquet_dbp_decoder.hpp>
+#include <iresearch/parquet/parquet_rle_bp_decoder.hpp>
+#include <iterator>
 #include <random>
 #include <utility>
 #include <vector>
@@ -39,15 +43,40 @@ namespace postings = irs::block_codec;
 using duckdb::BitpackingPrimitives;
 
 constexpr size_t kValues = 2 * numeric::kBlockValues;
-constexpr size_t kSlack = 64;
+constexpr size_t kPage = 4096;
+constexpr size_t kPlacements = 8;
 
 template<typename T>
-std::vector<T> Values(unsigned width) {
+class PageBuffer {
+ public:
+  explicit PageBuffer(size_t count) : _bytes(count * sizeof(T) + 2 * kPage) {
+    const auto address = reinterpret_cast<uintptr_t>(_bytes.data());
+    _base = _bytes.data() + (kPage - address % kPage) % kPage;
+  }
+
+  PageBuffer(PageBuffer&&) = default;
+  PageBuffer& operator=(PageBuffer&&) = default;
+
+  T* data() noexcept { return reinterpret_cast<T*>(_base); }
+
+  T* Next() noexcept {
+    return reinterpret_cast<T*>(_base +
+                                _turn++ % kPlacements * (kPage / kPlacements));
+  }
+
+ private:
+  std::vector<irs::byte_type> _bytes;
+  irs::byte_type* _base;
+  size_t _turn = 0;
+};
+
+template<typename T>
+PageBuffer<T> Values(unsigned width) {
   std::mt19937_64 rng{width};
   const uint64_t mask = width >= 64 ? ~uint64_t{0} : (uint64_t{1} << width) - 1;
-  std::vector<T> values(kValues);
-  for (auto& value : values) {
-    value = static_cast<T>(rng() & mask);
+  PageBuffer<T> values(kValues);
+  for (size_t i = 0; i != kValues; ++i) {
+    values.data()[i] = static_cast<T>(rng() & mask);
   }
   return values;
 }
@@ -63,16 +92,16 @@ template<typename T>
 void BmStreamUnpack(benchmark::State& state) {
   const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
   auto values = Values<T>(width);
-  std::vector<uint8_t> packed(
-    BitpackingPrimitives::GetRequiredSize(kValues, width) + kSlack);
+  PageBuffer<uint8_t> packed(
+    BitpackingPrimitives::GetRequiredSize(kValues, width));
   BitpackingPrimitives::PackBuffer<T, true>(packed.data(), values.data(),
                                             kValues, width);
-  std::vector<T> out(kValues);
+  PageBuffer<T> out(kValues);
   for (auto _ : state) {
+    auto* to = out.Next();
     BitpackingPrimitives::UnPackBuffer<T>(
-      reinterpret_cast<duckdb::data_ptr_t>(out.data()), packed.data(), kValues,
-      width);
-    benchmark::DoNotOptimize(out.data());
+      reinterpret_cast<duckdb::data_ptr_t>(to), packed.data(), kValues, width);
+    benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
@@ -82,15 +111,186 @@ template<typename T>
 void BmStreamPack(benchmark::State& state) {
   const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
   auto values = Values<T>(width);
-  std::vector<uint8_t> packed(
-    BitpackingPrimitives::GetRequiredSize(kValues, width) + kSlack);
+  PageBuffer<uint8_t> packed(
+    BitpackingPrimitives::GetRequiredSize(kValues, width));
   for (auto _ : state) {
-    BitpackingPrimitives::PackBuffer<T, true>(packed.data(), values.data(),
-                                              kValues, width);
-    benchmark::DoNotOptimize(packed.data());
+    auto* to = packed.Next();
+    BitpackingPrimitives::PackBuffer<T, true>(to, values.data(), kValues,
+                                              width);
+    benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
+}
+
+template<typename T, typename Primitives = BitpackingPrimitives>
+void UnpackWithFrame(duckdb::const_data_ptr_t in, T* out, duckdb::idx_t count,
+                     duckdb::bitpacking_width_t width, T frame) {
+  auto* to = reinterpret_cast<duckdb::data_ptr_t>(out);
+  if constexpr (requires {
+                  Primitives::template UnPackBufferWithFrame<T>(to, in, count,
+                                                                width, frame);
+                }) {
+    Primitives::template UnPackBufferWithFrame<T>(to, in, count, width, frame);
+  } else {
+    BitpackingPrimitives::UnPackBuffer<T>(to, in, count, width);
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      out[i] = static_cast<T>(out[i] + frame);
+    }
+  }
+}
+
+template<typename T>
+void BmStreamFrame(benchmark::State& state) {
+  const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
+  auto values = Values<T>(width);
+  PageBuffer<uint8_t> packed(
+    BitpackingPrimitives::GetRequiredSize(kValues, width));
+  BitpackingPrimitives::PackBuffer<T, true>(packed.data(), values.data(),
+                                            kValues, width);
+  PageBuffer<T> out(kValues);
+  const auto frame = static_cast<T>(values.data()[0] | 1);
+  for (auto _ : state) {
+    auto* to = out.Next();
+    UnpackWithFrame<T>(packed.data(), to, kValues, width, frame);
+    benchmark::DoNotOptimize(to);
+    benchmark::ClobberMemory();
+  }
+  state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
+}
+
+constexpr duckdb::idx_t kGroup =
+  BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE;
+
+template<typename T>
+void BmStreamGroups(benchmark::State& state) {
+  const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
+  auto values = Values<T>(width);
+  PageBuffer<uint8_t> packed(
+    BitpackingPrimitives::GetRequiredSize(kValues, width));
+  BitpackingPrimitives::PackBuffer<T, true>(packed.data(), values.data(),
+                                            kValues, width);
+  PageBuffer<T> out(kValues);
+  const auto group_bytes = kGroup * width / 8;
+  for (auto _ : state) {
+    auto* to = out.Next();
+    for (size_t g = 0; g != kValues / kGroup; ++g) {
+      BitpackingPrimitives::UnPackBlock<T>(
+        reinterpret_cast<duckdb::data_ptr_t>(to + g * kGroup),
+        packed.data() + g * group_bytes, width);
+    }
+    benchmark::DoNotOptimize(to);
+    benchmark::ClobberMemory();
+  }
+  state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
+}
+
+template<typename T>
+void BmStreamPackGroups(benchmark::State& state) {
+  const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
+  auto values = Values<T>(width);
+  PageBuffer<uint8_t> packed(
+    BitpackingPrimitives::GetRequiredSize(kValues, width));
+  const auto group_bytes = kGroup * width / 8;
+  for (auto _ : state) {
+    auto* to = packed.Next();
+    for (size_t g = 0; g != kValues / kGroup; ++g) {
+      BitpackingPrimitives::PackBuffer<T, true>(
+        to + g * group_bytes, values.data() + g * kGroup, kGroup, width);
+    }
+    benchmark::DoNotOptimize(to);
+    benchmark::ClobberMemory();
+  }
+  state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
+}
+
+void PutVarint(std::vector<uint8_t>& out, uint64_t value) {
+  while (value >= 0x80) {
+    out.push_back(static_cast<uint8_t>(value | 0x80));
+    value >>= 7;
+  }
+  out.push_back(static_cast<uint8_t>(value));
+}
+
+template<typename T>
+void PutPacked(std::vector<uint8_t>& out, const T* values, duckdb::idx_t count,
+               duckdb::bitpacking_width_t width, size_t bytes) {
+  std::vector<uint8_t> packed(
+    BitpackingPrimitives::GetRequiredSize(count, width));
+  BitpackingPrimitives::PackBuffer<T, true>(
+    packed.data(), const_cast<T*>(values), count, width);
+  out.insert(out.end(), packed.begin(), packed.begin() + bytes);
+}
+
+template<typename T>
+void BmParquetLiterals(benchmark::State& state) {
+  constexpr size_t kRun = 504;
+  constexpr size_t kRuns = 8;
+  constexpr uint32_t kBatches[] = {2048, 1021, 500, 257};
+  const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
+  auto values = Values<uint32_t>(width);
+  std::vector<uint8_t> bytes;
+  for (size_t run = 0; run != kRuns; ++run) {
+    PutVarint(bytes, kRun / 8 << 1 | 1);
+    PutPacked<uint32_t>(bytes, values.data() + run * 32, kRun + 8, width,
+                        kRun / 8 * width);
+  }
+  PageBuffer<T> out(2048);
+  for (auto _ : state) {
+    duckdb::RleBpDecoder decoder(bytes.data(),
+                                 static_cast<uint32_t>(bytes.size()), width);
+    size_t left = kRun * kRuns;
+    for (size_t batch = 0; left != 0; ++batch) {
+      const auto count = static_cast<uint32_t>(
+        std::min<size_t>(left, kBatches[batch % std::size(kBatches)]));
+      auto* to = out.Next();
+      decoder.GetBatch<T>(reinterpret_cast<duckdb::data_ptr_t>(to), count);
+      benchmark::DoNotOptimize(to);
+      benchmark::ClobberMemory();
+      left -= count;
+    }
+  }
+  state.SetItemsProcessed(
+    static_cast<int64_t>(state.iterations() * kRun * kRuns));
+}
+
+template<typename T>
+void BmParquetDeltas(benchmark::State& state) {
+  constexpr size_t kBlock = 2048;
+  constexpr size_t kMiniblocks = 8;
+  constexpr size_t kBlocks = 2;
+  constexpr size_t kMiniblock = kBlock / kMiniblocks;
+  const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
+  auto values = Values<uint64_t>(width);
+  std::vector<uint8_t> bytes;
+  PutVarint(bytes, kBlock);
+  PutVarint(bytes, kMiniblocks);
+  PutVarint(bytes, 1 + kBlocks * kBlock);
+  PutVarint(bytes, 0);
+  for (size_t block = 0; block != kBlocks; ++block) {
+    PutVarint(bytes, 0);
+    bytes.insert(bytes.end(), kMiniblocks, width);
+    for (size_t m = 0; m != kMiniblocks; ++m) {
+      PutPacked<uint64_t>(bytes,
+                          values.data() + (block + m) * kMiniblock % 1024,
+                          kMiniblock, width, kMiniblock / 8 * width);
+    }
+  }
+  PageBuffer<T> out(kBlock);
+  for (auto _ : state) {
+    duckdb::DbpDecoder decoder(bytes.data(),
+                               static_cast<uint32_t>(bytes.size()));
+    auto* to = out.Next();
+    decoder.GetBatch<T>(reinterpret_cast<duckdb::data_ptr_t>(to), 1);
+    for (size_t block = 0; block != kBlocks; ++block) {
+      to = out.Next();
+      decoder.GetBatch<T>(reinterpret_cast<duckdb::data_ptr_t>(to), kBlock);
+      benchmark::DoNotOptimize(to);
+      benchmark::ClobberMemory();
+    }
+  }
+  state.SetItemsProcessed(
+    static_cast<int64_t>(state.iterations() * kBlocks * kBlock));
 }
 
 template<typename U>
@@ -105,18 +305,19 @@ void BmFastLanesUnpack(benchmark::State& state) {
   auto values = Values<U>(width);
   const auto block_words = LaneBlockWords<U>(width);
   constexpr size_t kBlocks = kValues / numeric::kBlockValues;
-  std::vector<Word> packed(kBlocks * block_words + kSlack);
+  PageBuffer<Word> packed(kBlocks * block_words);
   for (size_t b = 0; b < kBlocks; ++b) {
     numeric::Pack<U>(width, values.data() + b * numeric::kBlockValues,
                      packed.data() + b * block_words, U{0});
   }
-  std::vector<U> out(kValues);
+  PageBuffer<U> out(kValues);
   for (auto _ : state) {
+    auto* to = out.Next();
     for (size_t b = 0; b < kBlocks; ++b) {
       numeric::Unpack<U>(width, packed.data() + b * block_words,
-                         out.data() + b * numeric::kBlockValues, U{0});
+                         to + b * numeric::kBlockValues, U{0});
     }
-    benchmark::DoNotOptimize(out.data());
+    benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
@@ -129,13 +330,14 @@ void BmFastLanesPack(benchmark::State& state) {
   auto values = Values<U>(width);
   const auto block_words = LaneBlockWords<U>(width);
   constexpr size_t kBlocks = kValues / numeric::kBlockValues;
-  std::vector<Word> packed(kBlocks * block_words + kSlack);
+  PageBuffer<Word> packed(kBlocks * block_words);
   for (auto _ : state) {
+    auto* to = packed.Next();
     for (size_t b = 0; b < kBlocks; ++b) {
       numeric::Pack<U>(width, values.data() + b * numeric::kBlockValues,
-                       packed.data() + b * block_words, U{0});
+                       to + b * block_words, U{0});
     }
-    benchmark::DoNotOptimize(packed.data());
+    benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
@@ -198,17 +400,17 @@ void BmPostingUnpack(benchmark::State& state, PostingPack pack,
   const auto width = static_cast<unsigned>(state.range(0));
   auto values = Values<uint32_t>(width);
   const size_t block_bytes = postings::PackedSize(postings::kBlock, width);
-  std::vector<irs::byte_type> packed(kPostingBlocks * block_bytes + kSlack);
+  PageBuffer<irs::byte_type> packed(kPostingBlocks * block_bytes);
   for (size_t b = 0; b < kPostingBlocks; ++b) {
     pack(values.data() + b * postings::kBlock, packed.data() + b * block_bytes);
   }
-  std::vector<uint32_t> out(kValues + kSlack);
+  PageBuffer<uint32_t> out(kValues);
   for (auto _ : state) {
+    auto* to = out.Next();
     for (size_t b = 0; b < kPostingBlocks; ++b) {
-      unpack(packed.data() + b * block_bytes,
-             out.data() + b * postings::kBlock);
+      unpack(packed.data() + b * block_bytes, to + b * postings::kBlock);
     }
-    benchmark::DoNotOptimize(out.data());
+    benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
@@ -218,13 +420,13 @@ void BmPostingPack(benchmark::State& state, PostingPack pack) {
   const auto width = static_cast<unsigned>(state.range(0));
   auto values = Values<uint32_t>(width);
   const size_t block_bytes = postings::PackedSize(postings::kBlock, width);
-  std::vector<irs::byte_type> packed(kPostingBlocks * block_bytes + kSlack);
+  PageBuffer<irs::byte_type> packed(kPostingBlocks * block_bytes);
   for (auto _ : state) {
+    auto* to = packed.Next();
     for (size_t b = 0; b < kPostingBlocks; ++b) {
-      pack(values.data() + b * postings::kBlock,
-           packed.data() + b * block_bytes);
+      pack(values.data() + b * postings::kBlock, to + b * block_bytes);
     }
-    benchmark::DoNotOptimize(packed.data());
+    benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
@@ -251,11 +453,11 @@ void BmPostingHorizontalPack(benchmark::State& state) {
 template<typename U>
 void BmNumericPrefixSum(benchmark::State& state) {
   auto values = Values<U>(16);
-  std::vector<U> out(kValues);
+  PageBuffer<U> out(kValues);
   for (auto _ : state) {
     benchmark::DoNotOptimize(numeric::WidenPrefixSum<true, U>(
       reinterpret_cast<const uint8_t*>(values.data()), kValues, sizeof(U), U{0},
-      U{1}, out.data()));
+      U{1}, out.Next()));
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
@@ -263,7 +465,7 @@ void BmNumericPrefixSum(benchmark::State& state) {
 
 void BmPostingScanDocs(benchmark::State& state) {
   auto gaps = Values<uint32_t>(16);
-  std::vector<irs::doc_id_t> docs(postings::kBlock);
+  PageBuffer<irs::doc_id_t> docs(postings::kBlock);
   for (auto _ : state) {
     for (size_t b = 0; b < kPostingBlocks; ++b) {
       std::memcpy(docs.data(), gaps.data() + b * postings::kBlock,
@@ -276,8 +478,31 @@ void BmPostingScanDocs(benchmark::State& state) {
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
 }
 
+template<int kLast>
+void ParquetWidths(benchmark::internal::Benchmark* b) {
+  for (int width = 1; width <= kLast; ++width) {
+    b->Arg(width);
+  }
+}
+
 }  // namespace
 
+BENCHMARK_TEMPLATE(BmParquetLiterals, uint8_t)->Apply(ParquetWidths<8>);
+BENCHMARK_TEMPLATE(BmParquetLiterals, uint32_t)->Apply(ParquetWidths<32>);
+BENCHMARK_TEMPLATE(BmParquetDeltas, int32_t)->Apply(ParquetWidths<32>);
+BENCHMARK_TEMPLATE(BmParquetDeltas, int64_t)->Apply(ParquetWidths<63>);
+BENCHMARK_TEMPLATE(BmStreamFrame, uint8_t)->Apply(StreamWidths<uint8_t>);
+BENCHMARK_TEMPLATE(BmStreamFrame, uint16_t)->Apply(StreamWidths<uint16_t>);
+BENCHMARK_TEMPLATE(BmStreamFrame, uint32_t)->Apply(StreamWidths<uint32_t>);
+BENCHMARK_TEMPLATE(BmStreamFrame, uint64_t)->Apply(StreamWidths<uint64_t>);
+BENCHMARK_TEMPLATE(BmStreamGroups, uint8_t)->Apply(StreamWidths<uint8_t>);
+BENCHMARK_TEMPLATE(BmStreamGroups, uint16_t)->Apply(StreamWidths<uint16_t>);
+BENCHMARK_TEMPLATE(BmStreamGroups, uint32_t)->Apply(StreamWidths<uint32_t>);
+BENCHMARK_TEMPLATE(BmStreamGroups, uint64_t)->Apply(StreamWidths<uint64_t>);
+BENCHMARK_TEMPLATE(BmStreamPackGroups, uint8_t)->Apply(StreamWidths<uint8_t>);
+BENCHMARK_TEMPLATE(BmStreamPackGroups, uint16_t)->Apply(StreamWidths<uint16_t>);
+BENCHMARK_TEMPLATE(BmStreamPackGroups, uint32_t)->Apply(StreamWidths<uint32_t>);
+BENCHMARK_TEMPLATE(BmStreamPackGroups, uint64_t)->Apply(StreamWidths<uint64_t>);
 BENCHMARK_TEMPLATE(BmStreamUnpack, uint8_t)->Apply(StreamWidths<uint8_t>);
 BENCHMARK_TEMPLATE(BmStreamUnpack, uint16_t)->Apply(StreamWidths<uint16_t>);
 BENCHMARK_TEMPLATE(BmStreamUnpack, uint32_t)->Apply(StreamWidths<uint32_t>);

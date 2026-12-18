@@ -87,14 +87,20 @@ using UnpackKernel = duckdb::bitpacking::UnpackKernel<Unsigned<T>>;
 template<typename T>
 std::vector<std::pair<std::string_view, const UnpackKernel<T>*>>
 UnpackKernels() {
+  using duckdb::bitpacking::UnpackLevel;
   std::vector<std::pair<std::string_view, const UnpackKernel<T>*>> kernels{
     {"baseline",
-     duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, false>.data()}};
+     duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, UnpackLevel::BASELINE>.data()}};
 #if defined(__x86_64__)
+  if (irs::HasFastPdep()) {
+    kernels.emplace_back(
+      "pdep",
+      duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, UnpackLevel::PDEP>.data());
+  }
   if (irs::HasAvx512Vbmi2()) {
     kernels.emplace_back(
       "avx512",
-      duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, true>.data());
+      duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, UnpackLevel::AVX512>.data());
   }
 #endif
   return kernels;
@@ -205,7 +211,51 @@ void CheckSignedRoundTrip() {
   }
 }
 
+template<typename T>
+void CheckValuesFromAnyBit() {
+  std::mt19937_64 rng{kBits<T> + 1};
+  constexpr idx_t kFirsts[] = {0, 1, 2, 3, 5, 7, 8, 13, 31, 32, 33, 40};
+  constexpr idx_t kSizes[] = {0, 1, 2, 7, 8, 9, 24, 31, 32, 33, 64, 71, 200};
+  for (unsigned width = 1; width <= kBits<T>; ++width) {
+    std::vector<T> values(256);
+    for (auto& value : values) {
+      value = static_cast<T>(rng());
+    }
+    const auto stream = Reference(values, width);
+    for (const auto first : kFirsts) {
+      for (const auto count : kSizes) {
+        if (first + count > values.size()) {
+          continue;
+        }
+        SCOPED_TRACE(testing::Message()
+                     << "bits " << kBits<T> << ", width " << width << ", first "
+                     << first << ", count " << count);
+        const idx_t begin = first * width;
+        const idx_t bytes = (begin % 8 + count * width + 7) / 8;
+        tests::GuardedMemory guarded{bytes + 1};
+        auto* input = guarded.Last(bytes);
+        std::memcpy(input, stream.data() + begin / 8, bytes);
+        std::vector<T> decoded(count + 1, static_cast<T>(kCanary));
+        duckdb::bitpacking::UnpackValues<T>(input, begin % 8, decoded.data(),
+                                            count, width);
+        for (idx_t i = 0; i < count; ++i) {
+          ASSERT_EQ(LowBits(values[first + i], width), decoded[i])
+            << "value " << i;
+        }
+        ASSERT_EQ(static_cast<T>(kCanary), decoded[count]);
+      }
+    }
+  }
+}
+
 }  // namespace
+
+TEST(bitpacking_test, values_unpack_from_any_bit_and_read_only_their_bytes) {
+  ASSERT_NO_FATAL_FAILURE(CheckValuesFromAnyBit<uint8_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckValuesFromAnyBit<uint16_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckValuesFromAnyBit<uint32_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckValuesFromAnyBit<uint64_t>());
+}
 
 TEST(bitpacking_test, unsigned_values_pack_into_the_reference_bit_stream) {
   ASSERT_NO_FATAL_FAILURE(CheckLayouts<uint8_t>());

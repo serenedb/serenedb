@@ -85,7 +85,8 @@ IRS_FORCE_INLINE void PackRows(byte_type* IRS_RESTRICT out,
   }
 }
 
-template<typename Word, size_t kLanes, unsigned W, typename Visit>
+template<typename Word, size_t kLanes, unsigned W,
+         size_t kRowBytes = kLanes * sizeof(Word), typename Visit>
 IRS_FORCE_INLINE void UnpackRows(const byte_type* IRS_RESTRICT in,
                                  Visit&& visit) noexcept {
   using V = Row<Word, kLanes>;
@@ -105,7 +106,7 @@ IRS_FORCE_INLINE void UnpackRows(const byte_type* IRS_RESTRICT in,
          constexpr unsigned kShift = kBit % kBits;
          V v = word >> kShift;
          if constexpr (kShift + W >= kBits && J + 1 != kBits) {
-           std::memcpy(&word, in + (kBit / kBits + 1) * sizeof(V),
+           std::memcpy(&word, in + (kBit / kBits + 1) * kRowBytes,
                        sizeof(word));
          }
          if constexpr (kShift + W > kBits) {
@@ -585,26 +586,66 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 WideLanes<L> GatherWideLanes(
            }(std::make_integer_sequence<uint32_t, kWideBytes>{});
 }
 
-template<uint32_t W, typename L>
+template<uint32_t W>
+IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 simd::U8x64 SplitWideBytes(
+  simd::U8x64 bytes) noexcept {
+  static_assert(0 < W && W < 8);
+  const auto groups =
+    [&]<uint32_t... J>(std::integer_sequence<uint32_t, J...>)
+      IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+        return __builtin_shufflevector(
+          bytes, bytes,
+          (J % 8 < W ? static_cast<int>(J / 8 * W + J % 8) : -1)...);
+      }(std::make_integer_sequence<uint32_t, kWideBytes>{});
+  constexpr auto kStarts =
+    []<uint32_t... J>(std::integer_sequence<uint32_t, J...>) {
+      return simd::U8x64{static_cast<uint8_t>(J % 8 * W)...};
+    }(std::make_integer_sequence<uint32_t, kWideBytes>{});
+  const auto fields = __builtin_bit_cast(
+    simd::U8x64,
+    _mm512_multishift_epi64_epi8(__builtin_bit_cast(__m512i, kStarts),
+                                 __builtin_bit_cast(__m512i, groups)));
+  return fields & LowMask<uint8_t, W>();
+}
+
+template<uint32_t W, typename L, uint32_t kValues = kLaneCount<L, kWideBytes>>
 IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 WideLanes<L> UnpackWideLanes(
   const byte_type* IRS_RESTRICT in) noexcept {
   static_assert(0 < W && W < kWordBits<L>);
   constexpr uint32_t kCount = kLaneCount<L, kWideBytes>;
+  static_assert(kValues <= kCount);
   if constexpr (kLanesWiden<W, L>) {
+    static_assert(kValues == kCount);
     simd::Vec<WidenFrom<W>, kCount> narrow;
     std::memcpy(&narrow, in, sizeof(narrow));
     return __builtin_convertvector(narrow, WideLanes<L>);
   } else {
-    constexpr uint32_t kBytes = kCount * W / 8;
+    constexpr uint32_t kBytes = kValues * W / 8;
     const auto bytes = __builtin_bit_cast(
       simd::U8x64, _mm512_maskz_loadu_epi8((uint64_t{1} << kBytes) - 1, in));
-    constexpr auto kShifts = LaneShifts<L, kCount, W, 0>();
-    auto v = GatherWideLanes<W, L, 0>(bytes) >> kShifts;
-    if constexpr (kLanesSpill<W, L>) {
-      v |= GatherWideLanes<W, L, 1>(bytes) << (8 - kShifts);
+    if constexpr (std::is_same_v<L, uint8_t>) {
+      return SplitWideBytes<W>(bytes);
+    } else {
+      constexpr auto kShifts = LaneShifts<L, kCount, W, 0>();
+      auto v = GatherWideLanes<W, L, 0>(bytes);
+      if constexpr (kLanesSpill<W, L>) {
+        v = __builtin_elementwise_fshr(GatherWideLanes<W, L, sizeof(L)>(bytes),
+                                       v, kShifts);
+      } else {
+        v = v >> kShifts;
+      }
+      return v & LowMask<L, W>();
     }
-    return v & LowMask<L, W>();
   }
+}
+
+template<uint32_t W>
+IRS_FORCE_INLINE uint64_t
+DepositByteWindow(const byte_type* IRS_RESTRICT in) noexcept {
+  static_assert(0 < W && W < 8);
+  uint64_t word = 0;
+  std::memcpy(&word, in, sizeof(word));
+  return _pdep_u64(word, uint64_t{0x0101010101010101} * LowMask<uint8_t, W>());
 }
 #endif
 

@@ -714,9 +714,8 @@ class FrameReader {
     _block.resize(kBlockValues);
     Unpack<U>(block.bits, BlockWords<U>(block.packed, block.bits, rows),
               _block.data(), U{0});
-    WidenPrefixSumAs<U, U, true>(
-      reinterpret_cast<const uint8_t*>(_block.data()), rows,
-      static_cast<U>(base - step), step, out);
+    PrefixSum<U, U, true>(reinterpret_cast<const uint8_t*>(_block.data()), rows,
+                          static_cast<U>(base - step), step, out);
   }
 
   IRS_FORCE_INLINE T FetchPacked(this auto& self, uint64_t row, uint64_t next) {

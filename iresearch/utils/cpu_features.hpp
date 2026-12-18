@@ -52,6 +52,7 @@
 namespace irs {
 
 struct CpuFeatures {
+  bool fast_pdep = false;
   bool avx512 = false;
   bool avx512_vbmi2 = false;
   bool avx512_vpopcntdq = false;
@@ -68,6 +69,8 @@ inline const CpuFeatures& GetCpuFeatures() noexcept {
   static const CpuFeatures kFeatures = DetectCpuFeatures();
   return kFeatures;
 }
+
+inline bool HasFastPdep() noexcept { return GetCpuFeatures().fast_pdep; }
 
 inline bool HasAvx512() noexcept { return GetCpuFeatures().avx512; }
 

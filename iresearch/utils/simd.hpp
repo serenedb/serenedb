@@ -516,6 +516,42 @@ IRS_FORCE_INLINE inline void InclusiveScan(U64x4& v) noexcept {
 }
 
 template<typename V>
+concept NarrowLanes = sizeof(Element<V>) < sizeof(uint32_t);
+
+template<size_t kShift, typename V>
+IRS_FORCE_INLINE V ShiftLanesUp(const V& v) noexcept {
+  constexpr size_t kN = kLanes<V>;
+  constexpr size_t kHalf = 16 / sizeof(Element<V>);
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(
+      V{}, v, (I % kHalf < kShift ? size_t{0} : kN + I - kShift)...);
+  }(std::make_index_sequence<kN>{});
+}
+
+template<NarrowLanes V>
+IRS_FORCE_INLINE void BroadcastLast(V& out, const V& v) noexcept {
+  out = [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(v, v, (void(I), kLanes<V> - 1)...);
+  }(std::make_index_sequence<kLanes<V>>{});
+}
+
+template<NarrowLanes V>
+IRS_FORCE_INLINE void InclusiveScan(V& v) noexcept {
+  static_assert(sizeof(V) == sizeof(U8x32));
+  v += ShiftLanesUp<1>(v);
+  v += ShiftLanesUp<2>(v);
+  v += ShiftLanesUp<4>(v);
+  if constexpr (sizeof(Element<V>) == 1) {
+    v += ShiftLanesUp<8>(v);
+  }
+  constexpr size_t kHalf = kLanes<V> / 2;
+  v += [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(
+      V{}, v, (I < kHalf ? size_t{0} : kLanes<V> + kHalf - 1)...);
+  }(std::make_index_sequence<kLanes<V>>{});
+}
+
+template<typename V>
 IRS_FORCE_INLINE void ScanCarry(V& v, V& carry) noexcept {
   InclusiveScan(v);
   V last;

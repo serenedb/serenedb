@@ -97,6 +97,7 @@ add_library(
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/parquet_decoder_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp

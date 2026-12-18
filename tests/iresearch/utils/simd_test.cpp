@@ -130,12 +130,26 @@ TEST(simd_test, scan_carry_continues_a_running_sum) {
   ASSERT_NO_FATAL_FAILURE(CheckScanCarry<irs::simd::U32x8>(gen));
   ASSERT_NO_FATAL_FAILURE(CheckScanCarry<irs::simd::U32x16>(gen));
   ASSERT_NO_FATAL_FAILURE(CheckScanCarry<irs::simd::U64x4>(gen));
+  ASSERT_NO_FATAL_FAILURE((CheckScanCarry<irs::simd::Vec<uint16_t, 16>>(gen)));
+  ASSERT_NO_FATAL_FAILURE((CheckScanCarry<irs::simd::U8x32>(gen)));
+}
+
+TEST(simd_test, pdep_level_keeps_only_fast_pdep) {
+  const auto detected = irs::DetectCpuFeatures();
+  setenv("IRS_SIMD_LEVEL", "pdep", 1);
+  const auto features = irs::DetectCpuFeatures();
+  unsetenv("IRS_SIMD_LEVEL");
+  EXPECT_EQ(detected.fast_pdep, features.fast_pdep);
+  EXPECT_FALSE(features.avx512);
+  EXPECT_FALSE(features.avx512_vbmi2);
+  EXPECT_FALSE(features.sve);
 }
 
 TEST(simd_test, baseline_level_turns_off_every_runtime_extension) {
   setenv("IRS_SIMD_LEVEL", "baseline", 1);
   const auto features = irs::DetectCpuFeatures();
   unsetenv("IRS_SIMD_LEVEL");
+  EXPECT_FALSE(features.fast_pdep);
   EXPECT_FALSE(features.avx512);
   EXPECT_FALSE(features.avx512_vbmi2);
   EXPECT_FALSE(features.avx512_vpopcntdq);

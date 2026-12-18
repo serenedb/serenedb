@@ -5150,6 +5150,9 @@ TEST(ColNumericKernelsTest, PacksEveryWidthOfEveryType) {
         std::vector<Word> repacked(packed.size(), Word{0});
         packers[bits](values.data(), repacked.data(), base);
         ASSERT_EQ(repacked, packed) << (avx512 ? "avx512" : "baseline");
+        if (avx512 && !irs::HasAvx512Vbmi2()) {
+          continue;
+        }
         const auto* kernels =
           avx512 ? irs::codecs::numeric::kUnpackBlocksOf<U, true>.data()
                  : irs::codecs::numeric::kUnpackBlocksOf<U, false>.data();

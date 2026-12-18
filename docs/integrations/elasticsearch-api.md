@@ -211,6 +211,7 @@ EOF
 
 - Follow `index` or `create` with a document line. A `delete` action needs an `_id` and takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
+- A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates an ID. An empty string fails that item. Unsupported action parameters and missing delete IDs fail the request before any write.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
 

@@ -414,7 +414,16 @@ class BulkHandler final : public HttpHandler {
                                 padded.size() - simdjson::SIMDJSON_PADDING};
     connector::EsBatch batch;
     try {
-      batch.Parse(*ctx.Connection().context, request.Param("index"), body, padded.size(), true);
+      batch.Parse(*ctx.Connection().context, request.Param("index"), body,
+                  padded.size(), true);
+    } catch (const irs::SqlException& ex) {
+      if (ex.error().errcode == ERRCODE_DATA_EXCEPTION) {
+        WriteError(writer, HttpStatus::BadRequest,
+                   "action_request_validation_exception", ex.error().errmsg);
+      } else {
+        WriteSqlError(writer, duckdb::ErrorData{ex});
+      }
+      co_return {};
     } catch (const std::exception& e) {
       WriteSqlError(writer, duckdb::ErrorData{e});
       co_return {};

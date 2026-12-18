@@ -638,14 +638,13 @@ void EsCatIndicesExecute(duckdb::ClientContext& context,
   output.SetChildCardinality(n);
 }
 
-// ES caps _id at 512 bytes; the empty string is rejected the same way.
 void ValidateDocId(std::string_view id) {
   if (id.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("if _id is specified it must not be empty"));
   }
   if (id.size() > 512) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                     ERR_MSG("id [", id,
                             "] is too long, must be no longer "
                             "than 512 bytes but was: ",
@@ -1041,8 +1040,9 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
       }
       state->input = *request;
     } else {
-      state->batch.Parse(context, data.index, {data.body.data(), data.body_size},
-                         data.body.size(), false);
+      state->batch.Parse(context, data.index,
+                         {data.body.data(), data.body_size}, data.body.size(),
+                         false);
       state->input.bytes = data.body_size;
       state->input.limit = data.body.data() + data.body.size();
     }
@@ -1137,8 +1137,8 @@ std::string_view ReadActionString(duckdb::ArenaAllocator& arena,
   return {bytes, decoded.size()};
 }
 
-void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item, utils::JsonParser& json,
-                 size_t line, bool http) {
+void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item,
+                 utils::JsonParser& json, size_t line, bool http) {
   simdjson::ondemand::object object;
   if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
     ThrowMalformedAction(line, "expected a JSON object");
@@ -1177,10 +1177,13 @@ void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item, utils::JsonPar
           continue;
         }
         item.id = ReadActionString(arena, value, line, true);
+        if (item.action == EsAction::Delete) {
+          continue;
+        }
         try {
           ValidateDocId(item.id);
         } catch (const irs::SqlException& ex) {
-          if (!http || !item.id.empty() || item.action == EsAction::Delete) {
+          if (!http || !item.id.empty()) {
             throw;
           }
           item.error = std::make_shared<duckdb::ErrorData>(ex);
@@ -1193,6 +1196,12 @@ void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item, utils::JsonPar
                                item.index, "]"));
         }
         item.index = index;
+      } else if (http && (name == "if_seq_no" || name == "if_primary_term")) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                        ERR_MSG("conditional writes are not supported"));
+      } else if (http) {
+        ThrowMalformedAction(line,
+                             absl::StrCat("unknown parameter [", name, "]"));
       }
     }
   }
@@ -1200,11 +1209,13 @@ void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item, utils::JsonPar
     ThrowMalformedAction(line, "expected a single action");
   }
   if (item.index.empty()) {
-    ThrowMalformedAction(line, "index is missing");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                    ERR_MSG("index is missing"));
   }
   if (item.id.empty() && !item.error) {
     if (item.action == EsAction::Delete) {
-      ThrowMalformedAction(line, "id is missing");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("id is missing"));
     }
     item.id = GenerateEsDocId(*arena.Make<std::array<char, kEsDocIdSize>>());
     item.generated = true;
@@ -1295,8 +1306,8 @@ std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
 
 }  // namespace
 
-void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index, std::string_view body,
-                    size_t capacity, bool http) {
+void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
+                    std::string_view body, size_t capacity, bool http) {
   if (http && !body.empty() && body.back() != '\n') {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1329,7 +1340,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index, std:
     }
   }
   if (items.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                     ERR_MSG("no requests added"));
   }
 }

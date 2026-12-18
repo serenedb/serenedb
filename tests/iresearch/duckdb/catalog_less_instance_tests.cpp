@@ -24,11 +24,26 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
+#include <string_view>
 
 #include "index/doc_generator.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "tests_shared.hpp"
+
+namespace {
+
+void CommitTerm(const tests::IndexDir& dir, const tests::IndexOptions& options,
+                std::string_view term) {
+  auto session = dir.Session(options);
+  auto doc = session.Insert();
+  tests::StringField field{"term", term};
+  field.id = 1;
+  tests::InsertField(doc, field);
+  dir.Commit(session);
+}
+
+}  // namespace
 
 TEST(CatalogLessInstance, RunsNoSql) {
   duckdb::DBConfig config;
@@ -47,14 +62,8 @@ TEST(CatalogLessInstance, MergesSegments) {
   duckdb::Connection connection{*db};
   const tests::IndexDir dir{*db->instance, TestEnv::MemoryRoot()};
   const tests::IndexOptions options;
-  for (const auto* term : {"first", "second"}) {
-    auto session = dir.Session(options);
-    auto doc = session.Insert();
-    tests::StringField field{"term", term};
-    field.id = 1;
-    tests::InsertField(doc, field);
-    dir.Commit(session);
-  }
+  CommitTerm(dir, options, "first");
+  CommitTerm(dir, options, "second");
   const auto inputs = dir.Read();
   ASSERT_EQ(2, inputs.size());
   irs::MergeWriter merger{dir.Directory(), options.Writer()};

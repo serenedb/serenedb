@@ -40,9 +40,10 @@ module "runners" {
 
   scale_up_reserved_concurrent_executions = -1
 
-  enable_ephemeral_runners        = false
-  minimum_running_time_in_minutes = var.runner_idle_minutes
-  scale_down_schedule_expression  = "cron(* * * * ? *)"
+  enable_ephemeral_runners             = false
+  minimum_running_time_in_minutes      = var.runner_idle_minutes
+  scale_down_idle_confirmation_seconds = var.runner_idle_minutes * 60
+  scale_down_schedule_expression       = "cron(* * * * ? *)"
 
   ami = {
     filter = {

@@ -63,7 +63,7 @@ variable "runner_disk_gb" {
 }
 
 variable "runner_idle_minutes" {
-  description = "An idle runner that has run this long is terminated."
+  description = "A runner is terminated once it has run and stayed idle this long: GitHub's busy flag lags a job's assignment, so one idle reading is no proof."
   type        = number
   default     = 3
 }

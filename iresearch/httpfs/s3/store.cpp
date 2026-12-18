@@ -27,7 +27,6 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
-#include <openssl/md5.h>
 
 #include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
@@ -39,6 +38,7 @@
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iterator>
 #include <vector>
 
@@ -251,10 +251,11 @@ bool SameAuth(const Config& lhs, const Config& rhs) {
 }
 
 std::string Md5Base64(std::string_view data) {
-  unsigned char digest[MD5_DIGEST_LENGTH];
-  MD5(reinterpret_cast<const unsigned char*>(data.data()), data.size(), digest);
+  irs::Md5 hash;
+  hash.Update(data);
+  const auto digest = hash.Finish();
   return absl::Base64Escape(
-    {reinterpret_cast<const char*>(digest), sizeof(digest)});
+    {reinterpret_cast<const char*>(digest.data()), digest.size()});
 }
 
 }  // namespace

@@ -35,10 +35,11 @@ namespace irs::analysis {
 template<typename Owner>
 Tokenizer::ptr MakeSynonyms(const typename Owner::Options& options,
                             const MakeContext& ctx) {
-  irs::CryptoHash hash{irs::CryptoHash::Algorithm::Md5};
+  Md5 hash;
   hash.Update(options.synonyms_text);
+  const auto hex = ToHex(hash.Finish());
   const auto key =
-    absl::StrCat(Owner::State::ObjectType(), ":", hash.FinishHex());
+    absl::StrCat(Owner::State::ObjectType(), ":", std::string_view{hex});
   auto state = ctx.cache.GetOrBuild<typename Owner::State>(
     key, [&] { return Owner::MakeState(options.synonyms_text); });
   return std::make_unique<Owner>(std::move(state));

@@ -5,8 +5,8 @@
 namespace duckdb {
 
 ScalarFunctionSet SHA1Fun::GetFunctions() {
-	return crypto_hash_scalar::HashFunctions<irs::CryptoHash::Algorithm::Sha1>("sha1", "value", LogicalType::VARCHAR,
-	                                                                           crypto_hash_scalar::HexFunction);
+	return crypto_hash_scalar::HashFunctions<irs::Sha1>("sha1", "value", LogicalType::VARCHAR,
+	                                                    crypto_hash_scalar::HexFunction<irs::Sha1>);
 }
 
 } // namespace duckdb

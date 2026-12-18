@@ -42,7 +42,15 @@ pre-answered `HAVE_*` probes.
 
 # Updating
 
-Bump the submodule pointer onto a newer version branch. Two need more.
+Bump the submodule pointer onto a newer version branch. Three need more.
+
+## OpenSSL
+
+`openssl-cmake` carries what OpenSSL's build generates: the public headers and provider sources `Configure` makes, each platform's build information and the assembly. Run `scripts/update_openssl.py` after every bump of `third_party/openssl`: it regenerates all of them from the submodule's tree, the way the checked-in ones were made (`Configure <platform> no-zlib no-ktls`, no FIPS provider), and lists the sources `openssl-cmake/CMakeLists.txt` lacks or has beyond what OpenSSL itself builds there. Fix those lists until it reports nothing: only then does it record the commit it generated from, and pre-commit fails while that record and the submodule disagree. Engines and SRP stay out: `openssl-cmake` compiles them out for every consumer too.
+
+ppc64le, s390x, riscv64 and loongarch64 build part of OpenSSL's assembly, so the script checks only the sources they share with the other platforms.
+
+The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/crypto_hash.hpp`, whose classes initialize it.
 
 ## libstemmer_c
 

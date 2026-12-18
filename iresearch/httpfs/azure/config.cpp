@@ -33,7 +33,7 @@
 #include <iresearch/http/settings.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/utils/hmac.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 
 namespace irs::httpfs::azure {
 namespace {

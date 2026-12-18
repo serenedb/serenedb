@@ -8,7 +8,7 @@ target_sources(
         cpu_features.cpp
         crash_handler.cpp
         crypto_hash.cpp
-        hmac.cpp
+        crypto_hash_avx512.cpp
         huge_page_allocator.cpp
         index_utils.cpp
         number_of_cores.cpp

@@ -18,9 +18,9 @@ namespace duckdb {
 
 ParquetFileMetadataCache::ParquetFileMetadataCache(std::unique_ptr<ParquetFooterView> footer_p, CachingFileHandle &handle,
                                                    std::unique_ptr<GeoParquetFileMetadata> geo_metadata, bool encrypted,
-                                                   std::string encryption_key_hash_p, idx_t footer_size)
+                                                   const EncryptionKeyHash &encryption_key_hash_p, idx_t footer_size)
     : footer(std::move(footer_p)), metadata(&footer->root), geo_metadata(std::move(geo_metadata)),
-      crypto_metadata(encrypted ? &footer->crypto : nullptr), encryption_key_hash(std::move(encryption_key_hash_p)),
+      crypto_metadata(encrypted ? &footer->crypto : nullptr), encryption_key_hash(encryption_key_hash_p),
       footer_size(footer_size), validation(handle.GetValidationInfo()) {
 }
 
@@ -43,7 +43,6 @@ optional_idx ParquetFileMetadataCache::GetEstimatedCacheMemory() const {
 	}
 	memory += footer->crypto_bytes.len;
 
-	memory += encryption_key_hash.size();
 	memory += validation.version_tag.size();
 
 	return memory;
@@ -54,7 +53,7 @@ bool ParquetFileMetadataCache::IsEncrypted() const {
 }
 
 bool ParquetFileMetadataCache::CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,
-                                                        optional_ptr<const std::string> provided_key_hash) const {
+                                                        optional_ptr<const EncryptionKeyHash> provided_key_hash) const {
 	if (!IsEncrypted()) {
 		// This can run from planner paths before ParquetReader validates the encryption configuration.
 		return !encryption_config;
@@ -65,10 +64,11 @@ bool ParquetFileMetadataCache::CanUseMetadataStatistics(const std::shared_ptr<Pa
 	return encryption_key_hash == *provided_key_hash;
 }
 
-std::string ParquetFileMetadataCache::CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config) {
-	irs::CryptoHash hash(irs::CryptoHash::Algorithm::Sha256);
+ParquetFileMetadataCache::EncryptionKeyHash
+ParquetFileMetadataCache::CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config) {
+	irs::Sha256 hash;
 	hash.Update(encryption_config.GetFooterKey());
-	return hash.FinishHex();
+	return hash.Finish();
 }
 
 bool ParquetFileMetadataCache::IsValid(CachingFileHandle &new_handle) const {

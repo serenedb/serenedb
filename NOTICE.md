@@ -34,6 +34,14 @@ The original work is licensed under the Apache 2.0 license.
 
 Modifications and new code added are licensed under corresponding [license](LICENSE).
 
+#### ClickHouse
+
+The multi-buffer MD5 and SHA-1 kernels in [iresearch/utils](iresearch/utils) (`multi_buffer_hash.hpp`, `crypto_hash.cpp`, `crypto_hash_avx512.cpp`) are based on [ClickHouse](https://github.com/ClickHouse/ClickHouse)'s `src/Functions/FunctionMD5.cpp` and `src/Functions/FunctionSHA1.cpp` at [commit](https://github.com/ClickHouse/ClickHouse/commit/519359c8cbe960d9ae5dc7c68eec3a5ded88852f).
+
+The original work is licensed under the Apache 2.0 license.
+
+Modifications and new code added are licensed under corresponding [license](LICENSE).
+
 #### TPC-H dbgen and TPC-DS dsdgen
 
 THE TPC SOFTWARE IS AVAILABLE WITHOUT CHARGE FROM TPC.

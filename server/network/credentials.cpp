@@ -25,9 +25,9 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
-#include <openssl/sha.h>
 
 #include <cstring>
+#include <iresearch/utils/crypto_hash.hpp>
 
 namespace sdb::network {
 namespace {
@@ -41,15 +41,6 @@ std::string_view Chars(std::span<const uint8_t> bytes) {
 }
 
 }  // namespace
-
-Sha256Digest Sha256(std::string_view data) {
-  Sha256Digest digest{};
-  SHA256_CTX sha{};
-  SHA256_Init(&sha);
-  SHA256_Update(&sha, data.data(), data.size());
-  SHA256_Final(digest.data(), &sha);
-  return digest;
-}
 
 std::optional<irs::pg::ScramVerifier> BuildScramVerifier(
   std::string_view password) {
@@ -72,14 +63,15 @@ std::optional<irs::pg::ScramVerifier> BuildScramVerifier(
 
 irs::pg::ScramVerifier MockScramVerifier(std::string_view username,
                                          std::span<const uint8_t> nonce) {
-  std::string input{username};
-  input.append(Chars(nonce));
-  uint8_t digest[SHA256_DIGEST_LENGTH];
-  SHA256(reinterpret_cast<const uint8_t*>(input.data()), input.size(), digest);
-  static_assert(kScramSaltLen <= SHA256_DIGEST_LENGTH);
+  irs::Sha256 hash;
+  hash.Update(username);
+  hash.Update(Chars(nonce));
+  const auto digest = hash.Finish();
+  static_assert(kScramSaltLen <= irs::Sha256::kDigestSize);
   irs::pg::ScramVerifier verifier;
   verifier.iterations = kScramIterations;
-  verifier.salt.assign(reinterpret_cast<const char*>(digest), kScramSaltLen);
+  verifier.salt.assign(reinterpret_cast<const char*>(digest.data()),
+                       kScramSaltLen);
   return verifier;
 }
 

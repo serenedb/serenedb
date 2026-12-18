@@ -261,7 +261,7 @@ class StringTable {
     return _tables == rhs._tables;
   }
 
-  std::string Hash() const {
+  Digest<Md5::kDigestSize> Hash() const {
     std::vector<__uint128_t> inline_words;
     std::vector<std::string_view> long_words;
     ForEachTable([&](const auto& table) {
@@ -285,7 +285,7 @@ class StringTable {
     });
     absl::c_sort(inline_words);
     absl::c_sort(long_words);
-    irs::CryptoHash hash{irs::CryptoHash::Algorithm::Md5};
+    Md5 hash;
     const uint64_t count = inline_words.size();
     hash.Update(std::as_bytes(std::span{&count, 1}));
     hash.Update(std::as_bytes(std::span{inline_words}));
@@ -294,7 +294,7 @@ class StringTable {
       hash.Update(std::as_bytes(std::span{&size, 1}));
       hash.Update(word);
     }
-    return hash.FinishHex();
+    return hash.Finish();
   }
 
  protected:

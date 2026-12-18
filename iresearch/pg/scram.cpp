@@ -28,10 +28,9 @@
 #include <absl/strings/str_format.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <openssl/sha.h>
 
 #include <cstring>
-#include <iresearch/utils/hmac.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -113,11 +112,10 @@ std::string_view Chars(std::span<const uint8_t> bytes) {
 }
 
 std::string Md5Hex(std::string_view data) {
-  unsigned char digest[16];
-  unsigned int length = 0;
-  EVP_Digest(data.data(), data.size(), digest, &length, EVP_md5(), nullptr);
-  return absl::BytesToHexString(
-    {reinterpret_cast<const char*>(digest), sizeof(digest)});
+  irs::Md5 hash;
+  hash.Update(data);
+  const auto hex = irs::ToHex(hash.Finish());
+  return {hex.data(), hex.size()};
 }
 
 std::optional<std::string_view> Attr(std::string_view message, char key) {
@@ -303,9 +301,9 @@ std::string SaslPrep(std::string_view password) {
 }
 
 ScramKey ScramHash(std::span<const uint8_t> data) {
-  ScramKey out{};
-  SHA256(data.data(), data.size(), out.data());
-  return out;
+  irs::Sha256 hash;
+  hash.Update(std::as_bytes(data));
+  return hash.Finish();
 }
 
 bool DeriveScramSecret(std::string_view password, std::span<const uint8_t> salt,

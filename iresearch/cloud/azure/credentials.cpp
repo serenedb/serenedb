@@ -33,7 +33,6 @@
 #include <openssl/bio.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
-#include <openssl/sha.h>
 #include <openssl/x509.h>
 
 #include <iresearch/cloud/command.hpp>
@@ -41,6 +40,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <utility>
 #include <vector>
 
@@ -182,11 +182,11 @@ class Certificate final : public cloud::TokenSource {
     std::string der(static_cast<size_t>(size), '\0');
     auto* out = reinterpret_cast<unsigned char*>(der.data());
     i2d_X509(certificate.get(), &out);
-    unsigned char digest[SHA_DIGEST_LENGTH];
-    SHA1(reinterpret_cast<const unsigned char*>(der.data()), der.size(),
-         digest);
-    _thumbprint =
-      cloud::Base64Url({reinterpret_cast<const char*>(digest), sizeof(digest)});
+    Sha1 hash;
+    hash.Update(der);
+    const auto digest = hash.Finish();
+    _thumbprint = cloud::Base64Url(
+      {reinterpret_cast<const char*>(digest.data()), digest.size()});
   }
 
  protected:

@@ -29,7 +29,6 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <absl/time/clock.h>
-#include <openssl/sha.h>
 #include <unistd.h>
 
 #include <iresearch/cloud/command.hpp>
@@ -41,6 +40,7 @@
 #include <iresearch/http/client.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <vector>
 
 namespace irs::aws {
@@ -389,14 +389,11 @@ Credentials Process(std::string_view command) {
   return Require(ParseCredentialsJson(result.out), "credential_process");
 }
 
-std::string Sha1(std::string_view text) {
-  uint8_t digest[SHA_DIGEST_LENGTH];
-  SHA1(reinterpret_cast<const uint8_t*>(text.data()), text.size(), digest);
-  std::string out;
-  for (const auto byte : digest) {
-    absl::StrAppendFormat(&out, "%02x", byte);
-  }
-  return out;
+std::string Sha1Hex(std::string_view text) {
+  irs::Sha1 hash;
+  hash.Update(text);
+  const auto hex = irs::ToHex(hash.Finish());
+  return {hex.data(), hex.size()};
 }
 
 std::string SsoToken(const Files& files, std::string_view profile,
@@ -425,7 +422,7 @@ std::string SsoToken(const Files& files, std::string_view profile,
     key = start_url;
   }
   const auto path =
-    cloud::HomePath(absl::StrCat(".aws/sso/cache/", Sha1(key), ".json"));
+    cloud::HomePath(absl::StrCat(".aws/sso/cache/", Sha1Hex(key), ".json"));
   auto text = cloud::ReadFile(path);
   if (!text) {
     Fail(absl::StrCat("The SSO session of the AWS profile \"", profile,

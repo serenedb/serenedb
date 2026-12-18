@@ -106,7 +106,7 @@ BlockCopyName CopyNameOf(const std::string &path, const CacheValidationInfo &val
 	if (validation.version_tag.empty()) {
 		return {};
 	}
-	irs::CryptoHash hash(irs::CryptoHash::Algorithm::Sha256);
+	irs::Sha256 hash;
 	const auto add = [&](uint64_t value) {
 		hash.Update(std::as_bytes(std::span {&value, 1}));
 	};

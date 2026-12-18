@@ -26,6 +26,7 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/http/client.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -70,14 +71,15 @@ struct Signature {
 
 class SigningKeys {
  public:
-  std::array<uint8_t, 32> Get(std::string_view secret, std::string_view date,
-                              std::string_view region,
-                              std::string_view service);
+  Digest<Sha256::kDigestSize> Get(std::string_view secret,
+                                  std::string_view date,
+                                  std::string_view region,
+                                  std::string_view service);
 
  private:
   absl::Mutex _mutex;
   std::string _scope ABSL_GUARDED_BY(_mutex);
-  std::array<uint8_t, 32> _key ABSL_GUARDED_BY(_mutex);
+  Digest<Sha256::kDigestSize> _key ABSL_GUARDED_BY(_mutex);
 };
 
 Signature Sign(const Credentials& credentials, const SignInput& input,

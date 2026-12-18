@@ -21,10 +21,7 @@
 #include "network/pg/radius_client.h"
 
 #include <absl/base/internal/endian.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
 
 #include <array>
 #include <chrono>
@@ -33,7 +30,9 @@
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/scram.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/string.hpp>
 #include <string>
 
 namespace sdb::network::pg {
@@ -61,22 +60,10 @@ constexpr char kZeros[kVector] = {};
 using Digest = std::array<uint8_t, kVector>;
 
 Digest Md5(std::string_view first, std::string_view second) {
-  Digest digest;
-  EVP_MD_CTX* context = EVP_MD_CTX_new();
-  absl::Cleanup release = [&] { EVP_MD_CTX_free(context); };
-  EVP_DigestInit_ex(context, EVP_md5(), nullptr);
-  EVP_DigestUpdate(context, first.data(), first.size());
-  EVP_DigestUpdate(context, second.data(), second.size());
-  EVP_DigestFinal_ex(context, digest.data(), nullptr);
-  return digest;
-}
-
-Digest HmacMd5(std::string_view key, std::string_view data) {
-  Digest digest;
-  HMAC(EVP_md5(), key.data(), static_cast<int>(key.size()),
-       reinterpret_cast<const uint8_t*>(data.data()), data.size(),
-       digest.data(), nullptr);
-  return digest;
+  irs::Md5 hash;
+  hash.Update(first);
+  hash.Update(second);
+  return hash.Finish();
 }
 
 bool Matches(std::string_view received, const Digest& expected) {
@@ -124,7 +111,7 @@ std::string Request(const Digest& authenticator, std::string_view secret,
   }
   absl::big_endian::Store16(packet.data() + 2,
                             static_cast<uint16_t>(packet.size()));
-  const auto mac = HmacMd5(secret, packet);
+  const auto mac = irs::HmacMd5(irs::ViewCast<irs::byte_type>(secret), packet);
   std::memcpy(packet.data() + kHeader + 2, mac.data(), mac.size());
   return packet;
 }
@@ -181,7 +168,9 @@ Reply Check(std::string_view response, std::string_view request,
     return Reply::Ignore;
   }
   signed_part.replace(mac, kVector, kZeros, kVector);
-  if (!Matches(response.substr(mac, kVector), HmacMd5(secret, signed_part))) {
+  if (!Matches(
+        response.substr(mac, kVector),
+        irs::HmacMd5(irs::ViewCast<irs::byte_type>(secret), signed_part))) {
     SDB_INFO(GENERAL, "RADIUS response from ", server,
              " has incorrect Message-Authenticator");
     return Reply::Ignore;

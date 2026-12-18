@@ -49,7 +49,7 @@ duckdb::string_t Term(std::string_view value) {
 }
 
 template<typename Table>
-std::string HashOf(const Table& table) {
+auto HashOf(const Table& table) {
   return table.Hash();
 }
 

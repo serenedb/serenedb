@@ -334,7 +334,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 	}
 
 	auto footer = std::make_unique<ParquetFooterView>(allocator);
-	std::string encryption_key_hash;
+	ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash {};
 
 	if (footer_encrypted) {
 		ReadThriftCopy(transport, footer->arena, allocator, footer->crypto_bytes, footer->crypto);
@@ -385,13 +385,13 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 	// Try to read the GeoParquet metadata (if present)
 	auto geo_metadata = GeoParquetFileMetadata::TryRead(footer->root, context);
 	return std::make_shared<ParquetFileMetadataCache>(std::move(footer), file_handle, std::move(geo_metadata),
-	                                                 footer_encrypted, std::move(encryption_key_hash), footer_len);
+	                                                 footer_encrypted, encryption_key_hash, footer_len);
 }
 
 static bool CanUseParquetMetadataStatistics(const std::shared_ptr<ParquetFileMetadataCache> &metadata,
                                             const ParquetOptions &parquet_options) {
-	std::string encryption_key_hash;
-	optional_ptr<const std::string> encryption_key_hash_ptr;
+	ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash {};
+	optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash> encryption_key_hash_ptr;
 	if (metadata->IsEncrypted() && parquet_options.encryption_config) {
 		encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*parquet_options.encryption_config);
 		encryption_key_hash_ptr = encryption_key_hash;

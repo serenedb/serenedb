@@ -1,5 +1,4 @@
 show-column-names false
-control comparemode duckdb
 
 control substitution on
 

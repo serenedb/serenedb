@@ -127,8 +127,8 @@ GetCachedPartitionStats(const std::vector<ParquetMetadataCacheEntry> &cached_met
 		// no cached metadata - bail
 		return result;
 	}
-	std::string encryption_key_hash;
-	optional_ptr<const std::string> encryption_key_hash_ptr;
+	ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash {};
+	optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash> encryption_key_hash_ptr;
 	// first check if all caches are valid and there are no deletes
 	for (auto &cache : cached_metadata) {
 		if (cache.metadata->IsEncrypted() && encryption_config && !encryption_key_hash_ptr) {

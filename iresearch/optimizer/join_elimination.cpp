@@ -59,6 +59,10 @@ bool PlanPositions::InSubtree(LogicalOperator &subtree_root, TableIndex table_in
 }
 
 void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<LogicalOperator> parent, idx_t idx) {
+	if (op.HasOwnVolatileExpressions()) {
+		absl::erase_if(pipe_info.distinct_groups,
+		               [&](const auto &group) { return positions.InSubtree(op, group.first); });
+	}
 	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		if (!parent) {
 			return;
@@ -334,7 +338,7 @@ std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 	if (!is_output_unique) {
 		// 3. join result columns in join condition contains a whole distinct group
 		auto outer_bindings = join.children[outer_idx]->GetColumnBindings();
-		if (ContainDistinctGroup(outer_bindings)) {
+		if (ContainDistinctGroup(outer_bindings) && !join.children[inner_idx]->HasVolatileExpressions()) {
 			is_output_unique = true;
 		}
 	}

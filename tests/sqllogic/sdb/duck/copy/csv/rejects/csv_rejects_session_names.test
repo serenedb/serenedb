@@ -1,0 +1,21 @@
+control substitution on
+
+connection custom
+statement ok
+SELECT sum(num) FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
+    columns = {'num': 'INTEGER', 'str': 'VARCHAR'}, rejects_table = 'other_errors');
+
+connection defaults
+statement ok
+SELECT sum(num) FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
+    columns = {'num': 'INTEGER', 'str': 'VARCHAR'}, store_rejects = true);
+
+connection defaults
+statement error
+SELECT sum(num) FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
+    columns = {'num': 'INTEGER', 'str': 'VARCHAR'}, rejects_table = 'other_errors');
+----
+db error: ERROR: Reject Scan Table name "reject_scans" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.

@@ -1,8 +1,9 @@
 #include "iresearch/main/appender.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/attached_database.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
@@ -26,26 +27,27 @@ TableCatalogEntry &CSVRejectsTable::GetScansTable(ClientContext &context) {
 	return table_entry;
 }
 
-std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context, const std::string &rejects_scan,
-                                                         const std::string &rejects_error) {
+CSVRejectsTable &CSVRejectsTable::GetOrCreate(ClientContext &context, const std::string &rejects_scan,
+                                             const std::string &rejects_error) {
 	// Check that these names can't be the same
 	if (rejects_scan == rejects_error) {
 		throw BinderException("The names of the rejects scan and rejects error tables can't be the same. Use different "
 		                      "names for these tables.");
 	}
-	// length-prefix the scan name so that different name pairs can't produce the same key
-	auto upper_scan = absl::AsciiStrToUpper(rejects_scan);
-	auto key = absl::StrCat("CSV_REJECTS_TABLE_CACHE_ENTRY_", upper_scan.size(), "_", upper_scan, "_",
-	                        absl::AsciiStrToUpper(rejects_error));
-	auto &states = *context.registered_state;
 	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
+	auto &tables = catalog.GetAttached().GetCSVRejectsTables();
+	auto key = std::pair(absl::AsciiStrToUpper(rejects_scan), absl::AsciiStrToUpper(rejects_error));
+	const absl::MutexLock lock(tables.lock);
+	if (auto entry = tables.entries.find(key); entry != tables.entries.end()) {
+		return entry->second;
+	}
 	auto rejects_scan_exist =
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_scan),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
 	auto rejects_error_exist =
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
-	if ((rejects_scan_exist || rejects_error_exist) && !states.Get<CSVRejectsTable>(key)) {
+	if (rejects_scan_exist || rejects_error_exist) {
 		throw BinderException(absl::StrCat(
 		    rejects_scan_exist ? "Reject Scan Table name \"" : "",
 		    rejects_scan_exist ? rejects_scan : std::string_view {},
@@ -56,11 +58,10 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
 
-	return states.GetOrCreate<CSVRejectsTable>(key, rejects_scan, rejects_error);
+	return tables.entries.try_emplace(std::move(key), rejects_scan, rejects_error).first->second;
 }
 
 idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count) {
-	const absl::MutexLock lock(file_index_lock);
 	if (file_index_query_id != query_id) {
 		// the file indexes are unique within a query
 		file_index_query_id = query_id;
@@ -81,7 +82,7 @@ idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, id
 	return base;
 }
 
-void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData &data) {
+void CSVRejectsTable::InitializeTable(ClientContext &context) {
 	// every file of a scan initializes the table it reports its rejects to, and files are opened in parallel
 	const absl::MutexLock lock(write_lock);
 	// (Re)Create the temporary rejects table

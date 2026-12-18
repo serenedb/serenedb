@@ -4,6 +4,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
@@ -149,6 +150,11 @@ AttachedDatabase::~AttachedDatabase() {
 
 bool AttachedDatabase::IsSystem() const {
 	return type.load(std::memory_order_relaxed) == AttachedDatabaseType::SYSTEM_DATABASE;
+}
+
+CSVRejectsTables &AttachedDatabase::GetCSVRejectsTables() {
+	D_ASSERT(IsTemporary());
+	return *csv_rejects.Get([] { return std::make_unique<CSVRejectsTables>(); });
 }
 
 bool AttachedDatabase::IsTemporary() const {

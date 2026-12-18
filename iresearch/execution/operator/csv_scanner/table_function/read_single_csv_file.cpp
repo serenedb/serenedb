@@ -47,6 +47,7 @@ public:
 	optional_ptr<const PhysicalOperator> scan_op;
 	optional_ptr<const MultiFileList> files;
 	std::shared_ptr<CSVFileScan> file_scan;
+	optional_ptr<CSVRejectsTable> rejects;
 	std::unique_ptr<CsvScanGlobal> scan;
 	mutable absl::Mutex lock;
 	bool finished = false;
@@ -336,14 +337,12 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto &csv_data = input.bind_data->CastNoConst<ReadSingleCSVFileData>();
 
-	// create the temporary rejects table
-	if (csv_data.options.store_rejects.GetValue()) {
-		CSVRejectsTable::GetOrCreate(context, csv_data.options.rejects_scan_name.GetValue(),
-		                             csv_data.options.rejects_table_name.GetValue())
-		    ->InitializeTable(context, csv_data);
-	}
-
 	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
+	if (csv_data.options.store_rejects.GetValue()) {
+		result->rejects = CSVRejectsTable::GetOrCreate(context, csv_data.options.rejects_scan_name.GetValue(),
+		                                              csv_data.options.rejects_table_name.GetValue());
+		result->rejects->InitializeTable(context);
+	}
 
 	// this file was sniffed during binding, so its dialect and columns are known
 	auto options = csv_data.options;
@@ -433,13 +432,12 @@ static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t
 }
 
 static void FillRejectsTable(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
-	auto &options = gstate.csv_data.options;
-	if (!options.store_rejects.GetValue()) {
+	auto rejects = gstate.rejects;
+	if (!rejects) {
 		return;
 	}
+	auto &options = gstate.csv_data.options;
 	auto &context = gstate.context;
-	auto rejects = CSVRejectsTable::GetOrCreate(context, options.rejects_scan_name.GetValue(),
-	                                            options.rejects_table_name.GetValue());
 	const absl::MutexLock lock(rejects->write_lock);
 	auto &errors_table = rejects->GetErrorsTable(context);
 	auto &scans_table = rejects->GetScansTable(context);

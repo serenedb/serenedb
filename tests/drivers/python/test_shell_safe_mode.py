@@ -55,4 +55,14 @@ def test_lock_config(shell):
     result = test.run()
     result.check_stderr('locked')
 
+def test_safe_mode_agent_mode(shell):
+    result = (
+        ShellTest(shell, ['-safe', '-agent'])
+        .statement("SELECT current_setting('errors_as_json') AS v")
+        .run()
+    )
+    result.check_stdout("| on |")
+    assert "Failed to execute query" not in result.stderr, result.stderr
+    assert "configuration has been locked" not in result.stderr, result.stderr
+
 # fmt: on

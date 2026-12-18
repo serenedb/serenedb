@@ -47,6 +47,7 @@ on:
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
   SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
   SDB_SHA: ${{ inputs.PR_SHA || github.sha }}
   SDB_PR: ${{ inputs.PR_NUMBER }}
@@ -57,13 +58,22 @@ jobs:
     name: test ${{ inputs.CONFIG }} ${{ matrix.shard }} (${{ inputs.LOCATION }})
     runs-on:
       - ${{ inputs.LOCATION }}
-      - test
+      - ${{ inputs.LOCATION == 'linux-amd64' && 'test-s3' || 'test' }}
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(inputs.SHARDS) }}
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"

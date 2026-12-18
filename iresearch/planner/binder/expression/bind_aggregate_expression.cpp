@@ -1,3 +1,5 @@
+#include <absl/algorithm/container.h>
+
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include <utility>
@@ -300,7 +302,10 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		}
 		bool in_args = true;
 		for (const auto &order_by : order_bys->orders) {
-			in_args &= IsFunctionallyDependent(order_by.expression, arg_refs);
+			in_args &= IsFunctionallyDependent(order_by.expression, arg_refs) ||
+			           absl::c_any_of(arg_refs, [&](const std::reference_wrapper<Expression> &arg) {
+				           return arg.get().Equals(*order_by.expression);
+			           });
 		}
 
 		if (!in_args) {

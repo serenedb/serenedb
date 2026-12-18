@@ -73,20 +73,16 @@ struct SortedAggregateBindData : public FunctionData {
 		std::vector<SortedAggregateStateOrder> order_spec;
 		buffered_types = MapSortedColumns(children, order_bys, order_spec);
 		const idx_t argument_count = children.size();
-		// the arguments are the leading buffered columns (referencing their input slot); appended sort keys follow
-		buffered_cols.resize(buffered_types.size());
 		for (idx_t i = 0; i < argument_count; i++) {
-			buffered_cols[i] = i;
 			scan_cols.emplace_back(i + 1);
 			scan_types.emplace_back(buffered_types[i]);
 		}
+		BuildSort(order_spec);
 		for (idx_t o = 0; o < order_spec.size(); o++) {
 			if (order_spec[o].column >= argument_count) {
-				buffered_cols[order_spec[o].column] = argument_count + o;
+				children.push_back(std::move(order_bys[o].expression));
 			}
 		}
-		sorted_on_args = (buffered_types.size() == argument_count);
-		BuildSort(order_spec);
 	}
 
 	SortedAggregateBindData(ClientContext &context, BoundAggregateExpression &expr)
@@ -107,14 +103,12 @@ struct SortedAggregateBindData : public FunctionData {
 	    : context(context), function(inner_function), bind_info(std::move(inner_bind_info)),
 	      threshold(Settings::Get<OrderedAggregateThresholdSetting>(context)) {
 		for (auto &child : StructType::GetChildTypes(buffer_struct)) {
-			buffered_cols.emplace_back(buffered_cols.size());
 			buffered_types.emplace_back(child.second);
 		}
 		for (idx_t i = 0; i < argument_count; i++) {
 			scan_cols.emplace_back(i + 1);
 			scan_types.emplace_back(buffered_types[i]);
 		}
-		sorted_on_args = (argument_count == buffered_types.size());
 		BuildSort(order_spec);
 	}
 
@@ -140,9 +134,8 @@ struct SortedAggregateBindData : public FunctionData {
 	SortedAggregateBindData(const SortedAggregateBindData &other)
 	    : FunctionData(other), context(other.context), function(other.function), sort_types(other.sort_types),
 	      scan_cols(other.scan_cols), scan_types(other.scan_types), sort(other.sort),
-	      buffered_cols(other.buffered_cols), buffered_types(other.buffered_types),
-	      buffered_struct_type(other.buffered_struct_type), buffered_funcs(other.buffered_funcs),
-	      sorted_on_args(other.sorted_on_args), threshold(other.threshold) {
+	      buffered_types(other.buffered_types), buffered_struct_type(other.buffered_struct_type),
+	      buffered_funcs(other.buffered_funcs), threshold(other.threshold) {
 		if (other.bind_info) {
 			bind_info = other.bind_info->Copy();
 		}
@@ -193,16 +186,12 @@ struct SortedAggregateBindData : public FunctionData {
 	//! The immutable shared sort specification
 	std::shared_ptr<const Sort> sort;
 
-	//! The mapping from inputs to buffered columns
-	std::vector<column_t> buffered_cols;
 	//! The schema of the buffered data
 	std::vector<LogicalType> buffered_types;
 	//! The struct type holding one buffered row
 	LogicalType buffered_struct_type;
 	//! The linked list functions for the buffered rows
 	ListSegmentFunctions buffered_funcs;
-	//! Can we just use the inputs for sorting?
-	bool sorted_on_args = true;
 
 	//! The sort flush threshold
 	const idx_t threshold;
@@ -273,12 +262,10 @@ struct SortedAggregateFunction {
 		}
 		// Pack the buffered columns into a single struct vector and append the rows through the list update
 		const auto &order_bind = aggr_input_data.bind_data->Cast<SortedAggregateBindData>();
-		const auto &buffered_cols = order_bind.buffered_cols;
-		D_ASSERT(buffered_cols.size() == StructType::GetChildCount(order_bind.buffered_struct_type));
+		D_ASSERT(input_count == StructType::GetChildCount(order_bind.buffered_struct_type));
 		std::vector<Vector> entries;
-		entries.reserve(buffered_cols.size());
-		for (const auto col : buffered_cols) {
-			D_ASSERT(col < input_count);
+		entries.reserve(input_count);
+		for (idx_t col = 0; col < input_count; col++) {
 			entries.emplace_back(Vector::Ref(inputs[col]));
 		}
 		Vector packed(order_bind.buffered_struct_type,
@@ -632,13 +619,6 @@ void FunctionBinder::BindSortedAggregate(ClientContext &context, BoundAggregateE
 
 	auto sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
 
-	if (!sorted_bind->sorted_on_args) {
-		// The arguments are the children plus the sort columns.
-		for (auto &order : order_bys.orders) {
-			children.emplace_back(std::move(order.expression));
-		}
-	}
-
 	std::vector<LogicalType> arguments;
 	arguments.reserve(children.size());
 	for (const auto &child : children) {
@@ -684,15 +664,7 @@ void FunctionBinder::BindSortedAggregate(ClientContext &context, BoundWindowExpr
 		}
 	}
 	auto &children = expr.GetChildrenMutable();
-	auto &arg_orders = expr.ArgOrdersMutable();
 	auto sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
-
-	if (!sorted_bind->sorted_on_args) {
-		// The arguments are the children plus the sort columns.
-		for (auto &order : arg_orders) {
-			children.emplace_back(std::move(order.expression));
-		}
-	}
 
 	std::vector<LogicalType> arguments;
 	arguments.reserve(children.size());

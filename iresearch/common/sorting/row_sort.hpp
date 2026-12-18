@@ -29,6 +29,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
+#include <memory>
 #include <span>
 
 namespace duckdb {
@@ -54,6 +55,9 @@ private:
 	idx_t count;
 	AllocatedData keys;
 	ArenaAllocator heap;
+	std::unique_ptr<data_ptr_t[]> targets;
+	std::vector<idx_t> offsets;
+	DataChunk blobs;
 	std::vector<idx_t> run_ends;
 	std::vector<idx_t> run_next;
 	LoserTree<> tree;

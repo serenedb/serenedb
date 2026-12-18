@@ -20,6 +20,7 @@
 
 #include "iresearch/common/sorting/row_sort.hpp"
 
+#include <array>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 
@@ -58,7 +59,7 @@ idx_t RowSortKeySize(SortKeyType sort_key_type) {
 
 template <SortKeyType SORT_KEY_TYPE>
 void RowSortAppend(DataChunk &chunk, const std::vector<OrderModifiers> &modifiers, idx_t first, data_ptr_t keys,
-                   ArenaAllocator &heap) {
+                   ArenaAllocator &heap, data_ptr_t *targets, std::vector<idx_t> &offsets, DataChunk &blobs) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	const auto rows = chunk.size();
 	const auto sort_keys = reinterpret_cast<SORT_KEY *>(keys) + first;
@@ -69,21 +70,19 @@ void RowSortAppend(DataChunk &chunk, const std::vector<OrderModifiers> &modifier
 		}
 	};
 	if constexpr (SORT_KEY::CONSTANT_SIZE) {
-		const auto targets = std::make_unique_for_overwrite<data_ptr_t[]>(rows);
-		std::vector<idx_t> offsets;
 		for (idx_t i = 0; i < rows; i++) {
 			sort_keys[i] = SORT_KEY();
 			targets[i] = data_ptr_cast(&sort_keys[i].part0);
 		}
-		CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, targets.get(), offsets);
+		CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, targets, offsets);
 		finish([&](SORT_KEY &key, idx_t i) {
 			D_ASSERT(offsets[i] <= SORT_KEY::INLINE_LENGTH);
 			key.ByteSwap();
 		});
 	} else {
-		Vector blobs(LogicalType::BLOB, rows);
-		CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, blobs);
-		const auto values = FlatVector::GetData<string_t>(blobs);
+		blobs.Reset();
+		CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, blobs.data[0]);
+		const auto values = FlatVector::GetData<string_t>(blobs.data[0]);
 		finish([&](SORT_KEY &key, idx_t i) {
 			const auto size = values[i].GetSize();
 			data_ptr_t heap_ptr = size > SORT_KEY::INLINE_LENGTH ? heap.Allocate(size) : nullptr;
@@ -149,12 +148,20 @@ RowSort::RowSort(const std::vector<LogicalType> &types, std::vector<OrderModifie
 	D_ASSERT(!types.empty() && types.size() == modifiers.size());
 	D_ASSERT(SortKeyUtils::IsConstantSize(sort_key_type) ||
 	         RowSortKeyLogicalType(sort_width).id() == LogicalTypeId::BLOB);
+	if (SortKeyUtils::IsConstantSize(sort_key_type)) {
+		targets = std::make_unique_for_overwrite<data_ptr_t[]>(STANDARD_VECTOR_SIZE);
+		offsets.reserve(STANDARD_VECTOR_SIZE);
+	} else {
+		const std::array<LogicalType, 1> blob_types {LogicalType::BLOB};
+		blobs.Initialize(Allocator::DefaultAllocator(), blob_types);
+	}
 }
 
 void RowSort::Append(DataChunk &chunk) {
-	D_ASSERT(count + chunk.size() <= capacity);
-	RowSortDispatch(sort_key_type,
-	                [&]<SortKeyType TYPE>() { RowSortAppend<TYPE>(chunk, modifiers, count, keys.get(), heap); });
+	D_ASSERT(chunk.size() <= STANDARD_VECTOR_SIZE && count + chunk.size() <= capacity);
+	RowSortDispatch(sort_key_type, [&]<SortKeyType TYPE>() {
+		RowSortAppend<TYPE>(chunk, modifiers, count, keys.get(), heap, targets.get(), offsets, blobs);
+	});
 	count += chunk.size();
 }
 

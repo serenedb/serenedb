@@ -580,6 +580,18 @@ def test_es9_dynamic_mapping(client, fresh_indices):
         assert sorted(hit["_id"] for hit in hits) == ids
 
 
+def test_es9_keyword(client, fresh_indices):
+    name = fresh_indices("keyword")
+    for i in [256, 257]:
+        client.index(index=name, id=str(i), document={"tag": "é" * i}, refresh=True)
+    for i in [256, 257]:
+        query = {"term": {"tag.keyword": "é" * i}}
+        assert client.count(index=name, query=query)["count"] == (i == 256)
+    doc = {"tag": "a", "empty": None}
+    client.index(index=name, id="empty", document=doc)
+    assert "empty" not in client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
+
+
 def test_es9_feeder(client, fresh_indices):
     names = [fresh_indices(kind) for kind in
              ["subjects", "comments", "tickets", "virtual_groups"]]
@@ -694,7 +706,9 @@ def test_large_bulk_reports_the_failing_line(conn, index):
     assert body["count"] == 0
 
 
-def test_large_bulk_with_documents_shaped_like_actions(conn, index):
+def test_large_bulk_with_documents_shaped_like_actions(conn, client, fresh_indices):
+    index = fresh_indices("framing")
+    client.indices.create(index=index, mappings={"dynamic": False})
     docs = 200_000
     payload = "".join(
         '{"index":{"_id":"a%d"}}\n{"index":{"year":%d}}\n' % (i, i)

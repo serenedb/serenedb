@@ -213,7 +213,7 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
       }
     }
     ctx.PreparedSlot(PreparedSlotId::EsBulk).EraseIf([&](std::string_view key) {
-      return key.substr(3) == items.front()->index;
+      return key.substr(key.find(':') + 1) == items.front()->index;
     });
     result = co_await RunInsert(ctx, items, limit, bytes, InsertMode::Insert);
   }

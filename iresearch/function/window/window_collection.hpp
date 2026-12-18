@@ -150,7 +150,7 @@ public:
 
 class WindowCollectionChunkScanner {
 public:
-	WindowCollectionChunkScanner(ColumnDataCollection &collection, const std::vector<column_t> &scan_ids,
+	WindowCollectionChunkScanner(const ColumnDataCollection &collection, const std::vector<column_t> &scan_ids,
 	                             const idx_t begin_idx)
 	    : collection(collection), curr_idx(0) {
 		collection.InitializeScan(state, scan_ids);
@@ -186,7 +186,7 @@ public:
 	//! Reference the chunk into a struct vector matching the keys
 	static void ReferenceStructColumns(DataChunk &chunk, Vector &vec, column_t end, column_t begin = 0);
 
-	ColumnDataCollection &collection;
+	const ColumnDataCollection &collection;
 	ColumnDataScanState state;
 	DataChunk chunk;
 	idx_t curr_idx;

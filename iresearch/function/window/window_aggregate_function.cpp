@@ -200,6 +200,9 @@ static void ApplyWindowStats(const WindowBoundary &boundary, FrameDelta &delta, 
 			if (base_stats.end < delta.end) {
 				delta.end = base_stats.end + 1;
 			}
+			if (delta.begin < base_stats.begin && base_stats.begin < delta.end) {
+				delta.begin = base_stats.begin;
+			}
 		}
 		return;
 

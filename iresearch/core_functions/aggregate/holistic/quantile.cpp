@@ -206,37 +206,32 @@ struct QuantileScalarOperation : public QuantileOperation {
 
 		const auto &quantile = bind_data.quantiles[0];
 		if (gstate && gstate->HasTree()) {
+			auto &window_state = gstate->GetWindowState();
 			for (idx_t ridx = 0; ridx < count; ++ridx) {
 				const auto &frames = subframes_per_row[ridx];
-				const auto n = FrameSize(included, frames);
+				const auto n = window_state.qst->FrameSize(partition, frames);
 				if (!n) {
 					rmask.Set(ridx, false);
 					continue;
 				}
 
-				rdata[ridx] = gstate->GetWindowState().template WindowScalar<RESULT_TYPE, DISCRETE>(
-				    partition.context.client, data, frames, n, result, quantile);
+				rdata[ridx] = window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile,
+				                                                                        bind_data.desc);
 			}
 		} else {
 			auto &window_state = state.GetOrCreateWindowState();
 
 			for (idx_t ridx = 0; ridx < count; ++ridx) {
 				const auto &frames = subframes_per_row[ridx];
-				const auto n = FrameSize(included, frames);
+				window_state.UpdateFrames(partition, data, included, frames);
+				const auto n = window_state.values.Size();
 				if (!n) {
 					rmask.Set(ridx, false);
 					continue;
 				}
 
-				//	Update the skip list
-				window_state.UpdateSkip(data, frames, included);
-
-				// Find the position(s) needed
-				rdata[ridx] = window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(partition.context.client, data,
-				                                                                        frames, n, result, quantile);
-
-				//	Save the previous state for next time
-				window_state.prevs = frames;
+				rdata[ridx] = window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile,
+				                                                                        bind_data.desc);
 			}
 		}
 	}
@@ -385,31 +380,29 @@ struct QuantileListOperation : QuantileOperation {
 		auto &lmask = FlatVector::ValidityMutable(list);
 
 		if (gstate && gstate->HasTree()) {
+			auto &window_state = gstate->GetWindowState();
 			for (idx_t lidx = 0; lidx < count; ++lidx) {
 				const auto &frames = subframes_per_row[lidx];
-				const auto n = FrameSize(included, frames);
+				const auto n = window_state.qst->FrameSize(partition, frames);
 				if (!n) {
 					lmask.Set(lidx, false);
 					continue;
 				}
 
-				gstate->GetWindowState().template WindowList<CHILD_TYPE, DISCRETE>(partition.context.client, data,
-				                                                                   frames, n, list, lidx, bind_data);
+				window_state.template WindowList<CHILD_TYPE, DISCRETE>(data, frames, n, list, lidx, bind_data);
 			}
 		} else {
 			auto &window_state = state.GetOrCreateWindowState();
 			for (idx_t lidx = 0; lidx < count; ++lidx) {
 				const auto &frames = subframes_per_row[lidx];
-				const auto n = FrameSize(included, frames);
+				window_state.UpdateFrames(partition, data, included, frames);
+				const auto n = window_state.values.Size();
 				if (!n) {
 					lmask.Set(lidx, false);
 					continue;
 				}
 
-				window_state.UpdateSkip(data, frames, included);
-				window_state.template WindowList<CHILD_TYPE, DISCRETE>(partition.context.client, data, frames, n, list,
-				                                                       lidx, bind_data);
-				window_state.prevs = frames;
+				window_state.template WindowList<CHILD_TYPE, DISCRETE>(data, frames, n, list, lidx, bind_data);
 			}
 		}
 	}

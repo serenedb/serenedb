@@ -9,12 +9,18 @@
 #pragma once
 
 #include "iresearch/core_functions/aggregate/quantile_sort_tree.hpp"
+#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/operator/negate.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
-#include "SkipList.h"
+#include "iresearch/utils/ranked_multiset.hpp"
+
+#include <array>
+#include <bit>
+#include <limits>
+#include <tuple>
 
 namespace duckdb {
 
@@ -64,6 +70,9 @@ struct FlattenedQuantileValues : FunctionLocalState {
 };
 
 struct QuantileOperation {
+	static constexpr int64_t kMaxIncrementalDrift = 16;
+	static constexpr int64_t kMaxIncrementalSpan = int64_t {1} << 18;
+
 	template <class STATE>
 	static void Initialize(STATE &state) {
 		new (&state) STATE();
@@ -85,42 +94,16 @@ struct QuantileOperation {
 		D_ASSERT(partition.inputs);
 
 		const auto &stats = partition.stats;
-
-		//	If frames overlap significantly, then use local skip lists.
-		if (stats[0].end <= stats[1].begin) {
-			//	Frames can overlap
-			const auto overlap = double(stats[1].begin - stats[0].end);
-			const auto cover = double(stats[1].end - stats[0].begin);
-			const auto ratio = overlap / cover;
-			if (ratio > .75) {
-				return;
-			}
+		const auto drift = (stats[0].end - stats[0].begin) + (stats[1].end - stats[1].begin);
+		const auto span = stats[1].end - stats[0].begin;
+		if (drift <= kMaxIncrementalDrift && span <= kMaxIncrementalSpan) {
+			return;
 		}
 
 		//	Build the tree
 		auto &state = *reinterpret_cast<STATE *>(g_state);
 		auto &window_state = state.GetOrCreateWindowState();
-		window_state.qst = std::make_unique<QuantileSortTree>(aggr_input_data, partition);
-	}
-
-	template <class INPUT_TYPE>
-	static idx_t FrameSize(QuantileIncluded<INPUT_TYPE> &included, const SubFrames &frames) {
-		//	Count the number of valid values
-		idx_t n = 0;
-		if (included.CannotHaveNull()) {
-			for (const auto &frame : frames) {
-				n += frame.end - frame.start;
-			}
-		} else {
-			//	NULLs or FILTERed values,
-			for (const auto &frame : frames) {
-				for (auto i = frame.start; i < frame.end; ++i) {
-					n += included(i);
-				}
-			}
-		}
-
-		return n;
+		window_state.qst = std::make_unique<QuantileSortTree<INPUT_TYPE>>(aggr_input_data, partition);
 	}
 };
 
@@ -142,60 +125,231 @@ AggregateFunction QuantileBufferingAggregate(const LogicalType &input_type, cons
 	return fun;
 }
 
-template <class T>
-struct SkipLess {
-	inline bool operator()(const T &lhi, const T &rhi) const {
-		return lhi.second < rhi.second;
+template <typename T>
+struct QuantileWindowLess {
+	inline bool operator()(const T &lhs, const T &rhs) const {
+		return LessThan::Operation(lhs, rhs);
 	}
 };
+
+template <>
+struct QuantileWindowLess<interval_t> {
+	inline bool operator()(const interval_t &lhs, const interval_t &rhs) const {
+		int64_t lhs_months, lhs_days, lhs_micros;
+		int64_t rhs_months, rhs_days, rhs_micros;
+		lhs.Normalize(lhs_months, lhs_days, lhs_micros);
+		rhs.Normalize(rhs_months, rhs_days, rhs_micros);
+		return std::tie(lhs_months, lhs_days, lhs_micros, lhs.months, lhs.days, lhs.micros) <
+		       std::tie(rhs_months, rhs_days, rhs_micros, rhs.months, rhs.days, rhs.micros);
+	}
+};
+
+template <typename T, typename Bits>
+class QuantileWindowFloats {
+public:
+	idx_t Size() const {
+		return _keys.Size();
+	}
+
+	void Clear() {
+		_keys.Clear();
+	}
+
+	void Insert(T value) {
+		_keys.Insert(Encode(value));
+	}
+
+	void Stage(T value) {
+		_keys.Stage(Encode(value));
+	}
+
+	void Load() {
+		_keys.Load();
+	}
+
+	void Erase(T value) {
+		_keys.Erase(Encode(value));
+	}
+
+	T Select(idx_t rank) const {
+		return Decode(_keys.Select(rank));
+	}
+
+private:
+	using Signed = std::make_signed_t<Bits>;
+
+	static constexpr Signed Flip(Signed bits) {
+		return bits ^ ((bits >> (sizeof(Bits) * 8 - 1)) & std::numeric_limits<Signed>::max());
+	}
+
+	static constexpr Bits kLowest = Bits(Flip(std::bit_cast<Signed>(-std::numeric_limits<T>::infinity())));
+
+	static Bits Encode(T value) {
+		return Bits(Flip(std::bit_cast<Signed>(value))) - kLowest;
+	}
+
+	static T Decode(Bits key) {
+		return std::bit_cast<T>(Flip(Signed(key + kLowest)));
+	}
+
+	irs::RankedMultiset<Bits, std::less<>> _keys;
+};
+
+class QuantileWindowStrings {
+public:
+	idx_t Size() const {
+		return _values.Size();
+	}
+
+	void Clear() {
+		_values.Clear();
+		_free.fill(nullptr);
+		_chunks.clear();
+		_next = nullptr;
+		_left = 0;
+	}
+
+	void Insert(const string_t &value) {
+		_values.Insert(Own(value));
+	}
+
+	void Stage(const string_t &value) {
+		_values.Stage(Own(value));
+	}
+
+	void Load() {
+		_values.Load();
+	}
+
+	void Erase(const string_t &value) {
+		const auto erased = _values.Erase(Entry {Key(value), value}).value;
+		if (erased.IsInlined()) {
+			return;
+		}
+		auto &head = _free[std::bit_width(erased.GetSize() - 1)];
+		auto data = const_cast<char *>(erased.GetData());
+		memcpy(data, &head, sizeof(head));
+		head = data;
+	}
+
+	string_t Select(idx_t rank) const {
+		return _values.Select(rank).value;
+	}
+
+private:
+	struct Entry {
+		uint64_t key;
+		string_t value;
+	};
+
+	struct EntryLess {
+		inline bool operator()(const Entry &lhs, const Entry &rhs) const {
+			return lhs.key != rhs.key ? lhs.key < rhs.key : LessThan::Operation(lhs.value, rhs.value);
+		}
+	};
+
+	static constexpr idx_t kChunkSize = 64 * 1024;
+
+	static uint64_t Key(const string_t &value) {
+		uint64_t key = 0;
+		memcpy(&key, value.GetData(), MinValue<idx_t>(sizeof(key), value.GetSize()));
+		return BSwapIfLE(key);
+	}
+
+	Entry Own(const string_t &value) {
+		if (value.IsInlined()) {
+			return Entry {Key(value), value};
+		}
+		const auto size = value.GetSize();
+		auto data = Allocate(size);
+		memcpy(data, value.GetData(), size);
+		return Entry {Key(value), string_t(data, UnsafeNumericCast<uint32_t>(size))};
+	}
+
+	char *Allocate(idx_t size) {
+		auto &head = _free[std::bit_width(size - 1)];
+		if (head) {
+			auto data = head;
+			memcpy(&head, data, sizeof(head));
+			return data;
+		}
+		const auto bytes = std::bit_ceil(size);
+		if (_left < bytes) {
+			const auto chunk = MaxValue(bytes, kChunkSize);
+			_chunks.push_back(std::make_unique_for_overwrite<char[]>(chunk));
+			_next = _chunks.back().get();
+			_left = chunk;
+		}
+		auto data = _next;
+		_next += bytes;
+		_left -= bytes;
+		return data;
+	}
+
+	irs::RankedMultiset<Entry, EntryLess> _values;
+	std::array<char *, 65> _free {};
+	std::vector<std::unique_ptr<char[]>> _chunks;
+	char *_next = nullptr;
+	idx_t _left = 0;
+};
+
+template <typename T>
+struct QuantileWindowValuesOf {
+	using Type = irs::RankedMultiset<T, std::conditional_t<std::is_integral_v<T>, std::less<>, QuantileWindowLess<T>>>;
+};
+
+template <>
+struct QuantileWindowValuesOf<float> {
+	using Type = QuantileWindowFloats<float, uint32_t>;
+};
+
+template <>
+struct QuantileWindowValuesOf<double> {
+	using Type = QuantileWindowFloats<double, uint64_t>;
+};
+
+template <>
+struct QuantileWindowValuesOf<string_t> {
+	using Type = QuantileWindowStrings;
+};
+
+template <typename T>
+using QuantileWindowValues = typename QuantileWindowValuesOf<T>::Type;
 
 template <typename INPUT_TYPE>
 struct WindowQuantileState {
 	// Windowed Quantile merge sort trees
-	std::unique_ptr<QuantileSortTree> qst;
-
-	// Windowed Quantile skip lists
-	using SkipType = std::pair<idx_t, INPUT_TYPE>;
-	using SkipListType = duckdb_skiplistlib::skip_list::HeadNode<SkipType, SkipLess<SkipType>>;
-	SubFrames prevs;
-	std::unique_ptr<SkipListType> s;
-	mutable std::vector<SkipType> skips;
+	std::unique_ptr<QuantileSortTree<INPUT_TYPE>> qst;
 
 	using IncludedType = QuantileIncluded<INPUT_TYPE>;
 	using CursorType = QuantileCursor<INPUT_TYPE>;
 
-	inline SkipListType &GetSkipList(bool reset = false) {
-		if (reset || !s) {
-			s.reset();
-			s = std::make_unique<SkipListType>();
-		}
-		return *s;
-	}
+	SubFrames prevs;
+	QuantileWindowValues<INPUT_TYPE> values;
+	std::unique_ptr<CursorType> leaving;
 
-	struct SkipListUpdater {
-		SkipListType &skip;
-		CursorType &data;
-		IncludedType &included;
-
-		inline SkipListUpdater(SkipListType &skip, CursorType &data, IncludedType &included)
-		    : skip(skip), data(data), included(included) {
-		}
+	struct FrameUpdater {
+		QuantileWindowValues<INPUT_TYPE> &values;
+		CursorType &leaving;
+		IncludedType &leaving_included;
+		CursorType &entering;
+		IncludedType &entering_included;
 
 		inline void Neither(idx_t begin, idx_t end) {
 		}
 
 		inline void Left(idx_t begin, idx_t end) {
 			for (; begin < end; ++begin) {
-				if (included(begin)) {
-					skip.remove(SkipType(begin, data[begin]));
+				if (leaving_included(begin)) {
+					values.Erase(leaving[begin]);
 				}
 			}
 		}
 
 		inline void Right(idx_t begin, idx_t end) {
 			for (; begin < end; ++begin) {
-				if (included(begin)) {
-					skip.insert(SkipType(begin, data[begin]));
+				if (entering_included(begin)) {
+					values.Insert(entering[begin]);
 				}
 			}
 		}
@@ -204,68 +358,54 @@ struct WindowQuantileState {
 		}
 	};
 
-	void UpdateSkip(CursorType &data, const SubFrames &frames, IncludedType &included) {
-		//	No overlap, or no data
-		if (!s || prevs.back().end <= frames.front().start || frames.back().end <= prevs.front().start) {
-			auto &skip = GetSkipList(true);
+	void UpdateFrames(const WindowPartitionInput &partition, CursorType &data, IncludedType &included,
+	                  const SubFrames &frames) {
+		if (prevs.empty() || prevs.back().end <= frames.front().start || frames.back().end <= prevs.front().start) {
+			values.Clear();
 			for (const auto &frame : frames) {
 				for (auto i = frame.start; i < frame.end; ++i) {
 					if (included(i)) {
-						skip.insert(SkipType(i, data[i]));
+						values.Stage(data[i]);
 					}
 				}
 			}
+			values.Load();
 		} else {
-			auto &skip = GetSkipList();
-			SkipListUpdater updater(skip, data, included);
+			if (!leaving) {
+				leaving = std::make_unique<CursorType>(partition);
+			}
+			IncludedType leaving_included(partition.filter_mask, *leaving);
+			FrameUpdater updater {values, *leaving, leaving_included, data, included};
 			AggregateExecutor::IntersectFrames(prevs, frames, updater);
 		}
+		prevs = frames;
 	}
 
 	bool HasTree() const {
 		return qst.get();
 	}
 
-	INPUT_TYPE SkipNth(idx_t n) const {
-		D_ASSERT(s);
-		try {
-			return s->at(n).second;
-		} catch (const duckdb_skiplistlib::skip_list::IndexError &idx_err) {
-			throw InternalException(idx_err.message());
-		}
-	}
-
 	template <typename RESULT_TYPE, bool DISCRETE>
-	RESULT_TYPE WindowScalar(ClientContext &context, CursorType &data, const SubFrames &frames, const idx_t n,
-	                         Vector &result, const QuantileValue &q) const {
+	RESULT_TYPE WindowScalar(CursorType &data, const SubFrames &frames, const idx_t n, Vector &result,
+	                         const QuantileValue &q, const bool desc) const {
 		D_ASSERT(n > 0);
 		if (qst) {
-			return qst->WindowScalar<INPUT_TYPE, RESULT_TYPE, DISCRETE>(context, data, frames, n, result, q);
-		} else if (s) {
-			// Find the position(s) needed
-			try {
-				QuantileInterpolator<DISCRETE> interp(q, s->size(), false);
-				s->at(interp.FRN, interp.CRN - interp.FRN + 1, skips);
-				std::array<INPUT_TYPE, 2> dest;
-				dest[0] = skips[0].second;
-				if (skips.size() > 1) {
-					dest[1] = skips[1].second;
-				} else {
-					// Avoid UMA
-					dest[1] = skips[0].second;
-				}
-				return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(dest.data(), result);
-			} catch (const duckdb_skiplistlib::skip_list::IndexError &idx_err) {
-				throw InternalException(idx_err.message());
-			}
-		} else {
-			throw InternalException("No accelerator for scalar QUANTILE");
+			return qst->template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, q);
 		}
+		D_ASSERT(n == values.Size());
+		QuantileInterpolator<DISCRETE> interp(q, n, false);
+		const auto select = [&](idx_t index) {
+			return values.Select(desc ? n - 1 - index : index);
+		};
+		std::array<INPUT_TYPE, 2> dest;
+		dest[0] = select(interp.FRN);
+		dest[1] = interp.CRN == interp.FRN ? dest[0] : select(interp.CRN);
+		return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(dest.data(), result);
 	}
 
 	template <typename CHILD_TYPE, bool DISCRETE>
-	void WindowList(ClientContext &context, CursorType &data, const SubFrames &frames, const idx_t n, Vector &list,
-	                const idx_t lidx, const QuantileBindData &bind_data) const {
+	void WindowList(CursorType &data, const SubFrames &frames, const idx_t n, Vector &list, const idx_t lidx,
+	                const QuantileBindData &bind_data) const {
 		D_ASSERT(n > 0);
 		// Result is a constant LIST<CHILD_TYPE> with a fixed length
 		auto ldata = FlatVector::GetDataMutable<list_entry_t>(list);
@@ -280,7 +420,8 @@ struct WindowQuantileState {
 
 		for (const auto &q : bind_data.order) {
 			const auto &quantile = bind_data.quantiles[q];
-			rdata[lentry.offset + q] = WindowScalar<CHILD_TYPE, DISCRETE>(context, data, frames, n, result, quantile);
+			rdata[lentry.offset + q] =
+			    WindowScalar<CHILD_TYPE, DISCRETE>(data, frames, n, result, quantile, bind_data.desc);
 		}
 	}
 };

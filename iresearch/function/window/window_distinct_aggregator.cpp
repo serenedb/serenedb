@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-enum class WindowDistinctSortStage : uint8_t { INIT, COMBINE, FINALIZE, SORTED, FINISHED };
+enum class WindowDistinctSortStage : uint8_t { INIT, COMBINE, FINALIZE, MATERIALIZE, MEASURE, SORTED, FINISHED };
 
 //===--------------------------------------------------------------------===//
 // WindowDistinctAggregator
@@ -98,6 +98,7 @@ public:
 	std::vector<idx_t> sort_cols;
 	std::unique_ptr<Sort> sort;
 	std::unique_ptr<GlobalSinkState> global_sink;
+	std::unique_ptr<GlobalSourceState> sort_source;
 	//! Local sort sets
 	mutable std::vector<std::unique_ptr<LocalSinkState>> local_sinks;
 	//! The resulting sorted data
@@ -309,11 +310,24 @@ void WindowDistinctAggregatorLocalState::ExecuteTask(ExecutionContext &context,
 		InterruptState interrupt;
 		OperatorSinkFinalizeInput finalize {*gdstate.global_sink, interrupt};
 		sort.Finalize(context.client, finalize);
-		auto sort_global = sort.GetGlobalSourceState(context.client, *gdstate.global_sink);
-		auto sort_local = sort.GetLocalSourceState(context, *sort_global);
-		OperatorSourceInput source {*sort_global, *sort_local, interrupt};
+		gdstate.sort_source = sort.GetGlobalSourceState(context.client, *gdstate.global_sink);
+		break;
+	}
+	case WindowDistinctSortStage::MATERIALIZE: {
+		auto &sort = *gdstate.sort;
+		InterruptState interrupt;
+		auto sort_local = sort.GetLocalSourceState(context, *gdstate.sort_source);
+		OperatorSourceInput source {*gdstate.sort_source, *sort_local, interrupt};
 		sort.MaterializeColumnData(context, source);
+		break;
+	}
+	case WindowDistinctSortStage::MEASURE: {
+		auto &sort = *gdstate.sort;
+		InterruptState interrupt;
+		auto sort_local = sort.GetLocalSourceState(context, *gdstate.sort_source);
+		OperatorSourceInput source {*gdstate.sort_source, *sort_local, interrupt};
 		gdstate.sorted = sort.GetColumnData(source);
+		gdstate.sort_source.reset();
 		break;
 	}
 	case WindowDistinctSortStage::SORTED:
@@ -347,7 +361,6 @@ bool WindowDistinctAggregatorGlobalState::TryPrepareNextStage(WindowDistinctAggr
 		} else if (tasks_completed < tasks_assigned) {
 			return false;
 		}
-		// All combines are done, so move on to materialising the sorted data (1 task)
 		total_tasks = 1;
 		tasks_completed = 0;
 		tasks_assigned = 0;
@@ -355,6 +368,31 @@ bool WindowDistinctAggregatorGlobalState::TryPrepareNextStage(WindowDistinctAggr
 		lstate.block_idx = tasks_assigned++;
 		return true;
 	case WindowDistinctSortStage::FINALIZE:
+		if (tasks_completed < tasks_assigned) {
+			//	Wait for the single task to finish
+			return false;
+		}
+		total_tasks = local_sinks.size();
+		tasks_completed = 0;
+		tasks_assigned = 0;
+		lstate.stage = stage = WindowDistinctSortStage::MATERIALIZE;
+		lstate.block_idx = tasks_assigned++;
+		return true;
+	case WindowDistinctSortStage::MATERIALIZE:
+		if (tasks_assigned < total_tasks) {
+			lstate.stage = WindowDistinctSortStage::MATERIALIZE;
+			lstate.block_idx = tasks_assigned++;
+			return true;
+		} else if (tasks_completed < tasks_assigned) {
+			return false;
+		}
+		total_tasks = 1;
+		tasks_completed = 0;
+		tasks_assigned = 0;
+		lstate.stage = stage = WindowDistinctSortStage::MEASURE;
+		lstate.block_idx = tasks_assigned++;
+		return true;
+	case WindowDistinctSortStage::MEASURE:
 		if (tasks_completed < tasks_assigned) {
 			//	Wait for the single task to finish
 			return false;

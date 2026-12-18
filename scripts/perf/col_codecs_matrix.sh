@@ -15,7 +15,6 @@ KEEP="${CM_KEEP:-0}"
 THREADS="${CM_THREADS:-}"
 PASSES="${CM_PASSES:-1}"
 CACHE="${CM_CACHE:-}"
-PASS_ROWS="${CM_PASS_ROWS:-100000000}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "${RES}"
 OUT="${RES}/matrix-${STAMP}.tsv"
@@ -130,7 +129,7 @@ for ARMSPEC in ${ARMS}; do
 		cols_ddl+=", \"${c}\" TEXT${using}"
 		sel+=", \"${c}\""
 	done
-	with="storage = 'search', refresh_interval = 0, compaction_interval = 0"
+	with="compaction_interval = 0"
 	limit=""
 	[[ "${ROWS}" -gt 0 ]] && limit=" LIMIT ${ROWS}"
 	psql "${CONN}" -X -v ON_ERROR_STOP=1 -c "CREATE TABLE hits (id BIGINT PRIMARY KEY${cols_ddl}) WITH (${with});" >/dev/null || exit 1
@@ -138,7 +137,8 @@ for ARMSPEC in ${ARMS}; do
 	if [[ "${PASSES}" -gt 1 ]]; then
 		total=0
 		for ((p = 0; p < PASSES; p++)); do
-			ms=$(psql_ms -c "INSERT INTO hits SELECT file_row_number + ${p} * ${PASS_ROWS} AS id${sel} FROM read_parquet('${PARQUET}', file_row_number := true)${limit};" -c "VACUUM (REFRESH_TABLE) hits;") || exit 1
+			offset=$(sql_at "SELECT count(*) FROM hits;") || exit 1
+			ms=$(psql_ms -c "INSERT INTO hits SELECT row_number() OVER () + ${offset} AS id${sel} FROM read_parquet('${PARQUET}')${limit};" -c "VACUUM (FLUSH_TABLE) hits;") || exit 1
 			total=$(awk "BEGIN{print ${total} + ${ms}}")
 		done
 		ms="${total}"
@@ -146,8 +146,8 @@ for ARMSPEC in ${ARMS}; do
 		ms=$(psql_ms -c "INSERT INTO hits SELECT row_number() OVER () AS id${sel} FROM read_parquet('${PARQUET}')${limit};") || exit 1
 	fi
 	row "${ARM}" all insert_ms "${ms}"
-	ms=$(psql_ms -c "VACUUM (REFRESH_TABLE) hits;") || exit 1
-	row "${ARM}" all refresh_ms "${ms}"
+	ms=$(psql_ms -c "VACUUM (FLUSH_TABLE) hits;") || exit 1
+	row "${ARM}" all flush_ms "${ms}"
 	if [[ "${COMPACT}" == 1 ]]; then
 		ms=$(psql_ms -c "VACUUM (COMPACT_TABLE) hits;") || exit 1
 		row "${ARM}" all compact_ms "${ms}"
@@ -197,7 +197,7 @@ def num(v):
     except Exception:
         return None
 print("\n== bytes per column (MiB) and write times (s)")
-hdr = f"{'arm':14} " + " ".join(f"{c:>13}" for c in cols) + f" {'total':>9} {'.col':>9} {'insert':>8} {'refresh':>8} {'compact':>8} {'rss':>6}"
+hdr = f"{'arm':14} " + " ".join(f"{c:>13}" for c in cols) + f" {'total':>9} {'.col':>9} {'insert':>8} {'flush':>8} {'compact':>8} {'rss':>6}"
 print(hdr)
 for a in arms:
     cells = []
@@ -209,7 +209,7 @@ for a in arms:
     al = d[(a, "all")]
     colb = num(al.get("col_bytes")) or 0
     ins = num(al.get("insert_ms")) or 0
-    ref = num(al.get("refresh_ms")) or 0
+    ref = num(al.get("flush_ms")) or 0
     cmp_ = num(al.get("compact_ms")) or 0
     print(f"{a:14} " + " ".join(cells) + f" {tot/2**20:9.1f} {colb/2**20:9.1f} {ins/1000:8.1f} {ref/1000:8.1f} {cmp_/1000:8.1f} {al.get('write_rss_mb','-'):>6}")
 for phase in ("cold", "hot"):

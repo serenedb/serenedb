@@ -322,6 +322,9 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 		return BindLambdaFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
 	}
 
+	// Binding replaces the arguments with bound expressions in place, and the lambda attempt can fail after
+	// binding some of them, such as a list argument that holds a subquery: the JSON attempt binds this copy
+	auto unbound = function.Copy();
 	BindResult lambda_bind_result;
 	ErrorData error;
 	try {
@@ -342,6 +345,8 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 		return lambda_bind_result;
 	}
 
+	// the copy's last use, so its arguments are moved
+	function.GetArgumentsMutable() = std::move(unbound->Cast<FunctionExpression>().GetArgumentsMutable());
 	auto json_bind_result = BindFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
 	if (!json_bind_result.HasError()) {
 		return json_bind_result;
@@ -660,6 +665,13 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 		return BindResult("This scalar function requires a lambda expression!");
 	}
 
+	for (idx_t i = 0; i < args.size(); i++) {
+		if (i != lambda_expr_idx && args[i].GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
+			return BindResult(absl::StrCat("No function matches the given name and argument types: '",
+			                               function.ToString(), "'. You might need to add explicit type casts."));
+		}
+	}
+
 	std::vector<LogicalType> function_child_types;
 	std::vector<std::unique_ptr<Expression>> bound_children(function.GetArguments().size());
 	ErrorData error;
@@ -668,11 +680,6 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 		if (i == lambda_expr_idx) {
 			function_child_types.push_back(LogicalType::LAMBDA);
 			continue;
-		}
-
-		if (args[i].GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
-			return BindResult(absl::StrCat("No function matches the given name and argument types: '",
-			                               function.ToString(), "'. You might need to add explicit type casts."));
 		}
 
 		bound_children[i] = BindChild(function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error);

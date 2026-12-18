@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+CREATE TABLE src(k VARCHAR, v INT);
+
+statement ok
+INSERT INTO src VALUES ('a', 1), ('b', 2);
+
+statement ok
+CREATE TABLE writes(x INT);
+
+statement ok
+WITH i AS (INSERT INTO writes VALUES (1) RETURNING x)
+PIVOT src ON k USING sum(v);
+
+statement ok
+EXPLAIN WITH i AS (INSERT INTO writes VALUES (2) RETURNING x)
+PIVOT src ON k USING sum(v);
+
+query
+SELECT x, count(*) AS n FROM writes GROUP BY x ORDER BY x;
+----
+x	n
+1	1
+
+statement ok
+WITH c AS (
+    COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/pivot_copy' (FORMAT csv, HEADER, PER_THREAD_OUTPUT)
+)
+PIVOT src ON k USING sum(v);
+
+query
+SELECT x FROM read_csv('${__TEST_DIR__}/pivot_copy/*.csv', header = true);
+----
+x
+1

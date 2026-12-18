@@ -10,16 +10,28 @@
 
 namespace duckdb {
 
-void PEGTransformerFactory::AddPivotEntry(PEGTransformer &transformer, std::string enum_name, std::unique_ptr<SelectNode> base,
-                                          std::unique_ptr<ParsedExpression> column, std::unique_ptr<QueryNode> subquery,
-                                          bool has_parameters) {
-	auto result = std::make_unique<CreatePivotEntry>();
-	result->enum_name = std::move(enum_name);
-	result->base = std::move(base);
-	result->column = std::move(column);
-	result->subquery = std::move(subquery);
-	result->has_parameters = has_parameters;
-	transformer.pivot_entries.push_back(std::move(result));
+void PEGTransformerFactory::AddPivotEntries(PEGTransformer &transformer, TableRef &source,
+                                           std::vector<PivotColumn> &columns, bool has_parameters) {
+	for (auto &col : columns) {
+		if (!col.pivot_enum.empty() || !col.entries.empty()) {
+			continue;
+		}
+		if (col.pivot_expressions.size() != 1) {
+			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
+		}
+		auto entry = std::make_unique<CreatePivotEntry>();
+		entry->enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
+		col.pivot_enum = Identifier(entry->enum_name);
+		entry->base = std::make_unique<SelectNode>();
+		transformer.ExtractCTEsRecursive(entry->base->cte_map);
+		if (!col.subquery) {
+			entry->base->from_table = source.Copy();
+		}
+		entry->column = col.pivot_expressions[0]->Copy();
+		entry->subquery = std::move(col.subquery);
+		entry->has_parameters = has_parameters;
+		transformer.pivot_entries.push_back(std::move(entry));
+	}
 }
 
 std::vector<PivotColumn> PEGTransformerFactory::TransformPivotOn(PEGTransformer &transformer,
@@ -141,23 +153,7 @@ PEGTransformerFactory::FinalizePivotStatementTrampoline(PEGTransformer &transfor
 		return transformer.MakeResult<std::unique_ptr<SelectStatement>>(std::move(result));
 	}
 	auto columns = process.TakeResult<std::vector<PivotColumn>>(1);
-	for (idx_t c = 0; c < columns.size(); c++) {
-		auto &col = columns[c];
-		if (!col.pivot_enum.empty() || !col.entries.empty()) {
-			continue;
-		}
-		if (col.pivot_expressions.size() != 1) {
-			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
-		}
-		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
-
-		auto new_select = std::make_unique<SelectNode>();
-		transformer.ExtractCTEsRecursive(new_select->cte_map);
-		new_select->from_table = source->Copy();
-		AddPivotEntry(transformer, enum_name, std::move(new_select), col.pivot_expressions[0]->Copy(),
-		              std::move(col.subquery), has_parameters);
-		col.pivot_enum = Identifier(enum_name);
-	}
+	AddPivotEntries(transformer, *source, columns, has_parameters);
 
 	select_node->select_list.push_back(std::make_unique<StarExpression>());
 	auto pivot_ref = std::make_unique<PivotRef>();
@@ -271,23 +267,7 @@ PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(PEGTransformer &transf
 		columns.push_back(std::move(col));
 	}
 
-	for (idx_t c = 0; c < columns.size(); c++) {
-		auto &col = columns[c];
-		if (!col.pivot_enum.empty() || !col.entries.empty()) {
-			continue;
-		}
-		if (col.pivot_expressions.size() != 1) {
-			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
-		}
-		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
-
-		auto new_select = std::make_unique<SelectNode>();
-		transformer.ExtractCTEsRecursive(new_select->cte_map);
-		new_select->from_table = source->Copy();
-		AddPivotEntry(transformer, enum_name, std::move(new_select), col.pivot_expressions[0]->Copy(),
-		              std::move(col.subquery), has_parameters);
-		col.pivot_enum = Identifier(enum_name);
-	}
+	AddPivotEntries(transformer, *source, columns, has_parameters);
 
 	auto pivot_ref = std::make_unique<PivotRef>();
 	pivot_ref->source = std::move(source);

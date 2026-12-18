@@ -102,9 +102,8 @@ BoundStatement Binder::BindNode(QueryNode &node) {
 	return result;
 }
 
-CTEBindState::CTEBindState(Binder &parent_binder_p, QueryNode &cte_def_p, const std::vector<Identifier> &aliases_p,
-                           optional_ptr<const TriggerCatalogEntry> trigger_p)
-    : parent_binder(parent_binder_p), cte_def(cte_def_p), aliases(aliases_p), trigger(trigger_p),
+CTEBindState::CTEBindState(Binder &parent_binder_p, const CommonTableExpressionInfo &cte_p)
+    : parent_binder(parent_binder_p), cte(cte_p),
       active_binder_count(parent_binder.GetEnclosingScopes().size()) {
 }
 
@@ -116,11 +115,14 @@ bool CTEBindState::IsBound() const {
 }
 
 void CTEBindState::Bind(CTEBinding &binding) {
+	if (cte.is_pivot_copy && IsSideEffectingQueryNode(cte.query_node->type)) {
+		throw BinderException("PIVOT cannot discover columns from a data-modifying or COPY CTE. Specify the values in an IN list.");
+	}
 	// we are lazily binding the CTE
 	// we need to bind it as if we were binding it during PrepareCTE
 	query_binder = Binder::CreateBinder(parent_binder.context, parent_binder);
-	if (trigger) {
-		query_binder->BindAsTriggerBody(*trigger);
+	if (cte.trigger) {
+		query_binder->BindAsTriggerBody(*cte.trigger);
 	}
 
 	// we clear any expression binders that were added in the mean-time, to ensure we are not binding to any newly added
@@ -135,7 +137,7 @@ void CTEBindState::Bind(CTEBinding &binding) {
 	// bind the actual CTE
 	auto &properties = parent_binder.GetStatementProperties();
 	const auto return_type = properties.return_type;
-	query = query_binder->Bind(cte_def);
+	query = query_binder->Bind(*cte.query_node);
 	properties.return_type = return_type;
 
 	// after binding - we add the active binders we removed back so we can leave the binder in its original state
@@ -145,8 +147,8 @@ void CTEBindState::Bind(CTEBinding &binding) {
 	types = query.types;
 	// names are picked from the LHS, unless aliases are explicitly specified
 	names = query.names;
-	for (idx_t i = 0; i < aliases.size() && i < names.size(); i++) {
-		names[i] = aliases[i];
+	for (idx_t i = 0; i < cte.aliases.size() && i < names.size(); i++) {
+		names[i] = cte.aliases[i];
 	}
 }
 
@@ -163,8 +165,7 @@ BoundCTEData Binder::PrepareCTE(const Identifier &ctename, CommonTableExpression
 
 	// instead of eagerly binding the CTE here we add the CTE bind state to the list of CTE bindings
 	// the CTE is bound lazily - when referenced for the first time we perform the binding
-	result.cte_bind_state =
-	    std::make_shared<CTEBindState>(*this, *statement.query_node, statement.aliases, statement.trigger);
+	result.cte_bind_state = std::make_shared<CTEBindState>(*this, statement);
 
 	result.child_binder = Binder::CreateBinder(context, this);
 
@@ -189,15 +190,12 @@ BoundCTEData Binder::PrepareCTE(const Identifier &ctename, CommonTableExpression
 
 BoundStatement Binder::FinishCTE(BoundCTEData &bound_cte, BoundStatement child) {
 	if (!bound_cte.cte_bind_state->IsBound()) {
-		auto node_type = bound_cte.cte_bind_state->cte_def.type;
-		bool has_side_effects = IsSideEffectingQueryNode(node_type);
-		if (has_side_effects) {
-			// Side-effecting CTEs always execute even if not referenced - force bind now
+		const auto &cte = bound_cte.cte_bind_state->cte;
+		if (!cte.is_pivot_copy && IsSideEffectingQueryNode(cte.query_node->type)) {
 			auto dummy_binding =
 			    std::make_unique<CTEBinding>(BindingAlias(bound_cte.ctename), bound_cte.cte_bind_state, bound_cte.setop_index);
 			bound_cte.cte_bind_state->Bind(*dummy_binding);
 		} else {
-			// CTE without side effects was not referenced - just ignore it
 			MoveCorrelatedExpressions(*bound_cte.child_binder);
 			return child;
 		}

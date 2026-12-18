@@ -1016,7 +1016,8 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
     const auto it = bind.field_columns.find(key);
-    if (bind.from_side_channel && bind.strict && it == bind.field_columns.end()) {
+    if (bind.from_side_channel && bind.strict &&
+        it == bind.field_columns.end()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_COLUMN_DEFINITION),
         ERR_MSG("mapping set to strict, dynamic introduction of [", key,
@@ -1537,7 +1538,8 @@ void ApplyMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
 
 void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
   const auto db = duckdb::DatabaseManager::GetDefaultDatabase(context);
-  const auto key = absl::StrCat(db.GetIdentifierName(), ":", input.items.front()->index);
+  const auto key =
+    absl::StrCat(db.GetIdentifierName(), ":", input.items.front()->index);
   duckdb::TaskScheduler::BlockingScope blocking;
   context.db->GetSharedObjectCache().GetOrBuild<MappingUpdate>(key, [&] {
     ApplyMapping(context, input);

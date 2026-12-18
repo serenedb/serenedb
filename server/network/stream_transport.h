@@ -374,17 +374,6 @@ class StreamTransport : public TransportBase {
   bool Proxied() const noexcept { return _proxy_client.has_value(); }
 
   yaclib::Task<bool> Handshake(SSL_CTX* context) {
-    if (_recv.Readable()) {
-      std::string received;
-      for (const auto bytes : _recv.ReadableView()) {
-        received.append(message::AsChars(bytes));
-      }
-      _recv.Consume(received.size());
-      _stream.Inject(received);
-    }
-    if (!_stream.AcceptTls(context)) {
-      co_return false;
-    }
     for (;;) {
       if (SendBroken()) {
         co_return false;
@@ -392,6 +381,19 @@ class StreamTransport : public TransportBase {
       if (_stream.ReadArmed() || _stream.WriteArmed()) {
         co_await Park();
         continue;
+      }
+      if (!_stream.IsTls()) {
+        if (_recv.Readable()) {
+          std::string received;
+          for (const auto bytes : _recv.ReadableView()) {
+            received.append(message::AsChars(bytes));
+          }
+          _recv.Consume(received.size());
+          _stream.Inject(received);
+        }
+        if (!_stream.AcceptTls(context)) {
+          co_return false;
+        }
       }
       const auto status = _stream.TryHandshake();
       if (!FlushCipher()) {

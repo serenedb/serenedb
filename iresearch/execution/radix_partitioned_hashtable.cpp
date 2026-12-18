@@ -315,7 +315,6 @@ public:
 	bool keep_generations;
 	//! Pin properties when scanning
 	TupleDataPinProperties scan_pin_properties;
-	std::atomic<bool> frozen {false};
 	//! Synchronizes the transition to exported-only aggregation with concurrent combines
 	SpillPhase spill_phase ABSL_GUARDED_BY(lock);
 	//! Uncombined exported data, aligned one-to-one with the partitions of uncombined_data
@@ -700,7 +699,6 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	if (gstate.pruning) {
 		gstate.pruning->Reset();
 	}
-	gstate.frozen = false;
 }
 
 void RadixPartitionedHashTable::ResetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate_p,
@@ -785,40 +783,6 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 		CopyGroups(global, local, radix_ht.group_types);
 	}
 	return local.LookupGroups(groups, *lstate.lookup_state, lstate.admitted_sel);
-}
-
-void FreezeGroupBound(ClientContext &context, const RadixPartitionedHashTable &radix_ht,
-                      RadixHTGlobalSinkState &gstate) {
-	auto &bound = *gstate.group_bound;
-	std::vector<string_t> keys;
-	if (!bound.Freeze(keys)) {
-		return;
-	}
-	auto &allocator = BufferAllocator::Get(context);
-	DataChunk decoded;
-	decoded.Initialize(allocator, bound.Types());
-	DataChunk groups;
-	groups.InitializeEmpty(radix_ht.group_types);
-	Vector addresses(LogicalType::POINTER);
-	const absl::MutexLock guard {gstate.admission_lock};
-	gstate.admitted =
-	    std::make_unique<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
-	for (idx_t begin = 0; begin < keys.size(); begin += STANDARD_VECTOR_SIZE) {
-		const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, keys.size() - begin);
-		decoded.Reset();
-		for (idx_t i = 0; i < count; i++) {
-			CreateSortKeyHelpers::DecodeSortKey(keys[begin + i], decoded, i, bound.Order());
-		}
-		decoded.SetChildCardinality(count);
-		for (idx_t i = 0; i < bound.Columns().size(); i++) {
-			groups.data[bound.Columns()[i]].Reference(decoded.data[i]);
-		}
-		gstate.admitted->FindOrCreateGroups(groups, addresses);
-	}
-	if (gstate.admitted->Count() >= bound.Limit()) {
-		gstate.full_admitted.store(gstate.admitted.get(), std::memory_order_release);
-	}
-	gstate.frozen.store(true, std::memory_order_release);
 }
 
 static idx_t UniqueCountBound(const GroupedAggregateHashTable &ht) {
@@ -1165,7 +1129,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	if (op.group_limit.limit.IsValid() && (gstate.group_bound || op.group_limit.columns.empty())) {
 		idx_t admitted;
 		optional_ptr<GroupLimitBoundSink> bound;
-		if (gstate.group_bound && !gstate.frozen.load(std::memory_order_acquire)) {
+		if (gstate.group_bound) {
 			if (!lstate.bound) {
 				lstate.bound =
 				    std::make_unique<GroupLimitBoundSink>(BufferAllocator::Get(context.client), *gstate.group_bound);
@@ -1209,11 +1173,6 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		// The state check matters for few groups with large states: those never fill the hash
 		// table, but their arena must still be flushed and exported before it exhausts the limit.
 		return;
-	}
-
-	if (gstate.group_bound && !gstate.group_bound->Ordered() && gstate.group_bound->Limit() < ht.Count() &&
-	    !gstate.frozen.load(std::memory_order_relaxed)) {
-		FreezeGroupBound(context.client, *this, gstate);
 	}
 
 	if (gstate.number_of_threads > RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD || gstate.external) {
@@ -1526,18 +1485,6 @@ public:
 
 enum class RadixHTScanStatus : uint8_t { INIT, IN_PROGRESS, DONE };
 
-struct GroupBoundSourceState {
-	GroupBoundSourceState(Allocator &allocator, const std::vector<LogicalType> &group_types, const GroupLimitBound &bound)
-	    : filter(allocator, bound) {
-		groups.InitializeEmpty(group_types);
-	}
-
-	GroupLimitBoundFilter filter;
-	DataChunk groups;
-	optional_ptr<const GroupedAggregateHashTable> admitted;
-	AggregateHTLookupState lookup_state;
-};
-
 class RankedRows {
 public:
 	virtual ~RankedRows() = default;
@@ -1672,7 +1619,7 @@ private:
 	Vector alive_row_locations;
 	std::vector<std::unique_ptr<Vector>> alive_cast_vectors;
 	SelectionVector bound_sel {STANDARD_VECTOR_SIZE};
-	std::unique_ptr<GroupBoundSourceState> bound;
+	std::unique_ptr<GroupLimitBoundFilter> bound;
 	std::unique_ptr<TopCandidates> candidates;
 	idx_t candidates_partition = DConstants::INVALID_INDEX;
 	std::unique_ptr<RowBins> bins;
@@ -2163,20 +2110,9 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 		return;
 	}
 	if (!bound) {
-		bound = std::make_unique<GroupBoundSourceState>(BufferAllocator::Get(gstate.context), sink.radix_ht.group_types,
-		                                         *sink.group_bound);
+		bound = std::make_unique<GroupLimitBoundFilter>(BufferAllocator::Get(gstate.context), *sink.group_bound);
 	}
-	idx_t kept;
-	if (sink.frozen.load(std::memory_order_acquire)) {
-		if (!bound->admitted) {
-			const absl::MutexLock guard {sink.admission_lock};
-			bound->admitted = sink.admitted.get();
-		}
-		bound->groups.ReferenceColumns(scan_chunk, gstate.column_ids);
-		kept = bound->admitted->LookupGroups(bound->groups, bound->lookup_state, bound_sel);
-	} else {
-		kept = bound->filter.Admit(*sink.group_bound, scan_chunk, bound_sel);
-	}
+	const auto kept = bound->Admit(*sink.group_bound, scan_chunk, bound_sel);
 	if (kept == 0) {
 		chunk.Reset();
 	} else if (kept != chunk.size()) {

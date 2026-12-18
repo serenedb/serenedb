@@ -24,6 +24,14 @@ idx_t RunCapacity(idx_t groups) {
 	return GroupedAggregateHashTable::GetCapacityForCount(DEAD_GROUP_FACTOR * (groups + STANDARD_VECTOR_SIZE));
 }
 
+idx_t RunGroups(ClientContext &context, idx_t limit, idx_t row_width) {
+	return MinValue(limit, BufferManager::GetBufferManager(context).GetMaxMemory() / row_width);
+}
+
+idx_t NarrowingThreshold(const GroupLimitBound &bound) {
+	return NARROWING_FACTOR * MinValue<idx_t>(bound.Limit(), STANDARD_VECTOR_SIZE);
+}
+
 std::unique_ptr<GroupedAggregateHashTable> CreateRunTable(ClientContext &context, const GroupTopNTable &top_n,
                                                      idx_t capacity) {
 	auto table = top_n.CreateHT(context, capacity, 0);
@@ -60,7 +68,7 @@ public:
 	GroupTopNKeyRun(ClientContext &context_p, const GroupTopNTable &top_n_p, GroupLimitBound &bound_p,
 	                std::unique_ptr<GroupedAggregateHashTable> table_p)
 	    : context(context_p), top_n(top_n_p), bound(bound_p), table(std::move(table_p)),
-	      maximum_capacity(RunCapacity(bound.Limit())),
+	      maximum_capacity(RunCapacity(RunGroups(context, bound.Limit(), table->GetLayoutPtr()->GetRowWidth()))),
 	      buffer(BufferAllocator::Get(context), bound.SortKeyWidth(), bound.Limit()) {
 		new_groups.InitializeEmpty(top_n.group_types);
 		ordered.InitializeEmpty(bound.Types());
@@ -292,10 +300,10 @@ public:
 	}
 
 	void Reserve(idx_t threads) {
-		const auto limit = bound->Limit();
+		const auto groups = RunGroups(context, bound->Limit(), row_width);
 		temporary_memory_state->SetMinimumReservation(
-		    threads * RunMemory(RunCapacity(MinValue<idx_t>(limit, STANDARD_VECTOR_SIZE))));
-		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, threads * RunMemory(RunCapacity(limit)));
+		    threads * RunMemory(RunCapacity(MinValue<idx_t>(groups, STANDARD_VECTOR_SIZE))));
+		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, threads * RunMemory(RunCapacity(groups)));
 	}
 
 	ClientContext &context;
@@ -416,13 +424,13 @@ void GroupTopNTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 		lstate.narrow = true;
 	}
 	auto &run = *lstate.run;
-	if (lstate.narrow && admitted > NARROWING_FACTOR * bound.Limit()) {
+	if (lstate.narrow && admitted > NarrowingThreshold(bound)) {
 		const auto kept = run.Narrow(group_chunk, sel, admitted);
 		lstate.narrow = NARROWING_FACTOR * kept <= admitted;
 		admitted = kept;
 	}
 	const auto new_groups = run.Sink(group_chunk, payload_input, filter, sel, admitted);
-	lstate.narrow = lstate.narrow || new_groups > NARROWING_FACTOR * bound.Limit();
+	lstate.narrow = lstate.narrow || new_groups > NarrowingThreshold(bound);
 }
 
 void GroupTopNTable::Combine(ExecutionContext &, GlobalSinkState &gstate_p, LocalSinkState &lstate_p) const {

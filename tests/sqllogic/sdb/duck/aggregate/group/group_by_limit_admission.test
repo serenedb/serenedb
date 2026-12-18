@@ -393,7 +393,7 @@ SELECT count(*), bool_and(c = 1) FROM (SELECT range AS v, count(*) AS c FROM ran
 query
 EXPLAIN SELECT (range % 30000) * 1000003 AS v, count(*) AS c FROM range(60000) GROUP BY v LIMIT 20000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 20000.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 20000.*
 
 query
 EXPLAIN SELECT (range % 30000) * 1000003 AS v, count(*) AS c FROM range(60000) GROUP BY v LIMIT 20000
@@ -481,7 +481,7 @@ CREATE TABLE skipped AS SELECT (i - CASE WHEN i % 50 = 7 THEN 5 ELSE 0 END) * 10
 query
 EXPLAIN SELECT k, count(*) FROM skipped GROUP BY k LIMIT 30000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 30000.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 30000.*
 
 query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM skipped f WHERE f.k = r.k)) FROM (SELECT k, count(*) AS c FROM skipped GROUP BY k LIMIT 30000) r

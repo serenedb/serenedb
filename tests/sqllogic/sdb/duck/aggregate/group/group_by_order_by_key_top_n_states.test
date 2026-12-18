@@ -73,7 +73,7 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
 query
 EXPLAIN SELECT k, count(*) FROM t GROUP BY k LIMIT 16000 OFFSET 385
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*
 
 query
 EXPLAIN SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000

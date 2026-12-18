@@ -103,7 +103,7 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16385
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*
 
 query
 EXPLAIN SELECT r AS k, count(*) AS c FROM range(5000000) t(r) GROUP BY k ORDER BY k LIMIT 16384
@@ -113,7 +113,7 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
 query
 EXPLAIN SELECT r AS k, count(*) AS c FROM range(5000000) t(r) GROUP BY k ORDER BY k LIMIT 16385
 ----
-physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*Group Limit: 16385.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*
 
 query
 EXPLAIN SELECT k, count(*) AS c FROM shared GROUP BY k ORDER BY k LIMIT 2048

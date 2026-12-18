@@ -293,9 +293,6 @@ public:
 	string_t LimitBytes() {
 		return codec.Bytes(limit_key);
 	}
-	string_t Bytes(const Key &key) {
-		return codec.Bytes(key);
-	}
 
 private:
 	static constexpr idx_t MINIMUM_COMPACTION_BATCH = 128;

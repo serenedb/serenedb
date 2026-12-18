@@ -21,14 +21,6 @@ public:
 		return buffer.LimitBytes();
 	}
 
-	void AppendKeys(std::string &bytes, std::vector<idx_t> &ends) final {
-		for (idx_t i = 0; i < buffer.Limit(); i++) {
-			const auto key = buffer.Bytes(buffer.Keys()[i]);
-			bytes.append(key.GetData(), key.GetSize());
-			ends.push_back(bytes.size());
-		}
-	}
-
 	void MayRepeat() final {
 		buffer.MayRepeat();
 	}
@@ -43,7 +35,7 @@ GroupLimitBound::GroupLimitBound(const std::vector<LogicalType> &group_types, co
                                  bool unique_keys)
     : columns(unique_keys ? group_limit.KeyColumns(group_types.size()) : group_limit.columns),
       order(group_limit.KeyOrder(columns.size())), limit(group_limit.limit.GetIndex()),
-      boundary(group_types[columns[0]], order[0], group_limit.filter), ordered(!group_limit.columns.empty()) {
+      boundary(group_types[columns[0]], order[0], group_limit.filter) {
 	for (auto column : columns) {
 		types.push_back(group_types[column]);
 	}
@@ -73,7 +65,7 @@ idx_t AdmittedGroups::Add(GroupedAggregateHashTable &table, DataChunk &groups, D
 std::unique_ptr<GroupLimitBound> GroupLimitBound::TryCreate(const std::vector<LogicalType> &group_types,
                                                        const GroupLimit &group_limit) {
 	if (!group_limit.limit.IsValid() || group_limit.limit.GetIndex() == 0 || group_types.empty() ||
-	    (!group_limit.filter && group_limit.columns.empty())) {
+	    group_limit.columns.empty()) {
 		return nullptr;
 	}
 	if (!group_limit.RanksByAggregate(group_types.size())) {
@@ -90,43 +82,6 @@ std::unique_ptr<GroupLimitBound> GroupLimitBound::TryCreate(const std::vector<Lo
 		return nullptr;
 	}
 	return std::make_unique<GroupLimitBound>(group_types, prefix, false);
-}
-
-void GroupLimitBound::Publish(GroupBoundKeys &keys) {
-	if (ordered) {
-		PublishKey(keys.LimitKey());
-		return;
-	}
-	const absl::MutexLock guard {lock};
-	if (frozen || !boundary.Update(keys.LimitKey())) {
-		return;
-	}
-	key_bytes.clear();
-	key_ends.clear();
-	keys.AppendKeys(key_bytes, key_ends);
-}
-
-bool GroupLimitBound::Freeze(std::vector<string_t> &result) {
-	const absl::MutexLock guard {lock};
-	if (frozen) {
-		return false;
-	}
-	frozen = true;
-	result.clear();
-	idx_t begin = 0;
-	for (const auto end : key_ends) {
-		result.emplace_back(key_bytes.data() + begin, UnsafeNumericCast<uint32_t>(end - begin));
-		begin = end;
-	}
-	return true;
-}
-
-void GroupLimitBound::Reset() {
-	boundary.Reset();
-	const absl::MutexLock guard {lock};
-	key_bytes.clear();
-	key_ends.clear();
-	frozen = false;
 }
 
 GroupLimitBoundFilter::GroupLimitBoundFilter(Allocator &allocator, const GroupLimitBound &bound)
@@ -201,7 +156,7 @@ void GroupLimitBoundSink::Add(GroupLimitBound &bound, DataChunk &groups) {
 		candidate_groups.Reference(ordered);
 	}
 	if (keys->Add(candidate_groups, bound.Order())) {
-		bound.Publish(*keys);
+		bound.PublishKey(keys->LimitKey());
 	}
 }
 

@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/planner/group_limit.hpp"
@@ -21,7 +20,6 @@ public:
 
 	virtual bool Add(DataChunk &groups, const std::vector<OrderModifiers> &order) = 0;
 	virtual string_t LimitKey() = 0;
-	virtual void AppendKeys(std::string &bytes, std::vector<idx_t> &ends) = 0;
 	virtual void MayRepeat() = 0;
 };
 
@@ -41,9 +39,6 @@ public:
 
 	static std::unique_ptr<GroupLimitBound> TryCreate(const std::vector<LogicalType> &group_types, const GroupLimit &group_limit);
 
-	bool Ordered() const {
-		return ordered;
-	}
 	idx_t Limit() const {
 		return limit;
 	}
@@ -64,13 +59,12 @@ public:
 	}
 
 	std::unique_ptr<GroupBoundKeys> CreateKeys(Allocator &allocator) const;
-	void Publish(GroupBoundKeys &keys);
 	void PublishKey(string_t key) {
-		D_ASSERT(ordered);
 		boundary.Update(key);
 	}
-	bool Freeze(std::vector<string_t> &keys);
-	void Reset();
+	void Reset() {
+		boundary.Reset();
+	}
 
 private:
 	std::vector<column_t> columns;
@@ -79,11 +73,6 @@ private:
 	idx_t limit;
 	idx_t key_width;
 	SortKeyBoundary boundary;
-	absl::Mutex lock;
-	std::string key_bytes ABSL_GUARDED_BY(lock);
-	std::vector<idx_t> key_ends ABSL_GUARDED_BY(lock);
-	bool frozen ABSL_GUARDED_BY(lock) = false;
-	bool ordered;
 };
 
 class GroupLimitBoundFilter {

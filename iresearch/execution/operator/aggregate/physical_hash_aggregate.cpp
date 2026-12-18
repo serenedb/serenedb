@@ -330,11 +330,10 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 }
 
 bool PhysicalHashAggregate::TryFuseTopN(idx_t offset) {
-	static constexpr idx_t MAXIMUM_TOP_N = 16384;
 	auto &data = grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
 	const auto limit = group_limit.limit.GetIndex();
-	if (limit == 0 || limit > MAXIMUM_TOP_N || !GroupedAggregateData::SortKeysMatchValues(data.groups)) {
+	if (limit == 0 || !GroupedAggregateData::SortKeysMatchValues(data.groups)) {
 		return false;
 	}
 	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());

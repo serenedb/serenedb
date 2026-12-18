@@ -1,0 +1,27 @@
+statement ok
+CREATE TABLE type_value_rows AS SELECT range % 3 AS g, range AS x FROM range(10);
+
+
+query
+SELECT count(DISTINCT ty) AS types FROM (
+  SELECT get_type(s) AS ty FROM (SELECT max(x) EXPORT_STATE s FROM type_value_rows) q
+  UNION ALL SELECT get_type(s) FROM (SELECT max(x) EXPORT_STATE s FROM type_value_rows) q
+  UNION ALL SELECT get_type(s) FROM (SELECT max(x) EXPORT_STATE s FROM type_value_rows) q
+  UNION ALL SELECT get_type(s) FROM (SELECT max(x) EXPORT_STATE s FROM type_value_rows) q
+  UNION ALL SELECT get_type(s) FROM (SELECT first(x ORDER BY g, x DESC) EXPORT_STATE s FROM type_value_rows) q
+  UNION ALL SELECT get_type(s) FROM (SELECT first(x ORDER BY g, x DESC) EXPORT_STATE s FROM type_value_rows) q
+  UNION ALL SELECT get_type(s) FROM (SELECT first(x ORDER BY g, x DESC) EXPORT_STATE s FROM type_value_rows) q
+  UNION ALL SELECT get_type(s) FROM (SELECT first(x ORDER BY g, x DESC) EXPORT_STATE s FROM type_value_rows) q
+) u;
+----
+types
+2
+
+
+query
+SELECT get_type(a.s) = get_type(b.s) AS same_max, get_type(a.o) = get_type(b.o) AS same_first
+FROM (SELECT max(x) EXPORT_STATE s, first(x ORDER BY g, x DESC) EXPORT_STATE o FROM type_value_rows) a,
+     (SELECT max(x) EXPORT_STATE s, first(x ORDER BY g, x DESC) EXPORT_STATE o FROM type_value_rows) b;
+----
+same_max	same_first
+t	t

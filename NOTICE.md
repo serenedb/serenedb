@@ -36,7 +36,7 @@ Modifications and new code added are licensed under corresponding [license](LICE
 
 #### ClickHouse
 
-The multi-buffer MD5 and SHA-1 kernels in [iresearch/utils](iresearch/utils) (`multi_buffer_hash.hpp`, `crypto_hash.cpp`, `crypto_hash_avx512.cpp`) are based on [ClickHouse](https://github.com/ClickHouse/ClickHouse)'s `src/Functions/FunctionMD5.cpp` and `src/Functions/FunctionSHA1.cpp` at [commit](https://github.com/ClickHouse/ClickHouse/commit/519359c8cbe960d9ae5dc7c68eec3a5ded88852f).
+The multi-buffer MD5 and SHA-1 kernels in [iresearch/utils](iresearch/utils) (`multi_buffer_hash.hpp`, `crypto_hash.cpp`) are based on [ClickHouse](https://github.com/ClickHouse/ClickHouse)'s `src/Functions/FunctionMD5.cpp` and `src/Functions/FunctionSHA1.cpp` at [commit](https://github.com/ClickHouse/ClickHouse/commit/519359c8cbe960d9ae5dc7c68eec3a5ded88852f).
 
 The original work is licensed under the Apache 2.0 license.
 

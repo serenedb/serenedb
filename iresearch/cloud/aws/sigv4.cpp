@@ -70,9 +70,7 @@ Digest<Sha256::kDigestSize> DeriveKey(std::string_view secret,
                                       std::string_view date,
                                       std::string_view region,
                                       std::string_view service) {
-  const auto seed = absl::StrCat("AWS4", secret);
-  const auto* bytes = reinterpret_cast<const uint8_t*>(seed.data());
-  auto key = HmacSha256({bytes, seed.size()}, date);
+  auto key = HmacSha256(AsBytes(absl::StrCat("AWS4", secret)), date);
   key = HmacSha256(key, region);
   key = HmacSha256(key, service);
   return HmacSha256(key, "aws4_request");
@@ -169,13 +167,13 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
   return result;
 }
 
-std::string PayloadHash(std::span<const std::span<const char>> body) {
+std::array<char, 2 * Sha256::kDigestSize> PayloadHash(
+  std::span<const std::span<const char>> body) {
   Sha256 hash;
   for (const auto& piece : body) {
     hash.Update(std::as_bytes(piece));
   }
-  const auto hex = ToHex(hash.Finish());
-  return {hex.data(), hex.size()};
+  return ToHex(hash.Finish());
 }
 
 void AppendUriEncoded(std::string& out, std::string_view value,

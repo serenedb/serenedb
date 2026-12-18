@@ -373,10 +373,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
 }
 
 std::string Sign(std::string_view key, std::string_view text) {
-  const auto digest = HmacSha256(
-    {reinterpret_cast<const uint8_t*>(key.data()), key.size()}, text);
-  return absl::Base64Escape(
-    {reinterpret_cast<const char*>(digest.data()), digest.size()});
+  return absl::Base64Escape(AsChars(HmacSha256(AsBytes(key), text)));
 }
 
 }  // namespace irs::httpfs::azure

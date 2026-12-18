@@ -49,19 +49,32 @@ void HashFlat(LocalState<Hash> &local, const Vector &input, idx_t count, Vector 
 	auto *out = FlatVector::GetDataMutable<RESULT_TYPE>(result);
 	auto &validity = FlatVector::ValidityMutable(result);
 	validity.Reset(count);
-	local.messages.clear();
 	local.rows.clear();
-	for (idx_t row = 0; row < count; row++) {
-		const auto index = format.sel->get_index(row);
-		if (format.validity.RowIsValid(index)) {
-			local.messages.push_back(strings[index].AsView());
-			local.rows.push_back(row);
-		} else {
-			validity.SetInvalid(row);
+	if (format.validity.CannotHaveNull()) {
+		local.messages.resize(count);
+		for (idx_t row = 0; row < count; row++) {
+			local.messages[row] = strings[format.sel->get_index(row)].AsView();
+		}
+	} else {
+		local.messages.clear();
+		for (idx_t row = 0; row < count; row++) {
+			const auto index = format.sel->get_index(row);
+			if (format.validity.RowIsValid(index)) {
+				local.messages.push_back(strings[index].AsView());
+				local.rows.push_back(row);
+			} else {
+				validity.SetInvalid(row);
+			}
 		}
 	}
 	local.digests.resize(local.messages.size());
 	Hash::HashEach(local.messages, local.digests);
+	if (local.rows.empty()) {
+		for (idx_t row = 0; row < local.digests.size(); row++) {
+			out[row] = write(result, local.digests[row]);
+		}
+		return;
+	}
 	for (idx_t i = 0; i < local.rows.size(); i++) {
 		out[local.rows[i]] = write(result, local.digests[i]);
 	}

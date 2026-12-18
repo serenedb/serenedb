@@ -341,7 +341,8 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
                                                    : host.substr(path_begin);
   host = host.substr(0, path_begin);
   const std::span<const char> piece{body};
-  const auto hash = PayloadHash({&piece, 1});
+  const auto digits = PayloadHash({&piece, 1});
+  const std::string_view hash{digits};
   const http::Header signed_headers[] = {
     {"content-type", "application/x-www-form-urlencoded; charset=utf-8"}};
   const auto signature =
@@ -389,13 +390,6 @@ Credentials Process(std::string_view command) {
   return Require(ParseCredentialsJson(result.out), "credential_process");
 }
 
-std::string Sha1Hex(std::string_view text) {
-  irs::Sha1 hash;
-  hash.Update(text);
-  const auto hex = irs::ToHex(hash.Finish());
-  return {hex.data(), hex.size()};
-}
-
 std::string SsoToken(const Files& files, std::string_view profile,
                      std::string& region, const http::Proxy& proxy) {
   const auto session = files.Get(profile, "sso_session");
@@ -421,8 +415,11 @@ std::string SsoToken(const Files& files, std::string_view profile,
     region = files.Get(profile, "sso_region");
     key = start_url;
   }
-  const auto path =
-    cloud::HomePath(absl::StrCat(".aws/sso/cache/", Sha1Hex(key), ".json"));
+  irs::Sha1 hash;
+  hash.Update(key);
+  const auto hex = irs::ToHex(hash.Finish());
+  const auto path = cloud::HomePath(
+    absl::StrCat(".aws/sso/cache/", std::string_view{hex}, ".json"));
   auto text = cloud::ReadFile(path);
   if (!text) {
     Fail(absl::StrCat("The SSO session of the AWS profile \"", profile,

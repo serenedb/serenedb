@@ -749,12 +749,13 @@ SseKey SseKey::Create(std::string_view key) {
     throw duckdb::InvalidInputException(
       "SSE_C_KEY must be a valid base64-encoded 256-bit key");
   }
+  return {std::string{key}, Md5Base64(decoded)};
+}
+
+std::string Md5Base64(std::string_view data) {
   irs::Md5 hash;
-  hash.Update(decoded);
-  const auto digest = hash.Finish();
-  return {std::string{key},
-          absl::Base64Escape(
-            {reinterpret_cast<const char*>(digest.data()), digest.size()})};
+  hash.Update(data);
+  return absl::Base64Escape(irs::AsChars(hash.Finish()));
 }
 
 UploadPolicy Config::Policy() const {

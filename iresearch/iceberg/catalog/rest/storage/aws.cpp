@@ -110,8 +110,13 @@ std::string AWSInput::URL() const {
 
 irs::http::Response AWSInput::Request(irs::http::Method method, ClientContext &context, irs::http::HeaderMap &headers,
                                            const std::string &data) {
-	const auto payload_hash =
-	    data.empty() ? std::string(irs::aws::kEmptyPayloadHash) : irs::aws::PayloadHash({{std::span<const char>(data)}});
+	const std::span<const char> body[] = {data};
+	decltype(irs::aws::PayloadHash(body)) hash;
+	std::string_view payload_hash = irs::aws::kEmptyPayloadHash;
+	if (!data.empty()) {
+		hash = irs::aws::PayloadHash(body);
+		payload_hash = std::string_view {hash};
+	}
 	absl::InlinedVector<irs::http::Header, 2> signed_headers;
 	for (auto name : {"Content-Type", "X-Iceberg-Access-Delegation"}) {
 		if (auto value = headers.Find(name); value && !value->empty()) {

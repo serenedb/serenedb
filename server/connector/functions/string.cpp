@@ -1427,9 +1427,13 @@ void ShaFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], result, args.size(), [&](duckdb::string_t data) {
       Hash hash;
       hash.Update(data.AsView());
-      const auto digest = hash.Finish();
-      return duckdb::StringVector::AddStringOrBlob(
-        result, reinterpret_cast<const char*>(digest.data()), digest.size());
+      auto digest =
+        duckdb::StringVector::EmptyString(result, Hash::kDigestSize);
+      hash.Finish(std::span<uint8_t, Hash::kDigestSize>{
+        reinterpret_cast<uint8_t*>(digest.GetDataWriteable()),
+        Hash::kDigestSize});
+      digest.Finalize();
+      return digest;
     });
 }
 

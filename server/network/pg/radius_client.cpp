@@ -32,7 +32,6 @@
 #include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/log.hpp>
-#include <iresearch/utils/string.hpp>
 #include <string>
 
 namespace sdb::network::pg {
@@ -67,9 +66,7 @@ Digest Md5(std::string_view first, std::string_view second) {
 }
 
 bool Matches(std::string_view received, const Digest& expected) {
-  return irs::pg::ConstantTimeEqual(
-    {reinterpret_cast<const uint8_t*>(received.data()), received.size()},
-    expected);
+  return irs::pg::ConstantTimeEqual(irs::AsBytes(received), expected);
 }
 
 void AddAttribute(std::string& packet, uint8_t type, std::string_view value) {
@@ -111,7 +108,7 @@ std::string Request(const Digest& authenticator, std::string_view secret,
   }
   absl::big_endian::Store16(packet.data() + 2,
                             static_cast<uint16_t>(packet.size()));
-  const auto mac = irs::HmacMd5(irs::ViewCast<irs::byte_type>(secret), packet);
+  const auto mac = irs::HmacMd5(irs::AsBytes(secret), packet);
   std::memcpy(packet.data() + kHeader + 2, mac.data(), mac.size());
   return packet;
 }
@@ -168,9 +165,8 @@ Reply Check(std::string_view response, std::string_view request,
     return Reply::Ignore;
   }
   signed_part.replace(mac, kVector, kZeros, kVector);
-  if (!Matches(
-        response.substr(mac, kVector),
-        irs::HmacMd5(irs::ViewCast<irs::byte_type>(secret), signed_part))) {
+  if (!Matches(response.substr(mac, kVector),
+               irs::HmacMd5(irs::AsBytes(secret), signed_part))) {
     SDB_INFO(GENERAL, "RADIUS response from ", server,
              " has incorrect Message-Authenticator");
     return Reply::Ignore;

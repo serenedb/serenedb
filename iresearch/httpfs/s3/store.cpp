@@ -38,7 +38,6 @@
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/database_file_opener.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
 #include <iterator>
 #include <vector>
 
@@ -250,14 +249,6 @@ bool SameAuth(const Config& lhs, const Config& rhs) {
          lhs.user_project == rhs.user_project;
 }
 
-std::string Md5Base64(std::string_view data) {
-  irs::Md5 hash;
-  hash.Update(data);
-  const auto digest = hash.Finish();
-  return absl::Base64Escape(
-    {reinterpret_cast<const char*>(digest.data()), digest.size()});
-}
-
 }  // namespace
 
 S3Store::S3Store(Config config, std::string bucket, http::Options options,
@@ -416,11 +407,11 @@ void S3Store::Prepare(const Call& call, std::string& url,
       signed_headers.push_back({name, value});
     }
   }
-  std::string hash;
+  decltype(aws::PayloadHash(call.body)) hash;
   auto payload_hash = call.payload_hash;
   if (payload_hash.empty() && !call.body.empty()) {
     hash = aws::PayloadHash(call.body);
-    payload_hash = hash;
+    payload_hash = std::string_view{hash};
   }
   const auto signature = aws::Sign(
     *credentials,
@@ -892,7 +883,7 @@ std::string S3Store::PostXml(Call& call, std::string_view xml) {
   const std::span<const char> piece{xml};
   call.body = {&piece, 1};
   const auto hash = aws::PayloadHash(call.body);
-  call.payload_hash = hash;
+  call.payload_hash = std::string_view{hash};
   std::string body;
   Failure failure;
   if (!Execute(call, body, failure)) {
@@ -1013,14 +1004,14 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
   call.query.emplace_back("partNumber", absl::StrCat(number));
   call.query.emplace_back("uploadId", upload);
   UploadPart part;
-  std::string hash;
+  decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
     call.headers.Set("x-amz-checksum-crc32c",
                      Upload::EncodeChecksum(absl::crc32c_t{crc}));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);
-    call.payload_hash = hash;
+    call.payload_hash = std::string_view{hash};
   }
   struct Sink {
     std::string& etag;
@@ -1120,14 +1111,14 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   Call call{
     .method = http::Method::Put, .op = Op::Put, .key = key, .body = body};
   call.headers.Set("Content-Type", "application/octet-stream");
-  std::string hash;
+  decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
     call.headers.Set("x-amz-checksum-crc32c",
                      Upload::EncodeChecksum(absl::crc32c_t{crc}));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);
-    call.payload_hash = hash;
+    call.payload_hash = std::string_view{hash};
   }
   if (exclusive) {
     call.headers.Set("If-None-Match", "*");

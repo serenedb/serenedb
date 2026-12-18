@@ -24,6 +24,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -184,9 +185,7 @@ class Certificate final : public cloud::TokenSource {
     i2d_X509(certificate.get(), &out);
     Sha1 hash;
     hash.Update(der);
-    const auto digest = hash.Finish();
-    _thumbprint = cloud::Base64Url(
-      {reinterpret_cast<const char*>(digest.data()), digest.size()});
+    _thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));
   }
 
  protected:
@@ -202,10 +201,11 @@ class Certificate final : public cloud::TokenSource {
     const auto claims = absl::StrCat(
       R"({"aud":")", url, R"(","iss":")", _client, R"(","sub":")", _client,
       R"(","jti":")", id, R"(","nbf":)", now, R"(,"exp":)", now + 600, "}");
-    auto assertion =
-      absl::StrCat(cloud::Base64Url(header), ".", cloud::Base64Url(claims));
-    absl::StrAppend(&assertion, ".",
-                    cloud::Base64Url(cloud::SignRs256(_key, assertion)));
+    auto assertion = absl::StrCat(absl::WebSafeBase64Escape(header), ".",
+                                  absl::WebSafeBase64Escape(claims));
+    absl::StrAppend(
+      &assertion, ".",
+      absl::WebSafeBase64Escape(cloud::SignRs256(_key, assertion)));
     return Exchange(_proxy, _tenant, _client,
                     absl::StrCat("&client_assertion_type=", kAssertionType,
                                  "&client_assertion=", assertion),

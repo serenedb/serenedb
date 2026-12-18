@@ -37,121 +37,79 @@ using Digest = std::array<uint8_t, Size>;
 
 template<size_t Size>
 std::array<char, 2 * Size> ToHex(const Digest<Size>& digest) noexcept {
-  std::array<char, 2 * Size> hex{};
+  std::array<char, 2 * Size> hex;
   absl::BytesToHexStringInternal(digest.data(), hex.data(), Size);
   return hex;
 }
 
-class Md5 {
+inline std::string_view AsChars(std::span<const uint8_t> bytes) noexcept {
+  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
+inline std::span<const uint8_t> AsBytes(std::string_view chars) noexcept {
+  return {reinterpret_cast<const uint8_t*>(chars.data()), chars.size()};
+}
+
+template<typename Context, size_t Size, int (*kInit)(Context*),
+         int (*kUpdate)(Context*, const void*, size_t),
+         int (*kFinal)(unsigned char*, Context*)>
+class OpenSslHash {
  public:
-  static constexpr size_t kDigestSize = MD5_DIGEST_LENGTH;
+  static constexpr size_t kDigestSize = Size;
 
-  Md5() noexcept;
+  OpenSslHash() noexcept { kInit(&_context); }
 
-  void Update(std::span<const std::byte> data) noexcept;
+  void Update(std::span<const std::byte> data) noexcept {
+    kUpdate(&_context, data.data(), data.size());
+  }
   void Update(std::string_view data) noexcept {
     Update(std::as_bytes(std::span{data}));
   }
 
-  Digest<kDigestSize> Finish() noexcept;
+  void Finish(std::span<uint8_t, kDigestSize> digest) noexcept {
+    kFinal(digest.data(), &_context);
+  }
+  Digest<kDigestSize> Finish() noexcept {
+    Digest<kDigestSize> digest;
+    Finish(digest);
+    return digest;
+  }
 
   static void HashEach(std::span<const std::string_view> messages,
                        std::span<Digest<kDigestSize>> digests) noexcept;
 
  private:
-  MD5_CTX _context;
+  Context _context;
 };
 
-class Sha1 {
- public:
-  static constexpr size_t kDigestSize = SHA_DIGEST_LENGTH;
+int InitSha1(SHA_CTX* context) noexcept;
+int InitSha224(SHA256_CTX* context) noexcept;
+int InitSha256(SHA256_CTX* context) noexcept;
+int InitSha384(SHA512_CTX* context) noexcept;
+int InitSha512(SHA512_CTX* context) noexcept;
 
-  Sha1() noexcept;
+using Md5 =
+  OpenSslHash<MD5_CTX, MD5_DIGEST_LENGTH, &MD5_Init, &MD5_Update, &MD5_Final>;
+using Sha1 =
+  OpenSslHash<SHA_CTX, SHA_DIGEST_LENGTH, &InitSha1, &SHA1_Update, &SHA1_Final>;
+using Sha224 = OpenSslHash<SHA256_CTX, SHA224_DIGEST_LENGTH, &InitSha224,
+                           &SHA224_Update, &SHA224_Final>;
+using Sha256 = OpenSslHash<SHA256_CTX, SHA256_DIGEST_LENGTH, &InitSha256,
+                           &SHA256_Update, &SHA256_Final>;
+using Sha384 = OpenSslHash<SHA512_CTX, SHA384_DIGEST_LENGTH, &InitSha384,
+                           &SHA384_Update, &SHA384_Final>;
+using Sha512 = OpenSslHash<SHA512_CTX, SHA512_DIGEST_LENGTH, &InitSha512,
+                           &SHA512_Update, &SHA512_Final>;
 
-  void Update(std::span<const std::byte> data) noexcept;
-  void Update(std::string_view data) noexcept {
-    Update(std::as_bytes(std::span{data}));
-  }
-
-  Digest<kDigestSize> Finish() noexcept;
-
-  static void HashEach(std::span<const std::string_view> messages,
-                       std::span<Digest<kDigestSize>> digests) noexcept;
-
- private:
-  SHA_CTX _context;
-};
-
-class Sha256 {
- public:
-  static constexpr size_t kDigestSize = SHA256_DIGEST_LENGTH;
-
-  Sha256() noexcept;
-
-  void Update(std::span<const std::byte> data) noexcept;
-  void Update(std::string_view data) noexcept {
-    Update(std::as_bytes(std::span{data}));
-  }
-
-  Digest<kDigestSize> Finish() noexcept;
-
-  static void HashEach(std::span<const std::string_view> messages,
-                       std::span<Digest<kDigestSize>> digests) noexcept;
-
- private:
-  SHA256_CTX _context;
-};
-
-class Sha224 {
- public:
-  static constexpr size_t kDigestSize = SHA224_DIGEST_LENGTH;
-
-  Sha224() noexcept;
-
-  void Update(std::span<const std::byte> data) noexcept;
-  void Update(std::string_view data) noexcept {
-    Update(std::as_bytes(std::span{data}));
-  }
-
-  Digest<kDigestSize> Finish() noexcept;
-
- private:
-  SHA256_CTX _context;
-};
-
-class Sha384 {
- public:
-  static constexpr size_t kDigestSize = SHA384_DIGEST_LENGTH;
-
-  Sha384() noexcept;
-
-  void Update(std::span<const std::byte> data) noexcept;
-  void Update(std::string_view data) noexcept {
-    Update(std::as_bytes(std::span{data}));
-  }
-
-  Digest<kDigestSize> Finish() noexcept;
-
- private:
-  SHA512_CTX _context;
-};
-
-class Sha512 {
- public:
-  static constexpr size_t kDigestSize = SHA512_DIGEST_LENGTH;
-
-  Sha512() noexcept;
-
-  void Update(std::span<const std::byte> data) noexcept;
-  void Update(std::string_view data) noexcept {
-    Update(std::as_bytes(std::span{data}));
-  }
-
-  Digest<kDigestSize> Finish() noexcept;
-
- private:
-  SHA512_CTX _context;
-};
+template<>
+void Md5::HashEach(std::span<const std::string_view> messages,
+                   std::span<Digest<kDigestSize>> digests) noexcept;
+template<>
+void Sha1::HashEach(std::span<const std::string_view> messages,
+                    std::span<Digest<kDigestSize>> digests) noexcept;
+template<>
+void Sha256::HashEach(std::span<const std::string_view> messages,
+                      std::span<Digest<kDigestSize>> digests) noexcept;
 
 Digest<Md5::kDigestSize> HmacMd5(std::span<const uint8_t> key,
                                  std::string_view message);

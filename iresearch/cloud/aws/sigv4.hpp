@@ -85,7 +85,8 @@ class SigningKeys {
 Signature Sign(const Credentials& credentials, const SignInput& input,
                absl::Time now, SigningKeys* keys);
 
-std::string PayloadHash(std::span<const std::span<const char>> body);
+std::array<char, 2 * Sha256::kDigestSize> PayloadHash(
+  std::span<const std::span<const char>> body);
 
 void AppendUriEncoded(std::string& out, std::string_view value,
                       bool encode_slash);

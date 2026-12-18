@@ -24,10 +24,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -41,9 +41,121 @@ namespace irs::multi_buffer {
 
 inline constexpr size_t kBlockSize = 64;
 
-template<typename Ops>
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wpsabi"
+
+enum class Mix : uint8_t {
+  kLow32,
+  kHigh32,
+  kLow64,
+  kHigh64,
+  kLowHalves,
+  kHighHalves,
+  kEvenBlocks,
+  kOddBlocks,
+};
+
+consteval int MixIndex(Mix mix, size_t lane, size_t lanes) {
+  const size_t block = lane & ~size_t{3};
+  const size_t source = [&] {
+    switch (mix) {
+      case Mix::kLow32:
+        return block + (lane & 3) / 2 + (lane & 1) * lanes;
+      case Mix::kHigh32:
+        return block + 2 + (lane & 3) / 2 + (lane & 1) * lanes;
+      case Mix::kLow64:
+        return block + (lane & 1) + (lane & 2) / 2 * lanes;
+      case Mix::kHigh64:
+        return block + 2 + (lane & 1) + (lane & 2) / 2 * lanes;
+      case Mix::kLowHalves:
+        return lane < lanes / 2 ? lane : lanes + lane - lanes / 2;
+      case Mix::kHighHalves:
+        return lane < lanes / 2 ? lane + lanes / 2 : lanes + lane;
+      case Mix::kEvenBlocks:
+        return (lane < 8 ? 0 : lanes) + (lane & 4) * 2 + (lane & 3);
+      case Mix::kOddBlocks:
+        return (lane < 8 ? 0 : lanes) + (lane & 4) * 2 + 4 + (lane & 3);
+    }
+    std::unreachable();
+  }();
+  return static_cast<int>(source);
+}
+
+template<Mix kMix, typename V, size_t... kLane>
+IRS_FORCE_INLINE V Shuffle(V a, V b, std::index_sequence<kLane...>) {
+  return __builtin_shufflevector(a, b,
+                                 MixIndex(kMix, kLane, sizeof...(kLane))...);
+}
+
+template<Mix kMix, typename V>
+IRS_FORCE_INLINE V Shuffle(V a, V b) {
+  return Shuffle<kMix>(a, b, std::make_index_sequence<simd::kLanes<V>>{});
+}
+
+template<typename V, size_t... kByte>
+IRS_FORCE_INLINE V ByteSwap32(V words, std::index_sequence<kByte...>) {
+  const auto bytes = std::bit_cast<simd::Vec<uint8_t, sizeof(V)>>(words);
+  return std::bit_cast<V>(
+    __builtin_shufflevector(bytes, bytes, (kByte ^ 3)...));
+}
+
+template<int kBits, typename V>
+IRS_FORCE_INLINE V Rotl(V x) {
+  return (x << kBits) | (x >> (32 - kBits));
+}
+
+template<bool kBigEndian, typename V>
+IRS_FORCE_INLINE void Gather(const uint8_t* const* blocks, V* words) {
+  constexpr size_t kN = simd::kLanes<V>;
+  static_assert(kN == 4 || kN == 8 || kN == 16);
+  for (size_t chunk = 0; chunk < 16 / kN; ++chunk) {
+    std::array<V, kN> rows;
+    for (size_t lane = 0; lane < kN; ++lane) {
+      std::memcpy(&rows[lane], blocks[lane] + chunk * sizeof(V), sizeof(V));
+      if constexpr (kBigEndian) {
+        rows[lane] =
+          ByteSwap32(rows[lane], std::make_index_sequence<sizeof(V)>{});
+      }
+    }
+    std::array<V, kN> pairs;
+    for (size_t i = 0; i < kN; i += 2) {
+      pairs[i] = Shuffle<Mix::kLow32>(rows[i], rows[i + 1]);
+      pairs[i + 1] = Shuffle<Mix::kHigh32>(rows[i], rows[i + 1]);
+    }
+    std::array<V, kN> quads;
+    for (size_t i = 0; i < kN; i += 4) {
+      quads[i] = Shuffle<Mix::kLow64>(pairs[i], pairs[i + 2]);
+      quads[i + 1] = Shuffle<Mix::kHigh64>(pairs[i], pairs[i + 2]);
+      quads[i + 2] = Shuffle<Mix::kLow64>(pairs[i + 1], pairs[i + 3]);
+      quads[i + 3] = Shuffle<Mix::kHigh64>(pairs[i + 1], pairs[i + 3]);
+    }
+    V* out = words + chunk * kN;
+    for (size_t k = 0; k < 4; ++k) {
+      if constexpr (kN == 4) {
+        out[k] = quads[k];
+      } else if constexpr (kN == 8) {
+        out[k] = Shuffle<Mix::kLowHalves>(quads[k], quads[k + 4]);
+        out[k + 4] = Shuffle<Mix::kHighHalves>(quads[k], quads[k + 4]);
+      } else {
+        const V low = Shuffle<Mix::kLowHalves>(quads[k], quads[k + 4]);
+        const V high = Shuffle<Mix::kHighHalves>(quads[k], quads[k + 4]);
+        const V next_low =
+          Shuffle<Mix::kLowHalves>(quads[k + 8], quads[k + 12]);
+        const V next_high =
+          Shuffle<Mix::kHighHalves>(quads[k + 8], quads[k + 12]);
+        out[k] = Shuffle<Mix::kEvenBlocks>(low, next_low);
+        out[k + 4] = Shuffle<Mix::kOddBlocks>(low, next_low);
+        out[k + 8] = Shuffle<Mix::kEvenBlocks>(high, next_high);
+        out[k + 12] = Shuffle<Mix::kOddBlocks>(high, next_high);
+      }
+    }
+  }
+}
+
+template<size_t N>
 struct Md5Kernel {
-  using Vec = typename Ops::Vec;
+  using Vec = simd::Vec<uint32_t, N>;
+  static constexpr size_t kLanes = N;
   static constexpr size_t kDigestSize = Md5::kDigestSize;
   static constexpr size_t kWords = 4;
   static constexpr size_t kGroups = 2;
@@ -95,33 +207,30 @@ struct Md5Kernel {
     constexpr size_t kB = (65 - kStep) % 4;
     constexpr size_t kC = (66 - kStep) % 4;
     constexpr size_t kD = (67 - kStep) % 4;
-    const Vec sine = Ops::Set1(kSine[kStep]);
     for (size_t group = 0; group < kGroups; ++group) {
       Vec* s = state.data() + group * kWords;
       const Vec mix = [&] {
         if constexpr (kStep < 16) {
-          return Ops::F(s[kB], s[kC], s[kD]);
+          return s[kD] ^ (s[kB] & (s[kC] ^ s[kD]));
         } else if constexpr (kStep < 32) {
-          return Ops::G(s[kB], s[kC], s[kD]);
+          return s[kC] ^ (s[kD] & (s[kB] ^ s[kC]));
         } else if constexpr (kStep < 48) {
-          return Ops::H(s[kB], s[kC], s[kD]);
+          return s[kB] ^ s[kC] ^ s[kD];
         } else {
-          return Ops::I(s[kB], s[kC], s[kD]);
+          return s[kC] ^ (s[kB] | ~s[kD]);
         }
       }();
-      const Vec sum =
-        Ops::Add(Ops::Add(mix, s[kA]),
-                 Ops::Add(sine, words[group * 16 + WordOf(kStep)]));
-      s[kA] = Ops::Add(s[kB], Ops::template Rotl<ShiftOf(kStep)>(sum));
+      s[kA] = s[kB] + Rotl<ShiftOf(kStep)>(
+                        mix + s[kA] +
+                        (words[group * 16 + WordOf(kStep)] + kSine[kStep]));
     }
   }
 
   IRS_FORCE_INLINE static void Compress(State& state,
                                         const uint8_t* const* blocks) {
-    std::array<Vec, 16 * kGroups> words{};
+    std::array<Vec, 16 * kGroups> words;
     for (size_t group = 0; group < kGroups; ++group) {
-      Ops::GatherLittleEndian(blocks + group * Ops::kLanes,
-                              words.data() + group * 16);
+      Gather<kBigEndian>(blocks + group * N, words.data() + group * 16);
     }
     State s = state;
     [&]<size_t... kSteps> [[gnu::always_inline]] (
@@ -129,20 +238,23 @@ struct Md5Kernel {
       (Step<kSteps>(s, words.data()), ...);
     }(std::make_index_sequence<64>{});
     for (size_t i = 0; i < state.size(); ++i) {
-      state[i] = Ops::Add(state[i], s[i]);
+      state[i] += s[i];
     }
   }
 };
 
-template<typename Ops>
+template<size_t N>
 struct Sha1Kernel {
-  using Vec = typename Ops::Vec;
+  using Vec = simd::Vec<uint32_t, N>;
+  static constexpr size_t kLanes = N;
   static constexpr size_t kDigestSize = Sha1::kDigestSize;
   static constexpr size_t kWords = 5;
   static constexpr size_t kGroups = 1;
   static constexpr bool kBigEndian = true;
   static constexpr std::array<uint32_t, kWords> kInitial = {
     0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0};
+  static constexpr std::array<uint32_t, 4> kRound = {0x5a827999, 0x6ed9eba1,
+                                                     0x8f1bbcdc, 0xca62c1d6};
 
   using State = std::array<Vec, kWords>;
 
@@ -154,50 +266,115 @@ struct Sha1Kernel {
     constexpr size_t kD = (83 - kStep) % 5;
     constexpr size_t kE = (84 - kStep) % 5;
     if constexpr (kStep >= 16) {
-      w[kStep % 16] = Ops::template Rotl<1>(Ops::Xor(
-        Ops::Xor3(w[kStep % 16], w[(kStep - 3) % 16], w[(kStep - 8) % 16]),
-        w[(kStep - 14) % 16]));
+      w[kStep % 16] = Rotl<1>(w[kStep % 16] ^ w[(kStep - 3) % 16] ^
+                              w[(kStep - 8) % 16] ^ w[(kStep - 14) % 16]);
     }
     const Vec mix = [&] {
       if constexpr (kStep < 20) {
-        return Ops::Choose(s[kB], s[kC], s[kD]);
+        return s[kD] ^ (s[kB] & (s[kC] ^ s[kD]));
       } else if constexpr (kStep < 40 || kStep >= 60) {
-        return Ops::Parity(s[kB], s[kC], s[kD]);
+        return s[kB] ^ s[kC] ^ s[kD];
       } else {
-        return Ops::Majority(s[kB], s[kC], s[kD]);
+        return (s[kB] & s[kC]) | (s[kD] & (s[kB] | s[kC]));
       }
     }();
-    constexpr uint32_t kRound[4] = {0x5a827999, 0x6ed9eba1, 0x8f1bbcdc,
-                                    0xca62c1d6};
-    s[kE] =
-      Ops::Add(Ops::Add(Ops::Add(mix, s[kE]), Ops::template Rotl<5>(s[kA])),
-               Ops::Add(Ops::Set1(kRound[kStep / 20]), w[kStep % 16]));
-    s[kB] = Ops::template Rotl<30>(s[kB]);
+    s[kE] += mix + Rotl<5>(s[kA]) + (w[kStep % 16] + kRound[kStep / 20]);
+    s[kB] = Rotl<30>(s[kB]);
   }
 
   IRS_FORCE_INLINE static void Compress(State& state,
                                         const uint8_t* const* blocks) {
-    std::array<Vec, 16> w{};
-    Ops::GatherBigEndian(blocks, w.data());
+    std::array<Vec, 16> w;
+    Gather<kBigEndian>(blocks, w.data());
     State s = state;
     [&]<size_t... kSteps> [[gnu::always_inline]] (
       std::index_sequence<kSteps...>) {
       (Step<kSteps>(s, w.data()), ...);
     }(std::make_index_sequence<80>{});
     for (size_t i = 0; i < state.size(); ++i) {
-      state[i] = Ops::Add(state[i], s[i]);
+      state[i] += s[i];
     }
   }
 };
 
-template<typename Ops, typename Kernel>
-struct Lanes {
-  using Vec = typename Ops::Vec;
-  using Result = Digest<Kernel::kDigestSize>;
-  static constexpr size_t kLanes = Ops::kLanes * Kernel::kGroups;
+template<size_t N>
+struct Sha256Kernel {
+  using Vec = simd::Vec<uint32_t, N>;
+  static constexpr size_t kLanes = N;
+  static constexpr size_t kDigestSize = Sha256::kDigestSize;
+  static constexpr size_t kWords = 8;
+  static constexpr size_t kGroups = 1;
+  static constexpr bool kBigEndian = true;
+  static constexpr std::array<uint32_t, kWords> kInitial = {
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  static constexpr std::array<uint32_t, 64> kRound = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  };
 
-  static void Hash(std::span<const std::string_view> messages,
-                   std::span<Result> digests) {
+  using State = std::array<Vec, kWords>;
+
+  template<size_t kStep>
+  IRS_FORCE_INLINE static void Step(State& s, Vec* w) {
+    constexpr size_t kA = (64 - kStep) % 8;
+    constexpr size_t kB = (65 - kStep) % 8;
+    constexpr size_t kC = (66 - kStep) % 8;
+    constexpr size_t kD = (67 - kStep) % 8;
+    constexpr size_t kE = (68 - kStep) % 8;
+    constexpr size_t kF = (69 - kStep) % 8;
+    constexpr size_t kG = (70 - kStep) % 8;
+    constexpr size_t kH = (71 - kStep) % 8;
+    if constexpr (kStep >= 16) {
+      const Vec early = w[(kStep - 15) % 16];
+      const Vec late = w[(kStep - 2) % 16];
+      w[kStep % 16] += (Rotl<25>(early) ^ Rotl<14>(early) ^ (early >> 3)) +
+                       w[(kStep - 7) % 16] +
+                       (Rotl<15>(late) ^ Rotl<13>(late) ^ (late >> 10));
+    }
+    const Vec e = s[kE];
+    const Vec a = s[kA];
+    const Vec first = s[kH] + (Rotl<26>(e) ^ Rotl<21>(e) ^ Rotl<7>(e)) +
+                      (s[kG] ^ (e & (s[kF] ^ s[kG]))) +
+                      (w[kStep % 16] + kRound[kStep]);
+    const Vec second = (Rotl<30>(a) ^ Rotl<19>(a) ^ Rotl<10>(a)) +
+                       ((a & s[kB]) | (s[kC] & (a | s[kB])));
+    s[kD] += first;
+    s[kH] = first + second;
+  }
+
+  IRS_FORCE_INLINE static void Compress(State& state,
+                                        const uint8_t* const* blocks) {
+    std::array<Vec, 16> w;
+    Gather<kBigEndian>(blocks, w.data());
+    State s = state;
+    [&]<size_t... kSteps> [[gnu::always_inline]] (
+      std::index_sequence<kSteps...>) {
+      (Step<kSteps>(s, w.data()), ...);
+    }(std::make_index_sequence<64>{});
+    for (size_t i = 0; i < state.size(); ++i) {
+      state[i] += s[i];
+    }
+  }
+};
+
+template<typename Kernel>
+struct Lanes {
+  using Vec = typename Kernel::Vec;
+  using Result = Digest<Kernel::kDigestSize>;
+  static constexpr size_t kLanes = Kernel::kLanes * Kernel::kGroups;
+
+  IRS_FORCE_INLINE static void Hash(std::span<const std::string_view> messages,
+                                    std::span<Result> digests) {
     for (size_t i = 0; i < messages.size(); i += kLanes) {
       const size_t count = std::min(kLanes, messages.size() - i);
       Batch(messages.subspan(i, count), digests.subspan(i, count));
@@ -205,7 +382,8 @@ struct Lanes {
   }
 
  private:
-  static size_t PadTail(std::string_view message, uint8_t* out) {
+  IRS_FORCE_INLINE static size_t PadTail(std::string_view message,
+                                         uint8_t* out) {
     static constexpr simd::U8x64 kIndex = __builtin_bit_cast(simd::U8x64, [] {
       std::array<uint8_t, kBlockSize> index{};
       for (size_t i = 0; i < kBlockSize; ++i) {
@@ -241,29 +419,27 @@ struct Lanes {
     return blocks;
   }
 
-  static void Batch(std::span<const std::string_view> rows,
-                    std::span<Result> digests) {
+  IRS_FORCE_INLINE static void Batch(std::span<const std::string_view> rows,
+                                     std::span<Result> digests) {
     alignas(kBlockSize) std::array<std::array<uint8_t, 2 * kBlockSize>, kLanes>
       tails;
-    std::array<size_t, kLanes> full{};
-    std::array<size_t, kLanes> last{};
+    std::array<const uint8_t*, kLanes> data;
+    std::array<size_t, kLanes> full;
+    std::array<size_t, kLanes> last;
     size_t blocks = 0;
-    size_t next = std::numeric_limits<size_t>::max();
     for (size_t lane = 0; lane < kLanes; ++lane) {
       const std::string_view row =
         lane < rows.size() ? rows[lane] : std::string_view{};
+      data[lane] = reinterpret_cast<const uint8_t*>(row.data());
       full[lane] = row.size() / kBlockSize;
       last[lane] = full[lane] + PadTail(row, tails[lane].data()) - 1;
       blocks = std::max(blocks, last[lane] + 1);
-      if (lane < rows.size()) {
-        next = std::min(next, last[lane]);
-      }
     }
-    typename Kernel::State state{};
+    const uint64_t rows_mask = (uint64_t{2} << (rows.size() - 1)) - 1;
+    typename Kernel::State state;
     for (size_t group = 0; group < Kernel::kGroups; ++group) {
       for (size_t word = 0; word < Kernel::kWords; ++word) {
-        state[group * Kernel::kWords + word] =
-          Ops::Set1(Kernel::kInitial[word]);
+        state[group * Kernel::kWords + word] = Vec{} + Kernel::kInitial[word];
       }
     }
     for (size_t block = 0; block < blocks; ++block) {
@@ -271,31 +447,27 @@ struct Lanes {
       for (size_t lane = 0; lane < kLanes; ++lane) {
         pointers[lane] =
           block < full[lane]
-            ? reinterpret_cast<const uint8_t*>(rows[lane].data()) +
-                block * kBlockSize
+            ? data[lane] + block * kBlockSize
             : tails[lane].data() +
                 (std::min(block, last[lane]) - full[lane]) * kBlockSize;
       }
       Kernel::Compress(state, pointers.data());
-      if (block != next) {
+      uint64_t done = 0;
+      for (size_t lane = 0; lane < kLanes; ++lane) {
+        done |= uint64_t{last[lane] == block} << lane;
+      }
+      done &= rows_mask;
+      if (done == 0) {
         continue;
       }
-      alignas(kBlockSize) std::array<std::array<uint32_t, Ops::kLanes>,
+      alignas(kBlockSize) std::array<std::array<uint32_t, Kernel::kLanes>,
                                      Kernel::kWords * Kernel::kGroups>
         words;
-      for (size_t i = 0; i < state.size(); ++i) {
-        Ops::Store(words[i].data(), state[i]);
-      }
-      next = std::numeric_limits<size_t>::max();
-      for (size_t lane = 0; lane < rows.size(); ++lane) {
-        if (last[lane] != block) {
-          if (last[lane] > block) {
-            next = std::min(next, last[lane]);
-          }
-          continue;
-        }
-        const size_t group = lane / Ops::kLanes;
-        const size_t column = lane % Ops::kLanes;
+      std::memcpy(words.data(), state.data(), sizeof(words));
+      for (; done != 0; done &= done - 1) {
+        const size_t lane = std::countr_zero(done);
+        const size_t group = lane / Kernel::kLanes;
+        const size_t column = lane % Kernel::kLanes;
         for (size_t word = 0; word < Kernel::kWords; ++word) {
           const uint32_t value = words[group * Kernel::kWords + word][column];
           uint8_t* out = digests[lane].data() + word * sizeof(uint32_t);
@@ -310,14 +482,9 @@ struct Lanes {
   }
 };
 
+#pragma clang diagnostic pop
+
 void Md5Baseline(std::span<const std::string_view> messages,
                  std::span<Digest<Md5::kDigestSize>> digests);
-
-#if defined(__x86_64__)
-void Md5Avx512(std::span<const std::string_view> messages,
-               std::span<Digest<Md5::kDigestSize>> digests);
-void Sha1Avx512(std::span<const std::string_view> messages,
-                std::span<Digest<Sha1::kDigestSize>> digests);
-#endif
 
 }  // namespace irs::multi_buffer

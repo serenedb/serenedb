@@ -85,6 +85,34 @@ TEST(crypto_hash_test, known_answers) {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
+TEST(crypto_hash_test, hmac_known_answers) {
+  const auto md5 = [](std::string_view key, std::string_view message) {
+    const auto hex = irs::ToHex(irs::HmacMd5(irs::AsBytes(key), message));
+    return std::string{hex.data(), hex.size()};
+  };
+  const auto sha256 = [](std::string_view key, std::string_view message) {
+    const auto hex = irs::ToHex(irs::HmacSha256(irs::AsBytes(key), message));
+    return std::string{hex.data(), hex.size()};
+  };
+  constexpr std::string_view kLongKeyMessage =
+    "Test Using Larger Than Block-Size Key - Hash Key First";
+  EXPECT_EQ(md5("", ""), "74e6f7298a9c2d168935f58c001bad88");
+  EXPECT_EQ(md5(std::string(16, '\x0b'), "Hi There"),
+            "9294727a3638bb1c13f48ef8158bfc9d");
+  EXPECT_EQ(md5("Jefe", "what do ya want for nothing?"),
+            "750c783e6ab0b503eaa86e310a5db738");
+  EXPECT_EQ(md5(std::string(80, '\xaa'), kLongKeyMessage),
+            "6b1ab7fe4bd7bf8f0b62e6ce61b9d0cd");
+  EXPECT_EQ(sha256("", ""),
+            "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad");
+  EXPECT_EQ(sha256(std::string(20, '\x0b'), "Hi There"),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+  EXPECT_EQ(sha256("Jefe", "what do ya want for nothing?"),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+  EXPECT_EQ(sha256(std::string(131, '\xaa'), kLongKeyMessage),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+}
+
 TEST(crypto_hash_test, update_in_pieces) {
   const std::string message(1000, 'x');
   irs::Sha256 hash;

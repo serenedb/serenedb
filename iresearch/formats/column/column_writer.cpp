@@ -725,7 +725,11 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
       duckdb::TypeVisitor::Contains(_type, duckdb::LogicalTypeId::GEOMETRY)) {
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _min_shred_size =
-      duckdb::Settings::Get<duckdb::SdbMinimumShreddingSizeSetting>(config);
+      variant
+        ? duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(
+            config)
+        : duckdb::Settings::Get<duckdb::GeometryMinimumShreddingSizeSetting>(
+            config);
     if (variant) {
       _force_variant_shredding = config.options.force_variant_shredding;
     }

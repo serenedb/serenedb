@@ -5,7 +5,7 @@ SET threads = 1;
 
 
 statement ok
-SET sdb_minimum_shredding_size = -1;
+SET geometry_minimum_shredding_size = -1;
 
 
 statement ok
@@ -21,7 +21,7 @@ VACUUM (FLUSH_TABLE) gs_points;
 
 
 statement ok
-SET sdb_minimum_shredding_size = 0;
+SET geometry_minimum_shredding_size = 0;
 
 
 statement ok
@@ -114,7 +114,7 @@ SET threads = 1;
 
 
 statement ok
-SET sdb_minimum_shredding_size = 0;
+SET geometry_minimum_shredding_size = 0;
 
 
 statement ok
@@ -458,6 +458,10 @@ rows	array_mismatches	map_mismatches
 
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+
+statement ok
 CREATE TABLE gs_variant (id INT PRIMARY KEY, v VARIANT, o VARIANT) WITH (compaction_interval = 0);
 
 
@@ -530,7 +534,7 @@ rows	empty	mismatches
 
 
 statement ok
-SET sdb_minimum_shredding_size = -1;
+SET geometry_minimum_shredding_size = -1;
 
 
 statement ok
@@ -572,7 +576,7 @@ VACUUM (FLUSH_TABLE) gs_copy;
 
 
 statement ok
-SET sdb_minimum_shredding_size = 0;
+SET geometry_minimum_shredding_size = 0;
 
 
 statement ok

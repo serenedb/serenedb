@@ -768,6 +768,13 @@
         "default_value": "STANDARD"
     },
     {
+        "name": "geometry_minimum_shredding_size",
+        "description": "Minimum size of a row group to have GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.",
+        "type": "BIGINT",
+        "scope": "global",
+        "default_value": "30000"
+    },
+    {
         "name": "home_directory",
         "description": "Sets the home directory of the database instance.",
         "type": "VARCHAR",
@@ -1121,17 +1128,6 @@
         "context": "user"
     },
     {
-        "name": "sdb_minimum_shredding_size",
-        "description": "Minimum size of a row group to have VARIANT and GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. The default, 30000, is about a quarter of the default row group size.",
-        "type": "BIGINT",
-        "scope": "global",
-        "default_value": "30000",
-        "aliases": [
-            "geometry_minimum_shredding_size",
-            "variant_minimum_shredding_size"
-        ]
-    },
-    {
         "name": "search_path",
         "description": "Sets the default catalog search path as a comma-separated list of values.",
         "type": "VARCHAR",
@@ -1214,6 +1210,13 @@
         "type": "ENUM<CacheValidationMode>",
         "default_scope": "global",
         "default_value": "VALIDATE_ALL"
+    },
+    {
+        "name": "variant_minimum_shredding_size",
+        "description": "Minimum size of a row group to have VARIANT shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.",
+        "type": "BIGINT",
+        "scope": "global",
+        "default_value": "30000"
     },
     {
         "name": "warnings_as_errors",

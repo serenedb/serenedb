@@ -7189,6 +7189,13 @@ void ExpectSameGeometry(const duckdb::Value& want, const duckdb::Value& got,
   }
 }
 
+void SetGeometryShreddingSize(duckdb::DatabaseInstance& db, int64_t value) {
+  duckdb::Connection con{db};
+  auto r =
+    con.Query("SET geometry_minimum_shredding_size = " + std::to_string(value));
+  ASSERT_FALSE(r->HasError()) << r->GetError();
+}
+
 struct GeometryPart {
   size_t index = 0;
   uint64_t first_row = 0;
@@ -7226,7 +7233,7 @@ END FROM range(800) t(i))";
 constexpr irs::field_id kGeometryId = 40;
 
 TEST_F(ColumnReaderTest, GeometryRowGroupsShredOnlyWhenTheyQualify) {
-  SetShreddingSize(Db(), 0);
+  SetGeometryShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
@@ -7279,12 +7286,12 @@ TEST_F(ColumnReaderTest, GeometryRowGroupsBelowTheThresholdStayBinary) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   const std::string points =
     "SELECT printf('POINT (%d %d)', i, i)::GEOMETRY FROM range(300) t(i)";
-  SetShreddingSize(Db(), 100);
+  SetGeometryShreddingSize(Db(), 100);
   std::vector<duckdb::Value> expected;
   WriteViaSql(Db(), dir, "partial", kGeometryId,
               duckdb::LogicalType::GEOMETRY(), points, /*rg_size=*/128,
               expected);
-  SetShreddingSize(Db(), -1);
+  SetGeometryShreddingSize(Db(), -1);
   std::vector<duckdb::Value> plain;
   WriteViaSql(Db(), dir, "plain", kGeometryId, duckdb::LogicalType::GEOMETRY(),
               points, /*rg_size=*/128, plain);
@@ -7304,7 +7311,7 @@ TEST_F(ColumnReaderTest, GeometryRowGroupsBelowTheThresholdStayBinary) {
 }
 
 TEST_F(ColumnReaderTest, GeometryPointReadsCrossShreddedAndBinaryRowGroups) {
-  SetShreddingSize(Db(), 0);
+  SetGeometryShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
@@ -7357,7 +7364,7 @@ TEST_F(ColumnReaderTest, GeometryPointReadsCrossShreddedAndBinaryRowGroups) {
 }
 
 TEST_F(ColumnReaderTest, GeometryFiltersAndPatchesOverShreddedRowGroups) {
-  SetShreddingSize(Db(), 0);
+  SetGeometryShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
@@ -7418,7 +7425,7 @@ TEST_F(ColumnReaderTest, GeometryFiltersAndPatchesOverShreddedRowGroups) {
 }
 
 TEST_F(ColumnReaderTest, GeometryZonesSplitShreddedRowGroups) {
-  SetShreddingSize(Db(), 0);
+  SetGeometryShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),

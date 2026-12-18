@@ -50,9 +50,7 @@ duckdb::string_t Term(std::string_view value) {
 
 template<typename Table>
 std::string HashOf(const Table& table) {
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  table.Hash(hex);
-  return {hex, sizeof(hex)};
+  return table.Hash();
 }
 
 TEST(string_set_tests, empty) {

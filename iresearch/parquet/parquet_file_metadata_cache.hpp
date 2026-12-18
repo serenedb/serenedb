@@ -26,7 +26,6 @@
 namespace duckdb {
 struct CachingFileHandle;
 class ClientContext;
-class EncryptionUtil;
 class ParquetEncryptionConfig;
 
 enum class ParquetCacheValidity { VALID, INVALID, UNKNOWN };
@@ -80,8 +79,7 @@ public:
 	bool IsEncrypted() const;
 	bool CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,
 	                              optional_ptr<const std::string> encryption_key_hash = nullptr) const;
-	static std::string CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config,
-	                                      const EncryptionUtil &encryption_util);
+	static std::string CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config);
 	bool IsValid(CachingFileHandle &new_handle) const;
 	//! Return if a cache entry is valid.
 	ParquetCacheValidity IsValid(const OpenFileInfo &info, ClientContext &context) const;

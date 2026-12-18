@@ -29,7 +29,6 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/helper.hpp"
@@ -377,8 +376,7 @@ void ParquetWriter::SetSchemaProperties(const LogicalType &duckdb_type, duckdb_p
 
 uint32_t ParquetWriter::WriteData(const const_data_ptr_t buffer, const uint32_t buffer_size) {
 	if (options.encryption_config) {
-		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey(),
-		                                *encryption_util);
+		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey());
 	}
 	batch->WriteData(buffer, buffer_size);
 	return buffer_size;
@@ -401,8 +399,7 @@ std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteData(std::unique_pt
 std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareEncrypted(const_data_ptr_t data, idx_t size) {
 	auto required_capacity = size + ParquetCrypto::LENGTH_BYTES + ParquetCrypto::NONCE_BYTES + ParquetCrypto::TAG_BYTES;
 	auto stream = std::make_unique<MemoryStream>(BufferAllocator::Get(context), NextPowerOfTwo(required_capacity));
-	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey(),
-	                         *encryption_util);
+	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey());
 	return std::make_unique<ParquetPreparedWriteBuffer>(std::move(stream));
 }
 
@@ -503,8 +500,6 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file = std::make_unique<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, "", std::nullopt,
 	                                 true);
 	if (options.encryption_config) {
-		// Get the encryption util
-		encryption_util = context.db->GetEncryptionUtil(false);
 		// encrypted parquet files start with the string "PARE"
 		file->WriteFrame(const_data_ptr_cast("PARE"), 4);
 		// we only support this one for now, not "AES_GCM_CTR_V1"

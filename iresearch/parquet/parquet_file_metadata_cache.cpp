@@ -4,7 +4,6 @@
 #include <utility>
 
 #include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
@@ -13,6 +12,7 @@
 #include <vector>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parquet/parquet_crypto.hpp"
+#include "iresearch/utils/crypto_hash.hpp"
 
 namespace duckdb {
 
@@ -65,13 +65,10 @@ bool ParquetFileMetadataCache::CanUseMetadataStatistics(const std::shared_ptr<Pa
 	return encryption_key_hash == *provided_key_hash;
 }
 
-std::string ParquetFileMetadataCache::CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config,
-                                                         const EncryptionUtil &encryption_util) {
-	std::string result(CryptoHash::GetHexDigestSize(CryptoHashFunction::SHA256), '\0');
-	const auto &footer_key = encryption_config.GetFooterKey();
-	encryption_util.HashHex(CryptoHashFunction::SHA256, const_data_ptr_cast(footer_key.data()), footer_key.size(),
-	                        &result[0]);
-	return result;
+std::string ParquetFileMetadataCache::CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config) {
+	irs::CryptoHash hash(irs::CryptoHash::Algorithm::Sha256);
+	hash.Update(encryption_config.GetFooterKey());
+	return hash.FinishHex();
 }
 
 bool ParquetFileMetadataCache::IsValid(CachingFileHandle &new_handle) const {

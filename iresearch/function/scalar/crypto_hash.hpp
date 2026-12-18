@@ -8,66 +8,56 @@
 
 #pragma once
 
-#include "iresearch/common/encryption_state.hpp"
-#include "iresearch/main/client_context.hpp"
+#include <absl/strings/escaping.h>
+
 #include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/utils/crypto_hash.hpp"
 
 namespace duckdb {
 namespace crypto_hash_scalar {
 
 struct LocalState : public FunctionLocalState {
-	LocalState(std::shared_ptr<EncryptionUtil> encryption_util_p, CryptoHashFunction function)
-	    : encryption_util(std::move(encryption_util_p)) {
-		D_ASSERT(encryption_util);
-		hash_state = encryption_util->CreateHashState(function);
-		D_ASSERT(hash_state);
+	explicit LocalState(irs::CryptoHash::Algorithm algorithm) : hash(algorithm) {
 	}
 
-	std::shared_ptr<EncryptionUtil> encryption_util;
-	std::unique_ptr<CryptoHashState> hash_state;
+	irs::CryptoHash hash;
 };
 
-template <CryptoHashFunction FUNCTION>
-std::unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &, FunctionData *) {
-	auto &context = state.GetContext();
-	auto &config = DBConfig::GetConfig(context);
-	if (!config.options.force_mbedtls && config.encryption_util && config.encryption_util->SupportsHash(FUNCTION)) {
-		return std::make_unique<LocalState>(config.encryption_util, FUNCTION);
-	}
-	return std::make_unique<LocalState>(context.db->GetMbedTLSUtil(config.options.force_mbedtls), FUNCTION);
+template <irs::CryptoHash::Algorithm ALGORITHM>
+std::unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &, const BoundFunctionExpression &, FunctionData *) {
+	return std::make_unique<LocalState>(ALGORITHM);
 }
 
-struct StringData {
-	StringData(CryptoHashState &hash_state, StringHeap &heap) : hash_state(hash_state), heap(heap) {
-	}
+inline irs::CryptoHash &GetHash(ExpressionState &state) {
+	return ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>().hash;
+}
 
-	CryptoHashState &hash_state;
-	StringHeap &heap;
-};
+inline void HexFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto &hash = GetHash(state);
+	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, [&](string_t input) {
+		hash.Update(input.AsView());
+		const auto digest = hash.Finish();
+		auto hex = StringVector::EmptyString(result, digest.size() * 2);
+		absl::BytesToHexStringInternal(digest.data(), hex.GetDataWriteable(), digest.size());
+		hex.Finalize();
+		return hex;
+	});
+}
 
-struct NumberData {
-	explicit NumberData(CryptoHashState &hash_state) : hash_state(hash_state) {
-	}
-
-	CryptoHashState &hash_state;
-};
-
-template <CryptoHashFunction FUNCTION>
-struct StringOperator {
-	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &, idx_t, StringData &data) {
-		auto hash = data.heap.EmptyString(CryptoHash::GetHexDigestSize(FUNCTION));
-		data.hash_state.HashHex(const_data_ptr_cast(input.GetData()), input.GetSize(), hash.GetDataWriteable());
-		hash.Finalize();
-		return hash;
-	}
-};
-
-inline LocalState &GetLocalState(ExpressionState &state) {
-	return ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
+template <irs::CryptoHash::Algorithm ALGORITHM>
+ScalarFunctionSet HashFunctions(Identifier name, const Identifier &string_parameter, const LogicalType &result_type,
+                                scalar_function_t function) {
+	ScalarFunctionSet set(std::move(name));
+	ScalarFunction string_fun({}, result_type, function, nullptr, nullptr, InitLocalState<ALGORITHM>);
+	string_fun.GetSignature().AddParameter(string_parameter, LogicalType::VARCHAR);
+	set.AddFunction(string_fun);
+	ScalarFunction blob_fun({}, result_type, function, nullptr, nullptr, InitLocalState<ALGORITHM>);
+	blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
+	set.AddFunction(blob_fun);
+	return set;
 }
 
 } // namespace crypto_hash_scalar

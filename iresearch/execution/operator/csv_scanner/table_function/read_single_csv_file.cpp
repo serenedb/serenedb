@@ -3,6 +3,7 @@
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_schema_discovery.hpp"
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
@@ -499,6 +500,7 @@ static bool ClaimNextPart(ReadSingleCSVFileGlobalState &gstate, ReadSingleCSVFil
 	if (!gstate.scan->Claim(lstate.range)) {
 		if (gstate.scan->AllFinished()) {
 			FinishFile(gstate);
+			SDB_PARK_ONCE_ON_FAILURE("pause_csv_scan_finished");
 		}
 		return false;
 	}

@@ -20,10 +20,13 @@
 
 #include "iresearch/utils/geo/wkb.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <s2/s2latlng.h>
+#include <s2/s2latlng_rect.h>
 #include <s2/s2loop.h>
 #include <s2/s2point.h>
+#include <s2/s2point_array.h>
 #include <s2/s2point_region.h>
 #include <s2/s2pointutil.h>
 #include <s2/s2polygon.h>
@@ -270,12 +273,14 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
                    sizeof(uint32_t) + kMinRingVertices * kWkbPointSize)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
   }
-  out.clear();
-  out.reserve(ring_count);
+  if (out.empty()) {
+    out.reserve(ring_count);
+  }
   S2Loop* first = nullptr;
   for (uint32_t i = 0; i < ring_count; ++i) {
     uint32_t vcount;
-    if (!r.ReadCount(vcount, kWkbPointSize)) {
+    if (!r.ReadCount(vcount, kWkbPointSize) ||
+        !std::in_range<int32_t>(vcount)) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: truncated Polygon ring-", i, " vertex count"));
     }
@@ -284,8 +289,8 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
         ERR_MSG("WKB: Polygon ring must have >= 4 vertices (closed); ring ", i,
                 " has ", vcount));
     }
-    std::vector<S2Point> pts;
-    pts.reserve(vcount - 1);
+    const auto count = static_cast<int32_t>(vcount - 1);
+    auto pts = s2internal::MakeS2PointArrayForOverwrite(count);
     S2LatLng ll;
     for (uint32_t v = 0; v < vcount; ++v) {
       if (!r.ReadLatLng(ll)) {
@@ -294,10 +299,11 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
       }
       // Skip the last vertex: WKB closes the ring, S2Loop must be open.
       if (v + 1 < vcount) {
-        pts.push_back(ll.ToPoint());
+        pts[v] = ll.ToPoint();
       }
     }
-    auto loop = std::make_unique<S2Loop>(pts, S2Debug::DISABLE);
+    auto loop =
+      std::make_unique<S2Loop>(count, std::move(pts), S2Debug::DISABLE);
     if (!loop->IsValid()) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: Polygon ring-", i, " is not a valid ", "S2 loop"));
@@ -344,10 +350,33 @@ void ParseLineString(R& r, ShapeContainer& region) {
   region.reset(std::move(line), ShapeContainer::Type::S2Polyline);
 }
 
+bool NeedsPolygonValidation(const std::vector<std::unique_ptr<S2Loop>>& loops,
+                            WkbType type) {
+  if (loops.size() < 2) {
+    return false;
+  }
+  const bool has_shell = type == WkbType::Polygon;
+  const size_t first = has_shell ? 1 : 0;
+  auto bounds = loops[first]->GetRectBound();
+  for (size_t i = first + 1; i < loops.size(); ++i) {
+    const auto next = loops[i]->GetRectBound();
+    if (bounds.Intersects(next)) {
+      return true;
+    }
+    bounds = bounds.Union(next);
+  }
+  return has_shell && absl::c_any_of(loops.front()->vertices_span(),
+                                     [&](const S2Point& vertex) {
+                                       return bounds.Contains(vertex);
+                                     });
+}
+
 std::unique_ptr<S2Polygon> MakePolygon(
-  std::vector<std::unique_ptr<S2Loop>>&& loops, std::string_view kind) {
+  std::vector<std::unique_ptr<S2Loop>>&& loops, WkbType type) {
+  const bool validate = NeedsPolygonValidation(loops, type);
   auto poly = std::make_unique<S2Polygon>(std::move(loops), S2Debug::DISABLE);
-  if (S2Error error; poly->FindValidationError(&error)) {
+  if (S2Error error; validate && poly->FindValidationError(&error)) {
+    const auto kind = type == WkbType::Polygon ? "Polygon" : "MultiPolygon";
     THROW_SQL_ERROR(
       ERR_MSG("WKB: ", kind, " is not a valid S2 polygon: ", error.message()));
   }
@@ -358,7 +387,7 @@ template<typename R>
 void ParsePolygon(R& r, ShapeContainer& region) {
   std::vector<std::unique_ptr<S2Loop>> loops;
   ReadPolygonLoops(r, loops);
-  region.reset(MakePolygon(std::move(loops), "Polygon"),
+  region.reset(MakePolygon(std::move(loops), WkbType::Polygon),
                ShapeContainer::Type::S2Polygon);
 }
 
@@ -437,6 +466,7 @@ void ParseMultiPolygon(R& r, ShapeContainer& region) {
   // Flatten all member loops into one S2Polygon -- S2 handles disjoint
   // polygons natively through S2Polygon::InitNested.
   std::vector<std::unique_ptr<S2Loop>> all_loops;
+  all_loops.reserve(count);
   for (uint32_t i = 0; i < count; ++i) {
     WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
       WkbType sub_type;
@@ -445,14 +475,10 @@ void ParseMultiPolygon(R& r, ShapeContainer& region) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: MultiPolygon member ", i, " is not a Polygon"));
       }
-      std::vector<std::unique_ptr<S2Loop>> loops;
-      ReadPolygonLoops(sub, loops);
-      for (auto& loop : loops) {
-        all_loops.push_back(std::move(loop));
-      }
+      ReadPolygonLoops(sub, all_loops);
     });
   }
-  region.reset(MakePolygon(std::move(all_loops), "MultiPolygon"),
+  region.reset(MakePolygon(std::move(all_loops), WkbType::MultiPolygon),
                ShapeContainer::Type::S2Polygon);
 }
 

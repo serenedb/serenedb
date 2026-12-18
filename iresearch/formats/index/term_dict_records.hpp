@@ -307,6 +307,7 @@ class RecordRun {
   Stats Stage(const PostingMeta& meta) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
   void Commit(const PostingMeta& meta, const Stats& staged);
+  void Rebase(const PostingsBases& shift) noexcept;
   void Write(duckdb::WriteStream& out) const;
 
  private:
@@ -387,6 +388,14 @@ class BlockRecords {
     _runs.front().Clear();
     _closed = 0;
     _bytes = 0;
+  }
+
+  void Rebase(const PostingsBases& shift) noexcept {
+    _bytes = 0;
+    for (size_t i = 0; i != _closed; ++i) {
+      _runs[i].Rebase(shift);
+      _bytes += _runs[i].Bytes();
+    }
   }
 
   uint64_t Bytes() const noexcept { return _bytes; }

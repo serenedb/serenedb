@@ -2,22 +2,23 @@ show-column-names false
 
 # description: Test CREATE OR REPLACE TABLE
 
-# serened accepts PARTITIONED BY on its tables and drops it: https://github.com/serenedb/serenedb/issues/3581
-statement ok
-CREATE TABLE integers PARTITIONED BY (i) as select range i from range(10);
-
-# serened accepts SORTED BY too, so the statement fails only on the table it created above
+# serened refuses PARTITIONED BY on its tables
 statement error
-CREATE TABLE integers SORTED BY (i) as select range i from range(10);
+CREATE TABLE integers PARTITIONED BY (i) as select range i from range(10);
 ----
-db error: ERROR: relation "integers" already exists
+db error: ERROR: PARTITIONED BY is not supported
 
 
-# as above
+# serened keeps the keys of SORTED BY and writes the table in their order
+statement ok
+CREATE TABLE integers SORTED BY (i) as select range i from range(10);
+
+
+# PARTITIONED BY is refused beside SORTED BY too
 statement error
 CREATE TABLE integers PARTITIONED BY (i) SORTED BY (i) as select range i from range(10);
 ----
-db error: ERROR: relation "integers" already exists
+db error: ERROR: PARTITIONED BY is not supported
 
 
 # serened refuses the WITH option format with PostgreSQL's message, here and below
@@ -32,7 +33,7 @@ WITH (
 db error: ERROR: unrecognized parameter "format"
 
 
-# serened ignores PARTITIONED BY and SORTED BY, the bug above, and fails on the WITH option
+# serened refuses PARTITIONED BY before it looks at the WITH options
 statement error
 CREATE TABLE iceberg_table
 PARTITIONED BY (id)
@@ -44,10 +45,10 @@ WITH (
 )
 as select range i, range::DATE date from range(10);
 ----
-db error: ERROR: unrecognized parameter "format"
+db error: ERROR: PARTITIONED BY is not supported
 
 
-# as above
+# SORTED BY alone is accepted, so the statement fails on the WITH option
 statement error
 CREATE TABLE iceberg_table
 SORTED BY (date)
@@ -74,7 +75,7 @@ db error: ERROR: unrecognized parameter "format"
 
 
 # different orders
-# as above
+# PARTITIONED BY is refused wherever it stands
 statement error
 CREATE TABLE iceberg_table
 SORTED BY (date)
@@ -86,7 +87,7 @@ WITH (
 )
 as select range id, range::DATE date from range(10);
 ----
-db error: ERROR: unrecognized parameter "format"
+db error: ERROR: PARTITIONED BY is not supported
 
 
 # WITH must come after sorted and partition options
@@ -105,13 +106,13 @@ statement ok
 SET VARIABLE location_var='boop'
 
 # Paritioned by variable
-# serened accepts PARTITIONED BY, the bug above, so the query runs, and a BIGINT has no cast to DATE
+# serened refuses PARTITIONED BY
 statement error
 CREATE TABLE iceberg_table
 Partitioned by (getvariable('location_var'))
 as select range id, range::DATE date from range(10);
 ----
-db error: ERROR: Unimplemented type for cast (BIGINT -> DATE) when casting from source column range
+db error: ERROR: PARTITIONED BY is not supported
 
 
 # Table options using a environment variable

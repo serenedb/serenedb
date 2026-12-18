@@ -727,7 +727,7 @@ PatchedColumnReader::PatchedColumnReader(
       _row_group_columns.push_back(sub);
     }
   });
-  if (_row_count == 0 || _type.IsNested()) {
+  if (_type.IsNested()) {
     return;
   }
   const bool covered = _patch->Count() == _row_count;

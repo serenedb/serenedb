@@ -7494,6 +7494,57 @@ TEST_F(ColumnReaderTest, GeometryZonesSplitShreddedRowGroups) {
                      [](const duckdb::Value& v) { return !v.IsNull(); });
 }
 
+TEST_F(ColumnReaderTest, GeometryMergeShredsDecodedRowsBeforeCopyingBlocks) {
+  SetGeometryShreddingSize(Db(), -1);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "points", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              "SELECT printf('POINT (%d 1)', i)::GEOMETRY FROM range(100) t(i)",
+              /*rg_size=*/2048, expected);
+  WriteViaSql(Db(), dir, "mixed", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              "SELECT (CASE WHEN i % 2 = 0 THEN printf('POINT (%d 2)', i) "
+              "ELSE printf('LINESTRING (0 0, %d 2)', i) END)::GEOMETRY "
+              "FROM range(4000) t(i)",
+              /*rg_size=*/4096, expected);
+  irs::SegmentReader points = irs::tests::OpenColReader(dir, "points");
+  irs::SegmentReader mixed = irs::tests::OpenColReader(dir, "mixed");
+  const auto* points_col = points.Column(kGeometryId);
+  const auto* mixed_col = mixed.Column(kGeometryId);
+  ASSERT_NE(points_col, nullptr);
+  ASSERT_NE(mixed_col, nullptr);
+  ASSERT_FALSE(mixed_col->DataBlocks().empty());
+
+  SetGeometryShreddingSize(Db(), 0);
+  {
+    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    auto& cw = w.OpenColumn(kGeometryId, duckdb::LogicalType::GEOMETRY(),
+                            {.row_group_size = 8192});
+    irs::ColumnSource from_points{*points_col, points.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(0, from_points, 0, 100, [] { return true; }));
+    irs::ColumnSource from_mixed{*mixed_col, mixed.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(100, from_mixed, 0, 4000, [] { return true; }));
+    w.Commit(0);
+    dir.Seal("dst", *w.TakeReader());
+  }
+
+  irs::SegmentReader dst = irs::tests::OpenColReader(dir, "dst");
+  const auto* col = dst.Column(kGeometryId);
+  ASSERT_NE(col, nullptr);
+  ASSERT_EQ(col->RowCount(), 4100u);
+  const std::vector<GeometryPart> parts{
+    {2, 0,
+     duckdb::Geometry::GetVectorizedType(duckdb::GeometryType::POINT,
+                                         duckdb::VertexType::XY)},
+    {1, 100, duckdb::LogicalType::GEOMETRY()},
+  };
+  EXPECT_EQ(GeometryParts(*col), parts);
+  const auto actual = ScanValues(*col, dst.Ctx());
+  ASSERT_EQ(actual.size(), expected.size());
+  for (uint64_t i = 0; i < expected.size(); ++i) {
+    ExpectSameGeometry(expected[i], actual[i], i);
+  }
+}
+
 TEST_F(ColumnReaderTest, RowGroupColumnsWithoutTheirOwnZonesAnswerForAllRows) {
   SetShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};

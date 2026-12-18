@@ -48,6 +48,7 @@
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -339,15 +340,13 @@ void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
     duckdb::Value::BIGINT(0));
 }
 
-void SetObjectCacheSize(duckdb::ClientContext& context,
-                        const duckdb::Value& value) {
-  auto& cache = duckdb::DatabaseInstance::GetDatabase(context).GetObjectCache();
+void SetObjectCacheSize(const duckdb::Value& value) {
+  auto& cache = duckdb::ObjectCache::Get();
   if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
     return;
   }
-  cache.SetAutomaticMaxMemory(
-    duckdb::DBConfig::GetConfig(context).options.maximum_memory);
+  cache.SetAutomaticMaxMemory(duckdb::BufferPool::Get().GetMaxMemory());
 }
 
 template<irs::utils::detail::FixedString Name, int64_t UnitlessMs>
@@ -1364,10 +1363,11 @@ constexpr std::pair<std::string_view, VariableDescription>
         "least recently used. 0 = an eighth of memory_limit, at least 256MB. "
         "Default 0. Server-global; only a superuser may change it.",
         [] { return duckdb::Value::UBIGINT(0); },
-        [](duckdb::ClientContext& context, duckdb::SetScope,
-           duckdb::Value& value) { SetObjectCacheSize(context, value); },
-        [](duckdb::ClientContext& context, duckdb::SetScope) {
-          SetObjectCacheSize(context, duckdb::Value::UBIGINT(0));
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          SetObjectCacheSize(value);
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          SetObjectCacheSize(duckdb::Value::UBIGINT(0));
         },
         duckdb::SetScope::GLOBAL,
       },

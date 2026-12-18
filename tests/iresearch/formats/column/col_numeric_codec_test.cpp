@@ -5891,8 +5891,9 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
   std::vector<std::string> keys(frames);
   for (uint32_t f = 0; f < frames; ++f) {
     irs::codecs::FrameCacheKey(segment, f, keys[f]);
-    cache.Put(keys[f], std::make_shared<irs::codecs::DecodedFrame>(
-                         irs::ScratchVector<uint8_t>(3, 0x5a)));
+    cache.Put(Db(), keys[f],
+              std::make_shared<irs::codecs::DecodedFrame>(
+                irs::ScratchVector<uint8_t>(3, 0x5a)));
   }
   const auto scan = [&] {
     auto state = col->InitScan(r.Ctx());

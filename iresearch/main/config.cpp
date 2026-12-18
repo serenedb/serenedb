@@ -376,15 +376,14 @@ TypeManager &DBConfig::GetTypeManager() {
 	return *type_manager;
 }
 
-void DBConfig::SetDefaultMaxMemory() {
-	auto memory = GetSystemAvailableMemory(*file_system);
+idx_t DBConfig::DefaultMaxMemory(FileSystem &fs) {
+	const auto memory = GetSystemAvailableMemory(fs);
 	if (memory == DBConfigOptions().maximum_memory) {
 		// If GetSystemAvailableMemory returned the default, use it as is
-		options.maximum_memory = memory;
-	} else {
-		// Otherwise, use 80% of the available memory
-		options.maximum_memory = memory * 8 / 10;
+		return memory;
 	}
+	// Otherwise, use 80% of the available memory
+	return memory * 8 / 10;
 }
 
 void DBConfig::SetDefaultTempDirectory() {

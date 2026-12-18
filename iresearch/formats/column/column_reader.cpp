@@ -340,7 +340,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
   slot.touched = &_touched[block];
-  slot.cache = ctx.Cache();
+  slot.db = &ctx.Database();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
   return segment;
 }

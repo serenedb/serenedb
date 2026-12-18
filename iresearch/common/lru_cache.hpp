@@ -90,6 +90,16 @@ public:
 		return true;
 	}
 
+	template <typename Owner>
+	void DeleteOwnedBy(const Owner *owner) {
+		for (auto key = lru_list.begin(); key != lru_list.end();) {
+			const auto it = entry_map.find(*key++);
+			if (it->second.payload->owner == owner) {
+				DeleteImpl(it);
+			}
+		}
+	}
+
 	// Look up the entry with key `key`. Return nullptr if not found.
 	template <typename K>
 	std::shared_ptr<Val> Get(const K &key) {

@@ -56,7 +56,6 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -243,7 +242,7 @@ class EmbeddedIndex {
   search::StoreVersion _version;
 };
 
-class DocsIndex final : public duckdb::ObjectCacheEntry {
+class DocsIndex {
  public:
   explicit DocsIndex(duckdb::DatabaseInstance& db)
     : _layout{ReadLayout(GetDocsIndex())},
@@ -252,8 +251,6 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
       _objects{db, GetObjectsIndex()} {}
 
   static std::string ObjectType() { return std::string{kIndexKey}; }
-  std::string GetObjectType() final { return ObjectType(); }
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
 
   const search::StoreVersion& Docs() const noexcept { return _docs.Version(); }
   const Layout& Fields() const noexcept { return _layout; }
@@ -279,7 +276,7 @@ std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }
-  return db.GetObjectCache().GetOrCreate<DocsIndex>(kIndexKey, db);
+  return db.GetObjects().GetOrCreate<DocsIndex>(kIndexKey, db);
 }
 
 template<typename Body>

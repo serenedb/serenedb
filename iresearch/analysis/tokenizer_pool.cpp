@@ -23,7 +23,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <thread>
 
 namespace irs::analysis {
@@ -37,7 +36,7 @@ class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
   ShrinkHandle(std::shared_ptr<TokenizerPool> pool, size_t bytes)
     : _pool{std::move(pool)}, _bytes{std::max<size_t>(bytes, 4096)} {}
 
-  ~ShrinkHandle() final { _pool->Drain(true); }
+  ~ShrinkHandle() final { _pool->Drain(); }
 
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
@@ -68,22 +67,16 @@ TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db,
     _config{std::move(config)},
     _handle_key{absl::StrCat(ShrinkHandle::ObjectType(), "-", absl::Hex{this})},
     _max_idle{max_idle},
-    _reservation{duckdb::MemoryTag::OBJECT_CACHE,
-                 duckdb::BufferManager::GetBufferManager(db).GetBufferPool()} {}
+    _reservation{duckdb::MemoryTag::OBJECT_CACHE} {}
 
-TokenizerPool::~TokenizerPool() noexcept {
-  const auto db = _db.lock();
-  Drain(db != nullptr);
-}
+TokenizerPool::~TokenizerPool() noexcept { Drain(); }
 
-TokenizerPool::Idle TokenizerPool::Drain(bool buffer_pool_alive) noexcept {
+TokenizerPool::Idle TokenizerPool::Drain() noexcept {
   Idle victims;
   absl::MutexLock lock{&_mutex};
   std::swap(victims, _idle);
   _bytes = 0;
-  if (buffer_pool_alive) [[likely]] {
-    _reservation.Resize(0);
-  }
+  _reservation.Resize(0);
   _handle_registered = false;
   return victims;
 }
@@ -138,8 +131,9 @@ void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
     }
   }
   if (handle_bytes != 0) {
-    db->GetObjectCache().Put(
-      pool->_handle_key, std::make_shared<ShrinkHandle>(pool, handle_bytes));
+    duckdb::ObjectCache::Get().Put(
+      *db, pool->_handle_key,
+      std::make_shared<ShrinkHandle>(pool, handle_bytes));
   }
 }
 

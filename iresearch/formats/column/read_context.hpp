@@ -55,7 +55,6 @@ class ReadContext final : public BlockManager {
 
   const duckdb::InputFile* File() const noexcept { return _in.File().get(); }
   bool RandomAccess() const noexcept { return _random_access; }
-  duckdb::ObjectCache* Cache() const noexcept { return _cache; }
 
   duckdb::string_t ReadString(duckdb::Vector& result, duckdb::block_id_t block,
                               int32_t offset);
@@ -69,7 +68,7 @@ class ReadContext final : public BlockManager {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
-    duckdb::ObjectCache* cache = nullptr;
+    duckdb::DatabaseInstance* db = nullptr;
   };
 
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
@@ -92,7 +91,6 @@ class ReadContext final : public BlockManager {
   duckdb::MemoryMappedFile* _mapping = nullptr;
   containers::FlatHashMap<uint64_t, uint64_t> _sizes;
   bool _random_access = false;
-  duckdb::ObjectCache* _cache;
 };
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {

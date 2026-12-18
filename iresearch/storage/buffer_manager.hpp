@@ -161,6 +161,10 @@ public:
 	                                                   std::unique_ptr<FileBuffer> buffer);
 	//! Delete the temporary file containing the block memory.
 	virtual void DeleteTemporaryFile(BlockMemory &memory);
+
+	virtual bool TryBeginTemporaryWrite();
+	virtual void EndTemporaryWrite();
+	virtual void Close();
 };
 
 } // namespace duckdb

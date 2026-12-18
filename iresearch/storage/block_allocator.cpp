@@ -1,21 +1,22 @@
 #include "iresearch/storage/block_allocator.hpp"
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/common/bit_utils.hpp"
+#include "iresearch/storage/storage_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/no_destructor.h>
+
+#include <cstdlib>
 
 #if defined(_WIN32)
 #include "iresearch/common/windows.hpp"
 #else
 #include <sys/mman.h>
-#endif
-#ifdef __MVS__
-#include <zos-tls.h>
 #endif
 
 namespace duckdb {
@@ -36,18 +37,6 @@ static data_ptr_t AllocateVirtualMemory(const idx_t size) {
 	const auto ptr = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	return ptr == MAP_FAILED ? nullptr : data_ptr_cast(ptr);
 #endif
-}
-
-static void FreeVirtualMemory(const data_ptr_t pointer, const idx_t size) {
-	bool success;
-#if defined(_WIN32)
-	success = VirtualFree(pointer, 0, MEM_RELEASE);
-#else
-	success = munmap(pointer, size) == 0;
-#endif
-	if (!success) {
-		throw InternalException("FreeVirtualMemory failed");
-	}
 }
 
 static void OnFirstAllocation(const data_ptr_t pointer, const idx_t size) {
@@ -73,9 +62,6 @@ static void OnDeallocation(const data_ptr_t pointer, const idx_t size) {
 	success = VirtualFree(pointer, size, MEM_DECOMMIT);
 #elif defined(__APPLE__)
 	success = madvise(pointer, size, MADV_FREE_REUSABLE) == 0;
-#elif defined(__MVS__)
-	// the madvice functionality is not available on z/OS in any form
-	success = true;
 #else
 	success = madvise(pointer, size, MADV_DONTNEED) == 0;
 #endif
@@ -93,21 +79,16 @@ struct BlockQueue {
 
 class BlockAllocatorThreadLocalState {
 public:
-	explicit BlockAllocatorThreadLocalState(const BlockAllocator &block_allocator_p) {
-		Initialize(block_allocator_p);
+	explicit BlockAllocatorThreadLocalState(const BlockAllocator &block_allocator_p)
+	    : block_allocator(block_allocator_p) {
+		untouched.reserve(BATCH_SIZE);
+		touched.reserve(FREE_THRESHOLD);
 	}
 	~BlockAllocatorThreadLocalState() {
 		Clear();
 	}
 
 public:
-	void TryInitialize(const BlockAllocator &block_allocator_p) {
-		// Local state can be invalidated if DB closes but thread stays alive
-		if (cached_uuid != block_allocator_p.uuid) {
-			Initialize(block_allocator_p);
-		}
-	}
-
 	data_ptr_t Allocate() {
 		auto pointer = TryAllocateFromLocal();
 		if (pointer) {
@@ -115,64 +96,51 @@ public:
 		}
 
 		// We have run out of local blocks
-		if (TryGetBatch(touched, *block_allocator->touched) || TryGetBatch(untouched, *block_allocator->untouched)) {
+		if (TryGetBatch(touched, *block_allocator.touched) || TryGetBatch(untouched, *block_allocator.untouched)) {
 			// We have refilled local blocks
 			pointer = TryAllocateFromLocal();
 			D_ASSERT(pointer);
 			return pointer;
 		}
 
-		// We have also run out of global blocks, use fallback allocator
-		return block_allocator->allocator.AllocateData(block_allocator->block_size);
+		// We have also run out of global blocks, use malloc
+		return BlockAllocator::AllocateUnpooled(block_allocator.block_size);
 	}
 
 	void Free(const data_ptr_t pointer) {
-		touched.push_back(block_allocator->GetBlockID(pointer));
+		touched.push_back(block_allocator.GetBlockID(pointer));
 		if (touched.size() < FREE_THRESHOLD) {
 			return;
 		}
 
 		// Upon reaching the threshold, we return a local batch to global
 		absl::c_sort(touched);
-		block_allocator->touched->q.enqueue_bulk(touched.end() - BATCH_SIZE, BATCH_SIZE);
+		block_allocator.touched->q.enqueue_bulk(touched.end() - BATCH_SIZE, BATCH_SIZE);
 		touched.resize(touched.size() - BATCH_SIZE);
 	}
 
 	void Clear() {
-		if (alive_token && alive_token->load()) {
-			// Allocator is still alive — return local blocks to global queues
-			if (!touched.empty()) {
-				block_allocator->touched->q.enqueue_bulk(touched.begin(), touched.size());
-			}
-			if (!untouched.empty()) {
-				block_allocator->untouched->q.enqueue_bulk(untouched.begin(), untouched.size());
-			}
+		if (!touched.empty()) {
+			block_allocator.touched->q.enqueue_bulk(touched.begin(), touched.size());
+		}
+		if (!untouched.empty()) {
+			block_allocator.untouched->q.enqueue_bulk(untouched.begin(), untouched.size());
 		}
 		touched.clear();
 		untouched.clear();
 	}
 
 private:
-	void Initialize(const BlockAllocator &block_allocator_p) {
-		cached_uuid = block_allocator_p.uuid;
-		block_allocator = block_allocator_p;
-		alive_token = block_allocator_p.alive_token;
-		untouched.clear();
-		touched.clear();
-		untouched.reserve(BATCH_SIZE);
-		touched.reserve(FREE_THRESHOLD);
-	}
-
 	data_ptr_t TryAllocateFromLocal() {
 		if (!touched.empty()) {
-			const auto pointer = block_allocator->GetPointer(touched.back());
+			const auto pointer = block_allocator.GetPointer(touched.back());
 			touched.pop_back();
 			return pointer;
 		}
 		if (!untouched.empty()) {
-			const auto pointer = block_allocator->GetPointer(untouched.back());
+			const auto pointer = block_allocator.GetPointer(untouched.back());
 			untouched.pop_back();
-			OnFirstAllocation(pointer, block_allocator->block_size);
+			OnFirstAllocation(pointer, block_allocator.block_size);
 			return pointer;
 		}
 		return nullptr;
@@ -188,10 +156,7 @@ private:
 	}
 
 private:
-	hugeint_t cached_uuid;
-	optional_ptr<const BlockAllocator> block_allocator;
-	// Whether the BlockAllocator is still alive.
-	std::shared_ptr<std::atomic<bool>> alive_token;
+	const BlockAllocator &block_allocator;
 
 	static constexpr idx_t BATCH_SIZE = 128;
 	static constexpr idx_t FREE_THRESHOLD = BATCH_SIZE * 2;
@@ -200,51 +165,53 @@ private:
 	std::vector<uint32_t> touched;
 };
 
-BlockAllocatorThreadLocalState &GetBlockAllocatorThreadLocalState(const BlockAllocator &block_allocator) {
-#ifdef __MVS__
-	auto allocator_state = BlockAllocatorThreadLocalState(block_allocator);
-	static __tlssim<BlockAllocatorThreadLocalState> local_state_impl(allocator_state);
-	auto *local_state = local_state_impl.access();
-	(*local_state).TryInitialize(block_allocator);
-	return *local_state;
-#else
+static BlockAllocatorThreadLocalState &GetBlockAllocatorThreadLocalState(const BlockAllocator &block_allocator) {
 	thread_local BlockAllocatorThreadLocalState local_state(block_allocator);
-	local_state.TryInitialize(block_allocator);
 	return local_state;
-#endif
 }
 
 //===--------------------------------------------------------------------===//
 // BlockAllocator
 //===--------------------------------------------------------------------===//
-BlockAllocator::BlockAllocator(Allocator &allocator_p, const idx_t block_size_p, const idx_t virtual_memory_size_p,
-                               const idx_t physical_memory_size_p)
-    : uuid(UUID::GenerateRandomUUID()), allocator(allocator_p), block_size(block_size_p),
-      block_size_div_shift(CountZeros<idx_t>::Trailing(block_size)),
+BlockAllocator::BlockAllocator(const idx_t block_size_p, const idx_t virtual_memory_size_p)
+    : block_size(block_size_p), block_size_div_shift(CountZeros<idx_t>::Trailing(block_size)),
       virtual_memory_size(AlignValue(virtual_memory_size_p, block_size)), virtual_memory_space(nullptr),
-      physical_memory_size(0), untouched(std::make_unique<BlockQueue>()), touched(std::make_unique<BlockQueue>()),
-      alive_token(std::make_shared<std::atomic<bool>>(true)) {
+      physical_memory_size(0), untouched(std::make_unique<BlockQueue>()), touched(std::make_unique<BlockQueue>()) {
 	D_ASSERT(IsPowerOfTwo(block_size));
-	Resize(physical_memory_size_p);
 }
 
-BlockAllocator::~BlockAllocator() {
-	// Do NOT touch the thread-local state here: when the destructor runs from an exit handler (e.g. a static
-	// DuckDB), the calling thread's thread_local has already been destroyed, and resurrecting it is UB. Thread-local
-	// states clean up after themselves: their destructor returns cached blocks while the allocator is alive, and
-	// alive_token/uuid make them no-ops or re-initialize once it is gone.
-	alive_token->store(false);
-	if (IsActive()) {
-		try {
-			FreeVirtualMemory(virtual_memory_space, virtual_memory_size);
-		} catch (...) {
-			// Not allowed to throw in destructor!
-		}
+BlockAllocator &BlockAllocator::Get() {
+	static absl::NoDestructor<BlockAllocator> allocator(
+	    DEFAULT_BLOCK_ALLOC_SIZE, DBConfig::GetSystemAvailableMemory(*FileSystem::CreateLocal()) * 8 / 10);
+	return *allocator;
+}
+
+static void CheckAllocationSize(const idx_t size) {
+	if (size >= Allocator::MAXIMUM_ALLOC_SIZE) {
+		throw InternalException("Requested allocation size of %llu is out of range - maximum allocation size is %llu",
+		                        size, Allocator::MAXIMUM_ALLOC_SIZE);
 	}
 }
 
-BlockAllocator &BlockAllocator::Get(DatabaseInstance &db) {
-	return *db.config.block_allocator;
+static data_ptr_t CheckAllocation(void *pointer, const idx_t size) {
+	if (!pointer) {
+		throw OutOfMemoryException("Failed to allocate block of %llu bytes (bad allocation)", size);
+	}
+	return data_ptr_cast(pointer);
+}
+
+data_ptr_t BlockAllocator::AllocateUnpooled(const idx_t size) {
+	CheckAllocationSize(size);
+	return CheckAllocation(std::malloc(size), size);
+}
+
+void BlockAllocator::FreeUnpooled(const data_ptr_t pointer) {
+	std::free(pointer);
+}
+
+data_ptr_t BlockAllocator::ReallocateUnpooled(const data_ptr_t pointer, const idx_t new_size) {
+	CheckAllocationSize(new_size);
+	return CheckAllocation(std::realloc(pointer, new_size), new_size);
 }
 
 void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
@@ -281,6 +248,10 @@ void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
 
 	// Finally, update to the new size
 	physical_memory_size = new_physical_memory_size;
+}
+
+idx_t BlockAllocator::GetPhysicalMemorySize() const {
+	return physical_memory_size.load(std::memory_order_relaxed);
 }
 
 bool BlockAllocator::IsActive() const {
@@ -324,7 +295,7 @@ data_ptr_t BlockAllocator::GetPointer(const uint32_t block_id) const {
 
 data_ptr_t BlockAllocator::AllocateData(const idx_t size) const {
 	if (!IsActive() || !IsEnabled() || size != block_size) {
-		return allocator.AllocateData(size);
+		return AllocateUnpooled(size);
 	}
 	return GetBlockAllocatorThreadLocalState(*this).Allocate();
 }
@@ -332,7 +303,7 @@ data_ptr_t BlockAllocator::AllocateData(const idx_t size) const {
 void BlockAllocator::FreeData(const data_ptr_t pointer, const idx_t size) const {
 	deallocated_since_flush.fetch_add(size, std::memory_order_relaxed);
 	if (!IsActive() || !IsInPool(pointer)) {
-		return allocator.FreeData(pointer, size);
+		return FreeUnpooled(pointer);
 	}
 	D_ASSERT(size == block_size);
 	GetBlockAllocatorThreadLocalState(*this).Free(pointer);
@@ -345,7 +316,7 @@ data_ptr_t BlockAllocator::ReallocateData(const data_ptr_t pointer, const idx_t 
 
 	// If both the old and new allocation are not (or cannot be) in the pool, immediately use the fallback allocator
 	if (!IsActive() || (!IsInPool(pointer) && new_size != block_size)) {
-		return allocator.ReallocateData(pointer, old_size, new_size);
+		return ReallocateUnpooled(pointer, new_size);
 	}
 
 	// Either old or new can be in the pool: allocate, copy, and free

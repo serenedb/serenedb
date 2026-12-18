@@ -157,8 +157,8 @@ void AllocatorBulkDeallocationFlushThresholdSetting::ResetGlobal(DatabaseInstanc
 }
 
 Value AllocatorBulkDeallocationFlushThresholdSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(StringUtil::BytesToHumanReadableString(config.options.allocator_bulk_deallocation_flush_threshold));
+	return Value(StringUtil::BytesToHumanReadableString(
+	    BufferManager::GetBufferManager(context).GetBufferPool().GetAllocatorBulkDeallocationFlushThreshold()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -320,7 +320,9 @@ Value AllowedPathsSetting::GetSetting(const ClientContext &context) {
 // Block Allocator Memory
 //===----------------------------------------------------------------------===//
 void BlockAllocatorMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	const auto size = ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return config.options.maximum_memory; });
+	const auto size = ParseMemoryLimitOrPercentage(input.ToString(), [&]() {
+		return db ? BufferPool::Get().GetMaxMemory() : config.options.maximum_memory;
+	});
 	if (db) {
 		BlockAllocator::Get(*db).Resize(size);
 	}
@@ -336,8 +338,7 @@ void BlockAllocatorMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &co
 }
 
 Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return StringUtil::BytesToHumanReadableString(config.options.block_allocator_size);
+	return StringUtil::BytesToHumanReadableString(BlockAllocator::Get().GetPhysicalMemorySize());
 }
 
 //===----------------------------------------------------------------------===//
@@ -1074,26 +1075,20 @@ void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const V
 	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
 	if (db) {
 		BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
-		db->GetObjectCache().FollowMemoryLimit(maximum_memory);
 	}
 	config.options.maximum_memory = maximum_memory;
 }
 
 void MaxMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	auto old_memory = config.options.maximum_memory;
-	config.SetDefaultMaxMemory();
-	auto new_memory = config.options.maximum_memory;
-	config.options.maximum_memory = old_memory;
+	const auto maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
 	if (db) {
-		BufferManager::GetBufferManager(*db).SetMemoryLimit(new_memory);
-		db->GetObjectCache().FollowMemoryLimit(new_memory);
+		BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
 	}
-	config.options.maximum_memory = new_memory;
+	config.options.maximum_memory = maximum_memory;
 }
 
 Value MaxMemorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(StringUtil::BytesToHumanReadableString(config.options.maximum_memory));
+	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetMaxMemory()));
 }
 
 //===----------------------------------------------------------------------===//

@@ -1247,11 +1247,11 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 			metadata = LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config,
 			                        encryption_util, footer_size);
 		} else {
-			metadata = ObjectCache::GetObjectCache(context_p).GetWithTypePrefix<ParquetFileMetadataCache>(file.path);
+			metadata = ObjectCache::Get().GetWithTypePrefix<ParquetFileMetadataCache>(*context_p.db, file.path);
 			if (!metadata || !metadata->IsValid(*file_handle)) {
 				metadata = LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config,
 				                        encryption_util, footer_size);
-				ObjectCache::GetObjectCache(context_p).PutWithTypePrefix<ParquetFileMetadataCache>(file.path, metadata);
+				ObjectCache::Get().PutWithTypePrefix<ParquetFileMetadataCache>(*context_p.db, file.path, metadata);
 			}
 		}
 	} else {
@@ -1294,7 +1294,7 @@ bool ParquetReader::MetadataCacheEnabled(ClientContext &context) {
 
 std::shared_ptr<ParquetFileMetadataCache> ParquetReader::GetMetadataCacheEntry(ClientContext &context,
                                                                           const OpenFileInfo &file) {
-	return ObjectCache::GetObjectCache(context).GetWithTypePrefix<ParquetFileMetadataCache>(file.path);
+	return ObjectCache::Get().GetWithTypePrefix<ParquetFileMetadataCache>(*context.db, file.path);
 }
 
 ParquetReader::ParquetReader(ClientContext &context_p, ParquetOptions parquet_options_p,

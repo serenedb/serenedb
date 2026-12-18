@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/storage/object_cache.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/typedefs.hpp"
 #include <memory>
@@ -22,7 +21,7 @@ struct ReadCSVData;
 class TableCatalogEntry;
 class ClientContext;
 
-class CSVRejectsTable : public ObjectCacheEntry {
+class CSVRejectsTable {
 public:
 	CSVRejectsTable(std::string rejects_scan, std::string rejects_error)
 	    : count(0), scan_table(std::move(rejects_scan)), errors_table(std::move(rejects_error)) {
@@ -50,15 +49,6 @@ public:
 
 	static std::string ObjectType() {
 		return "csv_rejects_table_cache";
-	}
-
-	std::string GetObjectType() override {
-		return ObjectType();
-	}
-
-	// Rejects table records the overall error counts, which is relatively small and should not be evicted.
-	optional_idx GetEstimatedCacheMemory() const override {
-		return optional_idx {};
 	}
 
 private:

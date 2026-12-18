@@ -15,7 +15,6 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/encryption_functions.hpp"
-#include "iresearch/storage/object_cache.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include <memory>
 #include "iresearch/common/typedefs.hpp"
@@ -35,7 +34,7 @@ using duckdb_parquet::PageType;
 class Allocator;
 class BufferedFileWriter;
 
-class ParquetKeys : public ObjectCacheEntry {
+class ParquetKeys {
 public:
 	static ParquetKeys &Get(ClientContext &context);
 
@@ -46,10 +45,6 @@ public:
 
 public:
 	static std::string ObjectType();
-	std::string GetObjectType() override;
-	optional_idx GetEstimatedCacheMemory() const override {
-		return optional_idx {};
-	}
 
 private:
 	irs::containers::NodeHashMap<std::string, std::string> keys;

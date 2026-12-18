@@ -2,36 +2,7 @@
 
 #ifndef DUCKDB_ENABLE_JEMALLOC
 
-#include "iresearch/common/assert.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
-
-#ifdef DUCKDB_DEBUG_ALLOCATION
-#include <absl/synchronization/mutex.h>
-#include <utility>
-#include "iresearch/utils/containers/node_hash_map.hpp"
-
-#include <execinfo.h>
-#endif
-
 namespace duckdb {
-
-data_ptr_t Allocator::DefaultAllocate(PrivateAllocatorData *private_data, idx_t size) {
-	auto default_allocate_result = malloc(size);
-	if (!default_allocate_result) {
-		throw std::bad_alloc();
-	}
-	return data_ptr_cast(default_allocate_result);
-}
-
-void Allocator::DefaultFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size) {
-	free(pointer);
-}
-
-data_ptr_t Allocator::DefaultReallocate(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
-                                        idx_t size) {
-	return data_ptr_cast(realloc(pointer, size));
-}
 
 optional_idx Allocator::DecayDelay() {
 	return optional_idx();

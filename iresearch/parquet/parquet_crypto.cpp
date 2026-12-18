@@ -32,8 +32,7 @@ using duckdb_parquet::ColumnChunk;
 namespace duckdb {
 
 ParquetKeys &ParquetKeys::Get(ClientContext &context) {
-	auto &cache = ObjectCache::GetObjectCache(context);
-	return *cache.GetOrCreate<ParquetKeys>(ParquetKeys::ObjectType());
+	return *context.db->GetObjects().GetOrCreate<ParquetKeys>(ParquetKeys::ObjectType());
 }
 
 void ParquetKeys::AddKey(const std::string &key_name, const std::string &key) {
@@ -51,10 +50,6 @@ const std::string &ParquetKeys::GetKey(const std::string &key_name) const {
 
 std::string ParquetKeys::ObjectType() {
 	return "parquet_keys";
-}
-
-std::string ParquetKeys::GetObjectType() {
-	return ObjectType();
 }
 
 ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(Allocator &allocator)

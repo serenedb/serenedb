@@ -169,7 +169,7 @@ class FrameReader {
       _leaf{LeafOf(codec)},
       _meta_size{static_cast<uint32_t>(FrameMetaSize(
         ShapeOf(codec), frames.flags & kNumericPacked, sizeof(T)))},
-      _cache{slot.touched ? slot.cache : nullptr},
+      _cache{slot.touched ? &duckdb::ObjectCache::Get() : nullptr},
       _slot{slot} {
     if (_f.width != sizeof(T)) [[unlikely]] {
       ThrowCorrupted("numeric", "value width does not match the column");
@@ -348,7 +348,7 @@ class FrameReader {
     }
     if (!admitted.empty()) {
       held = std::make_shared<DecodedFrame>(std::move(admitted));
-      _cache->Put(_key, held);
+      _cache->Put(*_slot.db, _key, held);
     }
     return dst;
   }

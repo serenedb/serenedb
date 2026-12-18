@@ -64,12 +64,6 @@ struct Aggregation {
 // range, bool (must/filter/should/must_not, minimum_should_match 0/1); plus
 // size, from, sort, boolean _source and flat aggs (terms, date_histogram,
 // min/max/avg/sum/value_count/cardinality).
-//
-// match clauses become @@ ts_tokenize/plainto_tsquery predicates, which only
-// plan on a relation with the inverted index -- the caller must target
-// "<index>$text" when uses_match is set. A should group mixing match and
-// filter clauses is rejected: the planner claims OR groups all-or-nothing,
-// and an unclaimed @@ throws at runtime.
 struct SearchRequest {
   std::string where;     // translated query, empty = match_all
   std::string order_by;  // full ORDER BY clause, empty = none

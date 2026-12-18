@@ -555,6 +555,33 @@ def fresh_indices(client):
         client.options(ignore_status=404).indices.delete(index=name)
 
 
+def test_dynamic_mapping_restart(tmp_path):
+    from pathlib import Path
+    from serened import Serened
+
+    binary = os.environ.get(
+        "SDB_DRV_SERENED_BIN",
+        str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"))
+    if not os.access(binary, os.X_OK):
+        pytest.skip("serened unavailable")
+    with Serened(binary, datadir_root=str(tmp_path), http="api=es",
+                 log_path=str(tmp_path / "serened.log")) as server:
+        server.start()
+        url = f"http://127.0.0.1:{server.http_port}"
+        with Elasticsearch(url, basic_auth=("postgres", "")) as es:
+            es.index(index="articles", id="1", document={"title": "Cloudy"}, refresh=True)
+            es.index(index="articles", id="2", document={"body": "Rain"}, refresh=True)
+            es.indices.create(index="locked", mappings={"dynamic": "strict"})
+        server.restart()
+        with Elasticsearch(url, basic_auth=("postgres", "")) as es:
+            assert es.count(index="articles", query={"match": {"body": "rain"}})["count"] == 1
+            assert es.count(index="articles", query={"term": {"title.keyword": "Cloudy"}})["count"] == 1
+            es.index(index="articles", id="3", document={"next": True}, refresh=True)
+            assert es.count(index="articles", query={"term": {"next": True}})["count"] == 1
+            result = es.bulk(index="locked", operations=[{"index": {}}, {"unknown": 1}])
+            assert result["items"][0]["index"]["status"] == 400
+
+
 def test_es9_dynamic_mapping(client, fresh_indices):
     name = fresh_indices("fields")
     client.indices.create(index=name)
@@ -599,8 +626,10 @@ def test_es9_feeder(client, fresh_indices):
     actions = ({"_index": name, "_id": str(i), "title": "Open issue", "priority": i}
                for i in range(12) for name in names)
     results = list(helpers.parallel_bulk(client, actions, thread_count=3,
-                                        chunk_size=8, refresh=True))
-    assert len(results) == 48 and all(ok for ok, _ in results)
+                                        chunk_size=8, refresh=True, raise_on_error=False))
+    assert len(results) == 48
+    for ok, item in results:
+        assert ok, json.dumps(item)
     for name in names:
         assert client.count(index=name, query={"match": {"title": "open"}})["count"] == 12
     deletes = ({"_op_type": "delete", "_index": names[3], "_id": str(i)}

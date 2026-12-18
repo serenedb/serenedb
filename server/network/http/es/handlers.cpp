@@ -195,13 +195,17 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
     co_await RunInsert(ctx, items, limit, bytes, InsertMode::Insert);
   for (size_t attempt = 0; result->HasError() && attempt < 4; ++attempt) {
     const auto code = irs::pg::ToSqlError(result->GetErrorObject()).errcode;
-    if (code != ERRCODE_UNDEFINED_TABLE && code != ERRCODE_UNDEFINED_SCHEMA &&
-        code != ERRCODE_UNDEFINED_COLUMN) {
+    const bool unmapped = code == ERRCODE_UNDEFINED_TABLE ||
+                          code == ERRCODE_UNDEFINED_SCHEMA ||
+                          code == ERRCODE_UNDEFINED_COLUMN;
+    if (!unmapped && code != ERRCODE_T_R_SERIALIZATION_FAILURE) {
       break;
     }
     try {
-      connector::EnsureEsMapping(*ctx.Connection().context,
-                                 {items, limit, bytes});
+      if (unmapped) {
+        connector::EnsureEsMapping(*ctx.Connection().context,
+                                   {items, limit, bytes});
+      }
     } catch (const std::exception& ex) {
       duckdb::ErrorData error{ex};
       const auto failure = irs::pg::ToSqlError(error).errcode;
@@ -1370,7 +1374,8 @@ class ExplainHandler final : public HttpHandler {
       spec.uses_match
         ? "BM25(t.tableoid), ts_explain_json(ts_explain(t.tableoid))"
         : "TRUE",
-      " AS hit FROM ", SearchRelation(index), " AS t WHERE \"_id\" = ", key);
+      " AS hit FROM ", SearchRelation(index), " AS t WHERE (\"_id\" = ", key,
+      spec.uses_match ? ")::boost(0)" : ")");
     if (!spec.where.empty()) {
       absl::StrAppend(&sql, " AND (", spec.where, ")");
     }

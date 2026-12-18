@@ -80,7 +80,8 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 
 | Request | Privilege |
 |---|---|
-| `PUT /<index>` | `CREATE` on the `es` schema, or on the database while `es` does not exist |
+| `PUT /<index>` or first write to a missing index | `CREATE` on the `es` schema, or on the database while `es` does not exist |
+| adding fields to an existing index | ownership of the index's table |
 | creating documents | `INSERT` on the index's table |
 | replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
 | deleting documents | `DELETE` and `SELECT` on the index's table |
@@ -247,7 +248,7 @@ The first write of `draft` adds it to the mapping.
 
 ## Indices in SQL
 
-An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field in alphabetical order and `_source`, which holds the document as sent. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
+An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, a column for each mapped field and `_source`, which holds the document as sent. Fields added later appear after `_source`. Quote a subfield as one SQL identifier, for example `"title.keyword"`. Text fields declared together share an [inverted index](../search/index.md) named `<index>$text`. New text fields can add more inverted indexes.
 
 ```text
 postgres=# \d es.articles
@@ -549,6 +550,8 @@ Errors use the Elasticsearch envelope:
 | 400 | `parsing_exception` | the body is not a JSON object, a `term` or `range` number is malformed, or a `_count` body has keys other than `query` |
 | 400 | `illegal_argument_exception` | an unsupported clause, parameter, aggregation or bulk action; an invalid `size`, `from` or document ID |
 | 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse |
+| 400 | `strict_dynamic_mapping_exception` | a document introduces a field on an index with `dynamic` set to `"strict"` |
+| 400 | `action_request_validation_exception` | a bulk request lacks an index or a required ID, or supplies an oversized ID for indexing |
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |

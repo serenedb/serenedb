@@ -304,13 +304,14 @@ TEST(query_profile, roots_are_profiled_without_nested_parts) {
   EXPECT_EQ(129, planned->FillOr(1, 129, mask.data()));
   EXPECT_EQ(nullptr, planned->Folded());
   planned.reset();
+  EXPECT_TRUE(profile.WrapRoot(std::make_unique<FakeFill>(), 0, 3, {}));
 
   const auto slots = profile.Slots();
   ASSERT_EQ(1, slots.size());
   const auto& slot = *slots[0].executed;
   EXPECT_EQ(0, slots[0].node);
-  EXPECT_EQ(1, slot.plans.load());
-  EXPECT_EQ(7, slot.plan_ticks.load());
+  EXPECT_EQ(2, slot.plans.load());
+  EXPECT_EQ(10, slot.plan_ticks.load());
   EXPECT_EQ(1, slot.calls.load());
   EXPECT_EQ(10, slot.docs.load());
 }

@@ -337,7 +337,8 @@ QueryBuilder::ptr QueryProfile::Prepare(const Filter& filter,
 }
 
 QueryProfile::Executed& QueryProfile::Plan(uint32_t node,
-                                           const std::type_info& type) {
+                                           const std::type_info& type,
+                                           std::optional<uint64_t> ticks) {
   SDB_ASSERT(node < _size);
   const absl::MutexLock lock{&_mutex};
   auto& entries = _executed[node];
@@ -346,6 +347,11 @@ QueryProfile::Executed& QueryProfile::Plan(uint32_t node,
   if (entry == entries.end()) {
     entry = entries.emplace(entries.end());
     entry->type = &type;
+  }
+  if (ticks) {
+    const auto previous = entry->plan_ticks.load(std::memory_order_relaxed);
+    entry->plan_ticks.store(previous == kNotTimed ? *ticks : previous + *ticks,
+                            std::memory_order_relaxed);
   }
   entry->plans.fetch_add(1, std::memory_order_relaxed);
   return *entry;
@@ -385,8 +391,7 @@ Ptr QueryProfile::WrapRootAs(Ptr root, uint32_t id, uint64_t ticks,
   if (!root || !WrapsRoot(id)) {
     return root;
   }
-  auto& slot = Plan(id, typeid(*root));
-  slot.plan_ticks.fetch_add(ticks, std::memory_order_relaxed);
+  auto& slot = Plan(id, typeid(*root), ticks);
   return std::make_unique<Wrapper>(std::move(root), slot, std::move(checks));
 }
 

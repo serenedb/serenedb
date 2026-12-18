@@ -189,7 +189,7 @@ In `EXPLAIN ANALYZE` and in the profiling output, a scan over an inverted index 
 
 <SqlLogicTest id="analytics/performance/query-plans/profiling_005" />
 
-`Index Filter Prepare` is the time the index spends getting ready for the query, summed over threads:
+`Index Filter Prepare` shows the time spent getting ready for the query, summed over threads. A measured step can show `0µs` when it finishes within one clock tick. Steps without a measurement omit the timing.
 
 | Line | Meaning |
 |---|---|

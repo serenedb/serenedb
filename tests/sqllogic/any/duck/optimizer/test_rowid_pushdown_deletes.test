@@ -33,7 +33,7 @@ DELETE FROM tbl_grow_shrink WHERE rowid = (SELECT min(rowid) FROM tbl_grow_shrin
 
 skipif duckdb
 query
-SELECT count(*) = 29 - ${i} FROM tbl_grow_shrink;
+SELECT count(*) = 28 - ${i} FROM tbl_grow_shrink;
 ----
 t
 

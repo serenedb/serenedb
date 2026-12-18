@@ -159,8 +159,27 @@ struct FieldMapping {
   }
 };
 
+struct DynamicMapping {
+  std::string mode;
+};
+
+void SerdeRead(auto context, DynamicMapping& mapping) {
+  auto& json = context.io();
+  if (json.Type() == simdjson::ondemand::json_type::boolean) {
+    mapping.mode = json.ReadBool() ? "true" : "false";
+    return;
+  }
+  mapping.mode = json.ReadString();
+  if (mapping.mode != "true" && mapping.mode != "false" &&
+      mapping.mode != "strict") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("dynamic must be true, false or strict"));
+  }
+}
+
 struct TypeMapping {
   std::map<std::string, FieldMapping, std::less<>> properties;
+  DynamicMapping dynamic;
 };
 
 struct CreateIndexRequest {
@@ -172,33 +191,10 @@ std::string_view Dynamic(const duckdb::TableCatalogEntry& table) {
   return tag == table.tags.end() ? std::string_view{"false"} : tag->second;
 }
 
-std::string_view ParseDynamic(std::string_view body) {
-  if (body.empty()) {
-    return "true";
-  }
-  utils::JsonParser json;
-  if (json.Parse(body) == simdjson::SUCCESS) {
-    auto dynamic = json.Document()["mappings"]["dynamic"];
-    if (dynamic.error() == simdjson::NO_SUCH_FIELD) {
-      return "true";
-    }
-    bool enabled;
-    if (dynamic.get_bool().get(enabled) == simdjson::SUCCESS) {
-      return enabled ? "true" : "false";
-    }
-    std::string_view name;
-    if (dynamic.get_string().get(name) == simdjson::SUCCESS) {
-      for (const std::string_view mode : {"true", "false", "strict"}) {
-        if (name == mode) {
-          return mode;
-        }
-      }
-    }
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                  ERR_MSG("dynamic must be true, false or strict"));
+bool CanExpand(const duckdb::TableCatalogEntry& table) {
+  const auto mode = Dynamic(table);
+  return mode.empty() || mode == "true";
 }
-
 // ES index-name rules (subset): lowercase, no spaces, not starting with
 // -/_/+, none of \ / * ? " < > | , #. Stricter than ES in that the allowed
 // set is a whitelist, which keeps the names safe inside double-quoted SQL
@@ -428,7 +424,7 @@ void CreateTextIndex(duckdb::ClientContext& context,
 
 void CreateEsIndex(duckdb::ClientContext& context,
                    const duckdb::RoleAccess& role, std::string_view index,
-                   const TypeMapping& mapping, std::string_view dynamic) {
+                   const TypeMapping& mapping) {
   ValidateIndexName(index);
   auto& db_catalog = duckdb::Catalog::GetCatalog(
     context, duckdb::DatabaseManager::GetDefaultDatabase(context));
@@ -450,7 +446,7 @@ void CreateEsIndex(duckdb::ClientContext& context,
   }
   auto options = std::make_unique<duckdb::CreateTableInfo>();
   options->SetTableName(duckdb::Identifier{index});
-  options->tags[std::string{kDynamic}] = dynamic;
+  options->tags[std::string{kDynamic}] = mapping.dynamic.mode;
   options->SetSchema(duckdb::Identifier{kEsSchema});
   options->on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
   std::vector<std::string_view> text_columns;
@@ -501,8 +497,7 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   state.done = true;
   auto& data = input.bind_data->Cast<EsIndexBindData>();
   const auto request = ParseCreateIndexBody(data.index, data.body);
-  CreateEsIndex(context, state.role, data.index, request.mappings,
-                ParseDynamic(data.body));
+  CreateEsIndex(context, state.role, data.index, request.mappings);
 
   output.SetChildCardinality(1);
   duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
@@ -587,7 +582,13 @@ void EsMappingExecute(duckdb::ClientContext& context,
     });
 
   sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"properties":{)");
+  sb.AppendRaw("{");
+  if (const auto mode = Dynamic(*table); !mode.empty()) {
+    sb.AppendRaw(R"("dynamic":)");
+    sb.AppendQuoted(mode);
+    sb.Comma();
+  }
+  sb.AppendRaw(R"("properties":{)");
   bool first = true;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
@@ -751,9 +752,8 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
   irs::containers::ReserveMore(return_types,
                                table->GetColumns().LogicalColumnCount());
   irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
-  const auto dynamic = Dynamic(*table);
-  data->dynamic = dynamic == "true";
-  data->strict = dynamic == "strict";
+  data->dynamic = CanExpand(*table);
+  data->strict = Dynamic(*table) == "strict";
   size_t i = 0;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
@@ -1015,18 +1015,18 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
+    const auto it = bind.field_columns.find(key);
+    if (bind.from_side_channel && bind.strict && it == bind.field_columns.end()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_COLUMN_DEFINITION),
+        ERR_MSG("mapping set to strict, dynamic introduction of [", key,
+                "] within [_doc] is not allowed"));
+    }
     if (bool is_null = false;
         value.is_null().get(is_null) == simdjson::SUCCESS && is_null) {
       continue;
     }
-    const auto it = bind.field_columns.find(key);
     if (it == bind.field_columns.end()) {
-      if (bind.from_side_channel && bind.strict) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-          ERR_MSG("mapping set to strict, dynamic introduction of [", key,
-                  "] within [_doc] is not allowed"));
-      }
       if (bind.from_side_channel && bind.dynamic) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                         ERR_MSG("unmapped field [", key, "]"));
@@ -1363,7 +1363,8 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
         ++row;
       } catch (const irs::SqlException& error) {
         if (!data.from_side_channel ||
-            error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION) {
+            (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION &&
+             error.error().errcode != ERRCODE_INVALID_COLUMN_DEFINITION)) {
           throw;
         }
         item.error = std::make_shared<duckdb::ErrorData>(error);
@@ -1473,7 +1474,7 @@ void ApplyMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
     duckdb::CatalogEntryRetriever retriever{context, role};
     const auto index = input.items.front()->index;
     auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, index);
-    if (table && Dynamic(*table) != "true") {
+    if (table && !CanExpand(*table)) {
       return;
     }
     auto& db_catalog = duckdb::Catalog::GetCatalog(
@@ -1495,7 +1496,7 @@ void ApplyMapping(duckdb::ClientContext& context, const EsBulkInput& input) {
       }
     }
     if (!table) {
-      CreateEsIndex(context, role, index, mapping, "true");
+      CreateEsIndex(context, role, index, mapping);
       return;
     }
     if (mapping.properties.empty()) {

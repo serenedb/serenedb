@@ -619,6 +619,92 @@ def test_es9_keyword(client, fresh_indices):
     assert "empty" not in client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
 
 
+@pytest.mark.parametrize("value, expected, query", [
+    (-7, "long", {"term": {"v": -7}}),
+    (0, "long", {"range": {"v": {"lte": 0}}}),
+    (3.125, "float", {"range": {"v": {"gte": 3.125}}}),
+    (False, "boolean", {"term": {"v": False}}),
+    (True, "boolean", {"term": {"v": True}}),
+    ("2026-03-26", "date", {"range": {"v": {"gte": "2026-03-25"}}}),
+    ("2026-03-26T14:00:00+02:00", "date", {"range": {"v": {"gte": "2026-03-26"}}}),
+    ("2019", "text", {"term": {"v.keyword": "2019"}}),
+    ("true", "text", {"term": {"v.keyword": "true"}}),
+    ("Über Wolken", "text", {"match": {"v": "wolken"}}),
+])
+@pytest.mark.parametrize("explicit", [True, False], ids=["empty-index", "first-write"])
+def test_es9_inference(client, fresh_indices, value, expected, query, explicit):
+    name = fresh_indices("types")
+    if explicit:
+        client.indices.create(index=name)
+    reply = client.bulk(index=name, refresh=True, operations=[
+        {"index": {"_id": "null"}}, {"v": None},
+        {"create": {"_id": "value"}}, {"v": value},
+        {"index": {"_id": "empty"}}, {},
+    ])
+    assert not reply["errors"], reply
+    fields = client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
+    assert fields["v"]["type"] == expected
+    hits = client.search(index=name, query=query)["hits"]["hits"]
+    assert [(hit["_id"], hit["_source"]) for hit in hits] == [("value", {"v": value})]
+
+
+@pytest.mark.parametrize("mode", [True, "true", False, "false", "strict"])
+def test_es9_mapping_policy(client, fresh_indices, mode):
+    name = fresh_indices("policy")
+    client.indices.create(index=name, mappings={
+        "dynamic": mode, "properties": {"k": {"type": "keyword"}}})
+    response = client.bulk(index=name, refresh=True, operations=[
+        {"create": {"_id": "1"}}, {"k": "kept"},
+        {"index": {"_id": "2"}}, {"unknown": None},
+        {"index": {"_id": "3"}}, {"unknown": "Text"},
+        {"index": {"_id": "4"}}, {"k": "kept"}])
+    assert response["errors"] == (mode == "strict")
+    mapping = client.indices.get_mapping(index=name)[name]["mappings"]
+    assert mapping["dynamic"] == str(mode).lower()
+    assert ("unknown" in mapping["properties"]) == (str(mode).lower() == "true")
+    assert client.count(index=name, query={"term": {"k": "kept"}})["count"] == 2
+    if mode == "strict":
+        for item in response["items"][1:3]:
+            assert item["index"]["error"]["type"] == "strict_dynamic_mapping_exception"
+        assert client.count(index=name)["count"] == 2
+    else:
+        assert client.get(index=name, id="3")["_source"] == {"unknown": "Text"}
+
+
+def test_es9_invalid_mode(client, fresh_indices):
+    from elasticsearch import BadRequestError
+
+    name = fresh_indices("invalid")
+    with pytest.raises(BadRequestError) as exc:
+        client.indices.create(index=name, mappings={"dynamic": "unknown"})
+    assert exc.value.body["error"]["type"] == "mapper_parsing_exception"
+    assert not client.indices.exists(index=name)
+
+
+@pytest.mark.parametrize("precreated", [False, True])
+def test_es9_simultaneous_fields(client, fresh_indices, precreated):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    name = fresh_indices("concurrent")
+    if precreated:
+        client.indices.create(index=name)
+    start = Barrier(4, timeout=10)
+
+    def write(i):
+        start.wait()
+        return client.index(index=name, id=str(i),
+                            document={"common": "shared", f"field{i}": "distinct"})
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        assert [r["result"] for r in executor.map(write, range(4))] == ["created"] * 4
+    client.indices.refresh(index=name)
+    assert client.count(index=name, query={"match": {"common": "shared"}})["count"] == 4
+    for i in range(4):
+        hits = client.search(index=name, query={"match": {f"field{i}": "distinct"}})
+        assert [h["_id"] for h in hits["hits"]["hits"]] == [str(i)]
+
+
 def test_es9_feeder(client, fresh_indices):
     names = [fresh_indices(kind) for kind in
              ["subjects", "comments", "tickets", "virtual_groups"]]

@@ -5,7 +5,6 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -461,7 +460,6 @@ struct QuantileListFallback : QuantileOperation {
 template <class OP>
 AggregateFunction GetDiscreteQuantileTemplated(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(quantile_types)
 	case PhysicalType::INT8:
 		return OP::template GetFunction<int8_t>(type);
 	case PhysicalType::INT16:
@@ -480,7 +478,6 @@ AggregateFunction GetDiscreteQuantileTemplated(const LogicalType &type) {
 		return OP::template GetFunction<interval_t>(type);
 	case PhysicalType::VARCHAR:
 		return OP::template GetFunction<string_t>(type);
-#endif
 	default:
 		return OP::GetFallback(type);
 	}
@@ -493,10 +490,8 @@ struct ScalarDiscreteQuantile {
 		using OP = QuantileScalarOperation<true>;
 		auto fun = QuantileBufferingAggregate<STATE, INPUT_TYPE, OP>(type, type);
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::Window<STATE, INPUT_TYPE, INPUT_TYPE>);
 		fun.SetWindowInitCallback(OP::WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 
@@ -536,10 +531,8 @@ struct ListDiscreteQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 
@@ -661,10 +654,8 @@ struct ScalarContinuousQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 };
@@ -678,10 +669,8 @@ struct ListContinuousQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 };

@@ -14,13 +14,7 @@
 
 namespace duckdb {
 
-#ifndef DUCKDB_IS_BIG_ENDIAN
-#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-#define DUCKDB_IS_BIG_ENDIAN 1
-#else
-#define DUCKDB_IS_BIG_ENDIAN 0
-#endif
-#endif
+static_assert(std::endian::native == std::endian::little, "SereneDB builds only for little-endian platforms");
 
 template <class T>
 inline T BSwap(T x) {

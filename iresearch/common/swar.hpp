@@ -65,18 +65,11 @@ struct SwarWord {
 
 	//! The index (in memory order) of the first flagged byte in a mask
 	static inline idx_t FirstFlagged(uint64_t mask) {
-#if DUCKDB_IS_BIG_ENDIAN
-		return CountZeros<uint64_t>::Leading(mask) / 8;
-#else
 		return CountZeros<uint64_t>::Trailing(mask) / 8;
-#endif
 	}
 
 	//! Packs the flags of a mask into the low eight bits, byte i (in memory order) to bit i
 	static inline uint64_t PackFlags(uint64_t mask) {
-#if DUCKDB_IS_BIG_ENDIAN
-		mask = BSwap(mask);
-#endif
 		return ((mask >> 7) * PACK_MULTIPLIER) >> 56;
 	}
 

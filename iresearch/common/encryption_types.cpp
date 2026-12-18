@@ -23,12 +23,6 @@ using Version = EncryptionTypes::EncryptionVersion;
 
 EncryptionNonce::EncryptionNonce(CipherType cipher_p, Version version_p) : version(version_p), cipher(cipher_p) {
 	switch (version) {
-	case Version::V0_0:
-		// for prior versions
-		// nonce len is 16 for both GCM and CTR
-		nonce_len = MainHeader::AES_NONCE_LEN_DEPRECATED;
-		nonce = std::unique_ptr<data_t[]>(new data_t[nonce_len]());
-		break;
 	case Version::V0_1:
 		if (cipher == CipherType::CTR) {
 			// for CTR we need a 16-byte nonce / iv
@@ -63,11 +57,6 @@ data_ptr_t EncryptionNonce::data() {
 
 idx_t EncryptionNonce::size() const {
 	// always return 12 bytes
-	if (version == Version::V0_0) {
-		// in the first version, nonce was always 16
-		return MainHeader::AES_NONCE_LEN_DEPRECATED;
-	}
-	// in v1, nonce is always 12
 	return MainHeader::AES_NONCE_LEN;
 }
 

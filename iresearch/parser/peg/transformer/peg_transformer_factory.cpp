@@ -25,7 +25,7 @@ namespace duckdb {
 
 static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer,
                                                              const TokenIterator &token_iterator, ParseResult &stmt_pr,
-                                                             optional_idx terminator_offset) {
+                                                             QueryLocation terminator) {
 	auto stmt = transformer.Transform<std::unique_ptr<SQLStatement>>(stmt_pr);
 
 	if (!transformer.named_parameter_map.empty()) {
@@ -41,7 +41,7 @@ static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer
 	// Calculate location and length cleanly
 	if (stmt_pr.location.IsValid()) {
 		idx_t start = stmt_pr.location.Start();
-		idx_t end_index = terminator_offset.IsValid() ? terminator_offset.GetIndex() : token_iterator.EndOffset();
+		idx_t end_index = terminator.IsValid() ? terminator.Start() : token_iterator.EndOffset();
 		stmt->stmt_location = QueryLocation(start, end_index - start);
 	}
 
@@ -100,16 +100,16 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
 	}
 	auto &term_wrapper = tls.Child<ListParseResult>(1);
 	auto &term_inner = term_wrapper.Child<ChoiceParseResult>(0).GetResult();
-	optional_idx terminator_offset;
+	QueryLocation terminator;
 	if (term_inner.type != ParseResultType::END_OF_INPUT) {
 		auto semi_children = term_inner.Cast<RepeatParseResult>().GetChildren();
 		if (!semi_children.empty()) {
-			terminator_offset = semi_children[0].get().location.GetOffset();
+			terminator = semi_children[0].get().location;
 		}
 	}
 
 	PEGTransformer transformer(parse_result_allocator.GetArena(), token_iterator, options, grammar);
-	auto statement = ExtractAndTransformStatement(transformer, token_iterator, stmt_opt.GetResult(), terminator_offset);
+	auto statement = ExtractAndTransformStatement(transformer, token_iterator, stmt_opt.GetResult(), terminator);
 	height = transformer.StatementHeight();
 	return statement;
 }

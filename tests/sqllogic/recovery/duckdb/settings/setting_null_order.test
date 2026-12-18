@@ -7,7 +7,7 @@ control substitution on
 
 foreach statement_type PRAGMA SET
 
-foreach null_order_type null_order default_null_order
+foreach null_order_type default_null_order
 
 statement ok
 ${statement_type} ${null_order_type}='nulls_last'

@@ -641,13 +641,19 @@ void StandardBufferManager::RequireTemporaryDirectory() {
 
 void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id,
                                                  FileBuffer &buffer, optional_idx used_size) {
-	// WriteTemporaryBuffer assumes that we never write a buffer below DEFAULT_BLOCK_ALLOC_SIZE.
 	RequireTemporaryDirectory();
+
+	const auto block_header_size = buffer.GetHeaderSize();
+	auto stored_size = buffer.AllocSize();
+	if (used_size.IsValid()) {
+		memset(buffer.InternalBuffer(), 0, block_header_size);
+		stored_size = block_header_size + std::min(used_size.GetIndex(), buffer.Size());
+	}
 
 	// Append to a few grouped files.
 	if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
 		idx_t eviction_size =
-		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, used_size);
+		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, stored_size);
 		buffer_pool.evicted_data_per_tag[uint8_t(tag)].fetch_add(eviction_size, std::memory_order_relaxed);
 		buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (context.GetClientContext()) {
@@ -656,16 +662,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 		return;
 	}
 
-	// Get the path to write to.
-	// These files are .block, and variable sized (larger then 256kb), as opposed to .tmp
 	auto path = GetTemporaryPath(block_id);
-
-	const idx_t block_header_size = buffer.GetHeaderSize();
-	idx_t stored_size = buffer.AllocSize();
-	if (used_size.IsValid()) {
-		memset(buffer.InternalBuffer(), 0, block_header_size);
-		stored_size = MinValue(block_header_size + used_size.GetIndex(), stored_size);
-	}
 	BlockFileSizes sizes {buffer.Size(), block_header_size, stored_size};
 	const idx_t file_size = sizeof(sizes) + stored_size;
 
@@ -765,19 +762,19 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	handle->Read(context, &sizes, sizeof(sizes), 0);
 	const auto [block_size, block_header_size, stored_size] = sizes;
 
-	idx_t offset = sizeof(sizes);
+	const idx_t offset = sizeof(sizes);
 
 	// The sizes are read off disk: validate them before using them to size an allocation or to offset into the buffer.
-	auto file_size = handle->GetFileSize();
-	const auto memory_usage = block.GetMemory().GetMemoryUsage();
-	if (block_header_size > memory_usage || block_size > memory_usage) {
+	const auto file_size = handle->GetFileSize();
+	const auto memory_usage = memory.GetMemoryUsage();
+	if (block_header_size >= memory_usage || block_size != memory_usage - block_header_size) {
 		throw IOException(
-		    "Corrupt temporary file \"%s\": block header size (%llu) or block size (%llu) exceeds the block's %llu bytes",
+		    "Corrupt temporary file \"%s\": header size (%llu) and block size (%llu) do not match the block's %llu bytes",
 		    path, block_header_size, block_size, memory_usage);
 	}
-	if (stored_size < block_header_size || stored_size > GetAllocSize(block_header_size + block_size)) {
+	if (stored_size < block_header_size || stored_size > memory_usage) {
 		throw IOException("Corrupt temporary file \"%s\": it stores %llu bytes of a %llu-byte block", path,
-		                  stored_size, GetAllocSize(block_header_size + block_size));
+		                  stored_size, memory_usage);
 	}
 	if (offset + stored_size != file_size) {
 		throw IOException("Corrupt temporary file \"%s\": header describes %llu bytes but file is %llu", path,

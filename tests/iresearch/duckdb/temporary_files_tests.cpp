@@ -21,11 +21,14 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/query_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/buffer/temporary_file_information.hpp>
@@ -136,4 +139,35 @@ TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
   std::vector<uint8_t> read(data.size());
   handle->Read(read.data(), read.size(), 0);
   EXPECT_EQ(read, data);
+}
+
+TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto pinned =
+    buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, 40000, false);
+  auto& buffer = pinned.GetFileBuffer();
+  const auto size = buffer.Size();
+  const auto header = buffer.GetHeaderSize();
+  const auto allocation = buffer.AllocSize();
+  std::memset(buffer.InternalBuffer(), 0, allocation);
+  auto block = pinned.GetBlockHandle();
+  pinned.Destroy();
+  EvictAll(buffer_manager);
+
+  const auto files = buffer_manager.GetTemporaryFiles();
+  ASSERT_EQ(files.size(), 1U);
+  ASSERT_TRUE(absl::EndsWith(files[0].path, ".block"));
+  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
+  const auto reject = [&](std::array<duckdb::idx_t, 3> sizes) {
+    auto file = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_WRITE);
+    file->Write(duckdb::QueryContext{}, sizes.data(), sizeof(sizes), 0);
+    file.reset();
+    EXPECT_THROW(buffer_manager.Pin(block), duckdb::IOException);
+  };
+  reject({size - 1, header, allocation});
+  reject({size, allocation, allocation});
+  reject({size, header, header - 1});
+  reject({size, header, allocation + 1});
+  reject({size, header, allocation - 1});
 }

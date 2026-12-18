@@ -23,10 +23,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -83,10 +84,9 @@ struct EsBulkItem {
 
 struct EsBatch {
   std::vector<EsBulkItem> items;
-  std::deque<std::array<char, kEsDocIdSize>> generated;
-  std::deque<std::string> decoded;
+  std::optional<duckdb::ArenaAllocator> storage;
 
-  void Parse(std::string_view index, std::string_view body, size_t capacity,
+  void Parse(duckdb::ClientContext& context, std::string_view index, std::string_view body, size_t capacity,
              bool http);
 };
 

@@ -1041,7 +1041,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
       }
       state->input = *request;
     } else {
-      state->batch.Parse(data.index, {data.body.data(), data.body_size},
+      state->batch.Parse(context, data.index, {data.body.data(), data.body_size},
                          data.body.size(), false);
       state->input.bytes = data.body_size;
       state->input.limit = data.body.data() + data.body.size();
@@ -1111,29 +1111,33 @@ std::unique_ptr<duckdb::FunctionData> EsBulkSourceBind(
   return data;
 }
 
-std::string_view ReadActionString(EsBatch& batch,
+std::string_view ReadActionString(duckdb::ArenaAllocator& arena,
                                   simdjson::ondemand::value value, size_t line,
                                   bool id) {
   const auto token = value.raw_json_token();
-  if (id && value.type() == simdjson::ondemand::json_type::number) {
-    int64_t number;
-    if (value.get_int64().get(number) == simdjson::SUCCESS) {
+  if (id && !token.empty() && token.front() != '"') {
+    simdjson::ondemand::number number;
+    bool flag;
+    if (value.get_number().get(number) == simdjson::SUCCESS ||
+        value.get_bool().get(flag) == simdjson::SUCCESS) {
       return token.substr(0, token.find_first_of(" \t\r"));
     }
   }
   std::string_view decoded;
   if (value.get_string().get(decoded) != simdjson::SUCCESS) {
     ThrowMalformedAction(
-      line, id ? "_id must be a string or integer" : "_index must be a string");
+      line, id ? "_id must be a scalar" : "_index must be a string");
   }
   if (token.size() >= decoded.size() + 2 && token[decoded.size() + 1] == '"' &&
       token.substr(1, decoded.size()) == decoded) {
     return token.substr(1, decoded.size());
   }
-  return batch.decoded.emplace_back(decoded);
+  auto* bytes = duckdb::char_ptr_cast(arena.Allocate(decoded.size()));
+  std::memcpy(bytes, decoded.data(), decoded.size());
+  return {bytes, decoded.size()};
 }
 
-void ParseAction(EsBatch& batch, EsBulkItem& item, utils::JsonParser& json,
+void ParseAction(duckdb::ArenaAllocator& arena, EsBulkItem& item, utils::JsonParser& json,
                  size_t line, bool http) {
   simdjson::ondemand::object object;
   if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
@@ -1169,10 +1173,20 @@ void ParseAction(EsBatch& batch, EsBulkItem& item, utils::JsonParser& json,
         ThrowMalformedAction(line, "malformed parameters");
       }
       if (name == "_id") {
-        item.id = ReadActionString(batch, value, line, true);
-        ValidateDocId(item.id);
+        if (http && value.is_null()) {
+          continue;
+        }
+        item.id = ReadActionString(arena, value, line, true);
+        try {
+          ValidateDocId(item.id);
+        } catch (const irs::SqlException& ex) {
+          if (!http || !item.id.empty() || item.action == EsAction::Delete) {
+            throw;
+          }
+          item.error = std::make_shared<duckdb::ErrorData>(ex);
+        }
       } else if (name == "_index") {
-        const auto index = ReadActionString(batch, value, line, false);
+        const auto index = ReadActionString(arena, value, line, false);
         if (!http && index != item.index) {
           ThrowMalformedAction(
             line, absl::StrCat("_index must match the request index [",
@@ -1188,11 +1202,11 @@ void ParseAction(EsBatch& batch, EsBulkItem& item, utils::JsonParser& json,
   if (item.index.empty()) {
     ThrowMalformedAction(line, "index is missing");
   }
-  if (item.id.empty()) {
+  if (item.id.empty() && !item.error) {
     if (item.action == EsAction::Delete) {
       ThrowMalformedAction(line, "id is missing");
     }
-    item.id = GenerateEsDocId(batch.generated.emplace_back());
+    item.id = GenerateEsDocId(*arena.Make<std::array<char, kEsDocIdSize>>());
     item.generated = true;
   }
 }
@@ -1281,7 +1295,7 @@ std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
 
 }  // namespace
 
-void EsBatch::Parse(std::string_view index, std::string_view body,
+void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index, std::string_view body,
                     size_t capacity, bool http) {
   if (http && !body.empty() && body.back() != '\n') {
     THROW_SQL_ERROR(
@@ -1289,6 +1303,7 @@ void EsBatch::Parse(std::string_view index, std::string_view body,
       ERR_MSG("The bulk request must be terminated by a newline"));
   }
   items.reserve(static_cast<size_t>(absl::c_count(body, '\n')) / 2);
+  auto& arena = storage.emplace(duckdb::BufferAllocator::Get(context));
   utils::JsonParser json;
   size_t line = 0;
   size_t pos = 0;
@@ -1304,7 +1319,7 @@ void EsBatch::Parse(std::string_view index, std::string_view body,
     }
     auto& item = items.emplace_back();
     item.index = index;
-    ParseAction(*this, item, json, line, http);
+    ParseAction(arena, item, json, line, http);
     if (item.action != EsAction::Delete) {
       if (pos == body.size()) {
         ThrowMalformedAction(line + 1, "document is missing");

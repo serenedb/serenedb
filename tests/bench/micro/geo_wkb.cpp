@@ -37,9 +37,11 @@ void ParseWkb(benchmark::State& state, std::string_view wkt) {
     state.SkipWithError(error);
     return;
   }
+  const auto parse =
+    state.range(0) ? irs::geo::ParseShapeWKBFromIndex : irs::geo::ParseShapeWKB;
   for (auto _ : state) {
     irs::geo::ShapeContainer shape;
-    if (!irs::geo::ParseShapeWKB(wkb.AsView(), shape)) {
+    if (!parse(wkb.AsView(), shape)) {
       state.SkipWithError("invalid WKB");
       break;
     }
@@ -48,14 +50,26 @@ void ParseWkb(benchmark::State& state, std::string_view wkt) {
 }
 
 BENCHMARK_CAPTURE(ParseWkb, polygon,
-                  "POLYGON((0 0,0.02 0,0.02 0.02,0 0.02,0 0))");
+                  "POLYGON((0 0,0.02 0,0.02 0.02,0 0.02,0 0))")
+  ->ArgName("from_index")
+  ->Arg(0)
+  ->Arg(1);
 BENCHMARK_CAPTURE(ParseWkb, hole,
                   "POLYGON((0 0,0.02 0,0.02 0.02,0 0.02,0 0),"
-                  "(0.01 0.01,0.01 0.015,0.015 0.015,0.015 0.01,0.01 0.01))");
+                  "(0.01 0.01,0.01 0.015,0.015 0.015,0.015 0.01,0.01 0.01))")
+  ->ArgName("from_index")
+  ->Arg(0)
+  ->Arg(1);
 BENCHMARK_CAPTURE(ParseWkb, multipolygon,
                   "MULTIPOLYGON(((0 0,0.02 0,0.02 0.02,0 0.02,0 0)),"
-                  "((0.03 0,0.05 0,0.05 0.02,0.03 0.02,0.03 0)))");
+                  "((0.03 0,0.05 0,0.05 0.02,0.03 0.02,0.03 0)))")
+  ->ArgName("from_index")
+  ->Arg(0)
+  ->Arg(1);
 BENCHMARK_CAPTURE(ParseWkb, overlapping_bounds,
-                  "MULTIPOLYGON(((0 0,4 0,0 4,0 0)),((4 4,1 4,4 1,4 4)))");
+                  "MULTIPOLYGON(((0 0,4 0,0 4,0 0)),((4 4,1 4,4 1,4 4)))")
+  ->ArgName("from_index")
+  ->Arg(0)
+  ->Arg(1);
 
 }  // namespace

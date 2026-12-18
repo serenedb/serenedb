@@ -20,10 +20,8 @@
 
 #include "iresearch/utils/geo/wkb.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <s2/s2latlng.h>
-#include <s2/s2latlng_rect.h>
 #include <s2/s2loop.h>
 #include <s2/s2point.h>
 #include <s2/s2point_array.h>
@@ -76,8 +74,15 @@ enum class WkbType : uint32_t {
 // flows back through the parent reader transparently.
 class WkbCursor {
  public:
-  explicit WkbCursor(std::string_view bytes) noexcept
-    : _ptr{bytes.data()}, _end{bytes.data() + bytes.size()} {}
+  enum class Source {
+    Input,
+    Index,
+  };
+
+  WkbCursor(std::string_view bytes, Source source) noexcept
+    : _ptr{bytes.data()}, _end{bytes.data() + bytes.size()}, _source{source} {}
+
+  bool NeedsValidation() const noexcept { return _source == Source::Input; }
 
   bool ReadByte(uint8_t& out) noexcept {
     if (_ptr >= _end) {
@@ -131,6 +136,7 @@ class WkbCursor {
  private:
   const char* _ptr;
   const char* _end;
+  Source _source;
 };
 
 // Stateless typed lens over a WkbCursor. `LittleEndian` is set at
@@ -303,7 +309,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     }
     auto loop =
       std::make_unique<S2Loop>(count, std::move(pts), S2Debug::DISABLE);
-    if (!loop->IsValid()) {
+    if (r.cursor().NeedsValidation() && !loop->IsValid()) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: Polygon ring-", i, " is not a valid ", "S2 loop"));
     }
@@ -315,7 +321,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     }
     if (!first->Contains(*current)) {
       current->Invert();
-      if (!first->Contains(*current)) {
+      if (r.cursor().NeedsValidation() && !first->Contains(*current)) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: Polygon ring-", i, " is not a hole in the outer ring"));
       }
@@ -343,36 +349,16 @@ void ParseLineString(R& r, ShapeContainer& region) {
     pts.push_back(ll.ToPoint());
   }
   auto line = std::make_unique<S2Polyline>(pts, S2Debug::DISABLE);
-  if (!line->IsValid()) {
+  if (r.cursor().NeedsValidation() && !line->IsValid()) {
     THROW_SQL_ERROR(ERR_MSG("WKB: LineString is not a valid S2Polyline"));
   }
   region.reset(std::move(line), ShapeContainer::Type::S2Polyline);
 }
 
-bool NeedsPolygonValidation(const std::vector<std::unique_ptr<S2Loop>>& loops,
-                            WkbType type) {
-  if (loops.size() < 2) {
-    return false;
-  }
-  const bool has_shell = type == WkbType::Polygon;
-  const size_t first = has_shell ? 1 : 0;
-  auto bounds = loops[first]->GetRectBound();
-  for (size_t i = first + 1; i < loops.size(); ++i) {
-    const auto next = loops[i]->GetRectBound();
-    if (bounds.Intersects(next)) {
-      return true;
-    }
-    bounds = bounds.Union(next);
-  }
-  return has_shell && absl::c_any_of(loops.front()->vertices_span(),
-                                     [&](const S2Point& vertex) {
-                                       return bounds.Contains(vertex);
-                                     });
-}
-
 std::unique_ptr<S2Polygon> MakePolygon(
-  std::vector<std::unique_ptr<S2Loop>>&& loops, WkbType type) {
-  const bool validate = NeedsPolygonValidation(loops, type);
+  std::vector<std::unique_ptr<S2Loop>>&& loops, WkbType type,
+  const WkbCursor& cursor) {
+  const bool validate = cursor.NeedsValidation() && loops.size() > 1;
   auto poly = std::make_unique<S2Polygon>(std::move(loops), S2Debug::DISABLE);
   if (S2Error error; validate && poly->FindValidationError(&error)) {
     const auto kind = type == WkbType::Polygon ? "Polygon" : "MultiPolygon";
@@ -386,7 +372,7 @@ template<typename R>
 void ParsePolygon(R& r, ShapeContainer& region) {
   std::vector<std::unique_ptr<S2Loop>> loops;
   ReadPolygonLoops(r, loops);
-  region.reset(MakePolygon(std::move(loops), WkbType::Polygon),
+  region.reset(MakePolygon(std::move(loops), WkbType::Polygon, r.cursor()),
                ShapeContainer::Type::S2Polygon);
 }
 
@@ -446,7 +432,7 @@ void ParseMultiLineString(R& r, ShapeContainer& region) {
         pts.push_back(ll.ToPoint());
       }
       S2Polyline line{pts, S2Debug::DISABLE};
-      if (!line.IsValid()) {
+      if (sub.cursor().NeedsValidation() && !line.IsValid()) {
         THROW_SQL_ERROR(ERR_MSG("WKB: MultiLineString member ", i,
                                 " is not a valid S2Polyline"));
       }
@@ -477,8 +463,9 @@ void ParseMultiPolygon(R& r, ShapeContainer& region) {
       ReadPolygonLoops(sub, all_loops);
     });
   }
-  region.reset(MakePolygon(std::move(all_loops), WkbType::MultiPolygon),
-               ShapeContainer::Type::S2Polygon);
+  region.reset(
+    MakePolygon(std::move(all_loops), WkbType::MultiPolygon, r.cursor()),
+    ShapeContainer::Type::S2Polygon);
 }
 
 template<typename R>
@@ -504,21 +491,27 @@ void ParseGeometry(R& r, ShapeContainer& region) {
   THROW_SQL_ERROR(ERR_MSG("WKB: unreachable geometry type"));
 }
 
-}  // namespace
-
-// The WKB subsystem boundary: deep readers throw, this converts to a value.
-bool ParseShapeWKB(std::string_view bytes, ShapeContainer& region) {
+bool ParseWkb(WkbCursor cursor, ShapeContainer& region) {
   try {
-    WkbCursor cursor{bytes};
     WithGeometryReader(cursor,
                        [&]<typename R>(R& r) { ParseGeometry(r, region); });
-    if (!S2::IsUnitLength(region.centroid())) {
+    if (cursor.NeedsValidation() && !S2::IsUnitLength(region.centroid())) {
       THROW_SQL_ERROR(ERR_MSG("WKB: degenerate geometry has no centroid"));
     }
     return true;
   } catch (const irs::SqlException&) {
     return false;
   }
+}
+
+}  // namespace
+
+bool ParseShapeWKB(std::string_view bytes, ShapeContainer& region) {
+  return ParseWkb({bytes, WkbCursor::Source::Input}, region);
+}
+
+bool ParseShapeWKBFromIndex(std::string_view bytes, ShapeContainer& region) {
+  return ParseWkb({bytes, WkbCursor::Source::Index}, region);
 }
 
 }  // namespace irs::geo

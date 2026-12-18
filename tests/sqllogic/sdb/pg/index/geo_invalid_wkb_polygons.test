@@ -90,6 +90,43 @@ db error: ERROR: GEOMETRY constant is not valid WKB
 
 
 statement ok
+INSERT INTO geo_invalid_wkb VALUES
+  (6, 'LINESTRING(60 60, 61 61)'),
+  (7, 'MULTILINESTRING((60 61, 61 62), (62 62, 63 63))'),
+  (8, 'POLYGON((70 0, 80 0, 80 10, 70 10, 70 0), (71 1, 74 1, 74 4, 71 4, 71 1))');
+
+query
+SELECT id FROM geo_invalid_wkb
+WHERE ST_Intersects(geo, 'POLYGON((59 59, 64 59, 64 64, 59 64, 59 59))'::GEOMETRY('OGC:CRS84'))
+ORDER BY id;
+----
+id
+6
+7
+
+query
+SELECT count(*) AS inside_hole FROM geo_invalid_wkb
+WHERE ST_Intersects(geo, 'POINT(72 2)'::GEOMETRY('OGC:CRS84'));
+----
+inside_hole
+0
+
+query
+SELECT id FROM geo_invalid_wkb
+WHERE ST_Intersects(geo, 'POINT(75 5)'::GEOMETRY('OGC:CRS84'))
+ORDER BY id;
+----
+id
+8
+
+query
+SELECT encode_geojson('LINESTRING(60 60, 60 60)'::GEOMETRY('OGC:CRS84')) IS NULL AS bad_line,
+       encode_geojson('MULTILINESTRING((60 60, 61 61), (62 62, 62 62))'::GEOMETRY('OGC:CRS84')) IS NULL AS bad_member;
+----
+bad_line	bad_member
+t	t
+
+statement ok
 DROP TABLE geo_invalid_wkb;
 
 

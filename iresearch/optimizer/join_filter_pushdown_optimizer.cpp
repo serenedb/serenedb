@@ -13,10 +13,13 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -188,6 +191,19 @@ static bool PushdownAggregateColumns(LogicalAggregate &aggr, std::vector<JoinFil
 	return true;
 }
 
+static bool PushdownDistinctColumns(const LogicalDistinct &distinct,
+                                    const std::vector<JoinFilterPushdownColumn> &columns) {
+	if (distinct.distinct_type != DistinctType::DISTINCT_ON) {
+		return true;
+	}
+	return absl::c_all_of(columns, [&](const JoinFilterPushdownColumn &filter) {
+		return absl::c_any_of(distinct.distinct_targets, [&](const std::unique_ptr<Expression> &target) {
+			return target->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+			       target->Cast<BoundColumnRefExpression>().Binding() == filter.probe_column_index;
+		});
+	});
+}
+
 void JoinFilterPushdownOptimizer::GetBoundFilterTargets(LogicalOperator &producer,
                                                         std::vector<JoinFilterPushdownColumn> columns,
                                                         std::vector<PushdownFilterTarget> &targets,
@@ -212,8 +228,13 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 		// LIMIT/TOP_N determines which rows are part of the probe side before the join.
 		// Pushing a join filter below it can change which rows survive the limit/offset.
 		break;
-	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_DISTINCT:
+		if (stop_at_breakers || !PushdownDistinctColumns(probe_child.Cast<LogicalDistinct>(), columns)) {
+			return;
+		}
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
+		break;
+	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
 		// does not affect probe side - recurse into left child
 		// FIXME: we can probably recurse into more operators here (e.g. window, unnest)

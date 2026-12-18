@@ -527,6 +527,11 @@ SELECT k, count(*) AS c FROM (SELECT k FROM union_keys UNION ALL SELECT k FROM (
 ----
 0	4000
 
+query II
+SELECT k, src FROM (SELECT k, 'a' AS src FROM union_keys UNION ALL SELECT k, 'b' AS src FROM (SELECT DISTINCT ON (x) x, k FROM distinct_on_keys ORDER BY x, y)) ORDER BY k, src DESC LIMIT 1
+----
+0	a
+
 statement ok
 CREATE TABLE union_pairs AS SELECT (range % 1000) * 1000003 AS k, ((range // 1000) % 4 = 0)::INTEGER AS g FROM range(4000000)
 

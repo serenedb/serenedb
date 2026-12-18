@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/generate_wildcard_ngrams
+    - /docs/sql/statements/create_text_search_dictionary/wildcard
 title: "generate_wildcard_ngrams"
 description: "Index text for wildcard and prefix search, so LIKE, ILIKE and regular expression patterns such as `abc%` or `%abc%` can use an inverted index."
 split: headings

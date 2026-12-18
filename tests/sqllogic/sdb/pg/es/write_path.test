@@ -77,6 +77,29 @@ INSERT INTO es.slt_es_w SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"z"}}
 statement error (?i)no requests added
 INSERT INTO es.slt_es_w SELECT * FROM es_bulk('slt_es_w', '');
 
+query
+SELECT _id, n FROM es_bulk('slt_es_w', '
+{"index":{"_id":42}}
+{"n":1}
+
+{"create":{"_id":"a\u0062"}}
+{"n":2}
+');
+----
+_id	n
+42	1
+ab	2
+
+statement error (?i)_index must match the request index
+SELECT * FROM es_bulk('slt_es_w', '{"create":{"_index":"other"}}
+{}
+');
+
+statement error (?i)failed to parse field
+SELECT * FROM es_bulk('slt_es_w', '{"index":{}}
+{"n":"oops"}
+');
+
 statement error (?i)no such index \[slt_es_missing\]
 CALL es_refresh('slt_es_missing');
 

@@ -301,23 +301,114 @@ def test_bulk_index_and_create(conn, index):
     assert body["count"] == 4
 
 
+def test_es9_bulk_mutations(client, index):
+    other = "drv_es_second"
+    client.indices.create(index=other, **MAPPINGS)
+    try:
+        client.index(index=index, id="a", document={"title": "first", "year": 2000})
+        items = client.bulk(index=index, refresh=True, operations=[
+            {"index": {"_id": "a"}}, {"title": "second"},
+            {"create": {"_id": "a"}}, {"title": "wrong"},
+            {"index": {"_index": other, "_id": "a"}}, {"title": "third"},
+            {"delete": {"_id": "missing"}},
+            {"index": {"_id": "bad"}}, {"year": "wrong"},
+            {"delete": {"_index": other, "_id": "a"}},
+            {"create": {"_index": other, "_id": "a"}}, {"title": "fourth"},
+            {"index": {"_id": 123}}, {"title": "numeric"},
+        ])
+        assert items["errors"] is True
+        results = [next(iter(row.values())) for row in items["items"]]
+        assert [(r["status"], r.get("result") or r["error"]["type"])
+                for r in results] == [
+            (200, "updated"), (409, "version_conflict_engine_exception"),
+            (201, "created"), (404, "not_found"),
+            (400, "document_parsing_exception"), (200, "deleted"),
+            (201, "created"), (201, "created")]
+        assert results[-1]["_id"] == "123"
+        assert client.get(index=index, id="a")["_source"] == {"title": "second"}
+        assert client.get(index=other, id="a")["_source"] == {"title": "fourth"}
+        assert not client.exists(index=index, id="bad")
+        for word in ("first", "wrong"):
+            assert client.count(index=index, query={"match": {"title": word}})["count"] == 0
+    finally:
+        client.indices.delete(index=other)
+
+
+def test_es9_parallel_delete(client, index):
+    ids = [str(i) for i in range(1200)] + ['abc"xyz', "ü\\test"]
+    docs = ({"_index": index, "_id": key, "title": "remove"} for key in ids)
+    assert helpers.bulk(client, docs)[0] == len(ids)
+    deletes = ({"_op_type": "delete", "_index": index, "_id": key} for key in ids)
+    assert [row["delete"]["_id"] for ok, row in helpers.parallel_bulk(
+        client, deletes, chunk_size=300, thread_count=3, refresh=True) if ok] == ids
+    assert client.count(index=index)["count"] == 0
+    response = client.bulk(operations=[{"delete": {"_id": "1", "_index": index}}])
+    assert response["errors"] is False
+    assert response["items"][0]["delete"]["status"] == 404
+    response = client.bulk(operations=[
+        {"delete": {"_id": "2", "_index": "drv_es_absent"}},
+        {"delete": {"_id": "1", "_index": index}}])
+    assert response["errors"] is True
+    missing, retry = [item["delete"] for item in response["items"]]
+    assert missing["error"]["type"] == "index_not_found_exception"
+    assert retry["result"] == "not_found"
+    assert not client.indices.exists(index="drv_es_absent")
+
+
+def test_es9_document_actions(client, index):
+    from elasticsearch import ConflictError, NotFoundError
+
+    doc = {"title": "first"}
+    assert client.create(index=index, id="a", document=doc)["result"] == "created"
+    with pytest.raises(ConflictError):
+        client.index(index=index, id="a", op_type="create", document=doc)
+    assert client.index(index=index, id="a", document={"title": "second"})["result"] == "updated"
+    assert client.delete(index=index, id="a", refresh=True)["result"] == "deleted"
+    assert not client.exists(index=index, id="a")
+    with pytest.raises(NotFoundError) as exc:
+        client.delete(index=index, id="a")
+    assert exc.value.body["result"] == "not_found"
+
+
+def test_bulk_partial_conflicts(conn, index):
+    status, body = _bulk(conn, index,
+                         '\n{"index":{"_id":"x"}}\r\n{"year":1}\r\n'
+                         '{"index":{"_id":"y"}}\n{"year":2}\n')
+    assert status == 200 and not body["errors"]
+    status, body = _bulk(conn, index,
+                         '{"index":{"_id":"x"}}\n{"year":3}\n'
+                         '{"index":{"_id":"z"}}\n{"year":4}\n'
+                         '{"create":{"_id":"y"}}\n{"year":5}\n'
+                         '{"create":{"_id":"q"}}\n{"year":6}\n')
+    assert status == 200 and body["errors"]
+    assert [next(iter(row.values()))["status"] for row in body["items"]] == [
+        200, 201, 409, 201]
+    assert [_request(conn, "GET", f"/{index}/_doc/{key}")[1]["_source"]["year"]
+            for key in "xyzq"] == [3, 2, 4, 6]
+
+
 def test_bulk_errors(conn, index):
     cases = [
-        ('{"delete":{"_id":"1"}}\n', "illegal_argument_exception"),
+        ('{"delete":{}}\n', "illegal_argument_exception"),
         ('{}\n{"f":1}\n', "illegal_argument_exception"),
-        ('{"index":{"_index":"other"}}\n{"f":1}\n',
-         "illegal_argument_exception"),
+        ('{"index":{"_index":2}}\n{"f":1}\n', "illegal_argument_exception"),
+        ('{"index":{"_id":false}}\n{}\n', "illegal_argument_exception"),
+        ('{"index":{}}\n{}', "illegal_argument_exception"),
+        ('{"index":{},"create":{}}\n{}\n', "illegal_argument_exception"),
+        ('{"index":[]}\n{}\n', "illegal_argument_exception"),
+        ('{"index":{}}\n{}\n{"unknown":{}}\n', "illegal_argument_exception"),
         ('{"index":{"_id":"9"}}\n', "illegal_argument_exception"),
         ('{"index":{"_id":""}}\n{"f":1}\n', "illegal_argument_exception"),
-        ('{"index":{}}\n{"year":"not a number"}\n',
-         "mapper_parsing_exception"),
-        ('{"index":{}}\n[1,2]\n', "mapper_parsing_exception"),
     ]
     for payload, expected_type in cases:
         status, body = _bulk(conn, index, payload)
         assert status == 400, payload
         assert body["error"]["type"] == expected_type, payload
-    # a failed bulk inserts nothing
+    status, body = _bulk(conn, index, '{"index":{}}\n{"year":"not a number"}\n'
+                                      '{"index":{}}\n[1,2]\n')
+    assert status == 200 and body["errors"]
+    assert [r["index"]["error"]["type"] for r in body["items"]] == [
+        "document_parsing_exception", "document_parsing_exception"]
     status, body = _request(conn, "GET", f"/{index}/_count")
     assert body["count"] == 0
 
@@ -341,7 +432,7 @@ def test_large_bulk_reports_the_failing_line(conn, index):
     payload = good * 360_000 + '{"delete":{"_id":"x"}}\n{"year":1}\n' + good
     status, body = _bulk(conn, index, payload)
     assert status == 400
-    assert "line [720001]" in body["error"]["reason"], body
+    assert "line [720002]" in body["error"]["reason"], body
     status, body = _request(conn, "GET", f"/{index}/_count")
     assert body["count"] == 0
 
@@ -386,15 +477,15 @@ def test_large_bulk_reports_the_first_of_many_failing_lines(conn, index):
     for _ in range(3):
         status, body = _bulk(conn, index, payload)
         assert status == 400
-        assert "line [240001]" in body["error"]["reason"], body
+        assert "line [240002]" in body["error"]["reason"], body
     status, body = _request(conn, "GET", f"/{index}/_count")
     assert body["count"] == 0
 
 
 def test_bulk_missing_index(conn):
-    status, body = _bulk(conn, "drv_es_missing", '{"index":{}}\n{"f":1}\n')
-    assert status == 404
-    assert body["error"]["type"] == "index_not_found_exception"
+    status, body = _bulk(conn, "drv_es_missing", '{"delete":{"_id":"a"}}\n')
+    assert status == 200 and body["errors"]
+    assert body["items"][0]["delete"]["error"]["type"] == "index_not_found_exception"
 
 
 def test_bulk_after_index_recreated(conn):
@@ -418,8 +509,8 @@ def test_bulk_after_index_recreated(conn):
         assert body["count"] == 1
         _request(conn, "DELETE", f"/{name}")
         status, body = _bulk(conn, name, '{"index":{}}\n{"code":"y"}\n')
-        assert status == 404
-        assert body["error"]["type"] == "index_not_found_exception"
+        assert status == 200 and body["errors"]
+        assert body["items"][0]["index"]["error"]["type"] == "index_not_found_exception"
     finally:
         _request(conn, "DELETE", f"/{name}")
 
@@ -557,9 +648,13 @@ def test_doc_lifecycle(conn, index):
 def test_doc_conflict_and_errors(conn, index):
     status, _ = _request(conn, "PUT", f"/{index}/_doc/dup", {"year": 1})
     assert status == 201
-    status, body = _request(conn, "PUT", f"/{index}/_doc/dup", {"year": 2})
+    status, body = _request(conn, "PUT", f"/{index}/_create/dup", {"year": 2})
     assert status == 409
     assert body["error"]["type"] == "version_conflict_engine_exception"
+    for path in [f"/{index}/_doc/dup?op_type=bad", f"/{index}/_doc/" + "a" * 513]:
+        status, body = _request(conn, "PUT", path, {})
+        assert status == 400
+        assert body["error"]["type"] == "illegal_argument_exception"
 
     conn.request("POST", f"/{index}/_doc", body="")
     response = conn.getresponse()

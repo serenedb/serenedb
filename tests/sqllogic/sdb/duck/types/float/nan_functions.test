@@ -1,10 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Test functions on NaN values
+
+# serened's math functions fail outside their domain, as PostgreSQL's do, unless ieee_floating_point_ops is on; DuckDB's is on by default
+statement ok
+SET ieee_floating_point_ops = true;
 
 foreach type FLOAT DOUBLE
 

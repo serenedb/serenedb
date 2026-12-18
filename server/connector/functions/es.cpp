@@ -60,6 +60,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -339,6 +340,12 @@ void CreateTextIndex(duckdb::ClientContext& context,
   info.table = table.name;
   info.index_type = catalog::kInvertedIndexTypeName;
   std::vector<std::unique_ptr<duckdb::Expression>> bound_expressions;
+  bound_expressions.reserve(text_columns.size());
+  irs::containers::ReserveMore(info.column_ids, text_columns.size());
+  irs::containers::ReserveMore(info.column_opclass_options,
+                               text_columns.size());
+  irs::containers::ReserveMore(info.column_opclasses, text_columns.size());
+  irs::containers::ReserveMore(info.parsed_expressions, text_columns.size());
   for (const auto name : text_columns) {
     const duckdb::Identifier column{name};
     SDB_ASSERT(table.GetColumns().ColumnExists(column));
@@ -598,6 +605,7 @@ void EsCatIndicesExecute(duckdb::ClientContext& context,
           }
         });
     }
+    irs::containers::ReserveMore(state.rows, tables.size());
     for (auto table : tables) {
       uint64_t docs_count = 0;
       bool first = true;
@@ -674,6 +682,9 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("no such index [", data->index, "]"));
   }
+  irs::containers::ReserveMore(return_types,
+                               table->GetColumns().LogicalColumnCount());
+  irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
   size_t i = 0;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();

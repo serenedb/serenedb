@@ -1,0 +1,91 @@
+show-column-names false
+
+control substitution on
+
+# description: Extract results must not depend on the input being VARCHAR or JSON typed
+
+# VARCHAR and JSON typed inputs bind to different function overloads,
+# so comparing the two on adversarial documents must never show a difference.
+statement ok
+CREATE TABLE tricky (v VARCHAR);
+
+statement ok
+INSERT INTO tricky VALUES
+    ('{"a":1,"b":2}'),
+    ('{ "a" : 1 , "b" : [ 1 , 2 , 3 ] }'),
+    ('{"a":{"a":{"a":1}}}'),
+    ('{"x":"a\"b","a":"quoted \" inside"}'),
+    ('{"a\"b":1,"c":2}'),
+    ('{"a":"]}","b":"{["}'),
+    ('{"a":[[1,2],[3,[4,5]]],"b":{"c":[{"d":1}]}}'),
+    ('[1,"two",{"three":3},[4],null,true,false,1.5e2]'),
+    ('{"a":null,"b":false}'),
+    ('{"":1,"a":2}'),
+    ('{"a":1,"a":2}'),
+    ('{"日本":"語","a":"日本語"}'),
+    ('{"a":  {"b"  :  [  {"c" : "d,e]}"} ] } }'),
+    ('  {"a":1}  '),
+    ('{"tail":"' || repeat('x', 100) || '","a":9}'),
+    ('true'),
+    ('[]'),
+    ('{}'),
+    ('{"a":nan,"b":inf}'),
+    ('{"a":NaN,"b":-Infinity}'),
+    ('{"a":"true","b":"null"}');
+
+# on a JSON value, serened's json_extract and json_extract_string take a member name (docs/reference/sql/functions/json.md), so a path finds nothing there: n and ns are the counts of documents whose text has a value at the path
+foreach path,n,ns $.a,16,15 $.b,8,8 $.a.b,1,1 $.b.c,1,1 $[0],1,1 $[2],1,1 $[7],1,1 $.a[0],1,1 $.a[1],1,1 $.b.c[0].d,1,1 $."a\"b",1,1 $.日本,1,1 $.missing,0,0 $.a.a.a,1,1 $.tail,1,1 $[0][1],0,0 $,21,21
+
+query
+SELECT count(*) = ${n} FROM tricky WHERE json_extract(v, '${path}') IS DISTINCT FROM json_extract(v::JSON, '${path}')
+----
+t
+
+query
+SELECT count(*) = ${ns} FROM tricky WHERE json_extract_string(v, '${path}') IS DISTINCT FROM json_extract_string(v::JSON, '${path}')
+----
+t
+
+endloop
+
+# The list form must also match
+query
+SELECT count(*) FROM tricky WHERE json_extract(v, ['$.a', '$.b.c', '$[0]']) IS DISTINCT FROM json_extract(v::JSON, ['$.a', '$.b.c', '$[0]'])
+----
+0
+
+# Anchor a few absolute results on JSON typed inputs
+# on a JSON value, serened's -> and ->> take a member name, so a JSONPath finds nothing (docs/reference/sql/functions/json.md)
+query
+SELECT ('{ "user" : { "name" : "a\"b" } }'::JSON)->>'$.user.name'
+----
+NULL
+
+# as above
+query
+SELECT ('{"a":[10,20,30]}'::JSON)->'$.a[1]'
+----
+NULL
+
+query
+SELECT ('[1,2]'::JSON)->1
+----
+2
+
+# on a JSON value, serened's -> and ->> take a member name, so a JSONPath finds nothing (docs/reference/sql/functions/json.md)
+query
+SELECT ('1'::JSON)->'$'
+----
+NULL
+
+# as above
+query
+SELECT ('{"a":{"b":"]}"}}'::JSON)->>'$.a.b'
+----
+NULL
+
+# as above
+query
+SELECT ('{"a":[10,20,30]}'::JSON)->'$.a[#-1]'
+----
+NULL

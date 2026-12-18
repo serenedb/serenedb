@@ -24,6 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * so we block-wait for results in tests.
  */
 class R2dbcDriverTest {
+    // A round trip has taken over 5 s on asan runs, where the driver tests share one server: the test
+    // checks the values that come back, and the unit's own timeout catches a hang
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
 
     private static final String DRIVER_KEY = "java_r2dbc";
     private static ConnectionFactory factory;
@@ -53,7 +56,7 @@ class R2dbcDriverTest {
                     "SET search_path TO \"" + schema + "\", public, pg_catalog")
                     .execute()).flatMap(r -> Mono.from(r.getRowsUpdated())))
                 .then(Mono.from(c.close())))
-            .block(Duration.ofSeconds(10));
+            .block(READ_TIMEOUT);
     }
 
     @AfterAll
@@ -65,7 +68,7 @@ class R2dbcDriverTest {
                     "DROP SCHEMA IF EXISTS \"" + schema + "\" CASCADE").execute())
                     .flatMap(r -> Mono.from(r.getRowsUpdated()))
                     .then(Mono.from(c.close())))
-                .block(Duration.ofSeconds(5));
+                .block(READ_TIMEOUT);
         } catch (Exception ignore) {}
     }
 
@@ -75,7 +78,7 @@ class R2dbcDriverTest {
             .flatMap(c -> Mono.from(c.createStatement("SELECT 1 AS v").execute())
                 .flatMap(r -> Mono.from(r.map((row, meta) -> row.get("v", Integer.class))))
                 .doFinally(s -> Mono.from(c.close()).subscribe()))
-            .block(Duration.ofSeconds(10));
+            .block(READ_TIMEOUT);
         assertEquals(1, v);
     }
 
@@ -90,13 +93,13 @@ class R2dbcDriverTest {
     void roundtrip(int oid, String name, String protocol, int idx,
                    SpecLoader.Case c) throws Exception {
         Connection conn = Mono.from(factory.create())
-            .block(Duration.ofSeconds(10));
+            .block(READ_TIMEOUT);
         try {
             // Re-set search_path on this fresh connection
             Mono.from(conn.createStatement(
                 "SET search_path TO \"" + schema + "\", public, pg_catalog")
                 .execute()).flatMap(r -> Mono.from(r.getRowsUpdated()))
-                .block(Duration.ofSeconds(5));
+                .block(READ_TIMEOUT);
 
             String expected = serverText(conn, c.type().pgTypname(), c.sample());
             String actual = switch (c.protocol()) {
@@ -108,7 +111,7 @@ class R2dbcDriverTest {
                 "type=" + c.type().name() + " proto=" + c.protocol() +
                 " sample=" + c.sample());
         } finally {
-            Mono.from(conn.close()).block(Duration.ofSeconds(5));
+            Mono.from(conn.close()).block(READ_TIMEOUT);
         }
     }
 
@@ -120,7 +123,7 @@ class R2dbcDriverTest {
         java.util.Optional<String> opt = Mono.from(stmt.execute())
             .flatMap(r -> Mono.from(r.map((row, m) ->
                 java.util.Optional.<String>ofNullable(row.get("v", String.class)))))
-            .block(Duration.ofSeconds(5));
+            .block(READ_TIMEOUT);
         return opt == null ? null : opt.orElse(null);
     }
 
@@ -136,7 +139,7 @@ class R2dbcDriverTest {
         java.util.Optional<String> opt = Mono.from(conn.createStatement(sql).execute())
             .flatMap(r -> Mono.from(r.map((row, m) ->
                 java.util.Optional.<String>ofNullable(row.get("v", String.class)))))
-            .block(Duration.ofSeconds(5));
+            .block(READ_TIMEOUT);
         return opt == null ? null : opt.orElse(null);
     }
 
@@ -153,7 +156,7 @@ class R2dbcDriverTest {
         java.util.Optional<String> opt = Mono.from(stmt.execute())
             .flatMap(r -> Mono.from(r.map((row, m) ->
                 java.util.Optional.<String>ofNullable(row.get("v", String.class)))))
-            .block(Duration.ofSeconds(5));
+            .block(READ_TIMEOUT);
         return opt == null ? null : opt.orElse(null);
     }
 }

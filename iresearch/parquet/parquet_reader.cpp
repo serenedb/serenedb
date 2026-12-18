@@ -7,6 +7,7 @@
 #include <string.h>
 #include <vector>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
@@ -168,6 +169,7 @@ void ParquetLoggerPrefetchMetrics::GeneratePrefetchGroup(ThriftFileTransport &tr
 	}
 
 	// Issue one log group per ReadHead, on the order they were registered
+	irs::containers::ReserveMore(prefetch_groups, bucket_order.size());
 	for (auto &rh_ref : bucket_order) {
 		auto &bucket = buckets[rh_ref];
 		absl::c_sort(bucket);
@@ -1058,6 +1060,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 		ParquetColumnSchema result;
 		if (child_schemas.size() > 1 || (!is_list && !is_map && !is_repeated)) {
 			child_list_t<LogicalType> struct_types;
+			struct_types.reserve(child_schemas.size());
 			for (auto &child_schema : child_schemas) {
 				struct_types.emplace_back(std::make_pair(child_schema.name, child_schema.type));
 			}
@@ -1161,6 +1164,7 @@ MultiFileColumnDefinition ParquetReader::ParseColumnDefinition(const FileMetaDat
 	// the (childless) global GEOMETRY column, breaking trivial column mapping and disabling row group pruning for
 	// spatial predicates. Treat it as a leaf.
 	if (element.schema_type != ParquetColumnSchemaType::GEOMETRY) {
+		irs::containers::ReserveMore(result.children, element.children.size());
 		for (auto &child : element.children) {
 			result.children.push_back(ParseColumnDefinition(file_meta_data, child));
 		}
@@ -1183,6 +1187,7 @@ void ParquetReader::InitializeSchema(ClientContext &context) {
 		                            GetFileName());
 	}
 	root_schema = ParseSchema(context);
+	irs::containers::ReserveMore(columns, root_schema->children.size());
 	for (idx_t i = 0; i < root_schema->children.size(); i++) {
 		auto &element = root_schema->children[i];
 		columns.push_back(ParseColumnDefinition(*file_meta_data, element));
@@ -1789,6 +1794,7 @@ void ParquetReader::InitializeScan(ClientContext &context, ParquetReaderScanStat
 		if (!state.filter_order) {
 			state.adaptive_filter_cache.InitializeAdaptiveFilter(context, *this);
 		}
+		irs::containers::ReserveMore(state.scan_filters, filters->FilterCount());
 		for (auto &entry : *filters) {
 			const idx_t column = entry.GetIndex();
 			if (column >= state.column_scan_filters.size()) {
@@ -1824,6 +1830,7 @@ void ParquetReader::InitializeScan(ClientContext &context, ParquetReaderScanStat
 			D_ASSERT(!expression_column_indexes.empty());
 
 			std::vector<std::unique_ptr<ColumnReader>> child_readers;
+			child_readers.reserve(expression_column_indexes.size());
 			for (auto &id : expression_column_indexes) {
 				auto &schema = root_schema->children[id.GetPrimaryIndex()];
 				child_readers.push_back(CreateReaderRecursive(context, id, schema));
@@ -1946,6 +1953,7 @@ void ParquetReader::GetPartitionStats(const duckdb_parquet::FileMetaData &metada
                                       optional_ptr<ParquetColumnSchema> root_schema,
                                       optional_ptr<ParquetOptions> parquet_options) {
 	idx_t offset = 0;
+	irs::containers::ReserveMore(result, metadata.row_groups.size());
 	for (idx_t i = 0; i < metadata.row_groups.size(); i++) {
 		auto &row_group = metadata.row_groups[i];
 		PartitionStatistics partition_stats;

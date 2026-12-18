@@ -58,6 +58,7 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -216,9 +217,11 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
   }
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
     db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
-  for (auto& segment : irs::OpenSegmentList(
-         directory, {reinterpret_cast<const char*>(segments->bytes.data()),
-                     segments->bytes.size()})) {
+  auto opened = irs::OpenSegmentList(
+    directory, {reinterpret_cast<const char*>(segments->bytes.data()),
+                segments->bytes.size()});
+  irs::containers::ReserveMore(version.entries, opened.size());
+  for (auto& segment : opened) {
     version.entries.push_back(std::make_shared<const search::StoreEntry>(
       search::StoreEntry{.segment = std::move(segment)}));
   }

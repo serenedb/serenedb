@@ -149,7 +149,7 @@ void CollectKeys(const SegmentView& segment, std::map<doc_id_t, size_t>& out) {
     const auto value = terms->value();
     const std::string key{reinterpret_cast<const char*>(value.data()),
                           value.size()};
-    auto docs = ::tests::Docs(terms->postings(IndexFeatures::Freq));
+    auto docs = ::tests::Docs(*reader, terms->cookie(), IndexFeatures::Freq);
     ASSERT_TRUE(docs);
     size_t seen = 0;
     for (auto doc = docs->Next(); !doc_limits::eof(doc); doc = docs->Next()) {
@@ -199,7 +199,7 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
     has_previous = true;
     ++nterms;
 
-    auto docs = ::tests::Docs(terms->postings(field.features), field.features);
+    auto docs = ::tests::Docs(*reader, terms->cookie(), field.features);
     ASSERT_TRUE(docs);
     auto* positions = docs->Positions();
     ASSERT_EQ(want_pos, positions != nullptr) << "term=" << term;

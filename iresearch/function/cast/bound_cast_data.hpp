@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/nested_to_varchar_cast.hpp"
 
@@ -62,6 +63,8 @@ struct StructBoundCastData : public BoundCastData {
 	}
 	StructBoundCastData(std::vector<BoundCastInfo> child_casts, LogicalType target_p)
 	    : child_cast_info(std::move(child_casts)), target(std::move(target_p)) {
+		irs::containers::ReserveMore(source_indexes, child_cast_info.size());
+		irs::containers::ReserveMore(target_indexes, child_cast_info.size());
 		for (idx_t i = 0; i < child_cast_info.size(); i++) {
 			source_indexes.push_back(i);
 			target_indexes.push_back(i);
@@ -138,6 +141,7 @@ struct StructToMapBoundCastData : public BoundCastData {
 public:
 	std::unique_ptr<BoundCastData> Copy() const override {
 		std::vector<BoundCastInfo> copy_value_casts;
+		copy_value_casts.reserve(value_casts.size());
 		for (auto &value_cast : value_casts) {
 			copy_value_casts.push_back(value_cast.Copy());
 		}

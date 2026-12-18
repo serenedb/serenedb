@@ -47,6 +47,7 @@
 #include <iresearch/icu/icu-datefunc.hpp>
 #include <iresearch/icu/icu-zone-lut.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -1121,6 +1122,7 @@ void DchToChar(std::span<const DchNode> nodes, bool is_interval,
         break;
       case DchKey::kTzLower:
         RejectInterval(is_interval);
+        irs::containers::ReserveMore(out, tm.tzn.size());
         for (const char c : tm.tzn) {
           out.push_back(absl::ascii_tolower(c));
         }

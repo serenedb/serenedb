@@ -42,6 +42,7 @@
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs::detail {
 
@@ -83,7 +84,7 @@ bool CollectFills(std::span<const Term> terms,
                   std::span<const QueryBuilder::ptr> filters,
                   const TermReader* field, const SegmentView& segment,
                   std::vector<FillNode::ptr>& nodes) {
-  nodes.reserve(nodes.size() + terms.size() + filters.size());
+  irs::containers::ReserveMore(nodes, terms.size() + filters.size());
   const auto take = [&](FillNode::ptr node) {
     if (!node) {
       return false;

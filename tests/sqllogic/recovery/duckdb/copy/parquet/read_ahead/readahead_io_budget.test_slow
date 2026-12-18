@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -22,6 +21,10 @@ statement ok
 COPY (SELECT range AS i, md5(range::VARCHAR) AS s FROM range(50000)) TO '${__TEST_DIR__}/budget_gate_${i}.parquet' (FORMAT parquet, ROW_GROUP_SIZE 100000)
 
 endloop
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory'
 
 statement ok
 CALL enable_logging('ParquetPrefetch')

@@ -35,6 +35,7 @@
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -421,6 +422,7 @@ void Transactions::ReleaseVersions(
   duckdb::idx_t store, const SessionSlot& slot,
   std::span<const duckdb::transaction_t> snapshots) {
   absl::MutexLock lock{&_walk_mutex};
+  irs::containers::ReserveMore(_released, snapshots.size());
   for (const auto snapshot : snapshots) {
     _released.push_back({.store = store, .slot = &slot, .snapshot = snapshot});
   }
@@ -549,13 +551,14 @@ void Transactions::Collect(duckdb::transaction_t oldest) {
       _garbage.pop_front();
     }
   }
-  std::vector<std::shared_ptr<duckdb::AttachedDatabase>> databases;
+  std::vector<duckdb::DatabasePin> databases;
   std::vector<std::unique_ptr<duckdb::CatalogEntry>> freed;
   for (auto& garbage : ready) {
-    auto database = duckdb::AttachedDatabase::TryGetReference(garbage.database);
+    auto database = duckdb::AttachedDatabase::TryPin(garbage.database);
     if (!database) {
       continue;
     }
+    SDB_PARK_ONCE_ON_FAILURE("catalog_collect_pinned");
     if (auto older = garbage.set->Trim(*garbage.version)) {
       freed.push_back(std::move(older));
     }

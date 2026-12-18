@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Test SIMILAR TO statement
+
+# Test SIMILAR TO statement with expressions
+statement ok
+CREATE TABLE strings (s STRING, p STRING);
+
+statement ok
+INSERT INTO strings VALUES('aaa', 'a[a-z]a'), ('abab', 'ab%'), ('aaa', 'a[a-z]a'), ('aaa', '%b%');
+
+# serened's SIMILAR TO takes % as a wildcard, as PostgreSQL's does and DuckDB's test expects
+query
+SELECT s FROM strings WHERE s SIMILAR TO 'ab%'
+----
+abab
+
+# as above
+query rowsort
+SELECT s FROM strings WHERE 'aba' SIMILAR TO p
+----
+aaa
+aaa
+aaa
+abab
+
+# as above
+query rowsort
+SELECT s FROM strings WHERE s SIMILAR TO p
+----
+aaa
+aaa
+abab
+
+# as above
+query
+SELECT s FROM strings WHERE s NOT SIMILAR TO p
+----
+aaa

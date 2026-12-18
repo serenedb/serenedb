@@ -68,6 +68,7 @@
 #include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -1550,6 +1551,8 @@ constexpr std::string_view kDatabaseKind = "database";
 std::unique_ptr<duckdb::FunctionData> ExtensionUpdatePathsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
   std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
+  irs::containers::ReserveMore(names, 3);
+  irs::containers::ReserveMore(types, 3);
   for (const auto name : {"source", "target", "path"}) {
     names.emplace_back(name);
     types.emplace_back(duckdb::LogicalType::VARCHAR);

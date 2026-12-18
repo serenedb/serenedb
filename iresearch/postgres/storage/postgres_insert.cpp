@@ -258,6 +258,8 @@ PhysicalOperator &AddCastToPostgresTypes(ClientContext &context, PhysicalPlanGen
 
 	std::vector<LogicalType> postgres_types;
 	std::vector<std::unique_ptr<Expression>> select_list;
+	postgres_types.reserve(child_types.size());
+	select_list.reserve(child_types.size());
 	for (idx_t i = 0; i < child_types.size(); i++) {
 		auto &type = child_types[i];
 		std::unique_ptr<Expression> expr;

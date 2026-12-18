@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -28,6 +27,7 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
 # should both be non-zero, and sum up to ~1 GB
+# serened writes the table to its own storage, so the statement spills nothing to the temporary directory
 query
 SELECT
     system.peak_buffer_memory != 0,
@@ -35,7 +35,7 @@ SELECT
     round((system.peak_buffer_memory + system.peak_temp_dir_size) / 1e9),
 FROM metrics_output;
 ----
-t	t	1
+t	f	0
 
 # disabling should omit them from output
 statement ok

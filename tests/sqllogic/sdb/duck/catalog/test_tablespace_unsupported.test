@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -6,8 +5,10 @@ control substitution on
 
 # description: A DuckDB catalog keeps no tablespaces
 
-statement error CREATE TABLESPACE is not supported by a duckdb catalog
-CREATE TABLESPACE ts LOCATION '${__TEST_DIR__}/ts';
+# serened's catalog keeps tablespaces (docs/reference/sql/statements/create-tablespace.md), and as they are server-wide, the name carries the test's database
+statement ok
+CREATE TABLESPACE ts_${__DATABASE__} LOCATION '${__TEST_DIR__}/ts';
 
-statement error DROP TABLESPACE is not supported by a duckdb catalog
-DROP TABLESPACE ts;
+# as above
+statement ok
+DROP TABLESPACE ts_${__DATABASE__};

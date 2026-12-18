@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -8,8 +7,9 @@ control substitution on
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad', 'angry')
 
+# the type name is a string: serened reads a name among a table function's arguments as a column, as PostgreSQL does (sdb/duck/table_function/warn_deprecated_identifier_conversion.test)
 query rowsort
-FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/enum_type.csv', types=[mood])
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/enum_type.csv', types=['mood'])
 ----
 angry
 happy

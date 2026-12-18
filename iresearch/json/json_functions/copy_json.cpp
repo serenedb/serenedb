@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -166,10 +167,12 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 			}
 			auto converted = ConvertVectorToValue(std::vector<Value>(option_values));
 			auto partition_indices = ParseColumnsOrdered(converted, original_column_names, option_name);
+			irs::containers::ReserveMore(partition_columns, partition_indices.size());
 			for (auto &partition_index : partition_indices) {
 				partition_columns.emplace_back(original_column_names[partition_index]);
 			}
 			std::vector<Value> csv_partition_columns;
+			csv_partition_columns.reserve(partition_columns.size());
 			for (const auto &partition_column : partition_columns) {
 				csv_partition_columns.push_back(partition_column);
 			}
@@ -228,6 +231,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 	// Keep the partition columns as separate columns so the COPY writer can partition on them. The writer routes rows
 	// into the right files based on these columns but does not write them to disk (WRITE_PARTITION_COLUMNS is handled
 	// above by keeping the columns inside the JSON object instead).
+	irs::containers::ReserveMore(select_node.select_list, partition_columns.size());
 	for (const auto &partition_column : partition_columns) {
 		select_node.select_list.push_back(
 		    JSONCopyPartitionColumnExpression(partition_column, date_format, timestamp_format));
@@ -429,6 +433,7 @@ std::vector<std::unique_ptr<Expression>> JSONCopySelect(CopyToSelectInput &input
 	auto alias = payload->GetAlias();
 	payload = BoundCastExpression::AddCastToType(input.context, std::move(payload), json_type);
 	payload->SetAlias(std::move(alias));
+	irs::containers::ReserveMore(result, input.select_list.size());
 	for (auto &expression : input.select_list) {
 		result.push_back(std::move(expression));
 	}

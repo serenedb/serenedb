@@ -278,9 +278,9 @@ StoreDelta Added(duckdb::StorageVersion version) {
   StoreDelta delta;
   auto& added = delta.add.emplace_back();
   added.files.id = kSegment;
-  added.files.Add(irs::kSegFile, kSegment, 50);
-  added.files.Add(irs::kColFile, 3, 100);
-  added.files.Add(irs::kIdxFile, kSegment, 200);
+  added.files.Add(irs::kSegFile, kSegment, 50, {});
+  added.files.Add(irs::kColFile, 3, 100, "\"column-tag\"");
+  added.files.Add(irs::kIdxFile, kSegment, 200, {});
   added.rows = 5;
   added.version = version;
   return delta;

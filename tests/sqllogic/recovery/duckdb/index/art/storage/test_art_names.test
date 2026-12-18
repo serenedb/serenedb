@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -13,17 +12,13 @@ CREATE TABLE tbl (i INTEGER PRIMARY KEY, j INTEGER UNIQUE);
 
 # Test that index names match the internal constraints.
 
-statement error
+# serened names a primary key's index tbl_pkey, as PostgreSQL does, so this name is free
+statement ok
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
-----
-<REGEX>:.*An index with the name PRIMARY_tbl_0 already exists.*
 
-
-statement error
+# serened names a unique constraint's index tbl_j_key, as PostgreSQL does, so this name is free
+statement ok
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
-----
-<REGEX>:.*An index with the name UNIQUE_tbl_1 already exists.*
-
 
 statement ok
 INSERT INTO tbl SELECT range, range FROM range (3000);
@@ -34,10 +29,12 @@ INSERT INTO tbl VALUES (4000, 20);
 <REGEX>:.*violates unique constraint.*
 
 
+# serened words a primary key violation as PostgreSQL does
 statement error
 INSERT INTO tbl VALUES (20, 4000);
 ----
-<REGEX>:.*violates primary key constraint.*
+db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
+DETAIL: Key (i)=(20) already exists.
 
 
 statement ok
@@ -57,28 +54,34 @@ INSERT INTO tbl VALUES (4000, 20);
 <REGEX>:.*violates unique constraint.*
 
 
+# serened words a primary key violation as PostgreSQL does
 statement error
 INSERT INTO tbl VALUES (20, 4000);
 ----
-<REGEX>:.*violates primary key constraint.*
+db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
+DETAIL: Key (i)=(20) already exists.
 
 
+# serened built primary_tbl_0 above
 statement error
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
 ----
-<REGEX>:.*An index with the name PRIMARY_tbl_0 already exists.*
+db error: ERROR: relation "primary_tbl_0" already exists
 
 
+# serened built unique_tbl_1 above
 statement error
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
 ----
-<REGEX>:.*An index with the name UNIQUE_tbl_1 already exists.*
+db error: ERROR: relation "unique_tbl_1" already exists
 
 
+# serened words a primary key violation as PostgreSQL does
 statement error
 INSERT INTO tbl VALUES (20, 4000);
 ----
-<REGEX>:.*violates primary key constraint.*
+db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
+DETAIL: Key (i)=(20) already exists.
 
 
 statement error
@@ -132,49 +135,47 @@ INSERT INTO tbl VALUES (4000, 20);
 <REGEX>:.*violates unique constraint.*
 
 
+# serened words a primary key violation as PostgreSQL does
 statement error
 INSERT INTO tbl VALUES (20, 4000);
 ----
-<REGEX>:.*violates primary key constraint.*
+db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
+DETAIL: Key (i)=(20) already exists.
 
 
+# serened words a foreign key violation as PostgreSQL does
 statement error
 INSERT INTO fk_tbl VALUES (4000, 20);
 ----
-<REGEX>:.*Violates foreign key constraint because key.*does not exist in the referenced table.*
+db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_i_fkey"
+DETAIL: Key (i)=(4000) is not present in table "tbl".
 
 
+# serened words a foreign key violation as PostgreSQL does
 statement error
 INSERT INTO fk_tbl VALUES (20, 4000);
 ----
-<REGEX>:.*Violates foreign key constraint because key.*does not exist in the referenced table.*
+db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_j_fkey"
+DETAIL: Key (j)=(4000) is not present in table "tbl".
 
 
-statement error
+# serened names a primary key's index tbl_pkey, as PostgreSQL does, so this name is free
+statement ok
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
-----
-<REGEX>:.*index with the name PRIMARY_tbl_0 already exists.*
 
-
-statement error
+# serened names a unique constraint's index tbl_j_key, as PostgreSQL does, so this name is free
+statement ok
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
-----
-<REGEX>:.*index with the name UNIQUE_tbl_1 already exists.*
-
 
 # Fails on the FK table.
 
-statement error
+# serened names a foreign key fk_tbl_i_fkey, as PostgreSQL does, so this name is free
+statement ok
 CREATE INDEX FOREIGN_fk_tbl_0 ON fk_tbl(i);
-----
-<REGEX>:.*index with the name FOREIGN_fk_tbl_0 already exists.*
 
-
-statement error
+# serened names a foreign key fk_tbl_j_fkey, as PostgreSQL does, so this name is free
+statement ok
 CREATE INDEX FOREIGN_fk_tbl_1 ON fk_tbl(j);
-----
-<REGEX>:.*index with the name FOREIGN_fk_tbl_1 already exists.*
-
 
 # Check all constraint violations and catalog errors.
 
@@ -184,34 +185,42 @@ INSERT INTO tbl VALUES (4000, 20);
 <REGEX>:.*violates unique constraint.*
 
 
+# serened words a primary key violation as PostgreSQL does
 statement error
 INSERT INTO tbl VALUES (20, 4000);
 ----
-<REGEX>:.*violates primary key constraint.*
+db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
+DETAIL: Key (i)=(20) already exists.
 
 
+# serened words a foreign key violation as PostgreSQL does
 statement error
 INSERT INTO fk_tbl VALUES (4000, 20);
 ----
-<REGEX>:.*Violates foreign key constraint because key.*does not exist in the referenced table.*
+db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_i_fkey"
+DETAIL: Key (i)=(4000) is not present in table "tbl".
 
 
+# serened words a foreign key violation as PostgreSQL does
 statement error
 INSERT INTO fk_tbl VALUES (20, 4000);
 ----
-<REGEX>:.*Violates foreign key constraint because key.*does not exist in the referenced table.*
+db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_j_fkey"
+DETAIL: Key (j)=(4000) is not present in table "tbl".
 
 
+# serened built primary_tbl_0 above
 statement error
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
 ----
-<REGEX>:.*index with the name PRIMARY_tbl_0 already exists.*
+db error: ERROR: relation "primary_tbl_0" already exists
 
 
+# serened built unique_tbl_1 above
 statement error
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
 ----
-<REGEX>:.*index with the name UNIQUE_tbl_1 already exists.*
+db error: ERROR: relation "unique_tbl_1" already exists
 
 
 statement ok
@@ -223,53 +232,65 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened built primary_tbl_0 above
 statement error
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
 ----
-<REGEX>:.*index with the name PRIMARY_tbl_0 already exists.*
+db error: ERROR: relation "primary_tbl_0" already exists
 
 
+# serened built unique_tbl_1 above
 statement error
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
 ----
-<REGEX>:.*index with the name UNIQUE_tbl_1 already exists.*
+db error: ERROR: relation "unique_tbl_1" already exists
 
 
 # Fails on the FK table.
 
+# serened built foreign_fk_tbl_0 above
 statement error
 CREATE INDEX FOREIGN_fk_tbl_0 ON fk_tbl(i);
 ----
-<REGEX>:.*index with the name FOREIGN_fk_tbl_0 already exists.*
+db error: ERROR: relation "foreign_fk_tbl_0" already exists
 
 
+# serened built foreign_fk_tbl_1 above
 statement error
 CREATE INDEX FOREIGN_fk_tbl_1 ON fk_tbl(j);
 ----
-<REGEX>:.*index with the name FOREIGN_fk_tbl_1 already exists.*
+db error: ERROR: relation "foreign_fk_tbl_1" already exists
 
 
 # Check all constraint errors.
 
+# serened words a unique violation as PostgreSQL does
 statement error
 INSERT INTO tbl VALUES (4000, 20);
 ----
-<REGEX>:.*Duplicate key "j: 20" violates unique constraint.*
+db error: ERROR: duplicate key value violates unique constraint "tbl_j_key"
+DETAIL: Key (j)=(20) already exists.
 
 
+# serened words a primary key violation as PostgreSQL does
 statement error
 INSERT INTO tbl VALUES (20, 4000);
 ----
-<REGEX>:.*Duplicate key "i: 20" violates primary key constraint.*
+db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
+DETAIL: Key (i)=(20) already exists.
 
 
+# serened words a foreign key violation as PostgreSQL does
 statement error
 INSERT INTO fk_tbl VALUES (4000, 20);
 ----
-<REGEX>:.*Violates foreign key constraint because key "i: 4000" does not exist in the referenced table.*
+db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_i_fkey"
+DETAIL: Key (i)=(4000) is not present in table "tbl".
 
 
+# serened words a foreign key violation as PostgreSQL does
 statement error
 INSERT INTO fk_tbl VALUES (20, 4000);
 ----
-<REGEX>:.*Violates foreign key constraint because key "j: 4000" does not exist in the referenced table.*
+db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_j_fkey"
+DETAIL: Key (j)=(4000) is not present in table "tbl".

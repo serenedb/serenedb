@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/generate_sparse_ngrams
+    - /docs/sql/statements/create_text_search_dictionary/sparse-ngram
 title: "generate_sparse_ngrams"
 description: "Index code, logs and URLs for substring search with sparse variable-length n-grams, then find any fragment with ts_all and confirm matches with LIKE."
 split: headings

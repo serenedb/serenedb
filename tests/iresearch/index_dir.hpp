@@ -70,6 +70,7 @@ struct IndexOptions {
       .scorer = scorer,
       .field_options = fields.get(),
       .workers = workers,
+      .sort = sort.get(),
     };
   }
 
@@ -77,6 +78,7 @@ struct IndexOptions {
   const irs::Workers* workers = nullptr;
   std::shared_ptr<const irs::IndexFieldOptions> fields = FieldOptions();
   irs::SegmentLimits limits;
+  std::shared_ptr<const std::vector<irs::SortKey>> sort;
 };
 
 irs::WrittenSegment MakeSegment(
@@ -227,7 +229,7 @@ class WriteScratch {
 
  private:
   IndexDir _dir;
-  irs::format_utils::LazyOutput _out{irs::kColFile};
+  irs::ColFileWriter _file;
   irs::WriteContext _ctx;
 };
 

@@ -6,25 +6,23 @@ if [ $# -ne 1 ]; then
 fi
 MODE=$1
 source "$(dirname "$0")/lib.sh"
-read -ra forward <<<"${HB_SIDES:-main_duck main_search branch}"
-backward=()
-for side in "${forward[@]}"; do
-	rm -f "$HB_RESULTS/$side.$MODE/small.tsv"
-	backward=("$side" "${backward[@]}")
+for side in main branch; do
+	rm -f "$(out_dir "$side" "$MODE")/small.tsv"
 done
+read -ra readers_kinds <<<"${HB_SMALL_READERS:-none column index}"
+read -ra pks <<<"${HB_SMALL_PKS:-pk nopk}"
+read -ra ops <<<"${HB_SMALL_OPS:-insert update delete upsert replace merge}"
 n=0
-for readers in none column index; do
-	for pk in pk nopk; do
-		if [ "$pk" = pk ]; then
-			ops=(insert update delete upsert replace merge)
-		else
-			ops=(insert update delete merge)
-		fi
+for readers in "${readers_kinds[@]}"; do
+	for pk in "${pks[@]}"; do
 		for op in "${ops[@]}"; do
+			if [ "$pk" = nopk ] && { [ "$op" = upsert ] || [ "$op" = replace ]; }; then
+				continue
+			fi
 			if [ $((n % 2)) -eq 0 ]; then
-				order=("${forward[@]}")
+				order=(main branch)
 			else
-				order=("${backward[@]}")
+				order=(branch main)
 			fi
 			n=$((n + 1))
 			for side in "${order[@]}"; do

@@ -1,4 +1,6 @@
 ---
+redirect_from:
+    - /docs/what-makes-serenedb-different
 title: What is SereneDB
 description: "Learn what SereneDB is for, what it guarantees and where its limits are."
 sidebar_position: 1

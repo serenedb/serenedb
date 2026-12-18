@@ -18,6 +18,7 @@ target_sources(
         http/es/common.cpp
         http/es/dsl.cpp
         http/es/handlers.cpp
+        http/es/update.cpp
         http/mcp/handlers.cpp
         http/compression.cpp
         http/codecs/codec.cpp

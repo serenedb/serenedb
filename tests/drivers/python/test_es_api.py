@@ -755,6 +755,80 @@ def test_es9_auto_create(client, fresh_indices):
     assert client.count(index=name)["count"] == 3
 
 
+@pytest.mark.parametrize("as_bulk", [True, False], ids=["bulk", "single"])
+def test_es9_update_sequence(client, index, as_bulk):
+    def update(**request):
+        if as_bulk:
+            response = client.bulk(index=index, refresh=True, operations=[
+                {"update": {"_id": "article"}}, request])
+            assert response["errors"] is False, response
+            return response["items"][0]["update"]["result"]
+        return client.update(index=index, id="article", refresh=True, **request)["result"]
+
+    doc = {"title": "Original", "year": 2024, "author": "Ann"}
+    assert update(doc=doc, doc_as_upsert=True) == "created"
+    assert update(doc={"year": 2024}) == "noop"
+    assert update(doc={"year": 2024}, detect_noop=False) == "updated"
+    assert update(doc={"year": 2026, "author": None, "extra": "Added"}) == "updated"
+    assert client.get(index=index, id="article")["_source"] == {
+        "title": "Original", "year": 2026, "author": None, "extra": "Added"}
+    assert client.count(index=index, query={"match": {"extra": "added"}})["count"] == 1
+    assert update(doc={"title": "Revised"}, upsert={"title": "Not used"}) == "updated"
+    assert client.count(index=index, query={"match": {"title": "original"}})["count"] == 0
+    assert client.count(index=index, query={"match": {"title": "revised"}})["count"] == 1
+
+
+def test_es9_update_missing(client, fresh_indices):
+    from elasticsearch import NotFoundError
+
+    name = fresh_indices("updates")
+    with pytest.raises(NotFoundError) as exc:
+        client.update(index=name, id="missing", doc={"priority": 1})
+    assert exc.value.body["error"]["type"] == "document_missing_exception"
+    assert client.indices.exists(index=name)
+    assert client.update(index=name, id="a", doc={"priority": 2},
+                         upsert={"priority": 1})["result"] == "created"
+    assert client.get(index=name, id="a")["_source"] == {"priority": 1}
+    another = fresh_indices("new_upsert")
+    assert client.update(index=another, id="b", doc={"title": "First"},
+                         doc_as_upsert=True)["result"] == "created"
+    assert client.get(index=another, id="b")["_source"] == {"title": "First"}
+
+
+def test_es9_mixed_updates(client, index):
+    reply = client.bulk(index=index, refresh=True, operations=[
+        {"index": {"_id": "a"}}, {"title": "A", "year": 2024},
+        {"update": {"_id": "a"}}, {"doc": {"year": 2025}},
+        {"update": {"_id": "b"}}, {"doc": {"year": 1}},
+        {"update": {"_id": "c"}}, {"doc": {"year": 2}, "doc_as_upsert": True},
+        {"update": {"_id": "d"}}, {"doc": {}, "upsert": {"year": 3}},
+        {"update": {"_id": "a"}}, {"doc": {"year": "wrong"}},
+        {"update": {"_id": "c"}}, {"doc": {"year": 2}},
+        {"delete": {"_id": "d"}},
+        {"update": {"_id": "d"}}, {"doc": {"title": "D"}, "doc_as_upsert": True}])
+    assert reply["errors"] is True
+    rows = [next(iter(row.values())) for row in reply["items"]]
+    assert [(r["status"], r.get("result") or r["error"]["type"]) for r in rows] == [
+        (201, "created"), (200, "updated"), (404, "document_missing_exception"),
+        (201, "created"), (201, "created"), (400, "document_parsing_exception"),
+        (200, "noop"), (200, "deleted"), (201, "created")]
+    docs = client.mget(index=index, ids=["a", "b", "c", "d"])["docs"]
+    assert [doc.get("_source") for doc in docs] == [
+        {"title": "A", "year": 2025}, None, {"year": 2}, {"title": "D"}]
+
+
+def test_es9_update_siblings(client, index):
+    size = 2600
+    assert helpers.bulk(client, ({"_index": index, "_id": str(i),
+                                  "title": f"book {i}", "year": i} for i in range(size)))[0] == size
+    actions = ({"_index": index, "_op_type": "update", "_id": str(i),
+                "doc": {"year": i + 10}} for i in reversed(range(size)))
+    assert helpers.bulk(client, actions, chunk_size=size, refresh=True)[0] == size
+    docs = client.mget(index=index, ids=[str(i) for i in range(size)])["docs"]
+    assert [doc["_source"] for doc in docs] == [
+        {"title": f"book {i}", "year": i + 10} for i in range(size)]
+
+
 def test_bulk_partial_conflicts(conn, index):
     status, body = _bulk(conn, index,
                          '\n{"index":{"_id":"x"}}\r\n{"year":1}\r\n'

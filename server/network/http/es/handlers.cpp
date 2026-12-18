@@ -36,9 +36,11 @@
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/operator_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/parsed_data/transaction_info.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/statement/delete_statement.hpp>
 #include <iresearch/parser/statement/insert_statement.hpp>
+#include <iresearch/parser/statement/transaction_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/pg/types/float.hpp>
@@ -59,6 +61,7 @@
 #include "network/http/common.h"
 #include "network/http/es/common.h"
 #include "network/http/es/dsl.h"
+#include "network/http/es/update.h"
 #include "network/http/handler.h"
 #include "network/http/prepared_source.h"
 #include "network/http/result_texts.h"
@@ -189,6 +192,26 @@ void FailGroup(WriteGroup items, const duckdb::ErrorData& error) {
   }
 }
 
+bool RefreshMapping(RequestContext& ctx, WriteGroup items, const EsBulkInput& input) {
+  const auto index = items.front()->index;
+  try {
+    connector::EnsureEsMapping(*ctx.Connection().context, index, input);
+  } catch (const std::exception& ex) {
+    duckdb::ErrorData error{ex};
+    const auto failure = irs::pg::ToSqlError(error).errcode;
+    if (failure != ERRCODE_DUPLICATE_TABLE &&
+        failure != ERRCODE_DUPLICATE_COLUMN &&
+        failure != ERRCODE_T_R_SERIALIZATION_FAILURE) {
+      FailGroup(items, error);
+      return false;
+    }
+  }
+  ctx.PreparedSlot(PreparedSlotId::EsBulk).EraseIf([&](std::string_view key) {
+    return key.substr(key.find(':') + 1) == index;
+  });
+  return true;
+}
+
 yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
                             const char* limit, size_t bytes) {
   auto result =
@@ -200,22 +223,9 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
         code != ERRCODE_T_R_SERIALIZATION_FAILURE) {
       break;
     }
-    try {
-      connector::EnsureEsMapping(*ctx.Connection().context,
-                                 {items, limit, bytes});
-    } catch (const std::exception& ex) {
-      duckdb::ErrorData error{ex};
-      const auto failure = irs::pg::ToSqlError(error).errcode;
-      if (failure != ERRCODE_DUPLICATE_TABLE &&
-          failure != ERRCODE_DUPLICATE_COLUMN &&
-          failure != ERRCODE_T_R_SERIALIZATION_FAILURE) {
-        FailGroup(items, error);
-        co_return {};
-      }
+    if (!RefreshMapping(ctx, items, {items, limit, bytes})) {
+      co_return {};
     }
-    ctx.PreparedSlot(PreparedSlotId::EsBulk).EraseIf([&](std::string_view key) {
-      return key.substr(key.find(':') + 1) == items.front()->index;
-    });
     result = co_await RunInsert(ctx, items, limit, bytes, InsertMode::Insert);
   }
   if (!result->HasError()) {
@@ -266,10 +276,7 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
   co_return {};
 }
 
-yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
-  auto stmt = std::make_unique<duckdb::DeleteStatement>();
-  auto node = std::make_unique<duckdb::DeleteQueryNode>();
-  node->table = Target(items.front()->index);
+auto MatchIds(WriteGroup items) {
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
   args.reserve(items.size() + 1);
   args.emplace_back(IdColumn());
@@ -277,8 +284,15 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
     args.emplace_back(
       duckdb::ConstantExpression::String(std::string{item->id}));
   }
-  node->condition = std::make_unique<duckdb::OperatorExpression>(
+  return std::make_unique<duckdb::OperatorExpression>(
     duckdb::ExpressionType::COMPARE_IN, std::move(args));
+}
+
+yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
+  auto stmt = std::make_unique<duckdb::DeleteStatement>();
+  auto node = std::make_unique<duckdb::DeleteQueryNode>();
+  node->table = Target(items.front()->index);
+  node->condition = MatchIds(items);
   node->returning_list.emplace_back(IdColumn());
   stmt->node = std::move(node);
   auto result = co_await ctx.RunStatement(std::move(stmt));
@@ -299,10 +313,76 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
   co_return {};
 }
 
+auto Transaction(duckdb::TransactionType type) {
+  return std::make_unique<duckdb::TransactionStatement>(
+    std::make_unique<duckdb::TransactionInfo>(type));
+}
+
+auto LoadSources(WriteGroup items) {
+  auto node = std::make_unique<duckdb::SelectNode>();
+  node->select_list.emplace_back(IdColumn());
+  node->select_list.emplace_back(std::make_unique<duckdb::ColumnRefExpression>(
+    duckdb::Identifier{"_source"}));
+  node->from_table = Target(items.front()->index);
+  node->where_clause = MatchIds(items);
+  auto stmt = std::make_unique<duckdb::SelectStatement>();
+  stmt->node = std::move(node);
+  return stmt;
+}
+
+yaclib::Task<> ApplyUpdates(RequestContext& ctx, WriteGroup items) {
+  using enum duckdb::TransactionType;
+  for (size_t attempt = 0;; ++attempt) {
+    auto result = co_await ctx.RunStatement(Transaction(BEGIN_TRANSACTION));
+    if (result->HasError()) {
+      FailGroup(items, result->GetErrorObject());
+      co_return {};
+    }
+    std::optional<UpdateBatch> batch;
+    try {
+      result = co_await ctx.RunStatement(LoadSources(items));
+      if (!result->HasError()) {
+        batch.emplace(*result, items);
+        const auto input = batch->Input();
+        if (!input.items.empty()) {
+          result = co_await RunInsert(ctx, input.items, input.limit, input.bytes,
+                                      InsertMode::Replace);
+        }
+      }
+    } catch (const std::exception& ex) {
+      result = std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+    }
+    if (!result->HasError()) {
+      auto committed = co_await ctx.RunStatement(Transaction(COMMIT));
+      if (committed->HasError()) {
+        FailGroup(items, committed->GetErrorObject());
+      }
+      co_return {};
+    }
+    auto rollback = co_await ctx.RunStatement(Transaction(ROLLBACK));
+    if (rollback->HasError()) {
+      FailGroup(items, rollback->GetErrorObject());
+      co_return {};
+    }
+    const auto& error = result->GetErrorObject();
+    const auto code = irs::pg::ToSqlError(error).errcode;
+    if (attempt >= 3 || (code != ERRCODE_UNDEFINED_TABLE &&
+                         code != ERRCODE_UNDEFINED_SCHEMA &&
+                         code != ERRCODE_UNDEFINED_COLUMN)) {
+      FailGroup(items, error);
+      co_return {};
+    }
+    if (!RefreshMapping(ctx, items, batch ? batch->Input() : EsBulkInput{})) {
+      co_return {};
+    }
+  }
+}
+
 struct PendingWrites {
   std::vector<EsBulkItem*> inserts;
   std::vector<EsBulkItem*> creates;
   std::vector<EsBulkItem*> deletes;
+  std::vector<EsBulkItem*> updates;
   irs::containers::FlatHashSet<std::string_view> ids;
   size_t bytes = 0;
 
@@ -321,6 +401,13 @@ struct PendingWrites {
       remaining = remaining.subspan(count);
     }
     deletes.clear();
+    remaining = updates;
+    while (!remaining.empty()) {
+      const auto count = std::min<size_t>(remaining.size(), STANDARD_VECTOR_SIZE);
+      co_await ApplyUpdates(ctx, remaining.first(count));
+      remaining = remaining.subspan(count);
+    }
+    updates.clear();
     ids.clear();
     bytes = 0;
     co_return {};
@@ -361,6 +448,9 @@ yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsBulkItem> items,
       case EsAction::Delete:
         group.deletes.push_back(&item);
         break;
+      case EsAction::Update:
+        group.updates.push_back(&item);
+        break;
     }
   }
   co_await first.Flush(ctx, limit);
@@ -378,6 +468,8 @@ std::string_view BulkOp(EsAction action) {
       return "create";
     case EsAction::Delete:
       return "delete";
+    case EsAction::Update:
+      return "update";
   }
   SDB_UNREACHABLE();
 }
@@ -409,6 +501,9 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
         break;
       case EsResult::Updated:
         sb.AppendRaw(R"("updated")");
+        break;
+      case EsResult::Noop:
+        sb.AppendRaw(R"("noop")");
         break;
       case EsResult::Deleted:
         sb.AppendRaw(R"("deleted")");
@@ -526,6 +621,8 @@ class DocHandler final : public HttpHandler {
     EsBulkItem* ptr = &item;
     if (item.action == EsAction::Delete) {
       co_await ApplyDeletes(ctx, {&ptr, 1});
+    } else if (item.action == EsAction::Update) {
+      co_await ApplyUpdates(ctx, {&ptr, 1});
     } else {
       co_await ApplyInserts(ctx, {&ptr, 1}, padded.data() + padded.size(),
                             body.size());
@@ -1891,6 +1988,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<DocHandler>(EsAction::Create);
     case Endpoint::DeleteDoc:
       return std::make_unique<DocHandler>(EsAction::Delete);
+    case Endpoint::UpdateDoc:
+      return std::make_unique<DocHandler>(EsAction::Update);
     case Endpoint::GetDoc:
       return std::make_unique<GetDocHandler>();
     case Endpoint::ExistsDoc:

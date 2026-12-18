@@ -64,12 +64,14 @@ enum class EsAction : uint8_t {
   Index,
   Create,
   Delete,
+  Update,
 };
 enum class EsResult : uint8_t {
   Created,
   Updated,
   Deleted,
   NotFound,
+  Noop,
 };
 
 struct EsBulkItem {
@@ -96,7 +98,8 @@ struct EsBulkInput {
   size_t bytes = 0;
 };
 
-void EnsureEsMapping(duckdb::ClientContext& context, const EsBulkInput& input);
+void EnsureEsMapping(duckdb::ClientContext& context, std::string_view index,
+                     const EsBulkInput& input = {});
 
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);
 std::string GenerateEsDocId();

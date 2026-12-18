@@ -1,0 +1,201 @@
+control substitution on
+
+# ATTACH ... (TYPE adbc) over the SQLite ADBC driver: the catalog, reads that
+# ask only for the columns the plan needs, INSERT, CREATE TABLE, CREATE TABLE
+# AS, DROP TABLE, the cache of table columns and what is not supported.
+
+query
+SELECT * FROM adbc_execute('file:${__TEST_DIR__}/${__DATABASE__}_attach.sqlite',
+                           'CREATE TABLE games (id INTEGER, name TEXT, price REAL)',
+                           driver := '${ADBC_SQLITE_DRIVER}');
+----
+Success
+t
+
+query
+SELECT * FROM adbc_execute('file:${__TEST_DIR__}/${__DATABASE__}_attach.sqlite',
+                           'INSERT INTO games VALUES (1, ''Monopoly'', 19.99), (2, ''Scrabble'', 17.99), (3, NULL, NULL)',
+                           driver := '${ADBC_SQLITE_DRIVER}');
+----
+Success
+t
+
+statement ok
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_attach.sqlite' AS g_${__DATABASE__} (TYPE adbc, DRIVER '${ADBC_SQLITE_DRIVER}');
+
+query
+SELECT * FROM g_${__DATABASE__}.games ORDER BY id;
+----
+id	name	price
+1	Monopoly	19.99
+2	Scrabble	17.99
+3	NULL	NULL
+
+query
+SELECT name FROM g_${__DATABASE__}.main.games WHERE id = 2;
+----
+name
+Scrabble
+
+query
+SELECT count(*) FROM g_${__DATABASE__}.games;
+----
+count
+3
+
+query
+SELECT g.name, v.label
+FROM g_${__DATABASE__}.games AS g
+JOIN (VALUES (1, 'one'), (3, 'three')) AS v(id, label) USING (id)
+ORDER BY g.id;
+----
+name	label
+Monopoly	one
+NULL	three
+
+statement ok
+INSERT INTO g_${__DATABASE__}.games VALUES (4, 'Risk', 29.99);
+
+statement ok
+INSERT INTO g_${__DATABASE__}.games SELECT i, 'game ' || i, i FROM generate_series(1001, 200000) AS t(i);
+
+query
+SELECT count(*), min(id), max(id), sum(price) FROM g_${__DATABASE__}.games;
+----
+count	min	max	sum
+199004	1	200000	19999599567.97
+
+query
+SELECT id, name, price FROM g_${__DATABASE__}.games WHERE id IN (4, 150000) ORDER BY id;
+----
+id	name	price
+4	Risk	29.99
+150000	game 150000	150000
+
+statement ok
+CREATE TABLE g_${__DATABASE__}.cheap AS SELECT id, name FROM g_${__DATABASE__}.games WHERE price < 18;
+
+query
+SELECT * FROM g_${__DATABASE__}.cheap ORDER BY id;
+----
+id	name
+2	Scrabble
+
+statement ok
+CREATE TABLE g_${__DATABASE__}.spare AS SELECT id, name FROM g_${__DATABASE__}.games WHERE id < 0;
+
+query
+SELECT count(*) FROM g_${__DATABASE__}.spare;
+----
+count
+0
+
+statement ok
+CREATE TABLE g_${__DATABASE__}.typed (i BIGINT, d DOUBLE, s VARCHAR, b BLOB);
+
+statement ok
+INSERT INTO g_${__DATABASE__}.typed VALUES (1, 1.5, 'text', '\x00ff'), (NULL, NULL, NULL, NULL);
+
+
+query
+SELECT * FROM g_${__DATABASE__}.typed ORDER BY i NULLS LAST;
+----
+i	d	s	b
+1	1.5	text	\\x00ff
+NULL	NULL	NULL	NULL
+
+statement ok
+CREATE TABLE IF NOT EXISTS g_${__DATABASE__}.typed (i BIGINT);
+
+statement error
+CREATE TABLE g_${__DATABASE__}.typed (i BIGINT);
+----
+db error: ERROR: Table with name "typed" already exists
+
+
+statement error
+SELECT * FROM g_${__DATABASE__}.missing;
+----
+db error: ERROR: Table with name missing does not exist!
+Did you mean "information_schema.sql_sizing or temp.information_schema.sql_sizing"?
+
+
+statement error
+SELECT * FROM g_${__DATABASE__}.no_such_schema.games;
+----
+db error: ERROR: Table with name "no_such_schema.games" does not exist because schema "no_such_schema" does not exist.
+
+
+statement ok
+DROP TABLE g_${__DATABASE__}.cheap;
+
+statement error
+SELECT * FROM g_${__DATABASE__}.cheap;
+----
+db error: ERROR: Table with name cheap does not exist!
+Did you mean "information_schema.schemata or temp.information_schema.schemata"?
+
+
+# The columns of a table are read once: a column the other database adds is
+# seen after adbc_clear_cache().
+
+query
+SELECT * FROM adbc_execute('file:${__TEST_DIR__}/${__DATABASE__}_attach.sqlite',
+                           'ALTER TABLE spare ADD COLUMN extra TEXT',
+                           driver := '${ADBC_SQLITE_DRIVER}');
+----
+Success
+t
+
+
+statement error
+SELECT extra FROM g_${__DATABASE__}.spare;
+----
+db error: ERROR: Referenced column "extra" not found in FROM clause!
+Candidate bindings: "id"
+
+
+query
+SELECT * FROM adbc_clear_cache();
+----
+Success
+t
+
+query
+SELECT id, name, extra FROM g_${__DATABASE__}.spare;
+----
+id	name	extra
+
+
+statement error
+UPDATE g_${__DATABASE__}.games SET name = 'x';
+----
+db error: ERROR: Can only update base table
+
+
+statement error
+DELETE FROM g_${__DATABASE__}.games;
+----
+db error: ERROR: Can only delete from base table
+
+
+statement error
+INSERT INTO g_${__DATABASE__}.games VALUES (5, 'Clue', 9.99) RETURNING id;
+----
+db error: ERROR: RETURNING is not supported for an insert into an ADBC table
+
+
+statement error
+CREATE SCHEMA g_${__DATABASE__}.s;
+----
+db error: ERROR: CREATE SCHEMA is not supported in an ADBC database
+
+
+statement error
+ATTACH ':memory:' AS bad_${__DATABASE__} (TYPE adbc, DRIVER '${ADBC_SQLITE_DRIVER}', DELIMITER '"');
+----
+db error: ERROR: DELIMITER takes the two characters the database quotes names with, such as "" or []
+
+
+statement ok
+DETACH g_${__DATABASE__};

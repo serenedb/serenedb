@@ -9,6 +9,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### Apache-2.0
 
 * [Abseil](https://abseil.io): `third_party/abseil-cpp/LICENSE`
+* [Apache Arrow ADBC](https://arrow.apache.org/adbc): `iresearch/adbc/LICENSE`
 * [Apache Parquet](https://parquet.apache.org): `third_party/parquet/LICENSE`
 * [FastPFor](https://github.com/lemire/FastPFor): `third_party/fastpforlib/LICENSE`
 * [Google Benchmark](https://github.com/google/benchmark): `third_party/benchmark/LICENSE`

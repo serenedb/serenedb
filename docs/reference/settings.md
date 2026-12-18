@@ -779,6 +779,7 @@ Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [Click
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
+| `adbc_connection_pool_size` | The connections an attached [ADBC](../integrations/databases/adbc.md) database keeps open between statements. | `UBIGINT` | `SESSION` | `superuser` | `8` |
 | `ch_binary_as_blob` | Reads ClickHouse `String` and `FixedString` columns as `BLOB`. Off, they are read as `VARCHAR`. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `ch_experimental_filter_pushdown` | Sends filters to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `ch_order_pushdown` | Sends `ORDER BY` and `LIMIT` to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |

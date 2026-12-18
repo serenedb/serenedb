@@ -28,6 +28,7 @@ struct ReplacementScanInput;
 enum class CollationType;
 enum class GetSQLValueFunctionReturnType;
 
+void RegisterAdbcScanner(BuiltinFunctions &loader);
 void RegisterArrow(BuiltinFunctions &loader);
 void RegisterAutocomplete(BuiltinFunctions &loader);
 void RegisterAvro(BuiltinFunctions &loader);
@@ -85,6 +86,7 @@ IndexType &InvertedIndexType();
 
 StorageExtension &PostgresStorage();
 StorageExtension &IcebergStorage();
+StorageExtension &AdbcStorage();
 StorageExtension &ClickHouseStorage();
 StorageExtension &SereneDBStorage();
 

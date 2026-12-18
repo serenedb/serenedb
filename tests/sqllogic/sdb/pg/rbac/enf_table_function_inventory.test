@@ -6,6 +6,9 @@ ST_GeneratePoints
 ST_ReadOSM
 ST_ReadSHP
 aclexplode
+adbc_clear_cache
+adbc_execute
+adbc_load_driver
 arrow_kv_metadata
 arrow_scan
 arrow_scan_dumb
@@ -114,6 +117,7 @@ query
 query_table
 range
 range_st
+read_adbc
 read_arrow
 read_avro
 read_binary
@@ -167,6 +171,7 @@ sdb_indexes
 sdb_job_runs
 sdb_jobs
 sdb_keywords
+sdb_loaded_drivers
 sdb_log_contexts
 sdb_logs
 sdb_memory

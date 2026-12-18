@@ -21,6 +21,13 @@
       "files": ["iresearch/formats/column/codecs/numeric/LICENSE.alp"]
     },
     {
+      "name": "Apache Arrow ADBC",
+      "url": "https://arrow.apache.org/adbc",
+      "license": "Apache-2.0",
+      "files": ["iresearch/adbc/LICENSE"],
+      "paths": ["iresearch/adbc"]
+    },
+    {
       "name": "Apache Parquet",
       "url": "https://parquet.apache.org",
       "license": "Apache-2.0",

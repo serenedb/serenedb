@@ -30,6 +30,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/utils/driver_loader.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -227,6 +228,49 @@ void DeferredCatalogExecute(duckdb::ClientContext& context,
   output.SetCardinalityUnsafe(1);
 }
 
+std::unique_ptr<duckdb::FunctionData> LoadedDriversBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  names.emplace_back("driver_name");
+  return_types.emplace_back(duckdb::LogicalType::VARCHAR);
+  names.emplace_back("path");
+  return_types.emplace_back(duckdb::LogicalType::VARCHAR);
+  names.emplace_back("version");
+  return_types.emplace_back(duckdb::LogicalType::VARCHAR);
+  names.emplace_back("initialized");
+  return_types.emplace_back(duckdb::LogicalType::BOOLEAN);
+  return std::make_unique<duckdb::TableFunctionData>();
+}
+
+struct LoadedDriversState final : duckdb::GlobalTableFunctionState {
+  std::vector<irs::DriverStatus> rows = irs::LoadedDrivers();
+  size_t offset = 0;
+
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+    duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
+    return std::make_unique<LoadedDriversState>();
+  }
+};
+
+void LoadedDriversExecute(duckdb::ClientContext&,
+                          duckdb::TableFunctionInput& input,
+                          duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<LoadedDriversState>();
+  const auto n =
+    std::min<size_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.offset);
+  for (size_t i = 0; i < n; ++i) {
+    const auto& row = state.rows[state.offset + i];
+    SetString(output.data[0], i, row.name);
+    SetString(output.data[1], i, row.path);
+    SetString(output.data[2], i, row.version);
+    duckdb::FlatVector::GetDataMutable<bool>(output.data[3])[i] =
+      row.initialized;
+  }
+  state.offset += n;
+  output.SetChildCardinality(n);
+}
+
 }  // namespace
 
 void RegisterCatalogIntrospectFunctions(duckdb::DatabaseInstance& db) {
@@ -245,6 +289,13 @@ void RegisterCatalogIntrospectFunctions(duckdb::DatabaseInstance& db) {
                                      CatalogSetsState::Init};
   catalog_sets.required_capability = duckdb::RoleCapability::Superuser;
   loader.AddFunction(catalog_sets);
+  duckdb::TableFunction loaded_drivers{"sdb_loaded_drivers",
+                                       {},
+                                       LoadedDriversExecute,
+                                       LoadedDriversBind,
+                                       LoadedDriversState::Init};
+  loaded_drivers.required_capability = duckdb::RoleCapability::Superuser;
+  loader.AddFunction(loaded_drivers);
 }
 
 }  // namespace sdb::connector

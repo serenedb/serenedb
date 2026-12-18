@@ -1,0 +1,10 @@
+[
+  {
+    "name": "adbc_connection_pool_size",
+    "description": "Connections an attached ADBC database keeps open between statements",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": "8",
+    "superuser_read": true
+  }
+]

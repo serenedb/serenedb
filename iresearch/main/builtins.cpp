@@ -52,6 +52,7 @@ void DatabaseInstance::RegisterBuiltins() {
 	RegisterSpatial(builtins);
 	RegisterMarkdown(builtins);
 	RegisterClickhouseScanner(builtins);
+	RegisterAdbcScanner(builtins);
 	RegisterArrow(builtins);
 #endif
 }
@@ -199,6 +200,9 @@ optional_ptr<StorageExtension> StorageExtension::Find(std::string_view type) {
 	}
 	if (absl::EqualsIgnoreCase(name, "clickhouse")) {
 		return &ClickHouseStorage();
+	}
+	if (absl::EqualsIgnoreCase(name, "adbc")) {
+		return &AdbcStorage();
 	}
 #endif
 	return nullptr;

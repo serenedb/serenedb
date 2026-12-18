@@ -10,6 +10,8 @@ add_library(
     database_detach_test.cpp
     database_directory_test.cpp
     drain_gate_test.cpp
+    adbc_driver_test.cpp
+    driver_loader_test.cpp
     docs_search_test.cpp
     docs_shell_backend_test.cpp
     fd_table_test.cpp
@@ -95,3 +97,32 @@ target_link_libraries(
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PUBLIC serene_docs_index)
 endif()
+
+foreach(abi 1 2)
+    add_library(sdb-test-driver-v${abi} SHARED driver_fixture/test_driver.cpp)
+    target_compile_definitions(
+        sdb-test-driver-v${abi}
+        PRIVATE SDB_TEST_DRIVER_ABI=${abi}
+    )
+    set_target_properties(
+        sdb-test-driver-v${abi}
+        PROPERTIES
+            OUTPUT_NAME sdb_test_driver_v${abi}
+            POSITION_INDEPENDENT_CODE ON
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+    )
+endforeach()
+
+add_library(sdb-test-adbc-driver SHARED driver_fixture/test_adbc_driver.cpp)
+target_include_directories(
+    sdb-test-adbc-driver
+    SYSTEM
+    PRIVATE ${CMAKE_SOURCE_DIR}/iresearch/adbc
+)
+set_target_properties(
+    sdb-test-adbc-driver
+    PROPERTIES
+        OUTPUT_NAME adbc_driver_sdbtest
+        POSITION_INDEPENDENT_CODE ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+)

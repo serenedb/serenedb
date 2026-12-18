@@ -1,0 +1,119 @@
+control substitution on
+
+# DuckDB 2.0.1 as an ADBC driver: its library names its entry point itself
+# and takes its file in the path option. One query reads DuckDB and SQLite,
+# two drivers loaded into the server at once.
+
+query
+SELECT * FROM adbc_execute('', 'CREATE TABLE ducks (id BIGINT, name VARCHAR, seen DATE, weight DECIMAL(6, 2))',
+                           driver := '${ADBC_DUCKDB_DRIVER}', entrypoint := 'duckdb_adbc_init',
+                           options := MAP {'path': '${__TEST_DIR__}/${__DATABASE__}.duckdb'});
+----
+Success
+t
+
+query
+SELECT * FROM adbc_execute('', 'INSERT INTO ducks VALUES (1, ''mallard'', DATE ''2026-03-01'', 1.25), (2, ''teal'', NULL, 0.35)',
+                           driver := '${ADBC_DUCKDB_DRIVER}', entrypoint := 'duckdb_adbc_init',
+                           options := MAP {'path': '${__TEST_DIR__}/${__DATABASE__}.duckdb'});
+----
+Success
+t
+
+
+query
+SELECT *
+FROM read_adbc('', 'SELECT * FROM ducks ORDER BY id',
+               driver := '${ADBC_DUCKDB_DRIVER}', entrypoint := 'duckdb_adbc_init',
+               options := MAP {'path': '${__TEST_DIR__}/${__DATABASE__}.duckdb'});
+----
+id	name	seen	weight
+1	mallard	2026-03-01	1.25
+2	teal	NULL	0.35
+
+
+query
+SELECT typeof(id), typeof(name), typeof(seen), typeof(weight)
+FROM read_adbc('', 'SELECT * FROM ducks',
+               driver := '${ADBC_DUCKDB_DRIVER}', entrypoint := 'duckdb_adbc_init',
+               options := MAP {'path': '${__TEST_DIR__}/${__DATABASE__}.duckdb'})
+LIMIT 1;
+----
+typeof	typeof	typeof	typeof
+BIGINT	VARCHAR	DATE	DECIMAL(6,2)
+
+
+query
+SELECT count(*), sum(i)
+FROM read_adbc('', 'SELECT i FROM range(100000) AS t(i)',
+               driver := '${ADBC_DUCKDB_DRIVER}', entrypoint := 'duckdb_adbc_init');
+----
+count	sum
+100000	4999950000
+
+
+statement ok
+ATTACH '' AS dk_${__DATABASE__} (TYPE adbc, DRIVER '${ADBC_DUCKDB_DRIVER}', ENTRYPOINT 'duckdb_adbc_init', path '${__TEST_DIR__}/${__DATABASE__}.duckdb');
+
+
+query
+SELECT * FROM dk_${__DATABASE__}.ducks ORDER BY id;
+----
+id	name	seen	weight
+1	mallard	2026-03-01	1.25
+2	teal	NULL	0.35
+
+
+query
+SELECT name FROM dk_${__DATABASE__}.main.ducks WHERE weight > 1;
+----
+name
+mallard
+
+
+statement ok
+INSERT INTO dk_${__DATABASE__}.ducks VALUES (3, 'eider', DATE '2026-04-10', 2.10);
+
+
+statement ok
+CREATE TABLE dk_${__DATABASE__}.heavy AS SELECT id, name FROM dk_${__DATABASE__}.ducks WHERE weight > 1;
+
+
+query
+SELECT * FROM dk_${__DATABASE__}.heavy ORDER BY id;
+----
+id	name
+1	mallard
+3	eider
+
+
+query
+SELECT d.name, s.note
+FROM dk_${__DATABASE__}.ducks AS d
+JOIN read_adbc(':memory:', 'SELECT 1 AS id, ''first'' AS note UNION ALL SELECT 3, ''third''',
+               driver := '${ADBC_SQLITE_DRIVER}') AS s USING (id)
+ORDER BY d.id;
+----
+name	note
+mallard	first
+eider	third
+
+
+query
+SELECT driver_name, version
+FROM sdb_loaded_drivers()
+WHERE driver_name IN ('adbc_duckdb', 'adbc_sqlite')
+ORDER BY driver_name;
+----
+driver_name	version
+adbc_duckdb	ADBC 1.1.0
+adbc_sqlite	ADBC 1.1.0
+
+statement error
+SELECT * FROM read_adbc('', 'SELECT 1', driver := '${ADBC_DUCKDB_DRIVER}');
+----
+db error: ERROR: the ADBC driver at <slt:ignore> is not usable: it exports neither AdbcDuckdbInit nor AdbcDriverInit, so it is not an ADBC driver
+
+
+statement ok
+DETACH dk_${__DATABASE__};

@@ -14,9 +14,11 @@
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/main/valid_checker.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace duckdb {
 class Catalog;
+struct CSVRejectsTables;
 class DatabaseInstance;
 class DatabasePin;
 class TransactionManager;
@@ -100,6 +102,7 @@ public:
 	Catalog &ParentCatalog() override;
 	const Catalog &ParentCatalog() const override;
 	Catalog &GetCatalog();
+	CSVRejectsTables &GetCSVRejectsTables();
 	TransactionManager &GetTransactionManager();
 	DatabaseInstance &GetDatabase() {
 		return db;
@@ -195,6 +198,7 @@ private:
 	//! Registered resource this attachment borrows without owning; see AttachOptions.
 	std::string borrowed_resource_name;
 	std::shared_ptr<AttachedDatabase> replaced;
+	irs::Lazy<std::unique_ptr<CSVRejectsTables>> csv_rejects;
 
 private:
 	//! Clean any (shared) resources held by the database.

@@ -149,9 +149,11 @@ std::unique_ptr<RunningMerge> MergeWriter::Start(duckdb::ClientContext& context,
                                         options, progress, presorted);
 }
 
-std::optional<WrittenSegment> MergeWriter::Flush(
-  duckdb::ClientContext& context, uint64_t id, const FlushProgress& progress,
-  const Workers* workers, bool presorted) {
+std::optional<WrittenSegment> MergeWriter::Flush(duckdb::ClientContext& context,
+                                                 uint64_t id,
+                                                 const FlushProgress& progress,
+                                                 const Workers* workers,
+                                                 bool presorted) {
   return Start(context, id, progress, workers, presorted)->Finish();
 }
 

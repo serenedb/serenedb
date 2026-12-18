@@ -1268,11 +1268,11 @@ Store::Replacement Store::PrepareReplace(
   delta.drop_memory = memory_below;
   EntryIds ids{replaced.begin(), replaced.end()};
   std::vector<std::span<const irs::DocMap>> by_source;
-  irs::ForEachSourceMaps(
-    replacement.maps, [&](std::span<const irs::DocMap> source_maps) {
-      ids.push_back(source_maps.front().source);
-      by_source.push_back(source_maps);
-    });
+  irs::ForEachSourceMaps(replacement.maps,
+                         [&](std::span<const irs::DocMap> source_maps) {
+                           ids.push_back(source_maps.front().source);
+                           by_source.push_back(source_maps);
+                         });
   const auto maps_of = [&](uint64_t source) {
     const auto it = absl::c_lower_bound(
       by_source, source, [](std::span<const irs::DocMap> maps, uint64_t id) {

@@ -726,11 +726,10 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
     live_docs += input.reader->LiveDocs();
   }
   if (live_docs > kMergeDocsMax) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                    ERR_MSG("cannot merge ", _doc_map.size(),
-                            " segments: their ", live_docs,
-                            " live documents exceed the segment limit of ",
-                            kMergeDocsMax));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("cannot merge ", _doc_map.size(), " segments: their ", live_docs,
+              " live documents exceed the segment limit of ", kMergeDocsMax));
   }
   if (_key_order && _doc_map.size() > kSortedMergeInputsMax) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),

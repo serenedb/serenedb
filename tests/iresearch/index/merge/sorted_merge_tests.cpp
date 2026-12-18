@@ -1185,10 +1185,10 @@ TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   EXPECT_THROW(std::ignore = PreparePlan(plan, 1), irs::SqlException);
   const auto merged = MemoryDir();
   bool flushed = true;
-  EXPECT_THROW(std::ignore = SortedMerge(merged, many, &spec,
-                                         DEFAULT_ROW_GROUP_SIZE, PlainColumns,
-                                         flushed, 4),
-               irs::SqlException);
+  EXPECT_THROW(
+    std::ignore = SortedMerge(merged, many, &spec, DEFAULT_ROW_GROUP_SIZE,
+                              PlainColumns, flushed, 4),
+    irs::SqlException);
   EXPECT_TRUE(merged.Files().empty());
 }
 

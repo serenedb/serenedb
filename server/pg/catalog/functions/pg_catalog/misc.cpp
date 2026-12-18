@@ -397,15 +397,15 @@ void MakeIntervalFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](int32_t years, int32_t months, int32_t weeks, int32_t days,
        int32_t hours, int32_t mins, double secs) {
       duckdb::interval_t interval;
+      const int64_t total_months =
+        int64_t{years} * duckdb::Interval::MONTHS_PER_YEAR + months;
+      const int64_t total_days =
+        int64_t{weeks} * duckdb::Interval::DAYS_PER_WEEK + days;
       if (!std::isfinite(secs) ||
-          !duckdb::TryMultiplyOperator::Operation(
-            years, duckdb::Interval::MONTHS_PER_YEAR, interval.months) ||
-          !duckdb::TryAddOperator::Operation(interval.months, months,
-                                             interval.months) ||
-          !duckdb::TryMultiplyOperator::Operation(
-            weeks, duckdb::Interval::DAYS_PER_WEEK, interval.days) ||
-          !duckdb::TryAddOperator::Operation(interval.days, days,
-                                             interval.days)) {
+          !duckdb::TryCast::Operation<int64_t, int32_t>(total_months,
+                                                        interval.months) ||
+          !duckdb::TryCast::Operation<int64_t, int32_t>(total_days,
+                                                        interval.days)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                         ERR_MSG("interval out of range"));
       }

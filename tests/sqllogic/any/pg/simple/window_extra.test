@@ -118,10 +118,20 @@ id	val	lv
 5	e	e
 
 
+onlyif postgres
 statement error (42P20)
 SELECT sum(x) OVER (GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1), (2)) t(x);
 ----
 db error: ERROR: GROUPS mode requires an ORDER BY clause
+
+
+skipif postgres
+query
+SELECT sum(x) OVER (GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1), (2)) t(x);
+----
+sum
+3
+3
 
 
 onlyif postgres

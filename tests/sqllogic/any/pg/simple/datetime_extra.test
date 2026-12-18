@@ -105,10 +105,19 @@ SELECT make_interval(years => 2147483647);
 db error: ERROR: interval out of range
 
 
+onlyif postgres
 statement error (22008)
 SELECT make_interval(years => 200000000, months => -1000000000);
 ----
 db error: ERROR: interval out of range
+
+
+skipif postgres
+query
+SELECT make_interval(years => 200000000, months => -1000000000);
+----
+make_interval
+116666666 years 8 mons
 
 
 statement error (22008)

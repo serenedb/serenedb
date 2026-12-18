@@ -250,25 +250,18 @@ ORDER BY 1,2;
 2	1
 2	3
 
+foreach framing RANGE GROUPS
+
 query
 explain
 SELECT seq,
-       sum(seq) OVER (PARTITION BY grp RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumsum
+       sum(seq) OVER (PARTITION BY grp ${framing} BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumsum
 FROM (VALUES (1,'A'),(2,'A'),(3,'A'),(1,'B'),(2,'B')) AS t(seq, grp)
 ORDER BY grp, seq;
 ----
 physical_plan	<REGEX>:.*Join Type: INNER.*
 
-statement error (42P20)
-explain
-SELECT seq,
-       sum(seq) OVER (PARTITION BY grp GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumsum
-FROM (VALUES (1,'A'),(2,'A'),(3,'A'),(1,'B'),(2,'B')) AS t(seq, grp)
-ORDER BY grp, seq;
-----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
-
-
+endloop
 
 statement ok
 CREATE

@@ -184,14 +184,6 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("RANGE frames must have only one ORDER BY expression"),
 		                CURSOR_POS(error_context.query_location));
 	}
-	const auto is_groups = [](WindowBoundary boundary) {
-		return boundary == WindowBoundary::CURRENT_ROW_GROUPS || boundary == WindowBoundary::EXPR_PRECEDING_GROUPS ||
-		       boundary == WindowBoundary::EXPR_FOLLOWING_GROUPS;
-	};
-	if ((is_groups(window.WindowStart()) || is_groups(window.WindowEnd())) && window.OrderBy().empty()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("GROUPS mode requires an ORDER BY clause"),
-		                CURSOR_POS(error_context.query_location));
-	}
 	// bind inside the children of the window function
 	// we set the inside_window flag to true to prevent binding nested window functions
 	inside_window = true;

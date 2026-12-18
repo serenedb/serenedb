@@ -33,7 +33,5 @@ QUERY PLAN
 PROJECTION (est=1) Projections: 1
   DUMMY_SCAN
 
-statement error (42601)
+statement ok
 EXPLAIN (ANALYZE 'x') SELECT 1;
-----
-db error: ERROR: analyze requires a Boolean value

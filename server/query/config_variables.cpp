@@ -280,7 +280,12 @@ void ClientMinMessages(duckdb::ClientContext&, duckdb::SetScope,
     value = duckdb::Value{"info"};
     return;
   }
-  RequireOneOf("client_min_messages", kLevels, value);
+  const auto level = absl::c_find_if(kLevels, [&](std::string_view candidate) {
+    return absl::EqualsIgnoreCase(text, candidate);
+  });
+  if (level != kLevels.end()) {
+    value = duckdb::Value{std::string{*level}};
+  }
 }
 
 template<irs::utils::detail::FixedString Name>

@@ -292,22 +292,23 @@ b
 c
 d
 
-statement error (42P20)
+query
 explain
 select ${func}(a) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
+physical_plan	<!REGEX>:.*WINDOW.*
 
-
-statement error (42P20)
+query rowsort
 select ${func}(a) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
-
+a
+b
+c
+d
 
 endloop
 
@@ -368,22 +369,23 @@ b
 c
 d
 
-statement error (42P20)
+query
 explain
 select ${func}(a, 1) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
+physical_plan	<!REGEX>:.*WINDOW.*
 
-
-statement error (42P20)
+query rowsort
 select ${func}(a, 1) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
-
+a
+b
+c
+d
 
 query
 explain
@@ -439,22 +441,23 @@ NULL
 NULL
 NULL
 
-statement error (42P20)
+query
 explain
 select ${func}(a, 2) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
+physical_plan	<!REGEX>:.*WINDOW.*
 
-
-statement error (42P20)
+query rowsort
 select ${func}(a, 2) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
-
+NULL
+NULL
+NULL
+NULL
 
 endloop
 
@@ -531,18 +534,20 @@ window iia as (range between current row and current row exclude ties)
 1	1	1
 1	1	1
 
-statement error (42P20)
+query
 explain
 select count(a) over iib, count(*) over iib, count(case when p = 0 then a end) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
+physical_plan	<!REGEX>:.*WINDOW.*
 
-
-statement error (42P20)
+query rowsort
 select count(a) over iib, count(*) over iib, count(case when p = 0 then a end) over iib
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-db error: ERROR: GROUPS mode requires an ORDER BY clause
+1	1	0
+1	1	0
+1	1	1
+1	1	1

@@ -44,8 +44,19 @@ module "runners" {
   minimum_running_time_in_minutes = var.runner_idle_minutes
   scale_down_schedule_expression  = "cron(* * * * ? *)"
 
+  ami = {
+    filter = {
+      name  = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
+      state = ["available"]
+    }
+    owners = ["099720109477"]
+  }
+  runner_run_as     = "ubuntu"
+  userdata_template = "${path.module}/templates/user-data.sh"
+
   associate_public_ipv4_address = true
   block_device_mappings = [{
+    device_name = "/dev/sda1"
     volume_size = var.runner_disk_gb
     volume_type = "gp3"
     iops        = 6000
@@ -54,11 +65,19 @@ module "runners" {
 
   runner_iam_role_managed_policy_arns = [aws_iam_policy.store_access.arn]
 
-  userdata_pre_install = <<-EOT
-    dnf install -y git python3.11
-    ln -sf /usr/bin/python3.11 /usr/local/bin/python3
-    install -d -o ec2-user -g ec2-user /mnt/data/sdb-ci
-  EOT
+  runner_log_files = [
+    for file in [
+      { group = "messages", path = "/var/log/syslog" },
+      { group = "user_data", path = "/var/log/user-data.log" },
+      { group = "runner", path = "/opt/actions-runner/_diag/Runner_**.log" },
+      { group = "runner-startup", path = "/var/log/runner-startup.log" },
+      ] : {
+      log_group_name   = file.group
+      prefix_log_group = true
+      file_path        = file.path
+      log_stream_name  = "{instance_id}"
+    }
+  ]
 
   logging_retention_in_days = 14
 }

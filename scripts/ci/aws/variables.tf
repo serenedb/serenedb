@@ -37,9 +37,9 @@ variable "vpc_cidr" {
 }
 
 variable "runner_instance_types" {
-  description = "16 vCPU and 64 GiB, like the test VMs the shard timings come from, in order of preference."
+  description = "16 vCPU, like the test VMs the shard timings come from, and 128 GiB: a tsan shard runs out of 64 GiB."
   type        = list(string)
-  default     = ["m8a.4xlarge", "m7i.4xlarge", "m7a.4xlarge"]
+  default     = ["r8a.4xlarge", "r7a.4xlarge"]
 }
 
 variable "runners_maximum_count" {

@@ -767,6 +767,71 @@ TEST(CompactionTierTest, SingletonWaitsForEnoughRemovals) {
   AssertCandidates(reader, {0, 1}, candidates);
 }
 
+TEST(CompactionTierTest, SingletonRewritesAtFewerDeletedRows) {
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 1;
+  options.max_segments = std::numeric_limits<size_t>::max();
+  options.min_segments = 1;
+  options.max_segments_bytes = std::numeric_limits<size_t>::max();
+  options.min_singleton_removals = 0.1;
+  struct Case {
+    double min_deletes;
+    irs::doc_id_t live;
+    bool rewritten;
+  };
+  for (const auto& c :
+       {Case{0.02, 99, false}, Case{0.02, 98, true}, Case{0.02, 97, true},
+        Case{1., 98, false}, Case{1., 90, true}, Case{0., 99, true},
+        Case{0., 100, false}}) {
+    SCOPED_TRACE(c.min_deletes);
+    SCOPED_TRACE(c.live);
+    options.min_singleton_deletes = c.min_deletes;
+    irs::CompactingSegments compacting_segments;
+    Segments meta;
+    AddSegment(meta, "0", 100, c.live, 150);
+    IndexReaderMock reader{meta};
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader,
+                                          compacting_segments);
+    if (c.rewritten) {
+      AssertCandidates(reader, {0}, candidates);
+    } else {
+      ASSERT_TRUE(candidates.empty());
+    }
+  }
+}
+
+TEST(CompactionTierTest, LargeSegmentsMergeOnlyWithMoreDeletesThanAverage) {
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 1;
+  options.max_segments = 10;
+  options.min_segments = 1;
+  options.max_segments_bytes = 100;
+  const auto merged = [&](irs::doc_id_t first_live) {
+    Segments meta;
+    AddSegment(meta, "0", 100, first_live, 30);
+    AddSegment(meta, "1", 100, 100, 30);
+    AddSegment(meta, "2", 100, 100, 30);
+    IndexReaderMock reader{meta};
+    irs::CompactingSegments compacting_segments;
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader,
+                                          compacting_segments);
+    std::vector<uint64_t> ids;
+    for (const auto* candidate : candidates) {
+      ids.push_back(candidate->Id());
+    }
+    absl::c_sort(ids);
+    return ids;
+  };
+  using Ids = std::vector<uint64_t>;
+  EXPECT_EQ((Ids{1, 2, 3}), merged(100));
+  EXPECT_EQ((Ids{1, 2, 3}), merged(90));
+  options.large_segment_share = 0.25;
+  EXPECT_EQ((Ids{}), merged(100));
+  EXPECT_EQ((Ids{1}), merged(90));
+}
+
 TEST(CompactionTierTest, LargestShareKeepsBigSegmentsOutOfSmallMerges) {
   irs::index_utils::CompactionTier options;
   options.floor_segment_bytes = 10;

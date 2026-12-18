@@ -1,0 +1,136 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE swr (id BIGINT, k INTEGER, v TEXT) SORTED BY (k)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO swr SELECT i, (i * 7919) % 5000, 'v' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+INSERT INTO swr SELECT i, (i * 7919) % 5000, 'v' || i FROM range(1000, 2000) t(i);
+
+
+statement ok
+INSERT INTO swr SELECT i, (i * 7919) % 5000, 'v' || i FROM range(2000, 3000) t(i);
+
+
+statement ok
+INSERT INTO swr SELECT i, (i * 7919) % 5000, 'v' || i FROM range(3000, 4000) t(i);
+
+
+statement ok
+INSERT INTO swr SELECT i, (i * 7919) % 5000, 'v' || i FROM range(4000, 5000) t(i);
+
+
+statement ok
+SET sdb_faults = 'pause_search_write_out';
+
+
+connection flusher
+statement async ok
+VACUUM (FLUSH_TABLE) swr;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_write_out:parked';
+
+
+connection default
+statement ok
+DELETE FROM swr WHERE id % 7 = 0;
+
+
+connection default
+statement ok
+UPDATE swr SET v = 'patched' WHERE id % 11 = 0;
+
+
+connection default
+statement ok
+UPDATE swr SET k = k + 5000 WHERE id % 13 = 0;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_write_out:release';
+
+
+wait
+
+
+connection default
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE k <> (id * 7919) % 5000 + CASE WHEN id % 13 = 0 THEN 5000 ELSE 0 END OR v <> CASE WHEN id % 11 = 0 THEN 'patched' ELSE 'v' || id END OR id % 7 = 0) AS wrong
+FROM swr;
+----
+n	wrong
+4285	0
+
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) swr;
+
+
+connection default
+query
+SELECT count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM swr);
+----
+misordered
+0
+
+
+connection default
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection default
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, count(*) FILTER (WHERE k <> (id * 7919) % 5000 + CASE WHEN id % 13 = 0 THEN 5000 ELSE 0 END OR v <> CASE WHEN id % 11 = 0 THEN 'patched' ELSE 'v' || id END OR id % 7 = 0) AS wrong
+FROM swr;
+----
+n	wrong
+4285	0
+
+
+connection after_crash
+query
+SELECT count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM swr);
+----
+misordered
+0
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) swr;
+
+
+connection after_crash
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM swr);
+----
+units	misordered	n
+1	0	4285
+
+
+connection after_crash
+statement ok
+DROP TABLE swr;

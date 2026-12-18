@@ -105,6 +105,7 @@ add_library(
     formats/column/col_byte_codecs_test.cpp
     formats/column/col_codecs_test.cpp
     formats/column/col_compression_function_test.cpp
+    formats/column/col_file_writer_test.cpp
     formats/column/col_numeric_codec_test.cpp
     formats/column/column_reader_test.cpp
     formats/columnstore2_test.cpp
@@ -134,6 +135,19 @@ add_library(
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
+    index/merge/merge_ann_tests.cpp
+    index/merge/merge_characterization_tests.cpp
+    index/merge/merge_executor_tests.cpp
+    index/merge/merge_oracle_tests.cpp
+    index/merge/merge_plan_tests.cpp
+    index/merge/merge_work_tests.cpp
+    index/merge/merged_postings_tests.cpp
+    index/merge/merged_terms_tests.cpp
+    index/merge/norms_unit_tests.cpp
+    index/merge/sorted_merge_tests.cpp
+    index/merge/support/segment_dump.cpp
+    index/merge/support/segment_gen.cpp
+    index/merge/term_split_tests.cpp
     index/merge_writer_tests.cpp
     index/norm_column_test.cpp
     index/norm_test.cpp
@@ -255,7 +269,11 @@ add_library(
 )
 target_link_libraries(
     iresearch-tests
-    PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
+    PUBLIC
+        iresearch-test-support
+        iresearch-merge-support
+        iresearch-test-writer
+        search-benchmark-common
 )
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)

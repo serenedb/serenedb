@@ -913,7 +913,8 @@ def test_a_trickling_read_fails_by_its_deadline(tmp_path: Path, kind: str) -> No
                 conn.execute(
                     "CREATE TEXT SEARCH DICTIONARY words AS "
                     "split_by_non_alpha(case := 'lower')")
-                conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) TABLESPACE idx")
+                conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) "
+                             "WITH (compaction_interval = 0) TABLESPACE idx")
                 conn.execute(CREATE_INDEX)
                 conn.execute(
                     "INSERT INTO docs SELECT i, concat_ws(' ', 'fox', md5(i::VARCHAR)) "

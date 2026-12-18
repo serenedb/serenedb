@@ -51,6 +51,8 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
+#include <span>
+
 //! fwd declare
 namespace duckdb_re2 {
 class RE2;
@@ -755,9 +757,12 @@ private:
 	BoundStatement BindNode(MergeQueryNode &node, bool inserts_checked = false);
 	BoundStatement BindNode(CopyQueryNode &node);
 
-	std::unique_ptr<LogicalOperator> VisitQueryNode(BoundQueryNode &node, std::unique_ptr<LogicalOperator> root);
+	std::unique_ptr<LogicalOperator> VisitQueryNode(std::span<std::unique_ptr<BoundResultModifier>> modifiers,
+	                                                std::unique_ptr<LogicalOperator> root);
 	std::unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode &statement);
 	std::unique_ptr<LogicalOperator> PlanLateralAliases(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> root);
+	idx_t PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection,
+	                    std::unique_ptr<LogicalOperator> &root);
 	std::unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode &node);
 	std::unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode &node);
 

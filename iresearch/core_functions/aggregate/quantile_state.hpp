@@ -117,7 +117,9 @@ public:
 	using Tree = QuantileSortTree<INPUT_TYPE>;
 	using Costs = QuantileWindowCosts<INPUT_TYPE>;
 
-	explicit QuantileWindowTree(const idx_t rows_per_task) : rows_per_task(rows_per_task) {
+	QuantileWindowTree(const idx_t count, const idx_t threads)
+	    : rows_per_task(MaxValue(count / threads, MinValue<idx_t>(MaxValue<idx_t>(count, 1), STANDARD_VECTOR_SIZE))),
+	      sample_rows(MinValue<idx_t>(count, threads * STANDARD_VECTOR_SIZE)) {
 	}
 
 	const Tree *ForBatch(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
@@ -148,7 +150,8 @@ public:
 			return existing;
 		}
 		const auto excess = updating - reading;
-		if (excesses.fetch_add(excess, std::memory_order_relaxed) + excess < seen * Costs::kTreeBuild) {
+		if (excesses.fetch_add(excess, std::memory_order_relaxed) + excess <
+		    MaxValue(seen, sample_rows) * Costs::kTreeBuild) {
 			return nullptr;
 		}
 		return GetOrCreate(aggr_input_data, partition);
@@ -168,6 +171,7 @@ private:
 	}
 
 	const idx_t rows_per_task;
+	const idx_t sample_rows;
 	absl::Mutex lock;
 	std::unique_ptr<Tree> owned ABSL_GUARDED_BY(lock);
 	std::atomic<const Tree *> tree {nullptr};
@@ -197,9 +201,8 @@ struct QuantileOperation {
 		D_ASSERT(partition.inputs);
 
 		const auto threads = MaxValue<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
-		const auto rows_per_task = MaxValue(partition.count / threads, MinValue<idx_t>(partition.count, STANDARD_VECTOR_SIZE));
 		auto &state = *reinterpret_cast<STATE *>(g_state);
-		state.window_tree = std::make_unique<QuantileWindowTree<INPUT_TYPE>>(MaxValue<idx_t>(rows_per_task, 1));
+		state.window_tree = std::make_unique<QuantileWindowTree<INPUT_TYPE>>(partition.count, threads);
 	}
 };
 
@@ -300,9 +303,10 @@ public:
 	void Clear() {
 		_values.Clear();
 		_free.fill(nullptr);
-		_chunks.clear();
-		_next = nullptr;
-		_left = 0;
+		_large.clear();
+		_chunks.resize(MinValue<idx_t>(_chunks.size(), 1));
+		_next = _chunks.empty() ? nullptr : _chunks[0].get();
+		_left = _chunks.empty() ? 0 : kChunkSize;
 	}
 
 	void Insert(const string_t &value) {
@@ -370,11 +374,14 @@ private:
 			return data;
 		}
 		const auto bytes = std::bit_ceil(size);
+		if (bytes > kChunkSize) {
+			_large.push_back(std::make_unique_for_overwrite<char[]>(bytes));
+			return _large.back().get();
+		}
 		if (_left < bytes) {
-			const auto chunk = MaxValue(bytes, kChunkSize);
-			_chunks.push_back(std::make_unique_for_overwrite<char[]>(chunk));
+			_chunks.push_back(std::make_unique_for_overwrite<char[]>(kChunkSize));
 			_next = _chunks.back().get();
-			_left = chunk;
+			_left = kChunkSize;
 		}
 		auto data = _next;
 		_next += bytes;
@@ -385,6 +392,7 @@ private:
 	irs::RankedMultiset<Entry, EntryLess> _values;
 	std::array<char *, 65> _free {};
 	std::vector<std::unique_ptr<char[]>> _chunks;
+	std::vector<std::unique_ptr<char[]>> _large;
 	char *_next = nullptr;
 	idx_t _left = 0;
 };

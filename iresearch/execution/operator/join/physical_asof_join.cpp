@@ -444,8 +444,10 @@ public:
 	bool TryPrepareNextStage();
 	//! Try to get another task for this group
 	bool TryNextTask(AsOfSourceTask &task);
-	//! Finish the given task. Returns true if there are no more tasks.
-	bool FinishTask(AsOfSourceTask &task);
+	//! The left and right runs that no task needs any more
+	using FinishedRuns = std::array<HashGroupPtr, 2>;
+	//! Finish the given task, handing over the runs it was the last to need. Returns true if there are no more tasks.
+	bool FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs);
 
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
@@ -641,7 +643,7 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	return true;
 }
 
-bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
+bool AsOfHashGroup::FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs) {
 	//	Inside the lock
 	switch (task.stage) {
 	case AsOfJoinSourceStage::SORT:
@@ -650,15 +652,15 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	case AsOfJoinSourceStage::LEFT:
 		if (left_completed >= stage_tasks[size_t(task.stage)]) {
-			left_group.reset();
+			finished_runs[0] = std::move(left_group);
 			if (!IsRightOuter()) {
-				right_group.reset();
+				finished_runs[1] = std::move(right_group);
 			}
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_completed >= stage_tasks[size_t(task.stage)]) {
-			right_group.reset();
+			finished_runs[1] = std::move(right_group);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -724,8 +726,8 @@ public:
 protected:
 	//! Build task list
 	void CreateTaskList(ClientContext &client);
-	//! Finish a task
-	void FinishTask(TaskPtr task);
+	//! Finish a task, handing over the runs it was the last to need
+	void FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs);
 };
 
 AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const PhysicalAsOfJoin &op)
@@ -1460,7 +1462,7 @@ std::unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(Executio
 	return std::make_unique<AsOfLocalSourceState>(context, gsource, *this);
 }
 
-void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
+void AsOfGlobalSourceState::FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs) {
 	//	Inside the lock
 	if (!task) {
 		return;
@@ -1472,7 +1474,7 @@ void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
 	auto &finished_hash_group = asof_groups[group_idx];
 	D_ASSERT(finished_hash_group);
 
-	if (finished_hash_group->FinishTask(*task)) {
+	if (finished_hash_group->FinishTask(*task, finished_runs)) {
 		//	Remove it from the active groups
 		std::erase(active_groups, group_idx);
 	}
@@ -1532,8 +1534,9 @@ bool AsOfLocalSourceState::TryAssignTask() {
 }
 
 bool AsOfGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
+	AsOfHashGroup::FinishedRuns finished_runs;
 	absl::MutexLock guard(lock);
-	FinishTask(task);
+	FinishTask(task, finished_runs);
 
 	if (!HasMoreTasks()) {
 		task = nullptr;

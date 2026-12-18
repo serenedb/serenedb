@@ -415,6 +415,40 @@ mismatches
 
 
 statement ok
+CREATE TABLE wh AS
+SELECT
+  i,
+  i // 150 AS p,
+  CASE
+    WHEN i % 10 = 3 THEN repeat(chr((97 + (i * 7) % 26)::INTEGER), 70000) || i::VARCHAR
+    ELSE repeat(chr((97 + (i * 11) % 26)::INTEGER), 900) || i::VARCHAR
+  END AS s
+FROM range(600) r(i);
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    quantile_disc(s, 0.5) OVER (PARTITION BY p ORDER BY i ROWS BETWEEN 110 PRECEDING AND CURRENT ROW) AS w,
+    quantile_disc(s, 0.9) OVER (PARTITION BY p ORDER BY i ROWS BETWEEN 5 PRECEDING AND 5 FOLLOWING) AS c
+  FROM wh
+) w
+JOIN (
+  SELECT
+    a.i,
+    (SELECT quantile_disc(b.s, 0.5) FROM wh b WHERE b.p = a.p AND b.i BETWEEN a.i - 110 AND a.i) AS q,
+    (SELECT quantile_disc(b.s, 0.9) FROM wh b WHERE b.p = a.p AND b.i BETWEEN a.i - 5 AND a.i + 5) AS qc
+  FROM wh a
+) q USING (i)
+WHERE w IS DISTINCT FROM q OR c IS DISTINCT FROM qc;
+----
+mismatches
+0
+
+
+statement ok
 CREATE TABLE wr AS
 SELECT
   i,

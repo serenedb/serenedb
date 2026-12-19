@@ -1303,12 +1303,13 @@ std::string_view ReadActionString(duckdb::ArenaAllocator* arena,
   return {bytes, decoded.size()};
 }
 
-bool ParseSimpleAction(std::string_view action, EsWriteItem& item) {
+bool ParseSimpleAction(std::string_view action, std::string_view& id,
+                       bool& create) {
   if (action == R"({"index":{}})") {
     return true;
   }
   if (action == R"({"create":{}})") {
-    item.action = EsAction::Create;
+    create = true;
     return true;
   }
   constexpr std::string_view kPrefix = R"({"index":{"_id":")";
@@ -1325,7 +1326,7 @@ bool ParseSimpleAction(std::string_view action, EsWriteItem& item) {
     }
   }
   ValidateDocId(action);
-  item.id = action;
+  id = action;
   return true;
 }
 
@@ -1471,23 +1472,28 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (action_line.empty()) {
     return false;
   }
-  EsWriteItem item{.index = state.require_index ? std::string_view{}
-                                                : std::string_view{data.index}};
+  bool create = false;
+  std::string_view id;
   std::string_view id_token;
-  if (ParseSimpleAction(action_line, item)) {
-    id_token = item.id;
+  if (!state.require_index && ParseSimpleAction(action_line, id, create)) {
+    id_token = id;
   } else {
     if (!ParseInPlace(local.action_json, action_line, state.limit)) {
       ThrowMalformedAction(LineNumber(body, action_pos),
                            "expected a JSON object");
     }
+    EsWriteItem item{.index = state.require_index
+                                ? std::string_view{}
+                                : std::string_view{data.index}};
     id_token = ParseAction(nullptr, item, local.action_json,
                            body.substr(0, action_pos), state.items != nullptr);
-  }
-  if (state.items && (item.error || item.action == EsAction::Delete ||
-                      item.index != data.index)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
-                    ERR_MSG("bulk request requires multiple write groups"));
+    if (state.items && (item.error || item.action == EsAction::Delete ||
+                        item.index != data.index)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("bulk request requires multiple write groups"));
+    }
+    id = item.id;
+    create = item.action == EsAction::Create;
   }
 
   if (local.pos >= body.size()) {
@@ -1502,16 +1508,18 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       ERR_MSG("failed to parse document on line [", LineNumber(body, doc_pos),
               "] for index [", data.index, "]"));
   }
-  if (item.id.empty()) {
-    item.id = GenerateEsDocId(local.generated_id);
+  if (id.empty()) {
+    id = GenerateEsDocId(local.generated_id);
   }
-  WriteDocRow(data, local.doc_json.Document(), item.id, doc_line, output, row);
+  WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
+
   if (auto* items = local.items) {
-    auto& result = items->emplace_back();
-    result.create = item.action == EsAction::Create;
-    result.id = id_token;
+    auto& item = items->emplace_back();
+    item.create = create;
     if (id_token.empty()) {
-      result.generated = local.generated_id;
+      item.generated = local.generated_id;
+    } else {
+      item.id = id_token;
     }
   }
   return true;

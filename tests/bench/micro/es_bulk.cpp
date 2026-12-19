@@ -117,8 +117,14 @@ void Sizes(benchmark::Benchmark* bench) {
   bench->ArgName("KiB")->Arg(64)->Arg(8192)->Arg(19 * 1024)->UseRealTime();
 }
 
-BENCHMARK_CAPTURE(BulkScan, generated, Shape::Generated)->Apply(Sizes);
-BENCHMARK_CAPTURE(BulkScan, explicit_id, Shape::Explicit)->Apply(Sizes);
+BENCHMARK_CAPTURE(BulkScan, generated, Shape::Generated)
+  ->Apply(Sizes)
+  ->Threads(1)
+  ->Threads(8);
+BENCHMARK_CAPTURE(BulkScan, explicit_id, Shape::Explicit)
+  ->Apply(Sizes)
+  ->Threads(1)
+  ->Threads(8);
 BENCHMARK_CAPTURE(BulkMetadata, generated, Shape::Generated)->Apply(Sizes);
 BENCHMARK_CAPTURE(BulkMetadata, explicit_id, Shape::Explicit)->Apply(Sizes);
 BENCHMARK_CAPTURE(BulkMetadata, mixed, Shape::Mixed)->Apply(Sizes);

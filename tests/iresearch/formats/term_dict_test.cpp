@@ -4263,7 +4263,7 @@ TEST_P(TermDictTest, split_dictionaries_read_back_like_whole_ones) {
     {.id = 3, .entries = MakeEntries(Words(30000, 13)), .sample = false},
     {.id = 4, .entries = MakeEntries({Bytes("alone")})},
     {.id = 5, .entries = {{.key = Bytes("ghost"), .docs = {}}}},
-    {.id = 6, .entries = MakeEntries(Words(500, 17))},
+    {.id = 6, .entries = MakeEntries(Words(3000, 17))},
   };
   Write(fields, true);
   const auto whole = TakeTerms();

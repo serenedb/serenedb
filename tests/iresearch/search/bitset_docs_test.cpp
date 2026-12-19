@@ -692,8 +692,6 @@ TEST(bitset_docs_test, run) {
   }
 }
 
-// A batch spanning many words crosses words that all hold docs, words that
-// hold a few and words that hold none, and the batch edges fall anywhere.
 TEST(bitset_docs_test, run_across_dense_sparse_and_empty_words) {
   constexpr irs::doc_id_t kDocs = 20000;
   auto expected = Range(0, 4200);

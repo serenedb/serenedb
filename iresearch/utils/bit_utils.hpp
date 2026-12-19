@@ -38,7 +38,6 @@
 #include <arm_sve.h>
 #endif
 
-#include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"

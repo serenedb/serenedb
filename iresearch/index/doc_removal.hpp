@@ -50,7 +50,7 @@ struct DocMap {
   std::shared_ptr<const std::vector<doc_id_t>> targets;
 };
 
-inline uint32_t TargetOf(const DocMap& map, uint64_t rank) noexcept {
+inline uint32_t TargetOf(const DocMap& map, uint32_t rank) noexcept {
   SDB_ASSERT(map.rank_begin <= rank && rank < map.rank_end);
   const auto offset = rank - map.rank_begin;
   return map.targets ? (*map.targets)[offset] : map.base + offset;

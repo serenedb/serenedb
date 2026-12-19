@@ -102,6 +102,9 @@ By theme, the most useful first.
 | Small transactions | pgbench |
 | One operator or kernel | microbenchmarks, when an end-to-end number needs explaining or a kernel needs tuning. [DuckDB's](https://github.com/duckdb/duckdb/tree/main/benchmark/micro) are a good source of cases, and [#3005](https://github.com/serenedb/serenedb/issues/3005) plans to bring them here |
 
+- For many workloads at once, [ClickHouse's versions benchmark](https://github.com/ClickHouse/ClickBench/tree/main/versions) has data and queries for eleven: ClickBench, SSB, mgbench, TPC-H, TPC-DS, Coffee Shop, ontime, UK price paid, JOB, NYC taxi and JSONBench, with ClickHouse's own times for every release. Its types are simplified for old releases (no `Decimal`, few NULLs), so TPC-H and TPC-DS come from their generators instead.
+- The ClickBench repository is under CC BY-NC-SA, which isn't a license we take code under: run its scripts from there.
+
 ## SIMD
 
 - Plain code first: a loop that clang vectorizes, compiled for every instruction set that pays off. It is one piece of code to read and test, on amd64 and arm64 alike. Where it stays scalar, reshape it (`__restrict`, narrow types, one store per element, no exit in the middle) and check the generated code for both architectures.

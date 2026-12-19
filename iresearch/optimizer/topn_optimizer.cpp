@@ -187,7 +187,8 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 		return;
 	}
 	auto aggregate = GroupLimitAggregate(limit);
-	if (total == 0 || !aggregate || aggregate->expressions.empty()) {
+	if (total == 0 || !aggregate || aggregate->expressions.empty() ||
+	    !GroupedAggregateData::LimitCutsGroups(context, total, aggregate->EstimateCardinality(context))) {
 		return;
 	}
 	auto &group_limit = aggregate->group_limit;

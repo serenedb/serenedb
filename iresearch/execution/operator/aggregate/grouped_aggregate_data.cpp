@@ -1,5 +1,7 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
+#include "iresearch/parallel/task_scheduler.hpp"
+
 namespace duckdb {
 
 idx_t GroupedAggregateData::GroupCount() const {
@@ -62,6 +64,10 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 		}
 	}
 	return true;
+}
+
+bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t group_count) {
+	return limit <= MAXIMUM_UNPARTITIONED_GROUPS || limit <= group_count / TaskScheduler::QueryThreads(context);
 }
 
 bool GroupedAggregateData::SortKeysMatchValues(const std::vector<std::unique_ptr<Expression>> &keys) {

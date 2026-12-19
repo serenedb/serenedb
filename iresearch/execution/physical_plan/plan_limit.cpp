@@ -92,12 +92,17 @@ static bool CanUseLimitedDistinct(const PhysicalHashAggregate &hash_aggregate) {
 	return true;
 }
 
-static void TrySetGroupLimit(PhysicalOperator &plan, idx_t limit) {
+static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx_t limit) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	if (!aggregate) {
 		return;
 	}
-	aggregate->grouped_aggregate_data.group_limit.limit = limit;
+	auto &group_limit = aggregate->grouped_aggregate_data.group_limit;
+	if (!group_limit.limit.IsValid() &&
+	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
+		return;
+	}
+	group_limit.limit = limit;
 	aggregate->TryFuseTopN(0);
 }
 
@@ -163,21 +168,19 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {
 		                 "hash joins or aggregations), reads from a source that does not preserve order, or when "
 		                 "preserve_insertion_order=false. Add an ORDER BY to make the result deterministic.");
 	}
-	// Unpartitioned hash tables become expensive to Combine at large sizes
-	static constexpr idx_t LIMITED_DISTINCT_THRESHOLD = 100000;
 	if (total_limit.IsValid()) {
 		if (auto scan = FindUnfilteredScan(plan)) {
 			scan->row_limit = total_limit;
 		}
 		// Create the child plan first, then rewrite safe DISTINCT/GROUP BY hash aggregates into LIMITED_DISTINCT.
 		// The LIMIT node still stays on top to enforce the actual LIMIT/OFFSET semantics.
-		auto *limited_plan = total_limit.GetIndex() <= LIMITED_DISTINCT_THRESHOLD
+		auto *limited_plan = total_limit.GetIndex() <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS
 		                         ? TryCreateLimitedDistinct(*this, plan, total_limit.GetIndex())
 		                         : nullptr;
 		if (limited_plan) {
 			limit_child = limited_plan;
 		} else {
-			TrySetGroupLimit(plan, total_limit.GetIndex());
+			TrySetGroupLimit(context, plan, total_limit.GetIndex());
 		}
 	}
 

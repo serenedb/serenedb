@@ -77,7 +77,6 @@
 #include "query/config_variable_names.h"
 #include "replication/settings.h"
 #include "replication/worker_slots.h"
-#include "search/engine.h"
 #include "utils/run_history.h"
 
 namespace sdb {
@@ -228,7 +227,6 @@ void CompactionThreads(duckdb::ClientContext&, duckdb::SetScope,
                             "\"compaction_threads\" (0 .. ",
                             kMaxCompactionThreads, ")"));
   }
-  search::SearchEngine::SetConcurrentCompactions(threads);
 }
 
 template<irs::utils::detail::FixedString Name>
@@ -1428,17 +1426,16 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kSuperuserSetting,
         LogicalTypeId::UINTEGER,
-        "Background compactions that run at once, over all tables and "
-        "inverted indexes on views. 0 chooses "
-        "it from the machine: a quarter of its cores minus one, at least 1. "
-        "Raise it to finish compaction sooner after a bulk load, lower it to "
-        "leave more of the machine to queries. At most 1024. Default 0. "
-        "Server-global.",
+        "Caps the threads each background merge of a table or of an inverted "
+        "index over a view runs on: background compaction and the writes of "
+        "rows held in memory to disk, vector index builds included, and the "
+        "snapshots of background checkpoints. More threads finish a merge "
+        "sooner, fewer leave more CPU to queries. VACUUM runs on the threads "
+        "of its session. 0 = half of threads, at least 1. At most 1024. "
+        "Default 0. Server-global.",
         [] { return duckdb::Value::UINTEGER(0); },
         CompactionThreads,
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          search::SearchEngine::SetConcurrentCompactions(0);
-        },
+        nullptr,
         duckdb::SetScope::GLOBAL,
       },
     },

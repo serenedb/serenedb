@@ -216,8 +216,9 @@
       },
       {
         "id": 205,
-        "name": "sort_keys",
-        "type": "std::vector<ParsedExpression*>"
+        "name": "sort_key_expressions",
+        "type": "std::vector<ParsedExpression*>",
+        "status": "deleted"
       },
       {
         "id": 206,
@@ -230,6 +231,11 @@
         "type": "idx_t",
         "default": 0,
         "version": "sdb_v1"
+      },
+      {
+        "id": 16585,
+        "name": "sort_keys",
+        "type": "std::vector<OrderByNode>"
       }
     ],
     "methods": {

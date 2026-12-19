@@ -5,6 +5,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <bit>
@@ -72,12 +73,8 @@ std::string_view UnescapePostgresText(std::string_view field, char *out, bool &e
 		case 'x': {
 			int value = 0;
 			idx_t digits = 0;
-			for (; digits < 2 && i < field.size(); digits++, i++) {
-				const int digit = Blob::HexValue(field[i]);
-				if (digit < 0) {
-					break;
-				}
-				value = value * 16 + digit;
+			for (; digits < 2 && i < field.size() && absl::IsHexDigit(field[i]); digits++, i++) {
+				value = value * 16 + absl::HexDigitValue(field[i]);
 			}
 			escaped_high_or_nul |= digits > 0 && (value == 0 || value >= 0x80);
 			*cursor++ = digits == 0 ? 'x' : static_cast<char>(value);

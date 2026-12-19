@@ -1,8 +1,5 @@
-add_compile_definitions(OVERRIDE_ENCRYPTION_UTILS=1)
-
 build_extension_library(
   httpfs
-  crypto.cpp
   extension.cpp
   file_system.cpp
   glob.cpp

@@ -135,36 +135,45 @@ GlobalObjectCache &GlobalObjectCache::Get() {
 	return *cache;
 }
 
-void GlobalObjectCache::Register(DatabaseInstance &db) {
-	db.object_cache = std::make_shared<ObjectCache>();
+GlobalObjectCache::Scope::Scope() : cache(GlobalObjectCache::Get().Register()) {
+}
+
+GlobalObjectCache::Scope::~Scope() {
+	GlobalObjectCache::Get().Unregister(cache);
+}
+
+std::shared_ptr<ObjectCache> GlobalObjectCache::Register() {
+	auto cache = std::make_shared<ObjectCache>();
 	const absl::MutexLock lock(mutex);
-	caches.push_back(db.object_cache);
+	caches.push_back(cache);
+	snapshot.reset();
+	return cache;
+}
+
+void GlobalObjectCache::Unregister(const std::shared_ptr<ObjectCache> &cache) {
+	cache->Clear();
+	const absl::MutexLock lock(mutex);
+	std::erase(caches, cache);
 	snapshot.reset();
 }
 
-void GlobalObjectCache::Unregister(DatabaseInstance &db) {
-	db.object_cache->Clear();
-	const absl::MutexLock lock(mutex);
-	std::erase(caches, db.object_cache);
-	snapshot.reset();
+ObjectCache &GlobalObjectCache::SelectCache(const DatabaseInstance &db, const Scope *scope) {
+	return scope ? *scope->cache : *db.object_cache;
 }
 
-ObjectCache &GlobalObjectCache::SelectCache(const DatabaseInstance &db) {
-	return *db.object_cache;
+std::shared_ptr<ObjectCacheEntry> GlobalObjectCache::GetObject(const DatabaseInstance &db, const Scope *scope,
+                                                              irs::TypeInfo::type_id type, std::string_view key) {
+	return SelectCache(db, scope).Get({type, key});
 }
 
-std::shared_ptr<ObjectCacheEntry> GlobalObjectCache::GetObject(const DatabaseInstance &db, irs::TypeInfo::type_id type,
-                                                              std::string_view key) {
-	return SelectCache(db).Get({type, key});
+void GlobalObjectCache::PutObject(const DatabaseInstance &db, const Scope *scope, irs::TypeInfo::type_id type,
+                                  std::string key, std::shared_ptr<ObjectCacheEntry> value) {
+	SelectCache(db, scope).Put({type, std::move(key)}, std::move(value));
 }
 
-void GlobalObjectCache::PutObject(const DatabaseInstance &db, irs::TypeInfo::type_id type, std::string key,
-                                  std::shared_ptr<ObjectCacheEntry> value) {
-	SelectCache(db).Put({type, std::move(key)}, std::move(value));
-}
-
-void GlobalObjectCache::DeleteObject(const DatabaseInstance &db, irs::TypeInfo::type_id type, std::string_view key) {
-	SelectCache(db).Delete({type, key});
+void GlobalObjectCache::DeleteObject(const DatabaseInstance &db, const Scope *scope, irs::TypeInfo::type_id type,
+                                     std::string_view key) {
+	SelectCache(db, scope).Delete({type, key});
 }
 
 size_t GlobalObjectCache::GetEntryCount(const DatabaseInstance &db) const {

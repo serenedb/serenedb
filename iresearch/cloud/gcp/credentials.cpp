@@ -21,6 +21,7 @@
 #include "iresearch/cloud/gcp/credentials.hpp"
 
 #include <absl/base/no_destructor.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/synchronization/mutex.h>
@@ -89,10 +90,10 @@ class ServiceAccount final : public cloud::TokenSource {
     AppendJsonString(claims, _key.token_uri);
     absl::StrAppend(&claims, R"(,"iat":)", now, R"(,"exp":)",
                     now + kAssertionLifetime, "}");
-    auto assertion =
-      absl::StrCat(cloud::Base64Url(header), ".", cloud::Base64Url(claims));
+    auto assertion = absl::StrCat(absl::WebSafeBase64Escape(header), ".",
+                                  absl::WebSafeBase64Escape(claims));
     const auto signature = cloud::SignRs256(_key.private_key, assertion);
-    absl::StrAppend(&assertion, ".", cloud::Base64Url(signature));
+    absl::StrAppend(&assertion, ".", absl::WebSafeBase64Escape(signature));
     const auto body = absl::StrCat(
       "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&"
       "assertion=",

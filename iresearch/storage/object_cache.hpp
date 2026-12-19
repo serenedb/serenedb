@@ -42,21 +42,34 @@ class GlobalObjectCache final {
 	friend class ObjectCache;
 
 public:
+	class Scope final {
+		friend class GlobalObjectCache;
+
+	public:
+		Scope();
+		~Scope();
+		Scope(const Scope &) = delete;
+		Scope &operator=(const Scope &) = delete;
+
+	private:
+		std::shared_ptr<ObjectCache> cache;
+	};
+
 	static GlobalObjectCache &Get();
 
 	template <typename T>
-	std::shared_ptr<T> Get(const DatabaseInstance &db, std::string_view key) {
-		return irs::utils::downCast<T>(GetObject(db, irs::Type<T>::id(), key));
+	std::shared_ptr<T> Get(const DatabaseInstance &db, std::string_view key, const Scope *scope = nullptr) {
+		return irs::utils::downCast<T>(GetObject(db, scope, irs::Type<T>::id(), key));
 	}
 
 	template <typename T>
-	void Put(const DatabaseInstance &db, std::string key, std::shared_ptr<T> value) {
-		PutObject(db, irs::Type<T>::id(), std::move(key), std::move(value));
+	void Put(const DatabaseInstance &db, std::string key, std::shared_ptr<T> value, const Scope *scope = nullptr) {
+		PutObject(db, scope, irs::Type<T>::id(), std::move(key), std::move(value));
 	}
 
 	template <typename T>
-	void Delete(const DatabaseInstance &db, std::string_view key) {
-		DeleteObject(db, irs::Type<T>::id(), key);
+	void Delete(const DatabaseInstance &db, std::string_view key, const Scope *scope = nullptr) {
+		DeleteObject(db, scope, irs::Type<T>::id(), key);
 	}
 
 	bool CanAdmit(idx_t bytes, bool scan = false) const {
@@ -89,14 +102,14 @@ public:
 
 private:
 	GlobalObjectCache();
-	void Register(DatabaseInstance &db);
-	void Unregister(DatabaseInstance &db);
-	static ObjectCache &SelectCache(const DatabaseInstance &db);
-	std::shared_ptr<ObjectCacheEntry> GetObject(const DatabaseInstance &db, irs::TypeInfo::type_id type,
-	                                            std::string_view key);
-	void PutObject(const DatabaseInstance &db, irs::TypeInfo::type_id type, std::string key,
+	std::shared_ptr<ObjectCache> Register();
+	void Unregister(const std::shared_ptr<ObjectCache> &cache);
+	static ObjectCache &SelectCache(const DatabaseInstance &db, const Scope *scope = nullptr);
+	std::shared_ptr<ObjectCacheEntry> GetObject(const DatabaseInstance &db, const Scope *scope,
+	                                            irs::TypeInfo::type_id type, std::string_view key);
+	void PutObject(const DatabaseInstance &db, const Scope *scope, irs::TypeInfo::type_id type, std::string key,
 	               std::shared_ptr<ObjectCacheEntry> value);
-	void DeleteObject(const DatabaseInstance &db, irs::TypeInfo::type_id type, std::string_view key);
+	void DeleteObject(const DatabaseInstance &db, const Scope *scope, irs::TypeInfo::type_id type, std::string_view key);
 	idx_t Excess() const;
 	idx_t Evict(ObjectCache *requester, std::optional<idx_t> target_bytes);
 

@@ -124,21 +124,22 @@ FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
 
 FileTracker::~FileTracker() {
   if (_released) {
-    _released->Release(std::move(_name), _kinds);
+    _released->Release(std::move(_name), Kinds());
   }
 }
 
 SegmentFiles FileTracker::Written(uint64_t id) const {
   SegmentFiles files{.id = id};
-  ForEachSetBit(_kinds, [&](uint32_t bit) {
+  ForEachSetBit(Kinds(), [&](uint32_t bit) {
     files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit], _tags[bit]);
   });
   return files;
 }
 
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root,
-                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
+  RemoveIndexFiles(
+    _fs, _root,
+    SegmentFileNames(_name, _kinds.exchange(0, std::memory_order_relaxed)));
 }
 
 std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,

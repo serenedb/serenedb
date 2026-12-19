@@ -172,10 +172,18 @@ SELECT finalize(to_aggregate_state([1, 2, 3], 'list', ['INTEGER']));
 ----
 {1,2,3}
 
+# DuckDB puts the second state's values first
+onlyif duckdb
 query
 SELECT finalize(combine(to_aggregate_state([1, 2], 'list', ['INTEGER']), to_aggregate_state([3], 'list', ['INTEGER'])));
 ----
 {3,1,2}
+
+skipif duckdb
+query
+SELECT finalize(combine(to_aggregate_state([1, 2], 'list', ['INTEGER']), to_aggregate_state([3], 'list', ['INTEGER'])));
+----
+{1,2,3}
 
 # stress test - list export/import roundtrips for all types
 query

@@ -48,7 +48,7 @@ std::shared_ptr<DecodedDictionary> CachedDictionary(
     return nullptr;
   }
   return duckdb::GlobalObjectCache::Get().Get<DecodedDictionary>(
-    *slot.db, SegmentCacheKey(slot.cache_id, slot.file_offset));
+    *slot.db, SegmentCacheKey(slot.cache_id, slot.file_offset), slot.cache);
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
@@ -165,6 +165,22 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
   reference.target_weak = held;
   reference.target = held.get();
   reference.source = heap.get();
+}
+
+void ReferenceFrame(FrameLink& link,
+                    const std::shared_ptr<const FrameBytes>& frame,
+                    duckdb::Vector& result) {
+  if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
+      frame.get() == link.frame && held && held.get() == link.target &&
+      !link.target_weak.expired()) {
+    return;
+  }
+  duckdb::StringVector::AddAuxiliaryData(
+    result, std::make_unique<FrameReference>(frame));
+  const auto& held = result.GetBufferRef()->GetAuxiliaryData();
+  link.target_weak = held;
+  link.target = held.get();
+  link.frame = frame.get();
 }
 
 void EmitDecoded(const DecodedDictionary& decoded,

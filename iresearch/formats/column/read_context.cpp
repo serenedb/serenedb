@@ -68,6 +68,13 @@ class PinnedColBlock final : public duckdb::Block {
 
 }  // namespace
 
+bool StreamsFrames(const duckdb::LogicalType& type) {
+  return !duckdb::TypeVisitor::Contains(type, [](const duckdb::LogicalType& t) {
+    return t.InternalType() == duckdb::PhysicalType::LIST ||
+           t.id() == duckdb::LogicalTypeId::VARIANT;
+  });
+}
+
 ReadContext::ReadContext(duckdb::DatabaseInstance& db)
   : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0} {}
 
@@ -198,6 +205,18 @@ void ReadContext::ReadBlocks(duckdb::QueryContext /*context*/,
   THROW_SQL_ERROR(
     ERR_MSG("ReadContext::ReadBlocks: contiguous multi-block "
             "reads are not supported"));
+}
+
+std::shared_ptr<ReadContext> MergeReadContext(
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
+  bool streams) {
+  auto ctx = std::make_shared<ReadContext>(reader);
+  ctx->SetMergeRead(true);
+  if (cache) {
+    ctx->SetCache(cache);
+  }
+  ctx->SetStreams(streams);
+  return ctx;
 }
 
 }  // namespace irs

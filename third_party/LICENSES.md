@@ -10,7 +10,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [Abseil](https://abseil.io): `third_party/abseil-cpp/LICENSE`
 * [Apache Parquet](https://parquet.apache.org): `third_party/parquet/LICENSE`
-* [FastPFor](https://github.com/lemire/FastPFor): `third_party/fastpforlib/LICENSE`
 * [Google Benchmark](https://github.com/google/benchmark): `third_party/benchmark/LICENSE`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
@@ -23,10 +22,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### Apache-2.0 OR BSL-1.0 OR MIT
 
 * [fast_float](https://github.com/fastfloat/fast_float): `third_party/fast_float/LICENSE-APACHE`, `third_party/fast_float/LICENSE-BOOST`, `third_party/fast_float/LICENSE-MIT`
-
-### Apache-2.0 OR GPL-2.0-or-later
-
-* [Mbed TLS](https://www.trustedfirmware.org/projects/mbed-tls): `third_party/mbedtls/LICENSE`
 
 ### Apache-2.0 OR MIT
 

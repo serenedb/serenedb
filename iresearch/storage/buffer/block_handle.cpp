@@ -11,19 +11,23 @@
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/escaping.h>
 #include <tuple>
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 std::string BlockCopyName::ToString() const {
-	static constexpr char DIGITS[] = "0123456789abcdef";
-	std::string result(32, '0');
-	for (idx_t i = 0; i < 16; i++) {
-		result[i] = DIGITS[(high >> (60 - 4 * i)) & 0xF];
-		result[16 + i] = DIGITS[(low >> (60 - 4 * i)) & 0xF];
-	}
+	unsigned char bytes[16];
+	absl::big_endian::Store64(bytes, high);
+	absl::big_endian::Store64(bytes + 8, low);
+	std::string result;
+	result.resize_and_overwrite(2 * sizeof(bytes), [&](char *buf, size_t size) {
+		absl::BytesToHexStringInternal(bytes, buf, sizeof(bytes));
+		return size;
+	});
 	return result;
 }
 

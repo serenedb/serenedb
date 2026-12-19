@@ -313,7 +313,7 @@ class FrameReader {
       }
       FrameCacheKey(_segment_key, frame, _key);
       auto& cache = duckdb::GlobalObjectCache::Get();
-      if (auto hit = cache.Get<DecodedFrame>(*_slot.db, _key);
+      if (auto hit = cache.Get<DecodedFrame>(*_slot.db, _key, _slot.cache);
           hit && hit->Bytes().size() == m.frame.raw_len) {
         held = std::move(hit);
         return held->Bytes().data();
@@ -344,7 +344,7 @@ class FrameReader {
     }
     if (!admitted.empty()) {
       held = std::make_shared<DecodedFrame>(std::move(admitted));
-      duckdb::GlobalObjectCache::Get().Put(*_slot.db, _key, held);
+      duckdb::GlobalObjectCache::Get().Put(*_slot.db, _key, held, _slot.cache);
     }
     return dst;
   }
@@ -710,9 +710,8 @@ class FrameReader {
     _block.resize(kBlockValues);
     Unpack<U>(block.bits, BlockWords<U>(block.packed, block.bits, rows),
               _block.data(), U{0});
-    WidenPrefixSumAs<U, U, true>(
-      reinterpret_cast<const uint8_t*>(_block.data()), rows,
-      static_cast<U>(base - step), step, out);
+    PrefixSum<U, U, true>(reinterpret_cast<const uint8_t*>(_block.data()), rows,
+                          static_cast<U>(base - step), step, out);
   }
 
   IRS_FORCE_INLINE T FetchPacked(this auto& self, uint64_t row, uint64_t next) {
@@ -811,15 +810,10 @@ class FrameReader {
       }
       if (count == kBlockValues) {
         Unpack<V>(bits, Words<LaneWord<V>>(src + off), block, from);
-      } else if (bits == 0) {
-        std::fill_n(block, count, from);
       } else {
-        duckdb::BitpackingPrimitives::UnPackBuffer<V>(
+        duckdb::BitpackingPrimitives::UnPackBufferWithFrame<V>(
           reinterpret_cast<duckdb::data_ptr_t>(block), src + off, count, bits,
-          true);
-        for (size_t i = 0; i < count; ++i) {
-          block[i] = static_cast<V>(block[i] + from);
-        }
+          from);
       }
       if (stepped) {
         V value = base;

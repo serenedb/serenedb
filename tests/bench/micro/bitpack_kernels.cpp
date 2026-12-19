@@ -328,6 +328,13 @@ size_t LaneBlockWords(unsigned width) {
 }
 
 template<typename U>
+U RuntimeBase() {
+  U base = 0;
+  benchmark::DoNotOptimize(base);
+  return base;
+}
+
+template<typename U>
 void BmFastLanesUnpack(benchmark::State& state) {
   const auto width = static_cast<unsigned>(state.range(0));
   using Word = numeric::LaneWord<U>;
@@ -340,11 +347,12 @@ void BmFastLanesUnpack(benchmark::State& state) {
                      packed.data() + b * block_words, U{0});
   }
   PageBuffer<U> out(kValues);
+  const U base = RuntimeBase<U>();
   for (auto _ : state) {
     auto* to = out.Next();
     for (size_t b = 0; b < kBlocks; ++b) {
       numeric::Unpack<U>(width, packed.data() + b * block_words,
-                         to + b * numeric::kBlockValues, U{0});
+                         to + b * numeric::kBlockValues, base);
     }
     benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
@@ -360,11 +368,12 @@ void BmFastLanesPack(benchmark::State& state) {
   const auto block_words = LaneBlockWords<U>(width);
   constexpr size_t kBlocks = kValues / numeric::kBlockValues;
   PageBuffer<Word> packed(kBlocks * block_words);
+  const U base = RuntimeBase<U>();
   for (auto _ : state) {
     auto* to = packed.Next();
     for (size_t b = 0; b < kBlocks; ++b) {
       numeric::Pack<U>(width, values.data() + b * numeric::kBlockValues,
-                       to + b * block_words, U{0});
+                       to + b * block_words, base);
     }
     benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();

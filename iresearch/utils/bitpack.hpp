@@ -856,12 +856,25 @@ using WideLanes = Lanes<L, kWideBytes>;
 template<typename L, typename ByteOf>
 IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 WideLanes<L> PickWideBytes(
   const simd::U8x64& bytes, ByteOf) noexcept {
-  return [&]<uint32_t... J>(std::integer_sequence<uint32_t, J...>)
-           IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
-             return __builtin_bit_cast(
-               WideLanes<L>,
-               __builtin_shufflevector(bytes, simd::U8x64{}, ByteOf{}(J)...));
-           }(std::make_integer_sequence<uint32_t, kWideBytes>{});
+  return
+    [&]<uint32_t... J>(std::integer_sequence<uint32_t, J...>)
+      IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+        constexpr uint64_t kKept =
+          (... | (uint64_t{ByteOf{}(J) < kWideBytes} << J));
+        if constexpr (kKept == LowMask<uint64_t, kWideBytes>()) {
+          return __builtin_bit_cast(
+            WideLanes<L>,
+            __builtin_shufflevector(bytes, bytes, ByteOf{}(J)...));
+        } else {
+          simd::U8x64 from = {
+            static_cast<uint8_t>(ByteOf{}(J) % kWideBytes)...};
+          asm("" : "+v"(from));
+          return __builtin_bit_cast(
+            WideLanes<L>, _mm512_maskz_permutexvar_epi8(
+                            Opaque(kKept), __builtin_bit_cast(__m512i, from),
+                            __builtin_bit_cast(__m512i, bytes)));
+        }
+      }(std::make_integer_sequence<uint32_t, kWideBytes>{});
 }
 
 template<uint32_t W, typename T, uint32_t kFirst, uint32_t kValues>
@@ -945,7 +958,13 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 WideLanes<T> UnpackWideLanes(
     return ((WideLanes<T>{} + word) >> kStarts) & LowMask<T, W>();
   } else {
     const auto bytes = Bytes::template Load<kExact>(in);
-    if constexpr (sizeof(T) > 1 && SpanBits(W) <= kBits) {
+    if constexpr (sizeof(T) > 1 && W % 8 == 0) {
+      return PickWideBytes<T>(bytes, [](uint32_t j) {
+        return j % sizeof(T) < W / 8
+                 ? Bytes::Bit(j / sizeof(T)) / 8 + j % sizeof(T)
+                 : kWideBytes;
+      });
+    } else if constexpr (sizeof(T) > 1 && SpanBits(W) <= kBits) {
       constexpr auto kStarts =
         LaneValues<T, kWideBytes>([](uint32_t k) { return Bytes::Bit(k) % 8; });
       const auto lanes = PickWideBytes<T>(bytes, [](uint32_t j) {
@@ -1052,6 +1071,9 @@ inline constexpr uint32_t kPackWideBytes = kPackWideValues<W> * W / 8;
 
 template<uint32_t G>
 constexpr uint32_t WideGranuleByte(uint32_t j, bool odd, bool even) noexcept {
+  if (j >= G) {
+    return j;
+  }
   for (uint32_t k = 8 * j / G; k <= 8 * j / G + 1 && k < 8; ++k) {
     const uint32_t byte = k * G / 8;
     if ((k % 2 == 0 ? even : odd) && byte <= j && j <= (k * G + G - 1) / 8) {

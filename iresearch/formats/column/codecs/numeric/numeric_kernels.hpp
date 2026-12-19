@@ -580,9 +580,12 @@ inline constexpr size_t kStepLanes =
   std::min<size_t>(kLanes<U>, kUnrolledVectors / (8 * sizeof(LaneWord<U>)) *
                                 kVector / sizeof(LaneWord<U>));
 
-template<typename U, size_t kVector>
+template<typename U, unsigned W, size_t kVector>
 inline constexpr size_t kUnpackLanes =
-  sizeof(U) == sizeof(uint8_t) ? kLanes<U> : kStepLanes<U, kVector>;
+  sizeof(U) == sizeof(uint8_t) ? kLanes<U>
+  : sizeof(U) == sizeof(uint64_t) && W <= 32
+    ? std::max(kStepLanes<U, kVector>, ABSL_CACHELINE_SIZE / sizeof(U))
+    : kStepLanes<U, kVector>;
 
 template<typename U>
 inline constexpr unsigned kStackRows = sizeof(LaneWord<U>) / sizeof(U);
@@ -669,15 +672,23 @@ IRS_FORCE_INLINE void PackStacks(const U* IRS_RESTRICT in,
 template<typename U, unsigned W>
 inline constexpr bool kPacked = 0 < W && W < kMaxBits<LaneWord<U>>;
 
+template<typename U, typename Map>
+IRS_FORCE_INLINE void MapWholeBlock(const U* IRS_RESTRICT in,
+                                    U* IRS_RESTRICT out, Map&& map) noexcept {
+  constexpr size_t kCount = sizeof(simd::U8x32) / sizeof(U);
+#pragma clang loop unroll_count(16)
+  for (size_t i = 0; i != kBlockValues; i += kCount) {
+    simd::Store(out + i, map(simd::Load<simd::Vec<U, kCount>>(in + i)));
+  }
+}
+
 template<typename U, unsigned W>
 void PackBlock(const U* IRS_RESTRICT in, LaneWord<U>* IRS_RESTRICT out,
                U base) noexcept {
   if constexpr (W == 0) {
   } else if constexpr (!kPacked<U, W>) {
-    const U offset = U{0} - base;
-    for (size_t i = 0; i != kBlockValues; ++i) {
-      out[i] = in[i] + offset;
-    }
+    MapWholeBlock(in, out,
+                  [&](const auto& v) IRS_FORCE_INLINE { return v - base; });
   } else if constexpr (kStackRows<U> > 1) {
     PackStacks<U, W>(in, out, base);
   } else {
@@ -777,7 +788,7 @@ inline const PackBlockKernel<U>* const kPackBlocks =
 template<typename U, unsigned W, size_t kVector>
 IRS_FORCE_INLINE void UnpackLaneRows(const LaneWord<U>* IRS_RESTRICT in,
                                      U* IRS_RESTRICT out, U base) noexcept {
-  constexpr size_t kChunk = kUnpackLanes<U, kVector>;
+  constexpr size_t kChunk = kUnpackLanes<U, W, kVector>;
   using Row = bitpack::Row<LaneWord<U>, kChunk>;
   for (size_t lane = 0; lane != kLanes<U>; lane += kChunk) {
     bitpack::UnpackRows<LaneWord<U>, kChunk, W, sizeof(LaneRow<U>)>(
@@ -795,9 +806,8 @@ void UnpackBlock(const LaneWord<U>* IRS_RESTRICT in, U* IRS_RESTRICT out,
   if constexpr (W == 0) {
     std::fill_n(out, kBlockValues, base);
   } else if constexpr (!kPacked<U, W>) {
-    for (size_t i = 0; i != kBlockValues; ++i) {
-      out[i] = in[i] + base;
-    }
+    MapWholeBlock(in, out,
+                  [&](const auto& v) IRS_FORCE_INLINE { return v + base; });
   } else {
     UnpackLaneRows<U, W, sizeof(simd::U32x8)>(in, out, base);
   }

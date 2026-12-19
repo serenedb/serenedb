@@ -24,7 +24,6 @@
 #include <absl/base/optimization.h>
 
 #include <algorithm>
-#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -308,8 +307,8 @@ IRS_FORCE_INLINE void UnpackTwoWindows(const byte_type* IRS_RESTRICT in,
       [](uint32_t k) { return k * B; });
     Word word;
     std::memcpy(&word, in, sizeof(word));
-    out = std::bit_cast<U32x16>(
-      simd::Vec<Word, sizeof(U32x16) / sizeof(Word)>{} + word);
+    out = __builtin_bit_cast(
+      U32x16, simd::Vec<Word, sizeof(U32x16) / sizeof(Word)>{} + word);
     out = (out >> kStarts) & kMask;
   } else {
     out =

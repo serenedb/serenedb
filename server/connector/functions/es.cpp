@@ -23,7 +23,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/call_once.h>
 #include <absl/functional/function_ref.h>
+#include <absl/random/random.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
 #include <simdjson.h>
 #include <simdutf.h>
 
@@ -68,6 +70,8 @@
 #include <iresearch/utils/serializer.hpp>
 #include <limits>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string_view>
 
 #include "catalog/catalog.h"
@@ -639,14 +643,13 @@ void EsCatIndicesExecute(duckdb::ClientContext& context,
   output.SetChildCardinality(n);
 }
 
-// ES caps _id at 512 bytes; the empty string is rejected the same way.
 void ValidateDocId(std::string_view id) {
   if (id.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("if _id is specified it must not be empty"));
   }
   if (id.size() > 512) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                     ERR_MSG("id [", id,
                             "] is too long, must be no longer "
                             "than 512 bytes but was: ",
@@ -657,9 +660,7 @@ void ValidateDocId(std::string_view id) {
 struct EsWriteBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string id;
-  std::string body;
-  size_t body_size = 0;
-  bool from_side_channel = false;
+  std::optional<duckdb::Value> sql_body;
   irs::containers::FlatHashMap<std::string, size_t> field_columns;
   size_t id_column = 0;
   size_t source_column = 0;
@@ -801,6 +802,17 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
   ThrowFieldParseError(index, field, "a number");
 }
 
+void WriteDocString(duckdb::Vector& vec, duckdb::idx_t row,
+                    std::string_view value) {
+  auto* strings = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
+  if (value.size() <= duckdb::string_t::INLINE_LENGTH) {
+    std::construct_at(strings + row, value);
+  } else {
+    strings[row] =
+      duckdb::StringVector::AddString(vec, value.data(), value.size());
+  }
+}
+
 // false = the value reduces to NULL (ES treats an empty string as null for
 // every non-string field type).
 bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
@@ -821,9 +833,7 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
       if (read.type != JsonType::string) {
         ThrowFieldParseError(index, field, "a string");
       }
-      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-        duckdb::StringVector::AddString(vec, read.text.data(),
-                                        read.text.size());
+      WriteDocString(vec, row, read.text);
       return true;
     }
     case duckdb::LogicalTypeId::BIGINT: {
@@ -902,12 +912,8 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
 void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
                  std::string_view id, std::string_view source,
                  duckdb::DataChunk& output, duckdb::idx_t row) {
-  auto& id_vec = output.data[bind.id_column];
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(id_vec)[row] =
-    duckdb::StringVector::AddString(id_vec, id.data(), id.size());
-  auto& source_vec = output.data[bind.source_column];
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(source_vec)[row] =
-    duckdb::StringVector::AddString(source_vec, source.data(), source.size());
+  WriteDocString(output.data[bind.id_column], row, id);
+  WriteDocString(output.data[bind.source_column], row, source);
 
   // Unmapped-in-doc columns stay NULL; matched fields flip back to valid.
   for (const auto& [name, column] : bind.field_columns) {
@@ -967,14 +973,12 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
                     ERR_MSG("es_doc id and body cannot be NULL"));
   }
   data->id = input.inputs[1].GetValue<std::string>();
-  data->body = input.inputs[2].GetValue<std::string>();
   ValidateDocId(data->id);
-  if (data->body.empty()) {
+  const auto& body = data->sql_body.emplace(input.inputs[2]);
+  if (duckdb::StringValue::Get(body).empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("request body is required"));
   }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
   return data;
 }
 
@@ -989,20 +993,16 @@ void EsDocExecute(duckdb::ClientContext& context,
   state.done = true;
   auto& data = input.bind_data->Cast<EsWriteBindData>();
 
+  const auto& body = duckdb::StringValue::Get(*data.sql_body);
   utils::JsonParser json;
-  if (const auto ec =
-        json.Parse({data.body.data(), data.body_size}, data.body.size());
-      ec != simdjson::SUCCESS) {
+  if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("failed to parse document for index [", data.index,
                             "]: ", simdjson::error_message(ec)));
   }
-  WriteDocRow(data, json.Document(), data.id,
-              {data.body.data(), data.body_size}, output, 0);
+  WriteDocRow(data, json.Document(), data.id, body, output, 0);
   output.SetChildCardinality(1);
 }
-
-// --- es_bulk(index, ndjson): action/document line pairs as rows ------------
 
 inline constexpr size_t kBulkChunkBytes = 256 << 10;
 inline constexpr size_t kMaxActionLookahead = 64;
@@ -1036,8 +1036,11 @@ size_t LineNumber(std::string_view body, size_t pos) {
 
 bool ParseInPlace(utils::JsonParser& json, std::string_view line,
                   const char* limit) {
-  return json.Parse(line, static_cast<size_t>(limit - line.data())) ==
-         simdjson::SUCCESS;
+  const size_t capacity = limit - line.data();
+  if (capacity < line.size() + simdjson::SIMDJSON_PADDING) {
+    return json.Parse(line) == simdjson::SUCCESS;
+  }
+  return json.Parse(line, capacity) == simdjson::SUCCESS;
 }
 
 bool LooksLikeAction(utils::JsonParser& json, std::string_view line,
@@ -1105,43 +1108,44 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   std::string_view body;
   const char* limit = nullptr;
   std::vector<std::vector<EsBulkItem>>* items = nullptr;
+  const EsBulkInput* grouped = nullptr;
   size_t chunks = 0;
   std::atomic<size_t> next{0};
   std::vector<size_t> starts;
   std::vector<size_t> ends;
   EarliestFailure failure;
-  absl::once_flag lines_once;
-  std::vector<size_t> chunk_lines;
+  absl::once_flag entries_once;
+  std::vector<size_t> entries;
+  bool require_index = false;
 
   duckdb::idx_t MaxThreads() const final {
+    if (grouped) {
+      return std::max<size_t>(1, grouped->bytes / kInsertBytesPerWorker);
+    }
     return std::clamp<size_t>(body.size() / kInsertBytesPerWorker, 1, chunks);
   }
 
-  size_t LinesBefore(size_t pos) {
-    absl::call_once(lines_once, [&] {
-      chunk_lines.resize(chunks);
-      size_t lines = 0;
-      for (size_t chunk = 0; chunk < chunks; ++chunk) {
-        chunk_lines[chunk] = lines;
-        const size_t lo = chunk * kBulkChunkBytes;
-        const size_t hi = std::min(body.size(), lo + kBulkChunkBytes);
-        lines += static_cast<size_t>(
-          std::count(body.begin() + lo, body.begin() + hi, '\n'));
+  size_t FindEntry(size_t chunk) {
+    absl::call_once(entries_once, [&] {
+      entries.resize(chunks);
+      size_t pos = 0;
+      for (size_t i = 1; i < chunks; ++i) {
+        while (pos < i * kBulkChunkBytes) {
+          if (!NextBulkLine(body, pos).empty()) {
+            pos = NextLineStart(body, pos);
+          }
+        }
+        entries[i] = pos;
       }
     });
-    const size_t chunk = pos / kBulkChunkBytes;
-    return chunk_lines[chunk] +
-           static_cast<size_t>(std::count(
-             body.begin() + chunk * kBulkChunkBytes, body.begin() + pos, '\n'));
+    return entries[chunk];
   }
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     const auto& data = input.bind_data->Cast<EsWriteBindData>();
     auto state = std::make_unique<EsBulkState>();
-    state->body = {data.body.data(), data.body_size};
-    state->limit = data.body.data() + data.body.size();
-    if (data.from_side_channel) {
+    if (!data.sql_body) {
       const auto* request =
         ConnectionContext::Get(context).GetSideChannel<const EsBulkInput>();
       if (!request) {
@@ -1149,16 +1153,24 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
                         ERR_MSG("es_bulk_source can only be called by the "
                                 "Elasticsearch _bulk endpoint"));
       }
+      if (!request->group.empty()) {
+        state->grouped = request;
+        return state;
+      }
+      state->require_index = request->require_index;
       state->body = request->body;
-      state->limit = request->body.data() + request->capacity;
+      state->limit = request->limit;
       state->items = request->items;
+      SDB_ASSERT(state->limit >= state->body.data() + state->body.size() +
+                                   simdjson::SIMDJSON_PADDING);
+    } else {
+      state->body = duckdb::StringValue::Get(*data.sql_body);
+      state->limit = state->body.data() + state->body.size();
     }
-    if (state->body.empty()) {
+    if (state->body.find_first_not_of("\r\n") == std::string_view::npos) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("no requests added"));
     }
-    SDB_ASSERT(state->limit >= state->body.data() + state->body.size() +
-                                 simdjson::SIMDJSON_PADDING);
     state->chunks =
       (state->body.size() + kBulkChunkBytes - 1) / kBulkChunkBytes;
     state->starts.resize(state->chunks);
@@ -1185,12 +1197,45 @@ size_t FirstEntryStart(EsBulkState& state, size_t lo, utils::JsonParser& json) {
     if (pos >= body.size()) {
       return (line - 1) % 2 == 1 ? first : NextLineStart(body, first);
     }
-    if (!LooksLikeAction(json, NextBulkLine(body, pos), state.limit)) {
+    const auto current = NextBulkLine(body, pos);
+    if (current.empty()) {
+      return line % 2 == 0 ? first : NextLineStart(body, first);
+    }
+    if (!LooksLikeAction(json, current, state.limit)) {
       return line % 2 == 1 ? first : NextLineStart(body, first);
     }
   }
-  return state.LinesBefore(first) % 2 == 0 ? first : NextLineStart(body, first);
+  return state.FindEntry(lo / kBulkChunkBytes);
 }
+
+struct BulkIds {
+  static constexpr size_t kCount = 16;
+  std::array<char, kCount * kEsDocIdSize> ids{};
+  size_t count = 0;
+  uint64_t prefix = 0;
+  std::optional<absl::InsecureBitGen> generator;
+
+  std::string_view Next() {
+    const size_t slot = count % kCount;
+    if (slot == 0) {
+      auto& random = generator ? *generator : generator.emplace();
+      if (count == 0) {
+        prefix = random();
+      }
+      std::array<char, 15 * kCount> bytes;
+      for (size_t i = 0; i < bytes.size(); i += 15) {
+        const std::array suffix{random(), random()};
+        std::memcpy(bytes.data() + i, &prefix, 3);
+        std::memcpy(bytes.data() + i + 3, suffix.data(), 12);
+      }
+      const auto size = simdutf::binary_to_base64(
+        bytes.data(), bytes.size(), ids.data(), simdutf::base64_url);
+      SDB_ASSERT(size == ids.size());
+    }
+    ++count;
+    return {ids.data() + slot * kEsDocIdSize, kEsDocIdSize};
+  }
+};
 
 struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   size_t chunk = 0;
@@ -1199,7 +1244,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   std::vector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
   utils::JsonParser doc_json;
-  std::array<char, kEsDocIdSize> generated_id{};
+  BulkIds generated;
   bool active = false;
   bool joined = false;
 
@@ -1235,14 +1280,13 @@ std::unique_ptr<duckdb::FunctionData> EsBulkBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("es_bulk body cannot be NULL"));
   }
-  data->body = input.inputs[1].GetValue<std::string>();
-  if (data->body.empty()) {
+  const auto& value = data->sql_body.emplace(input.inputs[1]);
+  const auto& body = duckdb::StringValue::Get(value);
+  if (body.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("no requests added"));
   }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
-  if (EsBulkIsParallel(data->body_size)) {
+  if (EsBulkIsParallel(body.size())) {
     input.table_function.get_partition_data = EsBulkPartitionData;
   }
   return data;
@@ -1253,79 +1297,250 @@ std::unique_ptr<duckdb::FunctionData> EsBulkSourceBind(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   auto data = BindWriteTarget(context, input, return_types, names);
-  data->from_side_channel = true;
   if (input.inputs.size() > 1 && input.inputs[1].GetValue<bool>()) {
     input.table_function.get_partition_data = EsBulkPartitionData;
   }
   return data;
 }
 
-void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
+[[noreturn]] void ThrowMalformedAction(std::string_view before,
+                                       std::string_view detail) {
+  ThrowMalformedAction(LineNumber(before, before.size()), detail);
+}
+
+std::string_view ReadActionString(duckdb::ArenaAllocator* arena,
+                                  simdjson::ondemand::value value,
+                                  std::string_view before, bool id) {
+  const auto token = value.raw_json_token();
+  if (id && !token.empty() && token.front() != '"') {
+    simdjson::ondemand::number number;
+    bool flag;
+    if (value.get_number().get(number) == simdjson::SUCCESS ||
+        value.get_bool().get(flag) == simdjson::SUCCESS) {
+      return token.substr(0, token.find_first_of(" \t\r"));
+    }
+  }
+  std::string_view decoded;
+  if (value.get_string().get(decoded) != simdjson::SUCCESS) {
+    ThrowMalformedAction(
+      before, id ? "_id must be a scalar" : "_index must be a string");
+  }
+  if (!arena) {
+    return decoded;
+  }
+  if (token.size() >= decoded.size() + 2 && token[decoded.size() + 1] == '"' &&
+      token.substr(1, decoded.size()) == decoded) {
+    return token.substr(1, decoded.size());
+  }
+  auto* bytes = duckdb::char_ptr_cast(arena->Allocate(decoded.size()));
+  std::memcpy(bytes, decoded.data(), decoded.size());
+  return {bytes, decoded.size()};
+}
+
+bool IsPlainString(std::string_view value) {
+  for (const unsigned char ch : value) {
+    if (ch < 0x20 || ch >= 0x80 || ch == '"' || ch == '\\') {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool ParseSimpleAction(std::string_view action, std::string_view required_index,
+                       std::string_view& id, bool& create) {
+  if (required_index.empty()) {
+    if (action == R"({"index":{}})") {
+      return true;
+    }
+    if (action == R"({"create":{}})") {
+      create = true;
+      return true;
+    }
+  }
+  if (!absl::ConsumePrefix(&action, R"({"index":{"_id":")") ||
+      !absl::ConsumeSuffix(&action, R"("}})")) {
+    return false;
+  }
+  if (!required_index.empty() &&
+      (!absl::ConsumeSuffix(&action, required_index) ||
+       !absl::ConsumeSuffix(&action, R"(","_index":")") ||
+       !IsPlainString(required_index))) {
+    return false;
+  }
+  if (action.empty() || !IsPlainString(action)) {
+    return false;
+  }
+  ValidateDocId(action);
+  id = action;
+  return true;
+}
+
+std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
+                             utils::JsonParser& json, std::string_view before,
+                             bool http) {
+  std::string_view id_token;
+  simdjson::ondemand::object object;
+  if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
+    ThrowMalformedAction(before, "expected a JSON object");
+  }
+  bool seen = false;
+  for (auto action : object) {
+    std::string_view key;
+    if (seen || action.unescaped_key().get(key) != simdjson::SUCCESS) {
+      ThrowMalformedAction(before, "expected a single action");
+    }
+    seen = true;
+    if (key == "create") {
+      item.action = EsAction::Create;
+    } else if (http && key == "delete") {
+      item.action = EsAction::Delete;
+    } else if (key != "index") {
+      ThrowMalformedAction(
+        before, absl::StrCat(
+                  http ? "expected one of [create, delete, index] but found ["
+                       : "expected one of [create, index] but found [",
+                  key, "]"));
+    }
+    simdjson::ondemand::object params;
+    if (action.value().get_object().get(params) != simdjson::SUCCESS) {
+      ThrowMalformedAction(before, "expected an object value");
+    }
+    for (auto param : params) {
+      std::string_view name;
+      simdjson::ondemand::value value;
+      if (param.unescaped_key().get(name) != simdjson::SUCCESS ||
+          param.value().get(value) != simdjson::SUCCESS) {
+        ThrowMalformedAction(before, "malformed parameters");
+      }
+      if (name == "_id") {
+        if (http && value.is_null()) {
+          continue;
+        }
+        if (http && !arena) {
+          id_token = value.raw_json_token();
+        }
+        item.id = ReadActionString(arena, value, before, true);
+        if (item.action == EsAction::Delete) {
+          continue;
+        }
+        try {
+          ValidateDocId(item.id);
+        } catch (const irs::SqlException& ex) {
+          if (!http || !item.id.empty()) {
+            throw;
+          }
+          item.error = std::make_shared<duckdb::ErrorData>(ex);
+        }
+      } else if (name == "_index") {
+        const auto index = ReadActionString(arena, value, before, false);
+        if (!http && index != item.index) {
+          ThrowMalformedAction(
+            before, absl::StrCat("_index must match the request index [",
+                                 item.index, "]"));
+        }
+        item.index = index;
+      } else if (http && (name == "if_seq_no" || name == "if_primary_term")) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                        ERR_MSG("conditional writes are not supported"));
+      } else if (http) {
+        ThrowMalformedAction(before,
+                             absl::StrCat("unknown parameter [", name, "]"));
+      }
+    }
+  }
+  if (!seen || !json.Document().at_end()) {
+    ThrowMalformedAction(before, "expected a single action");
+  }
+  if (item.index.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                    ERR_MSG("index is missing"));
+  }
+  if (arena && item.id.empty() && !item.error) {
+    if (item.action == EsAction::Delete) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("id is missing"));
+    }
+    item.id = GenerateEsDocId(*arena->Make<std::array<char, kEsDocIdSize>>());
+    item.generated = true;
+  }
+  if (!id_token.empty() && id_token.front() == '"') {
+    return id_token.substr(1, id_token.rfind('"') - 1);
+  }
+  return item.id;
+}
+
+void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
+                      const EsWriteBindData& data, duckdb::DataChunk& output) {
+  const auto count = state.grouped->group.size();
+  duckdb::idx_t row = 0;
+  while (row == 0) {
+    const auto start =
+      state.next.fetch_add(STANDARD_VECTOR_SIZE, std::memory_order_relaxed);
+    if (start >= count) {
+      break;
+    }
+    local.chunk = start / STANDARD_VECTOR_SIZE;
+    const auto end = std::min(count, start + STANDARD_VECTOR_SIZE);
+    for (size_t i = start; i < end; ++i) {
+      auto& item = *state.grouped->group[i];
+      if (item.error) {
+        continue;
+      }
+      try {
+        if (local.doc_json.Parse(item.source,
+                                 state.grouped->limit - item.source.data()) !=
+            simdjson::SUCCESS) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_MSG("failed to parse document for index [", data.index, "]"));
+        }
+        WriteDocRow(data, local.doc_json.Document(), item.id, item.source,
+                    output, row);
+        ++row;
+      } catch (const irs::SqlException& error) {
+        if (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION) {
+          throw;
+        }
+        item.error = std::make_shared<duckdb::ErrorData>(error);
+      }
+    }
+  }
+  output.SetChildCardinality(row);
+}
+
+bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
                    const EsBulkState& state, duckdb::DataChunk& output,
                    duckdb::idx_t row) {
   const auto body = state.body;
   const size_t action_pos = local.pos;
   const auto action_line = NextBulkLine(body, local.pos);
-  const auto malformed = [&](std::string_view detail) {
-    ThrowMalformedAction(LineNumber(body, action_pos), detail);
-  };
-  simdjson::ondemand::object action;
-  if (!ParseInPlace(local.action_json, action_line, state.limit) ||
-      local.action_json.Document().get_object().get(action) !=
-        simdjson::SUCCESS) {
-    malformed("expected a JSON object");
+  if (action_line.empty()) {
+    return false;
   }
-
-  std::string_view op;
+  bool create = false;
   std::string_view id;
   std::string_view id_token;
-  for (auto field : action) {
-    std::string_view key;
-    if (field.unescaped_key().get(key) != simdjson::SUCCESS || !op.empty()) {
-      malformed("expected a single action");
+  const std::string_view required_index =
+    state.require_index ? std::string_view{data.index} : std::string_view{};
+  if (ParseSimpleAction(action_line, required_index, id, create)) {
+    id_token = id;
+  } else {
+    if (!ParseInPlace(local.action_json, action_line, state.limit)) {
+      ThrowMalformedAction(LineNumber(body, action_pos),
+                           "expected a JSON object");
     }
-    if (key == "index") {
-      op = "index";
-    } else if (key == "create") {
-      op = "create";
-    } else {
-      malformed(
-        absl::StrCat("expected one of [create, index] but found [", key, "]"));
+    EsWriteItem item{.index = state.require_index
+                                ? std::string_view{}
+                                : std::string_view{data.index}};
+    id_token = ParseAction(nullptr, item, local.action_json,
+                           body.substr(0, action_pos), state.items != nullptr);
+    if (state.items && (item.error || item.action == EsAction::Delete ||
+                        item.index != data.index)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("bulk request requires multiple write groups"));
     }
-    simdjson::ondemand::object params;
-    if (field.value().get_object().get(params) != simdjson::SUCCESS) {
-      malformed("expected an object value");
-    }
-    for (auto param : params) {
-      std::string_view param_key;
-      if (param.unescaped_key().get(param_key) != simdjson::SUCCESS) {
-        malformed("malformed parameters");
-      }
-      if (param_key == "_id") {
-        simdjson::ondemand::value value;
-        if (param.value().get(value) != simdjson::SUCCESS) {
-          malformed("_id must be a string");
-        }
-        id_token = value.raw_json_token();
-        if (value.get_string().get(id) != simdjson::SUCCESS) {
-          malformed("_id must be a string");
-        }
-        id_token = id_token.substr(0, id_token.rfind('"') + 1);
-        ValidateDocId(id);
-      } else if (param_key == "_index") {
-        std::string_view explicit_index;
-        if (param.value().get_string().get(explicit_index) !=
-              simdjson::SUCCESS ||
-            explicit_index != data.index) {
-          malformed(absl::StrCat("_index must match the request index [",
-                                 data.index, "]"));
-        }
-      }
-      // routing/version/pipeline/...: accepted and ignored.
-    }
-  }
-  if (op.empty()) {
-    malformed("expected FIELD_NAME");
+    id = item.id;
+    create = item.action == EsAction::Create;
   }
 
   if (local.pos >= body.size()) {
@@ -1341,19 +1556,20 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
               "] for index [", data.index, "]"));
   }
   if (id.empty()) {
-    id = GenerateEsDocId(local.generated_id);
+    id = local.generated.Next();
   }
   WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
 
   if (auto* items = local.items) {
     auto& item = items->emplace_back();
-    item.create = op == "create";
+    item.create = create;
     if (id_token.empty()) {
-      item.generated = local.generated_id;
+      std::memcpy(item.generated.data(), id.data(), item.generated.size());
     } else {
       item.id = id_token;
     }
   }
+  return true;
 }
 
 [[noreturn]] void ThrowFirstError(EsBulkLocalState& local,
@@ -1390,6 +1606,7 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
       continue;
     }
     local.items = state.items ? &(*state.items)[chunk] : nullptr;
+    local.generated.count = 0;
     local.active = true;
     return true;
   }
@@ -1412,6 +1629,10 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   auto& local = input.local_state->Cast<EsBulkLocalState>();
   const auto& data = input.bind_data->Cast<EsWriteBindData>();
 
+  if (state.grouped) {
+    WriteGroupedRows(state, local, data, output);
+    return;
+  }
   if (local.active && !state.failure.Before(local.chunk)) {
     local.pos = local.end;
   }
@@ -1428,8 +1649,7 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
       continue;
     }
     try {
-      WriteBulkPair(local, data, state, output, row);
-      ++row;
+      row += WriteBulkPair(local, data, state, output, row);
     } catch (...) {
       state.failure.Record(local.chunk, std::current_exception());
       local.pos = local.end;
@@ -1476,6 +1696,46 @@ std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
 }
 
 }  // namespace
+
+void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
+                    std::string_view body, size_t capacity) {
+  if (!body.empty() && body.back() != '\n') {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The bulk request must be terminated by a newline"));
+  }
+  items.reserve(static_cast<size_t>(absl::c_count(body, '\n')) / 2);
+  auto& arena = storage.emplace(duckdb::BufferAllocator::Get(context));
+  utils::JsonParser json;
+  size_t line = 0;
+  size_t pos = 0;
+  while (pos < body.size()) {
+    ++line;
+    const auto start = pos;
+    const auto action = NextBulkLine(body, pos);
+    if (action.empty()) {
+      continue;
+    }
+    if (json.Parse(action, capacity - start) != simdjson::SUCCESS) {
+      ThrowMalformedAction(line, "expected a JSON object");
+    }
+    auto& item = items.emplace_back();
+    item.index = index;
+    ParseAction(&arena, item, json, body.substr(0, start), true);
+    if (item.action != EsAction::Delete) {
+      if (pos == body.size()) {
+        ThrowMalformedAction(line + 1, "document is missing");
+      }
+      item.source = NextBulkLine(body, pos);
+      ++line;
+    }
+    item.wire_bytes = static_cast<uint32_t>(pos - start);
+  }
+  if (items.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                    ERR_MSG("no requests added"));
+  }
+}
 
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out) {
   // ES-style ids: 20 chars of unpadded base64url. 15 bytes from a v4 UUID

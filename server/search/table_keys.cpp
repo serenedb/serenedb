@@ -362,6 +362,23 @@ void KeyProbe::Add(const Segment& segment) {
   }
 }
 
+void KeyProbe::RestrictTo(const Segment& segment) {
+  if (_segments.empty()) {
+    return;
+  }
+  const auto* incoming = KeyField(segment.sub, _field);
+  if (!incoming || incoming->size() == 0) {
+    _segments.clear();
+    return;
+  }
+  const auto first = incoming->min();
+  const auto last = incoming->max();
+  std::erase_if(_segments, [&](const auto& source) {
+    return source.field->size() == 0 || source.field->max() < first ||
+           last < source.field->min();
+  });
+}
+
 void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
   AddLive(live, [&](uint64_t id) { return since && since->Find(id); });
 }
@@ -437,6 +454,39 @@ void KeyProbe::ForEachSorted(
       });
     std::erase_if(rest, [&](uint32_t index) { return found[index]; });
   }
+}
+
+size_t KeyProbe::FirstMatchSorted(
+  std::span<const duckdb::string_t> keys) const {
+  SDB_ASSERT(_hots.empty());
+  for (const auto& source : _segments) {
+    if (keys.empty()) {
+      break;
+    }
+    const auto& field = *source.field;
+    if (field.size() == 0 || field.max() < keys.front().AsBytesView() ||
+        keys.back().AsBytesView() < field.min()) {
+      continue;
+    }
+    const auto first = absl::c_lower_bound(
+      keys, field.min(),
+      [](const auto& key, auto min) { return key.AsBytesView() < min; });
+    const auto last = absl::c_upper_bound(
+      keys, field.max(),
+      [](auto max, const auto& key) { return max < key.AsBytesView(); });
+    for (auto it = first; it != last; ++it) {
+      bool found = false;
+      field.ReadDocs(it->AsBytesView(), [&](irs::doc_id_t doc) {
+        found = !source.masks.Contains(doc);
+        return !found;
+      });
+      if (found) {
+        keys = keys.first(it - keys.begin());
+        break;
+      }
+    }
+  }
+  return keys.size();
 }
 
 bool KeyProbe::Exists(std::string_view key) const {

@@ -1405,7 +1405,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     if (keys.empty() && segments.empty()) {
       continue;
     }
-    const auto add_own = [&](KeyProbe& probe) {
+    const auto complete_probe = [&](KeyProbe& probe) {
       for (size_t i = 0; i < w.checked_segments; ++i) {
         probe.Add(OwnSegmentSource(w.own_segments[i], live));
       }
@@ -1417,23 +1417,34 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
           .removed = live.Removed(rows_id),
         });
       }
+      if (keys.empty() && segments.size() == 1) {
+        probe.RestrictTo(segments.front());
+      }
     };
     KeyProbe existing{key_spec.key.field};
     existing.AddLive(live);
-    add_own(existing);
+    complete_probe(existing);
     absl::c_sort(keys);
     std::optional<Duplicate> duplicate;
     if (const auto* proposed =
           arbiter ? arbiter->Proposed(key_spec.key.field) : nullptr) {
       KeyProbe unseen{key_spec.key.field};
       unseen.AddLive(live, [&](uint64_t id) { return arbiter->Probed(id); });
-      add_own(unseen);
+      complete_probe(unseen);
       duplicate = FindDuplicate(context, key_spec, segments, keys,
                                 ArbitratedProbe{
                                   .existing = existing,
                                   .unseen = unseen,
                                   .proposed = *proposed,
                                 });
+    } else if (segments.empty() && w.keyed_rows == 0 && keys.size() > 1 &&
+               keys.size() <= STANDARD_VECTOR_SIZE) {
+      const auto unique = std::span{keys.begin(), absl::c_adjacent_find(keys)};
+      const auto match = existing.FirstMatchSorted(unique);
+      if (match != keys.size()) {
+        duplicate.emplace(Duplicate{.key = std::string{keys[match].AsView()},
+                                    .repeated = match == unique.size()});
+      }
     } else {
       duplicate = FindDuplicate(context, key_spec, segments, keys, existing);
     }
@@ -1915,6 +1926,9 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       fresh.AddLive(now(), w.checked && !spec.deferred && i < known
                              ? &*w.checked
                              : nullptr);
+      if (segments.size() == 1) {
+        fresh.RestrictTo(segments.front());
+      }
       if (fresh.Empty() && !spec.deferred && i < known) {
         continue;
       }

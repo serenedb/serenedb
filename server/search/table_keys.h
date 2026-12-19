@@ -121,6 +121,7 @@ class KeyProbe {
   explicit KeyProbe(irs::field_id field) : _field{field} {}
 
   void Add(const Segment& segment);
+  void RestrictTo(const Segment& segment);
   void Add(const Hot& hot) { _hots.push_back(hot); }
   void AddLive(const LiveSegments& live, const LiveSegments* since = nullptr);
   void AddLive(const LiveSegments& live,
@@ -135,6 +136,7 @@ class KeyProbe {
     std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
     absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const;
   bool Exists(std::string_view key) const;
+  size_t FirstMatchSorted(std::span<const duckdb::string_t> keys) const;
 
  private:
   struct Source {

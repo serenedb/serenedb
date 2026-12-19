@@ -22,6 +22,7 @@
 #include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -5564,7 +5565,12 @@ void ScanCorruptedLists(duckdb::DatabaseInstance& db, std::string_view segment,
   ASSERT_NE(col, nullptr);
 #ifdef SDB_DEV
   GTEST_FLAG_SET(death_test_style, "threadsafe");
-  EXPECT_DEATH(ScanValues(*col, r.Ctx()), error);
+  EXPECT_DEATH(
+    {
+      prctl(PR_SET_DUMPABLE, 0);
+      ScanValues(*col, r.Ctx());
+    },
+    error);
 #else
   EXPECT_ANY_THROW(ScanValues(*col, r.Ctx()));
 #endif

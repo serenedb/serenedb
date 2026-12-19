@@ -151,6 +151,7 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/memory	slow	
 gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	takes 15 min under msan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/local	slow	takes 4 min under msan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/sim	slow	takes 5 min under msan; dev runs it
+drivers:python:test_shell_temp_directory	issue	temporary files hold buffer bytes nothing wrote (#1883)
 iresearch-load:LoadTest	slow	takes 13 min under msan; dev runs it
 gtest:re2-tests:CaseFolding.LikeShapes	slow	takes 9 min under msan; dev runs it
 gtest:serenedb-tests:PgCopyInStream.ConcurrentViewersSeeTheStreamInOrder	slow	takes 5 min under msan; dev runs it

@@ -1320,12 +1320,12 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
   size_t pos = 0;
   while (pos < body.size()) {
     ++line;
+    const auto start = pos;
     const auto action = NextBulkLine(body, pos);
     if (action.empty()) {
       continue;
     }
-    if (json.Parse(action, capacity - (action.data() - body.data())) !=
-        simdjson::SUCCESS) {
+    if (json.Parse(action, capacity - start) != simdjson::SUCCESS) {
       ThrowMalformedAction(line, "expected a JSON object");
     }
     auto& item = items.emplace_back();
@@ -1338,6 +1338,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
       item.source = NextBulkLine(body, pos);
       ++line;
     }
+    item.wire_bytes = static_cast<uint32_t>(pos - start);
   }
   if (items.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),

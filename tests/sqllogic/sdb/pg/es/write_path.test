@@ -278,6 +278,25 @@ DELETE FROM es.slt_es_w WHERE list_contains(ARRAY['x','a','b','c','d','e','f']::
 _id
 b
 
+statement ok
+PREPARE es_auto_ids AS INSERT INTO es.slt_es_w
+SELECT * FROM es_bulk('slt_es_w', repeat('{"create":{}}' || chr(10) || '{"n":33}' || chr(10), 33));
+
+statement ok
+EXECUTE es_auto_ids;
+
+statement ok
+EXECUTE es_auto_ids;
+
+statement ok
+DEALLOCATE es_auto_ids;
+
+query
+SELECT count(*) AS docs, count(DISTINCT _id) AS ids FROM es.slt_es_w WHERE n = 33 AND length(_id) = 20;
+----
+docs	ids
+66	66
+
 query
 CALL es_drop_index('slt_es_w');
 ----

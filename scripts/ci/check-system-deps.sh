@@ -5,6 +5,15 @@ set -uo pipefail
 BUILD_DIR="$1"
 SANITIZERS="${2:-None}"
 STATIC="${3:-Off}"
+ALLOWED_CUDA_PACKAGES='^$'
+ALLOWED_CUDA_LINK_INPUTS='^$'
+ALLOWED_CUDA_LIBRARIES='^$'
+if grep -Eiq '^SDB_IVF_BUILD_CUDA:[^=]+=(1|ON|YES|TRUE|Y)$' "$BUILD_DIR/CMakeCache.txt"; then
+	STATIC=Off
+	ALLOWED_CUDA_PACKAGES='^(cccl|cuda-[a-z-]+|libcublas-dev|libcurand-dev)-[0-9]+-[0-9]+$'
+	ALLOWED_CUDA_LINK_INPUTS='^(-lcudadevrt|-lcudart_static|/usr/lib/[a-z0-9_-]+/librt\.a|/[^ ]+/lib(cudart_static|culibos|cublas_static|cublasLt_static)\.a)$'
+	ALLOWED_CUDA_LIBRARIES='^ld-linux-[a-z0-9_-]+\.so\.[0-9]+$'
+fi
 
 ALLOWED_PACKAGES='^(libc6|libc6-dev|linux-libc-dev|libclang-common-[0-9]+-dev|libclang-rt-[0-9]+-dev)$'
 ALLOWED_GCC_FILES='^/usr/lib/gcc/[a-z0-9_-]+/[0-9]+/crt(begin|end)[ST]?\.o$'
@@ -41,7 +50,7 @@ if [[ ${#files[@]} -ne 0 ]]; then
 			continue
 		elif [[ "$GCC_UNWINDER" == true && "$package" == libgcc-s1 && "$file" =~ /libgcc_s\.so\.1$ ]]; then
 			continue
-		elif ! [[ "$package" =~ $ALLOWED_PACKAGES ]]; then
+		elif ! [[ "$package" =~ $ALLOWED_PACKAGES || "$package" =~ $ALLOWED_CUDA_PACKAGES ]]; then
 			echo "::error::build used system file ${file} from ${package}"
 			failed=1
 		fi
@@ -49,7 +58,7 @@ if [[ ${#files[@]} -ne 0 ]]; then
 fi
 
 while IFS= read -r input; do
-	if ! [[ "$input" =~ $ALLOWED_LINK_INPUTS ]]; then
+	if ! [[ "$input" =~ $ALLOWED_LINK_INPUTS || "$input" =~ $ALLOWED_CUDA_LINK_INPUTS ]]; then
 		echo "::error::build links system input ${input}"
 		failed=1
 	fi
@@ -58,7 +67,7 @@ done < <(sed -n 's/^ *LINK_\(LIBRARIES\|FLAGS\) = //p' "$BUILD_DIR/build.ninja" 
 
 while IFS= read -r binary; do
 	while IFS= read -r library; do
-		if ! [[ "$library" =~ $ALLOWED_LIBRARIES ]]; then
+		if ! [[ "$library" =~ $ALLOWED_LIBRARIES || "$library" =~ $ALLOWED_CUDA_LIBRARIES ]]; then
 			echo "::error::${binary#"$BUILD_DIR"/} needs shared library ${library}"
 			failed=1
 		fi

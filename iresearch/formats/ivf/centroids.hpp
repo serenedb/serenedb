@@ -31,6 +31,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/ivf/build_backend.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/lazy.hpp"
@@ -195,35 +196,32 @@ class CentroidsBuilder {
 
   CentroidsBuilder() = default;
 
-  static CentroidsBuilder Create(const ColumnReader& vector_column,
+  static CentroidsBuilder Create(IvfBuildBackend& backend,
+                                 const ColumnReader& vector_column,
                                  ReadContext& ctx, size_t rows,
                                  VectorMetric metric, uint32_t d,
                                  const CentroidsBuildParams& params = {});
 
   static CentroidsBuilder CreateFromSample(
-    std::vector<float> sample, uint32_t d, VectorMetric metric,
-    const CentroidsBuildParams& params = {});
+    IvfBuildBackend& backend, std::vector<float> sample, uint32_t d,
+    VectorMetric metric, const CentroidsBuildParams& params = {});
 
   IvfMeta Serialize(duckdb::WriteStream& out) const;
 
   AssignedCentroids AssignCentroids(
-    std::span<float> data, size_t d,
+    IvfBuildBackend& root_backend, std::span<float> data, size_t d,
     std::span<std::span<const float>> centroids_out = {}) const;
 
   size_t NumClusters() const noexcept { return _nodes.empty() ? 1 : _n_rows; }
 
  private:
-  static CentroidsBuilder BuildFromSample(std::vector<float> sample, uint32_t d,
+  static CentroidsBuilder BuildFromSample(IvfBuildBackend& backend,
+                                          std::vector<float> sample, uint32_t d,
                                           VectorMetric metric, size_t leaf_size,
                                           size_t max_fanout);
 
-  void BuildTree(std::vector<float> sample, size_t leaf_size,
-                 size_t max_fanout);
-
-  void AssignCentroidsImpl(
-    size_t node_index, std::span<float> data, size_t d, std::span<size_t> ids,
-    std::span<size_t> perm,
-    std::span<std::span<const float>> centroids_out) const;
+  void BuildTree(IvfBuildBackend& backend, std::vector<float> sample,
+                 size_t leaf_size, size_t max_fanout);
 
   std::vector<Node> _nodes;
   std::vector<size_t> _row_bases;

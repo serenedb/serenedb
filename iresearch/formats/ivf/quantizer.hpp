@@ -32,6 +32,7 @@
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -74,6 +75,14 @@ class QuantizerWriter {
 
   virtual void Encode(duckdb::WriteStream& out, const float* vecs,
                       size_t n) = 0;
+
+  virtual const float* Rotation() const noexcept { return nullptr; }
+
+  virtual void EncodeRotated(duckdb::WriteStream& out, const float* vecs,
+                             size_t n) {
+    SDB_ASSERT(!Rotation());
+    Encode(out, vecs, n);
+  }
 
   virtual bool EncodeInto(byte_type* /*dst*/, const float* /*vecs*/,
                           size_t /*n*/) {

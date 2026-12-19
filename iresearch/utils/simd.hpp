@@ -642,12 +642,17 @@ IRS_FORCE_INLINE void InclusiveScan(V& v) noexcept {
 }
 
 template<typename V>
-IRS_FORCE_INLINE void ScanCarry(V& v, V& carry) noexcept {
-  InclusiveScan(v);
+IRS_FORCE_INLINE void AddCarry(V& v, V& carry) noexcept {
   V last;
   BroadcastLast(last, v);
   v += carry;
   carry += last;
+}
+
+template<typename V>
+IRS_FORCE_INLINE void ScanCarry(V& v, V& carry) noexcept {
+  InclusiveScan(v);
+  AddCarry(v, carry);
 }
 
 }  // namespace irs::simd

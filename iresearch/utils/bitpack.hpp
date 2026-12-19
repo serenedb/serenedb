@@ -495,7 +495,7 @@ template<uint32_t W, typename T, uint32_t kFirst, Reads kReads,
 consteval StepReach LanesReach() noexcept {
   using Across = AcrossLanes<W, T, kFirst, kReads, kValues>;
   if constexpr (kReads == Reads::kOwn || kWholeLanes<W, T> ||
-                (sizeof(T) == 1 && (W == 1 || W == 4))) {
+                (sizeof(T) == 1 && W == 1)) {
     return {};
   } else if constexpr (sizeof(T) > 1 && kInWord<W, T>) {
     constexpr uint32_t kStep = kValues * W / 8;

@@ -119,6 +119,16 @@ IRS_FORCE_INLINE void UnpackRest(const byte_type* IRS_RESTRICT in,
   }
 }
 
+template<uint32_t B, uint32_t Add, uint32_t kCount>
+IRS_FORCE_INLINE void UnpackWindows(const byte_type* IRS_RESTRICT in,
+                                    uint32_t* IRS_RESTRICT out) noexcept {
+  [&]<uint32_t... G>(std::integer_sequence<uint32_t, G...>) IRS_FORCE_INLINE {
+    (simd::Store(out + G * bitpack::kWindow,
+                 bitpack::UnpackLanes<B, uint32_t>(in + G * B) + Add),
+     ...);
+  }(std::make_integer_sequence<uint32_t, kCount>{});
+}
+
 template<uint32_t B, uint32_t Add>
 void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
                       uint32_t* IRS_RESTRICT out) noexcept {
@@ -126,14 +136,32 @@ void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
   if constexpr (B == 0) {
     std::fill_n(out, len, Add);
   } else {
-    const uint32_t groups = VectorGroups<B>(len);
-#pragma clang loop unroll_count(4)
-    for (uint32_t g = 0; g != groups; ++g) {
-      simd::Store(out + g * bitpack::kWindow,
-                  bitpack::UnpackLanes<B, uint32_t>(in + g * B) + Add);
+    const byte_type* from = in;
+    auto* to = out;
+    const auto unpack = [&]<uint32_t kCount>() IRS_FORCE_INLINE {
+      UnpackWindows<B, Add, kCount>(from, to);
+      from += kCount * B;
+      to += kCount * bitpack::kWindow;
+    };
+    uint32_t left = VectorGroups<B>(len);
+    if constexpr (B <= kMaxWholeWindowWidth) {
+      unpack.template operator()<1>();
+      if (len <= bitpack::kWindow) {
+        return;
+      }
+      --left;
+    }
+    for (; left >= 4; left -= 4) {
+      unpack.template operator()<4>();
+    }
+    if (left & 2) {
+      unpack.template operator()<2>();
+    }
+    if (left & 1) {
+      unpack.template operator()<1>();
     }
     if constexpr (B > kMaxWholeWindowWidth) {
-      UnpackRest<B, Add>(in, groups * bitpack::kWindow, len, out);
+      UnpackRest<B, Add>(from, 0, len % bitpack::kWindow, to);
     }
   }
 }
@@ -202,6 +230,15 @@ IRS_FORCE_INLINE void UnpackVerticalDelta(const byte_type* IRS_RESTRICT in,
     });
 }
 
+inline constexpr U32x16 kSteps = {1, 2,  3,  4,  5,  6,  7,  8,
+                                  9, 10, 11, 12, 13, 14, 15, 16};
+
+inline IRS_FORCE_INLINE void ScanGaps(U32x16& gaps, U32x16& carry) noexcept {
+  simd::InclusiveScan(gaps);
+  gaps += kSteps;
+  simd::AddCarry(gaps, carry);
+}
+
 template<uint32_t B>
 IRS_FORCE_INLINE void UnpackVerticalDelta16(
   const byte_type* IRS_RESTRICT in, doc_id_t prev,
@@ -214,9 +251,8 @@ IRS_FORCE_INLINE void UnpackVerticalDelta16(
         low = v;
       } else {
         U32x16 gaps = __builtin_shufflevector(low, v, 0, 1, 2, 3, 4, 5, 6, 7, 8,
-                                              9, 10, 11, 12, 13, 14, 15) +
-                      1;
-        simd::ScanCarry(gaps, carry);
+                                              9, 10, 11, 12, 13, 14, 15);
+        ScanGaps(gaps, carry);
         simd::Store(out + (S - 1) * kLanes, gaps);
       }
     });
@@ -229,13 +265,13 @@ IRS_FORCE_INLINE void UnpackHorizontalDelta16(
   static_assert(0 < B && B <= kMaxWholeWindowWidth);
   U32x16 carry = U32x16{} + prev;
   uint32_t i = 0;
+#pragma clang loop unroll(disable)
   for (; i + bitpack::kWindow < len; i += 2 * bitpack::kWindow) {
     U32x16 gaps = __builtin_shufflevector(
-                    bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8),
-                    bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8 + B), 0, 1,
-                    2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) +
-                  1;
-    simd::ScanCarry(gaps, carry);
+      bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8),
+      bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8 + B), 0, 1, 2, 3, 4, 5,
+      6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    ScanGaps(gaps, carry);
     simd::Store(out + i, gaps);
   }
   if (i < len) {
@@ -252,8 +288,7 @@ inline IRS_FORCE_INLINE void ScanDocs16(doc_id_t* docs,
   for (uint32_t i = 0; i != kBlock; i += 16) {
     U32x16 v;
     std::memcpy(&v, docs + i, sizeof(v));
-    v += 1;
-    simd::ScanCarry(v, carry);
+    ScanGaps(v, carry);
     simd::Store(docs + i, v);
   }
 }

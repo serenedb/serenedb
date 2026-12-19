@@ -207,31 +207,32 @@ class RecordDecoder {
     _stream = _view.StreamRank(_multi);
     _big = kUnranked;
     _pair = kUnranked;
+    _summed = false;
     Decode(meta);
+    _freq = meta.freq;
   }
 
   void Next(PostingMeta& meta) {
     if (_i + 1 >= _view.count) [[unlikely]] {
       Corrupted("posting record");
     }
+    _freq_before += _freq;
     _multi += uint32_t{_was_multi};
     _stream += uint32_t{_was_stream};
     ++_i;
     Decode(meta);
+    _freq = meta.freq;
   }
 
-  PostingPositions Positions() const {
+  PostingPositions Positions() {
     const auto& view = _view;
     PostingPositions pos;
     if (IsSubsetOf(IndexFeatures::Pos, _features)) {
-      const uint32_t anchor = _i / kRecordAnchor;
-      const uint32_t from = anchor * kRecordAnchor;
-      const uint32_t multi = view.MultiRank(from);
-      const uint64_t freq =
-        (anchor == 0 ? 0 : view.freq_anchors.At(anchor - 1)) +
-        FreqSum(view, {from, multi, view.StreamRank(multi)},
-                {_i, _multi, _stream});
-      const uint64_t at = view.pos_offset + freq;
+      if (!_summed) {
+        _freq_before = FreqBefore();
+        _summed = true;
+      }
+      const uint64_t at = view.pos_offset + _freq_before;
       pos.pos_offset = static_cast<uint32_t>(at % PosGroup::kPositions);
       pos.pos_start = view.pos_start;
       pos.pay_start = view.pay_start;
@@ -241,7 +242,11 @@ class RecordDecoder {
           pos.pay_start += view.crossings.values[1].At(up_to - 1);
         }
       }
-      if (const uint32_t k = view.extents.Find(_i); k != view.extents.count) {
+      if (pos_limits::kBlockSize < _freq) {
+        const uint32_t k = view.extents.Find(_i);
+        if (k == view.extents.count) [[unlikely]] {
+          Corrupted("posting record");
+        }
         pos.pos_extent = static_cast<uint32_t>(view.extents.values[0].At(k));
         if (IsSubsetOf(IndexFeatures::Offs, _features)) {
           pos.pay_extent = static_cast<uint32_t>(view.extents.values[1].At(k));
@@ -265,6 +270,16 @@ class RecordDecoder {
       Corrupted("posting record");
     }
     return at++;
+  }
+
+  uint64_t FreqBefore() const noexcept {
+    const auto& view = _view;
+    const uint32_t anchor = _i / kRecordAnchor;
+    const uint32_t from = anchor * kRecordAnchor;
+    const uint32_t multi = view.MultiRank(from);
+    return (anchor == 0 ? 0 : view.freq_anchors.At(anchor - 1)) +
+           FreqSum(view, {from, multi, view.StreamRank(multi)},
+                   {_i, _multi, _stream});
   }
 
   void Decode(PostingMeta& meta) {
@@ -356,6 +371,8 @@ class RecordDecoder {
 
   IndexFeatures _features;
   RunView _view;
+  uint64_t _freq_before = 0;
+  uint32_t _freq = 0;
   uint32_t _i = 0;
   uint32_t _multi = 0;
   uint32_t _stream = 0;
@@ -363,6 +380,7 @@ class RecordDecoder {
   uint32_t _pair = kUnranked;
   bool _was_multi = false;
   bool _was_stream = false;
+  bool _summed = false;
 };
 
 class RecordRun {

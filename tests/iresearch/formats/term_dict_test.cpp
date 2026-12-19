@@ -2219,7 +2219,7 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
 }
 
 void ExpectRecord(const EncodedRecord& expected,
-                  const irs::term_dict::RecordDecoder& decoder,
+                  irs::term_dict::RecordDecoder& decoder,
                   const irs::PostingMeta& actual) {
   AssertSameMeta(expected.record.meta, actual);
   ASSERT_EQ(expected.record.pos, decoder.Positions());
@@ -2308,6 +2308,16 @@ TEST(TermDictRecordsTest, runs_decode_every_record_in_any_order) {
           decoder.Next(meta);
         }
         ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i], decoder, meta));
+      }
+      for (uint32_t i = 0; i != records.size(); ++i) {
+        if (i % 41 == 0) {
+          decoder.Seek(i, meta);
+        } else {
+          decoder.Next(meta);
+        }
+        if (i % 5 == 3) {
+          ASSERT_NO_FATAL_FAILURE(ExpectRecord(records[i], decoder, meta));
+        }
       }
       std::vector<uint32_t> order(records.size());
       absl::c_iota(order, 0);
@@ -2498,6 +2508,13 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     lost[offset(bytes, view.pair_freqs.keys.data)] ^= 1;
     decoder.Reset(lost.data());
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
+    ASSERT_EQ(1, view.extents.count);
+    ASSERT_NE(0, view.extents.keys.bits);
+    auto no_extent = bytes;
+    no_extent[offset(bytes, view.extents.keys.data)] = 0;
+    decoder.Reset(no_extent.data());
+    decoder.Seek(1, meta);
+    ASSERT_SQL_ERROR(decoder.Positions(), ERRCODE_INDEX_CORRUPTED);
   }
 
   {

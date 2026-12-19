@@ -135,6 +135,7 @@ class KeyProbe {
     std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
     absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const;
   bool Exists(std::string_view key) const;
+  size_t FirstMatchSorted(std::span<const duckdb::string_t> keys) const;
 
  private:
   struct Source {

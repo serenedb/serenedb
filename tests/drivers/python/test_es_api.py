@@ -325,6 +325,24 @@ def test_bulk_response_length(conn, index):
     assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == len(items)
 
 
+@pytest.mark.parametrize("low, high", [("b", "d"), ("a" * 510 + "b", "a" * 510 + "d"),
+                                       ("α", "🚀")])
+def test_bulk_create_id_boundaries(client, index, low, high):
+    def create(*keys):
+        response = client.bulk(index=index, operations=[
+            item for key in keys for item in ({"create": {"_id": key}}, {"title": key})
+        ])
+        return [(item["create"]["_id"], item["create"]["status"]) for item in response["items"]]
+
+    assert create(high, low) == [(high, 201), (low, 201)]
+    assert create("0", "1") == [("0", 201), ("1", 201)]
+    assert create(high + "z", high + "a") == [(high + "z", 201), (high + "a", 201)]
+    assert create(low, "2") == [(low, 409), ("2", 201)]
+    assert create(high + "0", high) == [(high + "0", 201), (high, 409)]
+    assert create("3", "3") == [("3", 201), ("3", 409)]
+    assert client.count(index=index)["count"] == 9
+
+
 def test_es9_bulk_mutations(client, index):
     other = "drv_es_second"
     client.indices.create(index=other, **MAPPINGS)

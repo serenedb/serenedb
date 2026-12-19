@@ -439,6 +439,39 @@ void KeyProbe::ForEachSorted(
   }
 }
 
+size_t KeyProbe::FirstMatchSorted(
+  std::span<const duckdb::string_t> keys) const {
+  SDB_ASSERT(_hots.empty());
+  for (const auto& source : _segments) {
+    if (keys.empty()) {
+      break;
+    }
+    const auto& field = *source.field;
+    if (field.size() == 0 || field.max() < keys.front().AsBytesView() ||
+        keys.back().AsBytesView() < field.min()) {
+      continue;
+    }
+    const auto first = absl::c_lower_bound(
+      keys, field.min(),
+      [](const auto& key, auto min) { return key.AsBytesView() < min; });
+    const auto last = absl::c_upper_bound(
+      keys, field.max(),
+      [](auto max, const auto& key) { return max < key.AsBytesView(); });
+    for (auto it = first; it != last; ++it) {
+      bool found = false;
+      field.ReadDocs(it->AsBytesView(), [&](irs::doc_id_t doc) {
+        found = !source.masks.Contains(doc);
+        return !found;
+      });
+      if (found) {
+        keys = keys.first(it - keys.begin());
+        break;
+      }
+    }
+  }
+  return keys.size();
+}
+
 bool KeyProbe::Exists(std::string_view key) const {
   bool found = false;
   ForEach(key, [&](const KeyHolder&) {

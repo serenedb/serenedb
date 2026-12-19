@@ -156,6 +156,47 @@ void BulkDelete(benchmark::State& state, bool list) {
   state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 
+std::string InsertBatch(int first, int step = 2) {
+  std::string sql =
+    "INSERT INTO es.bench_keys SELECT * FROM es_bulk('bench_keys', '";
+  for (int i = 0; i < 500; ++i) {
+    absl::StrAppend(&sql, R"({"index":{"_id":")", first + step * i,
+                    "\"}}\n{}\n");
+  }
+  return sql + "') RETURNING _id";
+}
+
+void BulkInsert(benchmark::State& state, int first, int step) {
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  auto query = connection.Prepare(InsertBatch(first, step));
+  if (query->HasError()) {
+    state.SkipWithError(query->GetError());
+    return;
+  }
+  for (auto _ : state) {
+    connection.BeginTransaction();
+    auto result = query->Execute();
+    connection.Rollback();
+    if (result->HasError()) {
+      state.SkipWithError(result->GetError());
+      break;
+    }
+    if (result->RowCount() != 500) {
+      state.SkipWithError("Wrong number of inserted documents");
+      break;
+    }
+  }
+  state.SetItemsProcessed(state.iterations() * 500);
+}
+
+void InsertThreads(benchmark::Benchmark* bench) {
+  bench->Threads(1)->Threads(8)->UseRealTime();
+}
+
+BENCHMARK_CAPTURE(BulkInsert, disjoint, 200000, 2)->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkInsert, overlapping, 100001, 2)->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkInsert, spanning, 100001, 14)->Apply(InsertThreads);
+
 void Sizes(benchmark::Benchmark* bench) {
   bench->ArgName("KiB")->Arg(64)->Arg(8192)->Arg(19 * 1024)->UseRealTime();
 }
@@ -192,6 +233,11 @@ int Main(int argc, char** argv) {
         "INSERT INTO es.bench_bulk SELECT * FROM es_doc('bench_bulk', 'keep', "
         "'{}')")
       ->ThrowIfError();
+    connection.Query("CALL es_create_index('bench_keys', '{}')")
+      ->ThrowIfError();
+    for (int i = 0; i < 7; ++i) {
+      connection.Query(InsertBatch(100000 + 1000 * i))->ThrowIfError();
+    }
   }
   const int rc = sdb::bench::RunBenchmarks(argc, argv);
   sdb::bench::StopEngine();

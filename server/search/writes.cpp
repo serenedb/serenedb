@@ -1434,6 +1434,14 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
                                   .unseen = unseen,
                                   .proposed = *proposed,
                                 });
+    } else if (segments.empty() && w.keyed_rows == 0 && keys.size() > 1 &&
+               keys.size() <= STANDARD_VECTOR_SIZE) {
+      const auto unique = std::span{keys.begin(), absl::c_adjacent_find(keys)};
+      const auto match = existing.FirstMatchSorted(unique);
+      if (match != keys.size()) {
+        duplicate.emplace(Duplicate{.key = std::string{keys[match].AsView()},
+                                    .repeated = match == unique.size()});
+      }
     } else {
       duplicate = FindDuplicate(context, key_spec, segments, keys, existing);
     }

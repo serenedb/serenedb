@@ -313,7 +313,7 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
   if (version != bound.version) {
     duckdb::Value constant;
     {
-      absl::MutexLock lock{dyn->lock};
+      absl::ReaderMutexLock lock{dyn->lock};
       constant = dyn->constant;
     }
     if (constant.type() != g.order_type) {

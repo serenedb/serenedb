@@ -27,7 +27,6 @@
 #include <random>
 #include <string_view>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 #include "guarded_memory.hpp"
@@ -82,28 +81,21 @@ T Framed(T value, unsigned width, T frame) {
 }
 
 template<typename T>
-using UnpackKernel = duckdb::bitpacking::UnpackKernel<Unsigned<T>>;
+struct Level {
+  std::string_view name;
+  const duckdb::bitpacking::Kernels<Unsigned<T>>* kernels;
+};
 
 template<typename T>
-std::vector<std::pair<std::string_view, const UnpackKernel<T>*>>
-UnpackKernels() {
-  using duckdb::bitpacking::UnpackLevel;
-  std::vector<std::pair<std::string_view, const UnpackKernel<T>*>> kernels{
-    {"baseline",
-     duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, UnpackLevel::BASELINE>.data()}};
-#if defined(__x86_64__)
-  if (irs::HasFastPdep()) {
-    kernels.emplace_back(
-      "pdep",
-      duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, UnpackLevel::PDEP>.data());
-  }
+std::vector<Level<T>> Levels() {
+  using U = Unsigned<T>;
+  std::vector<Level<T>> levels{
+    {"baseline", duckdb::bitpacking::KERNELS_OF<U, false>.data()}};
   if (irs::HasAvx512Vbmi2()) {
-    kernels.emplace_back(
-      "avx512",
-      duckdb::bitpacking::UNPACK_KERNELS_OF<Unsigned<T>, UnpackLevel::AVX512>.data());
+    levels.push_back(
+      {"avx512", duckdb::bitpacking::KERNELS_OF<U, true>.data()});
   }
-#endif
-  return kernels;
+  return levels;
 }
 
 template<typename T>
@@ -140,14 +132,35 @@ void CheckLayout(std::mt19937_64& rng, idx_t count) {
         << "value " << i;
     }
 
-    for (const auto& [level, kernels] : UnpackKernels<T>()) {
+    std::vector<Unsigned<T>> source(padded);
+    for (idx_t i = 0; i < count; ++i) {
+      source[i] = static_cast<Unsigned<T>>(values[i]);
+    }
+    for (const auto& [level, kernels] : Levels<T>()) {
       std::vector<Unsigned<T>> unpacked(padded);
-      kernels[width](input, unpacked.data(), padded / kGroup,
-                     static_cast<Unsigned<T>>(frame));
+      kernels[width].unpack(input, unpacked.data(), padded,
+                            static_cast<Unsigned<T>>(frame));
       for (idx_t i = 0; i < padded; ++i) {
         const T value = i < count ? values[i] : T{0};
         ASSERT_EQ(Framed(value, width, frame), static_cast<T>(unpacked[i]))
           << level << " value " << i;
+      }
+      tests::GuardedMemory written{size};
+      auto* output = written.Last(size);
+      kernels[width].pack(source.data(), output, padded);
+      ASSERT_EQ(0, std::memcmp(expected.data(), output, size)) << level;
+      const auto group_bytes = kGroup * width / 8;
+      for (idx_t i = 0; i < padded; i += kGroup) {
+        tests::GuardedMemory one{group_bytes + 1};
+        auto* group = one.Last(group_bytes);
+        std::memcpy(group, input + i / kGroup * group_bytes, group_bytes);
+        std::vector<Unsigned<T>> values_of_group(kGroup);
+        kernels[width].unpack_group(group, values_of_group.data());
+        for (idx_t k = 0; k < kGroup; ++k) {
+          ASSERT_EQ(LowBits(static_cast<T>(source[i + k]), width),
+                    values_of_group[k])
+            << level << " value " << i + k;
+        }
       }
     }
 
@@ -171,6 +184,34 @@ void CheckLayouts() {
   std::mt19937_64 rng{kBits<T>};
   for (const auto count : kCounts) {
     ASSERT_NO_FATAL_FAILURE(CheckLayout<T>(rng, count));
+  }
+}
+
+template<typename T>
+void CheckWholeSteps() {
+  constexpr idx_t kStep = irs::bitpack::kWindow;
+  std::mt19937_64 rng{kBits<T>};
+  for (unsigned width = 0; width <= kBits<T>; ++width) {
+    for (idx_t steps = 0; steps <= 17; ++steps) {
+      SCOPED_TRACE(testing::Message() << "bits " << kBits<T> << ", width "
+                                      << width << ", steps " << steps);
+      std::vector<T> values(steps * kStep);
+      for (auto& value : values) {
+        value = LowBits(static_cast<T>(rng()), width);
+      }
+      const auto size = values.size() * width / 8;
+      const auto packed = Reference(values, width);
+      tests::GuardedMemory guarded{size + 1};
+      auto* input = guarded.Last(size);
+      std::memcpy(input, packed.data(), size);
+      for (const auto& [level, kernels] : Levels<T>()) {
+        std::vector<T> unpacked(values.size() + 1, static_cast<T>(kCanary));
+        kernels[width].unpack(input, unpacked.data(), values.size(), T{0});
+        ASSERT_EQ(static_cast<T>(kCanary), unpacked.back()) << level;
+        unpacked.pop_back();
+        ASSERT_EQ(values, unpacked) << level;
+      }
+    }
   }
 }
 
@@ -255,6 +296,13 @@ TEST(bitpacking_test, values_unpack_from_any_bit_and_read_only_their_bytes) {
   ASSERT_NO_FATAL_FAILURE(CheckValuesFromAnyBit<uint16_t>());
   ASSERT_NO_FATAL_FAILURE(CheckValuesFromAnyBit<uint32_t>());
   ASSERT_NO_FATAL_FAILURE(CheckValuesFromAnyBit<uint64_t>());
+}
+
+TEST(bitpacking_test, kernels_unpack_any_number_of_steps) {
+  ASSERT_NO_FATAL_FAILURE(CheckWholeSteps<uint8_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckWholeSteps<uint16_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckWholeSteps<uint32_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckWholeSteps<uint64_t>());
 }
 
 TEST(bitpacking_test, unsigned_values_pack_into_the_reference_bit_stream) {

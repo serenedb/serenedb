@@ -255,6 +255,35 @@ void BmParquetLiterals(benchmark::State& state) {
 }
 
 template<typename T>
+void BmParquetShortRuns(benchmark::State& state) {
+  constexpr size_t kLiterals = 8;
+  constexpr size_t kRepeats = 12;
+  constexpr size_t kRuns = 102;
+  const auto width = static_cast<duckdb::bitpacking_width_t>(state.range(0));
+  auto values = Values<uint32_t>(width);
+  std::vector<uint8_t> bytes;
+  for (size_t run = 0; run != kRuns; ++run) {
+    const auto* from = values.data() + run * kLiterals;
+    PutVarint(bytes, kLiterals / 8 << 1 | 1);
+    PutPacked<uint32_t>(bytes, from, 32, width, width);
+    PutVarint(bytes, kRepeats << 1);
+    const auto* repeated = reinterpret_cast<const uint8_t*>(from);
+    bytes.insert(bytes.end(), repeated, repeated + (width + 7) / 8);
+  }
+  constexpr uint32_t kCount = kRuns * (kLiterals + kRepeats);
+  PageBuffer<T> out(2048);
+  for (auto _ : state) {
+    duckdb::RleBpDecoder decoder(bytes.data(),
+                                 static_cast<uint32_t>(bytes.size()), width);
+    auto* to = out.Next();
+    decoder.GetBatch<T>(reinterpret_cast<duckdb::data_ptr_t>(to), kCount);
+    benchmark::DoNotOptimize(to);
+    benchmark::ClobberMemory();
+  }
+  state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kCount));
+}
+
+template<typename T>
 void BmParquetDeltas(benchmark::State& state) {
   constexpr size_t kBlock = 2048;
   constexpr size_t kMiniblocks = 8;
@@ -489,6 +518,8 @@ void ParquetWidths(benchmark::internal::Benchmark* b) {
 
 BENCHMARK_TEMPLATE(BmParquetLiterals, uint8_t)->Apply(ParquetWidths<8>);
 BENCHMARK_TEMPLATE(BmParquetLiterals, uint32_t)->Apply(ParquetWidths<32>);
+BENCHMARK_TEMPLATE(BmParquetShortRuns, uint8_t)->Apply(ParquetWidths<8>);
+BENCHMARK_TEMPLATE(BmParquetShortRuns, uint32_t)->Apply(ParquetWidths<32>);
 BENCHMARK_TEMPLATE(BmParquetDeltas, int32_t)->Apply(ParquetWidths<32>);
 BENCHMARK_TEMPLATE(BmParquetDeltas, int64_t)->Apply(ParquetWidths<63>);
 BENCHMARK_TEMPLATE(BmStreamFrame, uint8_t)->Apply(StreamWidths<uint8_t>);

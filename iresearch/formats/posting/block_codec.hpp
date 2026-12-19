@@ -402,7 +402,7 @@ IRS_FORCE_INLINE const byte_type* DecodeDeltaBody(const byte_type* in,
       }
       return in + 1 + PackedSize(kBlock, kShape.bits);
     } else if constexpr (kShape.family == Family::Pack) {
-      if constexpr (Avx512 && kShape.bits <= bitpack::kMaxPackWindowBits) {
+      if constexpr (Avx512 && kShape.bits <= kMaxWholeWindowWidth) {
         UnpackHorizontalDelta16<kShape.bits>(in + 1, len, prev, out);
       } else {
         UnpackHorizontalDelta<kShape.bits>(in + 1, len, prev, out);
@@ -472,8 +472,7 @@ consteval bool Avx512Tail(uint32_t token) noexcept {
     return false;
   }
   const auto shape = ShapeOf<DeltaEncoding>(token);
-  return shape.family == Family::Pack &&
-         shape.bits <= bitpack::kMaxPackWindowBits;
+  return shape.family == Family::Pack && shape.bits <= kMaxWholeWindowWidth;
 }
 
 template<uint32_t Token, bool Avx512, bool Vbmi2>

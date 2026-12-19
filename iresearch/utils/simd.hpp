@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <utility>
 
 #if defined(__SSSE3__)
 #include <immintrin.h>
@@ -366,6 +367,95 @@ IRS_FORCE_INLINE Vec<int32_t, N / 2> DotI16(const Vec<int32_t, N / 2>& acc,
     return out;
 #endif
   }
+}
+
+template<typename V>
+IRS_FORCE_INLINE V ShiftEachDown(const V& v, const V& by) noexcept {
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(Element<V>) == 2) {
+    const V factors = Opaque<V>((V{} + 1) << (16 - by));
+    return std::bit_cast<V>(_mm256_mulhi_epu16(
+      std::bit_cast<__m256i>(v), std::bit_cast<__m256i>(factors)));
+  }
+#endif
+  return v >> by;
+}
+
+template<typename V>
+IRS_FORCE_INLINE V ShiftEachUp(const V& v, const V& by) noexcept {
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(Element<V>) == 2) {
+    const V factors = Opaque<V>((V{} + 1) << by);
+    return std::bit_cast<V>(_mm256_mullo_epi16(
+      std::bit_cast<__m256i>(v), std::bit_cast<__m256i>(factors)));
+  }
+#endif
+  return v << by;
+}
+
+template<typename L>
+using DoubleLane =
+  std::conditional_t<sizeof(L) == 1, uint16_t,
+                     std::conditional_t<sizeof(L) == 2, uint32_t, uint64_t>>;
+
+template<typename L, typename V>
+IRS_FORCE_INLINE Vec<L, 2 * kLanes<V>> NarrowInHalves(const V& a,
+                                                      const V& b) noexcept {
+  static_assert(sizeof(Element<V>) == 2 * sizeof(L));
+  using Narrow = Vec<L, 2 * kLanes<V>>;
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 1) {
+    return std::bit_cast<Narrow>(_mm256_packus_epi16(
+      std::bit_cast<__m256i>(a), std::bit_cast<__m256i>(b)));
+  }
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 2) {
+    return std::bit_cast<Narrow>(_mm256_packus_epi32(
+      std::bit_cast<__m256i>(a), std::bit_cast<__m256i>(b)));
+  }
+#endif
+  constexpr size_t kN = kLanes<Narrow>;
+  constexpr size_t kPart = 8 / sizeof(L);
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(
+      std::bit_cast<Narrow>(a), std::bit_cast<Narrow>(b),
+      (I / (2 * kPart) * (2 * kPart) + I % kPart * 2 + I / kPart % 2 * kN)...);
+  }(std::make_index_sequence<kN>{});
+}
+
+template<typename L, bool kHigh, typename V>
+IRS_FORCE_INLINE V ZipInHalves(const V& a, const V& b) noexcept {
+  using Units = Vec<L, sizeof(V) / sizeof(L)>;
+  constexpr size_t kN = kLanes<Units>;
+  constexpr size_t kPart = 8 / sizeof(L);
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return std::bit_cast<V>(__builtin_shufflevector(
+      std::bit_cast<Units>(a), std::bit_cast<Units>(b),
+      (I / (2 * kPart) * (2 * kPart) + size_t{kHigh} * kPart +
+       I % (2 * kPart) / 2 + I % 2 * kN)...));
+  }(std::make_index_sequence<kN>{});
+}
+
+template<uint32_t kBits, typename V>
+IRS_FORCE_INLINE Vec<DoubleLane<Element<V>>, kLanes<V> / 2> JoinFields(
+  const V& v) noexcept {
+  using L = Element<V>;
+  using Wide = Vec<DoubleLane<L>, kLanes<V> / 2>;
+  constexpr uint32_t kUp = 8 * sizeof(L) - kBits;
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 1) {
+    return std::bit_cast<Wide>(_mm256_maddubs_epi16(
+      _mm256_set1_epi16(static_cast<int16_t>(1 | 1 << (8 + kBits))),
+      std::bit_cast<__m256i>(v)));
+  }
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 2 && kBits < 15) {
+    return std::bit_cast<Wide>(_mm256_madd_epi16(
+      std::bit_cast<__m256i>(v), _mm256_set1_epi32(1 | 1 << (16 + kBits))));
+  }
+#endif
+  constexpr V kRaise = []<size_t... I>(std::index_sequence<I...>) {
+    return V{static_cast<L>(I % 2 == 0 ? kUp : 0)...};
+  }(std::make_index_sequence<kLanes<V>>{});
+  return std::bit_cast<Wide>(v << kRaise) >> kUp;
 }
 
 template<typename V>

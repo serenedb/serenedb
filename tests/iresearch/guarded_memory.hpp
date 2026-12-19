@@ -34,12 +34,14 @@ class GuardedMemory {
  public:
   explicit GuardedMemory(size_t size) {
     const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-    _size = (size + page - 1) / page * page + page;
+    _size = (size + page - 1) / page * page + 2 * page;
     _base =
       static_cast<irs::byte_type*>(mmap(nullptr, _size, PROT_READ | PROT_WRITE,
                                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     SDB_VERIFY(_base != MAP_FAILED, "mmap");
+    _begin = _base + page;
     _end = _base + _size - page;
+    SDB_VERIFY(mprotect(_base, page, PROT_NONE) == 0, "mprotect");
     SDB_VERIFY(mprotect(_end, page, PROT_NONE) == 0, "mprotect");
   }
 
@@ -49,12 +51,18 @@ class GuardedMemory {
   ~GuardedMemory() { munmap(_base, _size); }
 
   template<typename T = irs::byte_type>
+  T* First() {
+    return reinterpret_cast<T*>(_begin);
+  }
+
+  template<typename T = irs::byte_type>
   T* Last(size_t count) {
     return reinterpret_cast<T*>(_end - count * sizeof(T));
   }
 
  private:
   irs::byte_type* _base;
+  irs::byte_type* _begin;
   irs::byte_type* _end;
   size_t _size;
 };

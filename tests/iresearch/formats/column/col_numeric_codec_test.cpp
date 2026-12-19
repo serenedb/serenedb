@@ -5141,7 +5141,7 @@ TEST(ColNumericKernelsTest, PacksEveryWidthOfEveryType) {
                                       base);
       ASSERT_EQ(unpacked, values);
       for (const bool avx512 : {false, true}) {
-        if (avx512 && !irs::HasAvx512()) {
+        if (avx512 && !irs::codecs::numeric::PacksWithAvx512<U>()) {
           continue;
         }
         const auto* packers =

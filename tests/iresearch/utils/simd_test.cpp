@@ -23,7 +23,10 @@
 #include <cstdlib>
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/simd.hpp>
+#include <limits>
 #include <random>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "tests_shared.hpp"
@@ -134,22 +137,116 @@ TEST(simd_test, scan_carry_continues_a_running_sum) {
   ASSERT_NO_FATAL_FAILURE((CheckScanCarry<irs::simd::U8x32>(gen)));
 }
 
-TEST(simd_test, pdep_level_keeps_only_fast_pdep) {
-  const auto detected = irs::DetectCpuFeatures();
-  setenv("IRS_SIMD_LEVEL", "pdep", 1);
-  const auto features = irs::DetectCpuFeatures();
-  unsetenv("IRS_SIMD_LEVEL");
-  EXPECT_EQ(detected.fast_pdep, features.fast_pdep);
-  EXPECT_FALSE(features.avx512);
-  EXPECT_FALSE(features.avx512_vbmi2);
-  EXPECT_FALSE(features.sve);
+namespace {
+
+template<typename V>
+V RandomLanes(std::mt19937_64& gen) {
+  V lanes;
+  for (size_t i = 0; i != irs::simd::kLanes<V>; ++i) {
+    lanes[i] = static_cast<irs::simd::Element<V>>(gen());
+  }
+  return lanes;
+}
+
+template<typename V>
+void CheckShiftEach(std::mt19937_64& gen) {
+  using L = irs::simd::Element<V>;
+  constexpr uint32_t kBits = 8 * sizeof(L);
+  for (int rep = 0; rep != 200; ++rep) {
+    const auto v = RandomLanes<V>(gen);
+    V down;
+    V up;
+    for (size_t i = 0; i != irs::simd::kLanes<V>; ++i) {
+      down[i] = static_cast<L>(1 + gen() % (kBits - 1));
+      up[i] = static_cast<L>(gen() % kBits);
+    }
+    const auto lower = irs::simd::ShiftEachDown(v, down);
+    const auto upper = irs::simd::ShiftEachUp(v, up);
+    for (size_t i = 0; i != irs::simd::kLanes<V>; ++i) {
+      ASSERT_EQ(static_cast<L>(v[i] >> down[i]), lower[i]);
+      ASSERT_EQ(static_cast<L>(v[i] << up[i]), upper[i]);
+    }
+  }
+}
+
+template<typename V>
+void CheckHalves(std::mt19937_64& gen) {
+  using L = irs::simd::Element<V>;
+  constexpr size_t kN = irs::simd::kLanes<V>;
+  constexpr size_t kHalf = 16 / sizeof(L);
+  const auto a = RandomLanes<V>(gen);
+  const auto b = RandomLanes<V>(gen);
+  const auto low = irs::simd::ZipInHalves<L, false>(a, b);
+  const auto high = irs::simd::ZipInHalves<L, true>(a, b);
+  for (size_t i = 0; i != kN; ++i) {
+    const size_t from = i / kHalf * kHalf + i % kHalf / 2;
+    ASSERT_EQ(i % 2 == 0 ? a[from] : b[from], low[i]);
+    ASSERT_EQ(i % 2 == 0 ? a[from + kHalf / 2] : b[from + kHalf / 2], high[i]);
+  }
+  if constexpr (sizeof(L) > 1) {
+    using Narrow = std::conditional_t<
+      sizeof(L) == 2, uint8_t,
+      std::conditional_t<sizeof(L) == 4, uint16_t, uint32_t>>;
+    constexpr auto kMask = std::numeric_limits<Narrow>::max();
+    const V small_a = a & kMask;
+    const V small_b = b & kMask;
+    const auto narrow = irs::simd::NarrowInHalves<Narrow>(small_a, small_b);
+    for (size_t i = 0; i != 2 * kN; ++i) {
+      const size_t at = i / (2 * kHalf) * kHalf + i % kHalf;
+      ASSERT_EQ(static_cast<Narrow>(i / kHalf % 2 == 0 ? a[at] : b[at]),
+                narrow[i]);
+    }
+  }
+}
+
+template<typename V, uint32_t kBits>
+void CheckJoinFields(std::mt19937_64& gen) {
+  using L = irs::simd::Element<V>;
+  const V v = RandomLanes<V>(gen) & static_cast<L>((uint64_t{1} << kBits) - 1);
+  const auto joined = irs::simd::JoinFields<kBits>(v);
+  for (size_t i = 0; i != irs::simd::kLanes<V> / 2; ++i) {
+    ASSERT_EQ(uint64_t{v[2 * i]} | (uint64_t{v[2 * i + 1]} << kBits), joined[i])
+      << kBits << " bits";
+  }
+}
+
+template<typename V>
+void CheckJoinFieldsOfEveryWidth(std::mt19937_64& gen) {
+  constexpr uint32_t kWidths = 8 * sizeof(irs::simd::Element<V>) - 1;
+  [&]<uint32_t... W>(std::integer_sequence<uint32_t, W...>) {
+    (CheckJoinFields<V, W + 1>(gen), ...);
+  }(std::make_integer_sequence<uint32_t, kWidths>{});
+}
+
+}  // namespace
+
+TEST(simd_test, shifts_every_lane_by_its_own_amount) {
+  std::mt19937_64 gen{11};
+  ASSERT_NO_FATAL_FAILURE((CheckShiftEach<irs::simd::Vec<uint16_t, 16>>(gen)));
+  ASSERT_NO_FATAL_FAILURE(CheckShiftEach<irs::simd::U32x8>(gen));
+  ASSERT_NO_FATAL_FAILURE(CheckShiftEach<irs::simd::U64x4>(gen));
+}
+
+TEST(simd_test, zips_and_narrows_within_every_16_bytes) {
+  std::mt19937_64 gen{12};
+  ASSERT_NO_FATAL_FAILURE(CheckHalves<irs::simd::U8x32>(gen));
+  ASSERT_NO_FATAL_FAILURE((CheckHalves<irs::simd::Vec<uint16_t, 16>>(gen)));
+  ASSERT_NO_FATAL_FAILURE(CheckHalves<irs::simd::U32x8>(gen));
+  ASSERT_NO_FATAL_FAILURE(CheckHalves<irs::simd::U64x4>(gen));
+}
+
+TEST(simd_test, joins_neighbouring_fields_of_every_width) {
+  std::mt19937_64 gen{13};
+  ASSERT_NO_FATAL_FAILURE(CheckJoinFieldsOfEveryWidth<irs::simd::U8x32>(gen));
+  ASSERT_NO_FATAL_FAILURE(
+    (CheckJoinFieldsOfEveryWidth<irs::simd::Vec<uint16_t, 16>>(gen)));
+  ASSERT_NO_FATAL_FAILURE(CheckJoinFieldsOfEveryWidth<irs::simd::U32x8>(gen));
 }
 
 TEST(simd_test, baseline_level_turns_off_every_runtime_extension) {
   setenv("IRS_SIMD_LEVEL", "baseline", 1);
   const auto features = irs::DetectCpuFeatures();
   unsetenv("IRS_SIMD_LEVEL");
-  EXPECT_FALSE(features.fast_pdep);
   EXPECT_FALSE(features.avx512);
   EXPECT_FALSE(features.avx512_vbmi2);
   EXPECT_FALSE(features.avx512_vpopcntdq);

@@ -38,6 +38,7 @@ inline constexpr uint32_t kRows = 32;
 inline constexpr uint32_t kLanes = 8;
 inline constexpr uint32_t kBlock = kRows * kLanes;
 inline constexpr uint32_t kMaxWidth = 31;
+inline constexpr uint32_t kMaxWholeWindowWidth = 16;
 
 using simd::I32x8;
 using simd::U32x16;
@@ -71,6 +72,12 @@ void PackHorizontal(const uint32_t* IRS_RESTRICT in, uint32_t len,
   static_assert(B <= kMaxWidth);
   if constexpr (B != 0) {
     uint32_t i = 0;
+    constexpr uint32_t kStep = bitpack::kPackValues<B>;
+    if constexpr (kStep > bitpack::kWindow) {
+      for (; i + kStep <= len; i += kStep, out += bitpack::kPackBytes<B>) {
+        bitpack::PackStep<B, uint32_t, true>(in + i, out);
+      }
+    }
     for (; i + bitpack::kWindow <= len; i += bitpack::kWindow, out += B) {
       bitpack::PackWindow<B>(in + i, out);
     }
@@ -95,7 +102,7 @@ void PackHorizontal(const uint32_t* IRS_RESTRICT in, uint32_t len,
 
 template<uint32_t B>
 IRS_FORCE_INLINE uint32_t VectorGroups(uint32_t len) noexcept {
-  return B <= bitpack::kMaxPackWindowBits
+  return B <= kMaxWholeWindowWidth
            ? (len + bitpack::kWindow - 1) / bitpack::kWindow
            : len / bitpack::kWindow;
 }
@@ -120,11 +127,12 @@ void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
     std::fill_n(out, len, Add);
   } else {
     const uint32_t groups = VectorGroups<B>(len);
+#pragma clang loop unroll_count(4)
     for (uint32_t g = 0; g != groups; ++g) {
       simd::Store(out + g * bitpack::kWindow,
-                  bitpack::UnpackWindow<B>(in + g * B) + Add);
+                  bitpack::UnpackLanes<B, uint32_t>(in + g * B) + Add);
     }
-    if constexpr (B > bitpack::kMaxPackWindowBits) {
+    if constexpr (B > kMaxWholeWindowWidth) {
       UnpackRest<B, Add>(in, groups * bitpack::kWindow, len, out);
     }
   }
@@ -153,11 +161,11 @@ void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
     U32x8 carry = U32x8{} + prev;
     const uint32_t groups = VectorGroups<B>(len);
     for (uint32_t g = 0; g != groups; ++g) {
-      auto v = bitpack::UnpackWindow<B>(in + g * B) + 1;
+      auto v = bitpack::UnpackLanes<B, uint32_t>(in + g * B) + 1;
       simd::ScanCarry(v, carry);
       simd::Store(out + g * bitpack::kWindow, v);
     }
-    if constexpr (B > bitpack::kMaxPackWindowBits) {
+    if constexpr (B > kMaxWholeWindowWidth) {
       const uint32_t from = groups * bitpack::kWindow;
       UnpackRest<B, 0>(in, from, len, out);
       prev = carry[0];
@@ -218,21 +226,21 @@ template<uint32_t B>
 IRS_FORCE_INLINE void UnpackHorizontalDelta16(
   const byte_type* IRS_RESTRICT in, uint32_t len, doc_id_t prev,
   doc_id_t* IRS_RESTRICT out) noexcept {
-  static_assert(0 < B && B <= bitpack::kMaxPackWindowBits);
+  static_assert(0 < B && B <= kMaxWholeWindowWidth);
   U32x16 carry = U32x16{} + prev;
   uint32_t i = 0;
   for (; i + bitpack::kWindow < len; i += 2 * bitpack::kWindow) {
     U32x16 gaps = __builtin_shufflevector(
-                    bitpack::UnpackWindow<B>(in + i * B / 8),
-                    bitpack::UnpackWindow<B>(in + i * B / 8 + B), 0, 1, 2, 3, 4,
-                    5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) +
+                    bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8),
+                    bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8 + B), 0, 1,
+                    2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) +
                   1;
     simd::ScanCarry(gaps, carry);
     simd::Store(out + i, gaps);
   }
   if (i < len) {
     U32x8 low = U32x8{} + carry[0];
-    auto gaps = bitpack::UnpackWindow<B>(in + i * B / 8) + 1;
+    auto gaps = bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8) + 1;
     simd::ScanCarry(gaps, low);
     simd::Store(out + i, gaps);
   }

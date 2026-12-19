@@ -82,8 +82,25 @@ By theme, the most useful first.
 | Graph queries and algorithms | CWIDA's DuckPGQ, [LadybugDB](https://github.com/LadybugDB/ladybug) (formerly Kùzu), [GAP's reference kernels](https://github.com/sbeamer/gapbs) as the ceiling for algorithms, [LAGraph](https://github.com/GraphBLAS/LAGraph), [NetworKit](https://github.com/networkit/networkit), DuckDB's extensions onager, DuckGQL and petgraph; only to run against: Neo4j with GDS, Memgraph, ArangoDB |
 
 - DuckDB means its extensions too: always check whether a core or a [community](https://github.com/duckdb/community-extensions) one does the job already, and how.
-- Umbra and CedarDB publish no code, so read their plans and run them, and look first whether [Umbra's](https://umbra-db.com/#publications) or [HyPer's](https://hyper-db.de/index.html#publications) papers cover the problem. Our external file cache and our formats engine started from these papers, and csveee is the code of one of them.
+- Umbra and CedarDB publish no code, so read their plans and run them, and look first whether [Umbra's](https://umbra-db.com/#publications) or [HyPer's](https://hyper-db.de/index.html#publications) papers cover the problem. They inspired our external file cache and our formats engine, whose code is our own and quite different. csveee is the authors' code for one of these papers.
 - Code comes only from projects under an MIT, BSD, Apache or PostgreSQL license. The others are run, and their docs and papers read, but their code is never opened: pgrust and ParadeDB's own extension (AGPL; its fork of tantivy is MIT), Neo4j and GDS (GPL), Memgraph and ArangoDB (BSL).
+
+### What to measure with
+
+[tests/bench/README.md](../../tests/bench/README.md) says which of these the `bench` suite runs. The others are run by hand.
+
+| Theme | Benchmarks |
+|---|---|
+| SQL execution | ClickBench (one wide table), TPC-H (joins; [what each query stresses](https://www.vldb.org/pvldb/vol13/p1206-dreseler.pdf)), TPC-DS (more joins, wider queries), [db-benchmark](https://github.com/duckdblabs/db-benchmark) (GROUP BY and joins over growing data) |
+| SQL optimizer | [JOB](https://github.com/gregrahn/join-order-benchmark) (real, correlated data), TPC-DS, [SQLStorm](https://github.com/SQL-Storm/SQLStorm) (LLM-written queries), TPC-H |
+| Object storage (S3) | [SearchBench](https://github.com/quickwit-oss/searchbench) and ClickBench with the data on S3, cold |
+| Standard formats | ClickBench's data as CSV, JSON and Parquet, [JSONBench](https://github.com/ClickHouse/ClickBench/tree/main/json) |
+| Our own column format and its encodings | ClickBench, SearchBench and [Public BI](https://github.com/cwida/public_bi_benchmark) (real user tables): file size, loading and cold reads |
+| Search | SearchBench (logs, with aggregations and joins), search-benchmark-game (full-text queries) |
+| Vector search | vectorbench |
+| Graph queries and algorithms | graphbench, LDBC SNB, Graphalytics, GAP |
+| Small transactions | pgbench |
+| One operator or kernel | microbenchmarks, when an end-to-end number needs explaining or a kernel needs tuning. [DuckDB's](https://github.com/duckdb/duckdb/tree/main/benchmark/micro) are a good source of cases, and [#3005](https://github.com/serenedb/serenedb/issues/3005) plans to bring them here |
 
 ## SIMD
 

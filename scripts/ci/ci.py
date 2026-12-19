@@ -339,6 +339,12 @@ def cmd_download(args):
         print(name)
 
 
+def cmd_link(args):
+    if not store.exists(args.path):
+        sys.exit(f"the store has no {args.path}")
+    print(store.link(args.path, args.seconds))
+
+
 def cmd_exists(args):
     try:
         found = store.exists(args.path)
@@ -754,6 +760,11 @@ def main(argv):
     p.add_argument("prefix")
     p.add_argument("dest")
     p.set_defaults(fn=cmd_download)
+    p = sub.add_parser("link", help="print a link that downloads a file of the store without credentials; "
+                                    "it names the bucket, so it never goes into a log")
+    p.add_argument("path")
+    p.add_argument("--seconds", type=int, default=6 * 3600, help="how long the link works")
+    p.set_defaults(fn=cmd_link)
     p = sub.add_parser("exists", help="exit 0 when the store has the path")
     p.add_argument("path")
     p.set_defaults(fn=cmd_exists)

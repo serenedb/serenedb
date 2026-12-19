@@ -65,6 +65,27 @@ def _query(query):
     return "&".join(f"{_quote(k)}={_quote(v)}" for k, v in sorted(query.items()))
 
 
+def _signature(secret, stamp, scope, canonical):
+    text = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    key = f"AWS4{secret}".encode()
+    for part in scope.split("/"):
+        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+    return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+
+
+def signed_url(host, path, region, credentials, now, seconds):
+    key_id, secret, token = credentials
+    stamp = now.strftime("%Y%m%dT%H%M%SZ")
+    scope = f"{stamp[:8]}/{region}/s3/aws4_request"
+    query = {"X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": f"{key_id}/{scope}", "X-Amz-Date": stamp,
+             "X-Amz-Expires": str(seconds), "X-Amz-SignedHeaders": "host"}
+    if token:
+        query["X-Amz-Security-Token"] = token
+    path = _quote(path, safe="/-_.~")
+    canonical = "\n".join(["GET", path, _query(query), f"host:{host}\n", "host", "UNSIGNED-PAYLOAD"])
+    return f"https://{host}{path}?{_query(query)}&X-Amz-Signature={_signature(secret, stamp, scope, canonical)}"
+
+
 def sign(method, host, path, query, headers, region, credentials, now):
     key_id, secret, token = credentials
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
@@ -78,19 +99,19 @@ def sign(method, host, path, query, headers, region, credentials, now):
                            "".join(f"{name}:{headers[name]}\n" for name in names),
                            ";".join(names), headers["x-amz-content-sha256"]])
     scope = f"{stamp[:8]}/{region}/s3/aws4_request"
-    text = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
-    key = f"AWS4{secret}".encode()
-    for part in (stamp[:8], region, "s3", "aws4_request"):
-        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
-    signature = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
-    headers["authorization"] = (f"AWS4-HMAC-SHA256 Credential={key_id}/{scope}, "
-                                f"SignedHeaders={';'.join(names)}, Signature={signature}")
+    headers["authorization"] = (f"AWS4-HMAC-SHA256 Credential={key_id}/{scope}, SignedHeaders={';'.join(names)}, "
+                                f"Signature={_signature(secret, stamp, scope, canonical)}")
     return headers
 
 
-def _s3_request(s3, method, path, timeout, data=None, headers=None, query=None, attempts=4):
+def _s3_host(s3):
     bucket, _, region = s3
-    host = f"{bucket}.s3.{region}.amazonaws.com"
+    return f"{bucket}.s3.{region}.amazonaws.com"
+
+
+def _s3_request(s3, method, path, timeout, data=None, headers=None, query=None, attempts=4):
+    region = s3[2]
+    host = _s3_host(s3)
     query = query or {}
     target = f"https://{host}{_quote(path, safe='/-_.~')}" + (f"?{_query(query)}" if query else "")
     for attempt in range(attempts):
@@ -129,6 +150,14 @@ def url(path):
     if s3:
         return f"s3:{s3[1]}{path.lstrip('/')}"
     return f"{_address()[0]}/store/{path.lstrip('/')}"
+
+
+def link(path, seconds):
+    s3 = _s3()
+    if not s3:
+        return url(path)
+    return signed_url(_s3_host(s3), f"/{s3[1]}{path.lstrip('/')}", s3[2], _credentials(),
+                      datetime.datetime.now(datetime.timezone.utc), seconds)
 
 
 def _open(path, timeout, method="GET", data=None, headers=None):

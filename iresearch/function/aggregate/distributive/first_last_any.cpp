@@ -200,7 +200,7 @@ struct FirstFunction : public FirstFunctionBase {
 
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
-		if (!target.is_set) {
+		if (source.is_set && (LAST || !target.is_set)) {
 			target = source;
 		}
 	}

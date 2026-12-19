@@ -12,7 +12,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include <memory>
-#include "iresearch/common/optional_idx.hpp"
 #include "iresearch/storage/buffer/memory_budget.hpp"
 
 namespace duckdb {
@@ -51,7 +50,10 @@ public:
 		return allocator;
 	}
 	void Reset();
-	DUCKDB_API void Reallocate(idx_t size);
+	void Reallocate(idx_t size) {
+		Reallocate(*allocator, size);
+	}
+	DUCKDB_API void Reallocate(Allocator &requester, idx_t size);
 
 private:
 	optional_ptr<Allocator> allocator;
@@ -59,7 +61,17 @@ private:
 	idx_t allocated_size;
 };
 
-class Allocator {
+struct AllocatorBase {
+	virtual data_ptr_t AllocateData(idx_t size) = 0;
+	virtual void FreeData(data_ptr_t pointer, idx_t size) = 0;
+
+protected:
+	~AllocatorBase() = default;
+};
+
+class Allocator final : public AllocatorBase {
+	friend class StandardBufferManager;
+
 public:
 	// 281TB ought to be enough for anybody
 	static constexpr const idx_t MAXIMUM_ALLOC_SIZE = 281474976710656ULL;
@@ -75,12 +87,12 @@ public:
 		return budget;
 	}
 
-	DUCKDB_API data_ptr_t AllocateData(idx_t size);
-	DUCKDB_API void FreeData(data_ptr_t pointer, idx_t size);
+	DUCKDB_API data_ptr_t AllocateData(idx_t size) final;
+	DUCKDB_API void FreeData(data_ptr_t pointer, idx_t size) final;
 	DUCKDB_API data_ptr_t ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t new_size);
 
 	AllocatedData Allocate(idx_t size) {
-		return AllocatedData(*this, AllocateData(size), size);
+		return AllocatedData(owner, AllocateData(size), size);
 	}
 	//! Allocate normally, requesting huge-page backing where supported. Advice failure is ignored.
 	DUCKDB_API AllocatedData TryAllocateHuge(idx_t size);
@@ -94,24 +106,18 @@ public:
 
 	DUCKDB_API static Allocator &DefaultAllocator();
 
-	static bool SupportsFlush();
-	static optional_idx DecayDelay();
-	static void ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count);
-	static void ThreadIdle();
-	static void FlushAll();
-	static optional_idx UnpurgedBytes();
-	static void SetBackgroundThreads(bool enable);
-
 private:
-	//! Returns free memory in the system heap (glibc) to the OS via malloc_trim, rate-limited to once
-	//! per 100ms. No-op on non-glibc platforms. Shared by the flush paths of both allocator backends.
-	static void MallocTrim(idx_t pad);
+	Allocator(Allocator &root, const DatabaseInstance &db) noexcept
+	    : budget(root.Budget()), owner(root), requester(&db) {
+	}
 
 	bool IsCounted() const noexcept {
 		return budget != BudgetRef(gUnlimitedBudget);
 	}
 
 	BudgetRef budget;
+	Allocator &owner = *this;
+	const DatabaseInstance *requester = nullptr;
 };
 
 template <class T>
@@ -142,12 +148,8 @@ void DestroyObject(T *ptr) {
 //! As such this class should be used primarily for larger allocations.
 struct BufferAllocator {
 	DUCKDB_API static Allocator &Get();
-	static Allocator &Get(ClientContext &) {
-		return Get();
-	}
-	static Allocator &Get(DatabaseInstance &) {
-		return Get();
-	}
+	DUCKDB_API static Allocator &Get(ClientContext &context);
+	DUCKDB_API static Allocator &Get(DatabaseInstance &db);
 };
 
 } // namespace duckdb

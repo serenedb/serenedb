@@ -72,7 +72,8 @@ void StandardBufferManager::SetTemporaryDirectory(const std::string &new_dir) {
 }
 
 StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string tmp)
-    : BufferManager(), db(db), buffer_pool(db.GetBufferPool()), temporary_id(MAXIMUM_BLOCK),
+    : BufferManager(), db(db), buffer_pool(db.GetBufferPool()),
+      buffer_allocator(buffer_pool.GetBufferAllocator(), db), temporary_id(MAXIMUM_BLOCK),
       run_copy_names(RandomEngine().NextRandomInteger64() & ~BlockCopyName::OF_RUN) {
 	temp_block_manager =
 	    std::make_unique<InMemoryBlockManager>(*this, DEFAULT_BLOCK_ALLOC_SIZE, DEFAULT_BLOCK_HEADER_STORAGE_SIZE);
@@ -131,7 +132,7 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag,
                                                                     idx_t memory_delta, std::unique_ptr<FileBuffer> *buffer,
                                                                     const char *error_message) {
-	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer);
+	auto r = buffer_pool.EvictBlocks(db, context, tag, memory_delta, buffer);
 	if (!r.success) {
 		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
 		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
@@ -297,7 +298,8 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 	// prefetching is best effort, on memory pressure the run is left for the scan to pin its blocks on demand
 	std::unique_ptr<FileBuffer> staging_reuse;
 	auto staging_result =
-	    buffer_pool.EvictBlocks(context, MemoryTag::BASE_TABLE, GetAllocSize(total_block_size), &staging_reuse);
+	    buffer_pool.EvictBlocks(db, context, MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
+	                            &staging_reuse);
 	if (!staging_result.success) {
 		return;
 	}
@@ -319,7 +321,8 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 		idx_t required_memory = block_memory.GetMemoryUsage();
 		std::unique_ptr<FileBuffer> reusable_buffer;
 		auto block_result =
-		    buffer_pool.EvictBlocks(context, block_memory.GetMemoryTag(), required_memory, &reusable_buffer);
+		    buffer_pool.EvictBlocks(db, context, block_memory.GetMemoryTag(), required_memory,
+		                            &reusable_buffer);
 		if (!block_result.success) {
 			// the remaining blocks do not fit next to what the pool holds, the scan pins them on demand
 			return;
@@ -937,8 +940,16 @@ void StandardBufferManager::Close() {
 	    +[](const idx_t *writes) { return *writes == 0; }, &active_temporary_writes));
 }
 
+Allocator &BufferAllocator::Get(ClientContext &context) {
+	return Get(DatabaseInstance::GetDatabase(context));
+}
+
+Allocator &BufferAllocator::Get(DatabaseInstance &db) {
+	return db.GetBufferManager().GetBufferAllocator();
+}
+
 Allocator &StandardBufferManager::GetBufferAllocator() {
-	return BufferAllocator::Get();
+	return buffer_allocator;
 }
 
 } // namespace duckdb

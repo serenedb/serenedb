@@ -26,7 +26,6 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/storage/object_cache.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,7 +67,7 @@ class ReadContext final : public BlockManager {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
-    duckdb::DatabaseInstance* db = nullptr;
+    const duckdb::DatabaseInstance* db = nullptr;
   };
 
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,

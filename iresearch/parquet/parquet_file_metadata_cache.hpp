@@ -73,8 +73,6 @@ public:
 	idx_t footer_size;
 
 public:
-	static std::string ObjectType();
-	std::string GetObjectType() override;
 	optional_idx GetEstimatedCacheMemory() const override;
 
 	bool IsEncrypted() const;

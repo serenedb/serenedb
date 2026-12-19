@@ -1,13 +1,10 @@
 #include "iresearch/common/allocator.hpp"
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/time_point.hpp"
 #include "iresearch/storage/block_allocator.hpp"
-#include "iresearch/storage/buffer/buffer_pool.hpp"
 
 #include <cstdint>
 
@@ -16,10 +13,6 @@
 #include <cstdio>
 #include <sys/mman.h>
 #include <unistd.h>
-#endif
-
-#if defined(__GLIBC__) && !defined(DUCKDB_ENABLE_JEMALLOC)
-#include <malloc.h>
 #endif
 
 #include <absl/cleanup/cleanup.h>
@@ -62,9 +55,9 @@ void AllocatedData::Reset() {
 	pointer = nullptr;
 }
 
-void AllocatedData::Reallocate(idx_t size) {
-	D_ASSERT(allocator && pointer);
-	pointer = allocator->ReallocateData(pointer, allocated_size, size);
+void AllocatedData::Reallocate(Allocator &requester, idx_t size) {
+	D_ASSERT(allocator && pointer && allocator->Budget() == requester.Budget());
+	pointer = requester.ReallocateData(pointer, allocated_size, size);
 	allocated_size = size;
 }
 
@@ -121,7 +114,7 @@ data_ptr_t Allocator::AllocateData(idx_t size) {
 	if (!IsCounted()) {
 		return BlockAllocator::AllocateUnpooled(size);
 	}
-	budget.Charge(size);
+	budget.Charge(size, requester);
 	absl::Cleanup release = [&] {
 		budget.Free(size);
 	};
@@ -153,7 +146,7 @@ data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t s
 	}
 	const auto grown = size > old_size ? size - old_size : 0;
 	if (grown != 0) {
-		budget.Charge(grown);
+		budget.Charge(grown, requester);
 	}
 	absl::Cleanup release = [&] {
 		if (grown != 0) {
@@ -171,32 +164,6 @@ data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t s
 Allocator &Allocator::DefaultAllocator() {
 	static Allocator allocator;
 	return allocator;
-}
-
-Allocator &BufferAllocator::Get() {
-	static Allocator allocator(BufferPool::Get().Account(MemoryTag::ALLOCATOR));
-	return allocator;
-}
-
-void Allocator::MallocTrim(idx_t pad) {
-#if defined(__GLIBC__) && !defined(DUCKDB_ENABLE_JEMALLOC)
-	static constexpr int64_t TRIM_INTERVAL_MS = 100;
-	static std::atomic<int64_t> LAST_TRIM_TICK_MS {-TRIM_INTERVAL_MS};
-
-	int64_t last_trim_tick_ms = LAST_TRIM_TICK_MS.load();
-	auto current_tick_ms = TimePoint::GetTickMs();
-
-	if (current_tick_ms - last_trim_tick_ms < TRIM_INTERVAL_MS) {
-		return; // We trimmed less than TRIM_INTERVAL_MS ago
-	}
-	if (!LAST_TRIM_TICK_MS.compare_exchange_strong(last_trim_tick_ms, current_tick_ms, std::memory_order_acquire,
-	                                               std::memory_order_relaxed)) {
-		return; // Another thread has updated LAST_TRIM_TICK_MS since we loaded it
-	}
-
-	// We successfully updated LAST_TRIM_TICK_MS, we can trim
-	malloc_trim(pad);
-#endif
 }
 
 } // namespace duckdb

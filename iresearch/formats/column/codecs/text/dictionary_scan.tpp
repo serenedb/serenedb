@@ -116,7 +116,8 @@ struct DictionaryFetch final : SegmentScanState {
   void Reset(const ColumnSegment& segment) {
     code_frames.reset();
     frames.decoded = CachedDictionary(segment.cache_slot);
-    room = HasRoom(DictionaryBytes(frames.header));
+    room =
+      duckdb::GlobalObjectCache::Get().CanAdmit(DictionaryBytes(frames.header));
   }
 
   void Read(data_ptr_t base, const idx_t* rows, idx_t count,
@@ -438,7 +439,8 @@ struct DictionaryScan final : SegmentScanState {
     : entries{segment, std::move(handle), !cached},
       nullable{segment.stats.CanHaveNull()},
       cache_slot{segment.cache_slot},
-      room{HasRoom(DictionaryBytes(entries.header))},
+      room{duckdb::GlobalObjectCache::Get().CanAdmit(
+        DictionaryBytes(entries.header))},
       code_frames{entries.base, entries.header} {
     if (cached) {
       AdoptDictionary(*cached);
@@ -496,11 +498,11 @@ struct DictionaryScan final : SegmentScanState {
       return;
     }
     const auto bytes = entries.CacheBytes();
-    if (HasRoom(bytes)) {
-      duckdb::ObjectCache::Get().Put(
+    auto& cache = duckdb::GlobalObjectCache::Get();
+    if (cache.CanAdmit(bytes)) {
+      cache.Put(
         *cache_slot.db,
-        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
-                                           cache_slot.file_offset),
+        SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
         std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
     }
   }

@@ -42,7 +42,7 @@ struct SharedResourcesTest : ::testing::Test {
 
   duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
-  duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};
+  duckdb::GlobalObjectCache& object_cache{duckdb::GlobalObjectCache::Get()};
   duckdb::BufferPool& pool{
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};
 
@@ -156,13 +156,13 @@ TEST_F(SharedResourcesTest, idle_instances_yield_to_memory_pressure) {
   auto pool_a = GetPool(*db.instance, "42");
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
+  EXPECT_EQ(1u, object_cache.GetEntryCount(*db.instance));
   object_cache.EvictToReduceMemory(size_t{1} << 40);
   EXPECT_EQ(0u, pool_a->IdleCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, object_cache.GetEntryCount(*db.instance));
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
+  EXPECT_EQ(1u, object_cache.GetEntryCount(*db.instance));
 }
 
 TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
@@ -174,7 +174,7 @@ TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
   EXPECT_EQ(1u, cache.GetEntryCount());
   object_cache.EvictToReduceMemory(size_t{1} << 40);
   EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, object_cache.GetEntryCount(*db.instance));
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 
@@ -185,7 +185,7 @@ TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {
   pool_a.reset();
   pool_b.reset();
   EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, object_cache.GetEntryCount(*db.instance));
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 

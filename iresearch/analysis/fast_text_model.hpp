@@ -48,8 +48,6 @@ class Model final : public fasttext::ImmutableFastText,
     return "sdb_fasttext_model";
   }
 
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-
   explicit Model(const std::string& location) { loadModel(location); }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final;

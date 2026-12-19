@@ -50,7 +50,6 @@ struct SharedTestObject final : duckdb::ObjectCacheEntry {
   ~SharedTestObject() final { --alive; }
 
   static constexpr std::string_view ObjectType() { return "SharedTestObject"; }
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return size; }
 
   int value;

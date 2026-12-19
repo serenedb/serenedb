@@ -341,7 +341,7 @@ void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
 }
 
 void SetObjectCacheSize(const duckdb::Value& value) {
-  auto& cache = duckdb::ObjectCache::Get();
+  auto& cache = duckdb::GlobalObjectCache::Get();
   if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
     return;
@@ -1358,10 +1358,10 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kSuperuserSetting,
         LogicalTypeId::UBIGINT,
-        "Bytes the database's object cache may hold: decoded columnstore "
-        "dictionaries, idle tokenizers and other reusable objects, evicted "
-        "least recently used. 0 = an eighth of memory_limit, at least 256MB. "
-        "Default 0. Server-global; only a superuser may change it.",
+        "Bytes all databases share for cached objects such as decoded "
+        "columnstore dictionaries and idle tokenizers. Each database evicts "
+        "its least recently used objects first. The default 0 uses an eighth "
+        "of memory_limit, at least 256 MB. Only a superuser may change it.",
         [] { return duckdb::Value::UBIGINT(0); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
           SetObjectCacheSize(value);

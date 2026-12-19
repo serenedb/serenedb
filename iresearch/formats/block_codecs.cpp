@@ -114,7 +114,7 @@ data_ptr_t GrowAllocatedData(Allocator &allocator, AllocatedData &data, idx_t us
 	size += padding;
 	if (data.GetSize() < size) {
 		if (used) {
-			data.Reallocate(size);
+			data.Reallocate(allocator, size);
 		} else {
 			data.Reset();
 			data = allocator.Allocate(size);

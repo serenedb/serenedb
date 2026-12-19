@@ -38,13 +38,9 @@ namespace irs::codecs {
 
 class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:
-  static std::string ObjectType() { return "col-dict"; }
-
   DecodedDictionary(duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary,
                     uint64_t bytes) noexcept
     : _dictionary{std::move(dictionary)}, _bytes{bytes} {}
-
-  std::string GetObjectType() final { return ObjectType(); }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
 
@@ -60,12 +56,8 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
 
 class DecodedFrame final : public duckdb::ObjectCacheEntry {
  public:
-  static std::string ObjectType() { return "col-frame"; }
-
   explicit DecodedFrame(ScratchVector<uint8_t> bytes) noexcept
     : _bytes{std::move(bytes)} {}
-
-  std::string GetObjectType() final { return ObjectType(); }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final {
     return _bytes.size();
@@ -77,9 +69,8 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
   ScratchVector<uint8_t> _bytes;
 };
 
-template<typename Entry>
-std::string SegmentCacheKey(uint64_t scope, size_t block) {
-  return absl::StrCat(Entry::ObjectType(), ":", scope, ":", block);
+inline std::string SegmentCacheKey(uint64_t scope, size_t block) {
+  return absl::StrCat(scope, ":", block);
 }
 
 inline void FrameCacheKey(std::string_view segment, uint32_t frame,

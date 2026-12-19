@@ -51,8 +51,6 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
     return "sdb_tokenizer_pool";
   }
 
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-
   template<typename Bind>
   static std::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
                                             std::string_view key, Bind&& bind) {

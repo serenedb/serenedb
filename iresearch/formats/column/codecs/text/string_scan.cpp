@@ -47,8 +47,8 @@ std::shared_ptr<DecodedDictionary> CachedDictionary(
   if (!Touched(slot)) {
     return nullptr;
   }
-  return duckdb::ObjectCache::Get().Get<DecodedDictionary>(
-    SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset));
+  return duckdb::GlobalObjectCache::Get().Get<DecodedDictionary>(
+    *slot.db, SegmentCacheKey(slot.cache_id, slot.file_offset));
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
@@ -64,11 +64,6 @@ std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
   segment.ctx.Read(segment.shared_offset, duckdb::data_ptr_cast(copy.data()),
                    segment.shared_size);
   return copy;
-}
-
-bool HasRoom(uint64_t bytes) {
-  const auto& cache = duckdb::ObjectCache::Get();
-  return cache.GetCurrentMemoryRacy() + bytes <= cache.GetMaxMemoryRacy();
 }
 
 Header SegmentHeader(duckdb::const_data_ptr_t base,

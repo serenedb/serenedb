@@ -2,6 +2,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/heap.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -769,7 +770,7 @@ int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker &worker) {
 		return INITIAL_FLUSH_WAIT;
 	}
 	if (worker.idle_phase == 1) {
-		auto decay_delay = Allocator::DecayDelay();
+		auto decay_delay = Heap::DecayDelay();
 		if (decay_delay.IsValid()) {
 			return MaxValue<int64_t>(UnsafeNumericCast<int64_t>(decay_delay.GetIndex()) * 1000000 - INITIAL_FLUSH_WAIT,
 			                         INITIAL_FLUSH_WAIT);
@@ -788,10 +789,10 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db),
 		                            StringUtil::ParseFormattedBytes(Settings::Get<AllocatorFlushThresholdSetting>(db)),
 		                            pool->NumberOfThreads());
-		worker.idle_phase = Allocator::DecayDelay().IsValid() ? 1 : 2;
+		worker.idle_phase = Heap::DecayDelay().IsValid() ? 1 : 2;
 		return;
 	}
-	Allocator::ThreadIdle();
+	Heap::ThreadIdle();
 	worker.idle_phase = 2;
 }
 
@@ -877,7 +878,7 @@ void TaskScheduler::FlushThread() {
 	const auto &block_allocator = BlockAllocator::Get(db);
 	if (block_allocator.SupportsFlush()) {
 		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db), 0, pool->NumberOfThreads());
-		Allocator::ThreadIdle();
+		Heap::ThreadIdle();
 	}
 }
 

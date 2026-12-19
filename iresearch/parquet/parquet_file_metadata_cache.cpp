@@ -24,14 +24,6 @@ ParquetFileMetadataCache::ParquetFileMetadataCache(std::unique_ptr<ParquetFooter
       footer_size(footer_size), validation(handle.GetValidationInfo()) {
 }
 
-std::string ParquetFileMetadataCache::ObjectType() {
-	return "parquet_metadata";
-}
-
-std::string ParquetFileMetadataCache::GetObjectType() {
-	return ObjectType();
-}
-
 optional_idx ParquetFileMetadataCache::GetEstimatedCacheMemory() const {
 	// Base memory consumption
 	idx_t memory = sizeof(*this);

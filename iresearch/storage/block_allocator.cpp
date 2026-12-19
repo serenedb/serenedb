@@ -2,7 +2,9 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/heap.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/common/bit_utils.hpp"
@@ -186,13 +188,6 @@ BlockAllocator &BlockAllocator::Get() {
 	return *allocator;
 }
 
-static void CheckAllocationSize(const idx_t size) {
-	if (size >= Allocator::MAXIMUM_ALLOC_SIZE) {
-		throw InternalException("Requested allocation size of %llu is out of range - maximum allocation size is %llu",
-		                        size, Allocator::MAXIMUM_ALLOC_SIZE);
-	}
-}
-
 static data_ptr_t CheckAllocation(void *pointer, const idx_t size) {
 	if (!pointer) {
 		throw OutOfMemoryException("Failed to allocate block of %llu bytes (bad allocation)", size);
@@ -200,8 +195,18 @@ static data_ptr_t CheckAllocation(void *pointer, const idx_t size) {
 	return data_ptr_cast(pointer);
 }
 
+static void CheckUnpooledAllocation(const idx_t size) {
+	if (size >= Allocator::MAXIMUM_ALLOC_SIZE) {
+		throw InternalException("Requested allocation size of %llu is out of range - maximum allocation size is %llu",
+		                        size, Allocator::MAXIMUM_ALLOC_SIZE);
+	}
+	SDB_IF_FAILURE("unpooled_allocation_failure") {
+		CheckAllocation(nullptr, size);
+	}
+}
+
 data_ptr_t BlockAllocator::AllocateUnpooled(const idx_t size) {
-	CheckAllocationSize(size);
+	CheckUnpooledAllocation(size);
 	return CheckAllocation(std::malloc(size), size);
 }
 
@@ -210,7 +215,7 @@ void BlockAllocator::FreeUnpooled(const data_ptr_t pointer) {
 }
 
 data_ptr_t BlockAllocator::ReallocateUnpooled(const data_ptr_t pointer, const idx_t new_size) {
-	CheckAllocationSize(new_size);
+	CheckUnpooledAllocation(new_size);
 	return CheckAllocation(std::realloc(pointer, new_size), new_size);
 }
 
@@ -327,15 +332,15 @@ data_ptr_t BlockAllocator::ReallocateData(const data_ptr_t pointer, const idx_t 
 }
 
 bool BlockAllocator::SupportsFlush() const {
-	return (IsActive() && IsEnabled()) || Allocator::SupportsFlush();
+	return (IsActive() && IsEnabled()) || Heap::SupportsFlush();
 }
 
 void BlockAllocator::ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count) const {
 	if (IsActive() && IsEnabled()) {
 		GetBlockAllocatorThreadLocalState(*this).Clear();
 	}
-	if (Allocator::SupportsFlush()) {
-		Allocator::ThreadFlush(allocator_background_threads, threshold, thread_count);
+	if (Heap::SupportsFlush()) {
+		Heap::ThreadFlush(allocator_background_threads, threshold, thread_count);
 	}
 }
 
@@ -344,8 +349,8 @@ void BlockAllocator::FlushAll(const optional_idx extra_memory) const {
 	if (IsActive() && IsEnabled() && extra_memory.IsValid()) {
 		FreeInternal(extra_memory.GetIndex());
 	}
-	if (Allocator::SupportsFlush()) {
-		Allocator::FlushAll();
+	if (Heap::SupportsFlush()) {
+		Heap::FlushAll();
 	}
 }
 

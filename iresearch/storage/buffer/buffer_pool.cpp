@@ -1,9 +1,9 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/heap.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -192,10 +192,15 @@ BufferPool &BufferPool::Get() {
 	return *pool;
 }
 
+Allocator &BufferAllocator::Get() {
+	return BufferPool::Get().GetBufferAllocator();
+}
+
 BufferPool::BufferPool()
     : eviction_queue_sizes({BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE, REMOTE_FILE_QUEUE_SIZE, MANAGED_BUFFER_QUEUE_SIZE,
                             TINY_BUFFER_QUEUE_SIZE}),
       tag_accounts(MakeTagAccounts(root, std::make_index_sequence<MEMORY_TAG_COUNT>())),
+      buffer_allocator(Account(MemoryTag::ALLOCATOR)),
       allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(BlockAllocator::Get()) {
@@ -238,7 +243,7 @@ void BufferPool::CloseDatabase() {
 	absl::MutexLock guard(limit_lock);
 	D_ASSERT(open_databases > 0);
 	if (--open_databases == 0) {
-		Allocator::SetBackgroundThreads(false);
+		Heap::SetBackgroundThreads(false);
 	}
 }
 
@@ -284,10 +289,10 @@ EvictionQueue &BufferPool::GetEvictionQueueForBlockMemory(const BlockMemory &mem
 	return *queues[queue_index];
 }
 
-bool BufferPool::ReclaimMemory(idx_t bytes) {
+bool BufferPool::ReclaimMemory(idx_t bytes, const DatabaseInstance *requester) {
 	FlushOnBulkDeallocation();
 	try {
-		return EvictAny(QueryContext(), bytes);
+		return EvictAny(QueryContext(), bytes, requester);
 	} catch (const IOException &e) {
 		throw OutOfMemoryException("failed to free %s of memory: %s", StringUtil::BytesToHumanReadableString(bytes),
 		                           ErrorData(e).RawMessage());
@@ -310,15 +315,15 @@ TemporaryMemoryManager &BufferPool::GetTemporaryMemoryManager() {
 	return *temporary_memory_manager;
 }
 
-BufferPool::EvictionResult BufferPool::EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory,
-                                                   std::unique_ptr<FileBuffer> *buffer) {
+BufferPool::EvictionResult BufferPool::EvictBlocks(const DatabaseInstance &requester, QueryContext context, MemoryTag tag,
+                                                   idx_t extra_memory, std::unique_ptr<FileBuffer> *buffer) {
 	FlushOnBulkDeallocation();
 	TempBufferPoolReservation r(tag, 0);
 	if (extra_memory > GetMaxMemory()) {
 		return {false, std::move(r)};
 	}
 	while (const auto missing = Account(tag).TryCharge(extra_memory)) {
-		if (!EvictAny(context, missing, extra_memory, buffer && !*buffer ? buffer : nullptr)) {
+		if (!EvictAny(context, missing, &requester, extra_memory, buffer && !*buffer ? buffer : nullptr)) {
 			return {false, std::move(r)};
 		}
 	}
@@ -329,10 +334,12 @@ BufferPool::EvictionResult BufferPool::EvictBlocks(QueryContext context, MemoryT
 	return {true, std::move(r)};
 }
 
-bool BufferPool::EvictAny(QueryContext context, idx_t bytes, idx_t reuse_size, std::unique_ptr<FileBuffer> *buffer) {
+bool BufferPool::EvictAny(QueryContext context, idx_t bytes, const DatabaseInstance *requester, idx_t reuse_size,
+                          std::unique_ptr<FileBuffer> *buffer) {
 	// Evict object cache, which is usually used to cache metadata and configs, when flushing buffer blocks alone is not
 	// enough to limit overall memory consumption.
-	return EvictOrAwait(context, bytes, reuse_size, buffer) || ObjectCache::Get().EvictToReduceMemory(bytes) != 0;
+	return EvictOrAwait(context, bytes, reuse_size, buffer) ||
+	       GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) != 0;
 }
 
 bool BufferPool::EvictOrAwait(QueryContext context, idx_t bytes, idx_t reuse_size,
@@ -445,7 +452,7 @@ void BufferPool::ChangeLimit(idx_t limit, const char *exception_postscript) {
 	// evict again
 	shrink();
 	std::move(restore).Cancel();
-	ObjectCache::Get().FollowMemoryLimit(limit);
+	GlobalObjectCache::Get().FollowMemoryLimit(limit);
 }
 
 void BufferPool::SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold) {
@@ -493,7 +500,7 @@ void BufferPool::FlushOnBulkDeallocation() {
 	if (claimed == 0) {
 		return;
 	}
-	const auto unpurged = Allocator::UnpurgedBytes();
+	const auto unpurged = Heap::UnpurgedBytes();
 	if (unpurged.IsValid() && used_memory + unpurged.GetIndex() <= maximum) {
 		block_allocator.AddDeallocated(unpurged.GetIndex());
 		return;

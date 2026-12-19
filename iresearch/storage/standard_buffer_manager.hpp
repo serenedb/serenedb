@@ -215,6 +215,7 @@ protected:
 	DatabaseInstance &db;
 	//! The buffer pool
 	BufferPool &buffer_pool;
+	Allocator buffer_allocator;
 	//! The variables related to temporary file management
 	TemporaryFileData temporary_directory;
 	//! The temporary id used for managed buffers

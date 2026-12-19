@@ -20,6 +20,8 @@
 
 namespace duckdb {
 
+class DatabaseInstance;
+
 class SharedBudget {
 public:
 	static constexpr idx_t kUnlimited = std::numeric_limits<idx_t>::max();
@@ -32,7 +34,7 @@ public:
 	SharedBudget(const SharedBudget &) = delete;
 	SharedBudget &operator=(const SharedBudget &) = delete;
 
-	void Charge(idx_t bytes);
+	void Charge(idx_t bytes, const DatabaseInstance *requester = nullptr);
 	idx_t TryCharge(idx_t bytes);
 	void Overdraw(idx_t bytes) noexcept;
 	void Free(idx_t bytes) noexcept;
@@ -59,7 +61,7 @@ private:
 	SharedBudget *ChargeParent(idx_t bytes, idx_t &missing) noexcept;
 	idx_t Take(idx_t bytes, idx_t slot) noexcept;
 	bool TryTake(idx_t bytes, idx_t slack) noexcept;
-	bool Reclaim(idx_t bytes);
+	bool Reclaim(idx_t bytes, const DatabaseInstance *requester);
 	void Cache(int64_t delta, idx_t slot) noexcept;
 	void Settle() noexcept;
 	[[noreturn]] void Exceeded(idx_t bytes) const;
@@ -134,11 +136,11 @@ public:
 	    : bits(std::bit_cast<uintptr_t>(&budget) | kShared) {
 	}
 
-	void Charge(idx_t bytes) const {
+	void Charge(idx_t bytes, const DatabaseInstance *requester = nullptr) const {
 		if (IsLocal()) {
 			Local().Charge(bytes);
 		} else {
-			Account().Charge(bytes);
+			Account().Charge(bytes, requester);
 		}
 	}
 	void Free(idx_t bytes) const noexcept {

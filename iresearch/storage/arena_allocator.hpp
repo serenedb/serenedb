@@ -27,7 +27,7 @@ struct alignas(16) ArenaChunk {
 	}
 };
 
-class ArenaAllocator {
+class ArenaAllocator final : public AllocatorBase {
 public:
 	static constexpr const idx_t ARENA_ALLOCATOR_INITIAL_CAPACITY = 2048;
 	static constexpr const idx_t ARENA_ALLOCATOR_MAX_CAPACITY = 1ULL << 24ULL; // 16MB
@@ -37,6 +37,12 @@ public:
 	DUCKDB_API ~ArenaAllocator();
 	ArenaAllocator(const ArenaAllocator &) = delete;
 	ArenaAllocator &operator=(const ArenaAllocator &) = delete;
+
+	data_ptr_t AllocateData(idx_t size) final {
+		return Allocate(size);
+	}
+	void FreeData(data_ptr_t, idx_t) final {
+	}
 
 	data_ptr_t Allocate(idx_t len) {
 		if (len > static_cast<idx_t>(end - position)) [[unlikely]] {
@@ -104,10 +110,6 @@ public:
 	//! Get the currently allocated size in bytes (cached, read from "allocated_size")
 	idx_t AllocationSize() const {
 		return allocated_size;
-	}
-
-	Allocator &GetUnderlyingAllocator() {
-		return allocator;
 	}
 
 	template <class T, class... ARGS>

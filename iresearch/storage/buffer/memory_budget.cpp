@@ -15,10 +15,10 @@ static idx_t Clamped(idx_t used) noexcept {
 	return static_cast<int64_t>(used) < 0 ? 0 : used;
 }
 
-void SharedBudget::Charge(idx_t bytes) {
+void SharedBudget::Charge(idx_t bytes, const DatabaseInstance *requester) {
 	idx_t missing = 0;
 	while (auto *full = ChargeParent(bytes, missing)) {
-		if (bytes > full->Limit() || !full->Reclaim(missing)) [[unlikely]] {
+		if (bytes > full->Limit() || !full->Reclaim(missing, requester)) [[unlikely]] {
 			full->Exceeded(bytes);
 		}
 	}
@@ -101,9 +101,9 @@ bool SharedBudget::TryTake(idx_t bytes, idx_t slack) noexcept {
 	return false;
 }
 
-bool SharedBudget::Reclaim(idx_t bytes) {
+bool SharedBudget::Reclaim(idx_t bytes, const DatabaseInstance *requester) {
 	auto &pool = BufferPool::Get();
-	return this == &pool.Root() && pool.ReclaimMemory(bytes);
+	return this == &pool.Root() && pool.ReclaimMemory(bytes, requester);
 }
 
 void SharedBudget::Cache(int64_t delta, idx_t slot) noexcept {

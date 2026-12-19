@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_buffer.hpp"
@@ -64,7 +65,10 @@ public:
 	SharedBudget &Account(MemoryTag tag) {
 		return tag_accounts[static_cast<uint8_t>(tag)];
 	}
-	bool ReclaimMemory(idx_t bytes);
+	Allocator &GetBufferAllocator() {
+		return buffer_allocator;
+	}
+	bool ReclaimMemory(idx_t bytes, const DatabaseInstance *requester = nullptr);
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
@@ -87,10 +91,10 @@ private:
 		bool success;
 		TempBufferPoolReservation reservation;
 	};
-	EvictionResult EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory,
+	EvictionResult EvictBlocks(const DatabaseInstance &requester, QueryContext context, MemoryTag tag, idx_t extra_memory,
 	                           std::unique_ptr<FileBuffer> *buffer = nullptr);
-	bool EvictAny(QueryContext context, idx_t bytes, idx_t reuse_size = 0,
-	              std::unique_ptr<FileBuffer> *buffer = nullptr);
+	bool EvictAny(QueryContext context, idx_t bytes, const DatabaseInstance *requester = nullptr,
+	              idx_t reuse_size = 0, std::unique_ptr<FileBuffer> *buffer = nullptr);
 	bool EvictOrAwait(QueryContext context, idx_t bytes, idx_t reuse_size, std::unique_ptr<FileBuffer> *buffer);
 	idx_t EvictQueues(QueryContext context, idx_t bytes, idx_t reuse_size, std::unique_ptr<FileBuffer> *buffer);
 	idx_t EvictQueue(QueryContext context, EvictionQueue &queue, idx_t bytes, idx_t keep, idx_t reuse_size,
@@ -131,6 +135,7 @@ private:
 	idx_t open_databases ABSL_GUARDED_BY(limit_lock) = 0;
 	SharedBudget root;
 	std::array<SharedBudget, MEMORY_TAG_COUNT> tag_accounts;
+	Allocator buffer_allocator;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
 	std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;
 	//! Freed memory is flushed once it exceeds this fraction of the memory limit

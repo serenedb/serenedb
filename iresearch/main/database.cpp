@@ -62,6 +62,7 @@ DBConfig::~DBConfig() {
 
 DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::DATABASE) {
 	config.is_user_config = false;
+	GlobalObjectCache::Get().Register(*this);
 }
 
 DatabaseInstance::~DatabaseInstance() {
@@ -72,7 +73,7 @@ DatabaseInstance::~DatabaseInstance() {
 	// destroy child elements
 	connection_manager.reset();
 	objects.Clear();
-	ObjectCache::Get().DeleteOwnedBy(*this);
+	GlobalObjectCache::Get().Unregister(*this);
 	shared_object_cache.reset();
 	if (external_file_cache) {
 		external_file_cache->StopFetching();
@@ -296,10 +297,6 @@ TaskScheduler &DatabaseInstance::GetScheduler() {
 
 SharedObjectCache &DatabaseInstance::GetSharedObjectCache() {
 	return *shared_object_cache;
-}
-
-ObjectCache &DatabaseInstance::GetObjectCache() {
-	return ObjectCache::Get();
 }
 
 FileSystem &DatabaseInstance::GetFileSystem() {

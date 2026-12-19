@@ -29,6 +29,7 @@ class TransactionManager;
 class ConnectionManager;
 class FileSystem;
 class TaskScheduler;
+class GlobalObjectCache;
 class ObjectCache;
 class SharedObjectCache;
 struct AttachInfo;
@@ -42,6 +43,7 @@ class ResultSetManager;
 
 class DatabaseInstance : public std::enable_shared_from_this<DatabaseInstance> {
 	friend class DuckDB;
+	friend class GlobalObjectCache;
 
 public:
 	DUCKDB_API DatabaseInstance();
@@ -63,7 +65,6 @@ public:
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();
 	DUCKDB_API TaskScheduler &GetScheduler();
-	DUCKDB_API ObjectCache &GetObjectCache();
 	DatabaseObjects &GetObjects() {
 		return objects;
 	}
@@ -109,6 +110,7 @@ private:
 	std::unique_ptr<ExternalResourcesManager> external_resources_manager;
 	std::unique_ptr<TaskScheduler> scheduler;
 	DatabaseObjects objects;
+	std::shared_ptr<ObjectCache> object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
 	std::unique_ptr<ConnectionManager> connection_manager;
 	ValidChecker db_validity;

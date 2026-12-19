@@ -29,16 +29,10 @@ namespace irs::analysis {
 
 class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
  public:
-  static constexpr std::string_view ObjectType() {
-    return "sdb_tokenizer_pool_shrink";
-  }
-
   ShrinkHandle(std::shared_ptr<TokenizerPool> pool, size_t bytes)
     : _pool{std::move(pool)}, _bytes{std::max<size_t>(bytes, 4096)} {}
 
   ~ShrinkHandle() final { _pool->Drain(); }
-
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
 
@@ -65,7 +59,7 @@ TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db,
                              BoundTokenizerOptions config, size_t max_idle)
   : _db{db.shared_from_this()},
     _config{std::move(config)},
-    _handle_key{absl::StrCat(ShrinkHandle::ObjectType(), "-", absl::Hex{this})},
+    _handle_key{absl::StrCat(absl::Hex{this})},
     _max_idle{max_idle},
     _reservation{duckdb::MemoryTag::OBJECT_CACHE} {}
 
@@ -131,7 +125,7 @@ void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
     }
   }
   if (handle_bytes != 0) {
-    duckdb::ObjectCache::Get().Put(
+    duckdb::GlobalObjectCache::Get().Put(
       *db, pool->_handle_key,
       std::make_shared<ShrinkHandle>(pool, handle_bytes));
   }

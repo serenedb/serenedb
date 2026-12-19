@@ -47,8 +47,6 @@ class WordnetSynonymsTokenizer final
       return "wordnet_synonyms_state";
     }
 
-    std::string GetObjectType() final { return std::string{ObjectType()}; }
-
     duckdb::optional_idx GetEstimatedCacheMemory() const final {
       size_t size = text.size() + mapping.MemoryBytes();
       mapping.ForEachMapped([&](const SynonymsGroups& groups) {

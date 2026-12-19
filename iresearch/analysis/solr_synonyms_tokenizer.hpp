@@ -72,8 +72,6 @@ class SolrSynonymsTokenizer final
       return "solr_synonyms_state";
     }
 
-    std::string GetObjectType() final { return std::string{ObjectType()}; }
-
     duckdb::optional_idx GetEstimatedCacheMemory() const final {
       return text.size() + lines.capacity() * sizeof(SynonymsLine) +
              synonyms.MemoryBytes();

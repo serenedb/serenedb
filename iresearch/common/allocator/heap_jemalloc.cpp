@@ -1,22 +1,11 @@
-#define DUCKDB_JEMALLOC_DECAY 1
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/heap.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <jemalloc/jemalloc.h>
 
-#include <thread>
 #include <cstdint>
-
-#if defined(DUCKDB_ENABLE_JEMALLOC)
-#if !defined(WIN32) && INTPTR_MAX == INT64_MAX
-
-#include "jemalloc/jemalloc.h"
-
-#else
-#error "jemalloc support is only available on 64-bit Linux with DUCKDB_ENABLE_JEMALLOC enabled"
-#endif
-
-extern "C" {}
+#include <string>
 
 namespace duckdb {
 
@@ -49,58 +38,34 @@ static T GetJemallocCTL(const char *name) {
 	return result;
 }
 
-optional_idx Allocator::DecayDelay() {
-	return NumericCast<idx_t>(DUCKDB_JEMALLOC_DECAY);
+optional_idx Heap::DecayDelay() {
+	return 1;
 }
 
-bool Allocator::SupportsFlush() {
+bool Heap::SupportsFlush() {
 	return true;
 }
 
-void Allocator::ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t thread_count) {
-	// jemalloc only manages allocation done through the Allocator interface.
-	// Any allocations done directly through "malloc" or "operator new" still
-	// go to the system allocator. So we also trim the system heap here.
-	MallocTrim(thread_count * threshold);
-
-	if (!allocator_background_threads) {
-		// We flush after exceeding the threshold
-		if (GetJemallocCTL<uint64_t>("thread.peak.read") <= threshold) {
-			return;
-		}
-
-		// Flush thread-local cache
+void Heap::ThreadFlush(bool allocator_background_threads, idx_t threshold, idx_t) {
+	if (!allocator_background_threads && GetJemallocCTL<uint64_t>("thread.peak.read") > threshold) {
 		SetJemallocCTL("thread.tcache.flush");
-
-		// Reset the peak after flushing
 		SetJemallocCTL("thread.peak.reset");
 	}
 }
 
-void Allocator::ThreadIdle() {
-	// Indicate that this thread is idle
+void Heap::ThreadIdle() {
 	SetJemallocCTL("thread.idle");
-
-	// Reset the peak after resetting
 	SetJemallocCTL("thread.peak.reset");
 }
 
-void Allocator::FlushAll() {
-	// Flush thread-local cache
+void Heap::FlushAll() {
 	SetJemallocCTL("thread.tcache.flush");
-
-	// Flush all arenas
 	const auto purge_arena = PurgeArenaString(MALLCTL_ARENAS_ALL);
 	SetJemallocCTL(purge_arena.c_str());
-
-	// Reset the peak after resetting
 	SetJemallocCTL("thread.peak.reset");
-
-	// Also return the system heap (see ThreadFlush) to the OS
-	MallocTrim(0);
 }
 
-optional_idx Allocator::UnpurgedBytes() {
+optional_idx Heap::UnpurgedBytes() {
 	uint64_t epoch = 1;
 	if (mallctl("epoch", nullptr, nullptr, &epoch, sizeof(epoch)) != 0) {
 		return optional_idx();
@@ -123,12 +88,8 @@ optional_idx Allocator::UnpurgedBytes() {
 	return pages * page;
 }
 
-void Allocator::SetBackgroundThreads(bool enable) {
-#ifndef __APPLE__
+void Heap::SetBackgroundThreads(bool enable) {
 	SetJemallocCTL("background_thread", enable);
-#endif
 }
 
 } // namespace duckdb
-
-#endif

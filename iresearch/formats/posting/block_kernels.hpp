@@ -149,7 +149,11 @@ void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
       if (len <= bitpack::kWindow) [[likely]] {
         return;
       }
-      --left;
+      unpack.template operator()<1>();
+      if (len <= 2 * bitpack::kWindow) [[likely]] {
+        return;
+      }
+      left -= 2;
     }
     while (left >= 4) [[unlikely]] {
       unpack.template operator()<4>();

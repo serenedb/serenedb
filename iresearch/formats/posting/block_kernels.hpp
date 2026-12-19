@@ -171,13 +171,26 @@ void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
   }
 }
 
+template<typename V>
+inline constexpr V kSteps =
+  []<uint32_t... I>(std::integer_sequence<uint32_t, I...>) {
+    return V{(I + 1)...};
+  }(std::make_integer_sequence<uint32_t, simd::kLanes<V>>{});
+
+template<typename V>
+IRS_FORCE_INLINE void ScanGaps(V& gaps, V& carry) noexcept {
+  simd::InclusiveScan(gaps);
+  gaps += kSteps<V>;
+  simd::AddCarry(gaps, carry);
+}
+
 inline IRS_FORCE_INLINE void ScanDocs(doc_id_t* IRS_RESTRICT docs, uint32_t len,
                                       doc_id_t prev) noexcept {
   U32x8 carry = U32x8{} + prev;
   uint32_t i = 0;
   for (; i + kLanes <= len; i += kLanes) {
-    auto v = simd::Load<U32x8>(docs + i) + 1;
-    simd::ScanCarry(v, carry);
+    auto v = simd::Load<U32x8>(docs + i);
+    ScanGaps(v, carry);
     simd::Store(docs + i, v);
   }
   prev = carry[0];
@@ -194,8 +207,8 @@ void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
     U32x8 carry = U32x8{} + prev;
     const uint32_t groups = VectorGroups<B>(len);
     for (uint32_t g = 0; g != groups; ++g) {
-      auto v = bitpack::UnpackLanes<B, uint32_t>(in + g * B) + 1;
-      simd::ScanCarry(v, carry);
+      auto v = bitpack::UnpackLanes<B, uint32_t>(in + g * B);
+      ScanGaps(v, carry);
       simd::Store(out + g * bitpack::kWindow, v);
     }
     if constexpr (B > kMaxWholeWindowWidth) {
@@ -229,19 +242,9 @@ IRS_FORCE_INLINE void UnpackVerticalDelta(const byte_type* IRS_RESTRICT in,
   U32x8 carry = U32x8{} + prev;
   bitpack::UnpackRows<uint32_t, kLanes, B>(
     in, [&]<uint32_t S>(U32x8 gaps) IRS_FORCE_INLINE {
-      gaps += 1;
-      simd::ScanCarry(gaps, carry);
+      ScanGaps(gaps, carry);
       simd::Store(out + S * kLanes, gaps);
     });
-}
-
-inline constexpr U32x16 kSteps = {1, 2,  3,  4,  5,  6,  7,  8,
-                                  9, 10, 11, 12, 13, 14, 15, 16};
-
-inline IRS_FORCE_INLINE void ScanGaps(U32x16& gaps, U32x16& carry) noexcept {
-  simd::InclusiveScan(gaps);
-  gaps += kSteps;
-  simd::AddCarry(gaps, carry);
 }
 
 template<uint32_t B>
@@ -281,8 +284,8 @@ IRS_FORCE_INLINE void UnpackHorizontalDelta16(
   }
   if (i < len) {
     U32x8 low = U32x8{} + carry[0];
-    auto gaps = bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8) + 1;
-    simd::ScanCarry(gaps, low);
+    auto gaps = bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8);
+    ScanGaps(gaps, low);
     simd::Store(out + i, gaps);
   }
 }

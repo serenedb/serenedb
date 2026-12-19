@@ -362,6 +362,23 @@ void KeyProbe::Add(const Segment& segment) {
   }
 }
 
+void KeyProbe::RestrictTo(const Segment& segment) {
+  if (_segments.empty()) {
+    return;
+  }
+  const auto* incoming = KeyField(segment.sub, _field);
+  if (!incoming || incoming->size() == 0) {
+    _segments.clear();
+    return;
+  }
+  const auto first = incoming->min();
+  const auto last = incoming->max();
+  std::erase_if(_segments, [&](const auto& source) {
+    return source.field->size() == 0 || source.field->max() < first ||
+           last < source.field->min();
+  });
+}
+
 void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
   AddLive(live, [&](uint64_t id) { return since && since->Find(id); });
 }

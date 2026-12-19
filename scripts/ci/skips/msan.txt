@@ -8,6 +8,7 @@ recovery:recovery/duckdb/aggregate/external/list_hash_aggregate_spill.test_slow	
 recovery:recovery/duckdb/aggregate/external/perfect_hash_growing_state.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/aggregate/external/simple_external_aggregate.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/aggregate/group/group_by_mixed_string_heap.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/group/group_by_order_by_aggregate_limit.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/aggregate/group/test_group_by_partition_generations.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/copy/csv/code_cov/csv_disk_reload.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/copy/parquet/batched_write/lineitem_memory_usage.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)

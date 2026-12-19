@@ -1213,11 +1213,12 @@ struct BulkIds {
   std::array<char, kCount * kEsDocIdSize> ids{};
   size_t count = 0;
   uint64_t prefix = 0;
+  std::optional<absl::InsecureBitGen> generator;
 
   std::string_view Next() {
     const size_t slot = count % kCount;
     if (slot == 0) {
-      thread_local absl::BitGen random;
+      auto& random = generator ? *generator : generator.emplace();
       if (count == 0) {
         prefix = random();
       }

@@ -17,7 +17,7 @@ SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers f
 }
 
 bool SortKeyBoundary::Get(std::string &result) const {
-	const absl::MutexLock guard {lock};
+	const absl::ReaderMutexLock guard {lock};
 	if (is_set) {
 		result = key;
 	}

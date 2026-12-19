@@ -398,7 +398,7 @@ private:
 		}
 		Value constant;
 		{
-			absl::MutexLock guard(filter_data->lock);
+			absl::ReaderMutexLock guard(filter_data->lock);
 			constant = filter_data->constant;
 			version = filter_data->version.load(std::memory_order_relaxed);
 		}

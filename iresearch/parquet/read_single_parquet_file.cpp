@@ -450,8 +450,7 @@ static std::unique_ptr<BaseStatistics>
 ReadSingleParquetFileStatistics(ClientContext &context, const FunctionData *bind_data_p, column_t column_index) {
 	auto &parquet_data = bind_data_p->Cast<ReadSingleParquetFileData>();
 	if (IsVirtualColumn(column_index)) {
-		return ParquetReader::ReadVirtualColumnStatistics(context, parquet_data.options, parquet_data.metadata,
-		                                                  column_index);
+		return ParquetReader::ReadVirtualColumnStatistics(parquet_data.options, parquet_data.metadata, column_index);
 	}
 	if (column_index >= parquet_data.parquet_names.size()) {
 		return nullptr;

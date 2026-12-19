@@ -483,7 +483,6 @@ target_include_directories(
 ################################################################################
 
 add_subdirectory(fsst)
-add_subdirectory(mbedtls)
 add_subdirectory(shapelib)
 add_subdirectory(skiplist)
 add_subdirectory(utf8proc)

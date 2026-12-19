@@ -36,7 +36,6 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
-        ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include
         ${CMAKE_SOURCE_DIR}/third_party/pcg
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
         ${CMAKE_SOURCE_DIR}/third_party/ska_sort
@@ -60,6 +59,7 @@ target_link_libraries(
         FastFloat::fast_float
         fmt::fmt
         lz4_static
+        OpenSSL::Crypto
         re2::re2
         simdjson
         simdutf
@@ -162,7 +162,6 @@ add_library(
     $<TARGET_OBJECTS:duckdb_fsst>
     $<TARGET_OBJECTS:duckdb_utf8proc>
     $<TARGET_OBJECTS:duckdb_skiplistlib>
-    $<TARGET_OBJECTS:duckdb_mbedtls>
 )
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)
 unset(ALL_OBJECT_FILES)

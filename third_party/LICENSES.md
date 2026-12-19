@@ -23,10 +23,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [fast_float](https://github.com/fastfloat/fast_float): `third_party/fast_float/LICENSE-APACHE`, `third_party/fast_float/LICENSE-BOOST`, `third_party/fast_float/LICENSE-MIT`
 
-### Apache-2.0 OR GPL-2.0-or-later
-
-* [Mbed TLS](https://www.trustedfirmware.org/projects/mbed-tls): `third_party/mbedtls/LICENSE`
-
 ### Apache-2.0 OR MIT
 
 * [ada](https://github.com/ada-url/ada): `third_party/ada/LICENSE-APACHE`, `third_party/ada/LICENSE-MIT`

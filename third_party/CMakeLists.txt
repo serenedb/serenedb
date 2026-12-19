@@ -482,7 +482,6 @@ target_include_directories(
 ## libraries bundled with the DuckDB-derived code in iresearch/
 ################################################################################
 
-add_subdirectory(fastpforlib)
 add_subdirectory(fsst)
 add_subdirectory(shapelib)
 add_subdirectory(skiplist)

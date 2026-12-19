@@ -93,9 +93,11 @@ add_library(
     cloud/httpfs_test.cpp
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/bitpacking_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/parquet_decoder_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
@@ -226,6 +228,7 @@ add_library(
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
     utils/bit_utils_tests.cpp
+    utils/bitpack_test.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
     utils/lazy_test.cpp

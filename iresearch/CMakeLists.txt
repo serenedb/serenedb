@@ -33,7 +33,6 @@ target_include_directories(
     SYSTEM
     INTERFACE
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
-        ${CMAKE_SOURCE_DIR}/third_party/fastpforlib
         ${CMAKE_SOURCE_DIR}/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
@@ -162,7 +161,6 @@ add_library(
     ${ALL_OBJECT_FILES}
     $<TARGET_OBJECTS:duckdb_fsst>
     $<TARGET_OBJECTS:duckdb_utf8proc>
-    $<TARGET_OBJECTS:duckdb_fastpforlib>
     $<TARGET_OBJECTS:duckdb_skiplistlib>
 )
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)

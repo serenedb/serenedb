@@ -76,7 +76,7 @@ EXPLAIN SELECT k, count(*) FROM t GROUP BY k LIMIT 16000 OFFSET 385
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*
 
 query
-EXPLAIN SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+EXPLAIN SELECT k, reservoir_quantile(v, 0.5, 16) FROM d GROUP BY k ORDER BY k LIMIT 5000
 ----
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5000.*
 
@@ -140,15 +140,15 @@ SELECT k, median(v), mad(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIM
 ----
 
 query nosort destructor_states_compacted
-SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+SELECT k, reservoir_quantile(v, 0.5, 16) FROM d GROUP BY k ORDER BY k LIMIT 5000
 ----
 
 query nosort destructor_states_merged
-SELECT k, reservoir_quantile(v, 0.5) FROM twice GROUP BY k ORDER BY k LIMIT 5000
+SELECT k, reservoir_quantile(v, 0.5, 16) FROM twice GROUP BY k ORDER BY k LIMIT 5000
 ----
 
 query nosort destructor_states_interleaved
-SELECT k, reservoir_quantile(m, 0.5) FROM t GROUP BY k ORDER BY k LIMIT 5000
+SELECT k, reservoir_quantile(m, 0.5, 16) FROM t GROUP BY k ORDER BY k LIMIT 5000
 ----
 
 query nosort heap_states_best_last
@@ -228,15 +228,15 @@ SELECT k, median(v), mad(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIM
 ----
 
 query nosort destructor_states_compacted
-SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+SELECT k, reservoir_quantile(v, 0.5, 16) FROM d GROUP BY k ORDER BY k LIMIT 5000
 ----
 
 query nosort destructor_states_merged
-SELECT k, reservoir_quantile(v, 0.5) FROM twice GROUP BY k ORDER BY k LIMIT 5000
+SELECT k, reservoir_quantile(v, 0.5, 16) FROM twice GROUP BY k ORDER BY k LIMIT 5000
 ----
 
 query nosort destructor_states_interleaved
-SELECT k, reservoir_quantile(m, 0.5) FROM t GROUP BY k ORDER BY k LIMIT 5000
+SELECT k, reservoir_quantile(m, 0.5, 16) FROM t GROUP BY k ORDER BY k LIMIT 5000
 ----
 
 query nosort heap_states_best_last
@@ -328,7 +328,7 @@ SELECT k, median(v), mad(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIM
 ----
 
 query nosort destructor_states_compacted
-SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+SELECT k, reservoir_quantile(v, 0.5, 16) FROM d GROUP BY k ORDER BY k LIMIT 5000
 ----
 
 query nosort heap_states_best_last

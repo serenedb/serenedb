@@ -669,7 +669,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
 	// Rewrite ROW_NUMBER() OVER() window functions to use the row_number virtual column
 	RunOptimizer(OptimizerType::ROW_NUMBER_REWRITER, [&]() {
-		RowNumberRewriter window_rewriter;
+		RowNumberRewriter window_rewriter(context);
 		plan = window_rewriter.Optimize(std::move(plan));
 	});
 

@@ -39,7 +39,6 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/pcg
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
         ${CMAKE_SOURCE_DIR}/third_party/ska_sort
-        ${CMAKE_SOURCE_DIR}/third_party/skiplist
         ${CMAKE_SOURCE_DIR}/third_party/tdigest
         ${CMAKE_SOURCE_DIR}/third_party/utf8proc/include
         ${CMAKE_SOURCE_DIR}/third_party/vergesort
@@ -161,7 +160,6 @@ add_library(
     ${ALL_OBJECT_FILES}
     $<TARGET_OBJECTS:duckdb_fsst>
     $<TARGET_OBJECTS:duckdb_utf8proc>
-    $<TARGET_OBJECTS:duckdb_skiplistlib>
 )
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)
 unset(ALL_OBJECT_FILES)

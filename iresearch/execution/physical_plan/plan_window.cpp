@@ -283,7 +283,14 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 
 		// Chain the new window operator on top of the plan
 		if (i >= special_count) {
-			auto &window = Make<PhysicalWindow>(types, std::move(select_list), op.estimated_cardinality);
+			auto &window = Make<PhysicalWindow>(types, std::move(select_list), op.estimated_cardinality)
+			                   .Cast<PhysicalWindow>();
+			auto &wexpr = window.select_list[window.order_idx]->Cast<BoundWindowExpression>();
+			const auto batches = OperatorPartitionInfo::BatchesInAnyOrder();
+			if ((!wexpr.Partitions().empty() || !wexpr.OrderBy().empty()) && TaskScheduler::QueryThreads(context) > 1 &&
+			    plan.get().AllSourcesSupport(batches)) {
+				window.partition_info = batches;
+			}
 			window.children.push_back(plan);
 			plan = window;
 		} else if (has_streaming) {

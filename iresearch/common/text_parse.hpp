@@ -24,6 +24,7 @@
 #include "fast_float/fast_float.h"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -1101,18 +1102,16 @@ private:
 						i++;
 						continue;
 					}
-					const int high = Blob::HexValue(c);
-					if (high < 0) {
+					if (!absl::IsHexDigit(c)) {
 						return Failed(TextFailure::HEX_DIGIT, i);
 					}
 					if (i + 1 == size) {
 						return Failed(TextFailure::ODD_DIGITS, i);
 					}
-					const int low = Blob::HexValue(value[i + 1]);
-					if (low < 0) {
+					if (!absl::IsHexDigit(value[i + 1])) {
 						return Failed(TextFailure::HEX_DIGIT, i + 1);
 					}
-					emit(static_cast<char>((high << 4) + low));
+					emit(static_cast<char>(absl::HexDigitValue(c) << 4 | absl::HexDigitValue(value[i + 1])));
 					i += 2;
 				}
 				bytes = written;
@@ -1156,12 +1155,10 @@ private:
 					if (i + 3 >= size) {
 						return Failed(TextFailure::UNTERMINATED, i);
 					}
-					const int high = Blob::HexValue(value[i + 2]);
-					const int low = Blob::HexValue(value[i + 3]);
-					if (value[i + 1] != 'x' || high < 0 || low < 0) {
+					if (value[i + 1] != 'x' || !absl::IsHexDigit(value[i + 2]) || !absl::IsHexDigit(value[i + 3])) {
 						return Failed(TextFailure::ESCAPE, i);
 					}
-					emit(static_cast<char>((high << 4) + low));
+					emit(static_cast<char>(absl::HexDigitValue(value[i + 2]) << 4 | absl::HexDigitValue(value[i + 3])));
 					i += 4;
 				} else if (byte <= 127) {
 					emit(static_cast<char>(byte));

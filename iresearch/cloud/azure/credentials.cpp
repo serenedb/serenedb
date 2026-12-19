@@ -24,6 +24,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -33,7 +34,6 @@
 #include <openssl/bio.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
-#include <openssl/sha.h>
 #include <openssl/x509.h>
 
 #include <iresearch/cloud/command.hpp>
@@ -41,6 +41,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <utility>
 #include <vector>
 
@@ -182,11 +183,9 @@ class Certificate final : public cloud::TokenSource {
     std::string der(static_cast<size_t>(size), '\0');
     auto* out = reinterpret_cast<unsigned char*>(der.data());
     i2d_X509(certificate.get(), &out);
-    unsigned char digest[SHA_DIGEST_LENGTH];
-    SHA1(reinterpret_cast<const unsigned char*>(der.data()), der.size(),
-         digest);
-    _thumbprint =
-      cloud::Base64Url({reinterpret_cast<const char*>(digest), sizeof(digest)});
+    Sha1 hash;
+    hash.Update(der);
+    _thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));
   }
 
  protected:
@@ -202,10 +201,11 @@ class Certificate final : public cloud::TokenSource {
     const auto claims = absl::StrCat(
       R"({"aud":")", url, R"(","iss":")", _client, R"(","sub":")", _client,
       R"(","jti":")", id, R"(","nbf":)", now, R"(,"exp":)", now + 600, "}");
-    auto assertion =
-      absl::StrCat(cloud::Base64Url(header), ".", cloud::Base64Url(claims));
-    absl::StrAppend(&assertion, ".",
-                    cloud::Base64Url(cloud::SignRs256(_key, assertion)));
+    auto assertion = absl::StrCat(absl::WebSafeBase64Escape(header), ".",
+                                  absl::WebSafeBase64Escape(claims));
+    absl::StrAppend(
+      &assertion, ".",
+      absl::WebSafeBase64Escape(cloud::SignRs256(_key, assertion)));
     return Exchange(_proxy, _tenant, _client,
                     absl::StrCat("&client_assertion_type=", kAssertionType,
                                  "&client_assertion=", assertion),

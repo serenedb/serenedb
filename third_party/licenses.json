@@ -439,13 +439,6 @@
       "paths": ["third_party/magic_enum"]
     },
     {
-      "name": "Mbed TLS",
-      "url": "https://www.trustedfirmware.org/projects/mbed-tls",
-      "license": "Apache-2.0 OR GPL-2.0-or-later",
-      "files": ["third_party/mbedtls/LICENSE"],
-      "paths": ["third_party/mbedtls"]
-    },
-    {
       "name": "OpenBLAS",
       "url": "https://www.openblas.net",
       "license": "BSD-3-Clause",

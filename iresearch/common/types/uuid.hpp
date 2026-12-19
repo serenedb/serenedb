@@ -28,6 +28,7 @@ public:
 	}
 	//! Convert a hugeint object to a uuid style string
 	static void ToString(hugeint_t input, char *buf);
+	static void BytesToString(const uint8_t *bytes, char *buf);
 
 	//! Convert a uhugeint_t object to a uuid value
 	static hugeint_t FromUHugeint(uhugeint_t input);

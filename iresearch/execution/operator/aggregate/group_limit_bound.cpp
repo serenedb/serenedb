@@ -1,5 +1,6 @@
 #include "iresearch/execution/operator/aggregate/group_limit_bound.hpp"
 
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/operator/aggregate/group_sort_keys.hpp"
 
 namespace duckdb {
@@ -39,7 +40,7 @@ GroupLimitBound::GroupLimitBound(const std::vector<LogicalType> &group_types, co
 	for (auto column : columns) {
 		types.push_back(group_types[column]);
 	}
-	key_width = ConstantSortKeyWidth(types);
+	key_width = TupleDataLayout::GetSortKeyWidth(types);
 }
 
 std::unique_ptr<GroupBoundKeys> GroupLimitBound::CreateKeys(Allocator &allocator) const {

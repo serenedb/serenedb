@@ -49,12 +49,9 @@ else
 	rm -f "$tmp_path"
 	trap 'rm -f "$tmp_path"' EXIT
 
-	AWS_ACCESS_KEY_ID="$SEARCHBENCH_S3_KEY_ID" \
-		AWS_SECRET_ACCESS_KEY="$SEARCHBENCH_S3_SECRET" \
-		AWS_DEFAULT_REGION="$SEARCHBENCH_S3_REGION" \
-		AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED \
-		AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED \
-		aws s3 cp "$s3_uri" - --endpoint-url "$SEARCHBENCH_S3_ENDPOINT" |
+	curl -fsS --retry 4 --aws-sigv4 "aws:amz:$SEARCHBENCH_S3_REGION:s3" \
+		--config <(printf 'user = "%s:%s"\n' "$SEARCHBENCH_S3_KEY_ID" "$SEARCHBENCH_S3_SECRET") \
+		"$SEARCHBENCH_S3_ENDPOINT/${s3_uri#s3://}" |
 		gunzip >"$tmp_path"
 
 	mv "$tmp_path" "$corpus_path"

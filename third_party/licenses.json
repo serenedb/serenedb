@@ -304,13 +304,6 @@
       "paths": ["third_party/fast_float"]
     },
     {
-      "name": "FastPFor",
-      "url": "https://github.com/lemire/FastPFor",
-      "license": "Apache-2.0",
-      "files": ["third_party/fastpforlib/LICENSE"],
-      "paths": ["third_party/fastpforlib"]
-    },
-    {
       "name": "fastText",
       "url": "https://github.com/facebookresearch/fastText",
       "license": "MIT",
@@ -437,13 +430,6 @@
       "license": "MIT",
       "files": ["third_party/magic_enum/LICENSE"],
       "paths": ["third_party/magic_enum"]
-    },
-    {
-      "name": "Mbed TLS",
-      "url": "https://www.trustedfirmware.org/projects/mbed-tls",
-      "license": "Apache-2.0 OR GPL-2.0-or-later",
-      "files": ["third_party/mbedtls/LICENSE"],
-      "paths": ["third_party/mbedtls"]
     },
     {
       "name": "OpenBLAS",

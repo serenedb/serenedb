@@ -20,18 +20,6 @@
 
 namespace duckdb {
 
-inline idx_t ConstantSortKeyWidth(const std::vector<LogicalType> &types) {
-	idx_t width = 0;
-	for (auto &type : types) {
-		const auto physical = type.InternalType();
-		if (!TypeIsConstantSize(physical)) {
-			return DConstants::INVALID_INDEX;
-		}
-		width += 1 + GetTypeIdSize(physical);
-	}
-	return width;
-}
-
 template <typename KEY>
 bool KeepSmallestKeys(std::vector<KEY> &keys, idx_t limit, bool may_repeat) {
 	while (true) {

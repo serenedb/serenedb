@@ -12,6 +12,7 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4_utils.hpp"
 #include "iresearch/httpfs/secrets.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -89,6 +90,7 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 	for (auto &component : endpoint_builder.path_components) {
 		aws_input.path_segments.push_back(component.raw);
 	}
+	irs::containers::ReserveMore(aws_input.query_string_parameters, endpoint_builder.GetParams().size());
 	for (auto &param : endpoint_builder.GetParams()) {
 		aws_input.query_string_parameters.emplace_back(param.first, param.second.raw);
 	}

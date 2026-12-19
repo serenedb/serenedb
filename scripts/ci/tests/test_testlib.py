@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -730,6 +731,12 @@ def test_a_stuck_unit_dumps_and_kills_the_server_its_test_started_in_its_own_ses
     while alive(server) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not alive(server)
+
+
+def test_the_shard_count_follows_the_work_whatever_box_built_the_config():
+    count = partial(ci.shard_count, target_seconds=900.0, max_shards=64)
+    assert [count(work) for work in (25208.0, 125543.0, 170038.0, 213144.0)] == [1, 5, 6, 8]
+    assert count(0.0) == 1 and count(1e9) == 64
 
 
 def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():

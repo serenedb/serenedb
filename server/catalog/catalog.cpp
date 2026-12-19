@@ -115,6 +115,7 @@ class BuiltinWrappers final : public duckdb::DefaultGenerator {
 
   std::vector<duckdb::Identifier> GetDefaultEntries() final {
     std::vector<duckdb::Identifier> names;
+    names.reserve(pg::kForeignDataWrappers.size());
     for (const auto& wrapper : pg::kForeignDataWrappers) {
       names.emplace_back(wrapper.name);
     }
@@ -820,6 +821,7 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   const bool in_place = replace && op.replace_in_place;
   std::vector<connector::ReplacedColumn> patched;
   if (in_place) {
+    patched.reserve(op.set_columns.size());
     for (const auto index : op.set_columns) {
       const auto& column = table.GetColumns().GetColumn(index);
       patched.push_back({
@@ -1034,6 +1036,10 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterAddIndex(
 
 duckdb::ErrorData SereneDBCatalog::SupportsCreateTable(
   duckdb::BoundCreateTableInfo& info) {
+  if (!info.Base().partition_keys.empty()) {
+    return duckdb::ErrorData{
+      duckdb::NotImplementedException("PARTITIONED BY is not supported")};
+  }
   for (const auto name : connector::SortedOptionNames(info.Base().options)) {
     if (!absl::c_contains(kSearchTableOptions, name)) {
       return duckdb::ErrorData{duckdb::BinderException(

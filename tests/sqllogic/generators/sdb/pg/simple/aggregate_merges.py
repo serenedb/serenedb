@@ -1,0 +1,95 @@
+from sqllogic_gen import Test
+
+N = None
+CASES = {
+    "mixed": ([(5, 2), (N, 1), (1, N), (9, 2), (1, 7)],
+              [(N, N), (9, 1), (1, 7), (3, 1), (N, 8)]),
+    "keys null in the first half": ([(10, N), (11, N)], [(20, 3), (21, 1)]),
+    "keys null in the first half, then negative": ([(10, N), (11, N)], [(20, -3), (21, -1)]),
+    "keys null in the second half": ([(10, 3), (11, 1)], [(20, N), (21, N)]),
+    "keys null in both halves": ([(10, N), (11, N)], [(20, N), (21, N)]),
+    "values null in the first half": ([(N, 1), (N, 2)], [(5, 3), (6, 4)]),
+    "values null in the second half": ([(5, 3), (6, 4)], [(N, 1), (N, 9)]),
+    "first half empty": ([], [(1, 1), (2, 2)]),
+    "second half empty": ([(1, 1), (2, 2)], []),
+    "equal keys": ([(1, 5), (2, 5)], [(3, 5), (4, 5)]),
+    "second half smaller": ([(8, 8)], [(3, 3)]),
+    "second half larger": ([(3, 3)], [(8, 8)]),
+    "only nulls": ([(N, N)], [(N, N)]),
+}
+VALUES = ("v_int", "v_dbl", "v_dec", "v_ts", "v_bool", "v_str", "v_list", "v_struct")
+KEYS = ("k_int", "k_dbl", "k_dec", "k_ts", "k_str", "k_list")
+
+ANY_TYPE = ("first", "last", "any_value", "arbitrary", "min", "max", "list", "array_agg", "count",
+            "approx_count_distinct", "string_agg")
+NUMBERS = ("sum", "avg", "favg", "fsum", "kahan_sum", "product", "median", "mad", "stddev_pop", "stddev_samp", "var_pop",
+           "var_samp", "sem", "skewness", "kurtosis", "kurtosis_pop")
+PAIRS = ("corr", "covar_pop", "covar_samp", "regr_avgx", "regr_avgy", "regr_count", "regr_intercept", "regr_r2",
+         "regr_slope", "regr_sxx", "regr_sxy", "regr_syy")
+BY_KEY = [f"arg_{name}{nulls}" for name in ("min", "max") for nulls in ("", "_null", "_nulls_last")]
+OTHERS = ["count(*)", "bit_and(v_int)", "bit_or(v_int)", "bit_xor(v_int)", "bool_and(v_bool)", "bool_or(v_bool)",
+          "count_if(v_bool)", "string_agg(v_str, '|')", "quantile_disc(v_int, 0.5)", "quantile_disc(v_str, 0.5)",
+          "quantile_cont(v_dbl, [0.25, 0.75])", "approx_quantile(v_dbl, 0.5)"]
+OTHERS += [f"approx_top_k({value}, 2)" for value in ("v_int", "v_str", "v_list")]
+OTHERS += [f"{name}({value} ORDER BY k_int{order}, id)" for name in ("first", "last", "list")
+           for value in ("v_int", "v_str") for order in ("", " DESC NULLS LAST")]
+OTHERS += ["string_agg(v_str, '|' ORDER BY k_int, id)"]
+
+t = Test("Merging the partial results of two halves gives what one pass over all rows gives, for every aggregate whose "
+         "state can be exported: rows with equal keys, NULL keys and NULL values in either half, and an empty half.")
+
+rows = []
+for name, halves in CASES.items():
+    for half, pairs in enumerate(halves):
+        for value, key in pairs:
+            cells = ("NULL" if cell is None else str(cell) for cell in (value, key))
+            rows.append(f"('{name}', {len(rows)}, {half}, {', '.join(cells)})")
+t.statement("SET threads = 1")
+t.table("am_raw", "c VARCHAR, id INTEGER, half INTEGER, i INTEGER, k INTEGER")
+t.insert("am_raw", rows)
+t.statement("CREATE TABLE am AS SELECT c, id, half, i AS v_int, i::DOUBLE AS v_dbl, i::DECIMAL(10, 2) AS v_dec, "
+            "TIMESTAMP '2020-01-01' + i * INTERVAL 1 DAY AS v_ts, i % 2 = 0 AS v_bool, 'value number ' || i AS v_str, "
+            "CASE WHEN i IS NOT NULL THEN [i, i + 1] END AS v_list, "
+            "CASE WHEN i IS NOT NULL THEN {'a': i} END AS v_struct, "
+            "k AS k_int, k::DOUBLE AS k_dbl, k::DECIMAL(10, 2) AS k_dec, "
+            "TIMESTAMP '2020-01-01' + k * INTERVAL 1 DAY AS k_ts, 'key number ' || k AS k_str, "
+            "CASE WHEN k IS NOT NULL THEN [k] END AS k_list FROM am_raw ORDER BY id")
+
+
+def check(call, rounded=False):
+    def result(value):
+        return f"round({value}, 6)" if rounded else value
+
+    t.expect(f"WITH one_pass AS (SELECT c, {result(call)} AS want FROM am GROUP BY c), "
+             f"halves AS (SELECT c, half, {call} EXPORT_STATE AS s FROM am GROUP BY c, half), "
+             f"merged AS (SELECT c, {result('finalize(combine_aggr(s ORDER BY half))')} AS got FROM halves GROUP BY c) "
+             "SELECT count(*) FILTER (WHERE got IS DISTINCT FROM want) AS mismatches, count(*) AS cases "
+             "FROM one_pass JOIN merged USING (c)",
+             ["mismatches", "cases"], [[0, len(CASES)]])
+
+
+t.section("Aggregates of any type.")
+for name in ANY_TYPE:
+    for value in VALUES:
+        check(f"{name}({value})")
+t.section("Aggregates of numbers.")
+for name in NUMBERS:
+    check(f"{name}(v_dbl)", rounded=True)
+for name in PAIRS:
+    check(f"{name}(v_dbl, k_dbl)", rounded=True)
+t.section("The value of the smallest or the largest key.")
+for name in BY_KEY:
+    for value in ("v_int", "v_str", "v_list"):
+        for key in KEYS:
+            check(f"{name}({value}, {key})")
+t.section("Further arguments and ORDER BY.")
+for call in OTHERS:
+    check(call)
+t.section("combine(a, b) puts the rows of a before those of b.")
+for call in [f"{name}({value})" for name in ("first", "last", "any_value", "list", "string_agg")
+             for value in ("v_int", "v_str")] + [f"{name}(v_int, k_int)" for name in BY_KEY]:
+    t.expect(f"WITH halves AS (SELECT c, {call} AS want, {call} FILTER (WHERE half = 0) EXPORT_STATE AS a, "
+             f"{call} FILTER (WHERE half = 1) EXPORT_STATE AS b FROM am GROUP BY c) "
+             "SELECT count(*) FILTER (WHERE finalize(combine(a, b)) IS DISTINCT FROM want) AS mismatches, "
+             "count(*) AS cases FROM halves", ["mismatches", "cases"], [[0, len(CASES)]])
+t.write()

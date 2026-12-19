@@ -93,9 +93,11 @@ add_library(
     cloud/httpfs_test.cpp
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/bitpacking_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/parquet_decoder_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
@@ -105,6 +107,7 @@ add_library(
     formats/column/col_byte_codecs_test.cpp
     formats/column/col_codecs_test.cpp
     formats/column/col_compression_function_test.cpp
+    formats/column/col_file_writer_test.cpp
     formats/column/col_numeric_codec_test.cpp
     formats/column/column_reader_test.cpp
     formats/columnstore2_test.cpp
@@ -134,6 +137,19 @@ add_library(
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
+    index/merge/merge_ann_tests.cpp
+    index/merge/merge_characterization_tests.cpp
+    index/merge/merge_executor_tests.cpp
+    index/merge/merge_oracle_tests.cpp
+    index/merge/merge_plan_tests.cpp
+    index/merge/merge_work_tests.cpp
+    index/merge/merged_postings_tests.cpp
+    index/merge/merged_terms_tests.cpp
+    index/merge/norms_unit_tests.cpp
+    index/merge/sorted_merge_tests.cpp
+    index/merge/support/segment_dump.cpp
+    index/merge/support/segment_gen.cpp
+    index/merge/term_split_tests.cpp
     index/merge_writer_tests.cpp
     index/norm_column_test.cpp
     index/norm_test.cpp
@@ -212,10 +228,12 @@ add_library(
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
     utils/bit_utils_tests.cpp
+    utils/bitpack_test.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
     utils/lazy_test.cpp
     utils/compression_test.cpp
+    utils/crypto_hash_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
     utils/json_leaf_test.cpp
@@ -255,7 +273,11 @@ add_library(
 )
 target_link_libraries(
     iresearch-tests
-    PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
+    PUBLIC
+        iresearch-test-support
+        iresearch-merge-support
+        iresearch-test-writer
+        search-benchmark-common
 )
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)

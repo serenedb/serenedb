@@ -1,0 +1,31 @@
+control substitution on
+
+statement ok
+CREATE TABLE tbl_grow_shrink (id_var VARCHAR, id_int INTEGER, id_point BIGINT);
+
+loop i 0 29
+
+statement count 1
+INSERT INTO tbl_grow_shrink VALUES ('hello there stranger! :sunshine:', 2, ${i});
+
+endloop
+
+loop i 0 29
+
+query
+SELECT id_int, id_point = (SELECT id_point FROM tbl_grow_shrink ORDER BY rowid LIMIT 1) AS first_point
+FROM tbl_grow_shrink WHERE rowid = (SELECT min(rowid) FROM tbl_grow_shrink);
+----
+id_int	first_point
+2	t
+
+statement count 1
+DELETE FROM tbl_grow_shrink WHERE rowid = (SELECT min(rowid) FROM tbl_grow_shrink);
+
+query
+SELECT count(*) = 28 - ${i} AS remaining FROM tbl_grow_shrink;
+----
+remaining
+t
+
+endloop

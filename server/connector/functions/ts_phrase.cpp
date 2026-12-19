@@ -32,6 +32,7 @@
 #include <iresearch/search/queries/phrase_query.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -610,6 +611,7 @@ void AttachPart(PhraseSeq& seq, const duckdb::Expression& next) {
         ERR_HINT("Each side of `##` must contribute at least one phrase "
                  "part."));
     }
+    irs::containers::ReserveMore(seq.parts, sub.parts.size());
     for (size_t i = 0; i < sub.parts.size(); ++i) {
       if (!seq.parts.empty() && i == 0) {
         seq.gaps.push_back(seq.pending.value_or(PhraseGap{1, 1}));

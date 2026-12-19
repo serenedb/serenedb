@@ -30,7 +30,7 @@ paths:
 - Shared low-level code: run its whole sibling test file, and add adversarial inputs (a NULL first row, an all-NULL chunk, boundaries, strings longer than the 12 bytes `string_t` inlines, since inlined ones hide lifetime bugs).
 - Anything checked by hand (a crash loop, a driver check) becomes a committed recovery or driver test.
 - Never edit a test or an expectation to make a failure go away.
-- After a DuckDB update, a changed error text is fine (update the test); an internal error, an assertion or ok -> error is a regression; for error -> ok, find out why before changing the expectation.
+- After a port from upstream DuckDB, a changed error text is fine (update the test); an internal error, an assertion or ok -> error is a regression; for error -> ok, find out why before changing the expectation.
 - Removed code takes its gtests with it; a sqllogic test changes only when the behaviour it pins changes. No tests that only assert something is gone.
 
 ## Running

@@ -1,0 +1,93 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE vct (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX vct_idx ON vct USING inverted (body);
+
+statement ok
+INSERT INTO vct SELECT i, 'w' || (i % 13) FROM range(0, 5000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) vct;
+
+statement ok
+INSERT INTO vct SELECT i, 'w' || (i % 13) FROM range(5000, 10000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) vct;
+
+statement ok
+INSERT INTO vct SELECT i, 'w' || (i % 13) FROM range(10000, 15000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) vct;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM vct;
+----
+segments
+3
+
+statement ok
+SET sdb_faults = 'pause_merge_unit';
+
+connection vacuum
+statement ok
+SET statement_timeout = '1s';
+
+connection vacuum
+statement async error
+VACUUM (COMPACT_TABLE) vct;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_merge_unit:parked';
+
+connection default
+statement ok
+SELECT pg_sleep(1.5);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_merge_unit:release';
+
+wait
+
+connection default
+statement ok
+RESET sdb_faults;
+
+connection default
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM vct;
+----
+segments
+3
+
+connection vacuum
+statement ok
+RESET statement_timeout;
+
+connection vacuum
+statement ok
+VACUUM (COMPACT_TABLE) vct;
+
+connection default
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM vct;
+----
+segments
+1
+
+connection default
+query
+SELECT count(*) AS docs, count(*) FILTER (WHERE body = 'w3') AS w3 FROM vct;
+----
+docs	w3
+15000	1154

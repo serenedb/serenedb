@@ -319,6 +319,13 @@ inline constexpr uint32_t kWordAt =
 template<uint32_t W, typename T>
 inline constexpr bool kInWord = SpanBits(kLaneCount<T> * W) <= kWordBits<T>;
 
+template<uint32_t kStep, typename T>
+using StepWord = std::conditional_t<
+  kStep == 1, uint8_t,
+  std::conditional_t<
+    (kStep == 2 && sizeof(T) > 2), uint16_t,
+    std::conditional_t<(kStep == 4 && sizeof(T) > 4), uint32_t, T>>>;
+
 template<uint32_t W, typename T>
 inline constexpr bool kInPairs =
   sizeof(T) < sizeof(uint64_t) && SpanBits(2 * W) <= 2 * kWordBits<T>;
@@ -402,13 +409,16 @@ IRS_FORCE_INLINE Lanes<T> UnpackLanes(
     std::memcpy(&lanes, in + kFirst * W / 8, kCount * W / 8);
     return __builtin_convertvector(lanes, Lanes<T>);
   } else if constexpr (kInWord<W, T>) {
-    T word{};
     constexpr size_t kStep = kValues * W / 8;
-    std::memcpy(&word, in + kWordAt<W, T, kFirst, kValues>,
-                kReads == Reads::kOwn ? std::min(kStep, sizeof(T)) : sizeof(T));
-    return TakeFields<W, T>(Lanes<T>{} + word, [](uint32_t k) {
-      return Bytes::Bit(k) - 8 * kWordAt<W, T, kFirst, kValues>;
-    });
+    using Word = StepWord<kStep, T>;
+    Word word{};
+    std::memcpy(
+      &word, in + kWordAt<W, T, kFirst, kValues>,
+      kReads == Reads::kOwn ? std::min(kStep, sizeof(Word)) : sizeof(Word));
+    return TakeFields<W, T>(
+      std::bit_cast<Lanes<T>>(Lanes<Word>{} + word), [](uint32_t k) {
+        return Bytes::Bit(k) - 8 * kWordAt<W, T, kFirst, kValues>;
+      });
   } else if constexpr (SpanBits(W) <= kBits) {
     const auto lanes = PickBytes<T>(Bytes::Load(in), [](uint32_t j) {
       const uint32_t bit = Bytes::Bit(j / sizeof(T));
@@ -499,7 +509,8 @@ consteval StepReach LanesReach() noexcept {
     return {};
   } else if constexpr (sizeof(T) > 1 && kInWord<W, T>) {
     constexpr uint32_t kStep = kValues * W / 8;
-    return {.past = kStep < sizeof(T) ? sizeof(T) - kStep : 0};
+    constexpr uint32_t kLoad = sizeof(StepWord<kStep, T>);
+    return {.past = kStep < kLoad ? kLoad - kStep : 0};
   } else if constexpr (sizeof(T) > 1 && Across::kUsed) {
     return Across::Reach();
   } else {

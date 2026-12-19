@@ -137,6 +137,23 @@ TEST(simd_test, scan_carry_continues_a_running_sum) {
   ASSERT_NO_FATAL_FAILURE((CheckScanCarry<irs::simd::U8x32>(gen)));
 }
 
+TEST(simd_test, scan_by_quarters_is_a_running_sum) {
+  std::mt19937_64 gen{11};
+  for (int rep = 0; rep != 1000; ++rep) {
+    irs::simd::U32x16 values;
+    for (size_t i = 0; i != irs::simd::kLanes<irs::simd::U32x16>; ++i) {
+      values[i] = static_cast<uint32_t>(gen());
+    }
+    auto sums = values;
+    irs::simd::InclusiveScanByQuarters(sums);
+    uint32_t expected = 0;
+    for (size_t i = 0; i != irs::simd::kLanes<irs::simd::U32x16>; ++i) {
+      expected += values[i];
+      ASSERT_EQ(expected, sums[i]) << "lane " << i;
+    }
+  }
+}
+
 namespace {
 
 template<typename V>

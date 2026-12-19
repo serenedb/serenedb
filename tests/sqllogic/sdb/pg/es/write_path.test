@@ -128,6 +128,35 @@ SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}{"index":{"_id":"b"}}
 statement error (?i)no requests added
 SELECT * FROM es_bulk('slt_es_w', chr(13) || chr(10) || chr(10));
 
+statement error (?i)no requests added
+SELECT * FROM es_bulk('slt_es_w', '');
+
+statement error (?i)request body is required
+SELECT * FROM es_doc('slt_es_w', 'empty', '');
+
+statement ok
+PREPARE es_last_line AS SELECT _id, _source, n FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}
+{"n":1}
+{"create":{"_id":"b\u0032"}}
+{"n":2}') ORDER BY n;
+
+query
+EXECUTE es_last_line;
+----
+_id	_source	n
+a	{"n":1}	1
+b2	{"n":2}	2
+
+query
+EXECUTE es_last_line;
+----
+_id	_source	n
+a	{"n":1}	1
+b2	{"n":2}	2
+
+statement ok
+DEALLOCATE es_last_line;
+
 statement error (?i)line \[4\].*expected one of \[create, index\]
 SELECT * FROM es_bulk('slt_es_w', '
 {"create":{}}

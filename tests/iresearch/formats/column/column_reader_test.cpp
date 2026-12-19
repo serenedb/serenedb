@@ -5530,7 +5530,9 @@ TEST_F(ColumnReaderTest, RepeatedListRowGroupsKeepTheirCodes) {
 
 void ScanCorruptedLists(duckdb::DatabaseInstance& db, std::string_view segment,
                         std::span<const uint64_t> stored, size_t word,
-                        uint64_t value, const char* error) {
+                        uint64_t value, std::string_view error,
+                        duckdb::idx_t count = STANDARD_VECTOR_SIZE,
+                        duckdb::idx_t offset = 0) {
   constexpr irs::field_id kId = 71;
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
@@ -5562,27 +5564,68 @@ void ScanCorruptedLists(duckdb::DatabaseInstance& db, std::string_view segment,
   irs::SegmentReader r = irs::tests::OpenColReader(dir, segment);
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
-#ifdef SDB_DEV
-  GTEST_FLAG_SET(death_test_style, "threadsafe");
-  EXPECT_DEATH(ScanValues(*col, r.Ctx()), error);
-#else
-  EXPECT_ANY_THROW(ScanValues(*col, r.Ctx()));
-#endif
+  auto state = col->InitScan(r.Ctx());
+  duckdb::Vector result{col->Type(), STANDARD_VECTOR_SIZE};
+  col->Skip(state, offset);
+  try {
+    col->Scan(state, result, count);
+    ADD_FAILURE() << "the scan accepted a corrupted list";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.message(), error);
+  }
 }
 
 TEST_F(ColumnReaderTest, CorruptedListCodesAreRejected) {
   constexpr uint64_t kCodes[] = {0, 1, 2, 3, 4, 0, 1, 2, 3, 4};
-  ScanCorruptedLists(Db(), "cseg", kCodes, 7, 1000, "corrupted list codes");
+  ScanCorruptedLists(Db(), "cseg", kCodes, 7, 1000,
+                     "Corrupted list segment: code out of range");
+}
+
+TEST_F(ColumnReaderTest, ConsecutiveListCodesPastTheEndsAreRejected) {
+  constexpr uint64_t kCodes[] = {0, 1, 2, 3, 4, 0, 1, 2, 3, 4};
+  ScanCorruptedLists(Db(), "rseg", kCodes, 5, 5,
+                     "Corrupted list segment: code out of range", 6);
+}
+
+TEST_F(ColumnReaderTest, ListCodeAtTheLimitIsRejected) {
+  constexpr uint64_t kCodes[] = {0, 1, 2, 3, 4, 0, 1, 2, 3, 4};
+  ScanCorruptedLists(Db(), "lseg", kCodes, 0, UINT64_MAX,
+                     "Corrupted list segment: code out of range", 1);
 }
 
 TEST_F(ColumnReaderTest, CorruptedListEndsAreRejected) {
   constexpr uint64_t kEnds[] = {2, 4, 6, 8, 10};
-  ScanCorruptedLists(Db(), "eseg", kEnds, 2, 1, "corrupted list ends");
+  ScanCorruptedLists(Db(), "eseg", kEnds, 2, 1,
+                     "Corrupted list segment: ends out of order");
 }
 
 TEST_F(ColumnReaderTest, ListEndsPastTheElementsAreRejected) {
   constexpr uint64_t kEnds[] = {2, 4, 6, 8, 10};
-  ScanCorruptedLists(Db(), "pseg", kEnds, 4, 1000, "corrupted list ends");
+  ScanCorruptedLists(Db(), "pseg", kEnds, 4, 1000,
+                     "Corrupted list segment: end out of range");
+}
+
+TEST_F(ColumnReaderTest, ListEndingBeforeItsStartIsRejected) {
+  constexpr uint64_t kEnds[] = {2, 4, 6, 8, 10};
+  ScanCorruptedLists(Db(), "sseg", kEnds, 2, 1,
+                     "Corrupted list segment: end out of range", 1, 2);
+}
+
+void OpenWithCorruptedFooter(tests::IndexDir& dir, const char* error,
+                             auto corrupt) {
+  auto metas = dir.ReadMeta("fseg").columns;
+  ASSERT_EQ(metas.size(), 1);
+  corrupt(metas.front());
+  dir.Seal("fseg", irs::SegmentMeta{.columns = std::move(metas)});
+  try {
+    irs::tests::OpenColReader(dir, "fseg");
+    ADD_FAILURE() << "a footer with " << error << " was accepted";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
+    EXPECT_NE(std::string_view{e.message()}.find(error), std::string_view::npos)
+      << e.message();
+  }
 }
 
 void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
@@ -5603,18 +5646,7 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
     w.Commit(kRows);
     dir.Seal("fseg", *w.TakeReader());
   }
-  auto metas = dir.ReadMeta("fseg").columns;
-  ASSERT_EQ(metas.size(), 1);
-  corrupt(metas.front());
-  dir.Seal("fseg", irs::SegmentMeta{.columns = std::move(metas)});
-  try {
-    irs::tests::OpenColReader(dir, "fseg");
-    ADD_FAILURE() << "a footer with " << error << " was accepted";
-  } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
-    EXPECT_NE(std::string_view{e.message()}.find(error), std::string_view::npos)
-      << e.message();
-  }
+  OpenWithCorruptedFooter(dir, error, corrupt);
 }
 
 void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
@@ -5672,6 +5704,20 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
     EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
     EXPECT_EQ(e.message(), error);
   }
+}
+
+TEST_F(ColumnReaderTest, ListFooterWithoutEndsIsRejected) {
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "fseg", 1,
+              duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER),
+              "SELECT [1, 2]", 4096, expected);
+  OpenWithCorruptedFooter(dir,
+                          "Corrupted list segment: expected elements and ends",
+                          [](irs::ColumnMeta& meta) {
+                            ASSERT_EQ(meta.children.size(), 2);
+                            meta.children.pop_back();
+                          });
 }
 
 TEST_F(ColumnReaderTest, FooterBlocksWithoutBytesAreIndexCorruption) {

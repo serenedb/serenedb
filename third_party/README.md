@@ -22,11 +22,11 @@ fork introduces, on our version branch.
 
 # Layout
 
-35 submodules, all serenedb forks except `cmocka` and `yaclib`.
+32 submodules, all serenedb forks except `cmocka` and `yaclib`.
 
-5 wrappers: `azure-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
-`libxml2-cmake`, `openssl-cmake`. Three of them carry generated per-arch config
-headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
+4 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
+`openssl-cmake`. Three of them carry generated per-arch config headers:
+`jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
 
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.
@@ -37,8 +37,7 @@ headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only
-ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle, curl's
-pre-answered `HAVE_*` probes.
+ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
 
 # Updating
 

@@ -427,8 +427,7 @@ public:
 	bool HasUnfinishedTasks() const {
 		return !stopped && finished < total_tasks;
 	}
-	//! Get the next task given the current state
-	bool TryNextTask(TaskPtr &task, Task &task_local);
+	SourceResultType AssignTask(TaskPtr &task, Task &task_local, const InterruptState &interrupt);
 
 	//! Context for executing computations
 	ClientContext &client;
@@ -469,8 +468,10 @@ protected:
 
 	//! Build task list
 	void CreateTaskList();
+	//! Get the next task given the current state
+	bool TryNextTask(TaskPtr &task, Task &task_local) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Finish a task, handing over its hash group when that was the last one
-	WindowHashGroupPtr FinishTask(TaskPtr task);
+	WindowHashGroupPtr FinishTask(TaskPtr task) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 };
 
 WindowGlobalSourceState::WindowGlobalSourceState(ClientContext &client, WindowGlobalSinkState &gsink_p)
@@ -724,7 +725,7 @@ public:
 		return !task || task->begin_idx == task->end_idx;
 	}
 	//! Assign the next task
-	bool TryAssignTask();
+	SourceResultType AssignTask(const InterruptState &interrupt);
 	//! Execute a step in the current task
 	void ExecuteTask(ExecutionContext &context, DataChunk &chunk, InterruptState &interrupt);
 
@@ -970,11 +971,25 @@ WindowLocalSourceState::WindowLocalSourceState(WindowGlobalSourceState &gsource)
 	++gsource.locals;
 }
 
-bool WindowGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
+SourceResultType WindowGlobalSourceState::AssignTask(TaskPtr &task, Task &task_local,
+                                                     const InterruptState &interrupt) {
 	WindowHashGroupPtr finished_hash_group;
 	absl::MutexLock guard(lock);
 	finished_hash_group = FinishTask(task);
+	if (TryNextTask(task, task_local)) {
+		return SourceResultType::HAVE_MORE_OUTPUT;
+	}
+	if (!HasMoreTasks()) {
+		// no more tasks - exit
+		UnblockTasks();
+		return SourceResultType::FINISHED;
+	}
+	// there are more tasks available, but we can't execute them yet
+	// block the source
+	return BlockSource(interrupt);
+}
 
+bool WindowGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
 	if (!HasMoreTasks()) {
 		task = nullptr;
 		return false;
@@ -1039,7 +1054,7 @@ WindowGlobalSourceState::WindowHashGroupPtr WindowGlobalSourceState::FinishTask(
 	return finished_hash_group;
 }
 
-bool WindowLocalSourceState::TryAssignTask() {
+SourceResultType WindowLocalSourceState::AssignTask(const InterruptState &interrupt) {
 	D_ASSERT(TaskFinished());
 	// Because downstream operators may be using our internal buffers,
 	// we can't "finish" a task until we are about to get the next one.
@@ -1047,7 +1062,7 @@ bool WindowLocalSourceState::TryAssignTask() {
 	// Scanner first, as it may be referencing sort blocks in the hash group
 	scanner.reset();
 
-	return gsource.TryNextTask(task, task_local);
+	return gsource.AssignTask(task, task_local, interrupt);
 }
 
 void WindowLocalSourceState::ExecuteTask(ExecutionContext &context, DataChunk &result, InterruptState &interrupt) {
@@ -1206,24 +1221,17 @@ SourceResultType PhysicalWindow::GetDataInternal(ExecutionContext &context, Data
 	auto &lsource = source.local_state.Cast<WindowLocalSourceState>();
 
 	while (gsource.HasUnfinishedTasks() && chunk.size() == 0) {
-		if (!lsource.TaskFinished() || lsource.TryAssignTask()) {
-			try {
-				lsource.ExecuteTask(context, chunk, source.interrupt_state);
-			} catch (...) {
-				gsource.stopped = true;
-				throw;
+		if (lsource.TaskFinished()) {
+			const auto assigned = lsource.AssignTask(source.interrupt_state);
+			if (assigned != SourceResultType::HAVE_MORE_OUTPUT) {
+				return assigned;
 			}
-		} else {
-			absl::MutexLock guard(gsource.lock);
-			if (!gsource.HasMoreTasks()) {
-				// no more tasks - exit
-				gsource.UnblockTasks();
-				break;
-			} else {
-				// there are more tasks available, but we can't execute them yet
-				// block the source
-				return gsource.BlockSource(source.interrupt_state);
-			}
+		}
+		try {
+			lsource.ExecuteTask(context, chunk, source.interrupt_state);
+		} catch (...) {
+			gsource.stopped = true;
+			throw;
 		}
 	}
 

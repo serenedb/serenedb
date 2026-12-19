@@ -16,26 +16,13 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 static std::string ConvertBlobDefault(const string_t &str) {
-	std::string result;
-	result.resize(str.GetSize() * 2);
-	idx_t str_idx = 0;
-	auto data = str.GetData();
-	auto len = str.GetSize();
-	for (idx_t i = 0; i < len; i++) {
-		auto byte_a = (data[i] >> 4) & 0x0F;
-		auto byte_b = data[i] & 0x0F;
-		D_ASSERT(byte_a >= 0 && byte_a < 16);
-		D_ASSERT(byte_b >= 0 && byte_b < 16);
-		// non-ascii characters are rendered as hexadecimal (e.g. \x00)
-		result[str_idx++] = Blob::HEX_TABLE[byte_a];
-		result[str_idx++] = Blob::HEX_TABLE[byte_b];
-	}
-	return result;
+	return absl::BytesToHexString<true>(str.AsView());
 }
 
 std::string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {

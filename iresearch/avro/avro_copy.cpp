@@ -29,6 +29,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 
 namespace duckdb {
 
@@ -307,8 +308,7 @@ private:
 				result += '_';
 				result += c;
 			} else {
-				const std::string_view hex = Blob::HEX_TABLE;
-				absl::StrAppend(&result, "_x", c >= 16 ? hex.substr(c >> 4, 1) : "", hex.substr(c & 15, 1));
+				absl::StrAppendFormat(&result, "_x%X", c);
 			}
 		}
 		auto entry = field_names.emplace(result, name);

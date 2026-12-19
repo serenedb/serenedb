@@ -12,6 +12,7 @@
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/parallel/parallel_destroy_task.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
@@ -562,7 +563,7 @@ void TupleDataCollection::Combine(TupleDataCollection &other) {
 	if (this->layout.GetTypes() != other.GetLayout().GetTypes()) {
 		throw InternalException("Attempting to combine TupleDataCollection with mismatching types");
 	}
-	this->segments.reserve(this->segments.size() + other.segments.size());
+	irs::containers::ReserveMore(this->segments, other.segments.size());
 	for (auto &other_seg : other.segments) {
 		AddSegment(std::move(other_seg));
 	}

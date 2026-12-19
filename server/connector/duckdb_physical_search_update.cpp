@@ -31,6 +31,7 @@
 #include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -263,6 +264,7 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();
     auto& order = lstate.segment_rows.order;
     order.clear();
+    irs::containers::ReserveMore(order, num_rows);
     for (duckdb::idx_t i = 0; i < num_rows; ++i) {
       order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
                          static_cast<duckdb::sel_t>(i));

@@ -1,6 +1,7 @@
 #include "iresearch/json/json_structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/value_parsers.hpp"
@@ -54,6 +55,7 @@ JSONStructureNode::JSONStructureNode(JSONStructureNode &&other) noexcept {
 
 static void DetachChildren(JSONStructureNode &node, std::vector<JSONStructureNode> &pending) {
 	for (auto &description : node.descriptions) {
+		irs::containers::ReserveMore(pending, description.children.size());
 		for (auto &child : description.children) {
 			pending.push_back(std::move(child));
 		}

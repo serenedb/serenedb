@@ -60,6 +60,7 @@
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
@@ -5139,6 +5140,26 @@ TEST(ColNumericKernelsTest, PacksEveryWidthOfEveryType) {
       irs::codecs::numeric::Unpack<U>(bits, packed.data(), unpacked.data(),
                                       base);
       ASSERT_EQ(unpacked, values);
+      for (const bool avx512 : {false, true}) {
+        if (avx512 && !irs::codecs::numeric::PacksWithAvx512<U>()) {
+          continue;
+        }
+        const auto* packers =
+          avx512 ? irs::codecs::numeric::kPackBlocksOf<U, true>.data()
+                 : irs::codecs::numeric::kPackBlocksOf<U, false>.data();
+        std::vector<Word> repacked(packed.size(), Word{0});
+        packers[bits](values.data(), repacked.data(), base);
+        ASSERT_EQ(repacked, packed) << (avx512 ? "avx512" : "baseline");
+        if (avx512 && !irs::HasAvx512Vbmi2()) {
+          continue;
+        }
+        const auto* kernels =
+          avx512 ? irs::codecs::numeric::kUnpackBlocksOf<U, true>.data()
+                 : irs::codecs::numeric::kUnpackBlocksOf<U, false>.data();
+        std::fill(unpacked.begin(), unpacked.end(), static_cast<U>(~base));
+        kernels[bits](packed.data(), unpacked.data(), base);
+        ASSERT_EQ(unpacked, values) << (avx512 ? "avx512" : "baseline");
+      }
       const auto* bytes = reinterpret_cast<const uint8_t*>(packed.data());
       for (uint32_t i = 0; i < kValues; i += 37) {
         ASSERT_EQ(irs::codecs::numeric::UnpackValue<U>(bytes, bits, i, base),

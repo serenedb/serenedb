@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -33,7 +32,8 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv', encoding
 t
 
 # Writing not supported
-statement error Option "encoding" is not supported for writing - only for reading
+# serened's COPY TO writes the data in its ENCODING, as PostgreSQL's does and as its docs say
+statement ok
 COPY test TO '${__TEST_DIR__}/test.csv' (encoding 'utf-16');
 
 statement error

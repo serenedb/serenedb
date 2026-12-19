@@ -41,6 +41,7 @@
 #include <thread>
 #include <vector>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/shared.hpp"
 
 #if defined(__linux__)
@@ -56,7 +57,7 @@
 #endif
 
 #if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && \
-  defined(__OPTIMIZE__) && !defined(SDB_COVERAGE) &&                       \
+  defined(__OPTIMIZE__) && !defined(__LLVM_INSTR_PROFILE_GENERATE) &&      \
   !defined(ABSL_HAVE_ADDRESS_SANITIZER) &&                                 \
   !defined(ABSL_HAVE_THREAD_SANITIZER) && !defined(ABSL_HAVE_MEMORY_SANITIZER)
 #define IRS_REMAP_EXECUTABLE 1
@@ -155,6 +156,8 @@ void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
   constexpr uintptr_t kChunk = uintptr_t{2} << 20;
   std::vector<Mapping> chunks;
   for (const auto& mapping : mappings) {
+    irs::containers::ReserveMore(
+      chunks, (mapping.end - mapping.begin + kChunk - 1) / kChunk);
     for (auto at = mapping.begin; at < mapping.end; at += kChunk) {
       chunks.push_back(
         {.begin = at, .end = std::min(at + kChunk, mapping.end)});

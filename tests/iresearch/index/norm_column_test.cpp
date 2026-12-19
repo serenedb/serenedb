@@ -36,6 +36,7 @@
 #include <iresearch/index/segment_reader.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index/merge/support/live_bytes.hpp"
 #include "index_dir.hpp"
 #include "memory_output.hpp"
 #include "tests_shared.hpp"
@@ -525,6 +526,50 @@ TEST_F(NormColumnTest, StreamedRegions) {
   EXPECT_EQ(col->Region(2).bits, 8u);
   EXPECT_FALSE(col->Region(2).exceptions);
   AssertNormReads(*col, expected);
+}
+
+TEST_F(NormColumnTest, AnInOrderSortedFlushPadsOneRowGroupAtATime) {
+#ifndef SERENEDB_HAVE_JEMALLOC
+  GTEST_SKIP() << "needs jemalloc's per-thread counters";
+#else
+  constexpr uint64_t kRowCount = uint64_t{1} << 18;
+  constexpr uint32_t kRowGroup = 8192;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::unique_ptr<irs::SegmentReader> index;
+  {
+    irs::SegmentNormsWriter w{dir.Tracker("in_order")};
+    w.SetDeferred(true);
+    w.Open(9, kRowGroup).Append(0, 3);
+    const auto before = tests::merge::LiveBytes();
+    w.Reorder(kRowCount, {});
+    EXPECT_LT(tests::merge::LiveBytes() - before,
+              int64_t{kRowGroup * sizeof(uint32_t)});
+    index = dir.CommitNorms("in_order", w.Commit(kRowCount));
+  }
+  const auto* col = index->Norms().Column(9);
+  ASSERT_NE(col, nullptr);
+  std::vector<uint32_t> expected(kRowCount, 0);
+  expected[0] = 3;
+  AssertNormReads(*col, expected);
+#endif
+}
+
+TEST_F(NormColumnTest, StagedNormsCountEverythingTheirValuesHold) {
+#ifndef SERENEDB_HAVE_JEMALLOC
+  GTEST_SKIP() << "needs jemalloc's per-thread counters";
+#else
+  constexpr uint64_t kRowCount = 3000;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  irs::SegmentNormsWriter w{dir.Tracker("staged")};
+  w.SetDeferred(true);
+  auto& nw = w.Open(9, 8192);
+  const auto before = tests::merge::LiveBytes();
+  for (uint64_t row = 0; row != kRowCount; ++row) {
+    nw.Append(row, 1 + row % 5);
+  }
+  EXPECT_LE(tests::merge::LiveBytes() - before,
+            static_cast<int64_t>(w.StagedBytes()));
+#endif
 }
 
 TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {

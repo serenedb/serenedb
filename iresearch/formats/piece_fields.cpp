@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <limits>
 #include <memory>
 #include <utility>
 
@@ -182,10 +181,8 @@ void PieceTermReader::Add(bytes_view term, const PostingRecord& record) {
 }
 
 void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
-  SDB_ENSURE(total_freq <= std::numeric_limits<uint32_t>::max(),
-             "piece: total frequency ", total_freq, " exceeds uint32_t::max");
   _docs = docs;
-  _freq.value = static_cast<uint32_t>(total_freq);
+  _total_term_freq = total_freq;
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
@@ -290,15 +287,24 @@ void PieceTermReader::SampleTerms(
   }
 }
 
-PostingsHandles PieceTermReader::Handles() const noexcept {
-  return _owner->Postings().Handles();
+void PieceTermReader::SampleKeys(
+  uint64_t step, uint64_t offset,
+  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit) const {
+  SDB_ASSERT(step != 0);
+  const uint64_t terms = _entries.size();
+  for (uint64_t at = 0, next = offset; at < terms;) {
+    while (next <= at) {
+      next += step;
+    }
+    const auto end = std::min(next, terms);
+    visit(at == 0 ? bytes_view{} : TermOf(static_cast<size_t>(at - 1)),
+          TermOf(static_cast<size_t>(at)), end - at);
+    at = end;
+  }
 }
 
-Attribute* PieceTermReader::GetMutable(TypeInfo::type_id type) noexcept {
-  return type == irs::Type<FreqAttr>::id() &&
-             _meta.dict.member == DictMember::Strings
-           ? &_freq
-           : nullptr;
+PostingsHandles PieceTermReader::Handles() const noexcept {
+  return _owner->Postings().Handles();
 }
 
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {

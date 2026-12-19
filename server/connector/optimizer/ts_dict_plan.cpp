@@ -62,6 +62,7 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -639,6 +640,7 @@ void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
   }
   auto proj = std::make_unique<duckdb::LogicalProjection>(
     unnest.unnest_index, std::move(proj_exprs));
+  irs::containers::ReserveMore(proj->types, proj->expressions.size());
   for (auto& e : proj->expressions) {
     proj->types.push_back(e->GetReturnType());
   }
@@ -1381,6 +1383,7 @@ void TsDictFacetPushdown::CollapseGroupingSets() {
 }
 
 void TsDictFacetPushdown::RewriteAggregates() {
+  irs::containers::ReserveMore(_old_types, _aggr.expressions.size());
   for (auto& expr : _aggr.expressions) {
     _old_types.push_back(expr->GetReturnType());
     std::unique_ptr<duckdb::Expression> child;
@@ -1447,6 +1450,7 @@ void TsDictFacetPushdown::RebuildProjection() {
 
   auto proj = std::make_unique<duckdb::LogicalProjection>(
     proj_index, std::move(proj_exprs));
+  irs::containers::ReserveMore(proj->types, proj->expressions.size());
   for (auto& e : proj->expressions) {
     proj->types.push_back(e->GetReturnType());
   }
@@ -1506,6 +1510,7 @@ std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
       return nullptr;
     }
     auto copy = std::make_unique<duckdb::LogicalFilter>();
+    irs::containers::ReserveMore(copy->expressions, filter.expressions.size());
     for (const auto& e : filter.expressions) {
       auto expr = e->Copy();
       duckdb::TableBindingReplacer{index_map, nullptr}.VisitExpression(&expr);
@@ -1517,6 +1522,7 @@ std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
   if (top.type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& proj = top.Cast<duckdb::LogicalProjection>();
     std::vector<std::unique_ptr<duckdb::Expression>> exprs;
+    exprs.reserve(proj.expressions.size());
     for (const auto& e : proj.expressions) {
       auto expr = e->Copy();
       duckdb::TableBindingReplacer{index_map, nullptr}.VisitExpression(&expr);
@@ -1579,6 +1585,7 @@ bool TrySplitMixedTsDictAggregates(
   }
   aggr.expressions = std::move(dict_exprs);
   aggr.types.clear();
+  irs::containers::ReserveMore(aggr.types, aggr.expressions.size());
   for (const auto& e : aggr.expressions) {
     aggr.types.push_back(e->GetReturnType());
   }
@@ -1590,6 +1597,7 @@ bool TrySplitMixedTsDictAggregates(
     std::move(doc_exprs));
   const auto doc_agg_index = doc_agg->aggregate_index;
   doc_agg->children.push_back(std::move(doc_child));
+  irs::containers::ReserveMore(doc_agg->types, doc_agg->expressions.size());
   for (const auto& e : doc_agg->expressions) {
     doc_agg->types.push_back(e->GetReturnType());
   }
@@ -1622,6 +1630,7 @@ bool TrySplitMixedTsDictAggregates(
 
   auto proj = std::make_unique<duckdb::LogicalProjection>(
     proj_index, std::move(proj_exprs));
+  irs::containers::ReserveMore(proj->types, proj->expressions.size());
   for (auto& e : proj->expressions) {
     proj->types.push_back(e->GetReturnType());
   }

@@ -232,8 +232,11 @@ duckdb::LogicalType IndexExpressionType(
     names = columns->names;
     types = columns->types;
   } else {
-    for (const auto& column :
-         relation.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
+    const auto& columns =
+      relation.Cast<duckdb::TableCatalogEntry>().GetColumns();
+    names.reserve(columns.LogicalColumnCount());
+    types.reserve(columns.LogicalColumnCount());
+    for (const auto& column : columns.Logical()) {
       names.push_back(column.Name());
       types.push_back(column.Type());
     }
@@ -360,6 +363,7 @@ std::vector<std::string> RelationAttributeNames(const Session& session,
     const auto& type =
       relation.entry->Cast<duckdb::TypeCatalogEntry>().user_type;
     const bool tuple = type.id() == duckdb::LogicalTypeId::TUPLE;
+    names.reserve(duckdb::StructType::GetChildCount(type));
     for (duckdb::idx_t i = 0; i < duckdb::StructType::GetChildCount(type);
          ++i) {
       names.emplace_back(

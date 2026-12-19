@@ -29,6 +29,7 @@
 #include <iresearch/search/queries/phrase_query.hpp>
 #include <iresearch/search/queries/phrase_state.hpp>
 #include <iresearch/search/queries/term_state.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <span>
 
 namespace sdb::connector {
@@ -82,6 +83,7 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
       const std::span chunk{state.scratch.data(),
                             std::min(state.scratch.size(), max_pairs - taken)};
       const auto count = entry.root->Run(doc_id, chunk);
+      irs::containers::ReserveMore(hits, count);
       for (uint32_t i = 0; i != count; ++i) {
         hits.emplace_back(chunk[i].start, chunk[i].end);
       }

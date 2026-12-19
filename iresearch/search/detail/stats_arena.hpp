@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
 #include <cstring>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
-#include <mutex>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -39,7 +41,7 @@ class StatsArena {
     SDB_ASSERT(bytes >= 1);
     byte_type* raw;
     {
-      std::lock_guard lock{_mutex};
+      absl::MutexLock lock{&_mutex};
       raw = _arena.AllocateAligned(bytes);
     }
     std::memset(raw, 0, bytes);
@@ -49,8 +51,8 @@ class StatsArena {
  private:
   static constexpr duckdb::idx_t kInitialCapacity = 128;
 
-  std::mutex _mutex;
-  duckdb::ArenaAllocator _arena;
+  absl::Mutex _mutex;
+  duckdb::ArenaAllocator _arena ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace irs

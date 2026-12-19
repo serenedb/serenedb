@@ -50,8 +50,7 @@ class ExactScanner {
       _inclusive{query.Inclusive()},
       _keep_missing{admits_missing && !_threshold} {
     _reader.SetQuery(query.Query(), query.Metric());
-    const auto rows = static_cast<doc_id_t>(query.Segment().Docs());
-    _last = rows;
+    _last = query.Segment().Docs();
     _doc = _last;
     _end = _last;
     if (prefilter) {

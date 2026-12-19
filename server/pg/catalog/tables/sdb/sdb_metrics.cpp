@@ -92,6 +92,7 @@ struct Metric {
 
 SystemRows<Metric> LoadMetrics(SystemScan& scan) {
   std::vector<Metric> rows;
+  rows.reserve(metrics::kGaugeCount);
   for (size_t i = 0; i < metrics::kGaugeCount; ++i) {
     const auto gauge = static_cast<metrics::Gauge>(i);
     rows.emplace_back(metrics::Name(gauge), metrics::Get(gauge),

@@ -34,6 +34,7 @@
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -357,6 +358,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
     case TextKind::Classify:
     case TextKind::ClassifyLabels: {
       const auto criteria = ParseLabels(*second, spec, false);
+      irs::containers::ReserveMore(bind->labels, criteria.size());
       for (const auto& criterion : criteria) {
         bind->labels.push_back(criterion.label);
       }
@@ -385,8 +387,10 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
                                 option ? absl::StrCat(" ", *option) : "");
       break;
     case TextKind::Redact: {
+      const auto criteria = ParseLabels(*second, spec, true);
       std::vector<std::string> categories;
-      for (const auto& criterion : ParseLabels(*second, spec, true)) {
+      categories.reserve(criteria.size());
+      for (const auto& criterion : criteria) {
         categories.push_back(criterion.label);
       }
       if (categories.empty()) {

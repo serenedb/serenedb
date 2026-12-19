@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planner.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
@@ -143,6 +144,8 @@ void IcebergScanPlanner::InitializeView(absl::MutexLock &guard) const {
 	GetScanPlanProvider().LoadManifestList();
 	IcebergFilePruner pruner(context, GetMetadata(), GetSchema(), table_filters);
 	auto &committed_data = GetScanPlanProvider().DataManifests();
+	irs::containers::ReserveMore(data_manifest_matches, committed_data.size());
+	irs::containers::ReserveMore(data_manifests, committed_data.size());
 	for (auto &manifest : committed_data) {
 		data_manifests.emplace_back(data_manifests.size(), manifest);
 		data_manifest_matches.push_back(pruner.ManifestMatchesFilter(manifest.file));
@@ -153,6 +156,8 @@ void IcebergScanPlanner::InitializeView(absl::MutexLock &guard) const {
 	}
 	auto &committed_deletes = GetScanPlanProvider().DeleteManifests();
 	bool has_matching_deletes = false;
+	irs::containers::ReserveMore(delete_manifest_matches, committed_deletes.size());
+	irs::containers::ReserveMore(delete_manifests, committed_deletes.size());
 	for (auto &manifest : committed_deletes) {
 		delete_manifests.emplace_back(delete_manifests.size(), manifest);
 		auto matches = pruner.ManifestMatchesFilter(manifest.file);

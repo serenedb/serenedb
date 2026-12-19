@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
@@ -215,12 +216,14 @@ void ManifestReader::ReadChunk(DataChunk &chunk, const std::map<idx_t, LogicalTy
 		auto &partition_children = StructVector::GetEntries(partition);
 		D_ASSERT(partition_children.size() == partition_field_id_to_type.size());
 		idx_t child_index = 0;
+		partition_vectors.reserve(partition_field_id_to_type.size());
 		for (auto &it : partition_field_id_to_type) {
 			partition_vectors.emplace_back(it.first, partition_children[child_index++]);
 		}
 	}
 
 	//! Conversion logic
+	irs::containers::ReserveMore(result, count);
 	for (idx_t i = 0; i < count; i++) {
 		IcebergManifestEntry entry;
 

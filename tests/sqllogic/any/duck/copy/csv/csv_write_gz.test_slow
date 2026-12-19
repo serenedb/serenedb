@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -14,8 +13,9 @@ foreach csv_name greek_utf8.csv imdb_movie_info_escaped.csv lineitem_sample.csv 
 statement ok
 CREATE TABLE csv_data AS SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/real/${csv_name}';
 
+# the format is named: serened writes a file whose extension names no format, such as .tsv, in PostgreSQL's text format, as its docs say
 statement ok
-COPY csv_data TO '${__TEST_DIR__}/${csv_name}.gz' (COMPRESSION GZIP, HEADER 0);
+COPY csv_data TO '${__TEST_DIR__}/${csv_name}.gz' (FORMAT CSV, COMPRESSION GZIP, HEADER 0);
 
 statement ok
 CREATE TABLE csv_data_gz AS SELECT * FROM '${__TEST_DIR__}/${csv_name}.gz';

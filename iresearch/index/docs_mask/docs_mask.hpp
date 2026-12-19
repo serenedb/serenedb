@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -31,6 +32,7 @@
 #include "iresearch/index/docs_mask/kernels.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/window.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -329,6 +331,18 @@ inline GenericDocsMask MakeGenericDocsMask(
 
 inline doc_id_t LiveEnd(const SegmentView& segment) noexcept {
   return segment.Docs();
+}
+
+template<typename Visit>
+void VisitLive(GenericDocsMask& mask, doc_id_t begin, doc_id_t end,
+               Visit&& visit) {
+  SlackBuf<uint32_t, detail::kWindowDocs, doc_limits::kDocsSlack> live;
+  for (auto window = begin; window < end;) {
+    const auto count = std::min<doc_id_t>(end - window, detail::kWindowDocs);
+    const auto alive = mask.FillLive(window, count, live.data());
+    visit(window, std::span<const uint32_t>{live.data(), alive});
+    window += count;
+  }
 }
 
 }  // namespace irs

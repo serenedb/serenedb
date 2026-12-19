@@ -612,8 +612,10 @@ void InitCatalog(const CatalogStart& start) {
   std::vector<std::string> directories;
   irs::containers::FlatHashSet<std::string> locations;
   context.RunFunctionInTransaction([&] {
-    for (auto& tablespace :
-         cluster.TablespaceDirs(cluster.GetCatalogTransaction(context))) {
+    auto tablespaces =
+      cluster.TablespaceDirs(cluster.GetCatalogTransaction(context));
+    directories.reserve(tablespaces.size());
+    for (auto& tablespace : tablespaces) {
       directories.push_back(StoreDirOf(tablespace));
       if (tablespace != layout.directory) {
         locations.emplace(std::move(tablespace));

@@ -84,6 +84,12 @@ class ExcludeCosts {
       Add(reach, ChildClauseCost(*child, docs_count), totals);
     }
     Finish(reach, totals);
+    if (FoldReachesSegment(docs_count)) {
+      FinishBitset(reach, totals);
+    } else {
+      _bitset = std::max(_window, _probed_window);
+      _bitset_lead = _filled;
+    }
   }
 
   double Best() const noexcept { return std::min({_probes, _window, _bitset}); }
@@ -251,6 +257,10 @@ class ExcludeCosts {
                         c * Dirty(reach, reach.sparse) * kWindowDirtyTestCost;
     _window = _lazy + tests;
     _probed_window = totals.probed_lazy + tests;
+  }
+
+  void FinishBitset(const Reach& reach, const Totals& totals) noexcept {
+    const double c = reach.c;
     const double built = _words * kBitClearCost + totals.eager;
     _bitset = built + (reach.per_doc ? c * kBitTestCost + totals.hits * kHitCost
                                      : reach.batches * kBitsetBatchCost +

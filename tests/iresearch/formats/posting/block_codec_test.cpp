@@ -49,7 +49,7 @@ uint32_t Draw(std::mt19937& rng) {
   if constexpr (B == 0) {
     return 0;
   } else {
-    return static_cast<uint32_t>(rng()) & bc::LowMask<B>();
+    return static_cast<uint32_t>(rng()) & irs::bitpack::LowMask<uint32_t, B>();
   }
 }
 

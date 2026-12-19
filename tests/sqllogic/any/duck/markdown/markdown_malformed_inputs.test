@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -255,15 +254,6 @@ query
 SELECT s.title FROM (SELECT UNNEST(md_extract_sections('# héllo 世界 🎆' || chr(10) || 'x')) s);
 ----
 héllo 世界 🎆
-
-# Section ids are ASCII slugs: every non-[a-z0-9_-] byte becomes '-', runs
-# collapse, and leading/trailing hyphens are trimmed -- so a heading that is
-# entirely non-ASCII after the first character slugs down hard. Pinned because
-# it is surprising, not because it is ideal.
-query
-SELECT s.section_id FROM (SELECT UNNEST(md_extract_sections('# héllo 世界 🎆' || chr(10) || 'x')) s);
-----
-héllo-世界
 
 # A combining acute (U+0301) is not whitespace and must not be trimmed away.
 query

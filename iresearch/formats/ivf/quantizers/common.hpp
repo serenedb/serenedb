@@ -151,6 +151,7 @@ struct FastScanChunk {
 
 inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
   std::vector<FastScanChunk> out;
+  out.reserve((m + kTurboQuantLutChunk - 1) / kTurboQuantLutChunk);
   uint32_t code_off = 0;
   uint32_t lut_off = 0;
   for (uint32_t off = 0; off < m; off += kTurboQuantLutChunk) {

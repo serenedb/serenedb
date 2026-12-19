@@ -944,9 +944,9 @@ void RewritePacked(const std::filesystem::path& file, uint64_t offset,
   }
   values.resize(groups * irs::codecs::kGroup);
   for (uint64_t g = 0; g < groups; ++g) {
-    duckdb::BitpackingPrimitives::PackBlock<uint32_t>(
+    duckdb::BitpackingPrimitives::PackBuffer<uint32_t, true>(
       packed + g * irs::codecs::kGroup * width / 8,
-      values.data() + g * irs::codecs::kGroup, width);
+      values.data() + g * irs::codecs::kGroup, irs::codecs::kGroup, width);
   }
   io.seekp(static_cast<std::streamoff>(offset));
   io.write(bytes.data(), static_cast<std::streamsize>(size));

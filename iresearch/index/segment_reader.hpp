@@ -55,6 +55,8 @@ inline constexpr std::string_view kFormatExt = "col";
 class CentroidsTree;
 class HnswIndex;
 
+uint64_t NullRowBytes(const duckdb::LogicalType& type);
+
 class SegmentReader final {
  public:
   SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
@@ -86,6 +88,8 @@ class SegmentReader final {
   std::span<const ColumnMeta> ColumnMetas() const noexcept {
     return _column_metas;
   }
+
+  uint64_t DecodedBytes(field_id id) const noexcept;
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
   std::span<const TermReader* const> Fields(field_id field) const;

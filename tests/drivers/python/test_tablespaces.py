@@ -586,10 +586,12 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                 conn.execute("CALL enable_logging('HTTP')")
                 fake.keep_alive = False
                 fake.close_after("HEAD", 1)
-                with pytest.raises(psycopg.Error):
+                with pytest.raises(psycopg.Error) as failed:
                     conn.execute(
                         "COPY (SELECT i, repeat('x', 100) AS s FROM range(400000) t(i)) "
                         "TO 's3://bucket/closing/big.csv' (FORMAT csv)")
+                # The session now and then closed after this error (#3713): say how, with the server's log
+                assert not conn.closed, f"{failed.value}\n{server.output()[-4000:]}"
                 attempts = conn.execute(
                     "SELECT count(*) FROM sdb_logs_parsed('HTTP') "
                     "WHERE request.type = 'POST' AND request.url LIKE %s",
@@ -913,7 +915,8 @@ def test_a_trickling_read_fails_by_its_deadline(tmp_path: Path, kind: str) -> No
                 conn.execute(
                     "CREATE TEXT SEARCH DICTIONARY words AS "
                     "split_by_non_alpha(case := 'lower')")
-                conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) TABLESPACE idx")
+                conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) "
+                             "WITH (compaction_interval = 0) TABLESPACE idx")
                 conn.execute(CREATE_INDEX)
                 conn.execute(
                     "INSERT INTO docs SELECT i, concat_ws(' ', 'fox', md5(i::VARCHAR)) "
@@ -964,13 +967,16 @@ def test_a_read_uses_the_first_block_of_a_request_while_the_rest_arrives(
                 conn.execute("SET GLOBAL enable_external_file_cache = false")
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
                 fake.hold_read(".doc", block)
+                gets = fake.requests["GET"]
                 rows = conn.execute(query).fetchall()
                 held = fake.read_held.is_set()
+                gets = fake.requests["GET"] - gets
         finally:
             fake.read_resumed.set()
             server.stop()
     assert len(rows) == 5 and rows == expected
-    assert held
+    # A perf run once held no read: the count of the query's reads tells a cache from smaller reads
+    assert held, f"the query read the store {gets} times, and none held: {fake.requests}"
 
 
 def test_reads_refuse_an_object_replaced_after_its_upload(tmp_path: Path) -> None:

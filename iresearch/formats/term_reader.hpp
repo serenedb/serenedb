@@ -48,8 +48,10 @@ struct PostingsHandles {
   const duckdb::InputFile* pay = nullptr;
 };
 
-struct TermReader : public AttributeProvider {
+struct TermReader {
   using ptr = std::unique_ptr<TermReader>;
+
+  virtual ~TermReader() = default;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
   using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
   using TermAt = absl::FunctionRef<bytes_view(size_t)>;
@@ -126,6 +128,8 @@ struct TermReader : public AttributeProvider {
   // Returns total number of documents with at least 1 term in a field.
   virtual uint64_t docs_count() const = 0;
 
+  virtual uint64_t total_term_freq() const = 0;
+
   // Returns the least significant term.
   virtual bytes_view min() const = 0;
 
@@ -134,6 +138,10 @@ struct TermReader : public AttributeProvider {
 
   virtual void SampleTerms(
     uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
+
+  virtual void SampleKeys(
+    uint64_t, uint64_t,
+    absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>) const {}
 
   // Returns true if the field has per-block score bounds persisted.
   virtual bool HasScoreBounds() const = 0;

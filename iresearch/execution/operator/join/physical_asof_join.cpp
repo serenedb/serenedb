@@ -672,7 +672,7 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	}
 
-	return (materialized + gotten + left_completed + right_completed) >= GetTaskCount();
+	return (sorted + materialized + gotten + left_completed + right_completed) >= GetTaskCount();
 }
 
 class AsOfLocalSourceState;
@@ -1566,17 +1566,13 @@ bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local) {
 	//	All active groups are busy or blocked, so start the next one (if any)
 	while (next_group < partition_blocks.size()) {
 		const auto group_idx = partition_blocks[next_group++].second;
-		active_groups.emplace_back(group_idx);
-
 		auto &asof_group = asof_groups[group_idx];
-		if (asof_group->TryPrepareNextStage()) {
-			UnblockTasks();
-		}
 		if (!asof_group->TryNextTask(task_local)) {
 			//	Group has no tasks (empty?)
 			continue;
 		}
 
+		active_groups.emplace_back(group_idx);
 		task = task_local;
 		++started;
 		return true;

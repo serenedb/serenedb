@@ -85,11 +85,18 @@ query nosort grouped_topk
 SELECT g, finalize(s) FROM topk_state ORDER BY g;
 ----
 
-# combine two states
+# combine two states: b and c tie, and DuckDB puts the second state's values first
+onlyif duckdb
 query
 SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y, 2) EXPORT_STATE FROM (VALUES ('a'), ('c')) s(y)))) FROM (VALUES ('a'), ('b'), ('a')) t(x);
 ----
 {a,c}
+
+skipif duckdb
+query
+SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y, 2) EXPORT_STATE FROM (VALUES ('a'), ('c')) s(y)))) FROM (VALUES ('a'), ('b'), ('a')) t(x);
+----
+{a,b}
 
 # combine_aggr across groups, including a NULL state
 # b and c tie, and their order follows the order the UNION ALL's branches arrive in, which serened doesn't fix

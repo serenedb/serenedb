@@ -214,10 +214,10 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 		                    local_state.allocator);
 	};
 	try {
-		bind_data.aggr.GetStateCombineCallback()(local_state.addresses0, local_state.addresses1, aggr_input_data,
+		bind_data.aggr.GetStateCombineCallback()(local_state.addresses1, local_state.addresses0, aggr_input_data,
 		                                         count);
 		AggregateStateSerialization::SerializeStates(bind_data.aggr, bind_data.bind_data.get(), layout,
-		                                             local_state.addresses1, count, result, local_state.allocator, 0);
+		                                             local_state.addresses0, count, result, local_state.allocator, 0);
 	} catch (...) {
 		destroy_states();
 		throw;

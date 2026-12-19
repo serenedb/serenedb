@@ -85,4 +85,11 @@ for name in BY_KEY:
 t.section("Further arguments and ORDER BY.")
 for call in OTHERS:
     check(call)
+t.section("combine(a, b) puts the rows of a before those of b.")
+for call in [f"{name}({value})" for name in ("first", "last", "any_value", "list", "string_agg")
+             for value in ("v_int", "v_str")] + [f"{name}(v_int, k_int)" for name in BY_KEY]:
+    t.expect(f"WITH halves AS (SELECT c, {call} AS want, {call} FILTER (WHERE half = 0) EXPORT_STATE AS a, "
+             f"{call} FILTER (WHERE half = 1) EXPORT_STATE AS b FROM am GROUP BY c) "
+             "SELECT count(*) FILTER (WHERE finalize(combine(a, b)) IS DISTINCT FROM want) AS mismatches, "
+             "count(*) AS cases FROM halves", ["mismatches", "cases"], [[0, len(CASES)]])
 t.write()

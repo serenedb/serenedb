@@ -35,6 +35,7 @@
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/operator_expression.hpp>
+#include <iresearch/parser/expression/parameter_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/statement/delete_statement.hpp>
@@ -248,18 +249,40 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
   auto stmt = std::make_unique<duckdb::DeleteStatement>();
   auto node = std::make_unique<duckdb::DeleteQueryNode>();
   node->table = Target(items.front()->index);
-  std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
-  args.reserve(items.size() + 1);
-  args.emplace_back(IdColumn());
-  for (const auto* item : items) {
-    args.emplace_back(
-      duckdb::ConstantExpression::String(std::string{item->id}));
+  constexpr size_t kMinListSize = 32;
+  RequestContext::StatementArgs values;
+  if (items.size() < kMinListSize) {
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
+    args.reserve(items.size() + 1);
+    args.emplace_back(IdColumn());
+    for (const auto* item : items) {
+      args.emplace_back(
+        duckdb::ConstantExpression::String(std::string{item->id}));
+    }
+    node->condition = std::make_unique<duckdb::OperatorExpression>(
+      duckdb::ExpressionType::COMPARE_IN, std::move(args));
+  } else {
+    std::vector<duckdb::Value> keys;
+    keys.reserve(items.size());
+    for (const auto* item : items) {
+      keys.emplace_back(item->id);
+    }
+    auto parameter = std::make_unique<duckdb::ParameterExpression>();
+    const duckdb::Identifier name{"1"};
+    parameter->IdentifierMutable() = name;
+    stmt->named_param_map.emplace(name, 1);
+    values.try_emplace(
+      name, duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(keys)));
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
+    args.emplace_back(std::move(parameter));
+    args.emplace_back(IdColumn());
+    node->condition = duckdb::FunctionExpression::Builtin(
+      duckdb::Identifier{"list_contains"}, std::move(args));
   }
-  node->condition = std::make_unique<duckdb::OperatorExpression>(
-    duckdb::ExpressionType::COMPARE_IN, std::move(args));
   node->returning_list.emplace_back(IdColumn());
   stmt->node = std::move(node);
-  auto result = co_await ctx.RunStatement(std::move(stmt));
+  auto result = co_await ctx.RunStatement(std::move(stmt),
+                                          values.empty() ? nullptr : &values);
   if (result->HasError()) {
     FailGroup(items, result->GetErrorObject());
     co_return {};

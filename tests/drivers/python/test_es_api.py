@@ -446,6 +446,20 @@ def test_es9_bulk_id_roundtrip(client, index, key):
     assert client.count(index=index)["count"] == 1
 
 
+@pytest.mark.parametrize("count", [31, 32, 33])
+def test_es9_delete_batch_reuses_connection(client, index, count):
+    keys = [f"v-{i}'\"\\α" for i in range(count)]
+    assert helpers.bulk(client, ({"_index": index, "_id": key, "year": 2026}
+                                 for key in keys))[0] == count
+    deletes = [{"delete": {"_id": key}} for key in keys]
+    for status in (200, 404):
+        response = client.bulk(index=index, operations=deletes, refresh=True)
+        assert not response["errors"]
+        assert [(row["delete"]["_id"], row["delete"]["status"])
+                for row in response["items"]] == [(key, status) for key in keys]
+    assert client.count(index=index)["count"] == 0
+
+
 def test_es9_bulk_delete_chunks(client, index):
     ids = [str(n) for n in range(5003)]
     assert helpers.bulk(client, ({"_index": index, "_id": key, "year": 2026}

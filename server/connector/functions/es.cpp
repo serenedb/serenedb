@@ -1101,7 +1101,8 @@ class EarliestFailure {
 struct EsBulkState final : duckdb::GlobalTableFunctionState {
   std::string_view body;
   const char* limit = nullptr;
-  EsBulkInput input;
+  std::vector<std::vector<EsBulkItem>>* items = nullptr;
+  const EsBulkInput* grouped = nullptr;
   size_t chunks = 0;
   std::atomic<size_t> next{0};
   std::vector<size_t> starts;
@@ -1109,10 +1110,11 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   EarliestFailure failure;
   absl::once_flag entries_once;
   std::vector<size_t> entries;
+  bool require_index = false;
 
   duckdb::idx_t MaxThreads() const final {
-    if (!input.items.empty()) {
-      return std::max<size_t>(1, input.bytes / kInsertBytesPerWorker);
+    if (grouped) {
+      return std::max<size_t>(1, grouped->bytes / kInsertBytesPerWorker);
     }
     return std::clamp<size_t>(body.size() / kInsertBytesPerWorker, 1, chunks);
   }
@@ -1137,6 +1139,8 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     const auto& data = input.bind_data->Cast<EsWriteBindData>();
     auto state = std::make_unique<EsBulkState>();
+    state->body = {data.body.data(), data.body_size};
+    state->limit = data.body.data() + data.body.size();
     if (data.from_side_channel) {
       const auto* request =
         ConnectionContext::Get(context).GetSideChannel<const EsBulkInput>();
@@ -1145,11 +1149,15 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
                         ERR_MSG("es_bulk_source can only be called by the "
                                 "Elasticsearch _bulk endpoint"));
       }
-      state->input = *request;
-      return state;
+      if (!request->group.empty()) {
+        state->grouped = request;
+        return state;
+      }
+      state->require_index = request->require_index;
+      state->body = request->body;
+      state->limit = request->limit;
+      state->items = request->items;
     }
-    state->body = {data.body.data(), data.body_size};
-    state->limit = data.body.data() + data.body.size();
     if (state->body.find_first_not_of("\r\n") == std::string_view::npos) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("no requests added"));
@@ -1161,6 +1169,9 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
     state->starts.resize(state->chunks);
     state->ends.resize(state->chunks);
     state->failure.Resize(state->chunks);
+    if (state->items) {
+      state->items->assign(state->chunks, {});
+    }
     return state;
   }
 };
@@ -1194,6 +1205,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   size_t chunk = 0;
   size_t pos = 0;
   size_t end = 0;
+  std::vector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
   utils::JsonParser doc_json;
   std::array<char, kEsDocIdSize> generated_id{};
@@ -1291,7 +1303,7 @@ std::string_view ReadActionString(duckdb::ArenaAllocator* arena,
   return {bytes, decoded.size()};
 }
 
-bool ParseSimpleAction(std::string_view action, EsBulkItem& item) {
+bool ParseSimpleAction(std::string_view action, EsWriteItem& item) {
   if (action == R"({"index":{}})") {
     return true;
   }
@@ -1317,8 +1329,10 @@ bool ParseSimpleAction(std::string_view action, EsBulkItem& item) {
   return true;
 }
 
-void ParseAction(duckdb::ArenaAllocator* arena, EsBulkItem& item,
-                 utils::JsonParser& json, std::string_view before, bool http) {
+std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
+                             utils::JsonParser& json, std::string_view before,
+                             bool http) {
+  std::string_view id_token;
   simdjson::ondemand::object object;
   if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
     ThrowMalformedAction(before, "expected a JSON object");
@@ -1355,6 +1369,9 @@ void ParseAction(duckdb::ArenaAllocator* arena, EsBulkItem& item,
       if (name == "_id") {
         if (http && value.is_null()) {
           continue;
+        }
+        if (http && !arena) {
+          id_token = value.raw_json_token();
         }
         item.id = ReadActionString(arena, value, before, true);
         if (item.action == EsAction::Delete) {
@@ -1400,11 +1417,15 @@ void ParseAction(duckdb::ArenaAllocator* arena, EsBulkItem& item,
     item.id = GenerateEsDocId(*arena->Make<std::array<char, kEsDocIdSize>>());
     item.generated = true;
   }
+  if (!id_token.empty() && id_token.front() == '"') {
+    return id_token.substr(1, id_token.rfind('"') - 1);
+  }
+  return item.id;
 }
 
 void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
                       const EsWriteBindData& data, duckdb::DataChunk& output) {
-  const auto count = state.input.items.size();
+  const auto count = state.grouped->group.size();
   duckdb::idx_t row = 0;
   while (row == 0) {
     const auto start =
@@ -1415,13 +1436,13 @@ void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
     local.chunk = start / STANDARD_VECTOR_SIZE;
     const auto end = std::min(count, start + STANDARD_VECTOR_SIZE);
     for (size_t i = start; i < end; ++i) {
-      auto& item = *state.input.items[i];
+      auto& item = *state.grouped->group[i];
       if (item.error) {
         continue;
       }
       try {
         if (local.doc_json.Parse(item.source,
-                                 state.input.limit - item.source.data()) !=
+                                 state.grouped->limit - item.source.data()) !=
             simdjson::SUCCESS) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -1450,14 +1471,23 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (action_line.empty()) {
     return false;
   }
-  EsBulkItem item{.index = data.index};
-  if (!ParseSimpleAction(action_line, item)) {
+  EsWriteItem item{.index = state.require_index ? std::string_view{}
+                                                : std::string_view{data.index}};
+  std::string_view id_token;
+  if (ParseSimpleAction(action_line, item)) {
+    id_token = item.id;
+  } else {
     if (!ParseInPlace(local.action_json, action_line, state.limit)) {
       ThrowMalformedAction(LineNumber(body, action_pos),
                            "expected a JSON object");
     }
-    ParseAction(nullptr, item, local.action_json, body.substr(0, action_pos),
-                false);
+    id_token = ParseAction(nullptr, item, local.action_json,
+                           body.substr(0, action_pos), state.items != nullptr);
+  }
+  if (state.items && (item.error || item.action == EsAction::Delete ||
+                      item.index != data.index)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                    ERR_MSG("bulk request requires multiple write groups"));
   }
 
   if (local.pos >= body.size()) {
@@ -1476,6 +1506,14 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
     item.id = GenerateEsDocId(local.generated_id);
   }
   WriteDocRow(data, local.doc_json.Document(), item.id, doc_line, output, row);
+  if (auto* items = local.items) {
+    auto& result = items->emplace_back();
+    result.create = item.action == EsAction::Create;
+    result.id = id_token;
+    if (id_token.empty()) {
+      result.generated = local.generated_id;
+    }
+  }
   return true;
 }
 
@@ -1483,6 +1521,7 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
                                   const EsWriteBindData& data,
                                   const EsBulkState& state, size_t pos,
                                   duckdb::DataChunk& output) {
+  local.items = nullptr;
   local.pos = pos;
   while (local.pos < state.body.size()) {
     output.Reset();
@@ -1511,6 +1550,7 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
       state.ends[chunk] = local.pos;
       continue;
     }
+    local.items = state.items ? &(*state.items)[chunk] : nullptr;
     local.active = true;
     return true;
   }
@@ -1533,7 +1573,7 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   auto& local = input.local_state->Cast<EsBulkLocalState>();
   const auto& data = input.bind_data->Cast<EsWriteBindData>();
 
-  if (!state.input.items.empty()) {
+  if (state.grouped) {
     WriteGroupedRows(state, local, data, output);
     return;
   }

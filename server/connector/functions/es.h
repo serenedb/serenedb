@@ -72,7 +72,7 @@ enum class EsResult : uint8_t {
   NotFound,
 };
 
-struct EsBulkItem {
+struct EsWriteItem {
   std::string_view index;
   std::string_view id;
   std::string_view source;
@@ -84,17 +84,26 @@ struct EsBulkItem {
 };
 
 struct EsBatch {
-  std::vector<EsBulkItem> items;
+  std::vector<EsWriteItem> items;
   std::optional<duckdb::ArenaAllocator> storage;
 
   void Parse(duckdb::ClientContext& context, std::string_view index,
              std::string_view body, size_t capacity);
 };
 
+struct EsBulkItem {
+  std::string_view id;
+  std::array<char, kEsDocIdSize> generated{};
+  bool create = false;
+};
+
 struct EsBulkInput {
-  std::span<EsBulkItem*> items;
+  std::string_view body;
   const char* limit = nullptr;
+  std::vector<std::vector<EsBulkItem>>* items = nullptr;
+  std::span<EsWriteItem*> group;
   size_t bytes = 0;
+  bool require_index = false;
 };
 
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);

@@ -85,9 +85,7 @@ class TermRange : public detail::PostingBatch<InputType, false> {
     if (left == 0) {
       return 0;
     }
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    _last = landing.doc;
+    _last = this->SeekLanding().doc;
     _left_in_list = left;
     const auto len = std::min(left, kBlock);
     ReadDocs(_block.data(), len);

@@ -261,8 +261,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
     if (_left_in_list == 0) [[unlikely]] {
       return false;
     }
-    const auto last = _walk.Landing();
-    In().Seek(last.doc_ptr);
+    const auto last = this->SeekLanding();
     _pos.Prepare(last);
     ReadLeafDelta(last.doc);
     return true;

@@ -138,9 +138,7 @@ class PostingBatch
     if (_left_in_list == 0) {
       return false;
     }
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    _last = landing.doc;
+    _last = this->SeekLanding().doc;
     return true;
   }
 

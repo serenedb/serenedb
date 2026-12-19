@@ -169,9 +169,7 @@ class LiveTermCount : public Root,
     }
     SDB_ASSERT(left <= _left_in_list);
     const auto skipped = _left_in_list - left;
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    _last = landing.doc;
+    _last = this->SeekLanding().doc;
     _left_in_list = left;
     return skipped;
   }

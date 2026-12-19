@@ -384,6 +384,19 @@ class BlockCursor {
     return landing;
   }
 
+  template<bool Whole>
+  IRS_FORCE_INLINE BlockLanding SeekLanding(InputType& in) const {
+    const auto landing = Landing();
+    in.Seek(landing.doc_ptr);
+    if constexpr (Whole && InputType::CONTIGUOUS) {
+      const auto* const end = in.Data() + BlockEnd(_block);
+      for (const auto* at = in.Current(); at < end; at += ABSL_CACHELINE_SIZE) {
+        __builtin_prefetch(at);
+      }
+    }
+    return landing;
+  }
+
   doc_id_t LandingDoc() const noexcept {
     return _block == 0 ? doc_limits::kInvalid : _index.Last(_block - 1);
   }

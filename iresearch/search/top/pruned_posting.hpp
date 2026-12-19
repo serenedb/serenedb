@@ -56,7 +56,6 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   using Base::_walk;
   using Base::BoundScore;
   using Base::Emit;
-  using Base::In;
   using Base::ReadLeaf;
   using Base::SeekCursor;
 
@@ -237,9 +236,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
             break;
           }
           Hint();
-          const auto state = _walk.Landing();
-          In().Seek(state.doc_ptr);
-          last = state.doc;
+          last = this->SeekLanding().doc;
         }
         ReadLeaf(last);
       }

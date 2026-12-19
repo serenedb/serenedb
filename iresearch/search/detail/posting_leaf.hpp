@@ -412,6 +412,10 @@ class PostingLeaf {
 
   IRS_FORCE_INLINE BlockCursor<InputType>& Walk() noexcept { return _walk; }
 
+  IRS_FORCE_INLINE BlockLanding SeekLanding() {
+    return _walk.template SeekLanding<Shape.freqs>(_in);
+  }
+
   IRS_NO_INLINE void Land(doc_id_t min) {
     auto& walk = Walk();
     const auto left = walk.Seek(min, _in);
@@ -421,9 +425,7 @@ class PostingLeaf {
       _doc = doc_limits::kEOF;
       return;
     }
-    const auto landing = walk.Landing();
-    In().Seek(landing.doc_ptr);
-    _last = landing.doc;
+    _last = SeekLanding().doc;
   }
 
   IRS_FORCE_INLINE bool Start(doc_id_t min, doc_id_t max) {
@@ -650,10 +652,7 @@ class PostingLeaf {
       if (_left_in_list == 0) [[unlikely]] {
         return false;
       }
-      const auto landing = _walk.Landing();
-      In().Seek(landing.doc_ptr);
-      MarkLanded();
-      read(landing.doc);
+      ReadLanded(read);
       return true;
     }
     const auto span = LeafSpan();
@@ -678,17 +677,17 @@ class PostingLeaf {
     if (_left_in_list == 0) [[unlikely]] {
       return false;
     }
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    MarkLanded();
-    read(landing.doc);
+    ReadLanded(read);
     return target <= _last;
   }
 
-  IRS_FORCE_INLINE void MarkLanded() noexcept {
+  template<typename Read>
+  IRS_FORCE_INLINE void ReadLanded(Read&& read) {
+    const auto landing = SeekLanding();
     if constexpr (kLandings) {
       _landed = true;
     }
+    read(landing.doc);
   }
 
   IRS_FORCE_INLINE bool ReadToDelta(doc_id_t target) {
@@ -795,10 +794,7 @@ class PostingLeaf {
       return;
     }
     _left_in_list = _walk.MoveTo(block);
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    MarkLanded();
-    read(landing.doc);
+    ReadLanded(read);
   }
 
   struct FillRead {

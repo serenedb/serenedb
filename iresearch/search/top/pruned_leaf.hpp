@@ -339,9 +339,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
       return;
     }
     _needs_reposition = false;
-    const auto state = _walk.Landing();
-    In().Seek(state.doc_ptr);
-    _doc = state.doc;
+    _doc = this->SeekLanding().doc;
   }
 
   void RepositionForWindow(doc_id_t min) {
@@ -349,9 +347,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
       return;
     }
     _needs_reposition = false;
-    const auto state = _walk.Landing();
-    In().Seek(state.doc_ptr);
-    ReadLeaf(state.doc);
+    ReadLeaf(this->SeekLanding().doc);
     const auto* const first =
       FirstNotBelow(std::end(_docs) - _left_in_leaf, min);
     SDB_ASSERT(first != std::end(_docs));
@@ -622,9 +618,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
     }
     _left_in_list = _walk.MoveTo(block);
     _needs_reposition = false;
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    ReadFill(landing.doc, true);
+    ReadFill(this->SeekLanding().doc, true);
   }
 
   bool Reach(doc_id_t target) {

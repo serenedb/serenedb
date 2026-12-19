@@ -103,8 +103,7 @@ void BulkMetadata(benchmark::State& state, Shape shape) {
   const std::string_view body{bulk.body.data(), bytes};
   for (auto _ : state) {
     sdb::connector::EsBatch batch;
-    batch.Parse(*connection.context, "bench_bulk", body, bulk.body.size(),
-                true);
+    batch.Parse(*connection.context, "bench_bulk", body, bulk.body.size());
     if (static_cast<int64_t>(batch.items.size()) != bulk.rows) {
       state.SkipWithError("Wrong number of bulk actions");
       break;

@@ -425,7 +425,7 @@ class BulkHandler final : public HttpHandler {
     connector::EsBatch batch;
     try {
       batch.Parse(*ctx.Connection().context, request.Param("index"), body,
-                  padded.size(), true);
+                  padded.size());
     } catch (const irs::SqlException& ex) {
       if (ex.error().errcode == ERRCODE_DATA_EXCEPTION) {
         WriteError(writer, HttpStatus::BadRequest,

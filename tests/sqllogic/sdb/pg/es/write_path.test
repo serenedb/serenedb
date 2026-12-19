@@ -89,6 +89,57 @@ _id	n
 42	1
 ab	2
 
+query
+SELECT _id, n FROM es_bulk('slt_es_w', '{"create":{"_id":false,"_index":"slt_es_w"}}
+{"n":3}
+' || chr(10) || '
+{"index":{"_id":"a\"b"}}
+{"n":4}') ORDER BY n;
+----
+_id	n
+false	3
+a"b	4
+
+query
+SELECT _id, n FROM es_bulk('slt_es_w', '{"index":{"_id":"a-2/3"}}
+{"n":1}
+{"index":{"_id":"αβ"}}
+{"n":2}
+{"index":{"_id":"a\u0022b"}}
+{"n":3}
+') ORDER BY n;
+----
+_id	n
+a-2/3	1
+αβ	2
+a"b	3
+
+statement error (?i)if _id is specified it must not be empty
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":""}}
+{}');
+
+statement error (?i)must be no longer than 512
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"' || repeat('x', 513) || '"}}' || chr(10) || '{}');
+
+statement error (?i)expected a single action
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}{"index":{"_id":"b"}}
+{}');
+
+statement error (?i)no requests added
+SELECT * FROM es_bulk('slt_es_w', chr(13) || chr(10) || chr(10));
+
+statement error (?i)line \[4\].*expected one of \[create, index\]
+SELECT * FROM es_bulk('slt_es_w', '
+{"create":{}}
+{"n":1}
+{"delete":{"_id":"a"}}
+');
+
+statement error (?i)line \[1\].*_id must be a scalar
+SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":[]}}
+{}
+');
+
 statement error (?i)_index must match the request index
 SELECT * FROM es_bulk('slt_es_w', '{"create":{"_index":"other"}}
 {}
@@ -166,6 +217,21 @@ t
 
 statement ok
 CALL es_create_index('slt_es_big', '{"mappings":{"properties":{"n":{"type":"long"}}}}');
+
+query
+SELECT count(*) FROM es_bulk('slt_es_big', chr(10) || repeat('{"create":{}}' || chr(10) || '{"index":{"n":1}}' || chr(10), 20000));
+----
+count
+20000
+
+query
+SELECT count(*), sum(n) FROM es_bulk('slt_es_big', '{"index":{}}' || chr(10) || '{"n":1,"s":"' || repeat('x', 786432) || '"}' || chr(10) || '{"create":{}}' || chr(10) || '{"n":2}');
+----
+count	sum
+2	3
+
+statement error (?i)line \[240001\].*expected one of
+INSERT INTO es.slt_es_big SELECT * FROM es_bulk('slt_es_big', repeat('{"index":{}}' || chr(10) || '{"n":1}' || chr(10), 120000) || '{"delete":{}}' || chr(10) || repeat('{"create":{}}' || chr(10) || '{"n":2}' || chr(10), 300000) || '{"update":{}}' || chr(10));
 
 
 query

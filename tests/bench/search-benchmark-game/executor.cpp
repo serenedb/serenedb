@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "index_builder.h"
+#include "line_source.h"
 #include "server/utils/wyhash.h"
 #include "test_resources.hpp"
 
@@ -171,7 +172,7 @@ Executor::Executor(tests::Reader reader)
 
 void Executor::LoadSeeds() {
   const char* mode = std::getenv("IRS_SEEDING");
-  const std::string_view seeding = mode == nullptr ? "on" : mode;
+  const std::string_view seeding = mode ? mode : "on";
   if (seeding == "on") {
     return;
   }
@@ -183,34 +184,32 @@ void Executor::LoadSeeds() {
     throw std::runtime_error{"IRS_SEEDING is on, off, read or write"};
   }
   const char* path = std::getenv("IRS_SEEDING_FILE");
-  if (path == nullptr) {
+  if (!path) {
     throw std::runtime_error{
       "IRS_SEEDING=read and write need IRS_SEEDING_FILE"};
   }
-  std::FILE* file = std::fopen(path, seeding == "write" ? "a" : "r");
-  if (file == nullptr) {
-    throw std::runtime_error{"cannot open IRS_SEEDING_FILE"};
-  }
   if (seeding == "write") {
-    _seed_out = file;
+    _seed_out = std::fopen(path, "a");
+    if (!_seed_out) {
+      throw std::runtime_error{"cannot open IRS_SEEDING_FILE"};
+    }
     return;
   }
-  char* line = nullptr;
-  size_t capacity = 0;
-  for (ssize_t len; (len = getline(&line, &capacity, file)) > 0;) {
-    std::string_view text{line, static_cast<size_t>(len)};
-    if (text.ends_with('\n')) {
-      text.remove_suffix(1);
-    }
-    const auto score_at = text.rfind('\t');
-    if (score_at == std::string_view::npos) {
-      continue;
-    }
-    _seeds[std::string{text.substr(0, score_at)}] =
-      std::strtof(std::string{text.substr(score_at + 1)}.c_str(), nullptr);
+  LineSource input{path};
+  if (!input.Ok()) {
+    throw std::runtime_error{"cannot open IRS_SEEDING_FILE"};
   }
-  std::free(line);
-  std::fclose(file);
+  for (std::string_view line; input.Next(line);) {
+    const auto score_at = line.rfind('\t');
+    irs::score_t score = 0;
+    if (score_at == std::string_view::npos ||
+        fast_float::from_chars(line.data() + score_at + 1,
+                               line.data() + line.size(), score)
+            .ec != std::errc{}) {
+      throw std::runtime_error{"IRS_SEEDING_FILE has a line without a score"};
+    }
+    _seeds[line.substr(0, score_at)] = score;
+  }
 }
 
 irs::score_t Executor::SeedOf(size_t k, std::string_view query) const {
@@ -224,14 +223,14 @@ irs::score_t Executor::SeedOf(size_t k, std::string_view query) const {
 
 void Executor::RecordSeed(size_t k, std::string_view query,
                           size_t count) const {
-  if (_seed_out == nullptr || count < k) {
+  if (!_seed_out || count < k) {
     return;
   }
   auto kth = std::numeric_limits<irs::score_t>::max();
   for (const auto& hit : _results) {
     kth = std::min(kth, hit.score);
   }
-  absl::FPrintF(_seed_out, "%d\t%s\t%a\n", k, query, kth);
+  absl::FPrintF(_seed_out, "%d\t%s\t%.9g\n", k, query, kth);
   std::fflush(_seed_out);
 }
 

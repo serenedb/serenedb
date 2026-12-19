@@ -680,9 +680,8 @@ duckdb::idx_t ColFilterChain::WalkMask(
       }
       continue;
     }
-    const uint64_t limit = window_col != nullptr
-                             ? window_col->RowGroupEnd(anchor) - base
-                             : std::numeric_limits<uint64_t>::max();
+    const uint64_t limit = window_col ? window_col->RowGroupEnd(anchor) - base
+                                      : std::numeric_limits<uint64_t>::max();
     _sel.Initialize(_sel_data);
     duckdb::idx_t run = 0;
     uint64_t last = off;

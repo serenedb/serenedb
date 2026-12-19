@@ -57,12 +57,12 @@ const bstring* TermNames::Find(const TermReader& reader,
       if (exact && name.positions != positions) {
         continue;
       }
-      if (found != nullptr && *found != name.term) {
+      if (found && *found != name.term) {
         return {true, nullptr};
       }
       found = &name.term;
     }
-    return {found != nullptr, found};
+    return {static_cast<bool>(found), found};
   };
   if (const auto [matched, found] = unique(true); matched) {
     return found;

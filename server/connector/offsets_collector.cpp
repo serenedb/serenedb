@@ -49,7 +49,7 @@ void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader) {
   entry.root =
     std::visit(absl::Overload{
                  [&](const TermEntry& term) -> irs::offsets::Root::ptr {
-                   if (term.positions == nullptr) {
+                   if (!term.positions) {
                      return {};
                    }
                    return irs::offsets::MakePosting(*term.cookie,

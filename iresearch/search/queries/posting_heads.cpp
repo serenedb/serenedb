@@ -110,7 +110,7 @@ class PostingHeads final : public PreparedStateVisitor {
         _doc.Add(*handles.doc, meta.doc_start + meta.index);
       }
     }
-    if (positions != nullptr && handles.pos && meta.docs_count != 0) {
+    if (positions && handles.pos && meta.docs_count != 0) {
       ++_lists;
       _pos.Add(*handles.pos, positions->pos_start);
     }

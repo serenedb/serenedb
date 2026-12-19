@@ -208,7 +208,7 @@ class PostingsWriter final {
   void Encode(duckdb::WriteStream& out, const PostingRecord& record,
               bool bounds);
 
-  bool HasScoreBounds() const noexcept { return _valid_writer != nullptr; }
+  bool HasScoreBounds() const noexcept { return _valid_writer; }
 
   FieldStats EndField() {
     if (IsSubsetOf(IndexFeatures::Vec, _features) && _term_pay &&

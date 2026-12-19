@@ -39,7 +39,7 @@ Root::ptr MakePrunedPosting(
   std::span<const irs::detail::PostingClause> excludes,
   std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx) {
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   if (posting.stats.stats == nullptr) {
     return {};
   }
@@ -83,10 +83,10 @@ Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,
 
 score_t MaxScoreOf(const irs::detail::PostingClause& posting,
                    const SegmentView& segment, const Context& ctx) {
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   SDB_ASSERT(HasScoreBounds(posting.stats.scorer));
   const auto& meta = posting.state.cookie;
-  if (posting.stats.stats == nullptr || meta.best_freq == 0) {
+  if (!posting.stats.stats || meta.best_freq == 0) {
     return std::numeric_limits<score_t>::max();
   }
   const auto args = posting.Args(&ctx.fetcher);
@@ -101,7 +101,7 @@ score_t MaxScoreOf(const irs::detail::PostingClause& posting,
 bool SeedsFromBestBlocks(const irs::detail::PostingClause& posting,
                          const Context& ctx, uint32_t most_blocks) noexcept {
   const auto docs = posting.state.cookie.docs_count;
-  return posting.stats.stats != nullptr && docs >= ctx.k &&
+  return posting.stats.stats && docs >= ctx.k &&
          docs > doc_limits::kBlockSize &&
          BlockIndex::Blocks(docs) <= most_blocks;
 }
@@ -109,7 +109,7 @@ bool SeedsFromBestBlocks(const irs::detail::PostingClause& posting,
 score_t KthOfBestBlocks(const irs::detail::PostingClause& posting,
                         const SegmentView& segment, const Context& ctx,
                         uint32_t need, score_t bar) {
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& meta = posting.state.cookie;
   const auto& own = *posting.state.reader;
   SDB_ASSERT(irs::detail::BoundsOf(own) && irs::detail::FreqOf(own) &&

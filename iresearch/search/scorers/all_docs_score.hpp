@@ -152,7 +152,7 @@ inline uint32_t InlineScores(const SegmentView& segment,
                              const TermReader& field, const PostingMeta& meta,
                              const ScoreArgs& args, doc_id_t* IRS_RESTRICT docs,
                              score_t* IRS_RESTRICT scores) {
-  SDB_ASSERT(args.stats != nullptr, "an unscored term has a constant score");
+  SDB_ASSERT(args.stats);
   uint32_t freqs[doc_limits::kBlockSize];
   const auto n =
     InlineDocs<true>(meta, docs + meta.docs_count, freqs + meta.docs_count);

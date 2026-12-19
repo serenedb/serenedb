@@ -248,7 +248,7 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     const uint32_t group = state.HasRangePostings() ? ++_groups : 0;
     const auto positions_at = [&](size_t i) {
       const auto* positions = state.PositionsAt(i);
-      return positions != nullptr ? *positions : PostingPositions{};
+      return positions ? *positions : PostingPositions{};
     };
     if (occur == Occur::MustNot) {
       for (size_t i = 0; const auto& entry : state.Terms()) {

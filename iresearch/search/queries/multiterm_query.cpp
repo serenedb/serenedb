@@ -98,11 +98,11 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
                                         entry.boost * query->_boost);
     }
     const auto* positions = query->_state.PositionsAt(0);
-    return MakeTermQuery(
-      query->_segment, query->_state.Reader(), entry.cookie,
-      entry.boost * query->_boost, detail::StatsRecord{entry.stats, scorer},
-      query->_state.HasRangePostings(),
-      positions != nullptr ? *positions : PostingPositions{});
+    return MakeTermQuery(query->_segment, query->_state.Reader(), entry.cookie,
+                         entry.boost * query->_boost,
+                         detail::StatsRecord{entry.stats, scorer},
+                         query->_state.HasRangePostings(),
+                         positions ? *positions : PostingPositions{});
   }
   query->SetStats(ctx.Record());
   return query;

@@ -481,8 +481,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
         builder.AddTerm(
           reader, meta,
           occur == Occur::MustNot ? kNoBoost : composite_boost * run[i].boost,
-          occur,
-          collector != nullptr ? collector->Record(i) : detail::StatsRecord{},
+          occur, collector ? collector->Record(i) : detail::StatsRecord{},
           positions);
       };
       FileRanges docs;

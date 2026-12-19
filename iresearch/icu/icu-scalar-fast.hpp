@@ -122,36 +122,31 @@ struct ICUScalarFast {
 			out = ts.value;
 			return true;
 		}
-		int64_t millis = ts.value / Interval::MICROS_PER_MSEC;
+		const int64_t millis = ts.value / Interval::MICROS_PER_MSEC;
 		int64_t micros = ts.value % Interval::MICROS_PER_MSEC;
-		micros += interval.micros % Interval::MICROS_PER_MSEC;
-		if (micros >= Interval::MICROS_PER_MSEC) {
-			micros -= Interval::MICROS_PER_MSEC;
-			++millis;
-		} else if (micros < 0) {
-			micros += Interval::MICROS_PER_MSEC;
-			--millis;
-		}
 		int64_t t = 0;
 		if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(millis, Interval::MICROS_PER_MSEC, t)) {
 			return false;
 		}
+		// months, then days, then the time part, whatever the sign of each field
+		if (!TryAddMonths(lut, t, interval.months, t) || !TryAddDays(lut, t, interval.days, t)) {
+			return false;
+		}
 		const int64_t elapsed = (interval.micros / Interval::MICROS_PER_MSEC) * Interval::MICROS_PER_MSEC;
-		const bool negative = interval.months < 0 || interval.days < 0 || interval.micros < 0;
-		if (negative) {
-			if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(t, elapsed, t)) {
-				return false;
-			}
-			if (!TryAddMonths(lut, t, interval.months, t) || !TryAddDays(lut, t, interval.days, t)) {
-				return false;
-			}
-		} else {
-			if (!TryAddMonths(lut, t, interval.months, t) || !TryAddDays(lut, t, interval.days, t)) {
-				return false;
-			}
-			if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(t, elapsed, t)) {
-				return false;
-			}
+		if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(t, elapsed, t)) {
+			return false;
+		}
+		int64_t carry = 0;
+		micros += interval.micros % Interval::MICROS_PER_MSEC;
+		if (micros >= Interval::MICROS_PER_MSEC) {
+			micros -= Interval::MICROS_PER_MSEC;
+			carry = Interval::MICROS_PER_MSEC;
+		} else if (micros < 0) {
+			micros += Interval::MICROS_PER_MSEC;
+			carry = -Interval::MICROS_PER_MSEC;
+		}
+		if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(t, carry, t)) {
+			return false;
 		}
 		int64_t offset = 0;
 		if (!lut.TryOffset(t, offset)) {

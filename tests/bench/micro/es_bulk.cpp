@@ -28,6 +28,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "connector/functions/es.h"
 
@@ -113,6 +114,48 @@ void BulkMetadata(benchmark::State& state, Shape shape) {
   bulk.Report(state);
 }
 
+void BulkDelete(benchmark::State& state, bool list) {
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  std::string sql = "DELETE FROM es.bench_bulk WHERE ";
+  std::vector<std::string> ids;
+  for (int64_t i = 0; i < state.range(0); ++i) {
+    ids.emplace_back(absl::StrCat("v-", i));
+  }
+  if (list) {
+    sql += "list_contains($1, _id)";
+  } else {
+    sql += "_id IN (";
+    for (const auto& id : ids) {
+      absl::StrAppend(&sql, "'", id, "',");
+    }
+    sql.back() = ')';
+  }
+  auto statements = connection.ExtractStatements(sql + " RETURNING _id");
+  auto& statement = *statements.front();
+  statement.query.clear();
+  for (auto _ : state) {
+    duckdb::QueryParameters parameters;
+    duckdb::identifier_map_t<duckdb::BoundParameterData> values;
+    if (list) {
+      std::vector<duckdb::Value> keys(ids.begin(), ids.end());
+      values.try_emplace(
+        duckdb::Identifier{"1"},
+        duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(keys)));
+      parameters.statement_args = &values;
+    }
+    auto result = connection.Submit(statement.Copy(), parameters);
+    if (result->HasError()) {
+      state.SkipWithError(result->GetError());
+      break;
+    }
+    if (result->RowCount() != 0) {
+      state.SkipWithError("Deleted an unrelated document");
+      break;
+    }
+  }
+  state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+
 void Sizes(benchmark::Benchmark* bench) {
   bench->ArgName("KiB")->Arg(64)->Arg(8192)->Arg(19 * 1024)->UseRealTime();
 }
@@ -129,6 +172,13 @@ BENCHMARK_CAPTURE(BulkMetadata, generated, Shape::Generated)->Apply(Sizes);
 BENCHMARK_CAPTURE(BulkMetadata, explicit_id, Shape::Explicit)->Apply(Sizes);
 BENCHMARK_CAPTURE(BulkMetadata, mixed, Shape::Mixed)->Apply(Sizes);
 
+void DeleteSizes(benchmark::Benchmark* bench) {
+  bench->Arg(1)->Arg(8)->Arg(16)->Arg(32)->Arg(500)->Arg(2048)->UseRealTime();
+}
+
+BENCHMARK_CAPTURE(BulkDelete, literals, false)->Apply(DeleteSizes);
+BENCHMARK_CAPTURE(BulkDelete, id_list, true)->Apply(DeleteSizes);
+
 int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   {
@@ -136,6 +186,11 @@ int Main(int argc, char** argv) {
     connection
       .Query(
         R"(CALL es_create_index('bench_bulk', '{"mappings":{"properties":{"title":{"type":"keyword"},"year":{"type":"integer"}}}}'))")
+      ->ThrowIfError();
+    connection
+      .Query(
+        "INSERT INTO es.bench_bulk SELECT * FROM es_doc('bench_bulk', 'keep', "
+        "'{}')")
       ->ThrowIfError();
   }
   const int rc = sdb::bench::RunBenchmarks(argc, argv);

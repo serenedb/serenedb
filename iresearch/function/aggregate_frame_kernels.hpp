@@ -118,6 +118,11 @@ template <class STATE, class RESULT_TYPE, class OP, class READER>
 class AggregateFrameKernel {
 	static_assert(std::is_trivially_copyable_v<STATE>, "The states of a sliding aggregate must be plain values");
 
+	static bool IsSame(STATE &state, const STATE &clean) {
+		__builtin_clear_padding(&state);
+		return std::memcmp(&state, &clean, sizeof(STATE)) == 0;
+	}
+
 	class ResultWriter {
 	public:
 		explicit ResultWriter(optional_ptr<AggregateFinalizeData> finalize)
@@ -126,7 +131,7 @@ class AggregateFrameKernel {
 
 		void Write(STATE &state, const idx_t row) {
 			if constexpr (REPEATS_RESULTS) {
-				if (last_result && std::memcmp(&state, &last_state, sizeof(STATE)) == 0) {
+				if (last_result && IsSame(state, last_state)) {
 					results[row] = *last_result;
 					return;
 				}
@@ -136,6 +141,7 @@ class AggregateFrameKernel {
 			if constexpr (REPEATS_RESULTS) {
 				last_result = FlatVector::Validity(finalize->result).RowIsValid(row) ? results + row : nullptr;
 				last_state = state;
+				__builtin_clear_padding(&last_state);
 			}
 		}
 
@@ -253,9 +259,8 @@ class AggregateFrameKernel {
 		                 ? RunRows<true>(reader, rows, running, finalize)
 		                 : RunRows<false>(reader, rows, running, finalize);
 		if constexpr (READER::HAS_STRINGS) {
-			__builtin_clear_padding(&state);
 			__builtin_clear_padding(&running);
-			if (std::memcmp(&state, &running, sizeof(STATE)) == 0) {
+			if (IsSame(state, running)) {
 				return false;
 			}
 			AggregateExecutor::InitializeState<STATE, OP>(running);

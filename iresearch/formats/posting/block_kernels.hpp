@@ -146,13 +146,14 @@ void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
     uint32_t left = VectorGroups<B>(len);
     if constexpr (B <= kMaxWholeWindowWidth) {
       unpack.template operator()<1>();
-      if (len <= bitpack::kWindow) {
+      if (len <= bitpack::kWindow) [[likely]] {
         return;
       }
       --left;
     }
-    for (; left >= 4; left -= 4) {
+    while (left >= 4) [[unlikely]] {
       unpack.template operator()<4>();
+      left -= 4;
     }
     if (left & 2) {
       unpack.template operator()<2>();

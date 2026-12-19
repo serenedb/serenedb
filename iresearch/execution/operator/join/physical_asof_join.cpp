@@ -553,7 +553,13 @@ bool AsOfHashGroup::TryPrepareNextStage() {
 		break;
 	case AsOfJoinSourceStage::GET:
 		if (gotten >= stage_tasks[size_t(stage)]) {
-			stage = AsOfJoinSourceStage::LEFT;
+			if (stage_tasks[size_t(AsOfJoinSourceStage::LEFT)]) {
+				stage = AsOfJoinSourceStage::LEFT;
+			} else if (stage_tasks[size_t(AsOfJoinSourceStage::RIGHT)]) {
+				stage = AsOfJoinSourceStage::RIGHT;
+			} else {
+				stage = AsOfJoinSourceStage::DONE;
+			}
 			return true;
 		}
 		break;

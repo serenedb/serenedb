@@ -473,6 +473,24 @@ def test_es9_bulk_delete_chunks(client, index):
     assert client.count(index=index)["count"] == 0
 
 
+def test_es9_parallel_bulk_generated_ids(client, index):
+    count = 8 * 129 + 1
+    actions = ({"_index": index, "_op_type": "index" if i % 2 else "create",
+                "year": i} for i in range(count))
+    ids = []
+    for i, (ok, reply) in enumerate(helpers.parallel_bulk(
+            client, actions, thread_count=8, chunk_size=129, refresh=True)):
+        item = reply["index" if i % 2 else "create"]
+        assert ok and item["status"] == 201
+        key = item["_id"]
+        assert len(key) == 20
+        assert base64.urlsafe_b64encode(base64.urlsafe_b64decode(key)).decode() == key
+        ids.append(key)
+    assert len(set(ids)) == len(ids) == count
+    docs = client.mget(index=index, ids=ids)["docs"]
+    assert [doc["_source"]["year"] for doc in docs] == list(range(count))
+
+
 def test_es9_bulk_id_storage(client, index):
     operations = []
     for i in range(4097):
@@ -621,13 +639,27 @@ def test_bulk_ordered_ids_and_blank_lines(conn, index, bare):
     assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == len(records)
 
 
-def test_bulk_bare_url_requires_each_index(client, index):
+def test_bulk_bare_url_id_roundtrip(client, index):
+    keys = ["x" * 12, "x" * 13, "x" * 512, 'a","_index":"b', "é" * 256, "a\\b"]
+    operations = []
+    for i, key in enumerate(keys):
+        operations.extend([{"index": {"_id": key, "_index": index}},
+                           {"title": key, "year": i}])
+    reply = client.bulk(operations=operations, refresh=True)
+    assert not reply["errors"]
+    assert [row["index"]["_id"] for row in reply["items"]] == keys
+    docs = client.mget(index=index, ids=keys)["docs"]
+    assert [doc["_source"] for doc in docs] == operations[1::2]
+
+
+@pytest.mark.parametrize("meta", [{}, {"_id": "second"}])
+def test_bulk_bare_url_requires_each_index(client, index, meta):
     from elasticsearch import BadRequestError
 
     with pytest.raises(BadRequestError) as failure:
         client.bulk(operations=[
             {"create": {"_index": index, "_id": "first"}}, {"year": 1},
-            {"index": {}}, {"year": 2}])
+            {"index": meta}, {"year": 2}])
     assert "index is missing" in failure.value.body["error"]["reason"]
     assert client.count(index=index)["count"] == 0
 

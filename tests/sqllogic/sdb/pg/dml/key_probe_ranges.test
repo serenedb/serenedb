@@ -130,5 +130,48 @@ id	u
 31	410
 32	420
 
+statement count 4096
+INSERT INTO kpr SELECT i, NULL FROM range(1000, 5096) t(i);
+
+statement error
+INSERT INTO kpr SELECT i, NULL FROM range(5095, 9191) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_pkey"
+DETAIL: Key (id)=(5095) already exists.
+
+
+statement error
+INSERT INTO kpr SELECT 10000 + i % 2048, NULL FROM range(4096) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_pkey"
+DETAIL: Key (id)=(10000) already exists.
+
+
+connection a
+statement ok
+BEGIN;
+
+connection a
+statement count 4096
+INSERT INTO kpr SELECT 20000 + i, 30000 + i FROM range(4096) t(i);
+
+connection b
+statement ok
+INSERT INTO kpr VALUES (18000, 34095), (18001, 34096);
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_u_key"
+DETAIL: Key (u)=(34095) already exists.
+
+
+query
+SELECT count(*) AS n FROM kpr;
+----
+n
+4109
+
 statement ok
 DROP TABLE kpr;

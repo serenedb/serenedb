@@ -121,6 +121,7 @@ class KeyProbe {
   explicit KeyProbe(irs::field_id field) : _field{field} {}
 
   void Add(const Segment& segment);
+  void RestrictTo(const Segment& segment);
   void Add(const Hot& hot) { _hots.push_back(hot); }
   void AddLive(const LiveSegments& live, const LiveSegments* since = nullptr);
   void AddLive(const LiveSegments& live,

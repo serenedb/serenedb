@@ -156,19 +156,19 @@ void BulkDelete(benchmark::State& state, bool list) {
   state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 
-std::string InsertBatch(int first, int step = 2) {
+std::string InsertBatch(int first, int step = 2, int count = 500) {
   std::string sql =
     "INSERT INTO es.bench_keys SELECT * FROM es_bulk('bench_keys', '";
-  for (int i = 0; i < 500; ++i) {
+  for (int i = 0; i < count; ++i) {
     absl::StrAppend(&sql, R"({"index":{"_id":")", first + step * i,
                     "\"}}\n{}\n");
   }
   return sql + "') RETURNING _id";
 }
 
-void BulkInsert(benchmark::State& state, int first, int step) {
+void BulkInsert(benchmark::State& state, int first, int step, int count) {
   duckdb::Connection connection{irs::Runtime::Get().Db()};
-  auto query = connection.Prepare(InsertBatch(first, step));
+  auto query = connection.Prepare(InsertBatch(first, step, count));
   if (query->HasError()) {
     state.SkipWithError(query->GetError());
     return;
@@ -181,21 +181,25 @@ void BulkInsert(benchmark::State& state, int first, int step) {
       state.SkipWithError(result->GetError());
       break;
     }
-    if (result->RowCount() != 500) {
+    if (result->RowCount() != static_cast<size_t>(count)) {
       state.SkipWithError("Wrong number of inserted documents");
       break;
     }
   }
-  state.SetItemsProcessed(state.iterations() * 500);
+  state.SetItemsProcessed(state.iterations() * count);
 }
 
 void InsertThreads(benchmark::Benchmark* bench) {
   bench->Threads(1)->Threads(8)->UseRealTime();
 }
 
-BENCHMARK_CAPTURE(BulkInsert, disjoint, 200000, 2)->Apply(InsertThreads);
-BENCHMARK_CAPTURE(BulkInsert, overlapping, 100001, 2)->Apply(InsertThreads);
-BENCHMARK_CAPTURE(BulkInsert, spanning, 100001, 14)->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkInsert, disjoint, 200000, 2, 500)->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkInsert, overlapping, 100001, 2, 500)
+  ->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkInsert, spanning, 100001, 14, 500)->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkInsert, large, 200000, 2, 16000)->Apply(InsertThreads);
+BENCHMARK_CAPTURE(BulkInsert, large_overlap, 100001, 2, 16000)
+  ->Apply(InsertThreads);
 
 void Sizes(benchmark::Benchmark* bench) {
   bench->ArgName("KiB")->Arg(64)->Arg(8192)->Arg(19 * 1024)->UseRealTime();

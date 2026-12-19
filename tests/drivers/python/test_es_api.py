@@ -343,6 +343,22 @@ def test_bulk_create_id_boundaries(client, index, low, high):
     assert client.count(index=index)["count"] == 9
 
 
+def test_bulk_create_spanning_existing_ids(conn, index):
+    existing = {100001, 116001, 131999}
+    status, body = _bulk(conn, index, "".join(
+        '{"create":{"_id":"%d"}}\n{"year":1}\n' % key for key in sorted(existing)))
+    assert status == 200 and not body["errors"]
+    keys = range(131999, 100000, -2)
+    status, body = _bulk(conn, index, "".join(
+        '{"create":{"_id":"%d"}}\n{"year":2}\n' % key for key in keys))
+    assert status == 200 and body["errors"]
+    assert [(row["create"]["_id"], row["create"]["status"]) for row in body["items"]] == [
+        (str(key), 409 if key in existing else 201) for key in keys]
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == len(keys)
+    for key in existing:
+        assert _request(conn, "GET", f"/{index}/_doc/{key}")[1]["_source"]["year"] == 1
+
+
 def test_es9_bulk_mutations(client, index):
     other = "drv_es_second"
     client.indices.create(index=other, **MAPPINGS)

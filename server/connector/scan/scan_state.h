@@ -510,7 +510,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
   std::atomic_uint32_t worker_count{0};
-  std::atomic_uint64_t batches{0};
 
   std::vector<uint32_t> segment_order;
   std::unique_ptr<ScanSegment[]> segments;

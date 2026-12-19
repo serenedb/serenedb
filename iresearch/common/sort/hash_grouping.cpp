@@ -194,6 +194,7 @@ hash_t HashGrouping::GetHash(const idx_t row) const {
 }
 
 void HashGrouping::OrderBatches() {
+	absl::c_stable_sort(batches, [](const Batch &lhs, const Batch &rhs) { return lhs.index < rhs.index; });
 	if (HasOrder()) {
 		std::vector<data_ptr_t> ends;
 		ends.reserve(batches.size() * 2);

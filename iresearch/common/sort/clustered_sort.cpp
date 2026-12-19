@@ -147,17 +147,20 @@ void ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &s
 
 	DataChunk input;
 	input.InitializeEmpty({payload_types.begin(), payload_types.begin() + NumericCast<int64_t>(scan_ids.size())});
-	for (auto &rows : ordered.TakeRuns(ordered_sink)) {
-		for (auto &chunk : rows->Chunks()) {
+	for (auto &run : ordered.TakeRuns(ordered_sink)) {
+		lstate.hashed->partition_info.batch_index = run.batch;
+		hashed.NextBatch(context, hashed_batch);
+		for (auto &chunk : run.rows->Chunks()) {
 			for (idx_t i = 0; i < input.ColumnCount(); ++i) {
 				input.data[i].Reference(chunk.data[i]);
 			}
 			input.SetChildCardinality(chunk.size());
 			hashed.Sink(context, input, hashed_sink);
 		}
-		hashed.NextBatch(context, hashed_batch);
-		rows.reset();
+		run.rows.reset();
 	}
+	lstate.hashed->partition_info.batch_index = lstate.partition_info.batch_index;
+	hashed.NextBatch(context, hashed_batch);
 	lstate.ordered.reset();
 }
 
@@ -165,9 +168,11 @@ SinkNextBatchType ClusteredSort::NextBatch(ExecutionContext &context, OperatorSi
 	auto &gstate = batch.global_state.Cast<ClusteredSortGlobalSinkState>();
 	auto &lstate = batch.local_state.Cast<ClusteredSortLocalSinkState>();
 	if (lstate.ordered) {
+		lstate.ordered->partition_info.batch_index = lstate.partition_info.batch_index;
 		OperatorSinkNextBatchInput ordered_batch {*gstate.ordered, *lstate.ordered, batch.interrupt_state};
 		return ordered.NextBatch(context, ordered_batch);
 	}
+	lstate.hashed->partition_info.batch_index = lstate.partition_info.batch_index;
 	OperatorSinkNextBatchInput hashed_batch {*gstate.hashed, *lstate.hashed, batch.interrupt_state};
 	return hashed.NextBatch(context, hashed_batch);
 }

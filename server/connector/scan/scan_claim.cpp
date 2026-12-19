@@ -635,8 +635,8 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
       return false;
     }
   }
+  l.batch = claimed.next;
   l.unit = g.units.At(l.claimed_run, claimed.next++);
-  l.batch = g.batches.fetch_add(1, std::memory_order_relaxed);
   l.has_unit = true;
   l.rg_units += l.unit.live;
   return true;

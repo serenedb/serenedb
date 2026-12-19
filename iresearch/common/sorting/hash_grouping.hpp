@@ -55,6 +55,7 @@ public:
 	struct Batch {
 		idx_t begin;
 		idx_t end;
+		idx_t index;
 		bool backwards = false;
 	};
 

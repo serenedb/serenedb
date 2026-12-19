@@ -16,6 +16,12 @@ class FullSort : public SortStrategy {
 public:
 	using Orders = std::vector<BoundOrderByNode>;
 
+	struct Run {
+		idx_t batch;
+		idx_t ordinal;
+		std::unique_ptr<ColumnDataCollection> rows;
+	};
+
 	FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	         bool require_payload = false, bool may_be_ordered = false, idx_t partition_key_count = 0);
 
@@ -35,7 +41,10 @@ public:
 	bool TryCollect(DataChunk &chunk, OperatorSinkInput &input) const;
 	bool IsOrdered(const GlobalSinkState &gstate) const;
 	idx_t GetCollectedSize(const LocalSinkState &lstate) const;
-	std::vector<std::unique_ptr<ColumnDataCollection>> TakeRuns(OperatorSinkInput &input) const;
+	std::vector<Run> TakeRuns(OperatorSinkInput &input) const;
+	bool HasOrder() const {
+		return orders.size() > partition_key_count;
+	}
 
 public:
 	//===--------------------------------------------------------------------===//

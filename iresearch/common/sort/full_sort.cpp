@@ -18,6 +18,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <tuple>
 
 namespace duckdb {
 
@@ -26,15 +27,26 @@ struct FullSortRun {
 	std::unique_ptr<ColumnDataCollection> rows;
 	Value first;
 	Value last;
+	idx_t batch;
+	idx_t ordinal;
 
-	bool Precedes(const FullSortRun &other) const {
-		return !ValueOperations::GreaterThan(last, other.first);
+	auto Position() const {
+		return std::tie(batch, ordinal);
+	}
+	bool HasManyKeys() const {
+		return ValueOperations::LessThan(first, last);
 	}
 };
 
 struct FullSortRunOrder {
 	bool operator()(const std::unique_ptr<FullSortRun> &lhs, const std::unique_ptr<FullSortRun> &rhs) const {
-		return ValueOperations::LessThan(lhs->first, rhs->first);
+		if (ValueOperations::LessThan(lhs->first, rhs->first)) {
+			return true;
+		}
+		if (ValueOperations::LessThan(rhs->first, lhs->first)) {
+			return false;
+		}
+		return std::tuple(lhs->HasManyKeys(), lhs->Position()) < std::tuple(rhs->HasManyKeys(), rhs->Position());
 	}
 };
 
@@ -72,6 +84,7 @@ public:
 	// OVER(PARTITION BY...) (hash grouping)
 	ProgressData GetSinkProgress(ClientContext &context, const ProgressData source_progress);
 
+	bool CanPrecede(const FullSortRun &lhs, const FullSortRun &rhs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	FullSortRuns::iterator AddRun(std::unique_ptr<FullSortRun> run);
 	void ExtendRunFront(FullSortRuns::iterator run, Value first);
 	void ExtendRunBack(FullSortRuns::iterator run, Value last);
@@ -105,33 +118,38 @@ FullSortGlobalSinkState::FullSortGlobalSinkState(ClientContext &client, const Fu
 	hash_group = std::make_unique<FullSortGroup>(client, *full_sort.sort);
 }
 
+bool FullSortGlobalSinkState::CanPrecede(const FullSortRun &lhs, const FullSortRun &rhs) const {
+	if (full_sort.HasOrder() || lhs.Position() < rhs.Position()) {
+		return !ValueOperations::GreaterThan(lhs.last, rhs.first);
+	}
+	return ValueOperations::LessThan(lhs.last, rhs.first);
+}
+
 FullSortRuns::iterator FullSortGlobalSinkState::AddRun(std::unique_ptr<FullSortRun> run) {
 	absl::MutexLock guard(lock);
-	auto [next, peers_end] = runs.equal_range(run);
-	while (next != peers_end && (*next)->Precedes(*run)) {
-		++next;
-	}
-	if ((next != runs.begin() && !(*std::prev(next))->Precedes(*run)) ||
-	    (next != runs.end() && !run->Precedes(**next))) {
+	const auto added = runs.insert(std::move(run));
+	const auto next = std::next(added);
+	if ((added != runs.begin() && !CanPrecede(**std::prev(added), **added)) ||
+	    (next != runs.end() && !CanPrecede(**added, **next))) {
 		ordered = false;
 	}
-	return runs.insert(next, std::move(run));
+	return added;
 }
 
 void FullSortGlobalSinkState::ExtendRunFront(const FullSortRuns::iterator run, Value first) {
 	absl::MutexLock guard(lock);
-	if (run != runs.begin() && ValueOperations::GreaterThan((*std::prev(run))->last, first)) {
+	std::swap((*run)->first, first);
+	if (run != runs.begin() && !CanPrecede(**std::prev(run), **run)) {
+		std::swap((*run)->first, first);
 		ordered = false;
-		return;
 	}
-	(*run)->first = std::move(first);
 }
 
 void FullSortGlobalSinkState::ExtendRunBack(const FullSortRuns::iterator run, Value last) {
 	absl::MutexLock guard(lock);
 	(*run)->last = std::move(last);
 	const auto next = std::next(run);
-	if (next != runs.end() && !(*run)->Precedes(**next)) {
+	if (next != runs.end() && !CanPrecede(**run, **next)) {
 		ordered = false;
 	}
 }
@@ -253,6 +271,9 @@ public:
 	void ComputePayload(DataChunk &input_chunk);
 	bool Collect(FullSortGlobalSinkState &gstate);
 	void FinishRuns(FullSortGlobalSinkState &gstate);
+	void StartBatch(const idx_t index) {
+		batch = index;
+	}
 	idx_t CollectedSize() const {
 		return collected_allocator->SizeInBytes();
 	}
@@ -314,6 +335,7 @@ private:
 	SelectionVector backwards {STANDARD_VECTOR_SIZE};
 	SelectionVector backwards_by_peers {STANDARD_VECTOR_SIZE};
 	DataChunk reversed_rows;
+	idx_t batch = 0;
 	idx_t run_count = 0;
 	idx_t chunk_count = 0;
 	const FullSort::Orders *run_orders = nullptr;
@@ -608,8 +630,8 @@ void FullSortLocalSinkState::ExtendRun(FullSortGlobalSinkState &gstate, OpenRun 
 		auto collection = NewCollection();
 		open.append = ColumnDataAppendState();
 		collection->InitializeAppend(open.append);
-		open.run =
-		    gstate.AddRun(std::make_unique<FullSortRun>(this, std::move(collection), std::move(first), open.last));
+		open.run = gstate.AddRun(std::make_unique<FullSortRun>(this, std::move(collection), std::move(first), open.last,
+		                                                       batch, run_count));
 		++run_count;
 	} else if (++open.unpublished_chunks == CHUNKS_PER_PUBLISH) {
 		PublishRun(gstate, open);
@@ -621,12 +643,14 @@ void FullSortLocalSinkState::ExtendRunBackwards(FullSortGlobalSinkState &gstate,
 	ComputeBoundaryKeys(reversed_rows);
 	auto last = boundary_keys.GetValue(0, 1);
 	if (open.run && (open.backward_pieces.empty() || open.backward_pieces.size() == MAX_PIECES ||
-	                 ValueOperations::GreaterThan(last, open.first))) {
+	                 ValueOperations::GreaterThan(last, open.first) ||
+	                 (!full_sort.HasOrder() && !ValueOperations::LessThan(last, open.first)))) {
 		FinishRun(gstate, open);
 	}
 	open.first = boundary_keys.GetValue(0, 0);
 	if (!open.run) {
-		open.run = gstate.AddRun(std::make_unique<FullSortRun>(this, NewCollection(), open.first, std::move(last)));
+		open.run = gstate.AddRun(
+		    std::make_unique<FullSortRun>(this, NewCollection(), open.first, std::move(last), batch, run_count));
 		++run_count;
 	} else if (++open.unpublished_chunks == CHUNKS_PER_PUBLISH) {
 		PublishRun(gstate, open);
@@ -636,7 +660,11 @@ void FullSortLocalSinkState::ExtendRunBackwards(FullSortGlobalSinkState &gstate,
 
 SinkNextBatchType FullSort::NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &batch) const {
 	auto &gstate = batch.global_state.Cast<FullSortGlobalSinkState>();
-	batch.local_state.Cast<FullSortLocalSinkState>().FinishRuns(gstate);
+	auto &lstate = batch.local_state.Cast<FullSortLocalSinkState>();
+	lstate.FinishRuns(gstate);
+	if (lstate.partition_info.batch_index.IsValid()) {
+		lstate.StartBatch(lstate.partition_info.batch_index.GetIndex());
+	}
 	return SinkNextBatchType::READY;
 }
 
@@ -648,20 +676,23 @@ idx_t FullSort::GetCollectedSize(const LocalSinkState &lstate) const {
 	return lstate.Cast<FullSortLocalSinkState>().CollectedSize();
 }
 
-std::vector<std::unique_ptr<ColumnDataCollection>> FullSort::TakeRuns(OperatorSinkInput &sink) const {
+std::vector<FullSort::Run> FullSort::TakeRuns(OperatorSinkInput &sink) const {
 	auto &gstate = sink.global_state.Cast<FullSortGlobalSinkState>();
 	auto &lstate = sink.local_state.Cast<FullSortLocalSinkState>();
 	lstate.FinishRuns(gstate);
 
-	std::vector<std::unique_ptr<ColumnDataCollection>> taken;
-	absl::MutexLock guard(gstate.lock);
-	std::erase_if(gstate.runs, [&](const std::unique_ptr<FullSortRun> &run) {
-		if (run->owner != &lstate) {
-			return false;
-		}
-		taken.emplace_back(std::move(run->rows));
-		return true;
-	});
+	std::vector<Run> taken;
+	{
+		absl::MutexLock guard(gstate.lock);
+		std::erase_if(gstate.runs, [&](const std::unique_ptr<FullSortRun> &run) {
+			if (run->owner != &lstate) {
+				return false;
+			}
+			taken.emplace_back(run->batch, run->ordinal, std::move(run->rows));
+			return true;
+		});
+	}
+	absl::c_sort(taken, [](const Run &lhs, const Run &rhs) { return lhs.ordinal < rhs.ordinal; });
 	return taken;
 }
 

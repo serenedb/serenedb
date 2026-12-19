@@ -72,16 +72,17 @@ By theme, the most useful first.
 
 | Theme | Systems |
 |---|---|
-| SQL execution | ClickHouse, Polars, DuckDB, Velox, StarRocks, Doris, DataFusion, [quixote](https://github.com/kenn-io/quixote); only to run against: Umbra, CedarDB, [pgrust](https://github.com/malisper/pgrust) |
-| SQL optimizer | Umbra, then CedarDB, which comes from it; DuckDB, StarRocks, [Axiom](https://github.com/facebookincubator/axiom), Doris, DataFusion, ClickHouse |
-| Standard formats (CSV, JSON, Parquet, Arrow, ...) | Polars; for Parquet [Pivot](https://github.com/pivotlake/pivot) and [vortex-parquet](https://github.com/spiraldb/vortex-parquet); ClickHouse, DuckDB, arrow-rs with DataFusion, Arrow, Velox |
+| SQL execution | ClickHouse, Polars, DuckDB, Velox, StarRocks, Doris, DataFusion, Quickwit for GROUP BY and top-N, [quixote](https://github.com/kenn-io/quixote); only to run against: Umbra, CedarDB, [pgrust](https://github.com/malisper/pgrust) |
+| SQL optimizer | Umbra, then CedarDB, which comes from it; DuckDB, StarRocks, [Axiom](https://github.com/facebookincubator/axiom), [Hyrise](https://github.com/hyrise/hyrise) (a test for almost every rule), Doris, DataFusion, ClickHouse |
+| Object storage (S3): reading columns and indexes from it, caching them | Quickwit, ClickHouse, Umbra's paper on it ("Exploiting Cloud Object Storage for High-Performance Analytics"), Lance, infino, Vortex with spiraldb's [object-store-hedging](https://github.com/spiraldb/object-store-hedging), StarRocks, Doris, Pivot, DuckDB's caching extensions |
+| Standard formats (CSV, JSON, Parquet, Arrow, ...) | Polars; for CSV [csveee](https://github.com/ackxolotl/csveee); for Parquet [Pivot](https://github.com/pivotlake/pivot) and [vortex-parquet](https://github.com/spiraldb/vortex-parquet); ClickHouse, DuckDB, arrow-rs with DataFusion, Arrow, Velox |
 | Our own column format and its encodings | Vortex and the other projects of [spiraldb](https://github.com/spiraldb) (Scandal, FastLanes, OnPair, FSST, ALP, binned, PivCo), [pcodec](https://github.com/pcodec/pcodec), [CWIDA](https://github.com/cwida) (FastLanes, ALP, FSST, FSST+, C3), ClickHouse, DuckDB, [Nimble](https://github.com/facebookincubator/nimble), [BtrBlocks](https://github.com/maxi-k/btrblocks), Lance |
 | Search: index format, queries, text analysis | [infino](https://github.com/infino-ai/infino), [luxir](https://github.com/luxir-search/luxir), tantivy and now and then [ParadeDB's fork](https://github.com/paradedb/tantivy) of it, Lucene (the first one for text analysis), Quickwit |
 | Vector search | Qdrant, CWIDA (PDX, SuperKMeans, DuckIR), infino |
 | Graph queries and algorithms | CWIDA's DuckPGQ, [LadybugDB](https://github.com/LadybugDB/ladybug) (formerly Kùzu), [GAP's reference kernels](https://github.com/sbeamer/gapbs) as the ceiling for algorithms, [LAGraph](https://github.com/GraphBLAS/LAGraph), [NetworKit](https://github.com/networkit/networkit), DuckDB's extensions onager, DuckGQL and petgraph; only to run against: Neo4j with GDS, Memgraph, ArangoDB |
 
 - DuckDB means its extensions too: always check whether a core or a [community](https://github.com/duckdb/community-extensions) one does the job already, and how.
-- Umbra and CedarDB publish no code: read their papers and plans, and run them.
+- Umbra and CedarDB publish no code, so read their plans and run them, and look first whether [Umbra's](https://umbra-db.com/#publications) or [HyPer's](https://hyper-db.de/index.html#publications) papers cover the problem. Our external file cache and our formats engine started from these papers, and csveee is the code of one of them.
 - Code comes only from projects under an MIT, BSD, Apache or PostgreSQL license. The others are run, and their docs and papers read, but their code is never opened: pgrust and ParadeDB's own extension (AGPL; its fork of tantivy is MIT), Neo4j and GDS (GPL), Memgraph and ArangoDB (BSL).
 
 ## SIMD

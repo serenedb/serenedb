@@ -17,6 +17,9 @@ public:
 void WindowTokenTreeLocalState::BuildLeaves() {
 	auto &collection = *token_tree.sorted;
 	const auto [block_begin, block_end] = LeafBlocks();
+	if (block_begin == block_end) {
+		return;
+	}
 
 	auto &deltas = token_tree.deltas;
 	if (!block_begin) {

@@ -249,10 +249,12 @@ class AggregateFrameKernel {
 	                data_ptr_t state_p, AggregateFinalizeData &finalize) {
 		READER reader(borrower, rows.chunk);
 		auto &running = *reinterpret_cast<STATE *>(state_p);
-		const auto state = rows.filter_mask.CanHaveNull() || reader.SkipsNulls()
-		                       ? RunRows<true>(reader, rows, running, finalize)
-		                       : RunRows<false>(reader, rows, running, finalize);
+		auto state = rows.filter_mask.CanHaveNull() || reader.SkipsNulls()
+		                 ? RunRows<true>(reader, rows, running, finalize)
+		                 : RunRows<false>(reader, rows, running, finalize);
 		if constexpr (READER::HAS_STRINGS) {
+			__builtin_clear_padding(&state);
+			__builtin_clear_padding(&running);
 			if (std::memcmp(&state, &running, sizeof(STATE)) == 0) {
 				return false;
 			}

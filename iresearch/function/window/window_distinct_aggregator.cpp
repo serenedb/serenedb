@@ -660,6 +660,9 @@ void WindowDistinctAggregatorLocalState::Sorted() {
 	// Find our chunk range
 	const auto block_begin = (block_idx * collection.ChunkCount()) / gdstate.total_tasks;
 	const auto block_end = ((block_idx + 1) * collection.ChunkCount()) / gdstate.total_tasks;
+	if (block_begin == block_end) {
+		return;
+	}
 
 	const auto &scan_cols = gdstate.sort_cols;
 	const auto key_count = aggregator.arg_types.size();

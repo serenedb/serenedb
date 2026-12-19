@@ -61,10 +61,27 @@ Before writing, name what runs per query, per batch and per row or value. The la
 - Refactors are free at runtime, an absent feature costs nothing, and test-only instrumentation exists only in debug builds.
 - Engine behaviour never depends on measured durations or wall-clock freshness: use exact, structural signals.
 - Where the efficient version costs something else (complexity, memory, an API, the format), show the trade-off and ask. Never pick the slower one silently.
-- The bar is the fastest system, not only main. Before designing a hot path, read how the others do it in their newest code, take the best of each and measure against them. Analytics: DuckDB, ClickHouse, Polars, Arrow, DataFusion, Velox with Axiom, Doris, StarRocks, quixote. Search: Lucene, tantivy, Quickwit, infino, luxir.
+- The bar is the fastest system, not only main. Before designing a hot path, read how the best ones do it in their newest code ("Who to compare with"), take the best of each and measure against them.
 - A comparison does the same work on every side: the same answer, data, threads and settings, and the newest version of each. Every number names what it is compared with, and where we lose, the reason is measured too, never guessed.
 - Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure. The end-to-end numbers come from the `bench` suite against the merge base ([testing.md](testing.md), "Running").
 - Measure with the `perf` preset (frame pointers, which `bench` lacks), on a quiet machine: the dev machines are shared with CI runners and other developers, so check `top -b -n 2 -d 1 -o %CPU` before each run, never measure while a build or test runs, and discard numbers that overlapped other load.
+
+### Who to compare with
+
+By theme, the most useful first.
+
+| Theme | Systems |
+|---|---|
+| SQL execution | ClickHouse, Polars, DuckDB, Velox, StarRocks, Doris, DataFusion, [quixote](https://github.com/kenn-io/quixote); only to run against: Umbra, CedarDB, [pgrust](https://github.com/malisper/pgrust) |
+| SQL optimizer | Umbra, then CedarDB, which comes from it; DuckDB, StarRocks, [Axiom](https://github.com/facebookincubator/axiom), Doris, DataFusion, ClickHouse |
+| Standard formats (CSV, JSON, Parquet, Arrow, ...) | Polars; for Parquet [Pivot](https://github.com/pivotlake/pivot) and [vortex-parquet](https://github.com/spiraldb/vortex-parquet); ClickHouse, DuckDB, arrow-rs with DataFusion, Arrow, Velox |
+| Our own column format and its encodings | Vortex and the other projects of [spiraldb](https://github.com/spiraldb) (Scandal, FastLanes, OnPair, FSST, ALP, binned, PivCo), [pcodec](https://github.com/pcodec/pcodec), [CWIDA](https://github.com/cwida) (FastLanes, ALP, FSST, FSST+, C3), ClickHouse, DuckDB, Lance |
+| Search: index format, queries, text analysis | [infino](https://github.com/infino-ai/infino), [luxir](https://github.com/luxir-search/luxir), tantivy and now and then [ParadeDB's fork](https://github.com/paradedb/tantivy) of it, Lucene (the first one for text analysis), Quickwit |
+| Vector search | Qdrant, CWIDA (PDX, SuperKMeans, DuckIR), infino |
+| Graph queries (SQL/PGQ) | CWIDA's DuckPGQ |
+
+- Umbra and CedarDB publish no code: read their papers and plans, and run them.
+- pgrust and ParadeDB's own extension are under the AGPL: run them, never open their code. The fork of tantivy is under the MIT license.
 
 ## SIMD
 

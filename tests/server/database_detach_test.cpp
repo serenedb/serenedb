@@ -18,21 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+#include <absl/synchronization/notification.h>
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <optional>
 #include <thread>
+
+#include "app/embedded.h"
 
 namespace {
 
 TEST(DatabaseDetach, ClosesAfterAReaderDropsItsReference) {
-  auto con = irs::DuckDBEngine::Instance().CreateConnection();
+  auto con = irs::Runtime::Get().CreateConnection();
   auto create = con->Query("CREATE DATABASE dx");
   ASSERT_FALSE(create->HasError()) << create->GetError();
   std::shared_ptr<duckdb::AttachedDatabase> owner;
@@ -54,9 +61,36 @@ TEST(DatabaseDetach, ClosesAfterAReaderDropsItsReference) {
   while (!released.load(std::memory_order_relaxed)) {
     std::this_thread::yield();
   }
-  duckdb::AttachedDatabase::InvokeCloseIfLastReference(owner, *con->context);
-  EXPECT_FALSE(owner);
+  owner.reset();
   reader.join();
+}
+
+TEST(DatabaseDetach, AnInstanceClosesADatabaseAfterTheCollectorUnpinsIt) {
+  constexpr std::string_view kPinned = "catalog_collect_pinned";
+  std::optional<duckdb::DuckDB> db{sdb::app::NewInstance()};
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  {
+    duckdb::Connection con{*db};
+    for (const auto* sql : {"CREATE DATABASE pinned", "USE pinned",
+                            "CREATE TABLE t (a INTEGER)"}) {
+      auto result = con.Query(sql);
+      ASSERT_FALSE(result->HasError()) << sql << ": " << result->GetError();
+    }
+    if (!duckdb::FaultPoints::Arm(kPinned)) {
+      GTEST_SKIP() << "this build has no fault injection";
+    }
+    auto drop = con.Query("DROP TABLE t");
+    ASSERT_FALSE(drop->HasError()) << drop->GetError();
+  }
+  duckdb::FaultPoints::WaitWhileArmed(kPinned);
+  absl::Notification closed;
+  std::thread closer{[&] {
+    db.reset();
+    closed.Notify();
+  }};
+  EXPECT_FALSE(closed.WaitForNotificationWithTimeout(absl::Milliseconds(200)));
+  duckdb::FaultPoints::Arm(absl::StrCat(kPinned, ":release"));
+  closer.join();
 }
 
 }  // namespace

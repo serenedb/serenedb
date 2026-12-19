@@ -121,6 +121,7 @@ static std::unique_ptr<QueryNode> BuildCandidateSelect(const QualifiedName &tabl
 	select->from_table = std::move(table);
 
 	std::vector<std::unique_ptr<ParsedExpression>> in_children;
+	in_children.reserve(candidates.size() + 1);
 	in_children.push_back(std::make_unique<ColumnRefExpression>("filename"));
 	for (auto &candidate : candidates) {
 		in_children.push_back(ConstantExpression::FromValue(Value(candidate.file_path)));

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -53,8 +52,9 @@ insert into t_all_types values
 	(28, 'GEOMETRYCOLLECTION ZM (POINT ZM (1 2 3 4), LINESTRING ZM (3 4 5 6, 5 6 7 8))');
 
 # Little endain WKB
+# serened reads a BLOB string as PostgreSQL does, with one \x before all its hex digits, as its docs on binary data say
 query rowsort all_values
-select id, st_geomfromwkb(('\x' || regexp_replace(g, '(.{2})', '\1\\x', 'g')[:-3])::BLOB) FROM values
+select id, st_geomfromwkb(('\x' || g)::BLOB) FROM values
 (1, '0101000000000000000000f03f0000000000000040'),
 (2, '01e9030000000000000000f03f00000000000000400000000000000840'),
 (3, '01d1070000000000000000f03f00000000000000400000000000001040'),
@@ -87,8 +87,9 @@ select id, st_geomfromwkb(('\x' || regexp_replace(g, '(.{2})', '\1\\x', 'g')[:-3
 ----
 
 # Big endian WKB
+# as above
 query rowsort all_values
-select id, st_geomfromwkb(('\x' || regexp_replace(g, '(.{2})', '\1\\x', 'g')[:-3])::BLOB) FROM values
+select id, st_geomfromwkb(('\x' || g)::BLOB) FROM values
 (1, '00000000013ff00000000000004000000000000000'),
 (2, '00000003e93ff000000000000040000000000000004008000000000000'),
 (3, '00000007d13ff000000000000040000000000000004010000000000000'),
@@ -121,8 +122,9 @@ select id, st_geomfromwkb(('\x' || regexp_replace(g, '(.{2})', '\1\\x', 'g')[:-3
 ----
 
 # Little endian HEXEWKB
+# as above
 query rowsort all_values
-select id, st_geomfromwkb(('\x' || regexp_replace(g, '(.{2})', '\1\\x', 'g')[:-3])::BLOB) FROM values
+select id, st_geomfromwkb(('\x' || g)::BLOB) FROM values
  (1, '0101000000000000000000F03F0000000000000040'),
  (2, '0101000080000000000000F03F00000000000000400000000000000840'),
  (3, '0101000040000000000000F03F00000000000000400000000000001040'),
@@ -155,8 +157,9 @@ select id, st_geomfromwkb(('\x' || regexp_replace(g, '(.{2})', '\1\\x', 'g')[:-3
 ----
 
 # Big endian HEXEWKB
+# as above
 query rowsort all_values
-select id, st_geomfromwkb(('\x' || regexp_replace(g, '(.{2})', '\1\\x', 'g')[:-3])::BLOB) FROM values
+select id, st_geomfromwkb(('\x' || g)::BLOB) FROM values
  (1, '00000000013FF00000000000004000000000000000'),
  (2, '00800000013FF000000000000040000000000000004008000000000000'),
  (3, '00400000013FF000000000000040000000000000004010000000000000'),

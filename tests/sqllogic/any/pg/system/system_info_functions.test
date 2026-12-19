@@ -1167,6 +1167,17 @@ latin1	name	unknown_name	ascii	utf8	single	unknown_length
 
 
 query
+SELECT pg_char_to_encoding('') AS empty, pg_char_to_encoding('-_ ') AS punctuation,
+       pg_char_to_encoding(repeat('x', 70)) AS long, pg_char_to_encoding('Shift-JIS 2004') AS sjis2004,
+       pg_char_to_encoding('windows-1252') AS win1252, pg_char_to_encoding('zzz') AS after_last,
+       pg_encoding_to_char(-1) = '' AS negative, pg_encoding_to_char(41) AS last,
+       pg_encoding_max_length(-1) IS NULL AS negative_length, pg_encoding_max_length(41) AS last_length;
+----
+empty	punctuation	long	sjis2004	win1252	after_last	negative	last	negative_length	last_length
+-1	-1	-1	41	24	-1	t	SHIFT_JIS_2004	t	2
+
+
+query
 SELECT pg_stat_get_db_numbackends(oid) >= 1 AS backends FROM pg_database WHERE datname = current_database();
 ----
 backends

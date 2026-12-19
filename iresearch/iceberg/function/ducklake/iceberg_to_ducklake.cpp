@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/enums/join_type.hpp"
@@ -179,6 +180,7 @@ public:
 					}
 				}
 			} else {
+				irs::containers::ReserveMore(added_columns, current_columns.size());
 				for (auto &it : current_columns) {
 					added_columns.push_back(it.second);
 				}
@@ -331,6 +333,7 @@ public:
 
 		std::vector<DuckLakeSchemaVersionIntermediate> schema_versions;
 		//! ducklake_snapshot
+		irs::containers::ReserveMore(sql, snapshots.size());
 		for (auto &it : snapshots) {
 			auto &snapshot = it.second;
 
@@ -362,6 +365,7 @@ public:
 		}
 
 		//! ducklake_table
+		irs::containers::ReserveMore(sql, tables.size());
 		for (auto &it : tables) {
 			auto &table = it.second;
 
@@ -371,11 +375,13 @@ public:
 
 			int64_t table_id = table.table_id.GetIndex();
 			//! ducklake_partition_info
+			irs::containers::ReserveMore(sql, table.all_partitions.size());
 			for (auto &partition : table.all_partitions) {
 				sql.push_back(partition->FinalizeEntry(table_id, serializer, snapshots));
 				D_ASSERT(partition->partition_id.IsValid());
 				auto partition_id = partition->partition_id.GetIndex();
 				//! ducklake_partition_column
+				irs::containers::ReserveMore(sql, partition->columns.size());
 				for (idx_t i = 0; i < partition->columns.size(); i++) {
 					auto &column = partition->columns[i];
 					sql.push_back(column.FinalizeEntry(table_id, partition_id, i));
@@ -383,6 +389,7 @@ public:
 			}
 
 			//! ducklake_column
+			irs::containers::ReserveMore(sql, table.all_columns.size());
 			for (auto &column : table.all_columns) {
 				sql.push_back(column.FinalizeEntry(table_id, snapshots));
 			}
@@ -390,6 +397,7 @@ public:
 			irs::containers::NodeHashMap<int32_t, DuckLakeColumnStats> column_stats;
 
 			//! ducklake_data_file
+			irs::containers::ReserveMore(sql, table.all_data_files.size());
 			for (auto &data_file : table.all_data_files) {
 				sql.push_back(data_file.FinalizeEntry(table_id, snapshots));
 
@@ -398,6 +406,7 @@ public:
 
 				//! ducklake_file_column_stats
 				auto columns = table.GetColumnsAtSnapshot(start_snapshot);
+				irs::containers::ReserveMore(sql, columns.size());
 				for (auto &it : columns) {
 					auto column_id = it.first;
 					auto &column = it.second.get();
@@ -484,6 +493,7 @@ public:
 					field_id_to_info.emplace(pi.field_id, pi);
 				}
 
+				irs::containers::ReserveMore(sql, partition.columns.size());
 				for (idx_t partition_key_index = 0; partition_key_index < partition.columns.size();
 				     partition_key_index++) {
 					auto &partition_column = partition.columns[partition_key_index];
@@ -503,6 +513,7 @@ public:
 			}
 
 			//! ducklake_delete_file
+			irs::containers::ReserveMore(sql, table.all_delete_files.size());
 			for (auto &delete_file : table.all_delete_files) {
 				sql.push_back(delete_file.FinalizeEntry(table_id, table.all_data_files, snapshots));
 			}
@@ -538,6 +549,7 @@ public:
 			}
 
 			//! ducklake_table_column_stats
+			irs::containers::ReserveMore(sql, column_stats.size());
 			for (auto &it : column_stats) {
 				auto column_id = it.first;
 				auto &stats = it.second;
@@ -566,6 +578,7 @@ public:
 		for (auto &item : schema_versions) {
 			auto &snapshot_id = item.snapshot_id;
 			auto &schema_version = item.schema_version;
+			irs::containers::ReserveMore(sql, item.table_uuids.size());
 			for (auto &table_uuid : item.table_uuids) {
 				auto table_it = tables.find(table_uuid);
 				if (table_it == tables.end()) {
@@ -589,6 +602,10 @@ public:
 			auto &snapshot = it.second;
 
 			std::vector<std::string> changes;
+			changes.reserve(snapshot.created_schema.size() + snapshot.created_table.size() +
+			                snapshot.inserted_into_table.size() + snapshot.deleted_from_table.size() +
+			                snapshot.dropped_schema.size() + snapshot.dropped_table.size() +
+			                snapshot.altered_table.size());
 			for (auto &schema_name : snapshot.created_schema) {
 				auto escaped_name = SQLString::ToString(schema_name);
 

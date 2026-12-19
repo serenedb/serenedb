@@ -1,5 +1,6 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/function_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
@@ -54,9 +55,9 @@ std::string FunctionBuilder::RemoveIndentAndTrailingWhitespace(const char *ptr) 
 	return result;
 }
 
-void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, ScalarFunctionBuilder &builder) {
+void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, ScalarFunctionBuilder &builder) {
 	// Register the function
-	loader.RegisterFunction(std::move(builder.set));
+	loader.AddFunction(std::move(builder.set));
 	auto &db = loader.GetDatabaseInstance();
 
 	// Also add the parameter names. We need to access the catalog entry for this.
@@ -72,6 +73,7 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, Scalar
 	auto &func_entry = catalog_entry->Cast<FunctionEntry>();
 
 	// Insert all descriptions
+	irs::containers::ReserveMore(func_entry.descriptions, builder.descriptions.size());
 	for (auto &desc : builder.descriptions) {
 
 		// Add default description if none is set
@@ -98,9 +100,9 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, Scalar
 	}
 }
 
-void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, AggregateFunctionBuilder &builder) {
+void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, AggregateFunctionBuilder &builder) {
 	// Register the function
-	loader.RegisterFunction(std::move(builder.set));
+	loader.AddFunction(std::move(builder.set));
 	auto &db = loader.GetDatabaseInstance();
 
 	// Also add the parameter names. We need to access the catalog entry for this.
@@ -126,10 +128,11 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, Aggreg
 	}
 }
 
-void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, MacroFunctionBuilder &builder) {
+void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder) {
 	std::vector<FunctionDescription> descriptions;
 	std::unique_ptr<CreateMacroInfo> combined_info;
 
+	descriptions.reserve(builder.macros.size());
 	for (auto &def : builder.macros) {
 		// Build macro_definition string: "(param1, param2) AS body"
 		const auto macro_def = absl::StrCat("(", absl::StrJoin(def.parameters, ", "), ") AS ", def.body);
@@ -143,6 +146,7 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, MacroF
 		if (!combined_info) {
 			combined_info = std::move(info);
 		} else {
+			irs::containers::ReserveMore(combined_info->macros, info->macros.size());
 			for (auto &m : info->macros) {
 				combined_info->macros.push_back(std::move(m));
 			}
@@ -160,11 +164,11 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, MacroF
 
 	if (combined_info) {
 		combined_info->descriptions = std::move(descriptions);
-		loader.RegisterFunction(*combined_info);
+		loader.AddFunction(*combined_info);
 	}
 }
 
-void FunctionBuilder::AddTableFunctionDocs(ExtensionLoader &loader, const char *name, const char *desc,
+void FunctionBuilder::AddTableFunctionDocs(BuiltinFunctions &loader, const char *name, const char *desc,
                                            const char *example, const InsertionOrderPreservingMap<std::string> &tags) {
 
 	auto &db = loader.GetDatabaseInstance();

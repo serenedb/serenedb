@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # Basic use, 2 maps, same type, no nulls
@@ -182,10 +181,11 @@ SELECT map_concat(MAP {0.0::DOUBLE: 'a', 'nan'::DOUBLE: 'b', 1.5::DOUBLE: 'x'}, 
 ----
 {"(0,c)","(NaN,d)","(1.5,x)","(2.5,y)"}
 
+# read the keys and the values apart: over the extended protocol, the runner prints an interval inside a map entry as 1 mons (https://github.com/serenedb/serenedb/issues/3750)
 query
-SELECT map_concat(MAP {INTERVAL '1 month': 1}, MAP {INTERVAL '30 days': 2, INTERVAL '1 day': 3})
+SELECT map_keys(m), map_values(m) FROM (SELECT map_concat(MAP {INTERVAL '1 month': 1}, MAP {INTERVAL '30 days': 2, INTERVAL '1 day': 3}) AS m)
 ----
-{"(\\"1 mon\\",2)","(\\"1 day\\",3)"}
+{"1 mon","1 day"}	{2,3}
 
 query
 SELECT map_concat(MAP {[1, 2]: 'a', [3]: 'b', [1, NULL]: 'n'}, MAP {[3]: 'c', [1, 2, 3]: 'd'}, NULL, MAP {[1, 2]: 'e', [1, NULL]: 'm'})

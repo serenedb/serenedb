@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
@@ -122,6 +123,7 @@ void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
 	}
 
 	//! Conversion logic
+	irs::containers::ReserveMore(result, count);
 	for (idx_t i = 0; i < count; i++) {
 		IcebergManifestFile manifest(
 		    ReadRequiredField<string_t>("manifest_path", manifest_path_entries[i]).GetString());
@@ -168,6 +170,7 @@ void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
 		if (partition_entry.IsValid()) {
 			manifest.partitions.has_partitions = true;
 			auto &summaries = manifest.partitions.field_summary;
+			summaries.reserve(partition_entry.GetListLength());
 			for (const auto summary_entry : partition_entry.GetChildValues()) {
 				FieldSummary summary;
 				auto contains_null_entry = summary_entry.template GetChildValue<0>();

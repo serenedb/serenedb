@@ -33,7 +33,7 @@ statement error
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
   'DROP TABLE default.no_such_table_qlog');
 ----
-db error: ERROR: ClickHouse error executing statement: DB::Exception: Table default.no_such_table_qlog does not exist
+db error: ERROR: ClickHouse error executing statement: Code: 60. DB::Exception: Table default.no_such_table_qlog does not exist. (UNKNOWN_TABLE)
 SQL: DROP TABLE default.no_such_table_qlog
 
 

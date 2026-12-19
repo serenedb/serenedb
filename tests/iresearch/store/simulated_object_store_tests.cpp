@@ -28,9 +28,9 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/query_context.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <string>
 #include <utility>
@@ -44,8 +44,7 @@
 namespace {
 
 duckdb::FileSystem& Vfs() {
-  return duckdb::FileSystem::GetFileSystem(
-    irs::DuckDBEngine::Instance().instance());
+  return duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
 }
 
 std::string Root() {
@@ -201,7 +200,7 @@ TEST(SimulatedObjectStoreTest, prefixes_list_move_and_remove) {
 
 TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
   auto& store = tests::ObjectStore();
-  tests::IndexDir files{irs::DuckDBEngine::Instance().instance(), Root()};
+  tests::IndexDir files{irs::Runtime::Get().Db(), Root()};
   ASSERT_EQ(tests::StorageKind::Remote, files.Kind());
   {
     auto out = files.Create("segment");
@@ -236,7 +235,7 @@ TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
 
 TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
   auto& store = tests::ObjectStore();
-  tests::IndexDir files{irs::DuckDBEngine::Instance().instance(), Root()};
+  tests::IndexDir files{irs::Runtime::Get().Db(), Root()};
   {
     auto out = files.Create("written");
     for (uint32_t i = 0; i != 100000; ++i) {
@@ -258,7 +257,7 @@ TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
 TEST(SimulatedObjectStoreTest,
      files_opened_without_requests_refuse_an_object_replaced_since) {
   auto& store = tests::ObjectStore();
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   tests::IndexDir files{db, Root()};
   {
     auto out = files.Create("written");
@@ -285,8 +284,7 @@ TEST(SimulatedObjectStoreTest,
 
 TEST(SimulatedObjectStoreTest, parallel_for_rethrows_what_a_body_threw) {
   ASSERT_SQL_ERROR(
-    irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                     4,
+    irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), 4,
                      [](size_t i) {
                        if (i == 2) {
                          THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),

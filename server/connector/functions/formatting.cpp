@@ -41,12 +41,13 @@
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/icu/icu-datefunc.hpp>
 #include <iresearch/icu/icu-zone-lut.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -1121,6 +1122,7 @@ void DchToChar(std::span<const DchNode> nodes, bool is_interval,
         break;
       case DchKey::kTzLower:
         RejectInterval(is_interval);
+        irs::containers::ReserveMore(out, tm.tzn.size());
         for (const char c : tm.tzn) {
           out.push_back(absl::ascii_tolower(c));
         }
@@ -4113,7 +4115,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
     duckdb::bind_scalar_function_t bind;
     duckdb::init_local_state_t init;
   };
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   const auto add = [&](std::string_view name,
                        std::span<const Overload> overloads) {
     const duckdb::Identifier identifier{name};
@@ -4128,7 +4130,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(std::move(function));
     }
     set.SetFallible();
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   };
   add("to_char",
       {
@@ -4222,7 +4224,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
       function.SetStability(overload.stability);
       set.AddFunction(std::move(function));
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 
   struct DatetimeForm {
@@ -4246,7 +4248,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
       function.SetStability(form.stability);
       set.AddFunction(std::move(function));
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   };
   add_forms("timestamp", LogicalType::TIMESTAMP,
             {

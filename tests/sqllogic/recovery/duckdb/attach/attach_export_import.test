@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -48,8 +47,13 @@ drop table db1.integers CASCADE;
 statement error does not exist
 SELECT * FROM integers
 
-statement ok
+# serened's DROP TABLE ... CASCADE dropped the view that reads the table, as PostgreSQL's does
+statement error
 drop view integers_view;
+----
+db error: ERROR: View with name integers_view does not exist!
+Did you mean "pg_event_trigger"?
+
 
 statement ok
 IMPORT DATABASE '${__TEST_DIR__}/export_test'

@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
@@ -49,7 +51,7 @@ class ExactDocs : public Root {
 }  // namespace
 
 Root::ptr Family::Make(const ExactVectorQuery& query, const Context&) {
-  return memory::make_managed<ExactDocs>(query);
+  return std::make_unique<ExactDocs>(query);
 }
 
 }  // namespace irs::docs

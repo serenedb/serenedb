@@ -28,6 +28,8 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/utils/containers/reserve.hpp"
+
 namespace irs {
 
 void PhraseCheck::AnchorMatch::Reset(uint32_t anchors) {
@@ -52,7 +54,9 @@ void PhraseCheck::AnchorMatch::Carry(uint64_t left) {
   }
   _carry.erase(_carry.begin(),
                _carry.begin() + (std::min(from, _batch_base) - _carry_base));
-  for (auto at = std::max(from, _batch_base); at != _end; ++at) {
+  const auto start = std::max(from, _batch_base);
+  irs::containers::ReserveMore(_carry, _end - start);
+  for (auto at = start; at != _end; ++at) {
     auto term = _batch_terms[at - _batch_base];
     if (!term.IsInlined()) {
       const auto size = static_cast<uint32_t>(term.GetSize());
@@ -457,6 +461,7 @@ PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
   }
 
   _valid.clear();
+  _valid.reserve(_slots.back().size());
   for (const auto p : _slots.back()) {
     _valid.emplace_back(p, 1);
   }

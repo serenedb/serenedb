@@ -1,0 +1,112 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE mgt (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO mgt SELECT i, 'w' || (i % 13) FROM range(0, 5000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mgt;
+
+statement ok
+INSERT INTO mgt SELECT i, 'w' || (i % 13) FROM range(5000, 10000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mgt;
+
+statement ok
+INSERT INTO mgt SELECT i, 'w' || (i % 13) FROM range(10000, 15000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mgt;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mgt;
+----
+segments
+3
+
+statement ok
+SET GLOBAL statement_timeout = '200ms';
+
+statement ok
+SET statement_timeout = 0;
+
+statement ok
+SET sdb_faults = 'pause_merge_unit';
+
+statement ok
+ALTER TABLE mgt SET (compaction_interval = 10);
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_merge_unit:parked';
+
+statement ok
+SELECT pg_sleep(0.5);
+
+statement ok
+SET sdb_faults = 'pause_merge_unit:release';
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mgt;
+----
+segments
+1
+
+statement ok
+ALTER TABLE mgt SET (compaction_interval = 0);
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+INSERT INTO mgt SELECT i, 'w' || (i % 13) FROM range(15000, 17000) t(i);
+
+statement ok
+SET sdb_faults = 'pause_merge_unit';
+
+connection flush
+statement ok
+SET statement_timeout = 0;
+
+connection flush
+statement async ok
+VACUUM (FLUSH_TABLE) mgt;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_merge_unit:parked';
+
+connection default
+statement ok
+SELECT pg_sleep(0.5);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_merge_unit:release';
+
+wait
+
+connection default
+statement ok
+RESET sdb_faults;
+
+connection default
+statement ok
+SET GLOBAL statement_timeout = 0;
+
+connection default
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mgt;
+----
+segments
+2
+
+connection default
+query
+SELECT count(*) AS docs, count(*) FILTER (WHERE body = 'w3') AS w3 FROM mgt;
+----
+docs	w3
+17000	1308

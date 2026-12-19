@@ -66,8 +66,13 @@ SELECT * FROM vw
 101
 
 # cannot rename a system view
+onlyif duckdb
 statement error Can not comment on System Catalog entries
 ALTER VIEW sqlite_master RENAME TO my_sqlite_master
+
+skipif duckdb
+statement error Can not comment on System Catalog entries
+ALTER VIEW sdb_tables RENAME TO my_sdb_tables
 
 # cannot rename a view that does not exist
 statement error View with name nonexistingview does not exist

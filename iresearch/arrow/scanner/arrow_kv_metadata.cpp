@@ -1,5 +1,6 @@
 #include "iresearch/arrow/table_function/arrow_kv_metadata.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -47,7 +48,9 @@ struct ArrowKvMetadataLocalState : public LocalTableFunctionState {
 void CollectMetadata(const ArrowSchema *schema, std::vector<Value> &path, std::vector<ArrowKvMetadataRow> &rows) {
 	auto field_path =
 	    path.empty() ? Value(LogicalType::LIST(LogicalType::VARCHAR)) : Value::LIST(LogicalType::VARCHAR, path);
-	for (auto &entry : ArrowMetadataRead(schema->metadata)) {
+	auto metadata = ArrowMetadataRead(schema->metadata);
+	irs::containers::ReserveMore(rows, metadata.size());
+	for (auto &entry : metadata) {
 		rows.push_back({field_path, std::move(entry.first), std::move(entry.second)});
 	}
 	// Dictionary values keep the path of the field so their children read as nested fields
@@ -125,9 +128,9 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 
 } // namespace
 
-void RegisterArrowKvMetadata(ExtensionLoader &loader) {
+void RegisterArrowKvMetadata(BuiltinFunctions &loader) {
 	TableFunction function("arrow_kv_metadata", {LogicalType::VARCHAR}, Function, Bind, InitGlobal, InitLocal);
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(function));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(function));
 }
 
 } // namespace ext_arrow

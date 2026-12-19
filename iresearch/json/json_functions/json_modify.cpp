@@ -2,6 +2,7 @@
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -273,6 +274,7 @@ private:
 			    (val.type == JSONValueType::ARRAY && !append)) {
 				return false;
 			}
+			irs::containers::ReserveMore(created, tokens.size() - i - 1);
 			for (idx_t j = i + 1; j < tokens.size(); j++) {
 				created.push_back({true, tokens[j]});
 			}

@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/iceberg_avro_multi_file_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -276,6 +277,7 @@ static MultiFileColumnDefinition CreateManifestPartitionColumn(const std::map<id
                                                                const LogicalType &partition_type) {
 	MultiFileColumnDefinition partition("partition", partition_type);
 	partition.identifier = Value::INTEGER(PARTITION);
+	irs::containers::ReserveMore(partition.children, partition_field_id_to_type.size());
 	for (auto &it : partition_field_id_to_type) {
 		auto partition_field_id = it.first;
 		auto &type = it.second;
@@ -538,6 +540,8 @@ bool IcebergAvroMultiFileReader::Bind(MultiFileOptions &options, MultiFileList &
 	}
 
 	// Populate return_types and names from schema
+	irs::containers::ReserveMore(names, schema.size());
+	irs::containers::ReserveMore(return_types, schema.size());
 	for (auto &col : schema) {
 		return_types.push_back(col.type);
 		names.push_back(Identifier(col.name));
@@ -692,6 +696,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(ClientContext &context, const Mul
 				                                    manifest_file.file.manifest_path);
 			}
 		}
+		irs::containers::ReserveMore(manifest_entries, decoded_entries.size());
 		for (auto &entry : decoded_entries) {
 			manifest_entries.push_back(std::move(entry));
 		}
@@ -726,14 +731,15 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(Client
 		file_info.extended_info = std::make_unique<ExtendedOpenFileInfo>();
 		file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
 		file_info.extended_info->options["force_full_download"] = Value::BOOLEAN(true);
-		file_info.extended_info->options["etag"] = Value("");
-		file_info.extended_info->options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+		file_info.extended_info->etag = std::string();
+		file_info.extended_info->last_modified = timestamp_t(0);
 	} else {
 		auto &manifest_files_scan = scan_info->Cast<IcebergManifestFileScanInfo>();
 		auto &manifest_files = manifest_files_scan.manifest_files;
 		auto &options = manifest_files_scan.options;
 		auto &fs = manifest_files_scan.fs;
 		auto &iceberg_path = manifest_files_scan.iceberg_path;
+		irs::containers::ReserveMore(open_files, manifest_files_scan.manifest_indexes.size());
 		for (auto manifest_idx : manifest_files_scan.manifest_indexes) {
 			auto &manifest = manifest_files[manifest_idx];
 			auto full_path = options.allow_moved_paths
@@ -745,10 +751,10 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(Client
 			file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
 			file_info.extended_info->options["force_full_download"] = Value::BOOLEAN(true);
 			if (manifest.file.manifest_length > 0) {
-				file_info.extended_info->options["file_size"] = Value::UBIGINT(manifest.file.manifest_length);
+				file_info.extended_info->file_size = NumericCast<idx_t>(manifest.file.manifest_length);
 			}
-			file_info.extended_info->options["etag"] = Value("");
-			file_info.extended_info->options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+			file_info.extended_info->etag = std::string();
+			file_info.extended_info->last_modified = timestamp_t(0);
 			file_info.extended_info->options["partition_spec_id"] = Value::INTEGER(manifest.file.partition_spec_id);
 			if (!manifest.file.sequence_number) {
 				throw InvalidConfigurationException("manifest_file.sequence_number is not set");

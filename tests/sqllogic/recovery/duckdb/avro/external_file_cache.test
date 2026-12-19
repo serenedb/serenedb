@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
@@ -35,8 +34,9 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/bigdata.avro') ORDER BY c1 LI
 statement ok
 from read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro');
 
+# the files are read from the test resources, so the cache holds their full paths
 query
 select path, sum(nr_bytes) from sdb_external_file_cache() group by path order by path;
 ----
-data/avro/bigdata.avro	17647257
-data/avro/userdata1.avro	93561
+<slt:ignore>/duckdb/data/avro/bigdata.avro	17647257
+<slt:ignore>/duckdb/data/avro/userdata1.avro	93561

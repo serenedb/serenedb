@@ -14,7 +14,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/http/http_util.hpp"
 
 namespace duckdb {
 class DatabaseInstance;
@@ -42,9 +41,6 @@ public:
 
 	optional_ptr<DatabaseInstance> TryGetDatabase() override {
 		return &db;
-	}
-	HTTPUtil &GetHTTPUtil() override {
-		return HTTPUtil::Get(*TryGetDatabase());
 	}
 
 private:
@@ -80,8 +76,9 @@ public:
 	static bool IsRemote(std::string_view path);
 
 	//! A remote file opens in the external file cache, without asking the store for its metadata when the cache knows
-	//! a fresh version of it
-	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path) override;
+	//! a fresh version of it or [written] names its version
+	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
+	                                    optional_ptr<const WrittenFile> written = nullptr) override;
 	//! With the external file cache enabled, a remote file is uploaded through a writer that keeps the blocks it fills
 	//! in the cache for the file's readers
 	std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override;

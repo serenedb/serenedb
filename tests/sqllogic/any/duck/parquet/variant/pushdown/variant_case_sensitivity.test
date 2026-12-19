@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 
 control substitution on
@@ -22,8 +21,9 @@ SELECT count(*) FROM '${__TEST_DIR__}/variant_case_sensitivity_shredded.parquet'
 ----
 0
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, so the field name is quoted
 query
-SELECT count(*) FROM '${__TEST_DIR__}/variant_case_sensitivity_shredded.parquet' WHERE v.Foo = 3;
+SELECT count(*) FROM '${__TEST_DIR__}/variant_case_sensitivity_shredded.parquet' WHERE v."Foo" = 3;
 ----
 1
 
@@ -35,11 +35,12 @@ WHERE v.foo = 3;
 ----
 0
 
+# as above
 query
 SELECT count(*) FROM (VALUES
 	({'Foo': 3::UINTEGER}::VARIANT)
 ) t(v)
-WHERE v.Foo = 3;
+WHERE v."Foo" = 3;
 ----
 1
 
@@ -98,8 +99,9 @@ SELECT count(*) FROM '${__TEST_DIR__}/variant_case_sensitivity_unshredded.parque
 ----
 0
 
+# as above
 query
-SELECT count(*) FROM '${__TEST_DIR__}/variant_case_sensitivity_unshredded.parquet' WHERE v.Foo = 3;
+SELECT count(*) FROM '${__TEST_DIR__}/variant_case_sensitivity_unshredded.parquet' WHERE v."Foo" = 3;
 ----
 1
 
@@ -111,10 +113,11 @@ WHERE v.foo = 3;
 ----
 0
 
+# as above
 query
 SELECT count(*) FROM (VALUES
 	({'Foo': 3::UINTEGER}::VARIANT)
 ) t(v)
-WHERE v.Foo = 3;
+WHERE v."Foo" = 3;
 ----
 1

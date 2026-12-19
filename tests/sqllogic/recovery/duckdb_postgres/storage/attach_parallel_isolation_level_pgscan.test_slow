@@ -37,7 +37,7 @@ statement ok
 SET pg_pages_per_task=1
 
 statement ok
-SET pg_connection_limit=4
+SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=4)
 
 statement ok
 CALL enable_logging('PostgresQueryLog')

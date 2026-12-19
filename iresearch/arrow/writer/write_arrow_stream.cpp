@@ -6,7 +6,7 @@
 
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 #include "iresearch/arrow/table_function/read_arrow.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
@@ -52,6 +52,7 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 	}
 	std::vector<ArrowFieldMetadata> result;
 	auto &values = StructValue::GetChildren(columns);
+	result.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); i++) {
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
 		const auto column_index = FindCopyColumn(names, column);
@@ -296,7 +297,7 @@ void ArrowWriteFlushBatch(ClientContext &context, FunctionData &bind_data, Globa
 
 } // namespace
 
-void RegisterArrowStreamCopyFunction(ExtensionLoader &loader) {
+void RegisterArrowStreamCopyFunction(BuiltinFunctions &loader) {
 	CopyFunction function("arrows");
 	function.writes_typed_columns = true;
 	function.copy_to_bind = ArrowWriteBind;
@@ -315,11 +316,11 @@ void RegisterArrowStreamCopyFunction(ExtensionLoader &loader) {
 	SetCopyFileCallbacks(function);
 
 	function.extension = "arrows";
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 
 	function.name = "arrow";
 	function.extension = "arrow";
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 }
 
 } // namespace ext_arrow

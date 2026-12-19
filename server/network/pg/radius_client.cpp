@@ -21,22 +21,18 @@
 #include "network/pg/radius_client.h"
 
 #include <absl/base/internal/endian.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
 
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <iresearch/network/await.hpp>
+#include <iresearch/network/stream.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/pg/scram.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/log.hpp>
-#include <memory>
 #include <string>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/coro.hpp>
-
-#include "network/asio_awaitable.h"
-#include "network/credentials.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -63,28 +59,14 @@ constexpr char kZeros[kVector] = {};
 using Digest = std::array<uint8_t, kVector>;
 
 Digest Md5(std::string_view first, std::string_view second) {
-  Digest digest;
-  EVP_MD_CTX* context = EVP_MD_CTX_new();
-  absl::Cleanup release = [&] { EVP_MD_CTX_free(context); };
-  EVP_DigestInit_ex(context, EVP_md5(), nullptr);
-  EVP_DigestUpdate(context, first.data(), first.size());
-  EVP_DigestUpdate(context, second.data(), second.size());
-  EVP_DigestFinal_ex(context, digest.data(), nullptr);
-  return digest;
-}
-
-Digest HmacMd5(std::string_view key, std::string_view data) {
-  Digest digest;
-  HMAC(EVP_md5(), key.data(), static_cast<int>(key.size()),
-       reinterpret_cast<const uint8_t*>(data.data()), data.size(),
-       digest.data(), nullptr);
-  return digest;
+  irs::Md5 hash;
+  hash.Update(first);
+  hash.Update(second);
+  return hash.Finish();
 }
 
 bool Matches(std::string_view received, const Digest& expected) {
-  return ConstantTimeEqual(
-    {reinterpret_cast<const uint8_t*>(received.data()), received.size()},
-    expected);
+  return irs::pg::ConstantTimeEqual(irs::AsBytes(received), expected);
 }
 
 void AddAttribute(std::string& packet, uint8_t type, std::string_view value) {
@@ -126,7 +108,7 @@ std::string Request(const Digest& authenticator, std::string_view secret,
   }
   absl::big_endian::Store16(packet.data() + 2,
                             static_cast<uint16_t>(packet.size()));
-  const auto mac = HmacMd5(secret, packet);
+  const auto mac = irs::HmacMd5(irs::AsBytes(secret), packet);
   std::memcpy(packet.data() + kHeader + 2, mac.data(), mac.size());
   return packet;
 }
@@ -183,7 +165,8 @@ Reply Check(std::string_view response, std::string_view request,
     return Reply::Ignore;
   }
   signed_part.replace(mac, kVector, kZeros, kVector);
-  if (!Matches(response.substr(mac, kVector), HmacMd5(secret, signed_part))) {
+  if (!Matches(response.substr(mac, kVector),
+               irs::HmacMd5(irs::AsBytes(secret), signed_part))) {
     SDB_INFO(GENERAL, "RADIUS response from ", server,
              " has incorrect Message-Authenticator");
     return Reply::Ignore;
@@ -200,95 +183,77 @@ Reply Check(std::string_view response, std::string_view request,
   }
 }
 
-struct Channel {
-  explicit Channel(asio_ns::io_context& io) : socket{io} {}
-
-  asio_ns::ip::udp::socket socket;
-  bool timed_out = false;
-};
-
 enum class Outcome : uint8_t {
   Accept,
   Reject,
   Error,
 };
 
-yaclib::Task<Outcome> Transact(asio_ns::io_context& io, std::string_view server,
-                               uint16_t port, std::string_view secret,
-                               std::string_view identifier,
-                               std::string_view user,
-                               std::string_view password) {
+Outcome Transact(irs::network::IoExecutor& io, std::string_view server,
+                 uint16_t port, std::string_view secret,
+                 std::string_view identifier, std::string_view user,
+                 std::string_view password) {
   if (identifier.size() > kMaxValue) {
     SDB_INFO(GENERAL, "RADIUS identifier must not exceed ", kMaxValue,
              " bytes");
-    co_return Outcome::Error;
+    return Outcome::Error;
   }
-  asio_ns::ip::udp::resolver resolver{io};
-  const auto [resolve_ec, endpoints] =
-    co_await Async<asio_ns::ip::udp::resolver::results_type>([&](
-                                                               auto&& handler) {
-      resolver.async_resolve(server, absl::StrCat(port),
-                             std::forward<decltype(handler)>(handler));
-    }).NoThrow();
+  asio_ns::ip::udp::resolver resolver{io.Context()};
+  asio_ns::error_code resolve_ec;
+  asio_ns::ip::udp::resolver::results_type endpoints;
+  {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    endpoints = resolver.resolve(server, absl::StrCat(port), resolve_ec);
+  }
   if (resolve_ec || endpoints.empty()) {
     SDB_INFO(GENERAL, "could not translate RADIUS server name \"", server,
              "\" to address: ", resolve_ec.message());
-    co_return Outcome::Error;
+    return Outcome::Error;
   }
   const auto target = endpoints.begin()->endpoint();
   Digest authenticator;
-  if (!RandomBytes(authenticator)) {
+  if (!irs::pg::RandomBytes(authenticator)) {
     SDB_INFO(GENERAL, "could not generate random encryption vector");
-    co_return Outcome::Error;
+    return Outcome::Error;
   }
   const auto request =
     Request(authenticator, secret, identifier, user, password);
-  auto channel = std::make_shared<Channel>(io);
-  asio_ns::steady_timer timer{io};
-  absl::Cleanup stop = [&] {
-    timer.cancel();
-    asio_ns::error_code ignored;
-    channel->socket.close(ignored);
-  };
+  asio_ns::ip::udp::socket socket{io.Context()};
   asio_ns::error_code open_ec;
-  channel->socket.open(target.protocol(), open_ec);
+  socket.open(target.protocol(), open_ec);
   if (open_ec) {
     SDB_INFO(GENERAL, "could not create RADIUS socket: ", open_ec.message());
-    co_return Outcome::Error;
+    return Outcome::Error;
   }
-  const auto [send_ec, sent] =
-    co_await Async<size_t>([&](auto&& handler) {
-      channel->socket.async_send_to(asio_ns::buffer(request), target,
-                                    std::forward<decltype(handler)>(handler));
-    }).NoThrow();
+  asio_ns::error_code send_ec;
+  socket.send_to(asio_ns::buffer(request), target, 0, send_ec);
   if (send_ec) {
     SDB_INFO(GENERAL, "could not send RADIUS packet: ", send_ec.message());
-    co_return Outcome::Error;
+    return Outcome::Error;
   }
-  timer.expires_after(kTimeout);
-  timer.async_wait([channel](const asio_ns::error_code& ec) {
-    if (!ec) {
-      channel->timed_out = true;
-      asio_ns::error_code ignored;
-      channel->socket.close(ignored);
-    }
-  });
+  const auto deadline = irs::network::Clock::now() + kTimeout;
   std::array<char, kMaxPacket> buffer;
   for (;;) {
     asio_ns::ip::udp::endpoint sender;
-    const auto [read_ec, read] = co_await Async<size_t>([&](auto&& handler) {
-                                   channel->socket.async_receive_from(
-                                     asio_ns::buffer(buffer), sender,
-                                     std::forward<decltype(handler)>(handler));
-                                 }).NoThrow();
-    if (read_ec) {
-      if (channel->timed_out) {
+    const auto waited = irs::network::AwaitIo(
+      socket.get_executor(),
+      [&](auto&& handler) {
+        socket.async_receive_from(asio_ns::buffer(buffer), sender,
+                                  std::forward<decltype(handler)>(handler));
+      },
+      [&] {
+        asio_ns::error_code ignored;
+        socket.cancel(ignored);
+      },
+      deadline);
+    if (waited.ec) {
+      if (waited.timed_out) {
         SDB_INFO(GENERAL, "timeout waiting for RADIUS response from ", server);
       } else {
         SDB_INFO(GENERAL,
-                 "could not read RADIUS response: ", read_ec.message());
+                 "could not read RADIUS response: ", waited.ec.message());
       }
-      co_return Outcome::Error;
+      return Outcome::Error;
     }
     if (sender != target) {
       SDB_INFO(GENERAL, "RADIUS response from ", server,
@@ -296,11 +261,12 @@ yaclib::Task<Outcome> Transact(asio_ns::io_context& io, std::string_view server,
                sender.address().to_string(), " port ", sender.port());
       continue;
     }
-    switch (Check({buffer.data(), read}, request, secret, server, user)) {
+    switch (
+      Check({buffer.data(), waited.bytes}, request, secret, server, user)) {
       case Reply::Accept:
-        co_return Outcome::Accept;
+        return Outcome::Accept;
       case Reply::Reject:
-        co_return Outcome::Reject;
+        return Outcome::Reject;
       case Reply::Ignore:
         break;
     }
@@ -309,36 +275,35 @@ yaclib::Task<Outcome> Transact(asio_ns::io_context& io, std::string_view server,
 
 }  // namespace
 
-yaclib::Task<bool> RadiusLogin(asio_ns::io_context& io,
-                               const hba::RadiusOptions& options,
-                               std::string_view user,
-                               std::string_view password) {
+bool RadiusLogin(irs::network::IoExecutor& io,
+                 const hba::RadiusOptions& options, std::string_view user,
+                 std::string_view password) {
   if (password.size() > kMaxPassword) {
     SDB_INFO(GENERAL,
              "RADIUS authentication does not support passwords longer than ",
              kMaxPassword, " characters");
-    co_return false;
+    return false;
   }
   if (user.size() > kMaxValue) {
     SDB_INFO(GENERAL, "RADIUS user name must not exceed ", kMaxValue, " bytes");
-    co_return false;
+    return false;
   }
   const auto pick = [](const auto& list, size_t i) -> const auto& {
     return list[list.size() == 1 ? 0 : i];
   };
   for (size_t i = 0; i < options.servers.size(); ++i) {
-    const auto outcome = co_await Transact(
-      io, options.servers[i],
-      options.ports.empty() ? kDefaultPort : pick(options.ports, i),
-      pick(options.secrets, i),
-      options.identifiers.empty() ? kDefaultIdentifier
-                                  : pick(options.identifiers, i),
-      user, password);
+    const auto outcome =
+      Transact(io, options.servers[i],
+               options.ports.empty() ? kDefaultPort : pick(options.ports, i),
+               pick(options.secrets, i),
+               options.identifiers.empty() ? kDefaultIdentifier
+                                           : pick(options.identifiers, i),
+               user, password);
     if (outcome != Outcome::Error) {
-      co_return outcome == Outcome::Accept;
+      return outcome == Outcome::Accept;
     }
   }
-  co_return false;
+  return false;
 }
 
 }  // namespace sdb::network::pg

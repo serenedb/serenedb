@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -32,9 +31,10 @@ SELECT COUNT(*) > 0 FROM parquet_schema('${__TEST_DIR__}/${type}_variant.parquet
 t
 
 # Parquet can't shred on these types, so this field is never fully shredded
+# serened sends a VARIANT to the client as JSON
 query
 select stats(obj.field1) from '${__TEST_DIR__}/${type}_variant.parquet' limit 1;
 ----
-(t,t,INCONSISTENT)
+{"has_no_null":true,"has_null":true,"shredding_state":"INCONSISTENT"}
 
 endloop

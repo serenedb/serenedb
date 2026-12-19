@@ -21,9 +21,11 @@
 #pragma once
 
 #include <algorithm>
+#include <compare>
 #include <limits>
 #include <span>
 
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
 
 namespace irs {
@@ -38,36 +40,39 @@ struct ScatterScratch {
     uint32_t id;
   };
 
-  explicit ScatterScratch(IResourceManager& rm)
-    : blocks{ManagedTypedAllocator<duckdb::AllocatedData>{rm}},
-      cursors{ManagedTypedAllocator<uint32_t>{rm}},
-      bounds{ManagedTypedAllocator<uint32_t>{rm}},
-      ranked{ManagedTypedAllocator<RankedTerm>{rm}},
-      ranked_alt{ManagedTypedAllocator<RankedTerm>{rm}},
-      radix_counts{ManagedTypedAllocator<uint32_t>{rm}},
-      docs{ManagedTypedAllocator<uint32_t*>{rm}},
-      pos{ManagedTypedAllocator<uint32_t*>{rm}},
-      offs_start{ManagedTypedAllocator<uint32_t*>{rm}},
-      offs_end{ManagedTypedAllocator<uint32_t*>{rm}} {}
+  struct Occurrence {
+    uint32_t doc;
+    uint32_t pos;
+    uint32_t offs_start;
+    uint32_t offs_end;
 
-  ManagedVector<duckdb::AllocatedData> blocks;
-  ManagedVector<uint32_t> cursors;
-  ManagedVector<uint32_t> bounds;
-  ManagedVector<RankedTerm> ranked;
-  ManagedVector<RankedTerm> ranked_alt;
-  ManagedVector<uint32_t> radix_counts;
-  ManagedVector<uint32_t*> docs;
-  ManagedVector<uint32_t*> pos;
-  ManagedVector<uint32_t*> offs_start;
-  ManagedVector<uint32_t*> offs_end;
+    auto operator<=>(const Occurrence&) const = default;
+  };
+
+  std::vector<uint32_t> doc_keys;
+  std::vector<uint32_t> doc_keys_alt;
+  std::vector<uint64_t> doc_pos;
+  std::vector<uint64_t> doc_pos_alt;
+  std::vector<Occurrence> occurrences;
+  std::vector<Occurrence> occurrences_alt;
+  std::vector<duckdb::AllocatedData> blocks;
+  std::vector<uint32_t> cursors;
+  std::vector<uint32_t> bounds;
+  std::vector<RankedTerm> ranked;
+  std::vector<RankedTerm> ranked_alt;
+  std::vector<uint32_t> radix_counts;
+  std::vector<uint32_t*> docs;
+  std::vector<uint32_t*> pos;
+  std::vector<uint32_t*> offs_start;
+  std::vector<uint32_t*> offs_end;
 };
 
 class ScatteredField : util::Noncopyable {
  public:
-  ScatteredField(InverterMemory& mem, ScatterScratch& scratch) noexcept
-    : _mem{&mem}, _s{&scratch} {}
+  ScatteredField(duckdb::Allocator& allocator, ScatterScratch& scratch) noexcept
+    : _allocator{&allocator}, _s{&scratch} {}
 
-  void Reset(const FieldInverter& field);
+  void Reset(const FieldInverter& field, const DocOrder& order = {});
 
   const FieldInverter& Field() const noexcept { return *_field; }
   size_t TermCount() const noexcept { return _s->ranked.size(); }
@@ -114,9 +119,11 @@ class ScatteredField : util::Noncopyable {
   void RekeyPastSharedPrefix(std::span<const duckdb::string_t> entries,
                              uint64_t min_key, uint64_t max_key);
   uint64_t PrefixSums();
-  uint32_t** AssignBlocks(ManagedVector<uint32_t*>& col, size_t nblocks,
+  uint32_t** AssignBlocks(std::vector<uint32_t*>& col, size_t nblocks,
                           size_t& next);
   void RadixSortByKey();
+  template<TokenLayout kLayout>
+  void RemapLogDocs(const DocOrder& order);
 
   template<bool kRefs, typename Log>
   void Scatter(const Log& log, uint64_t nocc);
@@ -126,11 +133,13 @@ class ScatteredField : util::Noncopyable {
                     doc_id_t doc, uint32_t** docs, uint32_t** positions,
                     uint32_t** offs_start, uint32_t** offs_end);
 
-  InverterMemory* _mem;
+  duckdb::Allocator* _allocator;
   ScatterScratch* _s;
   const FieldInverter* _field = nullptr;
   uint64_t _term_bytes = 0;
   uint32_t _width = kNoWidth;
 };
+
+uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept;
 
 }  // namespace irs

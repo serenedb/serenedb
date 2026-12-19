@@ -39,15 +39,15 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iresearch/parser/parsed_data/extra_drop_info.hpp>
-#include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/parser/statement/discard_statement.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
-#include <iresearch/planner/operator/logical_drop.hpp>
+#include <iresearch/planner/operator/logical_discard.hpp>
 #include <iresearch/planner/operator/logical_execute.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -158,12 +158,7 @@ void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname) {
 namespace sdb {
 namespace {
 
-template<typename T>
-T GetEnumValue(std::string_view value) noexcept {
-  const auto r = magic_enum::enum_cast<T>(value, magic_enum::case_insensitive);
-  SDB_ASSERT(r, "enum value is not validated");
-  return *r;
-}
+std::atomic<uint64_t> gGlobalSettingsEpoch{0};
 
 std::string RoleName(const duckdb::SecuritySnapshot& roles, duckdb::idx_t role,
                      std::string_view fallback) {
@@ -266,6 +261,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
 }
 
 ConnectionContext::~ConnectionContext() {
+  SDB_ASSERT(!irs::network::IoThreadPool::OnIoThread());
   _commit_pass.reset();
   if (!duckdb::Exception::UncaughtException()) {
     try {
@@ -277,7 +273,6 @@ ConnectionContext::~ConnectionContext() {
     }
   }
   ConsumeNotices([](auto&) {});
-  backup::BackupSession::Instance().AbortIfOwnedBy(this);
   pg::ProgressRegistry::Instance().CollectTransactions(*_progress);
   ReleaseSnapshot();
   catalog::Transactions::Get().Leave(_slot);
@@ -332,19 +327,6 @@ void ConnectionContext::PreventInTransactionBlock(
   }
 }
 
-int8_t ConnectionContext::GetExtraFloatDigits() const {
-  duckdb::Value value;
-  auto ok = TryGetCurrentSetting("extra_float_digits", value);
-  SDB_ASSERT(ok);
-  return static_cast<int8_t>(value.GetValue<int32_t>());
-}
-
-ByteaOutput ConnectionContext::GetByteaOutput() {
-  auto value = Get("bytea_output");
-  SDB_ASSERT(value);
-  return GetEnumValue<ByteaOutput>(*value);
-}
-
 std::string ConnectionContext::GetTimeZone() const {
   duckdb::Value value;
   auto ok = TryGetCurrentSetting("TimeZone", value);
@@ -370,9 +352,7 @@ void ConnectionContext::SetSetting(std::string_view key, std::string value) {
   }
   config.user_settings.SetUserSetting(setting_index.GetIndex(),
                                       duckdb::Value{std::move(value)});
-  duckdb::ExtensionOption ext;
-  if (option ? option->rebind
-             : db_config.TryGetExtensionOption(setting, ext) && ext.rebind) {
+  if (option->rebind) {
     BumpBindingGeneration();
   }
 }
@@ -472,7 +452,21 @@ void ConnectionContext::RestoreValue(std::string_view key,
     duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
     auto setting_index = db_config.TryGetSettingIndex(setting, option);
     if (option) {
-      if (is_reset) {
+      if (const auto* desc = FindVariable(key)) {
+        if (is_reset) {
+          if (desc->reset_callback) {
+            desc->reset_callback(*this, duckdb::SetScope::SESSION);
+          }
+          config.user_settings.ClearSetting(setting_index.GetIndex());
+        } else {
+          auto typed = value.CastAs(*this, duckdb::LogicalType{desc->type});
+          if (desc->set_callback) {
+            desc->set_callback(*this, duckdb::SetScope::SESSION, typed);
+          }
+          config.user_settings.SetUserSetting(setting_index.GetIndex(),
+                                              std::move(typed));
+        }
+      } else if (is_reset) {
         if (option->reset_local) {
           option->reset_local(*this);
         } else if (setting_index.IsValid()) {
@@ -492,33 +486,9 @@ void ConnectionContext::RestoreValue(std::string_view key,
       }
       return;
     }
-    duckdb::ExtensionOption ext;
-    if (!db_config.TryGetExtensionOption(setting, ext)) {
-      if (duckdb::Settings::IsValidCustomName(key)) {
-        config.custom_settings[key] =
-          is_reset ? duckdb::Value{std::string{}} : std::move(value);
-      }
-      return;
-    }
-    if (is_reset) {
-      if (ext.reset_function) {
-        ext.reset_function(*this, duckdb::SetScope::SESSION);
-      }
-      if (ext.setting_index.IsValid()) {
-        config.user_settings.ClearSetting(ext.setting_index.GetIndex());
-      }
-    } else {
-      auto typed = value.CastAs(*this, ext.type);
-      if (ext.set_function) {
-        ext.set_function(*this, duckdb::SetScope::SESSION, typed);
-      }
-      if (ext.setting_index.IsValid()) {
-        config.user_settings.SetUserSetting(ext.setting_index.GetIndex(),
-                                            std::move(typed));
-      }
-    }
-    if (ext.rebind) {
-      BumpBindingGeneration();
+    if (duckdb::Settings::IsValidCustomName(key)) {
+      config.custom_settings[key] =
+        is_reset ? duckdb::Value{std::string{}} : std::move(value);
     }
   } catch (const std::exception& e) {
     WarnUser(absl::StrCat("could not restore setting \"", key,
@@ -588,10 +558,15 @@ bool ConnectionContext::EmitWarning(const char* message,
   return true;
 }
 
+uint64_t ConnectionContext::GlobalSettingsEpoch() noexcept {
+  return gGlobalSettingsEpoch.load(std::memory_order_acquire);
+}
+
 void ConnectionContext::OnSettingChange(const std::string& name,
                                         duckdb::SetScope scope,
                                         const duckdb::Value& previous) {
   if (scope == duckdb::SetScope::GLOBAL) {
+    gGlobalSettingsEpoch.fetch_add(1, std::memory_order_acq_rel);
     return;
   }
   MarkSettingsChanged();
@@ -730,12 +705,6 @@ void ConnectionContext::OnTransactionRollback(duckdb::MetaTransaction&) {
 void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan) {
   connector::FilterPartialIndexScans(*this, plan);
-  const auto discard_all = [](const duckdb::DropInfo& info) {
-    return info.type == duckdb::CatalogType::PREPARED_STATEMENT &&
-           info.extra_drop_info &&
-           info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target ==
-             duckdb::DiscardTarget::ALL;
-  };
   auto* root = &plan;
   if ((plan.type == duckdb::LogicalOperatorType::LOGICAL_PREPARE ||
        plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) &&
@@ -752,16 +721,19 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
         *this,
         root->Cast<duckdb::LogicalCreate>().info->GetQualifiedName().Name());
       break;
-    case duckdb::LogicalOperatorType::LOGICAL_DROP:
-      if (discard_all(*root->Cast<duckdb::LogicalDrop>().info)) {
+    case duckdb::LogicalOperatorType::LOGICAL_DISCARD:
+      if (root->Cast<duckdb::LogicalDiscard>().target ==
+          duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_EXECUTE: {
       const auto& unbound =
         root->Cast<duckdb::LogicalExecute>().prepared->unbound_statement;
-      if (unbound && unbound->type == duckdb::StatementType::DROP_STATEMENT &&
-          discard_all(*unbound->Cast<duckdb::DropStatement>().info)) {
+      if (unbound &&
+          unbound->type == duckdb::StatementType::DISCARD_STATEMENT &&
+          unbound->Cast<duckdb::DiscardStatement>().target ==
+            duckdb::DiscardTarget::ALL) {
         PreventInTransactionBlock("DISCARD ALL");
       }
       break;
@@ -819,7 +791,7 @@ void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {
 
 SystemConnection::SystemConnection(const SystemSession& session,
                                    const NoticeTarget& notices)
-  : conn{MakeConnection(irs::DuckDBEngine::Instance().instance(),
+  : conn{MakeConnection(irs::Runtime::Get().Db(),
                         {.user = session.user,
                          .system_user = session.system_user,
                          .role = session.role,

@@ -511,6 +511,7 @@ IcebergManifestStore::~IcebergManifestStore() {
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>> IcebergManifestStore::TransactionDataManifests() const {
 	std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
+	result.reserve(transaction_data_manifests.size());
 	for (const auto &manifest : transaction_data_manifests) {
 		result.push_back(manifest);
 	}
@@ -519,6 +520,7 @@ std::vector<std::reference_wrapper<const IcebergManifestListEntry>> IcebergManif
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>> IcebergManifestStore::TransactionDeleteManifests() const {
 	std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
+	result.reserve(transaction_delete_manifests.size());
 	for (const auto &manifest : transaction_delete_manifests) {
 		result.push_back(manifest);
 	}

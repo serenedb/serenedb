@@ -37,6 +37,7 @@
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/bitset_build.hpp>
 #include <iresearch/search/detail/enc_buf.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -46,7 +47,6 @@
 #include <iresearch/search/queries/posting_heads.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <string>
 #include <string_view>
@@ -57,6 +57,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
+#include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "store/simulated_object_store.hpp"
 #include "tests_param.hpp"
@@ -65,9 +66,7 @@
 
 namespace {
 
-duckdb::DatabaseInstance& Db() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
   cache.SetEnabled(false);
@@ -1022,8 +1021,11 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   const tests::IndexDir merged{Db(), TestEnv::MemoryRoot()};
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{}};
   merger.Reset(reader);
-  ASSERT_NE(nullptr,
-            merger.Flush(irs::NextSegmentId(merged.SegmentIds())).segment);
+  const tests::merge::MergeSession session{1};
+  const auto flushed =
+    merger.Flush(session.Context(), irs::NextSegmentId(merged.SegmentIds()));
+  ASSERT_TRUE(flushed);
+  ASSERT_NE(nullptr, flushed->segment);
   EXPECT_LT(store.Requests().get, blocks / 3);
 }
 

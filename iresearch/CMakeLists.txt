@@ -37,7 +37,6 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
-        ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include
         ${CMAKE_SOURCE_DIR}/third_party/pcg
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
         ${CMAKE_SOURCE_DIR}/third_party/ska_sort
@@ -61,6 +60,7 @@ target_link_libraries(
         FastFloat::fast_float
         fmt::fmt
         lz4_static
+        OpenSSL::Crypto
         re2::re2
         simdjson
         simdutf
@@ -80,6 +80,11 @@ add_subdirectory(index)
 add_subdirectory(search)
 add_subdirectory(store)
 add_subdirectory(utils)
+add_subdirectory(network)
+add_subdirectory(http)
+add_subdirectory(pg)
+add_subdirectory(cloud)
+add_subdirectory(runtime)
 
 target_include_directories(
     iresearch
@@ -159,7 +164,6 @@ add_library(
     $<TARGET_OBJECTS:duckdb_utf8proc>
     $<TARGET_OBJECTS:duckdb_fastpforlib>
     $<TARGET_OBJECTS:duckdb_skiplistlib>
-    $<TARGET_OBJECTS:duckdb_mbedtls>
 )
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)
 unset(ALL_OBJECT_FILES)
@@ -202,7 +206,6 @@ list(
     autocomplete
     icu
     inet
-    azure
     spatial
     markdown
     clickhouse_scanner
@@ -216,7 +219,6 @@ add_subdirectory(database_connector)
 add_subdirectory(postgres)
 add_subdirectory(autocomplete)
 add_subdirectory(inet)
-add_subdirectory(azure)
 add_subdirectory(spatial)
 add_subdirectory(markdown)
 add_subdirectory(clickhouse)
@@ -228,5 +230,5 @@ target_link_libraries(duckdb_static PUBLIC ${extensions})
 target_link_libraries(
     iresearch
     PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static faiss s2
-    PRIVATE stemmer-static
+    PRIVATE stemmer-static llhttp
 )

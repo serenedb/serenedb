@@ -49,7 +49,8 @@
 #include <iresearch/parser/parsed_data/create_role_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -96,7 +97,8 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
   std::vector<std::pair<duckdb::idx_t, size_t>> remote;
   size_t hidden = 0;
   const auto current = DefaultSereneDBCatalog(context);
-  const auto local = current ? current->GetAttached().oid : pg::kInvalidOid;
+  const auto local =
+    current ? current->GetAttached().oid : irs::pg::kInvalidOid;
   pg::VisitRoleReferences(
     context, role.oid, duckdb::Role(context),
     [&](const pg::RoleReference& reference,
@@ -105,7 +107,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
         ++hidden;
         return;
       }
-      if (reference.dbid != pg::kInvalidOid && reference.dbid != local) {
+      if (reference.dbid != irs::pg::kInvalidOid && reference.dbid != local) {
         if (remote.empty() || remote.back().first != reference.dbid) {
           remote.emplace_back(reference.dbid, 0);
         }
@@ -131,6 +133,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
       });
   const auto databases =
     SereneDBDatabases(duckdb::DatabaseManager::Get(context));
+  irs::containers::ReserveMore(lines, remote.size());
   for (const auto& [dbid, count] : remote) {
     const auto database = absl::c_find_if(
       databases, [&](const auto& db) { return db->oid == dbid; });
@@ -404,7 +407,6 @@ void ClusterCatalog::Initialize(bool load_builtin) {
   }
   duckdb::BuiltinFunctions builtin{data, *this};
   builtin.Initialize();
-  duckdb::FunctionList::RegisterFunctions(*this, data);
 }
 
 EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {
@@ -470,6 +472,7 @@ void ClusterCatalog::Bootstrap(duckdb::ClientContext& context,
     info.SetName(name);
     info.oid = predefined.oid;
     info.options = predefined.options;
+    irs::containers::ReserveMore(info.member_of, predefined.member_of.size());
     for (const auto role : predefined.member_of) {
       info.member_of.push_back({.role = role, .grantor = pg::kRootUser});
     }
@@ -1231,9 +1234,7 @@ ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db) {
   return duckdb::Catalog::GetSystemCatalog(db).Cast<ClusterCatalog>();
 }
 
-ClusterCatalog& ClusterOf() {
-  return ClusterOf(irs::DuckDBEngine::Instance().instance());
-}
+ClusterCatalog& ClusterOf() { return ClusterOf(irs::Runtime::Get().Db()); }
 
 std::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
   duckdb::ClientContext* context) {

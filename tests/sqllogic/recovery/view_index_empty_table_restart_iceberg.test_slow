@@ -43,8 +43,13 @@ count
 0
 
 connection after_crash
+statement ok
+REINDEX INDEX vetr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vetr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vetr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -61,8 +66,13 @@ statement count 2
 INSERT INTO vetr.${__DATABASE__}.t VALUES (1, 'pudge goes mid'), (2, 'arrives before the restart');
 
 connection after_crash
+statement ok
+REINDEX INDEX vetr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vetr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vetr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -103,8 +113,13 @@ statement count 2
 DELETE FROM vetr.${__DATABASE__}.t;
 
 connection after_second_crash
+statement ok
+REINDEX INDEX vetr_idx;
+
+
+connection after_second_crash
 query
-SELECT * FROM sdb_reindex('vetr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vetr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	0
@@ -132,8 +147,13 @@ count
 0
 
 connection after_third_crash
+statement ok
+REINDEX INDEX vetr_idx;
+
+
+connection after_third_crash
 query
-SELECT * FROM sdb_reindex('vetr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vetr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -143,8 +163,13 @@ statement count 1
 INSERT INTO vetr.${__DATABASE__}.t VALUES (3, 'lands after the restart');
 
 connection after_third_crash
+statement ok
+REINDEX INDEX vetr_idx;
+
+
+connection after_third_crash
 query
-SELECT * FROM sdb_reindex('vetr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vetr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

@@ -33,6 +33,7 @@
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
 #include "iresearch/utils/byte_set.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -46,7 +47,9 @@ class SuffixFilter {
  public:
   SuffixFilter(std::span<const bstring> required,
                std::span<const RegexpAcceptor::ExemptKey> exempt)
-    : _required{required}, _exempt{exempt} {
+    : _required{required},
+      _exempt{exempt},
+      _kept_depth{exempt.empty() ? 0 : kNoStatus} {
     SDB_ASSERT(!required.empty());
     SDB_ASSERT(required.size() <= std::numeric_limits<uint8_t>::max());
     _words.reserve(required.size());
@@ -64,9 +67,42 @@ class SuffixFilter {
     }
   }
 
-  IRS_NO_INLINE bool Rejects(BlockCursor& cursor, size_t prefix) {
+  void Restart() noexcept {
+    if (!_exempt.empty()) {
+      _exempt_depth = kNoStatus;
+      _kept_depth = kNoStatus;
+    }
+  }
+
+  IRS_FORCE_INLINE bool Rejects(BlockCursor& cursor, size_t prefix, size_t lcp,
+                                bool& defers) {
+    if (lcp >= _exempt_depth) {
+      return false;
+    }
+    return Check(cursor, prefix, lcp, defers);
+  }
+
+  IRS_FORCE_INLINE uint32_t SkipRejected(BlockCursor& cursor, size_t prefix) {
+    if (cursor.View().fixed) {
+      return kNoSkip;
+    }
+    return irs::Resolve(!_exempt.empty(), [&]<bool HasExempt> IRS_FORCE_INLINE {
+      if constexpr (HasExempt) {
+        return SkipKept(cursor, prefix);
+      } else {
+        return SkipRun<false>(cursor, prefix);
+      }
+    });
+  }
+
+ private:
+  IRS_NO_INLINE bool Check(BlockCursor& cursor, size_t prefix, size_t lcp,
+                           bool& defers) {
+    SDB_ASSERT(defers == (_exempt_depth == kNoStatus));
     if (const auto* pending = cursor.Pending()) {
       SDB_ASSERT(pending->lcp >= prefix);
+      SDB_ASSERT(pending->lcp == lcp);
+      SDB_ASSERT(_exempt_depth == kNoStatus);
       const auto* fsst = SuffixCodes(cursor);
       const auto* codes = pending->restart ? nullptr : fsst;
       auto match =
@@ -77,25 +113,43 @@ class SuffixFilter {
                   Header{.lcp = pending->lcp, .len = pending->size}, prefix);
       }
       if (match == Match::Some) {
+        if (lcp < _kept_depth) {
+          _kept_depth = kNoStatus;
+        }
         return false;
       }
-      if (match == Match::None && _exempt.empty()) {
+      if (lcp >= _kept_depth) {
         return true;
       }
     }
     cursor.Materialize();
     const auto key = cursor.Key().substr(prefix);
-    return !EndsWithRequired(key) && !Exempt(key);
+    if (lcp >= _kept_depth) {
+      return !EndsWithRequired(key);
+    }
+    const bool exempt = Track(key, prefix);
+    defers = _exempt_depth == kNoStatus;
+    return !exempt && !EndsWithRequired(key);
   }
 
-  IRS_FORCE_INLINE uint32_t SkipRejected(BlockCursor& cursor, size_t prefix) {
-    if (!_exempt.empty() || cursor.View().fixed) {
+  IRS_NO_INLINE uint32_t SkipKept(BlockCursor& cursor, size_t prefix) {
+    if (_kept_depth == kNoStatus) {
       return kNoSkip;
     }
+    return SkipRun<true>(cursor, prefix);
+  }
+
+  template<bool HasExempt>
+  IRS_FORCE_INLINE uint32_t SkipRun(BlockCursor& cursor, size_t prefix) {
     const auto* fsst = SuffixCodes(cursor);
     return cursor.SkipWhile([&](const byte_type* data, Header header,
                                 bool restart, uint32_t entry) IRS_FORCE_INLINE {
       SDB_ASSERT(header.lcp >= prefix);
+      if constexpr (HasExempt) {
+        if (header.lcp < _kept_depth) {
+          return false;
+        }
+      }
       const auto* codes = restart ? nullptr : fsst;
       auto match = Classify(data, header.len, codes, header.lcp <= prefix);
       if (match == Match::Unknown) [[unlikely]] {
@@ -106,7 +160,6 @@ class SuffixFilter {
     });
   }
 
- private:
   struct Tail {
     uint64_t bytes;
     size_t size;
@@ -257,19 +310,39 @@ class SuffixFilter {
     return false;
   }
 
-  bool Exempt(bytes_view key) const noexcept {
-    const auto it = absl::c_upper_bound(
+  bool Track(bytes_view key, size_t prefix) noexcept {
+    _exempt_depth = kNoStatus;
+    _kept_depth = kNoStatus;
+    const auto next = absl::c_upper_bound(
       _exempt, key,
       [](bytes_view lhs, const RegexpAcceptor::ExemptKey& rhs) noexcept {
         return lhs < bytes_view{rhs.key};
       });
-    if (it == _exempt.begin()) {
-      return false;
+    size_t depth = 0;
+    if (next != _exempt.begin()) {
+      const auto& before = *std::prev(next);
+      const bytes_view exempt{before.key};
+      const size_t common = CommonPrefixLength(key, exempt);
+      if (common == exempt.size() && (before.prefix || common == key.size())) {
+        if (before.prefix) {
+          _exempt_depth = static_cast<uint32_t>(prefix + common);
+        }
+        return true;
+      }
+      depth = common + 1;
     }
-    const auto& exempt = *std::prev(it);
-    return exempt.prefix ? key.starts_with(bytes_view{exempt.key})
-                         : key == bytes_view{exempt.key};
+    if (next != _exempt.end()) {
+      const size_t common = CommonPrefixLength(key, bytes_view{next->key});
+      if (common == key.size()) {
+        return false;
+      }
+      depth = std::max(depth, common + 1);
+    }
+    _kept_depth = static_cast<uint32_t>(prefix + depth);
+    return false;
   }
+
+  static constexpr uint32_t kNoStatus = std::numeric_limits<uint32_t>::max();
 
   std::span<const bstring> _required;
   std::span<const RegexpAcceptor::ExemptKey> _exempt;
@@ -279,6 +352,8 @@ class SuffixFilter {
   KeyBuffer _decoded;
   KeyBuffer _tail;
   size_t _longest = 0;
+  uint32_t _exempt_depth = kNoStatus;
+  uint32_t _kept_depth = kNoStatus;
   bool _coded = false;
 };
 
@@ -824,19 +899,26 @@ class KeyFilter {
     } else if (infix.size() >= kMinInfix && infix.size() <= kMaxInfix) {
       _filter.emplace<InfixFilter>(infix);
     }
+    _defers = Active();
   }
 
   bool Active() const noexcept {
     return !std::holds_alternative<std::monostate>(_filter);
   }
 
+  bool Defers() const noexcept { return _defers; }
+
   void Restart() noexcept {
     if (auto* infix = std::get_if<InfixFilter>(&_filter)) {
       infix->Restart();
+    } else if (auto* suffix = std::get_if<SuffixFilter>(&_filter)) {
+      suffix->Restart();
+      _defers = true;
     }
   }
 
   void Share(size_t lcp) noexcept {
+    _lcp = lcp;
     if (auto* infix = std::get_if<InfixFilter>(&_filter)) {
       infix->Share(lcp);
     }
@@ -858,12 +940,13 @@ class KeyFilter {
 
   IRS_FORCE_INLINE bool Rejects(BlockCursor& cursor, size_t prefix) {
     if (auto* suffix = std::get_if<SuffixFilter>(&_filter)) {
-      return suffix->Rejects(cursor, prefix);
+      return suffix->Rejects(cursor, prefix, _lcp, _defers);
     }
     auto& infix = *std::get_if<InfixFilter>(&_filter);
     const bool rejects = infix.Rejects(cursor);
     if (infix.Off()) {
       _filter.emplace<std::monostate>();
+      _defers = false;
     }
     return rejects;
   }
@@ -880,6 +963,8 @@ class KeyFilter {
 
  private:
   std::variant<std::monostate, SuffixFilter, InfixFilter> _filter;
+  size_t _lcp = 0;
+  bool _defers = false;
 };
 
 }  // namespace irs::term_dict

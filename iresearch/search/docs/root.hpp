@@ -20,7 +20,8 @@
 
 #pragma once
 
-#include "iresearch/utils/memory.hpp"
+#include <memory>
+
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::docs {
@@ -29,8 +30,10 @@ struct Context {
   doc_id_t span = 0;
 };
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root {
+  using ptr = std::unique_ptr<Root>;
+
+  virtual ~Root() = default;
 
   virtual uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* out) = 0;
 };

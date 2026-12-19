@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import struct
+import subprocess
 import threading
 import time
 import uuid
@@ -50,6 +51,111 @@ def _create_int_varchar(conn: psycopg.Connection, table: str) -> None:
 def _drop(conn: psycopg.Connection, table: str) -> None:
     with conn.cursor() as cur:
         cur.execute(f'DROP TABLE IF EXISTS public."{table}"')
+
+
+@pytest.mark.parametrize("options, payload, expected", [
+    ("FORMAT csv", gzip.compress(b'1,"one\ntwo"\n'), [(1, "one\ntwo")]),
+    ("FORMAT csv, FILE_COMPRESSION gzip", gzip.compress(b"1,ok\n"), [(1, "ok")]),
+    ("FORMAT csv, FILE_COMPRESSION none", b"2,raw\n", [(2, "raw")]),
+    ("FORMAT json", gzip.compress(b'{"x":3,"label":"fragmented"}\n'), [(3, "fragmented")]),
+    ("FORMAT text", gzip.compress(b"1\tone\n\\.\n2\ttwo\n"), [(1, "one")]),
+    ("FORMAT csv", b"", []),
+])
+def test_copy_stdin_file_compression(conn, table_name, options, payload, expected):
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            with cur.copy(f'COPY public."{table_name}" FROM STDIN ({options})') as cp:
+                for byte in payload:
+                    cp.write(bytes([byte]))
+            cur.execute(f'SELECT x, label FROM public."{table_name}" ORDER BY x')
+            assert cur.fetchall() == expected
+    finally:
+        _drop(conn, table_name)
+
+
+def test_copy_stdin_truncated_gzip_rolls_back(conn, table_name):
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.Error):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN (FORMAT csv)') as cp:
+                    cp.write(gzip.compress(b"1,one\n2,two\n")[:-4])
+            cur.execute(f'SELECT count(*) FROM public."{table_name}"')
+            assert cur.fetchone() == (0,)
+    finally:
+        _drop(conn, table_name)
+
+
+def test_copy_stdin_compressed_copy_fail(conn):
+    conn.execute("CREATE TEMP TABLE interrupted(id int)")
+    with pytest.raises(RuntimeError, match="stop upload"):
+        with conn.cursor().copy("COPY interrupted FROM STDIN (FORMAT csv)") as cp:
+            cp.write(gzip.compress(b"1\n" * 32768)[:-4])
+            raise RuntimeError("stop upload")
+    assert conn.execute("SELECT count(*) FROM interrupted").fetchone() == (0,)
+
+
+def test_copy_stdin_cancel_compressed_upload(conn):
+    conn.execute("CREATE TEMP TABLE interrupted(id int)")
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        with conn.cursor().copy("COPY interrupted FROM STDIN (FORMAT csv)") as cp:
+            cp.write(gzip.compress(b"1\n" * 32768))
+            conn.cancel()
+    assert conn.execute("SELECT count(*) FROM interrupted").fetchone() == (0,)
+
+
+def test_copy_stdin_rejects_bad_gzip_checksum(conn):
+    conn.execute("CREATE TEMP TABLE damaged(id int)")
+    packed = bytearray(gzip.compress(b"42\n"))
+    packed[-8] ^= 1
+    with pytest.raises(psycopg.errors.BadCopyFileFormat, match="Failed to decode gzip"):
+        with conn.cursor().copy("COPY damaged FROM STDIN (FORMAT csv)") as cp:
+            cp.write(bytes(packed))
+    assert conn.execute("SELECT count(*) FROM damaged").fetchone() == (0,)
+
+
+def test_copy_stdin_zstd_fragmented(conn, table_name):
+    payload = b"1,ok\n"
+    frame = bytes.fromhex("502a4d180000000028b52ffd20") + bytes([len(payload)])
+    frame += ((len(payload) << 3) | 1).to_bytes(3, "little") + payload
+    _create_int_varchar(conn, table_name)
+    try:
+        for mode in ("auto", "zstd"):
+            with conn.cursor().copy(f'COPY public."{table_name}" FROM STDIN '
+                                    f"(FORMAT csv, FILE_COMPRESSION {mode})") as cp:
+                for byte in frame:
+                    cp.write(bytes([byte]))
+        assert conn.execute(f'SELECT count(*) FROM public."{table_name}"').fetchone() == (2,)
+    finally:
+        _drop(conn, table_name)
+
+
+def test_copy_stdin_decodes_one_layer(conn, table_name):
+    inner = gzip.compress(b"1,ok\n")
+    _create_int_varchar(conn, table_name)
+    try:
+        with pytest.raises(psycopg.Error):
+            with conn.cursor().copy(f'COPY public."{table_name}" FROM STDIN (FORMAT csv)') as cp:
+                cp.write(gzip.compress(inner))
+        assert conn.execute(f'SELECT count(*) FROM public."{table_name}"').fetchone() == (0,)
+    finally:
+        _drop(conn, table_name)
+
+
+def test_psql_copy_from_gzip_program(conn, tmp_path):
+    path = tmp_path / "rows.csv.gz"
+    path.write_bytes(gzip.compress(b"1,alpha\n2,beta\n"))
+    result = subprocess.run(
+        ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-h", conn.info.host,
+         "-p", str(conn.info.port), "-U", conn.info.user, "-d", conn.info.dbname,
+         "-c", "CREATE TEMP TABLE imported(id int, label text)",
+         "-c", "\\copy imported FROM PROGRAM 'gzip -dc rows.csv.gz' WITH (FORMAT csv)",
+         "-c", "SELECT id, label FROM imported ORDER BY id"],
+        cwd=tmp_path, text=True, capture_output=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-2:] == ["1|alpha", "2|beta"]
 
 
 @pytest.mark.parametrize(

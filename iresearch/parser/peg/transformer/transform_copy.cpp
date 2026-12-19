@@ -2,7 +2,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/enums/file_compression_type.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parser.hpp"
@@ -113,21 +113,6 @@ CopyDatabaseType PEGTransformerFactory::TransformCopyDatabaseFlag(PEGTransformer
 	return schema_or_data;
 }
 
-std::string PEGTransformerFactory::ExtractFormat(const std::string &file_path) {
-	auto format = absl::AsciiStrToLower(file_path);
-	if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
-		format = format.substr(0, format.size() - 3);
-	} else if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
-		format = format.substr(0, format.size() - 4);
-	}
-	size_t dot_pos = format.rfind('.');
-	if (dot_pos == std::string::npos || dot_pos == format.length() - 1) {
-		// No format found
-		return "";
-	}
-	return format.substr(dot_pos + 1);
-}
-
 std::string PEGTransformerFactory::ResolveCopyFormat(const std::string &format, const std::string &file_path) {
 	// COPY format is resolved at parse (not bind) so the pg-wire COPY-TO-STDOUT
 	// routing sees it: an explicit FORMAT wins; else the file extension; else
@@ -135,7 +120,7 @@ std::string PEGTransformerFactory::ResolveCopyFormat(const std::string &format, 
 	if (!format.empty()) {
 		return absl::AsciiStrToLower(format);
 	}
-	auto extracted = ExtractFormat(file_path);
+	auto extracted = ParseFileNameExtensions(file_path).format;
 	return extracted.empty() ? "text" : extracted;
 }
 

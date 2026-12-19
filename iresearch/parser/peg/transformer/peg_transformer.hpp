@@ -625,7 +625,6 @@ public:
 
 	static std::span<const std::pair<std::string_view, const TransformFrameOps *>> GeneratedTransformFrameOps();
 
-	static std::string ExtractFormat(const std::string &file_path);
 	static std::string ResolveCopyFormat(const std::string &format, const std::string &file_path);
 
 	static std::string TransformIdentifierOrKeyword(PEGTransformer &transformer, ParseResult &parse_result);

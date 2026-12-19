@@ -194,6 +194,35 @@ TEST(PgFrameReader, StartupFrame) {
   EXPECT_EQ(StartupCode(f.payload), static_cast<uint32_t>(PG_PROTOCOL_LATEST));
 }
 
+TEST(PgFrameReader, ReusesConsumedChunks) {
+  duckdb::message::ChunkPool pool{0};
+  Buffer buf{32, 32};
+  buf.UsePool(&pool);
+  pool.Resize(1);
+  Feed(buf, std::string(32, 'a'));
+  const auto* first = buf.ReadableEnd().chunk;
+  Feed(buf, std::string(32, 'b'));
+  buf.Consume(31);
+  EXPECT_EQ(pool.Take(32), nullptr);
+  buf.Consume(1);
+  auto* recycled = pool.Take(32);
+  ASSERT_NE(recycled, nullptr);
+  EXPECT_EQ(recycled, first);
+  EXPECT_EQ(recycled->Next(), nullptr);
+  pool.Give({recycled, recycled, 0});
+  Feed(buf, "c");
+  EXPECT_EQ(buf.ReadableEnd().chunk, first);
+  EXPECT_EQ(buf.Front(), std::string(32, 'b'));
+  buf.Consume(32);
+  EXPECT_EQ(buf.Front(), "c");
+  pool.Resize(0);
+  EXPECT_EQ(pool.Take(32), nullptr);
+  Feed(buf, std::string(32, 'd'));
+  buf.Consume(32);
+  EXPECT_EQ(buf.Front(), "d");
+  EXPECT_EQ(pool.Take(32), nullptr);
+}
+
 TEST(PgFrameReader, PeekLeavesTheFrameUnread) {
   Buffer buf{64, kMax};
   FrameReader reader{buf};
@@ -224,7 +253,9 @@ TEST(PgFrameReader, PeekAcrossChunks) {
 }
 
 TEST(PgFrameReader, RetainedChunksOutliveConsume) {
+  duckdb::message::ChunkPool pool{1};
   Buffer buf{32, 32};
+  buf.UsePool(&pool);
   FrameReader reader{buf};
   Chain retained;
   buf.RetainConsumed(&retained);
@@ -243,6 +274,7 @@ TEST(PgFrameReader, RetainedChunksOutliveConsume) {
   EXPECT_FALSE(buf.Readable());
 
   EXPECT_NE(retained.head, nullptr);
+  EXPECT_EQ(pool.Take(32), nullptr);
   EXPECT_EQ(f1.payload, first);
   EXPECT_EQ(f2.payload, second);
   buf.RetainConsumed(nullptr);

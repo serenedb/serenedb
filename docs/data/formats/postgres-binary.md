@@ -18,6 +18,7 @@ The `read_binary` function reads files in PostgreSQL's binary `COPY` format, suc
 | Name | Description | Type | Default |
 | :-- | :-- | :-- | :-- |
 | `columns` | Column names and types, as a struct (e.g., `{'id': 'INTEGER', 'name': 'TEXT'}`). Required. | `STRUCT` | |
+| `file_compression` | With `auto`, decompress `.gz` and `.zst` files when the header matches the suffix. Use `gzip` or `zstd` to force a codec, or `none` to read the file as is. | `VARCHAR` | `auto` |
 
 ## Reading
 

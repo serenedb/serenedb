@@ -1,5 +1,6 @@
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/function/table/read_csv.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -67,6 +68,7 @@ void ReadCSVTableFunction::ReadCSVAddNamedParameters(TableFunction &table_functi
 		    .Add("timestampformat", LogicalType::VARCHAR)
 		    .Add("normalize_names", LogicalType::BOOLEAN)
 		    .Add("compression", LogicalType::VARCHAR)
+		    .Add("file_compression", LogicalType::VARCHAR)
 		    .Add("skip", LogicalType::BIGINT)
 		    .Add("max_line_size", LogicalType::BIGINT)
 		    .Add("maximum_line_size", LogicalType::BIGINT)
@@ -208,15 +210,8 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions &set) {
 
 std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
-	auto lower_name = absl::AsciiStrToLower(table_name);
-	// remove any compression
-	if (absl::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
-		lower_name = lower_name.substr(0, lower_name.size() - 3);
-	} else if (absl::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
-		lower_name = lower_name.substr(0, lower_name.size() - 4);
-	}
-	if (!absl::EndsWith(lower_name, ".csv") && !absl::StrContains(lower_name, ".csv?") &&
-	    !absl::EndsWith(lower_name, ".tsv") && !absl::StrContains(lower_name, ".tsv?")) {
+	auto extensions = ParseFileNameExtensions(table_name);
+	if (extensions.format != "csv" && extensions.format != "tsv") {
 		return nullptr;
 	}
 	auto table_function = std::make_unique<TableFunctionRef>();

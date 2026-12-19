@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import os
 import socket
 import struct
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -64,6 +67,21 @@ def connect(port: int) -> socket.socket:
     return sock
 
 
+def test_compressed_copy_from_exceeds_the_worker_queue(observer):
+    observer.execute("SET threads = 1")
+    observer.execute("CREATE TEMP TABLE compressed_rows(label text)")
+    label = b"a" * 511
+    rows_per_frame = 4096
+    frames = 40
+    rows = rows_per_frame * frames
+    packed = gzip.compress((label + b"\n") * rows_per_frame) * frames
+    with observer.cursor().copy("COPY compressed_rows FROM STDIN") as cp:
+        cp.write(packed)
+    assert observer.execute("SELECT count(*), sum(length(label)) FROM compressed_rows").fetchone() == (
+        rows, rows * len(label),
+    )
+
+
 class Stream:
     def __init__(self, sock: socket.socket):
         self.sock = sock
@@ -119,10 +137,25 @@ def running(observer: psycopg.Connection, marker: str) -> bool:
 
 
 def resident(pid: int) -> int:
+    if sys.platform == "darwin":
+        return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)])) * 1024
     for line in Path(f"/proc/{pid}/status").read_text().splitlines():
         if line.startswith("VmRSS:"):
             return int(line.split()[1]) * 1024
     raise AssertionError("no VmRSS")
+
+
+def test_copy_stdin_releases_skipped_zstd_input(server, observer):
+    observer.execute("CREATE TEMP TABLE skipped_input(id int)")
+    block = bytes(1 << 20)
+    before = resident(server.pid())
+    with observer.cursor().copy("COPY skipped_input FROM STDIN") as cp:
+        cp.write(struct.pack("<II", 0x184D2A50, 2 * GROWTH))
+        for _ in range(2 * GROWTH // len(block)):
+            cp.write(block)
+        assert resident(server.pid()) - before < GROWTH
+        cp.write(bytes.fromhex("28b52ffd2003190000") + b"42\n")
+    assert observer.execute("SELECT id FROM skipped_input").fetchall() == [(42,)]
 
 
 def chunked(stream: Stream, payload: Payload, limit: int | None = None) -> bool:

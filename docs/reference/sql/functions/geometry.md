@@ -14,6 +14,12 @@ This section describes the built-in functions for examining and manipulating [`G
 
 Geometry operations run on [Boost.Geometry](https://www.boost.org/doc/libs/release/libs/geometry/). Function names and argument order follow PostGIS, but the set of functions is smaller and a few behaviours differ; see [Differences from PostGIS](#differences-from-postgis) at the end of this page.
 
+## Reading Spatial Files
+
+`ST_ReadOSM` reads OpenStreetMap PBF files. With the default `file_compression = 'auto'`, it decompresses a `.osm.pbf.gz` or `.osm.pbf.zst` file when its header matches the suffix. Use `gzip` or `zstd` to select the codec regardless of the name, or `none` to read the original bytes. This option applies to the whole file and leaves the compression of individual PBF blocks unchanged.
+
+`ST_ReadSHP` accepts the same option for the `.shp` file. Shapefiles require random access, so a gzip or Zstandard stream raises an error. Decompress the file before reading it. Keep the matching `.shx` and `.dbf` files uncompressed in the same directory. With `auto`, an uncompressed `roads.shp.gz` uses `roads.shx` and `roads.dbf`.
+
 ## Geometry Operators
 
 The table below lists the operators that can be used with `GEOMETRY` values.

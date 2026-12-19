@@ -1,0 +1,152 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <fstream>
+#include <iresearch/common/file_name_extensions.hpp>
+#include <iresearch/common/gzip_file_system.hpp>
+#include <iresearch/common/local_file_system.hpp>
+#include <iresearch/common/pipe_file_system.hpp>
+#include <iresearch/common/virtual_file_system.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp>
+
+#include "tests_shared.hpp"
+
+namespace {
+
+using namespace duckdb;
+
+class FileCompressionTest : public TestBase {};
+
+TEST(FileCompression, LastPathComponent) {
+  for (auto path : {"https://host/x.CsV.Gz?sig=a.zst", R"(\\?\C:\dir\x.CsV.Gz)",
+                    "part/x.CsV.Gz"}) {
+    auto parsed = ParseFileNameExtensions(path);
+    EXPECT_EQ(parsed.format, "csv");
+    EXPECT_EQ(parsed.compression, FileCompressionType::GZIP);
+  }
+  EXPECT_EQ(ParseFileNameExtensions("local.csv?x.parquet").format, "parquet");
+  EXPECT_EQ(ParseFileNameExtensions("local.csv?x").format, "csv?x");
+  EXPECT_TRUE(
+    ParseFileNameExtensions("https://host.csv?sig=x.parquet").format.empty());
+  EXPECT_TRUE(ParseFileNameExtensions("file://host.parquet").format.empty());
+  EXPECT_TRUE(ParseFileNameExtensions("dir.csv/part").format.empty());
+  EXPECT_TRUE(ParseFileNameExtensions("data.").format.empty());
+  EXPECT_EQ(ParseFileNameExtensions(".zst").compression,
+            FileCompressionType::ZSTD);
+}
+
+TEST_F(FileCompressionTest, ShortSequentialReads) {
+  class ShortReads : public LocalFileSystem {
+   public:
+    bool CanSeek(FileHandle&) override { return false; }
+    int64_t Read(FileHandle& handle, void* buffer, int64_t count) override {
+      return LocalFileSystem::Read(handle, buffer, std::min<int64_t>(1, count));
+    }
+  };
+  VirtualFileSystem fs(std::make_unique<ShortReads>());
+  auto path = (test_dir() / "short.gz").string();
+  auto read = [&](FileOpenFlags flags) {
+    auto file = fs.OpenFile(path, flags);
+    EXPECT_FALSE(file->CanSeek());
+    EXPECT_ANY_THROW(file->Seek(0));
+    EXPECT_ANY_THROW(file->SeekPosition());
+    std::string result;
+    char buf[16];
+    while (auto count = file->Read(buf, sizeof(buf))) {
+      result.append(buf, static_cast<size_t>(count));
+    }
+    return result;
+  };
+  auto detect = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
+  for (auto plain : {"", "\x1f", "abcde"}) {
+    std::ofstream(path, std::ios::binary) << plain;
+    EXPECT_EQ(read(detect), plain);
+  }
+  std::string truncated("\x1f\x8b\x08", 3);
+  std::ofstream(path, std::ios::binary) << truncated;
+  EXPECT_EQ(read(FileFlags::FILE_FLAGS_READ), truncated);
+  EXPECT_ANY_THROW(read(detect));
+}
+
+TEST_F(FileCompressionTest, RegisteredCodec) {
+  class RegisteredGzip : public GZipFileSystem {
+   public:
+    FileCompressionType GetCompressionType() override {
+      return FileCompressionType("registered_gzip");
+    }
+  };
+  VirtualFileSystem fs;
+  fs.RegisterCompressionFilesystem(std::make_unique<RegisteredGzip>());
+  auto path = (test_dir() / "data.bin").string();
+  auto writer = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                    FileCompressionType::GZIP);
+  std::string input = "id\n42\n";
+  writer->Write(input.data(), input.size());
+  writer->Close();
+  auto reader = fs.OpenFile(
+    path, FileFlags::FILE_FLAGS_READ | FileCompressionType("registered_gzip"));
+  std::string result(input.size(), '\0');
+  ASSERT_EQ(reader->Read(result.data(), result.size()), 6);
+  EXPECT_EQ(result, input);
+}
+
+TEST_F(FileCompressionTest, SeekabilityThroughCache) {
+  class MixedFiles : public LocalFileSystem {
+   public:
+    std::unique_ptr<FileHandle> OpenFile(
+      const std::string& path, FileOpenFlags flags,
+      optional_ptr<FileOpener> opener) override {
+      auto file = LocalFileSystem::OpenFile(path, flags, opener);
+      if (path.ends_with(".stream")) {
+        return PipeFileSystem::OpenPipe(QueryContext(), std::move(file));
+      }
+      return file;
+    }
+  };
+  MixedFiles fs;
+  auto db = DuckDB::CreateEmpty();
+  auto regular = (test_dir() / "input.regular").string();
+  auto stream = (test_dir() / "input.stream").string();
+  std::ofstream(regular) << "abc";
+  std::ofstream(stream) << "abc";
+  for (auto mode : {CachingMode::NO_CACHING, CachingMode::ALWAYS_CACHE}) {
+    auto wrapper =
+      std::make_shared<CachingFileSystemWrapper>(fs, *db->instance, mode);
+    for (int i = 0; i < 2; ++i) {
+      auto file = wrapper->OpenFile(regular, FileFlags::FILE_FLAGS_READ);
+      auto pipe = wrapper->OpenFile(stream, FileFlags::FILE_FLAGS_READ);
+      EXPECT_TRUE(file->CanSeek());
+      EXPECT_FALSE(pipe->CanSeek());
+      file->Seek(1);
+      EXPECT_EQ(file->SeekPosition(), 1);
+      EXPECT_ANY_THROW(pipe->Seek(1));
+      char byte = 0;
+      file->Read(&byte, 1, 2);
+      EXPECT_EQ(byte, 'c');
+      EXPECT_ANY_THROW(pipe->Read(&byte, 1, 2));
+      EXPECT_EQ(pipe->Read(&byte, 1), 1);
+      EXPECT_EQ(byte, 'a');
+    }
+  }
+}
+
+}  // namespace

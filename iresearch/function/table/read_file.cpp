@@ -8,6 +8,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
+#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table/range.hpp"
@@ -58,6 +59,7 @@ struct ReadFileBindData final : public TableFunctionData {
 
 	const OpenFileInfo file;
 	const LogicalType content_type;
+	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 	const bool remote;
 };
 
@@ -94,6 +96,7 @@ struct ReadFileGlobalState final : public GlobalTableFunctionState {
 
 	const OpenFileInfo &file;
 	const LogicalType &content_type;
+	FileCompressionType compression;
 	bool remote;
 	std::vector<FileColumn> columns;
 	optional_ptr<const TableFilterSet> filters;
@@ -232,6 +235,9 @@ bool OpenHandle(ClientContext &context, const ReadFileGlobalState &state, Opened
 			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
 			flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
 		}
+		if (state.reads_content) {
+			flags.SetCompression(state.compression);
+		}
 		opened.handle = fs.OpenFile(state.file, flags);
 		return true;
 	}
@@ -325,8 +331,13 @@ std::unique_ptr<FunctionData> ReadFileBind(ClientContext &context, TableFunction
 		names.emplace_back(name);
 		return_types.emplace_back(type);
 	}
-	return std::make_unique<ReadFileBindData>(TableFunctionFileBindInput::GetFile(context, input),
-	                                          LogicalType(CONTENT));
+	auto result = std::make_unique<ReadFileBindData>(TableFunctionFileBindInput::GetFile(context, input),
+	                                                LogicalType(CONTENT));
+	auto compression = input.named_parameters.find("file_compression");
+	if (compression != input.named_parameters.end()) {
+		result->compression = ParseFileCompressionOption(compression->second);
+	}
+	return result;
 }
 
 std::unique_ptr<GlobalTableFunctionState> ReadFileInitGlobal(ClientContext &, TableFunctionInitInput &input) {
@@ -334,6 +345,7 @@ std::unique_ptr<GlobalTableFunctionState> ReadFileInitGlobal(ClientContext &, Ta
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto result =
 	    std::make_unique<ReadFileGlobalState>(file_input.file ? *file_input.file : bind.file, bind.content_type);
+	result->compression = bind.compression;
 	result->columns.reserve(input.column_ids.size());
 	for (const auto column_id : input.column_ids) {
 		const auto virtual_column = file_input.VirtualColumn(column_id);
@@ -389,7 +401,7 @@ idx_t ReadFileHeldBytes(ClientContext &context, TableFunctionInput &input) {
 
 AsyncResult ReadFileScheduleIO(ClientContext &context, TableFunctionInput &input) {
 	auto &state = input.global_state->Cast<ReadFileGlobalState>();
-	if (!state.remote || !OpenAhead(context, state) || !state.reads_content) {
+	if (!state.remote || !OpenAhead(context, state) || !state.reads_content || !state.opened.handle->CanSeek()) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
 	auto &opened = state.opened;
@@ -470,6 +482,9 @@ template <LogicalTypeId CONTENT>
 TableFunction SingleFileFunction(Identifier name) {
 	TableFunction function(std::move(name), FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
 	                       ReadFileScan, ReadFileBind<CONTENT>, ReadFileInitGlobal, ReadFileInitLocal);
+	function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
+		options.Add("file_compression", LogicalType::VARCHAR);
+	});
 	function.cardinality = ReadFileCardinality;
 	function.table_scan_progress = ReadFileProgress;
 	function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;

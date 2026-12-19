@@ -2,6 +2,7 @@
 
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/file_opener.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/common/gzip_file_system.hpp"
 #include "iresearch/common/pipe_file_system.hpp"
@@ -60,13 +61,14 @@ FileSystem &VirtualFileSystem::GetDefaultFileSystem() {
 }
 
 optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(const FileCompressionType &compression,
-                                                                                const std::string &filepath) {
+                                                                                const std::string &filepath,
+                                                                                bool temporary_output) {
 	const idx_t count = compression_system_count;
 	auto resolved = compression;
 	// For auto-detection, check whether any registered compression filesystem can handle this file.
 	if (resolved.IsAutoDetect()) {
-		auto lower_path = absl::AsciiStrToLower(filepath);
-		if (absl::EndsWith(lower_path, ".tmp")) {
+		auto lower_path = absl::AsciiStrToLower(FilePathWithoutQuery(filepath));
+		if (temporary_output && absl::EndsWith(lower_path, ".tmp")) {
 			// strip .tmp
 			lower_path = lower_path.substr(0, lower_path.length() - 4);
 		}
@@ -102,7 +104,7 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
                                                            optional_ptr<FileOpener> opener) {
-	const FileCompressionType compression = flags.Compression();
+	auto compression = flags.Compression();
 	// open the base file handle in UNCOMPRESSED mode
 	flags.SetCompression(FileCompressionType::UNCOMPRESSED);
 
@@ -130,7 +132,29 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 		if (file_handle->GetType() == FileType::FILE_TYPE_FIFO) {
 			file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
 		}
-		auto compression_filesystem = FindCompressionFileSystem(compression, file.path);
+		if (!flags.OpenForWriting() && compression.IsAutoDetect()) {
+			const bool anonymous = file.path == "/dev/stdin";
+			auto candidate = ParseFileNameExtensions(file.path).compression;
+			if (anonymous || candidate.IsCompressed()) {
+				char prefix[4];
+				idx_t size = 0;
+				do {
+					auto read = file_handle->Read(context, prefix + size, sizeof(prefix) - size);
+					size += NumericCast<idx_t>(read);
+					compression = DetectFileCompression(std::string_view(prefix, size), !read);
+				} while (compression.IsAutoDetect());
+				std::string_view bytes(prefix, size);
+				if (!anonymous && compression != candidate) {
+					compression = FileCompressionType::UNCOMPRESSED;
+				}
+				if (file_handle->CanSeek()) {
+					file_handle->Seek(0);
+				} else if (size) {
+					file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle), std::string(bytes));
+				}
+			}
+		}
+		auto compression_filesystem = FindCompressionFileSystem(compression, file.path, flags.OpenForWriting());
 		if (compression_filesystem) {
 			file_handle =
 			    compression_filesystem->OpenCompressedFile(context, std::move(file_handle), flags.OpenForWriting());

@@ -1,0 +1,83 @@
+control substitution on
+
+
+query
+SELECT count(*) AS n, sum(id) AS total FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf', file_compression='none')
+----
+n	total
+6	316
+
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')) TO '${__TEST_DIR__}/small.osm.pbf.gz' (FORMAT blob, COMPRESSION gzip)
+
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')) TO '${__TEST_DIR__}/small.osm.pbf.zst' (FORMAT blob, COMPRESSION zstd)
+
+
+query
+SELECT count(*) AS n, sum(id) AS total FROM '${__TEST_DIR__}/small.osm.pbf.gz'
+----
+n	total
+6	316
+
+
+query
+SELECT count(*) AS n, sum(id) AS total FROM ST_ReadOSM('${__TEST_DIR__}/small.osm.pbf.zst')
+----
+n	total
+6	316
+
+
+statement ok
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/small.osm.pbf.zst', file_compression='none')) TO '${__TEST_DIR__}/forced.pbf' (FORMAT blob, COMPRESSION none)
+
+
+query
+SELECT count(*) AS n, sum(id) AS total FROM ST_ReadOSM('${__TEST_DIR__}/forced.pbf', file_compression='zstd')
+----
+n	total
+6	316
+
+
+statement error
+SELECT * FROM ST_ReadOSM('${__TEST_DIR__}/small.osm.pbf.gz', file_compression='none')
+----
+db error: ERROR: Invalid OSM BlobHeader length
+
+
+statement ok
+COPY (SELECT unhex('0000')) TO '${__TEST_DIR__}/short.pbf.gz' (FORMAT blob, COMPRESSION gzip)
+
+
+statement error
+SELECT * FROM ST_ReadOSM('${__TEST_DIR__}/short.pbf.gz')
+----
+db error: ERROR: Unexpected end of file when reading BlobHeader length
+
+
+statement ok
+COPY (SELECT ''::BLOB) TO '${__TEST_DIR__}/empty.pbf.zst' (FORMAT blob, COMPRESSION zstd)
+
+
+statement error
+SELECT * FROM ST_ReadOSM('${__TEST_DIR__}/empty.pbf.zst')
+----
+db error: ERROR: First blob in file is not a header
+
+
+statement ok
+COPY (SELECT substr(content, 1, octet_length(content) - 1) FROM read_blob('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')) TO '${__TEST_DIR__}/partial.osm.pbf.gz' (FORMAT blob, COMPRESSION gzip)
+
+
+statement error
+SELECT * FROM ST_ReadOSM('${__TEST_DIR__}/partial.osm.pbf.gz')
+----
+db error: ERROR: Unexpected end of file when reading Blob
+
+
+statement error
+SELECT * FROM ST_ReadOSM('${__TEST_DIR__}/small.osm.pbf.gz', file_compression='lz4')
+----
+db error: ERROR: Unknown file_compression 'lz4'. Expected auto, none, gzip or zstd

@@ -458,7 +458,7 @@ TO '${__TEST_DIR__}/cbp_mixed_rest.zst' (FORMAT blob);
 statement count 1
 COPY (
   SELECT head.content || rest.content
-  FROM read_blob('${__TEST_DIR__}/cbp_mixed_head.zst') head, read_blob('${__TEST_DIR__}/cbp_mixed_rest.zst') rest
+  FROM read_blob('${__TEST_DIR__}/cbp_mixed_head.zst', file_compression='none') head, read_blob('${__TEST_DIR__}/cbp_mixed_rest.zst', file_compression='none') rest
 ) TO '${__TEST_DIR__}/cbp_mixed_split_header.bin.zst' (FORMAT blob, COMPRESSION 'none');
 
 
@@ -480,7 +480,7 @@ n	total
 
 
 statement count 1
-COPY (SELECT content || '\x28b52ffd2006190000616263'::BYTEA FROM read_blob('${__TEST_DIR__}/cbp_mixed.bin.zst'))
+COPY (SELECT content || '\x28b52ffd2006190000616263'::BYTEA FROM read_blob('${__TEST_DIR__}/cbp_mixed.bin.zst', file_compression='none'))
 TO '${__TEST_DIR__}/cbp_mixed_short_frame.bin.zst' (FORMAT blob, COMPRESSION 'none');
 
 

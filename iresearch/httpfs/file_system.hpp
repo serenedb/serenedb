@@ -222,7 +222,7 @@ class RemoteFileSystem : public duckdb::FileSystem {
   duckdb::FileMetadata Stats(duckdb::FileHandle& handle) override;
   void Seek(duckdb::FileHandle& handle, duckdb::idx_t location) override;
   duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) override;
-  bool CanSeek() override { return true; }
+  bool CanSeek(duckdb::FileHandle&) override { return true; }
   bool OnDiskFile(duckdb::FileHandle&) override { return false; }
   bool IsPipe(const std::string&,
               duckdb::optional_ptr<duckdb::FileOpener>) override {

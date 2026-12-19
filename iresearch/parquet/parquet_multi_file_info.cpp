@@ -345,6 +345,7 @@ void ParquetScanFunction::AddNamedParameters(TableFunction &table_function) {
 	auto add_options = [](TypedKwargs &options) {
 		options.Add("binary_as_string", LogicalType::BOOLEAN)
 		    .Add("compression", LogicalType::VARCHAR)
+		    .Add("file_compression", LogicalType::VARCHAR)
 		    .Add("explicit_cardinality", LogicalType::UBIGINT)
 		    .Add("encryption_config", LogicalTypeId::ANY)
 		    .Add("parquet_version", LogicalType::VARCHAR)
@@ -392,6 +393,10 @@ void ParquetScanFunction::ParseOption(ClientContext &context, const Identifier &
 	}
 	if (key == "binary_as_string") {
 		options.binary_as_string = BooleanValue::Get(val);
+		return;
+	}
+	if (key == "file_compression") {
+		options.file_compression = FileCompressionType::ParseReadOption(StringValue::Get(val)).ToString();
 		return;
 	}
 	if (key == "can_have_nan") {

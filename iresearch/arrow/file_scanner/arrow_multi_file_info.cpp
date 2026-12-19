@@ -1,4 +1,5 @@
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
+#include "iresearch/formats/copy_options.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -17,6 +18,7 @@ struct ReadArrowFileData final : public TableFunctionData {
 	std::unique_ptr<FunctionData> Copy() const override {
 		auto result = std::make_unique<ReadArrowFileData>();
 		result->path = path;
+		result->compression = compression;
 		result->estimated_rows = estimated_rows;
 		result->has_footer = has_footer;
 		result->utf8_validation = utf8_validation;
@@ -25,10 +27,12 @@ struct ReadArrowFileData final : public TableFunctionData {
 
 	bool Equals(const FunctionData &other) const override {
 		auto &data = other.Cast<ReadArrowFileData>();
-		return path.path == data.path.path && utf8_validation == data.utf8_validation;
+		return path.path == data.path.path && utf8_validation == data.utf8_validation &&
+		       compression == data.compression;
 	}
 
 	OpenFileInfo path;
+	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 	idx_t estimated_rows = 0;
 	bool has_footer = false;
 	Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
@@ -52,6 +56,10 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(ClientContext &context, TableFun
 	auto &file_input = TableFunctionFileBindInput::Get(input);
 	auto result = std::make_unique<ReadArrowFileData>();
 	result->path = TableFunctionFileBindInput::GetFile(context, input);
+	auto compression = input.named_parameters.find("file_compression");
+	if (compression != input.named_parameters.end()) {
+		result->compression = ParseFileCompressionOption(compression->second);
+	}
 	auto utf8_validation = input.named_parameters.find("utf8_validation");
 	if (utf8_validation != input.named_parameters.end() && !utf8_validation->second.IsNull()) {
 		result->utf8_validation = ParseUtf8Validation(StringValue::Get(utf8_validation->second));
@@ -61,7 +69,7 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(ClientContext &context, TableFun
 		file = file_input.file_bind_data->Cast<ReadArrowFileData>().TakeFile();
 	}
 	if (!file) {
-		file = std::make_shared<ArrowFile>(context, result->path);
+		file = std::make_shared<ArrowFile>(context, result->path, result->compression);
 	}
 	irs::containers::ReserveMore(names, file->GetNames().size());
 	for (auto &name : file->GetNames()) {
@@ -78,7 +86,7 @@ std::unique_ptr<GlobalTableFunctionState> ReadArrowFileInitGlobal(ClientContext 
 	auto &data = input.bind_data->Cast<ReadArrowFileData>();
 	auto file = data.TakeFile();
 	if (!file) {
-		file = std::make_shared<ArrowFile>(context, data.path);
+		file = std::make_shared<ArrowFile>(context, data.path, data.compression);
 	}
 	file->utf8_validation = data.utf8_validation;
 	file->InitializeScan(input);
@@ -122,8 +130,9 @@ TableFunction ReadArrowSingleFileFunction() {
 	TableFunction function("read_single_arrow_file",
 	                       FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR), ReadArrowFileScan,
 	                       ReadArrowFileBind, ReadArrowFileInitGlobal, ReadArrowFileInitLocal);
-	function.GetSignature().WithTypedKwargs(
-	    "options", [](TypedKwargs &options) { options.Add("utf8_validation", LogicalType::VARCHAR); });
+	function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
+		options.Add("utf8_validation", LogicalType::VARCHAR).Add("file_compression", LogicalType::VARCHAR);
+	});
 	function.projection_pushdown = true;
 	function.filter_pushdown = true;
 	function.filter_prune = true;

@@ -134,6 +134,30 @@ SELECT * FROM es_bulk('slt_es_w', '');
 statement error (?i)request body is required
 SELECT * FROM es_doc('slt_es_w', 'empty', '');
 
+statement error (?i)es_bulk body cannot be NULL
+SELECT * FROM es_bulk('slt_es_w', NULL);
+
+statement error (?i)es_doc id and body cannot be NULL
+SELECT * FROM es_doc('slt_es_w', 'null', NULL);
+
+statement ok
+PREPARE es_single AS SELECT _id, _source, n FROM es_doc('slt_es_w', 'abc', '{"n":1234,"title":"hello world"}');
+
+query
+EXECUTE es_single;
+----
+_id	_source	n
+abc	{"n":1234,"title":"hello world"}	1234
+
+query
+EXECUTE es_single;
+----
+_id	_source	n
+abc	{"n":1234,"title":"hello world"}	1234
+
+statement ok
+DEALLOCATE es_single;
+
 statement ok
 PREPARE es_last_line AS SELECT _id, _source, n FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}
 {"n":1}

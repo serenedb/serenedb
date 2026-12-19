@@ -71,6 +71,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 #include "catalog/catalog.h"
@@ -659,8 +660,7 @@ void ValidateDocId(std::string_view id) {
 struct EsWriteBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string id;
-  duckdb::Value body;
-  bool from_side_channel = false;
+  std::optional<duckdb::Value> sql_body;
   irs::containers::FlatHashMap<std::string, size_t> field_columns;
   size_t id_column = 0;
   size_t source_column = 0;
@@ -973,9 +973,9 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
                     ERR_MSG("es_doc id and body cannot be NULL"));
   }
   data->id = input.inputs[1].GetValue<std::string>();
-  data->body = input.inputs[2];
   ValidateDocId(data->id);
-  if (duckdb::StringValue::Get(data->body).empty()) {
+  const auto& body = data->sql_body.emplace(input.inputs[2]);
+  if (duckdb::StringValue::Get(body).empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("request body is required"));
   }
@@ -993,7 +993,7 @@ void EsDocExecute(duckdb::ClientContext& context,
   state.done = true;
   auto& data = input.bind_data->Cast<EsWriteBindData>();
 
-  const auto& body = duckdb::StringValue::Get(data.body);
+  const auto& body = duckdb::StringValue::Get(*data.sql_body);
   utils::JsonParser json;
   if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -1145,7 +1145,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     const auto& data = input.bind_data->Cast<EsWriteBindData>();
     auto state = std::make_unique<EsBulkState>();
-    if (data.from_side_channel) {
+    if (!data.sql_body) {
       const auto* request =
         ConnectionContext::Get(context).GetSideChannel<const EsBulkInput>();
       if (!request) {
@@ -1164,7 +1164,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
       SDB_ASSERT(state->limit >= state->body.data() + state->body.size() +
                                    simdjson::SIMDJSON_PADDING);
     } else {
-      state->body = duckdb::StringValue::Get(data.body);
+      state->body = duckdb::StringValue::Get(*data.sql_body);
       state->limit = state->body.data() + state->body.size();
     }
     if (state->body.find_first_not_of("\r\n") == std::string_view::npos) {
@@ -1279,8 +1279,8 @@ std::unique_ptr<duckdb::FunctionData> EsBulkBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("es_bulk body cannot be NULL"));
   }
-  data->body = input.inputs[1];
-  const auto& body = duckdb::StringValue::Get(data->body);
+  const auto& value = data->sql_body.emplace(input.inputs[1]);
+  const auto& body = duckdb::StringValue::Get(value);
   if (body.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("no requests added"));
@@ -1296,7 +1296,6 @@ std::unique_ptr<duckdb::FunctionData> EsBulkSourceBind(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   auto data = BindWriteTarget(context, input, return_types, names);
-  data->from_side_channel = true;
   if (input.inputs.size() > 1 && input.inputs[1].GetValue<bool>()) {
     input.table_function.get_partition_data = EsBulkPartitionData;
   }

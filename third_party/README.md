@@ -31,9 +31,9 @@ fork introduces, on our version branch.
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.
 
-12 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`fastpforlib`, `fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`,
-`ska_sort`, `tdigest`, `utf8proc`, `vergesort`.
+11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,
+`tdigest`, `utf8proc`, `vergesort`.
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only

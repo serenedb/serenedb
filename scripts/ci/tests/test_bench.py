@@ -406,6 +406,38 @@ def test_serened_starts_without_address_randomization_where_the_machine_allows_i
     box.no_aslr.cache_clear()
 
 
+@pytest.mark.parametrize("reuse", (False, True))
+def test_a_load_that_fails_stops_the_server_it_started(tmp_path, reuse):
+    events = []
+
+    class FakeServer:
+        datadir = None
+
+        def start(self, fresh=True):
+            events.append("start")
+
+        def stop(self):
+            events.append("stop")
+
+    class Failing(api.SqlBenchmark):
+        name = "failing"
+
+        def server(self, env, side):
+            return FakeServer()
+
+        def load_key(self, env, side):
+            return "key"
+
+        def instance(self, server, timeout, setup, limited=True):
+            raise RuntimeError("no such function")
+
+    env = SimpleNamespace(reuse=reuse, data=tmp_path, log=lambda msg: None)
+    side = SimpleNamespace(name="base", bin=lambda name: Path(__file__))
+    with pytest.raises(RuntimeError, match="no such function"):
+        Failing(tmp_path, tmp_path).open(env, side)
+    assert events == ["start", "stop"]
+
+
 def _topology(root, caches, cores):
     for cache in caches:
         for cpu in cache:

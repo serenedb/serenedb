@@ -215,9 +215,11 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
       created.emplace(ids[i]);
     }
     size_t conflicts = 0;
+    bytes = 0;
     for (auto* item : items) {
       if (!item->error && !created.contains(item->id)) {
         items[conflicts++] = item;
+        bytes += item->wire_bytes;
       }
     }
     items = items.first(conflicts);
@@ -274,18 +276,28 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
   co_return {};
 }
 
+struct PendingInserts {
+  std::vector<EsBulkItem*> items;
+  size_t bytes = 0;
+
+  void Add(EsBulkItem& item) {
+    items.push_back(&item);
+    bytes += item.wire_bytes;
+  }
+};
+
 struct PendingWrites {
-  std::vector<EsBulkItem*> inserts;
-  std::vector<EsBulkItem*> creates;
+  PendingInserts inserts;
+  PendingInserts creates;
   std::vector<EsBulkItem*> deletes;
   irs::containers::FlatHashSet<std::string_view> ids;
-  size_t bytes = 0;
 
   yaclib::Task<> Flush(RequestContext& ctx, const char* limit) {
     for (auto* group : {&inserts, &creates}) {
-      if (!group->empty()) {
-        co_await ApplyInserts(ctx, *group, limit, bytes);
-        group->clear();
+      if (!group->items.empty()) {
+        co_await ApplyInserts(ctx, group->items, limit, group->bytes);
+        group->items.clear();
+        group->bytes = 0;
       }
     }
     WriteGroup remaining{deletes};
@@ -297,7 +309,6 @@ struct PendingWrites {
     }
     deletes.clear();
     ids.clear();
-    bytes = 0;
     co_return {};
   }
 };
@@ -325,13 +336,12 @@ yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsBulkItem> items,
       co_await group.Flush(ctx, limit);
       group.ids.emplace(item.id);
     }
-    group.bytes += item.source.size();
     switch (item.action) {
       case EsAction::Create:
-        group.creates.push_back(&item);
+        group.creates.Add(item);
         break;
       case EsAction::Index:
-        group.inserts.push_back(&item);
+        group.inserts.Add(item);
         break;
       case EsAction::Delete:
         group.deletes.push_back(&item);

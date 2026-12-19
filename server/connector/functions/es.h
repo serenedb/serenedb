@@ -77,6 +77,7 @@ struct EsBulkItem {
   std::string_view id;
   std::string_view source;
   std::shared_ptr<const duckdb::ErrorData> error;
+  uint32_t wire_bytes = 0;
   EsAction action = EsAction::Index;
   EsResult result = EsResult::Created;
   bool generated = false;

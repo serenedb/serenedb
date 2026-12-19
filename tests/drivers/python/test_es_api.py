@@ -582,6 +582,27 @@ def test_bulk_errors(conn, index):
     assert body["count"] == 0
 
 
+def test_bulk_asymmetric_groups(conn, index):
+    status, _ = _request(conn, "PUT", f"/{index}/_doc/8191", {"year": -1})
+    assert status == 201
+    records = [
+        ('{"index":{"_id":"%04d"}}\r\n{"year":%d}' % (i, i)).ljust(1022) + "\r\n"
+        for i in range(8192)
+    ]
+    records.insert(4096, '{"create":{"_id":"new"}}\n{"year":42}\n')
+    records.insert(4097, '{"delete":{"_id":"missing"}}\n')
+    status, body = _bulk(conn, index, "".join(records), refresh=True)
+    assert status == 200 and not body["errors"]
+    items = body["items"]
+    assert items[4096]["create"]["status"] == 201
+    assert items[4097]["delete"]["result"] == "not_found"
+    assert [item["index"]["_id"] for item in items if "index" in item] == [
+        f"{i:04d}" for i in range(8192)]
+    assert items[-1]["index"]["result"] == "updated"
+    assert _request(conn, "GET", f"/{index}/_doc/8191")[1]["_source"] == {"year": 8191}
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 8193
+
+
 def test_large_bulk_keeps_items_in_request_order(conn, index):
     docs = 300_000
     payload = "".join(

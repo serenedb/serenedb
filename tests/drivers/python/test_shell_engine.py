@@ -167,6 +167,15 @@ def test_explain_analyze_into_a_file_writes_no_hint(tmp_path: Path) -> None:
     assert "in a browser" not in plan.read_text() + output, output
 
 
+def test_safe_mode_disables_a_configured_pager() -> None:
+    output = _interactive(
+        [".pager on", ".safe_mode", "SELECT 724 * 3;"],
+        env={"SDB_PAGER": "awk '{print \"paged:\", $0}'"},
+    )
+    assert "paged:" not in output, output
+    assert "2172" in output, output
+
+
 @pytest.mark.parametrize("highlight", ["on", "off"])
 @pytest.mark.parametrize("shape", ["server", "cli"])
 def test_only_a_plan_taller_than_the_terminal_goes_through_the_pager(

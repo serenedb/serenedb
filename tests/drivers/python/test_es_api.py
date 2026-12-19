@@ -302,6 +302,29 @@ def test_bulk_index_and_create(conn, index):
     assert body["count"] == 4
 
 
+def test_bulk_response_length(conn, index):
+    payload = []
+    for i in range(513):
+        payload.append(json.dumps({"index": {"_id": f'{i}"\\é'}} if i % 2 else {"create": {}}))
+        payload.append("{}")
+    conn.request("POST", f"/{index}/_bulk?refresh=true", body="\n".join(payload) + "\n",
+                 headers={"Content-Type": "application/x-ndjson"})
+    response = conn.getresponse()
+    body = response.read()
+    assert response.status == 200
+    assert int(response.getheader("Content-Length")) == len(body) > 65536
+    items = json.loads(body)["items"]
+    assert len(items) == 513
+    for i, row in enumerate(items):
+        item = row["index" if i % 2 else "create"]
+        assert item["_index"] == index and item["status"] == 201
+        if i % 2:
+            assert item["_id"] == f'{i}"\\é'
+        else:
+            assert len(item["_id"]) == 20
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == len(items)
+
+
 def test_es9_bulk_mutations(client, index):
     other = "drv_es_second"
     client.indices.create(index=other, **MAPPINGS)

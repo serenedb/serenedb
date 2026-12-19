@@ -467,37 +467,30 @@ std::string FirstActionIndex(std::string_view body, size_t capacity) {
 
 constexpr size_t kBulkResponseFlushBytes = 64 << 10;
 constexpr size_t kBulkItemReserve = 4 << 10;
-constexpr std::string_view kBulkItemHead = R"({")";
-constexpr std::string_view kBulkItemIndex = R"(":{"_index":)";
-constexpr std::string_view kBulkItemId = R"(,"_id":)";
 constexpr std::string_view kBulkItemTail =
-  R"(,"_version":1,"result":"created","_shards":{"total":1,)"
+  R"(","_version":1,"result":"created","_shards":{"total":1,)"
   R"("successful":1,"failed":0},"_seq_no":0,"_primary_term":1,)"
   R"("status":201}})";
 
-std::string_view BulkOp(const connector::EsBulkItem& item) {
-  return item.create ? "create" : "index";
+std::string_view BulkItemHead(const connector::EsBulkItem& item) {
+  return item.create ? R"({"create":{"_index":)" : R"({"index":{"_index":)";
+}
+
+std::string_view BulkItemId(const connector::EsBulkItem& item) {
+  return item.id.empty()
+           ? std::string_view{item.generated.data(), item.generated.size()}
+           : item.id;
 }
 
 size_t BulkItemSize(const connector::EsBulkItem& item, std::string_view index) {
-  const size_t id =
-    (item.id.empty() ? item.generated.size() : item.id.size()) + 2;
-  return kBulkItemHead.size() + BulkOp(item).size() + kBulkItemIndex.size() +
-         index.size() + kBulkItemId.size() + id + kBulkItemTail.size();
+  return BulkItemHead(item).size() + index.size() + BulkItemId(item).size() +
+         kBulkItemTail.size();
 }
 
 void AppendBulkItem(std::string& out, const connector::EsBulkItem& item,
                     std::string_view index) {
-  absl::StrAppend(&out, kBulkItemHead, BulkOp(item), kBulkItemIndex, index,
-                  kBulkItemId);
-  if (item.id.empty()) {
-    absl::StrAppend(
-      &out, "\"",
-      std::string_view{item.generated.data(), item.generated.size()}, "\"");
-  } else {
-    absl::StrAppend(&out, "\"", item.id, "\"");
-  }
-  out.append(kBulkItemTail);
+  absl::StrAppend(&out, BulkItemHead(item), index, BulkItemId(item),
+                  kBulkItemTail);
 }
 
 yaclib::Task<> ApplyGroupedBulk(RequestContext& ctx,
@@ -602,6 +595,7 @@ class BulkHandler final : public HttpHandler {
     static constexpr std::string_view kTail = "]}";
     sdb::utils::JsonBuilder index_json;
     index_json.AppendQuoted(index);
+    index_json.AppendRaw(R"(,"_id":")");
     const std::string_view index_token = index_json.View();
     size_t length = head.size() + kTail.size();
     size_t count = 0;

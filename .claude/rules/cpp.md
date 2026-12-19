@@ -78,10 +78,11 @@ By theme, the most useful first.
 | Our own column format and its encodings | Vortex and the other projects of [spiraldb](https://github.com/spiraldb) (Scandal, FastLanes, OnPair, FSST, ALP, binned, PivCo), [pcodec](https://github.com/pcodec/pcodec), [CWIDA](https://github.com/cwida) (FastLanes, ALP, FSST, FSST+, C3), ClickHouse, DuckDB, [Nimble](https://github.com/facebookincubator/nimble), [BtrBlocks](https://github.com/maxi-k/btrblocks), Lance |
 | Search: index format, queries, text analysis | [infino](https://github.com/infino-ai/infino), [luxir](https://github.com/luxir-search/luxir), tantivy and now and then [ParadeDB's fork](https://github.com/paradedb/tantivy) of it, Lucene (the first one for text analysis), Quickwit |
 | Vector search | Qdrant, CWIDA (PDX, SuperKMeans, DuckIR), infino |
-| Graph queries (SQL/PGQ) | CWIDA's DuckPGQ |
+| Graph queries and algorithms | CWIDA's DuckPGQ, [LadybugDB](https://github.com/LadybugDB/ladybug) (formerly Kùzu), [GAP's reference kernels](https://github.com/sbeamer/gapbs) as the ceiling for algorithms, [LAGraph](https://github.com/GraphBLAS/LAGraph), [NetworKit](https://github.com/networkit/networkit), DuckDB's extensions onager, DuckGQL and petgraph; only to run against: Neo4j with GDS, Memgraph, ArangoDB |
 
+- DuckDB means its extensions too: always check whether a core or a [community](https://github.com/duckdb/community-extensions) one does the job already, and how.
 - Umbra and CedarDB publish no code: read their papers and plans, and run them.
-- pgrust and ParadeDB's own extension are under the AGPL: run them, never open their code. The fork of tantivy is under the MIT license.
+- Code comes only from projects under an MIT, BSD, Apache or PostgreSQL license. The others are run, and their docs and papers read, but their code is never opened: pgrust and ParadeDB's own extension (AGPL; its fork of tantivy is MIT), Neo4j and GDS (GPL), Memgraph and ArangoDB (BSL).
 
 ## SIMD
 

@@ -91,7 +91,7 @@ By theme, the most useful first.
 
 | Theme | Benchmarks |
 |---|---|
-| SQL execution | ClickBench (one wide table), TPC-H (joins; [what each query stresses](https://www.vldb.org/pvldb/vol13/p1206-dreseler.pdf)), TPC-DS (more joins, wider queries), [db-benchmark](https://github.com/duckdblabs/db-benchmark) (GROUP BY and joins over growing data) |
+| SQL execution | one table: ClickBench, NYC taxi, ontime (flights), mgbench (machine logs), UK price paid; joins: TPC-H ([what each query stresses](https://www.vldb.org/pvldb/vol13/p1206-dreseler.pdf)), TPC-DS, SSB, Coffee Shop (a large star schema); growing data: [db-benchmark](https://github.com/duckdblabs/db-benchmark) (GROUP BY and joins) |
 | SQL optimizer | [JOB](https://github.com/gregrahn/join-order-benchmark) (real, correlated data), TPC-DS, [SQLStorm](https://github.com/SQL-Storm/SQLStorm) (LLM-written queries), TPC-H |
 | Object storage (S3) | [SearchBench](https://github.com/quickwit-oss/searchbench) and ClickBench with the data on S3, cold |
 | Standard formats | ClickBench's data as CSV, JSON and Parquet, [JSONBench](https://github.com/ClickHouse/ClickBench/tree/main/json) |
@@ -101,9 +101,6 @@ By theme, the most useful first.
 | Graph queries and algorithms | graphbench, LDBC SNB, Graphalytics, GAP |
 | Small transactions | pgbench |
 | One operator or kernel | microbenchmarks, when an end-to-end number needs explaining or a kernel needs tuning. [DuckDB's](https://github.com/duckdb/duckdb/tree/main/benchmark/micro) are a good source of cases, and [#3005](https://github.com/serenedb/serenedb/issues/3005) plans to bring them here |
-
-- For many workloads at once, [ClickHouse's versions benchmark](https://github.com/ClickHouse/ClickBench/tree/main/versions) has data and queries for eleven: ClickBench, SSB, mgbench, TPC-H, TPC-DS, Coffee Shop, ontime, UK price paid, JOB, NYC taxi and JSONBench, with ClickHouse's own times for every release. Its types are simplified for old releases (no `Decimal`, few NULLs), so TPC-H and TPC-DS come from their generators instead.
-- The ClickBench repository is under CC BY-NC-SA, which isn't a license we take code under: run its scripts from there.
 
 ## SIMD
 

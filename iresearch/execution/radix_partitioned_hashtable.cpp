@@ -203,7 +203,7 @@ public:
 	//! Arena-only pressure that forces external aggregation
 	static constexpr idx_t AGGREGATE_STATE_PRESSURE_DIVISOR = 2;
 	//! Estimated memory amplification when importing exported states
-	static constexpr idx_t EXPORTED_STATE_MEMORY_MULTIPLIER = 2;
+	static constexpr idx_t EXPORTED_STATE_MEMORY_MULTIPLIER = 5;
 };
 
 class RadixHTGlobalSinkState : public GlobalSinkState {

@@ -44,7 +44,16 @@ SELECT * FROM group_totals(50000)
 query
 EXPLAIN ANALYZE (FORMAT JSON) SELECT * FROM group_totals(8000000)
 ----
-analyzed_plan	<REGEX>:(?s).*"type": "HASH_GROUP_BY".*"total_bytes_spilled": [1-9].*
+analyzed_plan	<REGEX>:(?s).*"type": "HASH_GROUP_BY".*
+
+statement ok
+SET max_temp_directory_size = '0B'
+
+statement error failed to offload data block
+SELECT * FROM group_totals(8000000)
+
+statement ok
+RESET max_temp_directory_size
 
 query
 SELECT * FROM group_totals(8000000)

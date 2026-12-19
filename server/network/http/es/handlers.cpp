@@ -102,9 +102,9 @@ constexpr std::string_view kConstantExplanation =
 
 using connector::EsAction;
 using connector::EsBulkInput;
-using connector::EsBulkItem;
 using connector::EsResult;
-using WriteGroup = std::span<EsBulkItem*>;
+using connector::EsWriteItem;
+using WriteGroup = std::span<EsWriteItem*>;
 
 enum class InsertMode : uint8_t {
   Insert,
@@ -161,17 +161,15 @@ std::unique_ptr<duckdb::InsertStatement> Insert(std::string_view index,
 }
 
 yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunInsert(
-  RequestContext& ctx, WriteGroup items, const char* limit, size_t bytes,
+  RequestContext& ctx, std::string_view index, const EsBulkInput& input,
   InsertMode mode) {
-  const auto index = items.front()->index;
-  const bool parallel = connector::EsBulkIsParallel(bytes);
+  const bool parallel = connector::EsBulkIsParallel(input.bytes);
   const auto key = absl::StrCat(std::to_underlying(mode), parallel, ":", index);
   auto prepared = PrepareCached(ctx, PreparedSlotId::EsBulk, key,
                                 [&] { return Insert(index, mode, parallel); });
   if (prepared.error) {
     co_return std::make_unique<duckdb::QueryResult>(std::move(*prepared.error));
   }
-  const EsBulkInput input{items, limit, bytes};
   auto& connection = ConnectionContext::Get(*ctx.Connection().context);
   connection.SetSideChannel(&input);
   const absl::Cleanup clear = [&] {
@@ -191,8 +189,9 @@ void FailGroup(WriteGroup items, const duckdb::ErrorData& error) {
 
 yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
                             const char* limit, size_t bytes) {
-  auto result =
-    co_await RunInsert(ctx, items, limit, bytes, InsertMode::Insert);
+  auto result = co_await RunInsert(
+    ctx, items.front()->index, {.limit = limit, .group = items, .bytes = bytes},
+    InsertMode::Insert);
   if (!result->HasError()) {
     co_return {};
   }
@@ -202,8 +201,9 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
     co_return {};
   }
   if (items.size() > 1) {
-    auto inserted =
-      co_await RunInsert(ctx, items, limit, bytes, InsertMode::Ignore);
+    auto inserted = co_await RunInsert(
+      ctx, items.front()->index,
+      {.limit = limit, .group = items, .bytes = bytes}, InsertMode::Ignore);
     if (inserted->HasError()) {
       FailGroup(items, inserted->GetErrorObject());
       co_return {};
@@ -231,8 +231,9 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
     FailGroup(items, error);
     co_return {};
   }
-  auto replaced =
-    co_await RunInsert(ctx, items, limit, bytes, InsertMode::Replace);
+  auto replaced = co_await RunInsert(
+    ctx, items.front()->index, {.limit = limit, .group = items, .bytes = bytes},
+    InsertMode::Replace);
   if (replaced->HasError()) {
     FailGroup(items, replaced->GetErrorObject());
     co_return {};
@@ -277,10 +278,10 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
 }
 
 struct PendingInserts {
-  std::vector<EsBulkItem*> items;
+  std::vector<EsWriteItem*> items;
   size_t bytes = 0;
 
-  void Add(EsBulkItem& item) {
+  void Add(EsWriteItem& item) {
     items.push_back(&item);
     bytes += item.wire_bytes;
   }
@@ -289,7 +290,7 @@ struct PendingInserts {
 struct PendingWrites {
   PendingInserts inserts;
   PendingInserts creates;
-  std::vector<EsBulkItem*> deletes;
+  std::vector<EsWriteItem*> deletes;
   irs::containers::FlatHashSet<std::string_view> ids;
 
   yaclib::Task<> Flush(RequestContext& ctx, const char* limit) {
@@ -313,7 +314,7 @@ struct PendingWrites {
   }
 };
 
-yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsBulkItem> items,
+yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsWriteItem> items,
                           const char* limit) {
   irs::containers::FlatHashMap<std::string_view, std::unique_ptr<PendingWrites>>
     pending;
@@ -368,7 +369,7 @@ std::string_view BulkOp(EsAction action) {
 }
 
 HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
-                             const EsBulkItem& item, bool bulk) {
+                             const EsWriteItem& item, bool bulk) {
   sb.AppendRaw(R"({"_index":)");
   sb.AppendQuoted(item.index);
   sb.AppendRaw(R"(,"_id":)");
@@ -414,61 +415,202 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
   return status;
 }
 
-class BulkHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
-                        http::HttpResponseWriter& writer) final {
-    const auto start = std::chrono::steady_clock::now();
-    const auto padded = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
-    const std::string_view body{padded.data(),
-                                padded.size() - simdjson::SIMDJSON_PADDING};
-    connector::EsBatch batch;
-    try {
-      batch.Parse(*ctx.Connection().context, request.Param("index"), body,
-                  padded.size());
-    } catch (const irs::SqlException& ex) {
-      if (ex.error().errcode == ERRCODE_DATA_EXCEPTION) {
-        WriteError(writer, HttpStatus::BadRequest,
-                   "action_request_validation_exception", ex.error().errmsg);
-      } else {
-        WriteSqlError(writer, duckdb::ErrorData{ex});
-      }
-      co_return {};
-    } catch (const std::exception& e) {
-      WriteSqlError(writer, duckdb::ErrorData{e});
-      co_return {};
+std::string FirstActionIndex(std::string_view body, size_t capacity) {
+  const auto line = body.substr(0, body.find('\n'));
+  try {
+    utils::JsonParser json;
+    if (json.Parse(line, capacity) != simdjson::SUCCESS) {
+      return {};
     }
-    co_await ApplyBatch(ctx, batch.items, padded.data() + padded.size());
-    const bool errors = absl::c_any_of(
-      batch.items, [](const auto& item) { return item.error != nullptr; });
-    constexpr size_t kFlushBytes = 64 << 10;
-    sdb::utils::JsonBuilder sb{kFlushBytes};
-    sb.AppendRaw(R"({"took":)");
-    sb.Append(TookMs(start));
-    sb.AppendRaw(R"(,"errors":)");
-    sb.Append(errors);
-    sb.AppendRaw(R"(,"items":[)");
-    writer.WriteHeadChunked(HttpStatus::Ok, kJsonContentType, kProductHeader);
-    for (const auto& item : batch.items) {
-      if (&item != &batch.items.front()) {
-        sb.Comma();
-      }
-      sb.StartObject();
-      sb.AppendQuoted(BulkOp(item.action));
-      sb.Colon();
-      AppendWriteResult(sb, item, true);
-      sb.EndObject();
-      if (sb.Size() >= kFlushBytes) {
-        writer.Write(sb.View());
-        sb.Clear();
-        co_await writer.Drain();
-        if (writer.Broken()) {
-          co_return {};
+    for (auto action : json.Document().get_object()) {
+      for (auto param : action.value().get_object()) {
+        std::string_view key;
+        if (param.unescaped_key().get(key) != simdjson::SUCCESS) {
+          return {};
+        }
+        if (key == "_index") {
+          std::string_view index;
+          if (param.value().get_string().get(index) == simdjson::SUCCESS) {
+            return std::string{index};
+          }
+          return {};
         }
       }
     }
-    sb.AppendRaw("]}");
-    writer.Write(sb.View());
+  } catch (const std::exception&) {
+  }
+  return {};
+}
+
+constexpr size_t kBulkResponseFlushBytes = 64 << 10;
+constexpr size_t kBulkItemReserve = 4 << 10;
+constexpr std::string_view kBulkItemHead = R"({")";
+constexpr std::string_view kBulkItemIndex = R"(":{"_index":)";
+constexpr std::string_view kBulkItemId = R"(,"_id":)";
+constexpr std::string_view kBulkItemTail =
+  R"(,"_version":1,"result":"created","_shards":{"total":1,)"
+  R"("successful":1,"failed":0},"_seq_no":0,"_primary_term":1,)"
+  R"("status":201}})";
+
+std::string_view BulkOp(const connector::EsBulkItem& item) {
+  return item.create ? "create" : "index";
+}
+
+size_t BulkItemSize(const connector::EsBulkItem& item, std::string_view index) {
+  const size_t id =
+    (item.id.empty() ? item.generated.size() : item.id.size()) + 2;
+  return kBulkItemHead.size() + BulkOp(item).size() + kBulkItemIndex.size() +
+         index.size() + kBulkItemId.size() + id + kBulkItemTail.size();
+}
+
+void AppendBulkItem(std::string& out, const connector::EsBulkItem& item,
+                    std::string_view index) {
+  absl::StrAppend(&out, kBulkItemHead, BulkOp(item), kBulkItemIndex, index,
+                  kBulkItemId);
+  if (item.id.empty()) {
+    absl::StrAppend(
+      &out, "\"",
+      std::string_view{item.generated.data(), item.generated.size()}, "\"");
+  } else {
+    absl::StrAppend(&out, "\"", item.id, "\"");
+  }
+  out.append(kBulkItemTail);
+}
+
+yaclib::Task<> ApplyGroupedBulk(RequestContext& ctx,
+                                http::HttpResponseWriter& writer,
+                                std::string_view index, std::string_view body,
+                                size_t capacity,
+                                std::chrono::steady_clock::time_point start) {
+  connector::EsBatch batch;
+  try {
+    batch.Parse(*ctx.Connection().context, index, body, capacity);
+  } catch (const irs::SqlException& ex) {
+    if (ex.error().errcode == ERRCODE_DATA_EXCEPTION) {
+      WriteError(writer, HttpStatus::BadRequest,
+                 "action_request_validation_exception", ex.error().errmsg);
+    } else {
+      WriteSqlError(writer, duckdb::ErrorData{ex});
+    }
+    co_return {};
+  } catch (const std::exception& e) {
+    WriteSqlError(writer, duckdb::ErrorData{e});
+    co_return {};
+  }
+  co_await ApplyBatch(ctx, batch.items, body.data() + capacity);
+  const bool errors = absl::c_any_of(
+    batch.items, [](const auto& item) { return item.error != nullptr; });
+  sdb::utils::JsonBuilder sb{kBulkResponseFlushBytes};
+  sb.AppendRaw(R"({"took":)");
+  sb.Append(TookMs(start));
+  sb.AppendRaw(R"(,"errors":)");
+  sb.Append(errors);
+  sb.AppendRaw(R"(,"items":[)");
+  writer.WriteHeadChunked(HttpStatus::Ok, kJsonContentType, kProductHeader);
+  for (const auto& item : batch.items) {
+    if (&item != &batch.items.front()) {
+      sb.Comma();
+    }
+    sb.StartObject();
+    sb.AppendQuoted(BulkOp(item.action));
+    sb.Colon();
+    AppendWriteResult(sb, item, true);
+    sb.EndObject();
+    if (sb.Size() >= kBulkResponseFlushBytes) {
+      writer.Write(sb.View());
+      sb.Clear();
+      co_await writer.Drain();
+      if (writer.Broken()) {
+        co_return {};
+      }
+    }
+  }
+  sb.AppendRaw("]}");
+  writer.Write(sb.View());
+  writer.Finish();
+  co_return {};
+}
+
+class BulkHandler final : public HttpHandler {
+ public:
+  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
+                        http::HttpResponseWriter& writer) override {
+    const auto padded = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
+    const std::string_view body{padded.data(),
+                                padded.size() - simdjson::SIMDJSON_PADDING};
+    std::string index{request.Param("index")};
+    if (index.empty()) {
+      index = FirstActionIndex(body, padded.size());
+    }
+    const auto start = std::chrono::steady_clock::now();
+    std::vector<std::vector<connector::EsBulkItem>> items;
+    if (index.empty() || !body.ends_with('\n') ||
+        body.starts_with(R"({"delete":)")) {
+      co_await ApplyGroupedBulk(ctx, writer, request.Param("index"), body,
+                                padded.size(), start);
+      co_return {};
+    }
+    const EsBulkInput input{.body = body,
+                            .limit = padded.data() + padded.size(),
+                            .items = &items,
+                            .bytes = body.size(),
+                            .require_index = request.Param("index").empty()};
+    auto result = co_await RunInsert(ctx, index, input, InsertMode::Insert);
+    if (result->HasError()) {
+      const auto& error = result->GetErrorObject();
+      switch (irs::pg::ToSqlError(error).errcode) {
+        case ERRCODE_UNIQUE_VIOLATION:
+        case ERRCODE_DATA_EXCEPTION:
+        case ERRCODE_INVALID_PARAMETER_VALUE:
+        case ERRCODE_INVALID_TEXT_REPRESENTATION:
+        case ERRCODE_UNDEFINED_TABLE:
+        case ERRCODE_INVALID_NAME:
+        case ERRCODE_INSUFFICIENT_PRIVILEGE:
+          co_await ApplyGroupedBulk(ctx, writer, request.Param("index"), body,
+                                    padded.size(), start);
+          break;
+        default:
+          WriteSqlError(writer, error, index);
+      }
+      co_return {};
+    }
+    const std::string head = absl::StrCat("{\"took\":", TookMs(start),
+                                          ",\"errors\":false,\"items\":[");
+    static constexpr std::string_view kTail = "]}";
+    sdb::utils::JsonBuilder index_json;
+    index_json.AppendQuoted(index);
+    const std::string_view index_token = index_json.View();
+    size_t length = head.size() + kTail.size();
+    size_t count = 0;
+    for (const auto& chunk : items) {
+      for (const auto& item : chunk) {
+        length += BulkItemSize(item, index_token);
+      }
+      count += chunk.size();
+    }
+    length += count == 0 ? 0 : count - 1;
+    writer.WriteHead(HttpStatus::Ok, kJsonContentType, length, kProductHeader);
+    std::string staging = head;
+    staging.reserve(kBulkResponseFlushBytes + kBulkItemReserve);
+    bool first = true;
+    for (const auto& chunk : items) {
+      for (const auto& item : chunk) {
+        if (!std::exchange(first, false)) {
+          staging.push_back(',');
+        }
+        AppendBulkItem(staging, item, index_token);
+        if (staging.size() >= kBulkResponseFlushBytes) {
+          writer.Write(staging);
+          staging.clear();
+          co_await writer.Drain();
+          if (writer.Broken()) {
+            co_return {};
+          }
+        }
+      }
+    }
+    staging.append(kTail);
+    writer.Write(staging);
     writer.Finish();
     co_return {};
   }
@@ -502,13 +644,13 @@ class DocHandler final : public HttpHandler {
                  "id is too long, must be no longer than 512 bytes");
       co_return {};
     }
-    EsBulkItem item{
+    EsWriteItem item{
       .index = index,
       .id = id.empty() ? connector::GenerateEsDocId(generated) : id,
       .source = body,
       .action = op == "create" && _action == EsAction::Index ? EsAction::Create
                                                              : _action};
-    EsBulkItem* ptr = &item;
+    EsWriteItem* ptr = &item;
     if (item.action == EsAction::Delete) {
       co_await ApplyDeletes(ctx, {&ptr, 1});
     } else {

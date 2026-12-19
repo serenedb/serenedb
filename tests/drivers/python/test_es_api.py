@@ -582,6 +582,61 @@ def test_bulk_errors(conn, index):
     assert body["count"] == 0
 
 
+@pytest.mark.parametrize("bare", [False, True])
+def test_bulk_ordered_ids_and_blank_lines(conn, index, bare):
+    target = f'"_index":"{index}",' if bare else ""
+    records = [
+        ("index", r'"ab\u0022cd"', 'ab"cd'),
+        ("create", r'"a\\b"', "a\\b"),
+        ("index", "false", "false"),
+        ("create", "-7", "-7"),
+        ("index", '"a-2/3"', "a-2/3"),
+    ]
+    payload = "\r\n\r\n".join(
+        f'{{"{op}":{{{target}"_id":{key}  }}}}\r\n{{"year":{i}}}'
+        for i, (op, key, _) in enumerate(records)) + "\r\n\r\n"
+    conn.request("POST", "/_bulk" if bare else f"/{index}/_bulk", body=payload,
+                 headers={"Content-Type": "application/x-ndjson"})
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 200 and not body["errors"]
+    for row, (op, _, key) in zip(body["items"], records, strict=True):
+        assert row[op]["_id"] == key
+        assert row[op]["_index"] == index
+        assert row[op]["status"] == 201
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == len(records)
+
+
+def test_bulk_bare_url_requires_each_index(client, index):
+    from elasticsearch import BadRequestError
+
+    with pytest.raises(BadRequestError) as failure:
+        client.bulk(operations=[
+            {"create": {"_index": index, "_id": "first"}}, {"year": 1},
+            {"index": {}}, {"year": 2}])
+    assert "index is missing" in failure.value.body["error"]["reason"]
+    assert client.count(index=index)["count"] == 0
+
+
+@pytest.mark.parametrize("tail, expected", [
+    ('{"delete":{"_id":"first"}}\n', 200),
+    ('{"index":{"_id":"bad"}}\n{"year":"broken"}\n', 400),
+    ('{"create":{"_id":"first"}}\n{}\n', 409),
+])
+def test_bulk_late_mutation_preserves_first_write(conn, index, tail, expected):
+    record = '{"index":{}}\n{"year":1}'.ljust(1023) + '\n'
+    payload = '{"create":{"_id":"first"}}\n{"year":2}\n' + record * 8192 + tail
+    status, body = _bulk(conn, index, payload, refresh=True)
+    assert status == 200
+    assert body["errors"] == (expected != 200)
+    assert body["items"][0]["create"]["status"] == 201
+    assert next(iter(body["items"][-1].values()))["status"] == expected
+    ids = {row["index"]["_id"] for row in body["items"][1:-1]}
+    assert len(ids) == 8192
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == (
+        8192 if expected == 200 else 8193)
+
+
 def test_bulk_asymmetric_groups(conn, index):
     status, _ = _request(conn, "PUT", f"/{index}/_doc/8191", {"year": -1})
     assert status == 201

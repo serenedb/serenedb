@@ -205,8 +205,6 @@ jobs:
         env:
           COVERAGE: ${{ inputs.COVERAGE }}
           BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
-          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
-          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
           BIGLAKE_PROJECT: ${{ secrets.BIGLAKE_PROJECT }}
           BIGLAKE_CATALOG: ${{ secrets.BIGLAKE_CATALOG }}
           BIGLAKE_CLIENT_EMAIL: ${{ secrets.BIGLAKE_CLIENT_EMAIL }}

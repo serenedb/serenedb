@@ -182,6 +182,9 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 		// not possible with groups
 		return;
 	}
+	if (aggr.expressions.empty()) {
+		return;
+	}
 	// check if all aggregates are COUNT(*), MIN or MAX
 	std::vector<idx_t> count_star_idxs;
 	std::vector<MinMaxColumnInfo> min_max_columns;

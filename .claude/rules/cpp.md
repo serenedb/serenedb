@@ -9,11 +9,12 @@ paths:
 
 # C++
 
-Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`, `tests/`, `examples/` and the in-tree parts of `third_party/`: [cpp-serenedb.md](cpp-serenedb.md), and [cpp-duckdb.md](cpp-duckdb.md) for the code from DuckDB in `iresearch/`) and the submodules ([cpp-third-party.md](cpp-third-party.md)).
+Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`, `tests/`, `examples/` and the in-tree parts of `third_party/`: [cpp-serenedb.md](cpp-serenedb.md)) and the submodules ([cpp-third-party.md](cpp-third-party.md)).
 
 - C++26 everywhere, forks included (the LLVM runtimes excepted): use the standard's facilities directly, never test the language version.
+- One toolchain: clang with our own libc++, later our own libc too. Use what they offer directly (attributes, builtins, vector extensions) and patch libc++ where it falls short. Our code has no `#ifdef`, fallback or workaround for another compiler, another standard library or an older version of them: delete the ones you meet.
 - Fix a problem where it is. Every submodule is ours to patch, so a dependency's bug or gap is fixed in the dependency, never worked around in its callers.
-- Dependencies use each other (our libc++ inside DuckDB, DuckDB's ICU inside our RE2): reuse the copy we have instead of adding another.
+- Upstream behaviour that our faster code dropped on purpose isn't brought back, neither in a submodule nor in the code from DuckDB: an upstream test that pins it changes to ours.
 - Our libc++ defaults `std::map`/`std::set` to `std::less<>`: their lookups (`find`, `contains`, `count`, `lower_bound`, `upper_bound`, `equal_range`) take the key you have, never a temporary; `operator[]`, `at`, `try_emplace` and `erase` still need a `key_type`.
 - Formatting comes from each code's own tooling, never by hand: pre-commit for our code, a submodule's own `.clang-format` where it has one. pre-commit skips the code from DuckDB until a change of its own reformats it.
 - Generated files change only through their generator. A generator whose outputs are committed has a check mode, listed in `scripts/check_generated.py`, which pre-commit runs: never a hook of its own.
@@ -22,22 +23,53 @@ Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`,
 - A server file is checked where it is opened: every open asks `ClientContext::CheckFileAccess` for `pg_read_server_files` or `pg_write_server_files`. `check-server-file-checks` rejects testing membership in those roles by hand outside the places it lists, which name a file without opening it.
 - Test code isn't refactored unasked: what it covers matters, its style much less.
 
+## One implementation
+
+- Every piece of logic exists once: an algorithm, a conversion, a check, a decision, a message. Search the whole tree before writing one: abseil, our libc++, `server/utils/`, `iresearch/utils/`, the code from DuckDB, the submodules. Use, extend or patch what is there.
+- Two copies become one when you meet them, also when they only look alike. The best one takes over what the others did better and all their callers, and the others go in the same change. Copies that differ in a type or a flag become a template or a parameter.
+- A new path replaces the old one and never runs beside it. It is never slower and never allocates or copies more.
+- A dependency uses our copy of another library (our ICU inside our RE2) instead of bringing its own.
+
 ## Performance
 
-SereneDB is a database: its code runs per query, per batch, per row, per byte, billions of times. Efficiency is a requirement of every change, not a later pass: write the efficient version the first time.
+A database runs its code per query, per batch, per row and per byte, billions of times. Efficiency is a requirement of every change, not a later pass: write the efficient version the first time.
 
-- Before writing, name what runs per query, per batch and per row or value. Code that runs once per query or less is written for clarity; code per batch and per row is written for the machine.
-- No allocation that can be avoided: reuse buffers across calls, reserve the exact size once, stack or arena over the heap, no temporary `std::string` or `std::vector` just to call something (take `std::string_view`, `std::span`, look up with the key you have).
-- No copy that can be avoided: pass views and references, move what is handed over, write straight into the destination (the output vector, the final buffer) instead of a temporary that is copied.
-- No zero fill of memory that is written later anyway: no `resize`, `assign(n, 0)`, `std::vector<T>(n)`, `T x{}` or `memset` before a fill; use `resize_and_overwrite`, `make_unique_for_overwrite` or an uninitialized buffer.
-- No repeated work: a lookup, size, conversion or check is done once and kept, hoisted out of loops, and not repeated after the caller did it.
-- In per-row and per-value loops: no virtual call, `std::function`, `shared_ptr` copy or extra indirection per value (dispatch once per batch); no libc call with a runtime size (`memcpy`/`memset` of a few bytes); no inline `throw` (throw from one `[[noreturn, gnu::cold, gnu::noinline]]` helper); bounds and members read into locals before the loop, since any store may alias them and force a reload; branchless or per-batch specialized code instead of a branch per row.
-- Data read together lies together, hot fields first; an object created per row or per value doesn't grow.
-- Before showing code, reread it against this list and fix what it finds.
-- When the efficient variant costs something else (complexity, memory, an API or format change), present the trade-off; never silently pick the slower one.
-- A class carries no avoidable padding: its small members (flags, enums, 32-bit integers) are declared together, and first in a class whose base ends short of its alignment, where they fall into the base's tail padding. `-Wpadded` names the padding, `-Xclang -fdump-record-layouts-simple` the offsets. Reordering an existing class moves scalar members only: members with a constructor or a destructor keep their order, and constructor initializer lists and designated initializers follow the declarations.
+### Everywhere
+
+Cold code included, and whether a benchmark shows it or not. Each of these is small, all of them together are not, and large queries and wide tables hit what a benchmark misses.
+
+- **Complexity:** the lowest one that slows nothing else down, O(1) over O(log n) and O(n) over O(n²), over columns, conditions, partitions and files as much as over rows.
+- **No repeated work:** a lookup, size, conversion or check is done once and kept, outside the loop, and not again after the caller did it.
+- **No avoidable allocation:** a value, a `std::vector` or a `std::string` over a `std::unique_ptr`; the stack, an arena or a reused buffer over the heap; `reserve` where the count is known, `irs::containers::ReserveMore` where a container grows in steps.
+- **No avoidable copy:** pass views and references, move what is handed over, write straight into the destination (the output vector, the final buffer).
+- **No fill of memory that is written next:** no `resize`, `assign(n, 0)`, `std::vector<T>(n)`, `T x{}` or `memset` before it, but `resize_and_overwrite`, `std::make_unique_for_overwrite` or `irs::ScratchVector`.
+- **No unneeded indirection:** what is known at compile time is decided there, and there is no branch, virtual call, `std::function` or other type erasure where one concrete type or answer is enough.
+- **Layout:** data read together lies together, hot fields first. A class carries no avoidable padding: its small members (flags, enums, 32-bit integers) are declared together, and first in a class whose base ends short of its alignment, where they fall into the base's tail padding. `-Wpadded` names the padding, `-Xclang -fdump-record-layouts-simple` the offsets. Reordering an existing class moves scalar members only: members with a constructor or a destructor keep their order, and constructor initializer lists and designated initializers follow the declarations.
+
+### Per batch and per row
+
+Before writing, name what runs per query, per batch and per row or value. The last two are written for the machine, and allocate and copy nothing.
+
+- Per row or value: no virtual call, `std::function`, `std::shared_ptr` copy or extra indirection (dispatch once per batch), no `memcpy` or `memset` of a few bytes with a runtime size, and no inline `throw` (one `[[noreturn]] IRS_NO_INLINE` function throws).
+- Bounds and members are read into locals before the loop, since any store may alias them and force a reload.
+- Branch-free code, or a loop specialized per batch, instead of a branch per row.
+- An object created per row or value doesn't grow.
 - In a state shared between threads a lock-guarded member stays behind its lock, and an atomic that is written often shares no cache line with members other threads read.
+
+### Judging a change
+
 - Refactors are free at runtime, an absent feature costs nothing, and test-only instrumentation exists only in debug builds.
 - Engine behaviour never depends on measured durations or wall-clock freshness: use exact, structural signals.
+- Where the efficient version costs something else (complexity, memory, an API, the format), show the trade-off and ask. Never pick the slower one silently.
+- The bar is the fastest system, not only main. Before designing a hot path, read how the others do it in their newest code, take the best of each and measure against them. Analytics: DuckDB, ClickHouse, Polars, Arrow, DataFusion, Velox with Axiom, Doris, StarRocks, quixote. Search: Lucene, tantivy, Quickwit, infino, luxir.
+- A comparison does the same work on every side: the same answer, data, threads and settings, and the newest version of each. Every number names what it is compared with, and where we lose, the reason is measured too, never guessed.
 - Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure. The end-to-end numbers come from the `bench` suite against the merge base ([testing.md](testing.md), "Running").
 - Measure with the `perf` preset (frame pointers, which `bench` lacks), on a quiet machine: the dev machines are shared with CI runners and other developers, so check `top -b -n 2 -d 1 -o %CPU` before each run, never measure while a build or test runs, and discard numbers that overlapped other load.
+
+## SIMD
+
+- Plain code first: a loop that clang vectorizes, compiled for every instruction set that pays off. It is one piece of code to read and test, on amd64 and arm64 alike. Where it stays scalar, reshape it (`__restrict`, narrow types, one store per element, no exit in the middle) and check the generated code for both architectures.
+- The vector types of `iresearch/utils/simd.hpp` come second, where lanes depend on each other or the compiler misses the trick.
+- Intrinsics come last: only where a measurement shows that the first two don't get there, and then in a helper of `simd.hpp` with a version for each architecture.
+- The baseline ([cpp-third-party.md](cpp-third-party.md), "Building") has to be fast by itself. A kernel above it (AVX-512, SVE) is chosen at run time and stays only where it is measurably faster. Use the dispatch (`iresearch/utils/cpu_features.hpp`) and the vector types we have and add no others, so that one shared choice and libc++'s simd can replace them.
+- arm64 runs the same NEON code on every Graviton, so judge it on all of them. [Checking arm without an arm machine](https://github.com/serenedb/serenedb/issues/3965) shows how to check and simulate it on an amd64 machine.

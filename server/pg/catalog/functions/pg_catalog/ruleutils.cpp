@@ -112,6 +112,7 @@ std::vector<std::string> KeyColumns(const duckdb::TableCatalogEntry& table,
     return {ColumnName(table, unique.GetIndex())};
   }
   std::vector<std::string> columns;
+  columns.reserve(unique.GetColumnNames().size());
   for (const auto& name : unique.GetColumnNames()) {
     columns.emplace_back(QuoteIdentifier(name.GetIdentifierName()));
   }
@@ -391,7 +392,9 @@ IndexShape ShapeOf(const duckdb::TableCatalogEntry& table,
     .relation = &table,
     .method = catalog::kInvertedIndexTypeName,
   };
-  for (auto& column : KeyColumns(table, key)) {
+  auto columns = KeyColumns(table, key);
+  shape.keys.reserve(columns.size());
+  for (auto& column : columns) {
     shape.keys.emplace_back(
       IndexElement{.attribute = column, .definition = std::move(column)});
   }

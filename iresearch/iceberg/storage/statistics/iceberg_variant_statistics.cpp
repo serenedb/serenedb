@@ -27,6 +27,9 @@ namespace duckdb {
 //! starting at variant_field_start -> {"person", "age"}. An empty result denotes the root.
 static std::vector<std::string> ExtractVariantFieldNames(const std::vector<std::string> &path, idx_t variant_field_start) {
 	std::vector<std::string> field_names;
+	if (variant_field_start < path.size()) {
+		field_names.reserve((path.size() - variant_field_start) / 2);
+	}
 	for (idx_t i = variant_field_start; i + 1 < path.size(); i += 2) {
 		if (path[i] != "typed_value") {
 			throw InvalidInputException("Expected typed_value at position %d in variant stats path %s", i,
@@ -359,6 +362,7 @@ Value NodeToValue(const BoundNode &node) {
 		return node.leaf;
 	}
 	child_list_t<Value> struct_children;
+	struct_children.reserve(node.children.size());
 	for (auto &entry : node.children) {
 		struct_children.emplace_back(entry.first, NodeToValue(*entry.second));
 	}

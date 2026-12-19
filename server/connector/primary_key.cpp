@@ -42,8 +42,10 @@ std::vector<duckdb::LogicalIndex> KeyColumns(
 std::vector<KeySlot> KeySlots(const duckdb::TableCatalogEntry& entry,
                               const catalog::InvertedIndexConfig& config) {
   const auto& columns = entry.GetColumns();
+  const auto key_columns = KeyColumns(entry);
   std::vector<KeySlot> slots;
-  for (const auto index : KeyColumns(entry)) {
+  slots.reserve(key_columns.size());
+  for (const auto index : key_columns) {
     const auto& column = columns.GetColumn(index);
     const auto id = TableColumnId(column);
     const auto* field = config.FindEntry(id);

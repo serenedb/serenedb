@@ -433,6 +433,7 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
     };
     const auto state = store.State();
     std::vector<const irs::Segment*> segments;
+    segments.reserve(state->entries.size());
     for (const auto& entry : state->entries) {
       SDB_ENSURE(!entry->piece && (!entry->deleted || entry->deleted->Empty()),
                  "the documentation table ", table_name,

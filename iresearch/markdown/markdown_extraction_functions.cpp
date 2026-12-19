@@ -1,4 +1,5 @@
 #include "iresearch/markdown/markdown_extraction_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"
@@ -109,11 +110,13 @@ static void TableRowExtractionFunction(DataChunk &args, ExpressionState &state, 
 		    std::vector<TableCell> cells;
 		    for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
 			    const auto &table = tables[table_idx];
+			    irs::containers::ReserveMore(cells, table.headers.size());
 			    for (idx_t col_idx = 0; col_idx < table.headers.size(); col_idx++) {
 				    cells.push_back({table_idx, true, 0, col_idx, &table.headers[col_idx], &table});
 			    }
 			    for (idx_t row_idx = 0; row_idx < table.rows.size(); row_idx++) {
 				    const auto &row = table.rows[row_idx];
+				    irs::containers::ReserveMore(cells, row.size());
 				    for (idx_t col_idx = 0; col_idx < row.size(); col_idx++) {
 					    cells.push_back({table_idx, false, row_idx + 1, col_idx, &row[col_idx], &table});
 				    }

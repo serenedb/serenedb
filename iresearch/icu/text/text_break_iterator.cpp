@@ -1,5 +1,6 @@
 #include "iresearch/icu/text/text_break_iterator.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/icu/text/text_utf8.hpp"
 #include "utf8proc_wrapper.hpp"
 
@@ -308,6 +309,7 @@ void BreakIterator::PopulateDictionary(int64_t start, int64_t end, int32_t statu
 	if (engines.FindBreaks(engine_text, *rules->categories, rules->dictionary_categories_start, engine_breaks) <= 0) {
 		return;
 	}
+	irs::containers::ReserveMore(dictionary_breaks, engine_breaks.size());
 	for (auto position : engine_breaks) {
 		dictionary_breaks.push_back(static_cast<int64_t>(engine_text.ByteOffset(position)));
 	}

@@ -543,6 +543,7 @@ LogicalType ClickHouseSendType(const LogicalType& type) {
                               ClickHouseSendType(MapType::ValueType(type)));
     case LogicalTypeId::STRUCT: {
       child_list_t<LogicalType> fields;
+      fields.reserve(StructType::GetChildTypes(type).size());
       for (const auto& [name, child] : StructType::GetChildTypes(type)) {
         fields.emplace_back(name, ClickHouseSendType(child));
       }

@@ -198,8 +198,10 @@ std::unique_ptr<irs::Scorer> MakeScorer(const irs::ScorerOptions& spec) {
 
 std::optional<irs::ScorerOptions> ExtractScorerFromBound(
   const duckdb::BoundFunctionExpression& func, std::string_view name) {
+  const auto children = func.GetChildren() | std::views::drop(1);
   std::vector<const duckdb::Value*> args;
-  for (const auto& child : func.GetChildren() | std::views::drop(1)) {
+  args.reserve(children.size());
+  for (const auto& child : children) {
     args.push_back(TryGetConstantValue(*child));
   }
   return ExtractScorer(name, args);

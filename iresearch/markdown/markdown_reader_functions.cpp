@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_reader.hpp"
 
 #include <absl/algorithm/container.h>
@@ -314,6 +315,7 @@ static std::unique_ptr<FunctionData> MarkdownFileBind(ClientContext &context, Ta
 		break;
 	}
 	MarkdownSchema(KIND, result->options, return_types, names);
+	irs::containers::ReserveMore(result->names, names.size());
 	for (auto &name : names) {
 		result->names.push_back(name.GetIdentifierName());
 	}

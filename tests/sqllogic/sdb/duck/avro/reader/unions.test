@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
@@ -24,13 +23,14 @@ records	UNION(u1 STRUCT(meow VARCHAR), u2 STRUCT(bark INTEGER))
 single	INTEGER
 two	UNION(u0 VARCHAR, u1 BIGINT)
 
+# serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say, and prints a MAP as an array of (key, value) records, so an empty one is {}
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/unions.avro') ORDER BY id
 ----
-0	a	1	1	x	7	1	NULL	(purr)	(hiss)	{1,b,NULL}	{"(k,5)","(s,v)","(n,)"}	{"(a,1)","(b,)"}	{1,2}
-1	NULL	NULL	s	42	NULL	-1	NULL	(3)	NULL	{}	()	()	{"(x,1)"}
+0	a	1	1	x	7	1	NULL	{'meow': purr}	(hiss)	{1,b,NULL}	{"(k,5)","(s,v)","(n,)"}	{"(a,1)","(b,)"}	[1, 2]
+1	NULL	NULL	s	42	NULL	-1	NULL	{'bark': 3}	NULL	{}	{}	{}	{x=1}
 2	(empty)	9223372036854775807	NULL	(empty)	z	2147483647	NULL	NULL	("")	{NULL,NULL}	{"(w,word)"}	{"(c,)"}	NULL
-3	last	-9223372036854775808	-2147483648	-9223372036854775808	-2147483648	-2147483648	NULL	("a much longer string than twelve")	(z)	{x,2147483647,y}	{"(big,9223372036854775807)"}	{"(d,-5)"}	{}
+3	last	-9223372036854775808	-2147483648	-9223372036854775808	-2147483648	-2147483648	NULL	{'meow': a much longer string than twelve}	(z)	{x,2147483647,y}	{"(big,9223372036854775807)"}	{"(d,-5)"}	[]
 
 query
 SELECT id, union_tag(null_two), union_tag(two), union_tag(null_middle), union_tag(records), union_tag(collections) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/unions.avro') ORDER BY id

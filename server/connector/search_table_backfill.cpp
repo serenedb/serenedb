@@ -49,6 +49,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -219,6 +220,8 @@ void InitRowSource(duckdb::ClientContext& context,
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(context);
   std::vector<duckdb::LogicalType> added_types;
+  added_types.reserve(target.added.size());
+  irs::containers::ReserveMore(types, target.added.size());
   for (const auto& added : target.added) {
     auto expression = added->Copy();
     duckdb::ExpressionIterator::VisitExpressionMutable<
@@ -509,6 +512,7 @@ void AppendReplacements(const Slice& slice,
                         std::vector<search::SegmentReplacement>& out) {
   const auto rewritten = slice.flushed.first(slice.rewritten);
   const auto first = out.size();
+  irs::containers::ReserveMore(out, rewritten.size());
   for (const auto& flushed : rewritten) {
     out.push_back({.written = flushed});
   }
@@ -529,15 +533,20 @@ void AppendReplacements(const Slice& slice,
     for (uint64_t rank = begin; rank < live;) {
       SDB_ENSURE(i < rewritten.size(),
                  "index build: fed more rows than its segments hold");
-      const uint64_t docs = rewritten[i].segment->Docs();
+      const auto& flushed = rewritten[i];
+      const uint64_t docs = flushed.segment->Docs();
       const auto take = std::min(live - rank, docs - used);
-      out[first + i].absorbed.push_back({
-        .source = segment.Id(),
-        .mask = piece.entry->deleted,
-        .rank_begin = static_cast<irs::doc_id_t>(rank),
-        .rank_end = static_cast<irs::doc_id_t>(rank + take),
-        .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
-      });
+      const std::span<const irs::doc_id_t> fed_docs = flushed.fed_docs;
+      irs::AppendDocMaps(
+        {
+          .source = segment.Id(),
+          .mask = piece.entry->deleted,
+          .rank_begin = static_cast<irs::doc_id_t>(rank),
+          .rank_end = static_cast<irs::doc_id_t>(rank + take),
+          .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
+        },
+        fed_docs.empty() ? fed_docs : fed_docs.subspan(used, take),
+        out[first + i].absorbed);
       rank += take;
       used += take;
       if (used == docs) {
@@ -551,6 +560,7 @@ void AppendReplacements(const Slice& slice,
   const auto kept = slice.flushed.subspan(slice.rewritten);
   SDB_ENSURE(kept.size() == slice.work.kept.size(),
              "index build: a kept segment was not rebuilt");
+  irs::containers::ReserveMore(out, kept.size());
   for (size_t k = 0; k != kept.size(); ++k) {
     const auto& segment = *slice.work.kept[k].segment;
     out.push_back({

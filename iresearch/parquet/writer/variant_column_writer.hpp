@@ -91,6 +91,7 @@ public:
 	}
 	LogicalType TransformedType() const override {
 		child_list_t<LogicalType> children;
+		children.reserve(child_writers.size());
 		for (auto &writer : child_writers) {
 			auto &child_name = writer->Schema().name;
 			auto &child_type = writer->Schema().type;

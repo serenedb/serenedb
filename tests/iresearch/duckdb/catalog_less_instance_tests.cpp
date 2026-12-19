@@ -20,11 +20,30 @@
 
 #include <absl/strings/match.h>
 
+#include <iresearch/index/merge_writer.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
+#include <string_view>
 
+#include "index/doc_generator.hpp"
+#include "index_dir.hpp"
+#include "insert_field.hpp"
 #include "tests_shared.hpp"
+
+namespace {
+
+void CommitTerm(const tests::IndexDir& dir, const tests::IndexOptions& options,
+                std::string_view term) {
+  auto session = dir.Session(options);
+  auto doc = session.Insert();
+  tests::StringField field{"term", term};
+  field.id = 1;
+  tests::InsertField(doc, field);
+  dir.Commit(session);
+}
+
+}  // namespace
 
 TEST(CatalogLessInstance, RunsNoSql) {
   duckdb::DBConfig config;
@@ -35,4 +54,22 @@ TEST(CatalogLessInstance, RunsNoSql) {
   EXPECT_TRUE(absl::StrContains(result->GetError(),
                                 "this instance has no catalog: it runs no SQL"))
     << result->GetError();
+}
+
+TEST(CatalogLessInstance, MergesSegments) {
+  duckdb::DBConfig config;
+  auto db = duckdb::DuckDB::CreateEmpty(&config);
+  duckdb::Connection connection{*db};
+  const tests::IndexDir dir{*db->instance, TestEnv::MemoryRoot()};
+  const tests::IndexOptions options;
+  CommitTerm(dir, options, "first");
+  CommitTerm(dir, options, "second");
+  const auto inputs = dir.Read();
+  ASSERT_EQ(2, inputs.size());
+  irs::MergeWriter merger{dir.Directory(), options.Writer()};
+  merger.Reset(inputs.Segments());
+  const auto merged =
+    merger.Flush(*connection.context, irs::NextSegmentId(dir.SegmentIds()));
+  ASSERT_TRUE(merged && merged->segment);
+  EXPECT_EQ(2, merged->segment->Docs());
 }

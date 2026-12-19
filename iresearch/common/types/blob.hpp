@@ -17,18 +17,6 @@ struct CastParameters;
 //! The Blob class is a static class that holds helper functions for the Blob type.
 class Blob {
 public:
-	// map of integer -> hex value
-	static constexpr const char *HEX_TABLE = "0123456789ABCDEF";
-	// reverse map of byte -> integer value, or -1 for invalid hex values
-	static const int HEX_MAP[256];
-	//! map of index -> base64 character
-	static constexpr const char *BASE64_MAP = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	//! padding character used in base64 encoding
-	static constexpr const char BASE64_PADDING = '=';
-
-	static int HexValue(char c) {
-		return HEX_MAP[static_cast<uint8_t>(c)];
-	}
 	static bool OctalDigit(char c, char last = '7') {
 		return c >= '0' && c <= last;
 	}

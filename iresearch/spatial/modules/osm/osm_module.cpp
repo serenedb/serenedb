@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/spatial/modules/osm/osm_module.hpp"
@@ -482,6 +483,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 1: { // ID
 				auto ids = dense_nodes.ReadPackedSint64();
 				int64_t last_id = 0;
+				irs::containers::ReserveMore(dense_node_ids, ids.size());
 				for (auto id : ids) {
 					last_id += id;
 					dense_node_ids.push_back(last_id);
@@ -490,6 +492,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 8: { // Lats
 				auto lats = dense_nodes.ReadPackedSint64();
 				int64_t last_lat = 0;
+				irs::containers::ReserveMore(dense_node_lats, lats.size());
 				for (auto lat : lats) {
 					last_lat += lat;
 					dense_node_lats.push_back(last_lat);
@@ -498,6 +501,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 9: { // Lons
 				auto lons = dense_nodes.ReadPackedSint64();
 				int64_t last_lon = 0;
+				irs::containers::ReserveMore(dense_node_lons, lons.size());
 				for (auto lon : lons) {
 					last_lon += lon;
 					dense_node_lons.push_back(last_lon);

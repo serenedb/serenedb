@@ -566,6 +566,10 @@ TEST(StackTrace, UnwindsOutOfAPltEntry) {
     std::atomic_ref{SdbPltSlot}.store(reinterpret_cast<void*>(&SdbPltReturn),
                                       std::memory_order_release);
   };
+  // The thread notifies its creator before it calls SpinInPltEntry, so a
+  // sample taken at once can find it still in its start
+  const std::vector<Expectation> expected{{plt, "SpinInPltEntry"}};
+  EXPECT_TRUE(Capture(expected));
   for (int sample = 0; sample < 20; ++sample) {
     const auto stacks = CollectAnswered(plt.Tid());
     EXPECT_TRUE(HasFrameIn(stacks, plt.Tid(), "SpinInPltEntry"))

@@ -12,6 +12,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -430,6 +431,9 @@ struct ST_ReadSHP {
 		int field_precision = 0;
 		memset(field_name, 0, sizeof(field_name));
 
+		irs::containers::ReserveMore(names, static_cast<size_t>(field_count) + 1);
+		irs::containers::ReserveMore(return_types, static_cast<size_t>(field_count) + 1);
+		irs::containers::ReserveMore(result->attribute_types, static_cast<size_t>(field_count));
 		for (int i = 0; i < field_count; i++) {
 			auto field_type = DBFGetFieldInfo(dbf_handle.get(), i, field_name, &field_width, &field_precision);
 

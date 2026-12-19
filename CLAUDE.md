@@ -39,14 +39,15 @@ Build and launch: `CONTRIBUTING.md`. Topic rules: `.claude/rules/`, each page lo
 
 ## Local smoke server
 
-Start serened on a free port (`ss -ltnH "sport = :<port>"` prints nothing) with a fresh data dir (`mktemp -d`); stop it by its pid and remove the data dir when done.
+Start serened on a free port (`ss -ltnH "sport = :<port>"` prints nothing) with a fresh data dir (`mktemp -d`); stop it by its pid and remove the data dir when done. Connect only while every listener on the port is that pid: someone else's server can take the port between the check and serened's bind, serened then exits, and the client would reach their server. `ss` names only your own processes, so another user's listener never passes.
 
 ```bash
 ./build/bin/serened <datadir> --listen='postgres://127.0.0.1:<port>' \
   >/tmp/$USER-serened-<port>.log 2>&1 & echo $!
-kill -0 <pid> && psql -h 127.0.0.1 -p <port> -U postgres -d postgres -c '<sql>'
+ss -ltnpH "sport = :<port>" | awk '!/pid=<pid>,/ {bad = 1} END {exit bad || !NR}' &&
+  psql -h 127.0.0.1 -p <port> -U postgres -d postgres -c '<sql>'
 kill <pid>
 rm -rf <datadir>
 ```
 
-psql is refused until the server is up: retry while `kill -0 <pid>` succeeds; once it fails, the log says why serened exited.
+The check and psql fail until the server is up: retry while `kill -0 <pid>` succeeds; once it fails, the log says why serened exited.

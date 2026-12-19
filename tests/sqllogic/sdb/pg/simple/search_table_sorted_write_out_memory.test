@@ -1,0 +1,149 @@
+statement ok
+CREATE TABLE swm_sorted (k INT) SORTED BY (k)
+  WITH (compaction_interval = 0, segment_memory_max = 262144);
+
+statement ok
+CREATE TABLE swm_plain (k INT)
+  WITH (compaction_interval = 0, segment_memory_max = 262144);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(0, 2000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(2000, 4000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(4000, 6000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(6000, 8000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(8000, 10000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(10000, 12000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(12000, 14000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(14000, 16000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(0, 2000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(2000, 4000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(4000, 6000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(6000, 8000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(8000, 10000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(10000, 12000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(12000, 14000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(14000, 16000) t(i);
+
+query ok retry 40 backoff 250ms
+SELECT max(value) FILTER (WHERE metric = 'num_docs') > 0 AS written
+FROM sdb_metrics WHERE relation_id = 'swm_sorted'::regclass;
+----
+written
+t
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'swm_plain'::regclass;
+----
+docs
+0
+
+query
+SELECT count(*) AS n, count(DISTINCT k) AS keys, min(k) AS lo, max(k) AS hi FROM swm_sorted;
+----
+n	keys	lo	hi
+16000	16000	0	15999
+
+query
+SELECT count(*) AS n, count(DISTINCT k) AS keys, min(k) AS lo, max(k) AS hi FROM swm_plain;
+----
+n	keys	lo	hi
+16000	16000	0	15999
+
+statement ok
+DROP TABLE swm_sorted;
+
+statement ok
+DROP TABLE swm_plain;
+
+statement ok
+CREATE TABLE swm_merged (k INT, s TEXT) SORTED BY (k)
+  WITH (compaction_interval = 0, row_group_size = 2048,
+        segment_memory_max = 10485760,
+        compaction_floor_segment_bytes = 8388608);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(0, 256) t(i);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(256, 512) t(i);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(512, 768) t(i);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(768, 1024) t(i);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(1024, 1280) t(i);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(1280, 1536) t(i);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(1536, 1792) t(i);
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(1792, 2048) t(i);
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS units FROM swm_merged;
+----
+units
+1
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'swm_merged'::regclass;
+----
+docs
+0
+
+statement ok
+INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(2048, 4048) t(i);
+
+query ok retry 40 backoff 250ms
+SELECT max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'swm_merged'::regclass;
+----
+docs
+4048
+
+query
+SELECT count(*) AS n, count(DISTINCT k) AS keys, sum(length(s)) AS chars FROM swm_merged;
+----
+n	keys	chars
+4048	4048	8111082
+
+statement ok
+DROP TABLE swm_merged;

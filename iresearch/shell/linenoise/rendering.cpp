@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/linenoise/linenoise.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -412,6 +413,7 @@ static void HandleBracketErrors(const std::vector<idx_t> &brackets, std::vector<
 		return;
 	}
 	// if there are unclosed brackets remaining not all brackets were closed
+	irs::containers::ReserveMore(errors, brackets.size());
 	for (auto &bracket : brackets) {
 		errors.push_back(bracket);
 	}

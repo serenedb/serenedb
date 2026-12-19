@@ -54,6 +54,7 @@
 #include "iresearch/search/queries/token_phrase_query.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
@@ -719,6 +720,8 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         terms.push_back(ByPhraseOptions::TermOf(word.part));
         break;
       case SlotKind::Set:
+        irs::containers::ReserveMore(
+          terms, std::get<TermSetOptions>(word.part).terms.size());
         for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
           terms.push_back(term);
         }

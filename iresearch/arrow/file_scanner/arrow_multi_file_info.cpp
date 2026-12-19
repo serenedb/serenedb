@@ -2,6 +2,7 @@
 #include "iresearch/formats/copy_options.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -70,6 +71,7 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(ClientContext &context, TableFun
 	if (!file) {
 		file = std::make_shared<ArrowFile>(context, result->path, result->compression);
 	}
+	irs::containers::ReserveMore(names, file->GetNames().size());
 	for (auto &name : file->GetNames()) {
 		names.emplace_back(name);
 	}

@@ -250,6 +250,32 @@ struct AggregateStateField {
 	//! (populated by PopulateListFunctions, which requires the resolved logical type)
 	ListSegmentFunctions list_functions;
 
+	bool IsFixedSize(const LogicalType &type) const {
+		switch (kind) {
+		case AggregateFieldKind::PRIMITIVE:
+			return TypeIsConstantSize(type.InternalType());
+		case AggregateFieldKind::OPTIONAL_VALUE:
+			return children.size() == 1 && children[0].IsFixedSize(type);
+		case AggregateFieldKind::STRUCT: {
+			if (type.id() != LogicalTypeId::STRUCT) {
+				return false;
+			}
+			const auto &types = StructType::GetChildTypes(type);
+			if (types.size() != children.size()) {
+				return false;
+			}
+			for (idx_t i = 0; i < types.size(); ++i) {
+				if (!children[i].IsFixedSize(types[i].second)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		default:
+			return false;
+		}
+	}
+
 	//! The alignment of this field when placed as a struct member, mirroring the C++ struct layout rules.
 	//! For OPTIONAL_VALUE the alignment is that of the wrapped value - the trailing is_set bool does not affect it.
 	idx_t GetAlignment() const {

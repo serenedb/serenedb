@@ -69,6 +69,7 @@ public:
 	std::unique_ptr<LocalSinkState> glstate;
 	//! The argument data
 	CollectionPtr collection;
+	std::vector<column_t> input_ids;
 	//! Column global validity flags
 	std::vector<bool> all_valids;
 	//! Frame statistics
@@ -112,6 +113,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 	WindowAggregator::Finalize(context, collection, stats, sink);
 
 	gcsink.collection = collection;
+	gcsink.input_ids = collection->InputIds(child_idx);
 	auto inputs = collection->inputs.get();
 	const auto count = collection->size();
 	auto &all_valids = gcsink.all_valids;
@@ -125,7 +127,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 
 	if (aggr.function.HasWindowInitCallback()) {
 		auto &gcstate = gcsink.glstate->Cast<WindowCustomAggregatorLocalState>();
-		WindowPartitionInput partition(context, inputs, count, child_idx, all_valids, filter_packed, stats,
+		WindowPartitionInput partition(context, inputs, count, gcsink.input_ids, all_valids, filter_packed, stats,
 		                               sink.interrupt_state);
 
 		AggregateInputData aggr_input_data(aggr, gcstate.allocator);
@@ -156,8 +158,8 @@ void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk
 	auto &all_valids = gcsink.all_valids;
 	auto &filter_packed = gcsink.filter_packed;
 	auto &stats = gcsink.stats;
-	WindowPartitionInput partition(context, inputs, collection->size(), child_idx, all_valids, filter_packed, stats,
-	                               sink.interrupt_state);
+	WindowPartitionInput partition(context, inputs, collection->size(), gcsink.input_ids, all_valids, filter_packed,
+	                               stats, sink.interrupt_state);
 
 	// Batched window callback path: if the aggregate installs a batch callback,
 	// collect all `count` rows' subframes into a contiguous array and hand them

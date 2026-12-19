@@ -83,6 +83,7 @@ public:
 	idx_t PartitionCount() const;
 	//! Get the count and size of the largest partition
 	void GetSizesAndCounts(std::vector<idx_t> &partition_sizes, std::vector<idx_t> &partition_counts) const;
+	std::vector<idx_t> GetRowCounts(const PartitionedTupleDataAppendState &state) const;
 
 private:
 	static constexpr idx_t PREFETCH_MIN_FANOUT_BITS = 6;

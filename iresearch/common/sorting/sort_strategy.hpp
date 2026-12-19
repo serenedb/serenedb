@@ -24,7 +24,7 @@ public:
 	                                        const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	                                        const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
 	                                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality,
-	                                        bool require_payload = false);
+	                                        bool require_payload = false, bool for_window = false);
 
 	explicit SortStrategy(const Types &input_types);
 	virtual ~SortStrategy() = default;
@@ -60,6 +60,7 @@ public:
 	virtual SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
 	                                               OperatorSourceInput &source) const = 0;
 	virtual HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const = 0;
+	virtual std::vector<idx_t> GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const;
 
 	virtual SourceResultType MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
 	                                              OperatorSourceInput &source) const = 0;

@@ -252,6 +252,7 @@ add_library(
     network/io_thread_pool_test.cpp
     network/stream_test.cpp
     network/stream_tls_test.cpp
+    parallel/shared_steps_test.cpp
     pg/client_test.cpp
     pg/conninfo_test.cpp
     pg/frame_reader_test.cpp

@@ -128,6 +128,7 @@ add_bench(quant_quality)
 add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
 add_bench(pg_row_description)
+add_bench(window_frames)
 add_bench(window_quantiles)
 
 if(ARCH_AMD64)

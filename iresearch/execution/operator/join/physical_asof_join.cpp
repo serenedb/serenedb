@@ -1129,11 +1129,7 @@ void AsOfProbeBuffer::ScanLeft() {
 }
 
 void AsOfProbeBuffer::EndLeftScan() {
-	if (task->stage != AsOfJoinSourceStage::LEFT) {
-		return;
-	}
-	task->stage = AsOfJoinSourceStage::DONE;
-
+	D_ASSERT(task->stage == AsOfJoinSourceStage::LEFT);
 	D_ASSERT(asof_hash_group);
 	asof_hash_group->left_completed++;
 

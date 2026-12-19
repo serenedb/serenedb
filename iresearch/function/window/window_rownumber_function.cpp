@@ -89,18 +89,17 @@ void WindowRowNumberLocalState::Finalizer(ExecutionContext &context, CollectionP
 //===--------------------------------------------------------------------===//
 class WindowRowNumberStreamingState : public WindowExecutorStreamingState {
 public:
-	WindowRowNumberStreamingState() : vec(Value((int64_t)1), count_t(1)) {
+	void Evaluate(const idx_t count, Vector &result) {
+		const auto results = FlatVector::GetDataMutable<int64_t>(result);
+		const auto first = next_row_number;
+		for (idx_t i = 0; i < count; ++i) {
+			results[i] = first + static_cast<int64_t>(i);
+		}
+		next_row_number += static_cast<int64_t>(count);
 	}
 
-	void Evaluate(idx_t count, Vector &result) {
-		// Set row numbers
-		auto &row_number = *FlatVector::GetDataMutable<int64_t>(vec);
-		auto rdata = FlatVector::Writer<int64_t>(result, count);
-		for (idx_t i = 0; i < count; i++) {
-			rdata.WriteValue(row_number++);
-		}
-	}
-	Vector vec;
+private:
+	int64_t next_row_number = 1;
 };
 
 struct WindowRowNumberExecutor {

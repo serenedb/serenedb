@@ -19,6 +19,7 @@
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/function/window/window_merge_sort_tree.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/wavelet_matrix.hpp"
 
 #include <absl/algorithm/container.h>
@@ -479,7 +480,7 @@ private:
 			                  chunk_zeros[task.chunk]);
 			break;
 		default:
-			break;
+			SDB_UNREACHABLE();
 		}
 	}
 
@@ -569,9 +570,6 @@ public:
 		auto rank = scanner.Scanned();
 		for (auto block = block_begin; block < block_end && scanner.Scan(); ++block) {
 			const auto count = scanner.chunk.size();
-			if (!count) {
-				break;
-			}
 			if (tree.Narrow()) {
 				absl::c_copy(std::span {FlatVector::GetData<int32_t>(scanner.chunk.data[1]), count},
 				             tree.rows32.get() + rank);

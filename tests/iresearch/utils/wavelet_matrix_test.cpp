@@ -171,4 +171,16 @@ TEST(wavelet_matrix_test, selects_over_sorted_values_with_duplicates) {
   }
 }
 
+TEST(wavelet_matrix_test, takes_one_line_per_384_values_and_level) {
+  constexpr size_t kLevels = 10;
+  constexpr size_t kLineBytes = 64;
+  constexpr size_t kSizes[] = {1, 383, 384, 1000};
+  EXPECT_EQ(irs::WaveletMatrix{}.MemoryUsage(), 0U);
+  for (const auto size : kSizes) {
+    const irs::WaveletMatrix matrix{size, kLevels};
+    const auto lines = size / irs::RankBitVector::kLineBits + 1;
+    EXPECT_EQ(matrix.MemoryUsage(), kLevels * lines * kLineBytes);
+  }
+}
+
 }  // namespace

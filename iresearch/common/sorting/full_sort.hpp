@@ -17,7 +17,7 @@ public:
 	using Orders = std::vector<BoundOrderByNode>;
 
 	FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
-	         bool require_payload = false);
+	         bool require_payload = false, bool may_be_ordered = false, idx_t partition_key_count = 0);
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -25,11 +25,17 @@ public:
 	//===--------------------------------------------------------------------===//
 	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &client) const override;
+	SinkNextBatchType NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &batch) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const override;
 	ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
 	                             const ProgressData source_progress) const override;
+
+	bool TryCollect(DataChunk &chunk, OperatorSinkInput &input) const;
+	bool IsOrdered(const GlobalSinkState &gstate) const;
+	idx_t GetCollectedSize(const LocalSinkState &lstate) const;
+	std::vector<std::unique_ptr<ColumnDataCollection>> TakeRuns(OperatorSinkInput &input) const;
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -41,6 +47,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	// Non-Standard Interface
 	//===--------------------------------------------------------------------===//
+	void SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const override;
 	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
 	                                       OperatorSourceInput &source) const override;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const override;
@@ -54,8 +61,11 @@ public:
 public:
 	// OVER(...) (sorting)
 	Orders orders;
+	Orders flipped_orders;
 	//! Are we creating a dummy payload column?
 	bool force_payload = false;
+	const bool may_be_ordered;
+	const idx_t partition_key_count;
 	// Key columns that must be computed
 	std::vector<std::unique_ptr<Expression>> sort_exprs;
 	//! Common sort description

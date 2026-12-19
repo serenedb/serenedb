@@ -249,6 +249,35 @@ mismatches
 
 
 query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    median(v::HUGEINT) OVER w AS wide,
+    quantile_disc(v::DECIMAL(38, 2), 0.3) OVER w AS dec,
+    median(t) OVER w AS span,
+    mad(CASE WHEN i % 4 < 2 THEN 8 ELSE 10 + i % 90 END) OVER (ORDER BY i ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS half,
+    median(v) FILTER (WHERE v < 0) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 900 PRECEDING AND CURRENT ROW) AS none
+  FROM wq
+  WINDOW w AS (ORDER BY i ROWS BETWEEN 300 PRECEDING AND 10 FOLLOWING)
+) w
+JOIN (
+  SELECT
+    a.i,
+    (SELECT median(b.v::HUGEINT) FROM wq b WHERE b.i BETWEEN a.i - 300 AND a.i + 10) AS q_wide,
+    (SELECT quantile_disc(b.v::DECIMAL(38, 2), 0.3) FROM wq b WHERE b.i BETWEEN a.i - 300 AND a.i + 10) AS q_dec,
+    (SELECT median(b.t) FROM wq b WHERE b.i BETWEEN a.i - 300 AND a.i + 10) AS q_span,
+    (SELECT mad(CASE WHEN b.i % 4 < 2 THEN 8 ELSE 10 + b.i % 90 END) FROM wq b WHERE b.i BETWEEN a.i - 3 AND a.i) AS q_half
+  FROM wq a
+) q USING (i)
+WHERE wide IS DISTINCT FROM q_wide OR dec IS DISTINCT FROM q_dec OR span IS DISTINCT FROM q_span
+  OR half IS DISTINCT FROM q_half OR none IS NOT NULL;
+----
+mismatches
+0
+
+
+query
 SELECT count(*) AS outside_the_frame
 FROM (
   SELECT

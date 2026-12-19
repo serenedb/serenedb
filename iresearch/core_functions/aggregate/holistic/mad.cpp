@@ -94,10 +94,11 @@ struct MadAccessor<dtime_t, interval_t, dtime_t> {
 // Instead of combining and sorting the ranges, partition each range so that their two lower partitions together
 // contain the first k + 1 elements of the union. The largest element in that combined partition is the element at
 // rank k.
-template <typename RESULT_TYPE, typename PAIR_OP, typename LEFT_OP, typename RIGHT_OP>
+template <typename RESULT_TYPE, typename PAIR_OP, typename LEFT_OP>
 static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool next, PAIR_OP &&pair, LEFT_OP &&left,
-                           RIGHT_OP &&right, RESULT_TYPE *dest, int64_t &hint) {
-	D_ASSERT(k + next < left_count + right_count);
+                           RESULT_TYPE *dest, int64_t &hint) {
+	D_ASSERT(k + 1 == left_count);
+	D_ASSERT(next == (left_count == right_count));
 
 	// Lower bound: assume the right range contributes as many elements as it can, leftovers are supplied by the left
 	// range.
@@ -160,29 +161,24 @@ static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool ne
 	hint = int64_t(lo) - even;
 
 	const idx_t i = lo;
-	const idx_t j = k + 1 - i;
 	const bool below = i > 0 && smaller_at == i - 1;
-	const bool above = larger_at == i;
+	D_ASSERT(i == left_count || larger_at == i);
 	if (i == 0) {
-		dest[0] = above ? larger[1] : right(j - 1);
-	} else if (j == 0) {
-		dest[0] = below ? smaller[0] : left(i - 1);
+		dest[0] = larger[1];
 	} else {
 		const auto l = below ? smaller[0] : left(i - 1);
-		const auto r = above ? larger[1] : right(j - 1);
-		dest[0] = LessThan::Operation(r, l) ? l : r;
+		dest[0] = i == left_count || LessThan::Operation(larger[1], l) ? l : larger[1];
 	}
 	if (!next) {
 		return;
 	}
+	D_ASSERT(i == 0 || below);
 	if (i == left_count) {
-		dest[1] = below ? smaller[1] : right(j);
-	} else if (j == right_count) {
-		dest[1] = above ? larger[0] : left(i);
+		dest[1] = smaller[1];
+	} else if (i == 0) {
+		dest[1] = larger[0];
 	} else {
-		const auto l = above ? larger[0] : left(i);
-		const auto r = below ? smaller[1] : right(j);
-		dest[1] = LessThan::Operation(r, l) ? r : l;
+		dest[1] = LessThan::Operation(smaller[1], larger[0]) ? smaller[1] : larger[0];
 	}
 }
 
@@ -306,13 +302,10 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 				auto left = [&](idx_t i) {
 					return mad(select(std::array {left_count - i - 1})[0]);
 				};
-				auto right = [&](idx_t i) {
-					return mad(select(std::array {left_count + i})[0]);
-				};
 
 				std::array<RESULT_TYPE, 2> dest;
-				SelectUnionNth<RESULT_TYPE>(left_count, right_count, k, interp.CRN != interp.FRN, pair, left, right,
-				                            dest.data(), hint);
+				SelectUnionNth<RESULT_TYPE>(left_count, right_count, k, interp.CRN != interp.FRN, pair, left, dest.data(),
+				                            hint);
 				rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(dest.data(), result);
 			}
 		}

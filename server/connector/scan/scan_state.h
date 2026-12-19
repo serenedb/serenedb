@@ -430,6 +430,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::idx_t doc_address_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t file_index_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t row_number_output_idx = duckdb::DConstants::INVALID_INDEX;
+  duckdb::idx_t numbering_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t empty_output_idx = duckdb::DConstants::INVALID_INDEX;
   bool has_real_column = false;
   bool has_output_column = false;
@@ -440,6 +441,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   bool ScanExplain() const noexcept {
     return explain_output_idx != duckdb::DConstants::INVALID_INDEX;
+  }
+
+  bool NumbersRows() const noexcept {
+    return numbering_output_idx != duckdb::DConstants::INVALID_INDEX;
   }
 
   std::vector<irs::ColumnstoreProjection> cs_projections;
@@ -505,6 +510,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
   std::atomic_uint32_t worker_count{0};
+  std::atomic_uint64_t batches{0};
 
   std::vector<uint32_t> segment_order;
   std::unique_ptr<ScanSegment[]> segments;
@@ -626,6 +632,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanOrderBound order_bound;
   bool has_unit = false;
   ScanUnit unit;
+  uint64_t batch = 0;
   bool units_exhausted = false;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
@@ -681,6 +688,8 @@ struct CountLocalState final : public ScanLocalState {
 struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
+  uint64_t counted_end = 0;
+  uint64_t counted_rows = 0;
   FullScanner* scanner = nullptr;
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   bool has_mask = false;

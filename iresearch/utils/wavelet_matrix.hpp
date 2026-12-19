@@ -62,6 +62,11 @@ class RankBitVector {
     _lines[w / kLineWords].words[w % kLineWords] = bits;
   }
 
+  void AddToWord(size_t w, uint64_t bits) noexcept {
+    std::atomic_ref{_lines[w / kLineWords].words[w % kLineWords]}.fetch_or(
+      bits, std::memory_order_relaxed);
+  }
+
   void Finish() noexcept { FinishLines(0, _size + 1, 0); }
 
   void FinishLines(size_t begin, size_t end, uint64_t ones) noexcept {

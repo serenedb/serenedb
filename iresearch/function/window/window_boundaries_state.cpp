@@ -7,6 +7,8 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -19,24 +21,25 @@ idx_t WindowBoundariesState::FindNextStart(const ValidityMask &mask, idx_t l, co
 		return start;
 	}
 
+	D_ASSERT(n);
 	while (l < r) {
-		//	If l is aligned with the start of a block, and the block is blank, then skip forward one block.
 		idx_t entry_idx;
 		idx_t shift;
 		mask.GetEntryIndex(l, entry_idx, shift);
 
-		const auto block = mask.GetValidityEntry(entry_idx);
-		if (mask.NoneValid(block) && !shift) {
-			l += ValidityMask::BITS_PER_VALUE;
+		const auto width = MinValue(ValidityMask::BITS_PER_VALUE - shift, r - l);
+		auto starts = (mask.GetValidityEntryUnsafe(entry_idx) >> shift) & ValidityMask::EntryWithValidBits(width);
+		const auto count = idx_t(std::popcount(starts));
+		if (count < n) {
+			n -= count;
+			l += width;
 			continue;
 		}
-
-		// Loop over the block
-		for (; shift < ValidityMask::BITS_PER_VALUE && l < r; ++shift, ++l) {
-			if (mask.RowIsValid(block, shift) && --n == 0) {
-				return MinValue(l, r);
-			}
+		for (; n > 1; --n) {
+			starts &= starts - 1;
 		}
+		n = 0;
+		return l + idx_t(std::countr_zero(starts));
 	}
 
 	//	Didn't find a start so return the end of the range
@@ -50,32 +53,70 @@ idx_t WindowBoundariesState::FindPrevStart(const ValidityMask &mask, const idx_t
 		return start;
 	}
 
+	D_ASSERT(n);
 	while (l < r) {
-		// If r is aligned with the start of a block, and the previous block is blank,
-		// then skip backwards one block.
 		idx_t entry_idx;
 		idx_t shift;
 		mask.GetEntryIndex(r - 1, entry_idx, shift);
 
-		const auto block = mask.GetValidityEntry(entry_idx);
-		if (mask.NoneValid(block) && (shift + 1 == ValidityMask::BITS_PER_VALUE)) {
-			// r is nonzero (> l) and word aligned, so this will not underflow.
-			r -= ValidityMask::BITS_PER_VALUE;
+		const auto width = MinValue(shift + 1, r - l);
+		auto starts = (mask.GetValidityEntryUnsafe(entry_idx) << (ValidityMask::BITS_PER_VALUE - 1 - shift)) &
+		              ~ValidityMask::EntryWithValidBits(ValidityMask::BITS_PER_VALUE - width);
+		const auto count = idx_t(std::popcount(starts));
+		if (count < n) {
+			n -= count;
+			r -= width;
 			continue;
 		}
-
-		// Loop backwards over the block
-		// shift is probing r-1 >= l >= 0
-		for (++shift; shift-- > 0 && l < r; --r) {
-			// l < r ensures n == 1 if result is supposed to be NULL because of EXCLUDE
-			if (mask.RowIsValid(block, shift) && --n == 0) {
-				return MaxValue(l, r - 1);
-			}
+		for (; n > 1; --n) {
+			starts ^= std::bit_floor(starts);
 		}
+		n = 0;
+		return r - 1 - idx_t(std::countl_zero(starts));
 	}
 
 	//	Didn't find a start so return the start of the range
 	return l;
+}
+
+int64_t WindowBoundariesState::GroupOffset(WindowInputExpression &boundary, const idx_t chunk_idx,
+                                           const bool preceding) const {
+	if (boundary.CellIsNull(chunk_idx)) {
+		return 0;
+	}
+	const auto offset = boundary.GetCell<int64_t>(chunk_idx);
+	if (offset < 0) {
+		throw OutOfRangeException(preceding ? "Invalid GROUPS PRECEDING value" : "Invalid GROUPS FOLLOWING value");
+	}
+	const auto groups = MinValue(offset, UnsafeNumericCast<int64_t>(input_size));
+	return preceding ? -groups : groups;
+}
+
+idx_t WindowBoundariesState::FindGroup(const idx_t partition_begin, const idx_t partition_end, const idx_t peer_begin,
+                                       const int64_t distance, GroupBound &prev) const {
+	if (prev.partition != partition_begin || prev.distance != distance) {
+		prev.missing = 0;
+		if (distance < 0) {
+			prev.missing = idx_t(-distance);
+			prev.bound = FindPrevStart(order_mask, partition_begin, peer_begin, prev.missing);
+		} else if (distance > 0) {
+			auto n = idx_t(distance);
+			prev.bound = FindNextStart(order_mask, peer_begin + 1, partition_end, n);
+		} else {
+			prev.bound = peer_begin;
+		}
+		prev.partition = partition_begin;
+		prev.distance = distance;
+	} else if (prev.peer != peer_begin) {
+		if (prev.missing) {
+			--prev.missing;
+		} else {
+			idx_t n = 1;
+			prev.bound = FindNextStart(order_mask, prev.bound + 1, partition_end, n);
+		}
+	}
+	prev.peer = peer_begin;
+	return prev.bound;
 }
 
 template <typename T, typename OP, bool FROM>
@@ -251,10 +292,8 @@ void WindowBoundariesState::AddImpliedBounds(WindowBoundsSet &result, const Boun
 			result.insert(VALID_END);
 			break;
 		case WindowBoundary::EXPR_PRECEDING_GROUPS:
-			result.insert(PEER_END);
-			break;
 		case WindowBoundary::EXPR_FOLLOWING_GROUPS:
-			result.insert(PEER_END);
+			result.insert(PEER_BEGIN);
 			break;
 		case WindowBoundary::UNBOUNDED_PRECEDING:
 		case WindowBoundary::UNBOUNDED_FOLLOWING:
@@ -290,9 +329,30 @@ void WindowBoundariesState::AddImpliedBounds(WindowBoundsSet &result, const Boun
 	}
 }
 
+WindowBoundsSet WindowBoundariesState::RequiredBounds(const BoundWindowExpression &wexpr) {
+	WindowBoundsSet result;
+	if (wexpr.WindowFunction()) {
+		const auto &wfunc = *wexpr.WindowFunction();
+		if (wfunc.HasBoundsCallback()) {
+			wfunc.GetBounds(result, wexpr);
+		}
+	} else {
+		result.insert(FRAME_BEGIN);
+		result.insert(FRAME_END);
+	}
+	AddImpliedBounds(result, wexpr);
+	return result;
+}
+
+bool WindowBoundariesState::RequiresPeers(const BoundWindowExpression &wexpr) {
+	const auto required = RequiredBounds(wexpr);
+	return required.count(PEER_BEGIN) || required.count(PEER_END) || required.count(VALID_BEGIN) ||
+	       required.count(VALID_END);
+}
+
 WindowBoundariesState::WindowBoundariesState(ExecutionContext &context, const WindowExecutorGlobalState &gstate)
     : partition_mask(gstate.partition_mask), order_mask(gstate.order_mask),
-      type(gstate.executor.wexpr.GetExpressionType()), input_size(gstate.payload_count),
+      required(RequiredBounds(gstate.executor.wexpr)), type(gstate.executor.wexpr.GetExpressionType()), input_size(gstate.payload_count),
       start_boundary(gstate.executor.wexpr.WindowStart()), end_boundary(gstate.executor.wexpr.WindowEnd()),
       boundary_start_idx(gstate.executor.boundary_start_idx), boundary_end_idx(gstate.executor.boundary_end_idx),
       partition_count(gstate.executor.wexpr.Partitions().size()), order_count(gstate.executor.wexpr.OrderBy().size()),
@@ -300,18 +360,6 @@ WindowBoundariesState::WindowBoundariesState(ExecutionContext &context, const Wi
                                                           : gstate.executor.wexpr.OrderBy()[0].type),
       has_preceding_range(HasPrecedingRange(gstate.executor.wexpr)),
       has_following_range(HasFollowingRange(gstate.executor.wexpr)), range_idx(gstate.executor.range_idx) {
-	if (gstate.executor.wexpr.WindowFunction()) {
-		const auto &wfunc = *gstate.executor.wexpr.WindowFunction();
-		if (wfunc.HasBoundsCallback()) {
-			wfunc.GetBounds(required, gstate.executor.wexpr);
-			AddImpliedBounds(required, gstate.executor.wexpr);
-		}
-	} else {
-		required.insert(FRAME_BEGIN);
-		required.insert(FRAME_END);
-		AddImpliedBounds(required, gstate.executor.wexpr);
-	}
-
 	std::vector<LogicalType> bounds_types(8, LogicalType(LogicalTypeId::UBIGINT));
 	bounds.Initialize(Allocator::Get(context.client), bounds_types);
 }
@@ -660,50 +708,19 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count, WindowI
 		}
 		break;
 	case WindowBoundary::EXPR_PRECEDING_GROUPS:
+	case WindowBoundary::EXPR_FOLLOWING_GROUPS: {
 		// In GROUPS mode, the offset is an integer indicating that the frame starts or ends that many peer groups
 		// before or after the current row's peer group, where a peer group is a group of rows that are equivalent
 		// according to the window's ORDER BY clause.
-		for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
-			if (boundary_begin.CellIsNull(chunk_idx)) {
-				window_start = peer_begin_data[chunk_idx];
-			} else {
-				//	Count peer groups backwards.
-				const auto peer_begin = peer_begin_data[chunk_idx];
-				const auto partition_begin = partition_begin_data[chunk_idx];
-				const auto boundary = boundary_begin.GetCell<int64_t>(chunk_idx);
-				if (boundary < 0) {
-					throw OutOfRangeException("Invalid GROUPS PRECEDING value");
-				} else if (!boundary) {
-					window_start = peer_begin;
-				} else {
-					auto n = UnsafeNumericCast<idx_t>(boundary);
-					window_start = FindPrevStart(order_mask, partition_begin, peer_begin, n);
-				}
-			}
-			frame_begin_data[chunk_idx] = window_start;
+		GroupBound bound;
+		for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx) {
+			const auto offset =
+			    GroupOffset(boundary_begin, chunk_idx, start_boundary == WindowBoundary::EXPR_PRECEDING_GROUPS);
+			frame_begin_data[chunk_idx] = FindGroup(partition_begin_data[chunk_idx], partition_end_data[chunk_idx],
+			                                        peer_begin_data[chunk_idx], offset, bound);
 		}
 		break;
-	case WindowBoundary::EXPR_FOLLOWING_GROUPS:
-		for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
-			if (boundary_begin.CellIsNull(chunk_idx)) {
-				window_start = peer_begin_data[chunk_idx];
-			} else {
-				//	Count peer groups forward.
-				const auto peer_begin = peer_begin_data[chunk_idx];
-				const auto partition_end = partition_end_data[chunk_idx];
-				const auto boundary = boundary_begin.GetCell<int64_t>(chunk_idx);
-				if (boundary < 0) {
-					throw OutOfRangeException("Invalid GROUPS FOLLOWING value");
-				} else if (!boundary) {
-					window_start = peer_begin;
-				} else {
-					auto n = UnsafeNumericCast<idx_t>(boundary);
-					window_start = FindNextStart(order_mask, peer_begin + 1, partition_end, n);
-				}
-			}
-			frame_begin_data[chunk_idx] = window_start;
-		}
-		break;
+	}
 	case WindowBoundary::UNBOUNDED_FOLLOWING:
 	case WindowBoundary::INVALID:
 		throw InternalException("Unsupported window start boundary");
@@ -828,50 +845,20 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count, WindowInp
 		}
 		break;
 	case WindowBoundary::EXPR_PRECEDING_GROUPS:
+	case WindowBoundary::EXPR_FOLLOWING_GROUPS: {
 		// In GROUPS mode, the offset is an integer indicating that the frame starts or ends that many peer groups
 		// before or after the current row's peer group, where a peer group is a group of rows that are equivalent
 		// according to the window's ORDER BY clause.
-		for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
-			if (boundary_end.CellIsNull(chunk_idx)) {
-				window_end = peer_end_data[chunk_idx];
-			} else {
-				//	Count peer groups backwards.
-				const auto peer_end = peer_end_data[chunk_idx];
-				const auto partition_begin = partition_begin_data[chunk_idx];
-				const auto boundary = boundary_end.GetCell<int64_t>(chunk_idx);
-				if (boundary < 0) {
-					throw OutOfRangeException("Invalid GROUPS PRECEDING value");
-				} else if (!boundary) {
-					window_end = peer_end;
-				} else {
-					auto n = UnsafeNumericCast<idx_t>(boundary);
-					window_end = FindPrevStart(order_mask, partition_begin, peer_end, n);
-				}
-			}
-			frame_end_data[chunk_idx] = window_end;
+		const auto peer_begin_data = FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
+		GroupBound bound;
+		for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx) {
+			const auto offset =
+			    GroupOffset(boundary_end, chunk_idx, end_boundary == WindowBoundary::EXPR_PRECEDING_GROUPS) + 1;
+			frame_end_data[chunk_idx] = FindGroup(partition_begin_data[chunk_idx], partition_end_data[chunk_idx],
+			                                      peer_begin_data[chunk_idx], offset, bound);
 		}
 		break;
-	case WindowBoundary::EXPR_FOLLOWING_GROUPS:
-		for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
-			if (boundary_end.CellIsNull(chunk_idx)) {
-				window_end = peer_end_data[chunk_idx];
-			} else {
-				//	Count peer groups forward.
-				const auto peer_end = peer_end_data[chunk_idx];
-				const auto partition_end = partition_end_data[chunk_idx];
-				const auto boundary = boundary_end.GetCell<int64_t>(chunk_idx);
-				if (boundary < 0) {
-					throw OutOfRangeException("Invalid GROUPS FOLLOWING value");
-				} else if (!boundary) {
-					window_end = peer_end;
-				} else {
-					auto n = UnsafeNumericCast<idx_t>(boundary);
-					window_end = FindNextStart(order_mask, peer_end + 1, partition_end, n);
-				}
-			}
-			frame_end_data[chunk_idx] = window_end;
-		}
-		break;
+	}
 	case WindowBoundary::UNBOUNDED_PRECEDING:
 	case WindowBoundary::INVALID:
 		throw InternalException("Unsupported window end boundary");

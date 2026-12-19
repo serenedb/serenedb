@@ -909,6 +909,14 @@ struct WideStepBytes {
     return (kFirst + k) * W - 8 * kAt;
   }
 
+  static constexpr uint32_t Word(uint32_t k) noexcept {
+    return Bit(k) / kWordBits<T>;
+  }
+
+  static constexpr uint32_t WordAbove(uint32_t k) noexcept {
+    return Bit(k) % kWordBits<T> + W <= kWordBits<T> ? k : Word(k) + 1;
+  }
+
   template<bool kExact>
   IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 static simd::U8x64 Load(
     const byte_type* IRS_RESTRICT in) noexcept {
@@ -993,21 +1001,16 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 WideLanes<T> UnpackWideLanes(
       constexpr auto kStarts = LaneValues<T, kWideBytes>(
         [](uint32_t k) { return Bytes::Bit(k) % kBits; });
       const auto lanes = __builtin_bit_cast(WideLanes<T>, bytes);
-      const auto pick =
-        [&]<bool kNext, uint32_t... K>(std::bool_constant<kNext>,
-                                       std::integer_sequence<uint32_t, K...>)
+      return
+        [&]<uint32_t... K>(std::integer_sequence<uint32_t, K...>)
           IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
-            return __builtin_shufflevector(
-              lanes, lanes,
-              (kNext && Bytes::Bit(K) % kBits + W <= kBits
-                 ? K
-                 : Bytes::Bit(K) / kBits + kNext)...);
-          };
-      constexpr std::make_integer_sequence<uint32_t, kCount> kEvery;
-      return __builtin_elementwise_fshr(pick(std::true_type{}, kEvery),
-                                        pick(std::false_type{}, kEvery),
-                                        kStarts) &
-             LowMask<T, W>();
+            return __builtin_elementwise_fshr(
+                     __builtin_shufflevector(lanes, lanes,
+                                             Bytes::WordAbove(K)...),
+                     __builtin_shufflevector(lanes, lanes, Bytes::Word(K)...),
+                     kStarts) &
+                   LowMask<T, W>();
+          }(std::make_integer_sequence<uint32_t, kCount>{});
     }
   }
 }

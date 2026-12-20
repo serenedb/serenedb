@@ -17,15 +17,10 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value &val) {
 }
 
 static bool ParseExplainBoolean(const GenericCopyOption &option) {
-	if (!option.expression && option.children.empty()) {
-		return true;
+	if (option.expression) {
+		return ParsePostgresBoolOption({Value(option.expression->ToString())}, option.name.GetIdentifierName());
 	}
-	bool result;
-	if (!option.expression && !option.children[0].IsNull() &&
-	    ParsePostgresBool(option.children[0].ToString(), result)) {
-		return result;
-	}
-	throw InvalidInputException("%s requires a Boolean value", option.name.GetIdentifierName());
+	return ParsePostgresBoolOption(option.children, option.name.GetIdentifierName());
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -94,15 +89,19 @@ PEGTransformerFactory::TransformExplainOptionList(PEGTransformer &transformer,
 	return explain_option;
 }
 
-GenericCopyOption PEGTransformerFactory::TransformExplainOption(PEGTransformer &transformer,
-                                                                const Identifier &explain_option_name,
-                                                                std::optional<std::unique_ptr<ParsedExpression>> expression) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExplainBooleanKeyword(PEGTransformer &transformer) {
+	return ConstantExpression::String("on");
+}
+
+GenericCopyOption
+PEGTransformerFactory::TransformExplainOption(PEGTransformer &transformer, const Identifier &explain_option_name,
+                                              std::optional<std::unique_ptr<ParsedExpression>> explain_option_value) {
 	GenericCopyOption copy_option;
 	copy_option.name = Identifier(absl::AsciiStrToLower(explain_option_name.GetIdentifierName()));
-	if (!expression) {
+	if (!explain_option_value) {
 		return copy_option;
 	}
-	auto &expr = *expression;
+	auto &expr = *explain_option_value;
 	if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 		copy_option.children.push_back(expr->Cast<ConstantExpression>().GetLiteral().ToValue());
 	} else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {

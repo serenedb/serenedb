@@ -1357,6 +1357,12 @@ class ListColumnReader final : public ColumnReader {
       }
       pos += take;
     }
+    if (!absl::c_is_sorted(d.ends)) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "ends out of order");
+    }
+    if (d.ends.back() > _children[0]->RowCount()) [[unlikely]] {
+      codecs::ThrowCorrupted("list", "end out of range");
+    }
     s.st.last_offset = d.ends.back();
     d.ends_block = key;
     d.ends_base = base;

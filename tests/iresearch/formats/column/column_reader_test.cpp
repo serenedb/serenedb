@@ -5527,22 +5527,18 @@ TEST_F(ColumnReaderTest, RepeatedListRowGroupsKeepTheirCodes) {
                  false);
 }
 
-void ScanCorruptedLists(duckdb::DatabaseInstance& db, std::string_view segment,
-                        std::span<const uint64_t> stored, size_t word,
-                        uint64_t value, std::string_view error,
-                        duckdb::idx_t count = STANDARD_VECTOR_SIZE,
-                        duckdb::idx_t offset = 0) {
-  constexpr irs::field_id kId = 71;
-  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
-  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+void WriteCorruptedLists(duckdb::DatabaseInstance& db,
+                         const tests::IndexDir& dir, std::string_view segment,
+                         irs::field_id id, const duckdb::LogicalType& type,
+                         const std::string& sql, uint32_t rg_size,
+                         std::span<const uint64_t> stored, size_t word,
+                         uint64_t value) {
   std::vector<duckdb::Value> expected;
   {
     duckdb::Connection con{db};
     ASSERT_FALSE(
       con.Query("SET force_compression = 'uncompressed'")->HasError());
-    WriteViaSql(db, dir, segment, kId, type,
-                "SELECT ['r' || (i % 5), 'x'] FROM range(4096) t(i)", 4096,
-                expected);
+    WriteViaSql(db, dir, segment, id, type, sql, rg_size, expected);
     con.Query("SET force_compression = 'auto'");
   }
   const auto file = irs::FileName(segment, irs::kColFile);
@@ -5554,12 +5550,24 @@ void ScanCorruptedLists(duckdb::DatabaseInstance& db, std::string_view segment,
   ASSERT_NE(at, std::string::npos);
   std::memcpy(bytes.data() + at + word * sizeof(uint64_t), &value,
               sizeof(value));
-  {
-    auto out = dir.Create(file);
-    out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
-                   bytes.size());
-    out->Close();
-  }
+  auto out = dir.Create(file);
+  out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
+                 bytes.size());
+  out->Close();
+}
+
+void ScanCorruptedLists(duckdb::DatabaseInstance& db, std::string_view segment,
+                        std::span<const uint64_t> stored, size_t word,
+                        uint64_t value, std::string_view error,
+                        duckdb::idx_t count = STANDARD_VECTOR_SIZE,
+                        duckdb::idx_t offset = 0) {
+  constexpr irs::field_id kId = 71;
+  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  ASSERT_NO_FATAL_FAILURE(
+    WriteCorruptedLists(db, dir, segment, kId,
+                        duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+                        "SELECT ['r' || (i % 5), 'x'] FROM range(4096) t(i)",
+                        4096, stored, word, value));
   irs::SegmentReader r = irs::tests::OpenColReader(dir, segment);
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
@@ -5603,6 +5611,47 @@ TEST_F(ColumnReaderTest, ListEndsPastTheElementsAreRejected) {
   constexpr uint64_t kEnds[] = {2, 4, 6, 8, 10};
   ScanCorruptedLists(Db(), "pseg", kEnds, 4, 1000,
                      "Corrupted list segment: end out of range");
+}
+
+void GatherCorruptedLists(duckdb::DatabaseInstance& db,
+                          std::string_view segment,
+                          std::span<const uint64_t> stored, size_t word,
+                          uint64_t value, std::string_view error) {
+  constexpr irs::field_id kId = 71;
+  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  ASSERT_NO_FATAL_FAILURE(WriteCorruptedLists(
+    db, dir, segment, kId,
+    duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER),
+    "SELECT range(i * 80, i * 80 + 80)::INTEGER[] FROM range(8192) t(i)", 8192,
+    stored, word, value));
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, segment);
+  const auto* col = r.Column(kId);
+  ASSERT_NE(col, nullptr);
+  auto state = col->InitScan(r.Ctx());
+  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+  for (duckdb::idx_t i = 0; i < 10; ++i) {
+    sel.set_index(i, i * 600);
+  }
+  duckdb::Vector result{col->Type(), STANDARD_VECTOR_SIZE};
+  try {
+    col->GatherScatter(state, 0, sel, 10, result, 0);
+    ADD_FAILURE() << "the gather accepted corrupted list ends";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.message(), error);
+  }
+}
+
+TEST_F(ColumnReaderTest, GatheredListEndsOutOfOrderAreRejected) {
+  constexpr uint64_t kEnds[] = {47920, 48000, 48080, 48160, 48240};
+  GatherCorruptedLists(Db(), "gseg", kEnds, 2, 1,
+                       "Corrupted list segment: ends out of order");
+}
+
+TEST_F(ColumnReaderTest, GatheredListEndPastTheElementsIsRejected) {
+  constexpr uint64_t kEnds[] = {655040, 655120, 655200, 655280, 655360};
+  GatherCorruptedLists(Db(), "hseg", kEnds, 4, uint64_t{1} << 36,
+                       "Corrupted list segment: end out of range");
 }
 
 TEST_F(ColumnReaderTest, ListEndingBeforeItsStartIsRejected) {

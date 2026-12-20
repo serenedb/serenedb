@@ -93,17 +93,6 @@ idx_t ParseRejectLimit(const std::vector<Value> &values) {
 	return static_cast<idx_t>(limit);
 }
 
-bool ParseBoolOption(const std::vector<Value> &values, std::string_view option) {
-	if (values.empty()) {
-		return true;
-	}
-	bool result;
-	if (!ParsePostgresBool(OptionText(values), result)) {
-		ThrowInvalid(absl::StrCat(option, " requires a Boolean value"));
-	}
-	return result;
-}
-
 void ParseHeader(CsvOptionValue &option, const std::vector<Value> &values) {
 	option.id = CopyOptionId::HEADER;
 	if (values.empty()) {
@@ -180,7 +169,7 @@ CsvOptionValue TextOption(CopyOptionId id, std::string text) {
 CsvOptionValue ParsePostgresCommonOption(const Identifier &key, const std::vector<Value> &values) {
 	if (key == "ignore_errors") {
 		auto option = Option(CopyOptionId::IGNORE_ERRORS);
-		option.flag = ParseBoolOption(values, "ON_ERROR");
+		option.flag = ParsePostgresBoolOption(values, "ON_ERROR");
 		return option;
 	}
 	if (key == "rejects_limit") {
@@ -195,7 +184,7 @@ CsvOptionValue ParsePostgresCommonOption(const Identifier &key, const std::vecto
 	}
 	if (key == "freeze") {
 		auto option = Option(CopyOptionId::FREEZE);
-		option.flag = ParseBoolOption(values, "freeze");
+		option.flag = ParsePostgresBoolOption(values, "freeze");
 		return option;
 	}
 	if (key == "compression_level") {

@@ -1,7 +1,7 @@
 # EXPLAIN runs its statement only when its ANALYZE option is on: with ANALYZE
 # false, off, 0 or 'off' it shows the plan and leaves the table as it was.
 # The option takes what PostgreSQL's Boolean options take: no value, true,
-# false, 0, 1 and the strings true, false, on and off.
+# false, 0, 1, on and off, and the strings true, false, on and off.
 
 statement ok
 CREATE TABLE explain_analyze_option (a INT);
@@ -58,11 +58,19 @@ statement ok
 EXPLAIN (ANALYZE 'TRUE') INSERT INTO explain_analyze_option VALUES (50);
 
 
+statement ok
+EXPLAIN (ANALYZE on) INSERT INTO explain_analyze_option VALUES (60);
+
+
+statement ok
+EXPLAIN (ANALYZE ON) INSERT INTO explain_analyze_option VALUES (70);
+
+
 query
 SELECT count(*) AS n, sum(a) AS total FROM explain_analyze_option;
 ----
 n	total
-7	153
+9	283
 
 
 statement error

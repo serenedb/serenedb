@@ -22,7 +22,12 @@
 
 #include <absl/strings/match.h>
 
+#include <string>
 #include <string_view>
+#include <vector>
+
+#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
 
@@ -42,6 +47,17 @@ inline bool ParsePostgresBool(std::string_view text, bool &result) {
 		}
 	}
 	return false;
+}
+
+inline bool ParsePostgresBoolOption(const std::vector<Value> &values, std::string_view option) {
+	if (values.empty()) {
+		return true;
+	}
+	bool result;
+	if (!ParsePostgresBool(values[0].ToString(), result)) {
+		throw ParserException("%s requires a Boolean value", std::string(option));
+	}
+	return result;
 }
 
 } // namespace duckdb

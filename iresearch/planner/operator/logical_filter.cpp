@@ -1,6 +1,6 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 
@@ -55,16 +55,12 @@ bool LogicalFilter::SplitPredicates(std::vector<std::unique_ptr<Expression>> &ex
 
 std::unique_ptr<LogicalOperator> LogicalFilter::SelectColumns(std::unique_ptr<LogicalOperator> op,
                                                               const std::vector<ColumnBinding> &columns) {
-	const auto bindings = op->GetColumnBindings();
+	auto bindings = op->GetColumnBindings();
 	if (bindings == columns) {
 		return op;
 	}
-	const ColumnPositions positions(bindings);
 	auto filter = std::make_unique<LogicalFilter>();
-	filter->projection_map.reserve(columns.size());
-	for (auto &column : columns) {
-		filter->projection_map.emplace_back(positions.Find(column).GetIndex());
-	}
+	filter->projection_map = ColumnBindingLayout(std::move(bindings)).CreateProjectionMap(columns);
 	if (op->has_estimated_cardinality) {
 		filter->SetEstimatedCardinality(op->estimated_cardinality);
 	}

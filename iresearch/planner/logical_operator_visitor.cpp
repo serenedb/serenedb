@@ -1,10 +1,10 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 
@@ -56,9 +56,9 @@ void LogicalOperatorVisitor::RemapProjectionMap(std::vector<ProjectionIndex> &pr
 	if (projection_map.empty() || child_bindings_before == child_bindings_after) {
 		return;
 	}
-	const ColumnPositions positions(child_bindings_after);
+	const ColumnBindingLayout layout(child_bindings_after);
 	for (auto &selected : projection_map) {
-		const auto position = positions.Find(child_bindings_before[selected.GetIndex()]);
+		const auto position = layout.TryGetPosition(child_bindings_before[selected.GetIndex()]);
 		if (!position.IsValid()) {
 			projection_map.clear();
 			return;

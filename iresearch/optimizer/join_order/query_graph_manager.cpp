@@ -16,6 +16,8 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 GenerateJoinRelation::GenerateJoinRelation(optional_ptr<JoinRelationSet> set, std::unique_ptr<LogicalOperator> op_p)
@@ -609,6 +611,8 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(std::vector<std::unique_pt
 				throw InternalException("Could not orient operator occurrence %llu in reconstructed join tree",
 				                        descriptor->index);
 			}
+			D_ASSERT(JoinOrderConflictDetector::IsCommutative(descriptor->type) ||
+			         JoinRelationSet::IsSubset(descriptor->right_relations, *right.set));
 			if (descriptor->type != JoinOrderOperatorType::CROSS_PRODUCT &&
 			    !reconstructed_operators.insert(descriptor->index).second) {
 				throw InternalException("Operator occurrence %llu was reconstructed more than once", descriptor->index);
@@ -994,7 +998,15 @@ bool QueryGraphManager::CanCreateCrossProduct(const JoinRelationSet &left, const
 			return false;
 		}
 	}
-	return true;
+	return absl::c_none_of(join_operators, [&](const std::unique_ptr<JoinOrderOperator> &op) {
+		if (JoinOrderConflictDetector::IsCommutative(op->type) || JoinOrderConflictDetector::IsCompletedBy(*op, left) ||
+		    JoinOrderConflictDetector::IsCompletedBy(*op, right)) {
+			return false;
+		}
+		const auto &inner = op->right_relations.get();
+		return (JoinRelationSet::Intersects(left, inner) && !JoinRelationSet::IsSubset(inner, right)) ||
+		       (JoinRelationSet::Intersects(right, inner) && !JoinRelationSet::IsSubset(inner, left));
+	});
 }
 
 } // namespace duckdb

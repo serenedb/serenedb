@@ -240,18 +240,41 @@ void StatisticsPropagator::MultiplyCardinalities(std::unique_ptr<NodeStatistics>
 	}
 }
 
+std::unique_ptr<NodeStatistics> StatisticsPropagator::JoinCardinalities(const JoinType join_type,
+                                                                   std::unique_ptr<NodeStatistics> left,
+                                                                   std::unique_ptr<NodeStatistics> right) {
+	switch (join_type) {
+	case JoinType::SEMI:
+	case JoinType::ANTI:
+	case JoinType::MARK:
+	case JoinType::SINGLE:
+		return left;
+	case JoinType::RIGHT_SEMI:
+	case JoinType::RIGHT_ANTI:
+		return right;
+	default:
+		break;
+	}
+	if (!left || !right || !left->has_max_cardinality || !right->has_max_cardinality) {
+		return nullptr;
+	}
+	const auto unmatched_rows = left->max_cardinality + right->max_cardinality;
+	left->max_cardinality = MaxValue<idx_t>(left->max_cardinality, IsRightOuterJoin(join_type));
+	right->max_cardinality = MaxValue<idx_t>(right->max_cardinality, IsLeftOuterJoin(join_type));
+	MultiplyCardinalities(left, *right);
+	if (left && join_type == JoinType::OUTER) {
+		left->max_cardinality = MaxValue(left->max_cardinality, unmatched_rows);
+	}
+	return left;
+}
+
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalJoin &join,
                                                                      std::unique_ptr<LogicalOperator> &node_ptr) {
 	// first propagate through the children of the join
-	node_stats = PropagateStatistics(join.children[0]);
-	for (idx_t child_idx = 1; child_idx < join.children.size(); child_idx++) {
-		auto child_stats = PropagateStatistics(join.children[child_idx]);
-		if (!child_stats) {
-			node_stats = nullptr;
-		} else if (node_stats) {
-			MultiplyCardinalities(node_stats, *child_stats);
-		}
-	}
+	D_ASSERT(join.children.size() == 2);
+	auto left_stats = PropagateStatistics(join.children[0]);
+	auto right_stats = PropagateStatistics(join.children[1]);
+	auto result = JoinCardinalities(join.join_type, std::move(left_stats), std::move(right_stats));
 
 	auto join_type = join.join_type;
 	// depending on the join type, we might need to alter the statistics
@@ -300,7 +323,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 			}
 		}
 	}
-	return std::move(node_stats);
+	return result;
 }
 
 static void MaxCardinalities(std::unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats) {
@@ -318,19 +341,13 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	D_ASSERT(join.type == LogicalOperatorType::LOGICAL_POSITIONAL_JOIN);
 
 	// first propagate through the children of the join
-	node_stats = PropagateStatistics(join.children[0]);
-	for (idx_t child_idx = 1; child_idx < join.children.size(); child_idx++) {
-		auto child_stats = PropagateStatistics(join.children[child_idx]);
-		if (!child_stats) {
-			node_stats = nullptr;
-		} else if (node_stats) {
-			if (!node_stats->has_estimated_cardinality || !child_stats->has_estimated_cardinality ||
-			    !node_stats->has_max_cardinality || !child_stats->has_max_cardinality) {
-				node_stats = nullptr;
-			} else {
-				MaxCardinalities(node_stats, *child_stats);
-			}
-		}
+	D_ASSERT(join.children.size() == 2);
+	auto result = PropagateStatistics(join.children[0]);
+	const auto right_stats = PropagateStatistics(join.children[1]);
+	if (result && right_stats) {
+		MaxCardinalities(result, *right_stats);
+	} else {
+		result = nullptr;
 	}
 
 	// No conditions.
@@ -355,7 +372,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 		}
 	}
 
-	return std::move(node_stats);
+	return result;
 }
 
 void StatisticsPropagator::CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator> &child, std::unique_ptr<Expression> &expr,

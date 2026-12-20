@@ -7,6 +7,7 @@
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
 
@@ -300,11 +301,11 @@ void ColumnBindingRewrite::RemapProjectionMapStrict(std::vector<ProjectionIndex>
 		projection_map.clear();
 		return;
 	}
-	const ColumnPositions after_positions(child_bindings_after);
+	const ColumnBindingLayout layout_after(child_bindings_after);
 	std::vector<ProjectionIndex> new_projection_map;
 	new_projection_map.reserve(selected_bindings.size());
 	for (auto &binding : selected_bindings) {
-		const auto position = after_positions.Find(binding);
+		const auto position = layout_after.TryGetPosition(binding);
 		if (!position.IsValid()) {
 			throw InternalException("Binding rewrite lost projected child binding %s (selected %s, child output %s)",
 			                        binding.ToString(), LogicalOperator::ColumnBindingsToString(selected_bindings),

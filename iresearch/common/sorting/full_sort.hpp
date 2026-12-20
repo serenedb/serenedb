@@ -41,7 +41,7 @@ public:
 	bool TryCollect(DataChunk &chunk, OperatorSinkInput &input) const;
 	bool IsOrdered(const GlobalSinkState &gstate) const;
 	idx_t GetCollectedSize(const LocalSinkState &lstate) const;
-	std::vector<Run> TakeRuns(OperatorSinkInput &input) const;
+	std::vector<Run> TakeRuns(GlobalSinkState &gstate, optional_ptr<LocalSinkState> owner = nullptr) const;
 	bool HasOrder() const {
 		return orders.size() > partition_key_count;
 	}

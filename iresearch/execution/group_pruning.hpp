@@ -207,7 +207,7 @@ private:
 	std::unique_ptr<data_ptr_t[]> rows;
 	std::unique_ptr<int64_t[]> amounts;
 	idx_t row_count = 0;
-	idx_t retained = 0;
+	idx_t known_count = 0;
 	idx_t next_compaction = 0;
 	bool filtering = false;
 	bool distinct = true;

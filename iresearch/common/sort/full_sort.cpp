@@ -676,23 +676,26 @@ idx_t FullSort::GetCollectedSize(const LocalSinkState &lstate) const {
 	return lstate.Cast<FullSortLocalSinkState>().CollectedSize();
 }
 
-std::vector<FullSort::Run> FullSort::TakeRuns(OperatorSinkInput &sink) const {
-	auto &gstate = sink.global_state.Cast<FullSortGlobalSinkState>();
-	auto &lstate = sink.local_state.Cast<FullSortLocalSinkState>();
-	lstate.FinishRuns(gstate);
+std::vector<FullSort::Run> FullSort::TakeRuns(GlobalSinkState &sink, optional_ptr<LocalSinkState> owner) const {
+	auto &gstate = sink.Cast<FullSortGlobalSinkState>();
+	if (owner) {
+		owner->Cast<FullSortLocalSinkState>().FinishRuns(gstate);
+	}
 
 	std::vector<Run> taken;
 	{
 		absl::MutexLock guard(gstate.lock);
 		std::erase_if(gstate.runs, [&](const std::unique_ptr<FullSortRun> &run) {
-			if (run->owner != &lstate) {
+			if (owner && run->owner != owner.get()) {
 				return false;
 			}
 			taken.emplace_back(run->batch, run->ordinal, std::move(run->rows));
 			return true;
 		});
 	}
-	absl::c_sort(taken, [](const Run &lhs, const Run &rhs) { return lhs.ordinal < rhs.ordinal; });
+	absl::c_sort(taken, [](const Run &lhs, const Run &rhs) {
+		return std::tie(lhs.batch, lhs.ordinal) < std::tie(rhs.batch, rhs.ordinal);
+	});
 	return taken;
 }
 

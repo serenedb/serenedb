@@ -25,18 +25,34 @@
 #include <absl/hash/hash.h>
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace irs::fsst::detail {
 
 inline constexpr uint32_t kMaxLength = 8;
 inline constexpr uint64_t kVersion = 20190218;
 inline constexpr uint64_t kCorruptSymbol = 32774747032022883ULL;
+
+IRS_FORCE_INLINE inline uint64_t LoadPartial64(const uint8_t* in,
+                                               size_t size) noexcept {
+  if (size >= 4) {
+    const uint64_t low = absl::little_endian::Load32(in);
+    const uint64_t high = absl::little_endian::Load32(in + size - 4);
+    return low | (high << (8 * (size - 4)));
+  }
+  if (size == 0) {
+    return 0;
+  }
+  return uint64_t{in[0]} | (uint64_t{in[size / 2]} << (8 * (size / 2))) |
+         (uint64_t{in[size - 1]} << (8 * (size - 1)));
+}
 
 template<uint32_t kCodes>
 class Counters {

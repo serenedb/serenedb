@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/fsst_train.hpp"
+#include "iresearch/utils/fsst_detail.hpp"
 
 namespace irs::fsst12 {
 namespace {
@@ -34,6 +34,7 @@ using absl::little_endian::Load64;
 using fsst::detail::kCorruptSymbol;
 using fsst::detail::kMaxLength;
 using fsst::detail::kVersion;
+using fsst::detail::LoadPartial64;
 
 constexpr uint32_t kCodeMax = 4096;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
@@ -66,16 +67,8 @@ uint64_t KeptBits(uint32_t gcl) noexcept {
 uint64_t HashOf(const Symbol& s) noexcept { return Hash(s.num & 0xFFFFFFFF); }
 
 Symbol SymbolOf(const uint8_t* begin, const uint8_t* end) noexcept {
-  const auto length = static_cast<uint32_t>(end - begin);
-  Symbol s;
-  if (length < kMaxLength) {
-    std::memcpy(&s.num, begin, length);
-    s.gcl = Gcl(kCodeMask, length);
-  } else {
-    s.num = Load64(begin);
-    s.gcl = Gcl(kCodeMask, kMaxLength);
-  }
-  return s;
+  const auto length = std::min(kMaxLength, static_cast<uint32_t>(end - begin));
+  return {.num = LoadPartial64(begin, length), .gcl = Gcl(kCodeMask, length)};
 }
 
 Symbol Concat(const Symbol& a, const Symbol& b) noexcept {

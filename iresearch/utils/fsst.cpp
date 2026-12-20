@@ -27,7 +27,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/fsst_train.hpp"
+#include "iresearch/utils/fsst_detail.hpp"
 #include "iresearch/utils/simd.hpp"
 
 namespace irs::fsst {
@@ -37,6 +37,7 @@ using absl::little_endian::Load64;
 using detail::kCorruptSymbol;
 using detail::kMaxLength;
 using detail::kVersion;
+using detail::LoadPartial64;
 
 constexpr uint32_t kCodeBase = 256;
 constexpr uint32_t kCodeMax = 512;
@@ -91,10 +92,7 @@ IRS_FORCE_INLINE Symbol SymbolOf(const uint8_t* begin,
                                  const uint8_t* end) noexcept {
   const auto length =
     std::min<uint32_t>(kMaxLength, static_cast<uint32_t>(end - begin));
-  Symbol s;
-  std::memcpy(&s.num, begin, length);
-  s.icl = Icl(kCodeMax, length);
-  return s;
+  return {.num = LoadPartial64(begin, length), .icl = Icl(kCodeMax, length)};
 }
 
 Symbol Concat(const Symbol& a, const Symbol& b) noexcept {
@@ -553,7 +551,8 @@ size_t CompressAll(const Encoder& encoder, size_t n, const size_t* lengths,
     const uint8_t* const stop = CompressRun<kNoSuffixOpt, kAvoidBranch>(
       encoder, begin, begin + (length > 8 ? length - 8 : 0), out);
     const auto tail = static_cast<size_t>(begin + length - stop);
-    std::memcpy(buf, stop, tail);
+    const uint64_t head = LoadPartial64(stop, tail);
+    std::memcpy(buf, &head, sizeof(head));
     buf[tail] = terminator;
     CompressRun<kNoSuffixOpt, kAvoidBranch>(encoder, buf, buf + tail, out);
     out_lengths[i] = static_cast<size_t>(out - out_strings[i]);
@@ -601,11 +600,17 @@ class Lanes {
       }
     }
     Interleave();
+    const Table& table = _table;
     for (Lane& lane : _lanes) {
       while (lane.row < lane.end) {
-        while (lane.cur < lane.stop) {
-          Step(_table, lane.cur, lane.out);
+        const uint8_t* cur = lane.cur;
+        const uint8_t* const stop = lane.stop;
+        uint8_t* out = lane.out;
+        while (cur < stop) {
+          Step(table, cur, out);
         }
+        lane.cur = cur;
+        lane.out = out;
         Finish(lane);
       }
     }
@@ -641,34 +646,65 @@ class Lanes {
   }
 
   void Finish(Lane& lane) noexcept {
+    const Table& table = _table;
     const size_t row = lane.row;
     uint8_t buf[8 + 1 + 8] = {};
     const auto tail =
       static_cast<size_t>(_strings[row] + _lengths[row] - lane.cur);
-    std::memcpy(buf, lane.cur, tail);
+    const uint64_t head = LoadPartial64(lane.cur, tail);
+    std::memcpy(buf, &head, sizeof(head));
     buf[tail] = _terminator;
     const uint8_t* cur = buf;
+    uint8_t* out = lane.out;
     while (cur < buf + tail) {
-      Step(_table, cur, lane.out);
+      Step(table, cur, out);
     }
-    _out_lengths[row] = static_cast<size_t>(lane.out - _out_strings[row]);
+    lane.out = out;
+    _out_lengths[row] = static_cast<size_t>(out - _out_strings[row]);
     if (++lane.row < lane.end) {
       Start(lane, lane.row);
     }
   }
 
   void Interleave() noexcept {
+    const Table& table = _table;
+    std::array<const uint8_t*, kLanes> cur;
+    std::array<const uint8_t*, kLanes> stop;
+    std::array<uint8_t*, kLanes> out;
+    for (size_t j = 0; j < kLanes; ++j) {
+      cur[j] = _lanes[j].cur;
+      stop[j] = _lanes[j].stop;
+      out[j] = _lanes[j].out;
+    }
     for (;;) {
-      for (Lane& lane : _lanes) {
-        while (lane.cur >= lane.stop) {
+      ptrdiff_t room = std::numeric_limits<ptrdiff_t>::max();
+#pragma clang loop unroll(full)
+      for (size_t j = 0; j < kLanes; ++j) {
+        while (cur[j] >= stop[j]) {
+          Lane& lane = _lanes[j];
+          lane.cur = cur[j];
+          lane.out = out[j];
           Finish(lane);
           if (lane.row == lane.end) {
+            for (size_t k = 0; k < kLanes; ++k) {
+              if (k != j) {
+                _lanes[k].cur = cur[k];
+                _lanes[k].out = out[k];
+              }
+            }
             return;
           }
+          cur[j] = lane.cur;
+          stop[j] = lane.stop;
+          out[j] = lane.out;
         }
+        room = std::min(room, stop[j] - cur[j]);
       }
-      for (Lane& lane : _lanes) {
-        Step(_table, lane.cur, lane.out);
+      for (auto steps = static_cast<size_t>(room + 7) / 8; steps != 0;
+           --steps) {
+        for (size_t j = 0; j < kLanes; ++j) {
+          Step(table, cur[j], out[j]);
+        }
       }
     }
   }
@@ -905,6 +941,7 @@ class Staged {
     } else {
       std::memcpy(_output, _input, batch * sizeof(uint64_t));
     }
+    const Table& table = _table;
     for (size_t i = 0; i < batch; ++i) {
       uint64_t job = _output[i];
       uint64_t out_off = JobOut(job);
@@ -913,7 +950,7 @@ class Staged {
         const uint8_t* const end = _stage + JobEnd(job);
         uint8_t* out = _code_base + out_off;
         while (cur < end) {
-          Step(_table, cur, out);
+          Step(table, cur, out);
         }
         out_off = static_cast<uint64_t>(out - _code_base);
       }

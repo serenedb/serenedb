@@ -98,10 +98,12 @@ Compressed Compress8(const irs::fsst::Encoder& encoder, const Rows& rows,
   return c;
 }
 
-void RoundTrip8(const std::vector<std::string>& values) {
+void RoundTrip8(const std::vector<std::string>& values,
+                const std::vector<std::string>& train) {
   const Rows rows{values};
-  const auto encoder = irs::fsst::Train(rows.values.size(), rows.lengths.data(),
-                                        rows.starts.data());
+  const Rows sample{train};
+  const auto encoder = irs::fsst::Train(
+    sample.values.size(), sample.lengths.data(), sample.starts.data());
   uint8_t table[irs::fsst::kMaxTableSize];
   const size_t table_size = irs::fsst::Export(*encoder, table);
   ASSERT_LE(table_size, irs::fsst::kMaxTableSize);
@@ -110,6 +112,12 @@ void RoundTrip8(const std::vector<std::string>& values) {
   const auto c =
     Compress8(*encoder, rows, 7 + 2 * rows.total + 8 * rows.values.size());
   ASSERT_EQ(c.done, rows.values.size());
+  const auto tight = Compress8(*encoder, rows, 7 + 2 * rows.total);
+  ASSERT_EQ(tight.done, rows.values.size());
+  for (size_t i = 0; i < c.done; ++i) {
+    ASSERT_EQ(tight.lengths[i], c.lengths[i]);
+    ASSERT_EQ(std::memcmp(tight.starts[i], c.starts[i], c.lengths[i]), 0);
+  }
   std::vector<uint8_t> out(1 << 16);
   for (size_t i = 0; i < c.done; ++i) {
     const auto& want = rows.values[i];
@@ -136,6 +144,10 @@ void RoundTrip8(const std::vector<std::string>& values) {
   }
 }
 
+void RoundTrip8(const std::vector<std::string>& values) {
+  RoundTrip8(values, values);
+}
+
 TEST(fsst_test, round_trips_every_kind_of_input) {
   RoundTrip8(Phrases(1, 2000));
   RoundTrip8(Phrases(2, 40));
@@ -147,6 +159,26 @@ TEST(fsst_test, round_trips_every_kind_of_input) {
   RoundTrip8(std::vector<std::string>(30, std::string(50, '\0')));
   RoundTrip8(std::vector<std::string>(20));
   RoundTrip8({std::string(1, 'x')});
+}
+
+TEST(fsst_test, round_trips_batches_of_long_and_of_empty_strings) {
+  std::vector<std::string> long_rows(1100);
+  for (auto& row : Words(13, 1100, 510, 26)) {
+    long_rows.push_back(row + std::string(510 - row.size(), 'q'));
+  }
+  RoundTrip8(long_rows);
+  auto sparse = std::vector<std::string>(50);
+  for (auto& row : Phrases(14, 20)) {
+    sparse.push_back(row + row + row + row);
+  }
+  RoundTrip8(sparse);
+}
+
+TEST(fsst_test, round_trips_bytes_the_table_escapes) {
+  const auto train = Phrases(15, 500);
+  RoundTrip8(Binary(16, 2000, 200), train);
+  RoundTrip8(Words(17, 3000, 64, 26, 'A'), train);
+  RoundTrip8(Words(18, 30, 20, 26, 'A'), train);
 }
 
 TEST(fsst_test, every_compressor_mode_round_trips) {
@@ -162,7 +194,11 @@ TEST(fsst_test, compression_stops_where_the_output_ends) {
                                         rows.starts.data());
   const auto full = Compress8(*encoder, rows, 7 + 2 * rows.total + 2400);
   ASSERT_EQ(full.done, rows.values.size());
-  for (const size_t capacity : {size_t{0}, size_t{7}, rows.total / 3}) {
+  size_t coded = 0;
+  for (size_t i = 0; i < full.done; ++i) {
+    coded += full.lengths[i];
+  }
+  for (const size_t capacity : {size_t{0}, size_t{7}, coded / 2}) {
     const auto part = Compress8(*encoder, rows, capacity);
     ASSERT_LT(part.done, rows.values.size());
     for (size_t i = 0; i < part.done; ++i) {
@@ -286,11 +322,17 @@ TEST(fsst12_test, compression_stops_where_the_output_ends) {
     rows.values.size(), rows.lengths.data(), rows.starts.data());
   const auto full = Compress12(*encoder, rows, 16 + 2 * rows.total + 2400);
   ASSERT_EQ(full.done, rows.values.size());
-  for (const size_t capacity : {size_t{0}, size_t{7}, rows.total / 3}) {
+  size_t coded = 0;
+  for (size_t i = 0; i < full.done; ++i) {
+    coded += full.lengths[i];
+  }
+  for (const size_t capacity : {size_t{0}, size_t{7}, coded / 2}) {
     const auto part = Compress12(*encoder, rows, capacity);
     ASSERT_LT(part.done, rows.values.size());
     for (size_t i = 0; i < part.done; ++i) {
       ASSERT_EQ(part.lengths[i], full.lengths[i]);
+      ASSERT_EQ(std::memcmp(part.starts[i], full.starts[i], part.lengths[i]),
+                0);
     }
   }
 }

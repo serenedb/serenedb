@@ -50,11 +50,6 @@ std::unique_ptr<ParsedExpression> ConjunctionExpression::Conjoin(std::unique_ptr
 		left->Cast<ConjunctionExpression>().AddExpression(std::move(right));
 		return left;
 	}
-	if (right->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-		auto &children = right->Cast<ConjunctionExpression>().children;
-		children.insert(children.begin(), std::move(left));
-		return right;
-	}
 	return std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(left), std::move(right));
 }
 

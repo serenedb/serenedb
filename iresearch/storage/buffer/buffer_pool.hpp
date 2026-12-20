@@ -68,13 +68,15 @@ public:
 	SharedBudget &Root() {
 		return root;
 	}
-	SharedBudget &Account(MemoryTag tag) {
-		return tag_accounts[static_cast<uint8_t>(tag)];
-	}
+	[[nodiscard]] SharedBudget::Failure TryCharge(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
+	void Charge(SharedBudget &account, MemoryTag tag, idx_t bytes);
+	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes);
+	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
+	idx_t GetTagMemory(MemoryTag tag) const noexcept;
 	Allocator &GetBufferAllocator() {
 		return buffer_allocator;
 	}
-	bool ReclaimMemory(idx_t bytes, const DatabaseInstance *requester = nullptr, ClientContext *client = nullptr);
+	bool ReclaimMemory(idx_t bytes, const DatabaseInstance *requester = nullptr);
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
@@ -87,18 +89,9 @@ public:
 	std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
 private:
-	//! Evict blocks until the currently used memory + extra_memory fit, returns false if this was not possible
-	//! (i.e. not enough blocks could be evicted)
-	//! If the "buffer" argument is specified AND the system can find a buffer to re-use for the given allocation size
-	//! "buffer" will be made to point to the re-usable memory. Note that this is not guaranteed.
-	//! Returns a pair. result.first indicates if eviction was successful. result.second contains the
-	//! reservation handle, which can be moved to the BlockHandle that will own the reservation.
-	struct EvictionResult {
-		bool success;
-		TempBufferPoolReservation reservation;
-	};
-	EvictionResult EvictBlocks(const DatabaseInstance &requester, QueryContext context, MemoryTag tag, idx_t extra_memory,
-	                           std::unique_ptr<FileBuffer> *buffer = nullptr);
+	[[nodiscard]] BufferPoolReservation EvictBlocks(const DatabaseInstance &requester, QueryContext context,
+	                                                MemoryTag tag, idx_t extra_memory,
+	                                                std::unique_ptr<FileBuffer> *buffer = nullptr);
 	bool EvictAny(QueryContext context, idx_t bytes, const DatabaseInstance *requester = nullptr,
 	              idx_t reuse_size = 0, std::unique_ptr<FileBuffer> *buffer = nullptr);
 	struct EvictionRequest {
@@ -109,7 +102,6 @@ private:
 	};
 	idx_t EvictQueues(EvictionRequest &request, idx_t bytes);
 	idx_t EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep);
-	bool ShrinkTo(idx_t limit);
 	void ChangeLimit(idx_t limit, const char *exception_postscript) ABSL_EXCLUSIVE_LOCKS_REQUIRED(limit_lock);
 
 	//! Return freed memory to the OS, optionally releasing up to extra_memory from the block allocator's pool
@@ -133,8 +125,11 @@ private:
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
 	idx_t open_databases ABSL_GUARDED_BY(limit_lock) = 0;
+	struct alignas(128) TagUsage {
+		std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> bytes {};
+	};
+	std::array<TagUsage, SharedCounter::kSlots> tag_usage;
 	SharedBudget root;
-	std::array<SharedBudget, MEMORY_TAG_COUNT> tag_accounts;
 	Allocator buffer_allocator;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
 	std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;

@@ -28,7 +28,7 @@ class DatabaseInstance;
 
 struct BlockLoad {
 	std::unique_ptr<FileBuffer> buffer;
-	TempBufferPoolReservation reservation;
+	BufferPoolReservation reservation;
 };
 
 class BufferManager {
@@ -113,10 +113,6 @@ public:
 
 	//! Get the buffer allocator.
 	virtual DUCKDB_API Allocator &GetBufferAllocator();
-	//! Reserve memory.
-	virtual DUCKDB_API void ReserveMemory(idx_t size);
-	//! Free reserved memory.
-	virtual DUCKDB_API void FreeReservedMemory(idx_t size);
 	//! GetMemoryUsageInfo returns MemoryInformation for each memory tag.
 	virtual std::vector<MemoryInformation> GetMemoryUsageInfo() const = 0;
 	//! Set a new memory limit.

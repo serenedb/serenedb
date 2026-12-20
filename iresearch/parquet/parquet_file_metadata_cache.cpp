@@ -26,12 +26,12 @@ ParquetFileMetadataCache::ParquetFileMetadataCache(std::unique_ptr<ParquetFooter
 
 idx_t ParquetFileMetadataCache::GetEstimatedCacheMemory() const {
 	return UnaccountedMemory() + footer->arena.AllocationSize() + footer->crypto_bytes.len +
-	       (footer->copy.GetAllocator() && footer->copy.GetAllocator()->Budget() ? footer->size : 0);
+	       (footer->copy.IsAccounted() ? footer->size : 0);
 }
 
 idx_t ParquetFileMetadataCache::UnaccountedMemory() const {
 	idx_t memory = sizeof(*this) + sizeof(ParquetFooterView);
-	if (!footer->copy.GetAllocator() || !footer->copy.GetAllocator()->Budget()) {
+	if (!footer->copy.IsAccounted()) {
 		memory += footer->size;
 	}
 	if (geo_metadata) {

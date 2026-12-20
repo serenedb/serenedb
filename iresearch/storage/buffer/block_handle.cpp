@@ -67,8 +67,7 @@ BlockMemory::BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, M
                          DestroyBufferUpon destroy_buffer_upon_p)
     : buffer_manager(buffer_manager), block_id(block_id_p), state(BlockState::BLOCK_UNLOADED), readers(0),
       buffer_type(buffer_type_p), destroy_buffer_upon(destroy_buffer_upon_p), tag(tag_p), buffer(nullptr),
-      memory_usage(block_alloc_size_p), memory_charge(tag), unswizzled(nullptr),
-      eviction_queue_idx(DConstants::INVALID_INDEX) {
+      memory_usage(block_alloc_size_p), unswizzled(nullptr), eviction_queue_idx(DConstants::INVALID_INDEX) {
 }
 
 namespace {
@@ -149,9 +148,8 @@ BlockMemory::BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, M
                          BufferPoolReservation &&reservation)
     : buffer_manager(buffer_manager), block_id(block_id_p), state(BlockState::BLOCK_LOADED), readers(LOADED),
       buffer_type(buffer_p->GetBufferType()), destroy_buffer_upon(destroy_buffer_upon_p), tag(tag_p),
-      buffer(std::move(buffer_p)), memory_usage(size_p), memory_charge(tag),
-      unswizzled(nullptr), eviction_queue_idx(DConstants::INVALID_INDEX) {
-	memory_charge = std::move(reservation); // Moved to constructor body due to tidy check.
+      buffer(std::move(buffer_p)), memory_usage(size_p), memory_charge(std::move(reservation)), unswizzled(nullptr),
+      eviction_queue_idx(DConstants::INVALID_INDEX) {
 	loaded_buffer = buffer.get();
 	loaded_data = buffer->GetDataMutable();
 }
@@ -160,7 +158,7 @@ BlockMemory::~BlockMemory() {
 	D_ASSERT(!queue);
 	D_ASSERT(!buffer);
 	D_ASSERT(!has_temporary_file);
-	D_ASSERT(memory_charge.size == 0);
+	D_ASSERT(memory_charge.Size() == 0);
 }
 
 void BlockMemory::Release(BlockLock &l) {
@@ -173,11 +171,11 @@ void BlockMemory::Release(BlockLock &l) {
 
 	// Erase the block memory, if it is still loaded.
 	if (GetBuffer() && GetState() == BlockState::BLOCK_LOADED) {
-		D_ASSERT(GetMemoryCharge().size > 0 || GetMemoryUsage() == 0);
+		D_ASSERT(GetMemoryCharge().Size() > 0 || GetMemoryUsage() == 0);
 		SetState(BlockState::BLOCK_UNLOADED);
-		GetMemoryCharge().Resize(0);
+		GetMemoryCharge() = {};
 	} else {
-		D_ASSERT(GetMemoryCharge().size == 0);
+		D_ASSERT(GetMemoryCharge().Size() == 0);
 	}
 	SetBuffer(nullptr);
 
@@ -276,7 +274,7 @@ std::unique_ptr<FileBuffer> BlockMemory::UnloadAndTakeBlock(BlockLock &l, QueryC
 		}
 		std::move(restore).Cancel();
 	}
-	memory_charge.Resize(0);
+	memory_charge = {};
 	BufferPool::Get().RemoveBlock(*this);
 	return std::move(GetBuffer());
 }

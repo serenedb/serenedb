@@ -35,12 +35,7 @@ public:
 		if (heap) {
 			return *heap;
 		}
-		auto allocator = GetAllocator();
-		if (allocator) {
-			heap = AllocateHeap(*allocator);
-		} else {
-			heap = AllocateHeap();
-		}
+		heap = AllocateHeap();
 		return *heap;
 	}
 
@@ -67,7 +62,6 @@ protected:
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
-	StringHeap &AllocateHeap(Allocator &allocator);
 	StringHeap &AllocateHeap();
 
 private:

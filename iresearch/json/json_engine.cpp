@@ -627,7 +627,7 @@ void JsonScanGlobal::Detect() {
 			return;
 		}
 		want = format == JSONFormat::ARRAY ? limit : MinValue(want * 2, limit);
-		detect.Reallocate(allocator, want + JSON_PADDING);
+		detect.Reallocate(want + JSON_PADDING);
 	}
 }
 

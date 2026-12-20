@@ -2,13 +2,13 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/utils/assert.hpp"
 
 #include <cstdint>
+#include <utility>
 
 #if defined(__linux__) && INTPTR_MAX == INT64_MAX
 #include <cinttypes>
@@ -21,11 +21,8 @@
 
 namespace duckdb {
 
-AllocatedData::AllocatedData() : allocator(nullptr), pointer(nullptr), allocated_size(0) {
-}
-
 AllocatedData::AllocatedData(Allocator &allocator, data_ptr_t pointer, idx_t allocated_size)
-    : allocator(&allocator.Owner()), pointer(pointer), allocated_size(allocated_size) {
+    : budget(allocator.Budget()), pointer(pointer), allocated_size(allocated_size) {
 	SDB_ASSERT(pointer);
 }
 AllocatedData::~AllocatedData() {
@@ -33,13 +30,12 @@ AllocatedData::~AllocatedData() {
 }
 
 AllocatedData::AllocatedData(AllocatedData &&other) noexcept
-    : allocator(other.allocator), pointer(nullptr), allocated_size(0) {
-	std::swap(pointer, other.pointer);
-	std::swap(allocated_size, other.allocated_size);
+    : budget(std::move(other.budget)), pointer(std::exchange(other.pointer, nullptr)),
+      allocated_size(std::exchange(other.allocated_size, 0)) {
 }
 
 AllocatedData &AllocatedData::operator=(AllocatedData &&other) noexcept {
-	std::swap(allocator, other.allocator);
+	budget.swap(other.budget);
 	std::swap(pointer, other.pointer);
 	std::swap(allocated_size, other.allocated_size);
 	return *this;
@@ -49,15 +45,14 @@ void AllocatedData::Reset() {
 	if (!pointer) {
 		return;
 	}
-	D_ASSERT(allocator);
-	allocator->FreeData(pointer, allocated_size);
+	Allocator {std::move(budget)}.FreeData(pointer, allocated_size);
 	allocated_size = 0;
 	pointer = nullptr;
 }
 
-void AllocatedData::Reallocate(Allocator &requester, idx_t size) {
-	D_ASSERT(allocator && pointer && allocator->Budget() == requester.Budget());
-	pointer = requester.ReallocateData(pointer, allocated_size, size);
+void AllocatedData::Reallocate(idx_t size) {
+	SDB_ASSERT(pointer);
+	pointer = GetAllocator().ReallocateData(pointer, allocated_size, size);
 	allocated_size = size;
 }
 
@@ -105,10 +100,6 @@ void Allocator::ThrowAllocationSizeError(idx_t size) {
 	throw InternalException("Requested allocation size of %llu is out of range [1, %llu]", size, MAXIMUM_ALLOC_SIZE - 1);
 }
 
-Allocator &Allocator::Owner() noexcept {
-	return requester ? BufferAllocator::Get() : *this;
-}
-
 data_ptr_t Allocator::AllocateData(idx_t size) {
 	return budget ? Resize(nullptr, 0, size) : BlockAllocator::AllocateUnpooled(size);
 }
@@ -123,7 +114,7 @@ void Allocator::FreeData(data_ptr_t pointer, idx_t size) {
 		return;
 	}
 	BlockAllocator::Get().FreeData(pointer, size);
-	budget->Free(size);
+	BufferPool::Get().Free(*budget, MemoryTag::ALLOCATOR, size);
 }
 
 data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t size) {
@@ -136,16 +127,18 @@ data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t s
 data_ptr_t Allocator::Resize(data_ptr_t pointer, idx_t old_size, idx_t size) {
 	CheckAllocationSize(size);
 	auto &blocks = BlockAllocator::Get();
+	auto &pool = BufferPool::Get();
 	if (size <= old_size) {
 		const auto result = blocks.ReallocateData(pointer, old_size, size);
-		budget->Free(old_size - size);
+		pool.Free(*budget, MemoryTag::ALLOCATOR, old_size - size);
 		return result;
 	}
 	const auto growth = size - old_size;
-	auto &pool = BufferPool::Get();
 	pool.FlushOnBulkDeallocation();
-	budget->Charge(growth, requester, client);
-	absl::Cleanup release = [&] { budget->Free(growth); };
+	pool.Charge(*budget, MemoryTag::ALLOCATOR, growth);
+	absl::Cleanup release = [&] {
+		pool.Free(*budget, MemoryTag::ALLOCATOR, growth);
+	};
 	pool.FlushAfterAllocation(growth);
 	const auto result = pointer ? blocks.ReallocateData(pointer, old_size, size) : blocks.AllocateData(size);
 	std::move(release).Cancel();

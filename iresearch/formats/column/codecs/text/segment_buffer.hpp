@@ -21,6 +21,8 @@
 #pragma once
 
 #include <cstddef>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <memory>
 #include <string_view>
@@ -32,13 +34,12 @@ namespace irs::codecs::text {
 
 class SegmentBuffer {
  public:
-  explicit SegmentBuffer(duckdb::BufferManager& buffers) noexcept
-    : _buffers{&buffers} {}
+  explicit SegmentBuffer(duckdb::BufferManager& buffers)
+    : _reservation{buffers.GetBufferAllocator().Budget(),
+                   duckdb::MemoryTag::EXTENSION} {}
 
   SegmentBuffer(const SegmentBuffer&) = delete;
   SegmentBuffer& operator=(const SegmentBuffer&) = delete;
-
-  ~SegmentBuffer() { _buffers->FreeReservedMemory(_capacity); }
 
   template<typename Self>
   auto* Data(this Self& self) noexcept {
@@ -50,7 +51,7 @@ class SegmentBuffer {
   }
 
   char* Extend(size_t n) {
-    if (_size + n > _capacity) {
+    if (_size + n > _reservation.Size()) {
       Grow(_size + n);
     }
     auto* at = Data() + _size;
@@ -75,9 +76,8 @@ class SegmentBuffer {
  private:
   void Grow(size_t need);
 
-  duckdb::BufferManager* _buffers;
+  duckdb::BufferPoolReservation _reservation;
   std::unique_ptr<char[]> _data;
-  size_t _capacity = 0;
   size_t _size = 0;
 };
 

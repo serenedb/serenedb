@@ -5,7 +5,6 @@
 #include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include <set>
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -72,8 +71,7 @@ void StandardBufferManager::SetTemporaryDirectory(const std::string &new_dir) {
 }
 
 StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string tmp)
-    : BufferManager(), db(db), buffer_pool(db.GetBufferPool()),
-      buffer_allocator(buffer_pool.GetBufferAllocator(), db), temporary_id(MAXIMUM_BLOCK),
+    : BufferManager(), db(db), buffer_pool(db.GetBufferPool()), temporary_id(MAXIMUM_BLOCK),
       run_copy_names(RandomEngine().NextRandomInteger64() & ~BlockCopyName::OF_RUN) {
 	temp_block_manager =
 	    std::make_unique<InMemoryBlockManager>(*this, DEFAULT_BLOCK_ALLOC_SIZE, DEFAULT_BLOCK_HEADER_STORAGE_SIZE);
@@ -126,17 +124,17 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 	return GetBufferPool().GetOperatorMemoryLimit();
 }
 
-TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag,
-                                                                    idx_t memory_delta, std::unique_ptr<FileBuffer> *buffer,
-                                                                    const char *error_message) {
-	auto r = buffer_pool.EvictBlocks(db, context, tag, memory_delta, buffer);
-	if (!r.success) {
+BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
+                                                                std::unique_ptr<FileBuffer> *buffer,
+                                                                const char *error_message) {
+	auto reservation = buffer_pool.EvictBlocks(db, context, tag, memory_delta, buffer);
+	if (!reservation) {
 		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
 		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
 		                                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)",
 		                                        InMemoryWarning()));
 	}
-	return std::move(r.reservation);
+	return reservation;
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {
@@ -298,7 +296,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 	auto staging_result =
 	    buffer_pool.EvictBlocks(db, context, MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
 	                            &staging_reuse);
-	if (!staging_result.success) {
+	if (!staging_result) {
 		return;
 	}
 	// the reservation is held for the staging buffer's lifetime, released when this function returns
@@ -321,7 +319,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 		auto block_result =
 		    buffer_pool.EvictBlocks(db, context, block_memory.GetMemoryTag(), required_memory,
 		                            &reusable_buffer);
-		if (!block_result.success) {
+		if (!block_result) {
 			// the remaining blocks do not fit next to what the pool holds, the scan pins them on demand
 			return;
 		}
@@ -330,13 +328,10 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 		{
 			auto lock = block_memory.GetLock();
 			if (block_memory.GetState() == BlockState::BLOCK_LOADED) {
-				// the block is loaded already by another thread, free up the reservation and continue
-				block_result.reservation.Resize(0);
 				continue;
 			}
 			auto block_ptr = intermediate_buffer->InternalBuffer() + block_idx * block_alloc_size;
-			buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer),
-			                             std::move(block_result.reservation));
+			buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer), std::move(block_result));
 		}
 	}
 }
@@ -465,13 +460,11 @@ BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, std
 	// check if the block is already loaded
 	if (block_memory.GetState() == BlockState::BLOCK_LOADED) {
 		// the block is loaded, increment the reader count and return a pointer to the handle
-		reservation.Resize(0);
 		buf = handle->Load(context);
 	} else {
 		// now we can actually load the current block
 		buf = handle->Load(context, std::move(reusable_buffer));
 		if (!buf.IsValid()) {
-			reservation.Resize(0);
 			return buf; // Buffer was destroyed (e.g., due to DestroyBufferUpon::Eviction)
 		}
 		auto &memory_charge = block_memory.GetMemoryCharge(lock);
@@ -578,7 +571,7 @@ void StandardBufferManager::Discard(BlockMemory &memory) {
 	}
 	if (memory.GetState() == BlockState::BLOCK_LOADED) {
 		if (memory.TryMarkUnloaded()) {
-			memory.GetMemoryCharge(lock).Resize(0);
+			memory.GetMemoryCharge(lock) = {};
 			buffer_pool.RemoveBlock(memory);
 			buffer = std::move(memory.GetBuffer(lock));
 		} else {
@@ -605,7 +598,7 @@ std::vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const
 	for (idx_t k = 0; k < MEMORY_TAG_COUNT; k++) {
 		MemoryInformation info;
 		info.tag = MemoryTag(k);
-		info.size = buffer_pool.Account(MemoryTag(k)).Used();
+		info.size = buffer_pool.GetTagMemory(info.tag);
 		info.evicted_data = buffer_pool.evicted_data_per_tag[k].load();
 		info.evictions = buffer_pool.GetEvictions(MemoryTag(k));
 		info.temporary_writes = buffer_pool.temporary_writes_per_tag[k].load(std::memory_order_relaxed);
@@ -887,22 +880,6 @@ const char *StandardBufferManager::InMemoryWarning() {
 	       "\nOr set SET temp_directory='/path/to/tmp.tmp'";
 }
 
-void StandardBufferManager::ReserveMemory(idx_t size) {
-	if (size == 0) {
-		return;
-	}
-	auto reservation = EvictBlocksOrThrow(QueryContext(), MemoryTag::EXTENSION, size, nullptr,
-	                                      "failed to reserve memory data of size %s%s");
-	reservation.size = 0;
-}
-
-void StandardBufferManager::FreeReservedMemory(idx_t size) {
-	if (size == 0) {
-		return;
-	}
-	buffer_pool.Account(MemoryTag::EXTENSION).Free(size);
-}
-
 bool StandardBufferManager::TryBeginTemporaryWrite() {
 	absl::MutexLock guard(close_lock);
 	if (closing) {
@@ -933,7 +910,7 @@ Allocator &BufferAllocator::Get(DatabaseInstance &db) {
 }
 
 Allocator &StandardBufferManager::GetBufferAllocator() {
-	return buffer_allocator;
+	return buffer_pool.GetBufferAllocator();
 }
 
 } // namespace duckdb

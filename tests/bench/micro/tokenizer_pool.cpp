@@ -49,10 +49,6 @@ Tokenizer::ptr MakeTokenizer() {
 template<bool Accounting>
 class MutexPool {
  public:
-  MutexPool()
-    : _reservation{std::make_unique<duckdb::TempBufferPoolReservation>(
-        duckdb::MemoryTag::OBJECT_CACHE, 0)} {}
-
   Tokenizer::ptr Acquire() {
     absl::MutexLock lock{&_m};
     if (_idle.empty()) {
@@ -62,7 +58,7 @@ class MutexPool {
     _bytes -= _idle.back().second;
     _idle.pop_back();
     if constexpr (Accounting) {
-      _reservation->Resize(_bytes);
+      _reservation.Resize(_bytes);
     }
     return tokenizer;
   }
@@ -74,7 +70,7 @@ class MutexPool {
     }
     _bytes += kBytesPerInstance;
     if constexpr (Accounting) {
-      _reservation->Resize(_bytes);
+      _reservation.Resize(_bytes);
     }
     _idle.emplace_back(std::move(tokenizer), kBytesPerInstance);
   }
@@ -83,8 +79,8 @@ class MutexPool {
   absl::Mutex _m;
   std::vector<std::pair<Tokenizer::ptr, size_t>> _idle ABSL_GUARDED_BY(_m);
   size_t _bytes ABSL_GUARDED_BY(_m) = 0;
-  std::unique_ptr<duckdb::TempBufferPoolReservation> _reservation
-    ABSL_GUARDED_BY(_m);
+  duckdb::BufferPoolReservation _reservation ABSL_GUARDED_BY(_m){
+    duckdb::BufferAllocator::Get().Budget(), duckdb::MemoryTag::OBJECT_CACHE};
 };
 
 template<bool Accounting>
@@ -98,7 +94,9 @@ class LockFreePool {
     while (auto* node = _spare.pop()) {
       delete node;
     }
-    _account.Free(_bytes.load());
+    if constexpr (Accounting) {
+      _account.Free(_bytes.load());
+    }
   }
 
   Tokenizer::ptr Acquire() {
@@ -142,8 +140,7 @@ class LockFreePool {
   };
   using Stack = irs::ConcurrentStack<Parked>;
 
-  duckdb::SharedBudget& _account =
-    duckdb::BufferPool::Get().Account(duckdb::MemoryTag::OBJECT_CACHE);
+  duckdb::SharedBudget& _account = duckdb::BufferPool::Get().Root();
   Stack _idle;
   Stack _spare;
   std::atomic<size_t> _count{0};

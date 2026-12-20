@@ -1,151 +1,119 @@
 #include "iresearch/storage/buffer/memory_budget.hpp"
 
-#include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <algorithm>
 
 namespace duckdb {
 
-void SharedBudget::Charge(idx_t bytes, const DatabaseInstance *requester, ClientContext *client) {
-	idx_t missing = 0;
-	while (auto *full = ChargeParent(bytes, missing)) {
-		if (!full->reclaim || bytes > full->Limit() || !full->reclaim(missing, requester, client)) [[unlikely]] {
-			full->Exceeded(bytes);
-		}
-	}
-}
-
-idx_t SharedBudget::TryCharge(idx_t bytes) {
-	idx_t missing = 0;
-	return ChargeParent(bytes, missing) ? missing : 0;
-}
-
-SharedBudget *SharedBudget::ChargeParent(idx_t bytes, idx_t &missing) noexcept {
-	const auto slot = SlotIndex();
-	for (auto *charged = this; charged; charged = charged->parent) {
-		missing = charged->Take(bytes, slot);
-		if (missing != 0) [[unlikely]] {
-			Release(bytes, slot, charged);
-			return charged;
-		}
-	}
-	return nullptr;
-}
-
-void SharedBudget::Overdraw(idx_t bytes) noexcept {
-	for (auto *budget = this; budget; budget = budget->parent) {
-		budget->reserved.fetch_add(bytes, std::memory_order_relaxed);
-	}
-}
-
-void SharedBudget::Free(idx_t bytes) noexcept {
-	Release(bytes, SlotIndex(), nullptr);
-}
-
-void SharedBudget::Release(idx_t bytes, idx_t slot, const SharedBudget *stop) noexcept {
-	for (auto *budget = this; budget != stop; budget = budget->parent) {
-		budget->Return(bytes, slot);
-	}
-}
-
-idx_t SharedBudget::Used() const noexcept {
-	const absl::MutexLock guard(transfer_lock);
-	Settle();
-	return reserved.load();
-}
-
-idx_t SharedBudget::SlotIndex() noexcept {
+idx_t SharedCounter::SlotIndex() noexcept {
 	return TaskScheduler::GetEstimatedCPUId() % kSlots;
 }
 
-idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
-	const bool small = bytes && bytes < kBatch;
-	if (small) {
-		auto &spare = slots[slot].spare;
-		auto available = spare.load(std::memory_order_relaxed);
-		SDB_PARK_ONCE_ON_FAILURE("budget_before_small_charge");
-		while (available >= bytes) {
-			if (spare.compare_exchange_weak(available, available - bytes, std::memory_order_relaxed)) {
-				if (Estimate() <= Limit()) {
-					return 0;
-				}
-				reserved.fetch_sub(bytes, std::memory_order_relaxed);
-				break;
-			}
+void SharedCounter::Add(int64_t delta, idx_t slot) noexcept {
+	if (delta > -kBatch && delta < kBatch) {
+		auto &cached = slots[slot].delta;
+		const auto next = cached.fetch_add(delta, std::memory_order_relaxed) + delta;
+		if (next > -kBatch && next < kBatch) {
+			return;
 		}
-	} else if (Reserve(bytes) == 0) {
+		delta = cached.exchange(0, std::memory_order_relaxed);
+	}
+	total.fetch_add(delta, std::memory_order_relaxed);
+}
+
+idx_t SharedCounter::Get(bool flush) const noexcept {
+	int64_t used;
+	if (flush) {
+		int64_t delta = 0;
+		for (auto &slot : slots) {
+			delta += slot.delta.exchange(0, std::memory_order_relaxed);
+		}
+		used = total.fetch_add(delta, std::memory_order_relaxed) + delta;
+	} else {
+		used = total.load(std::memory_order_relaxed);
+	}
+	return used > 0 ? static_cast<idx_t>(used) : 0;
+}
+
+idx_t SharedBudget::TrySetLimit(idx_t bytes) noexcept {
+	const auto previous = _limit.exchange(bytes);
+	const auto used = Used();
+	if (used <= bytes) {
 		return 0;
 	}
-	const absl::MutexLock guard(transfer_lock);
-	if (small) {
-		if (Reserve(kBatch) == 0) {
-			Return(kBatch - bytes, slot);
-			return 0;
-		}
-		if (Reserve(bytes) == 0) {
-			return 0;
-		}
-	}
-	Settle();
-	return Reserve(bytes);
+	_limit.store(previous);
+	return used - bytes;
 }
 
-idx_t SharedBudget::Reserve(idx_t bytes) noexcept {
-	auto current = reserved.load(std::memory_order_relaxed);
-	while (true) {
+idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
+	if (bytes && bytes < SharedCounter::kBatch) {
+		SDB_PARK_ONCE_ON_FAILURE("budget_before_small_charge");
+		const auto delta = static_cast<int64_t>(bytes);
+		_reserved.Add(delta, slot);
 		const auto maximum = Limit();
-		if (current > maximum) {
-			const auto excess = current - maximum;
-			return excess + std::min(bytes, kUnlimited - excess);
+		if (maximum >= SharedCounter::kBatch && Estimate() < maximum) {
+			return 0;
 		}
-		if (bytes > maximum - current) {
-			return bytes - (maximum - current);
+		_reserved.Add(-delta, slot);
+	}
+
+	auto current = _reserved.total.load(std::memory_order_relaxed);
+	bool flushed = false;
+	while (true) {
+		const auto maximum = std::min<idx_t>(Limit(), std::numeric_limits<int64_t>::max());
+		const auto used = current > 0 ? static_cast<idx_t>(current) : 0;
+		if (used > maximum || bytes > maximum - used) {
+			if (!flushed) {
+				Used();
+				current = _reserved.total.load(std::memory_order_relaxed);
+				flushed = true;
+				continue;
+			}
+			if (used > maximum) {
+				const auto excess = used - maximum;
+				return excess + std::min(bytes, kUnlimited - excess);
+			}
+			return bytes - (maximum - used);
 		}
-		const auto next = current + bytes;
-		if (reserved.compare_exchange_weak(current, next)) {
+		const auto delta = static_cast<int64_t>(bytes);
+		if (_reserved.total.compare_exchange_weak(current, current + delta)) {
 			const auto latest = Limit();
-			if (next <= latest) {
+			if (used + bytes <= latest) {
 				return 0;
 			}
-			reserved.fetch_sub(bytes, std::memory_order_relaxed);
-			return next - latest;
+			_reserved.total.fetch_sub(delta, std::memory_order_relaxed);
+			return used + bytes - latest;
 		}
 	}
 }
 
-void SharedBudget::Return(idx_t bytes, idx_t slot) noexcept {
-	if (bytes < kBatch) {
-		auto &spare = slots[slot].spare;
-		auto available = spare.load(std::memory_order_relaxed);
-		while (available <= kBatch - bytes) {
-			if (spare.compare_exchange_weak(available, available + bytes, std::memory_order_relaxed)) {
-				return;
-			}
+SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes, idx_t slot) noexcept {
+	for (auto *budget = this; budget; budget = budget->_parent) {
+		if (const auto missing = budget->Take(bytes, slot)) [[unlikely]] {
+			Release(bytes, slot, budget);
+			return {budget, missing};
 		}
 	}
-	reserved.fetch_sub(bytes, std::memory_order_relaxed);
+	return {};
 }
 
-void SharedBudget::Settle() const noexcept {
-	idx_t spare = 0;
-	for (auto &slot : slots) {
-		if (slot.spare.load(std::memory_order_relaxed)) {
-			spare += slot.spare.exchange(0, std::memory_order_relaxed);
-		}
-	}
-	if (spare) {
-		reserved.fetch_sub(spare);
+void SharedBudget::Overdraw(idx_t bytes) noexcept {
+	const auto slot = SharedCounter::SlotIndex();
+	for (auto *budget = this; budget; budget = budget->_parent) {
+		budget->_reserved.Add(static_cast<int64_t>(bytes), slot);
 	}
 }
 
-void SharedBudget::Exceeded(idx_t bytes) const {
-	throw OutOfMemoryException("failed to allocate data of size %s (%s/%s used)",
-	                           StringUtil::BytesToHumanReadableString(bytes),
-	                           StringUtil::BytesToHumanReadableString(Used()),
-	                           StringUtil::BytesToHumanReadableString(Limit()));
+void SharedBudget::Free(idx_t bytes, idx_t slot) noexcept {
+	Release(bytes, slot, nullptr);
+}
+
+void SharedBudget::Release(idx_t bytes, idx_t slot, const SharedBudget *stop) noexcept {
+	for (auto *budget = this; budget != stop; budget = budget->_parent) {
+		budget->_reserved.Add(-static_cast<int64_t>(bytes), slot);
+	}
 }
 
 } // namespace duckdb

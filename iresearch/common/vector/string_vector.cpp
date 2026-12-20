@@ -42,15 +42,12 @@ VectorStringBuffer::VectorStringBuffer(AllocatedData &&data_p, count_t count, co
 	buffer_type = VectorBufferType::STRING_BUFFER;
 }
 
-StringHeap &VectorStringBuffer::AllocateHeap(Allocator &allocator) {
+StringHeap &VectorStringBuffer::AllocateHeap() {
+	auto allocator = allocated_data.GetAllocator();
 	auto data = std::make_unique<StringHeapHolder>(allocator);
 	auto &result = data->heap;
 	AddAuxiliaryData(std::move(data));
 	return result;
-}
-
-StringHeap &VectorStringBuffer::AllocateHeap() {
-	return AllocateHeap(Allocator::DefaultAllocator());
 }
 
 idx_t StringHeapHolder::GetAllocationSize() const {

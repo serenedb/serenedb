@@ -21,7 +21,8 @@ namespace duckdb {
 
 ObjectCacheEntry::~ObjectCacheEntry() {
 	if (auto bytes = reserved.load(std::memory_order_relaxed)) {
-		BufferPool::Get().Account(MemoryTag::OBJECT_CACHE).Free(bytes);
+		auto &pool = BufferPool::Get();
+		pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
 	}
 }
 
@@ -33,13 +34,13 @@ idx_t ObjectCacheEntry::TryReserve() {
 	if (!bytes) {
 		return 0;
 	}
-	auto &budget = BufferPool::Get().Account(MemoryTag::OBJECT_CACHE);
-	if (auto missing = budget.TryCharge(bytes)) {
-		return missing;
+	auto &pool = BufferPool::Get();
+	if (const auto failure = pool.TryCharge(pool.Root(), MemoryTag::OBJECT_CACHE, bytes)) {
+		return failure.missing;
 	}
 	idx_t expected = 0;
 	if (!reserved.compare_exchange_strong(expected, bytes, std::memory_order_relaxed)) {
-		budget.Free(bytes);
+		pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
 	}
 	return 0;
 }

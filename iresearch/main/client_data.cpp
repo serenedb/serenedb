@@ -42,8 +42,7 @@ private:
 class ClientBufferManager : public BufferManager {
 public:
 	explicit ClientBufferManager(ClientContext &context_p, BufferManager &buffer_manager_p)
-	    : context(context_p), buffer_manager(buffer_manager_p),
-	      buffer_allocator(BufferAllocator::Get(), *context_p.db, &context_p) {
+	    : context(context_p), buffer_manager(buffer_manager_p) {
 	}
 
 public:
@@ -152,13 +151,7 @@ public:
 	}
 
 	Allocator &GetBufferAllocator() override {
-		return buffer_allocator;
-	}
-	void ReserveMemory(idx_t size) override {
-		return buffer_manager.ReserveMemory(size);
-	}
-	void FreeReservedMemory(idx_t size) override {
-		return buffer_manager.FreeReservedMemory(size);
+		return buffer_manager.GetBufferAllocator();
 	}
 	std::vector<MemoryInformation> GetMemoryUsageInfo() const override {
 		return buffer_manager.GetMemoryUsageInfo();
@@ -244,7 +237,6 @@ private:
 
 	ClientContext &context;
 	BufferManager &buffer_manager;
-	Allocator buffer_allocator;
 };
 
 ClientData::ClientData(ClientContext &context, std::shared_ptr<AttachedDatabase> shared_temporary_objects)

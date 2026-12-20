@@ -10,8 +10,8 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/optional_ptr.hpp"
 #include <memory>
+#include <utility>
 #include "iresearch/storage/buffer/memory_budget.hpp"
 
 namespace duckdb {
@@ -24,7 +24,7 @@ class ThreadContext;
 
 class AllocatedData {
 public:
-	DUCKDB_API AllocatedData();
+	AllocatedData() noexcept = default;
 	DUCKDB_API AllocatedData(Allocator &allocator, data_ptr_t pointer, idx_t allocated_size);
 	DUCKDB_API ~AllocatedData();
 	// disable copy constructors
@@ -46,19 +46,17 @@ public:
 	bool IsSet() {
 		return pointer;
 	}
-	optional_ptr<Allocator> GetAllocator() const {
-		return allocator;
+	Allocator GetAllocator() const noexcept;
+	bool IsAccounted() const noexcept {
+		return static_cast<bool>(budget);
 	}
 	void Reset();
-	void Reallocate(idx_t size) {
-		Reallocate(*allocator, size);
-	}
-	DUCKDB_API void Reallocate(Allocator &requester, idx_t size);
+	DUCKDB_API void Reallocate(idx_t size);
 
 private:
-	optional_ptr<Allocator> allocator;
-	data_ptr_t pointer;
-	idx_t allocated_size;
+	std::shared_ptr<SharedBudget> budget;
+	data_ptr_t pointer = nullptr;
+	idx_t allocated_size = 0;
 };
 
 struct AllocatorBase {
@@ -70,11 +68,6 @@ protected:
 };
 
 class Allocator final : public AllocatorBase {
-	friend class AllocatedData;
-	friend class ArenaAllocator;
-	friend class ClientBufferManager;
-	friend class StandardBufferManager;
-
 public:
 	// 281TB ought to be enough for anybody
 	static constexpr const idx_t MAXIMUM_ALLOC_SIZE = 281474976710656ULL;
@@ -85,11 +78,12 @@ public:
 	}
 
 	Allocator() noexcept = default;
-	explicit Allocator(SharedBudget &budget_p) noexcept : budget(&budget_p) {
+	explicit Allocator(std::shared_ptr<SharedBudget> budget_p) noexcept : budget(std::move(budget_p)) {
 	}
 	Allocator &operator=(const Allocator &) = delete;
+	Allocator(const Allocator &) noexcept = default;
 
-	SharedBudget *Budget() const noexcept {
+	const std::shared_ptr<SharedBudget> &Budget() const noexcept {
 		return budget;
 	}
 
@@ -109,19 +103,15 @@ public:
 	}
 
 private:
-	Allocator &Owner() noexcept;
 	data_ptr_t Resize(data_ptr_t pointer, idx_t old_size, idx_t size);
-	Allocator(const Allocator &) noexcept = default;
 	[[noreturn]] static void ThrowAllocationSizeError(idx_t size);
 
-	Allocator(Allocator &root, const DatabaseInstance &db, ClientContext *context = nullptr) noexcept
-	    : budget(root.Budget()), requester(&db), client(context) {
-	}
-
-	SharedBudget *budget = nullptr;
-	const DatabaseInstance *requester = nullptr;
-	ClientContext *client = nullptr;
+	std::shared_ptr<SharedBudget> budget;
 };
+
+inline Allocator AllocatedData::GetAllocator() const noexcept {
+	return Allocator {budget};
+}
 
 template <class T>
 T *AllocateArray(idx_t size) {

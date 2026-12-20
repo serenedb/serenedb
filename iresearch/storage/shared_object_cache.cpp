@@ -1,5 +1,6 @@
 #include "iresearch/storage/shared_object_cache.hpp"
 
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -26,11 +27,11 @@ struct SharedObjectCache::Registry {
 struct SharedObjectCache::Deleter {
 	std::shared_ptr<Registry> registry;
 	object_cache::Key key;
-	std::shared_ptr<TempBufferPoolReservation> reservation;
+	BufferPoolReservation reservation;
 
 	void operator()(ObjectCacheEntry *entry) {
 		delete entry;
-		reservation.reset();
+		reservation = {};
 		const absl::MutexLock guard(&registry->lock);
 		auto it = registry->slots.find(key);
 		if (it != registry->slots.end() && it->second.value.expired() && !it->second.building &&
@@ -81,9 +82,9 @@ std::shared_ptr<ObjectCacheEntry> SharedObjectCache::GetOrBuildInternal(
 			throw InternalException("SharedObjectCache: build returned no entry for key \"%s\"", lookup.second);
 		}
 		const idx_t size = built->GetEstimatedCacheMemory();
-		// Fully construct the deleter before releasing `built`: a throw here leaves the entry owned.
-		Deleter deleter {registry, object_cache::Key {lookup},
-		                 std::make_shared<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, size)};
+		Deleter deleter {
+		    registry, object_cache::Key {lookup}, {BufferAllocator::Get().Budget(), MemoryTag::OBJECT_CACHE}};
+		deleter.reservation.Resize(size);
 		std::shared_ptr<ObjectCacheEntry> value(built.release(), std::move(deleter));
 		const absl::MutexLock guard(&registry->lock);
 		auto it = registry->slots.find(lookup);

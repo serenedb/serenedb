@@ -6526,14 +6526,22 @@ TEST_F(ColCodecsTest, ASegmentBufferThatCannotAllocateGivesBackItsReservation) {
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   auto& buffers = Db().GetBufferManager();
   const auto used = buffers.GetUsedMemory();
-  irs::codecs::text::SegmentBuffer segment{buffers};
-  EXPECT_THROW(segment.Extend(16), std::bad_alloc);
-  EXPECT_EQ(segment.Size(), 0);
+  {
+    irs::codecs::text::SegmentBuffer segment{buffers};
+    EXPECT_THROW(segment.Extend(16), std::bad_alloc);
+    EXPECT_EQ(segment.Size(), 0);
+    EXPECT_EQ(buffers.GetUsedMemory(), used);
+    duckdb::FaultPoints::Clear();
+    auto* at = segment.Extend(16);
+    std::memset(at, 'x', 16);
+    const auto charged = buffers.GetUsedMemory();
+    EXPECT_GT(charged, used);
+    ASSERT_TRUE(duckdb::FaultPoints::Arm(kCannotAllocate));
+    EXPECT_THROW(segment.Extend(128 * 1024), std::bad_alloc);
+    EXPECT_EQ(buffers.GetUsedMemory(), charged);
+    EXPECT_EQ(segment.View(), std::string(16, 'x'));
+  }
   EXPECT_EQ(buffers.GetUsedMemory(), used);
-  duckdb::FaultPoints::Clear();
-  auto* at = segment.Extend(16);
-  std::memset(at, 'x', 16);
-  EXPECT_EQ(segment.View(), std::string(16, 'x'));
 }
 
 TEST_F(ColCodecsTest, AHeapReferenceWhoseTargetExpiredIsMadeAgain) {

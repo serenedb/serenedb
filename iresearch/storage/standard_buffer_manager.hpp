@@ -122,8 +122,6 @@ public:
 	std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer> &&source,
 	                                              FileBufferType type = FileBufferType::MANAGED_BUFFER) override;
 
-	DUCKDB_API void ReserveMemory(idx_t size) final;
-	DUCKDB_API void FreeReservedMemory(idx_t size) final;
 	bool HasTemporaryDirectory() const final;
 
 	bool TryBeginTemporaryWrite() final;
@@ -132,8 +130,8 @@ public:
 
 protected:
 	//! Helper
-	TempBufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
-	                                             std::unique_ptr<FileBuffer> *buffer, const char *error_message);
+	BufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
+	                                         std::unique_ptr<FileBuffer> *buffer, const char *error_message);
 
 	//! Register an in-memory buffer of arbitrary size, as long as it is >= BLOCK_SIZE. can_destroy signifies whether or
 	//! not the buffer can be destroyed instead of evicted,
@@ -216,7 +214,6 @@ protected:
 	DatabaseInstance &db;
 	//! The buffer pool
 	BufferPool &buffer_pool;
-	Allocator buffer_allocator;
 	//! The variables related to temporary file management
 	TemporaryFileData temporary_directory;
 	//! The temporary id used for managed buffers

@@ -177,11 +177,6 @@ private:
 	std::atomic<idx_t> bytes {0};
 };
 
-template <size_t... TAGS>
-static std::array<SharedBudget, sizeof...(TAGS)> MakeTagAccounts(SharedBudget &root, std::index_sequence<TAGS...>) {
-	return {{(static_cast<void>(TAGS), SharedBudget(root, SharedBudget::kUnlimited))...}};
-}
-
 BufferPool &BufferPool::Get() {
 	static absl::NoDestructor<BufferPool> pool;
 	return *pool;
@@ -192,15 +187,11 @@ Allocator &BufferAllocator::Get() {
 }
 
 BufferPool::BufferPool()
-    : root([](idx_t bytes, const DatabaseInstance *requester, ClientContext *client) {
-	      return Get().ReclaimMemory(bytes, requester, client);
-      }),
-      tag_accounts(MakeTagAccounts(root, std::make_index_sequence<MEMORY_TAG_COUNT>())),
-      buffer_allocator(Account(MemoryTag::ALLOCATOR)),
+    : root(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
+      buffer_allocator(std::shared_ptr<SharedBudget> {std::shared_ptr<SharedBudget> {}, &root}),
       allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(BlockAllocator::Get()) {
-	root.SetLimit(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal()));
 	queues.reserve(kQueueGroups.back().End());
 	for (const auto &group : kQueueGroups) {
 		SDB_ASSERT(group.first == queues.size());
@@ -271,10 +262,48 @@ EvictionQueue &BufferPool::GetEvictionQueueForBlockMemory(const BlockMemory &mem
 	return *queues[index];
 }
 
-bool BufferPool::ReclaimMemory(idx_t bytes, const DatabaseInstance *requester, ClientContext *client) {
+SharedBudget::Failure BufferPool::TryCharge(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept {
+	const auto slot = SharedCounter::SlotIndex();
+	if (const auto failure = account.TryCharge(bytes, slot)) {
+		return failure;
+	}
+	tag_usage[slot].bytes[static_cast<uint8_t>(tag)].fetch_add(bytes, std::memory_order_relaxed);
+	return {};
+}
+
+void BufferPool::Charge(SharedBudget &account, MemoryTag tag, idx_t bytes) {
+	while (const auto failure = TryCharge(account, tag, bytes)) {
+		ReclaimOrThrow(failure, bytes);
+	}
+}
+
+void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes) {
+	const auto &full = *failure.full;
+	if (&full != &root || bytes > full.Limit() || !ReclaimMemory(failure.missing)) {
+		throw OutOfMemoryException(
+		    "failed to allocate data of size %s (%s/%s used)", StringUtil::BytesToHumanReadableString(bytes),
+		    StringUtil::BytesToHumanReadableString(full.Used()), StringUtil::BytesToHumanReadableString(full.Limit()));
+	}
+}
+
+void BufferPool::Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept {
+	const auto slot = SharedCounter::SlotIndex();
+	account.Free(bytes, slot);
+	tag_usage[slot].bytes[static_cast<uint8_t>(tag)].fetch_sub(bytes, std::memory_order_relaxed);
+}
+
+idx_t BufferPool::GetTagMemory(MemoryTag tag) const noexcept {
+	idx_t total = 0;
+	for (const auto &slot : tag_usage) {
+		total += slot.bytes[static_cast<uint8_t>(tag)].load(std::memory_order_relaxed);
+	}
+	return static_cast<int64_t>(total) < 0 ? 0 : total;
+}
+
+bool BufferPool::ReclaimMemory(idx_t bytes, const DatabaseInstance *requester) {
 	FlushOnBulkDeallocation();
 	try {
-		return EvictAny(QueryContext(client), bytes, requester);
+		return EvictAny(QueryContext(), bytes, requester);
 	} catch (const IOException &e) {
 		throw OutOfMemoryException("failed to free %s of memory: %s", StringUtil::BytesToHumanReadableString(bytes),
 		                           ErrorData(e).RawMessage());
@@ -297,21 +326,21 @@ TemporaryMemoryManager &BufferPool::GetTemporaryMemoryManager() {
 	return *temporary_memory_manager;
 }
 
-BufferPool::EvictionResult BufferPool::EvictBlocks(const DatabaseInstance &requester, QueryContext context, MemoryTag tag,
-                                                   idx_t extra_memory, std::unique_ptr<FileBuffer> *buffer) {
+BufferPoolReservation BufferPool::EvictBlocks(const DatabaseInstance &requester, QueryContext context, MemoryTag tag,
+                                              idx_t extra_memory, std::unique_ptr<FileBuffer> *buffer) {
 	FlushOnBulkDeallocation();
-	TempBufferPoolReservation r(tag, 0);
 	if (extra_memory > GetMaxMemory()) {
-		return {false, std::move(r)};
+		return {};
 	}
-	while (const auto missing = Account(tag).TryCharge(extra_memory)) {
-		if (!EvictAny(context, missing, &requester, extra_memory, buffer && !*buffer ? buffer : nullptr)) {
-			return {false, std::move(r)};
+	BufferPoolReservation reservation {buffer_allocator.Budget(), tag};
+	while (const auto failure = reservation.TryResize(extra_memory)) {
+		if (failure.full != &root ||
+		    !EvictAny(context, failure.missing, &requester, extra_memory, buffer && !*buffer ? buffer : nullptr)) {
+			return {};
 		}
 	}
-	r.size = extra_memory;
 	FlushAfterAllocation(extra_memory);
-	return {true, std::move(r)};
+	return reservation;
 }
 
 void BufferPool::FlushAfterAllocation(idx_t bytes) {
@@ -421,15 +450,6 @@ idx_t BufferPool::EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx
 	return freed;
 }
 
-bool BufferPool::ShrinkTo(idx_t limit) {
-	for (auto used = root.Used(); used > limit; used = root.Used()) {
-		if (!EvictAny(QueryContext(), used - limit)) {
-			return false;
-		}
-	}
-	return true;
-}
-
 void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
 	{
 		absl::MutexLock guard(limit_lock);
@@ -439,25 +459,14 @@ void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
 }
 
 void BufferPool::ChangeLimit(idx_t limit, const char *exception_postscript) {
-	const auto shrink = [&] {
-		if (!ShrinkTo(limit)) {
+	while (const auto missing = root.TrySetLimit(limit)) {
+		if (!ReclaimMemory(missing)) {
 			throw OutOfMemoryException(
 			    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
 			    exception_postscript);
 		}
-	};
-	// try to evict until the limit is reached
-	shrink();
-	const auto old_limit = GetMaxMemory();
-	// set the global maximum memory to the new limit if successful
-	root.SetLimit(limit);
-	absl::Cleanup restore = [&] {
-		root.SetLimit(old_limit);
-	};
-	// evict again
-	shrink();
+	}
 	GlobalObjectCache::Get().FollowMemoryLimit(limit);
-	std::move(restore).Cancel();
 }
 
 void BufferPool::SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold) {

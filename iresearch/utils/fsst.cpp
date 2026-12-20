@@ -573,6 +573,7 @@ IRS_FORCE_INLINE void Step(const Table& table, const uint8_t*& cur,
 }
 
 constexpr size_t kLanes = 4;
+constexpr size_t kLaneMinLength = 12;
 
 class Lanes {
  public:
@@ -722,12 +723,12 @@ size_t CompressScalar(const Encoder& encoder, size_t n, const size_t* lengths,
                       const uint8_t* const* strings, size_t capacity,
                       uint8_t* out, size_t* out_lengths,
                       uint8_t** out_strings) noexcept {
-  if (n >= kLanes) {
-    size_t worst = 0;
+  if (n >= kLanes && !encoder.no_suffix_opt) {
+    size_t total = 0;
     for (size_t i = 0; i < n; ++i) {
-      worst += 2 * lengths[i] + 7;
+      total += lengths[i];
     }
-    if (worst <= capacity) {
+    if (total >= kLaneMinLength * n && 2 * total + 7 * n <= capacity) {
       Lanes{encoder, lengths, strings, out_lengths, out_strings}.Run(n, out);
       return n;
     }

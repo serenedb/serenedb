@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -27,6 +28,7 @@
 #include <filesystem>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/common/query_context.hpp>
@@ -42,6 +44,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tests_shared.hpp"
@@ -260,5 +263,41 @@ TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {
   for (duckdb::idx_t i = 0; i < kRows; ++i) {
     EXPECT_EQ(result.GetValue(0, i).GetValue<int64_t>(),
               static_cast<int64_t>(i * 7));
+  }
+}
+
+TEST_F(TemporaryFilesTest, FailedBlockFileWriteReleasesItsSpace) {
+  constexpr std::string_view kWriteFault = "temporary_block_file_write";
+  if (!duckdb::FaultPoints::Arm(kWriteFault)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto pinned =
+    buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, 40000, false);
+  const auto header = pinned.GetFileBuffer().GetHeaderSize();
+  const std::span bytes{pinned.GetFileBuffer().InternalBuffer(),
+                        pinned.GetFileBuffer().AllocSize()};
+  for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = NoiseByte(i);
+  }
+  auto block = pinned.GetBlockHandle();
+  pinned.Destroy();
+
+  EXPECT_THROW(buffer_manager.SetMemoryLimit(0), duckdb::IOException);
+  EXPECT_EQ(buffer_manager.GetUsedSwap(), 0U);
+  EXPECT_TRUE(buffer_manager.GetTemporaryFiles().empty());
+
+  duckdb::FaultPoints::Clear();
+  EvictAll(buffer_manager);
+  EXPECT_EQ(buffer_manager.GetUsedSwap(),
+            3 * sizeof(duckdb::idx_t) + bytes.size());
+
+  auto reloaded = buffer_manager.Pin(block);
+  EXPECT_EQ(buffer_manager.GetUsedSwap(), 0U);
+  const auto* reloaded_bytes = reloaded.GetFileBuffer().InternalBuffer();
+  for (duckdb::idx_t i = header; i < bytes.size(); ++i) {
+    ASSERT_EQ(reloaded_bytes[i], NoiseByte(i)) << i;
   }
 }

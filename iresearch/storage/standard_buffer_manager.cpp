@@ -4,6 +4,7 @@
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database.hpp"
@@ -673,6 +674,9 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	try {
 		temporary_directory.handle->GetTempFile().IncreaseSizeOnDisk(file_size);
 		size_on_disk_increased = true;
+		SDB_IF_FAILURE("temporary_block_file_write") {
+			throw IOException("Could not write temporary file \"%s\"", path);
+		}
 		handle->Write(context, &sizes, sizeof(sizes), 0);
 		handle->Write(context, buffer.InternalBuffer(), stored_size, sizeof(sizes));
 	} catch (...) {

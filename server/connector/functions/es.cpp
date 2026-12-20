@@ -715,9 +715,8 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
                          names);
 }
 
-[[noreturn]] void ThrowFieldParseError(std::string_view index,
-                                       std::string_view field,
-                                       std::string_view expected) {
+[[noreturn]] IRS_NO_INLINE void ThrowFieldParseError(
+  std::string_view index, std::string_view field, std::string_view expected) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                   ERR_MSG("failed to parse field [", field, "] for index [",
                           index, "]: expected ", expected));
@@ -1559,10 +1558,11 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   return true;
 }
 
-[[noreturn]] void ThrowFirstError(EsBulkLocalState& local,
-                                  const EsWriteBindData& data,
-                                  const EsBulkState& state, size_t pos,
-                                  duckdb::DataChunk& output) {
+[[noreturn]] IRS_NO_INLINE void ThrowFirstError(EsBulkLocalState& local,
+                                                const EsWriteBindData& data,
+                                                const EsBulkState& state,
+                                                size_t pos,
+                                                duckdb::DataChunk& output) {
   local.items = nullptr;
   local.pos = pos;
   while (local.pos < state.body.size()) {

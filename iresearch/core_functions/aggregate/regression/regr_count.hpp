@@ -16,6 +16,8 @@
 namespace duckdb {
 
 struct RegrCountFunction {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
 		target += source;

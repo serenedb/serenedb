@@ -460,13 +460,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
-  uint64_t rows = 0;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
     auto& segment = g.segments[seg];
     segment.groups = SegmentRowGroups{g.reader[seg], g.rg_size};
-    segment.first_row = rows;
     row_groups += segment.groups.Count();
-    rows += g.reader[seg].LiveDocs();
   }
   const bool limit_prunes =
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
@@ -538,9 +535,12 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   uint64_t rgs = 0;
   uint64_t whole = 0;
   uint64_t whole_docs = 0;
+  uint64_t rows = 0;
   for (const auto seg : g.segment_order) {
     auto& segment = g.segments[seg];
     const auto& sub = g.reader[seg];
+    segment.first_row = rows;
+    rows += sub.LiveDocs();
     const auto& groups = segment.groups;
     const auto count = groups.Count();
     const bool split =
@@ -635,6 +635,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
       return false;
     }
   }
+  l.batch = claimed.next;
   l.unit = g.units.At(l.claimed_run, claimed.next++);
   l.has_unit = true;
   l.rg_units += l.unit.live;

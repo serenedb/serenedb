@@ -380,6 +380,15 @@ void PartitionedTupleData::GetSizesAndCounts(std::vector<idx_t> &partition_sizes
 	}
 }
 
+std::vector<idx_t> PartitionedTupleData::GetRowCounts(const PartitionedTupleDataAppendState &state) const {
+	std::vector<idx_t> counts;
+	counts.reserve(partitions.size());
+	for (idx_t i = 0; i < partitions.size(); ++i) {
+		counts.push_back(partitions[i]->Count() + state.cursors[i].rows.Uncommitted() / layout.GetRowWidth());
+	}
+	return counts;
+}
+
 void PartitionedTupleData::Verify() const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();

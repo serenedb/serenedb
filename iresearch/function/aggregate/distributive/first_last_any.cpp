@@ -85,7 +85,7 @@ struct FirstStringStateBase {
 	idx_t alloc_size;
 
 	void Assign(string_t input, AggregateInputData &input_data) {
-		if (input.IsInlined()) {
+		if (input.IsInlined() || input_data.borrow_strings) {
 			value = input;
 			alloc_size = 0;
 		} else {
@@ -117,6 +117,8 @@ struct FirstSortKeyState : FirstStringStateBase {
 };
 
 struct FirstFunctionBase {
+	static constexpr bool PLAIN_STATE = true;
+
 	static bool IgnoreNull() {
 		return false;
 	}
@@ -397,6 +399,7 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType &type) {
 	                      AggregateFunction::StateCombine<FirstState<T>, FirstFunction<LAST, SKIP_NULLS>>,
 	                      AggregateFunction::StateFinalize<FirstState<T>, T, FirstFunction<LAST, SKIP_NULLS>>,
 	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, FirstFunctionClusterUpdate<T, LAST, SKIP_NULLS>);
+	AggregateFunction::WireUnaryFrameKernels<FirstState<T>, T, T, FirstFunction<LAST, SKIP_NULLS>>(result);
 	AggregateFunction::WireStructStateType<FirstState<T>>(result);
 	return result;
 }

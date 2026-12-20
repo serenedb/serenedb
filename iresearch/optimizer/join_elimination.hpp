@@ -94,12 +94,11 @@ public:
 	std::unique_ptr<JoinElimination> CreateChildren(LogicalOperator &op, idx_t child_idx) {
 		auto result = std::make_unique<JoinElimination>(referenced_tables, positions);
 		result->pipe_info = pipe_info.CreateChild(positions, *op.children[child_idx]);
-		result->AddSelection(op, child_idx, result->pipe_info.root);
+		result->selections.Add({op, child_idx, result->pipe_info.root});
 		return result;
 	}
 
 private:
-	void AddSelection(LogicalOperator &op, idx_t child_idx, const std::unique_ptr<LogicalOperator> &new_child);
 	std::unique_ptr<LogicalOperator> TryEliminateJoin();
 	bool CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_idx);
 	// void ExtractDistinctReferences(vector<Expression> &expressions, idx_t target_table_index);
@@ -111,7 +110,7 @@ private:
 	PlanPositions own_positions;
 	PlanPositions &positions;
 	std::vector<TableIndex> references;
-	std::vector<ChildSelection> selections;
+	ChildSelections selections;
 	bool removed_join = false;
 
 	optional_ptr<LogicalOperator> children_root;

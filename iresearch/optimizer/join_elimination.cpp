@@ -74,7 +74,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 					break;
 				}
 			}
-			if (!pipe_info.distinct_groups.empty()) {
+			if (!pipe_info.inner_referenced_above && !pipe_info.distinct_groups.empty()) {
 				auto outer_bindings = op.children[1 - inner_idx.GetIndex()]->GetColumnBindings();
 				pipe_info.outer_distinct_above = ContainDistinctGroup(outer_bindings);
 			}
@@ -180,7 +180,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 	}
 
 	if (op.children.size() == 1) {
-		AddSelection(op, 0, op.children[0]);
+		selections.Add({op, 0});
 		irs::containers::NodeHashMap<TableIndex, column_binding_set_t> distinct_groups_above;
 		switch (op.type) {
 		case LogicalOperatorType::LOGICAL_UNNEST:
@@ -203,6 +203,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 		}
 	} else {
 		children_root = op;
+		children.reserve(op.children.size());
 		for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
 			auto child_optimizer = CreateChildren(op, child_idx);
 			child_optimizer->OptimizeInternal(std::move(op.children[child_idx]));
@@ -271,14 +272,6 @@ void JoinElimination::OptimizeInternal(std::unique_ptr<LogicalOperator> op) {
 	references.clear();
 }
 
-void JoinElimination::AddSelection(LogicalOperator &op, idx_t child_idx,
-                                   const std::unique_ptr<LogicalOperator> &new_child) {
-	ChildSelection selection(op, child_idx, new_child);
-	if (selection.IsSet()) {
-		selections.push_back(std::move(selection));
-	}
-}
-
 std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 	D_ASSERT(pipe_info.root);
 	if (!children.empty()) {
@@ -304,9 +297,7 @@ std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 		}
 	}
 	if (removed_join) {
-		for (; !selections.empty(); selections.pop_back()) {
-			selections.back().Restore();
-		}
+		selections.Restore();
 	}
 	return std::move(pipe_info.root);
 }
@@ -333,6 +324,7 @@ bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_
 	}
 	// 3. inner table join condition columns contains a whole distinct group
 	std::vector<ColumnBinding> col_bindings;
+	col_bindings.reserve(join.conditions.size());
 	for (auto &condition : join.conditions) {
 		if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
 		    condition.GetLHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||

@@ -1,11 +1,10 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
-
-#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -20,24 +19,13 @@ void LogicalOperatorVisitor::VisitOperator(LogicalOperator &op) {
 
 void LogicalOperatorVisitor::VisitOperatorChildren(LogicalOperator &op) {
 	StackDepth::Check();
-	if (op.HasProjectionMap()) {
-		VisitOperatorWithProjectionMapChildren(op);
-	} else {
-		for (auto &child : op.children) {
-			VisitOperator(child);
-		}
+	for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
+		VisitChild(op, child_index);
 	}
 }
 
-void LogicalOperatorVisitor::VisitOperatorWithProjectionMapChildren(LogicalOperator &op) {
-	D_ASSERT(op.HasProjectionMap());
-	for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
-		auto projection_map = GetProjectionMap(op, child_index);
-		if (!projection_map) {
-			throw NotImplementedException("VisitOperatorWithProjectionMapChildren for %s", magic_enum::enum_name(op.type));
-		}
-		VisitChildOfOperatorWithProjectionMap(op.children[child_index], *projection_map);
-	}
+void LogicalOperatorVisitor::VisitChild(LogicalOperator &op, const idx_t child_index) {
+	RewriteChild(op, child_index, [&](std::unique_ptr<LogicalOperator> &child) { VisitOperator(child); });
 }
 
 optional_ptr<std::vector<ProjectionIndex>> LogicalOperatorVisitor::GetProjectionMap(LogicalOperator &op, idx_t child_index) {
@@ -68,18 +56,15 @@ void LogicalOperatorVisitor::RemapProjectionMap(std::vector<ProjectionIndex> &pr
 	if (projection_map.empty() || child_bindings_before == child_bindings_after) {
 		return;
 	}
-	std::vector<ProjectionIndex> new_projection_map;
-	new_projection_map.reserve(projection_map.size());
-	for (auto projection_index : projection_map) {
-		auto &desired_binding = child_bindings_before[projection_index.GetIndex()];
-		auto entry = absl::c_find(child_bindings_after, desired_binding);
-		if (entry == child_bindings_after.end()) {
+	const ColumnPositions positions(child_bindings_after);
+	for (auto &selected : projection_map) {
+		const auto position = positions.Find(child_bindings_before[selected.GetIndex()]);
+		if (!position.IsValid()) {
 			projection_map.clear();
 			return;
 		}
-		new_projection_map.emplace_back(NumericCast<idx_t>(entry - child_bindings_after.begin()));
+		selected = ProjectionIndex(position.GetIndex());
 	}
-	projection_map = std::move(new_projection_map);
 }
 
 ChildSelection::ChildSelection(LogicalOperator &op, idx_t child_index)
@@ -103,12 +88,11 @@ void ChildSelection::Restore() {
 	}
 }
 
-void LogicalOperatorVisitor::VisitChildOfOperatorWithProjectionMap(std::unique_ptr<LogicalOperator> &child,
-                                                                   std::vector<ProjectionIndex> &projection_map) {
-	const auto child_bindings_before = child->GetColumnBindings();
-	VisitOperator(child);
-	const auto child_bindings_after = child->GetColumnBindings();
-	RemapProjectionMap(projection_map, child_bindings_before, child_bindings_after);
+void LogicalOperatorVisitor::RewriteChild(LogicalOperator &op, const idx_t child_index,
+                                          absl::FunctionRef<void(std::unique_ptr<LogicalOperator> &)> rewrite) {
+	ChildSelection selection(op, child_index);
+	rewrite(op.children[child_index]);
+	selection.Restore();
 }
 
 template <class OPERATOR, class FUNC>

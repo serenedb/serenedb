@@ -389,9 +389,9 @@ static std::optional<RelationStats> CombineNonReorderableStats(LogicalOperator &
 }
 
 static void OptimizeChild(JoinOrderOptimizer &optimizer, LogicalOperator &op, idx_t child_idx, RelationStats &stats) {
-	ChildSelection selection(op, child_idx);
-	op.children[child_idx] = optimizer.Optimize(std::move(op.children[child_idx]), &stats);
-	selection.Restore();
+	LogicalOperatorVisitor::RewriteChild(op, child_idx, [&](std::unique_ptr<LogicalOperator> &child) {
+		child = optimizer.Optimize(std::move(child), &stats);
+	});
 }
 
 bool RelationManager::AddRelationWithChildren(JoinOrderOptimizer &optimizer, LogicalOperator &op,
@@ -422,23 +422,15 @@ static bool PassesThrough(const LogicalOperator &op) {
 bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
                                            std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
                                            optional_ptr<LogicalOperator> parent) {
-	std::vector<ChildSelection> selections;
-	for (optional_ptr<LogicalOperator> op = &input_op; PassesThrough(*op); op = op->children[0].get()) {
-		ChildSelection selection(*op, 0);
-		if (selection.IsSet()) {
-			selections.push_back(std::move(selection));
-		}
-	}
-	const auto can_reorder = ExtractRelations(optimizer, input_op, filter_operators, parent);
-	for (; !selections.empty(); selections.pop_back()) {
-		selections.back().Restore();
-	}
+	ChildSelections selections;
+	const auto can_reorder = ExtractRelations(optimizer, input_op, filter_operators, parent, selections);
+	selections.Restore();
 	return can_reorder;
 }
 
 bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
                                        std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
-                                       optional_ptr<LogicalOperator> parent) {
+                                       optional_ptr<LogicalOperator> parent, ChildSelections &selections) {
 	StackDepth::Check();
 	in_recursive_cte = !optimizer.recursive_cte_indexes.empty();
 	optional_ptr<LogicalOperator> op = &input_op;
@@ -447,6 +439,7 @@ bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOpe
 	// pass through single child operators (but never past a non-reorderable op such as a DML node, which
 	// must be preserved as its own relation rather than skipped over and dropped during reconstruction)
 	while (PassesThrough(*op)) {
+		selections.Add({*op, 0});
 		if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
 			if (HasNonReorderableChild(*op, in_recursive_cte)) {
 				datasource_filters.push_back(*op);

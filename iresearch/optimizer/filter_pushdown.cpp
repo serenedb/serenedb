@@ -348,9 +348,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::FinishPushdown(std::unique_ptr<
 }
 
 void FilterPushdown::RewriteChild(LogicalOperator &op, idx_t child_idx) {
-	ChildSelection selection(op, child_idx);
-	op.children[child_idx] = Rewrite(std::move(op.children[child_idx]));
-	selection.Restore();
+	LogicalOperatorVisitor::RewriteChild(
+	    op, child_idx, [&](std::unique_ptr<LogicalOperator> &child) { child = Rewrite(std::move(child)); });
 }
 
 void FilterPushdown::Filter::ExtractBindings() {

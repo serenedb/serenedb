@@ -15,9 +15,44 @@
 #include "iresearch/planner/logical_tokens.hpp"
 #include "iresearch/common/projection_index.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <functional>
 
 namespace duckdb {
+
+class ChildSelection {
+public:
+	ChildSelection(LogicalOperator &op, idx_t child_index);
+	ChildSelection(LogicalOperator &op, idx_t child_index, const std::unique_ptr<LogicalOperator> &new_child);
+
+	bool IsSet() const {
+		return projection_map;
+	}
+	void Restore();
+
+private:
+	optional_ptr<std::vector<ProjectionIndex>> projection_map;
+	const std::unique_ptr<LogicalOperator> &new_child;
+	std::vector<ColumnBinding> bindings_before;
+};
+
+class ChildSelections {
+public:
+	void Add(ChildSelection selection) {
+		if (selection.IsSet()) {
+			selections.push_back(std::move(selection));
+		}
+	}
+	void Restore() {
+		for (; !selections.empty(); selections.pop_back()) {
+			selections.back().Restore();
+		}
+	}
+
+private:
+	std::vector<ChildSelection> selections;
+};
+
 //! The LogicalOperatorVisitor is an abstract base class that implements the
 //! Visitor pattern on LogicalOperator.
 class LogicalOperatorVisitor {
@@ -39,6 +74,8 @@ public:
 	static void RemapProjectionMap(std::vector<ProjectionIndex> &projection_map,
 	                               const std::vector<ColumnBinding> &child_bindings_before,
 	                               const std::vector<ColumnBinding> &child_bindings_after);
+	static void RewriteChild(LogicalOperator &op, idx_t child_index,
+	                         absl::FunctionRef<void(std::unique_ptr<LogicalOperator> &)> rewrite);
 
 protected:
 	//! Automatically calls the Visit method for LogicalOperator children of the current operator. Can be overloaded to
@@ -47,10 +84,7 @@ protected:
 	//! Automatically calls the Visit method for Expression children of the current operator. Can be overloaded to
 	//! change this behavior.
 	void VisitOperatorExpressions(LogicalOperator &op);
-	//! Alternatives for VisitOperatorChildren for operators that have a projection map
-	void VisitOperatorWithProjectionMapChildren(LogicalOperator &op);
-	void VisitChildOfOperatorWithProjectionMap(std::unique_ptr<LogicalOperator> &child,
-	                                           std::vector<ProjectionIndex> &projection_map);
+	void VisitChild(LogicalOperator &op, idx_t child_index);
 
 	// The VisitExpressionChildren method is called at the end of every call to VisitExpression to recursively visit all
 	// expressions in an expression tree. It can be overloaded to prevent automatically visiting the entire tree.
@@ -70,21 +104,5 @@ protected:
 	virtual std::unique_ptr<Expression> VisitReplace(BoundParameterExpression &expr, std::unique_ptr<Expression> *expr_ptr);
 	virtual std::unique_ptr<Expression> VisitReplace(BoundWindowExpression &expr, std::unique_ptr<Expression> *expr_ptr);
 	virtual std::unique_ptr<Expression> VisitReplace(BoundUnnestExpression &expr, std::unique_ptr<Expression> *expr_ptr);
-};
-
-class ChildSelection {
-public:
-	ChildSelection(LogicalOperator &op, idx_t child_index);
-	ChildSelection(LogicalOperator &op, idx_t child_index, const std::unique_ptr<LogicalOperator> &new_child);
-
-	bool IsSet() const {
-		return projection_map;
-	}
-	void Restore();
-
-private:
-	optional_ptr<std::vector<ProjectionIndex>> projection_map;
-	const std::unique_ptr<LogicalOperator> &new_child;
-	std::vector<ColumnBinding> bindings_before;
 };
 } // namespace duckdb

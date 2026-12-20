@@ -2,6 +2,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/enums/join_type.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
@@ -448,10 +449,10 @@ void QueryGraphManager::ClearExtractedExpressions() {
 }
 
 std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(std::unique_ptr<LogicalOperator> plan) {
+	StackDepth::Check();
 	if (plan->children.size() == 1) {
-		ChildSelection selection(*plan, 0);
-		plan->children[0] = Reconstruct(std::move(plan->children[0]));
-		selection.Restore();
+		LogicalOperatorVisitor::RewriteChild(
+		    *plan, 0, [&](std::unique_ptr<LogicalOperator> &child) { child = Reconstruct(std::move(child)); });
 		return plan;
 	}
 	// now we have to rewrite the plan

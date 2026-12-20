@@ -125,11 +125,8 @@ IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
       in += first + 2;
     }
   }
-  const auto size = static_cast<size_t>(out - begin);
-  if (static_cast<size_t>(end - in) * 8 > capacity - size) {
-    return detail::DecompressClipped(decoder, in, end, begin, size, capacity);
-  }
-  while (in < end) {
+  const auto left = [&] { return static_cast<size_t>(out - begin); };
+  while (in < end && left() + 8 <= capacity) {
     const uint8_t code = *in++;
     if (code != kEscape) {
       detail::Put(decoder, code, out);
@@ -140,7 +137,10 @@ IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
       *out++ = *in++;
     }
   }
-  return static_cast<size_t>(out - begin);
+  if (in == end) {
+    return left();
+  }
+  return detail::DecompressClipped(decoder, in, end, begin, left(), capacity);
 }
 
 inline size_t DecompressPrefix(const Decoder& decoder, const uint8_t* in,

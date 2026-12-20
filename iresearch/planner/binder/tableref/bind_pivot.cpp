@@ -6,6 +6,7 @@
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -23,7 +24,6 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/planner/sql_export_helpers.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -181,7 +181,7 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(CatalogEntryRetriever 
 				    pivot_value.values[pivot_value_idx++].DefaultCastAs(LogicalType::VARCHAR));
 				auto comp_expr = std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_NOT_DISTINCT_FROM,
 				                                                 std::move(column_ref), std::move(constant_value));
-				filter = SQLExportHelpers::Conjoin(std::move(filter), std::move(comp_expr));
+				filter = ConjunctionExpression::Conjoin(std::move(filter), std::move(comp_expr));
 			}
 		}
 		for (auto &aggregate : ref.aggregates) {
@@ -192,7 +192,7 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(CatalogEntryRetriever 
 			D_ASSERT(aggregates.size() == 1);
 
 			auto &aggregate_filter = aggregates[0].get().FilterMutable();
-			aggregate_filter = SQLExportHelpers::Conjoin(
+			aggregate_filter = ConjunctionExpression::Conjoin(
 			    std::move(aggregate_filter), aggregate == ref.aggregates.back() ? std::move(filter) : filter->Copy());
 			auto &aggr_name = aggregate->GetAlias();
 			// if there are multiple aggregates specified we add the name of the aggregate as well
@@ -977,7 +977,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 			// if we are running with EXCLUDE NULLS we need to add an IS NOT NULL filter
 			auto colref = std::make_unique<ColumnRefExpression>(unnest_name);
 			auto filter = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(colref));
-			where_clause = SQLExportHelpers::Conjoin(std::move(where_clause), std::move(filter));
+			where_clause = ConjunctionExpression::Conjoin(std::move(where_clause), std::move(filter));
 		}
 	}
 	return result_node;

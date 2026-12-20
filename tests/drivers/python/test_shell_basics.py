@@ -994,6 +994,17 @@ def test_edit_from_a_script(shell):
     result = test.run()
     result.check_stderr('Command "edit" is unsupported')
 
+def test_dot_command_with_the_wrong_argument_count(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".bail")
+        .statement("SELECT 42;")
+    )
+    result = test.run()
+    result.check_stderr("Invalid usage of command '.bail'")
+    result.check_stderr("Usage: '.bail on|off'")
+    assert '42' in result.stdout
+
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_system_pwd_command(shell):
     test = (

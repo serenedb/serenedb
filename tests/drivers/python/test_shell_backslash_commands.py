@@ -43,6 +43,12 @@ def test_unknown_command(shell):
     assert "still running" in result.stdout
 
 
+def test_edit_from_a_script(shell):
+    result = run_script(shell, "\\e", "SELECT 'still running' AS s;")
+    result.check_stderr("invalid command \\e")
+    assert "still running" in result.stdout
+
+
 def test_failed_backslash_command_from_the_command_line_stops(shell):
     result = ShellTest(shell).add_argument("-c", "\\nosuch", "-c", "SELECT 'after' AS s").run()
     assert result.status_code == 1, result.stdout

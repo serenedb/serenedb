@@ -85,12 +85,6 @@ inline constexpr size_t kWidth =
 template<ScalarLevel L>
 using Lanes = simd::Vec<float, kWidth<L>>;
 
-#if defined(__x86_64__)
-inline constexpr bool kNeon = false;
-#else
-inline constexpr bool kNeon = true;
-#endif
-
 template<size_t W>
 IRS_FORCE_INLINE simd::Vec<uint8_t, W> UnpackNibbles(
   const uint8_t* packed) noexcept {
@@ -114,8 +108,6 @@ IRS_FORCE_INLINE Lanes<L> DecodeRaw(const uint8_t* code, size_t i) noexcept {
     const F f = __builtin_convertvector(UnpackNibbles<kW>(code + i / 2), F);
     if constexpr (L == ScalarLevel::Lanes16) {
       return __builtin_elementwise_fma(f, F{} + 1.f / 15.f, F{} + 0.5f / 15.f);
-    } else if constexpr (kNeon) {
-      return (f + 0.5f) / 15.0f;
     } else {
       return (f + 0.5f) * (1.f / 15.f);
     }
@@ -160,7 +152,7 @@ IRS_FORCE_INLINE Lanes<L> Reconstruct(const ScalarState& s, const uint8_t* code,
 template<ScalarLevel L, bool L2>
 IRS_FORCE_INLINE void Accumulate(Lanes<L>& acc, Lanes<L> y,
                                  Lanes<L> x) noexcept {
-  constexpr bool kFused = L == ScalarLevel::Lanes8 && !kNeon;
+  constexpr bool kFused = L == ScalarLevel::Lanes8;
   if constexpr (L2) {
     const auto t = y - x;
     if constexpr (kFused) {
@@ -179,15 +171,6 @@ IRS_FORCE_INLINE void Accumulate(Lanes<L>& acc, Lanes<L> y,
   }
 }
 
-template<ScalarLevel L>
-IRS_FORCE_INLINE float Reduce(Lanes<L> acc) noexcept {
-  if constexpr (L == ScalarLevel::Lanes8 && kNeon) {
-    return simd::ReduceAddPairs(acc);
-  } else {
-    return simd::ReduceAdd(acc);
-  }
-}
-
 template<ScalarLevel L, VectorQuantization K, bool L2>
 IRS_FORCE_INLINE float ScoreOne(const ScalarState& s,
                                 const uint8_t* code) noexcept {
@@ -199,13 +182,13 @@ IRS_FORCE_INLINE float ScoreOne(const ScalarState& s,
       Accumulate<L, L2>(acc, simd::Load<F>(s.adjusted + i),
                         DecodeRaw<L, K>(code, i));
     }
-    return s.bias + s.scale * Reduce<L>(acc);
+    return s.bias + s.scale * simd::ReduceAdd(acc);
   } else {
     for (size_t i = 0; i < s.d; i += kW) {
       Accumulate<L, L2>(acc, simd::Load<F>(s.query + i),
                         Reconstruct<L, K>(s, code, i));
     }
-    return Reduce<L>(acc);
+    return simd::ReduceAdd(acc);
   }
 }
 
@@ -243,7 +226,7 @@ IRS_FORCE_INLINE void ScoreFour(const ScalarState& s, Rows rows, size_t row,
     }
   }
   for (size_t k = 0; k < 4; ++k) {
-    out[k] = Reduce<L>(acc[k]);
+    out[k] = simd::ReduceAdd(acc[k]);
   }
 }
 
@@ -406,13 +389,9 @@ IRS_FORCE_INLINE void Sq8Four(const Sq8Weights& w, const uint8_t* const* codes,
     } else if (l2) {
       s = s + acc2[k];
     }
-    float r;
-    if constexpr (kMaskedTail) {
-      r = w.bias + simd::ReduceAdd(s);
-    } else if constexpr (kNeon) {
-      r = w.bias + simd::ReduceAddPairs(s) + tail[k];
-    } else {
-      r = w.bias + simd::ReduceAdd(s) + tail[k];
+    float r = w.bias + simd::ReduceAdd(s);
+    if constexpr (!kMaskedTail) {
+      r += tail[k];
     }
     out[k] = l2 ? -r : r;
   }

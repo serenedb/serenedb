@@ -188,6 +188,40 @@ IRS_NO_INLINE IRS_TARGET_AVX512 void L2Sqr4512(const float* x,
                                                float* out) noexcept {
   L2Sqr4Of(x, y, d, out);
 }
+#elif defined(__aarch64__)
+IRS_NO_INLINE IRS_TARGET_SVE float InnerProductSve(const float* x,
+                                                   const float* y,
+                                                   size_t d) noexcept {
+  return InnerProductOf(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_SVE float L2SqrSve(const float* x, const float* y,
+                                            size_t d) noexcept {
+  return L2SqrOf(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_SVE float NormL2SqrSve(const float* x,
+                                                size_t d) noexcept {
+  return NormL2SqrOf(x, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_SVE float L1DistanceSve(const float* x, const float* y,
+                                                 size_t d) noexcept {
+  return L1DistanceOf(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_SVE void InnerProduct4Sve(const float* x,
+                                                   const float* const* y,
+                                                   size_t d,
+                                                   float* out) noexcept {
+  InnerProduct4Of(x, y, d, out);
+}
+
+IRS_NO_INLINE IRS_TARGET_SVE void L2Sqr4Sve(const float* x,
+                                            const float* const* y, size_t d,
+                                            float* out) noexcept {
+  L2Sqr4Of(x, y, d, out);
+}
 #endif
 
 }  // namespace vector_kernels

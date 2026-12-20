@@ -384,21 +384,10 @@ PairCounts AssignPrunedDispatch(const float* x, int n, int d, const float* y,
     return AssignPruned512(x, n, d, y, k, tau, assignments, d_prime, ad_coeff,
                            s);
   }
+#endif
   return AssignPruned(x, n, d, y, k, tau, assignments, d_prime, ad_coeff, s,
                       [](const float* a, const float* b, int m)
                         IRS_FORCE_INLINE { return BlockL2<8>(a, b, m); });
-#else
-  return AssignPruned(x, n, d, y, k, tau, assignments, d_prime, ad_coeff, s,
-                      [](const float* a, const float* b, int m)
-                        IRS_FORCE_INLINE {
-                          float sum = 0.0f;
-                          for (int i = 0; i < m; ++i) {
-                            const float diff = a[i] - b[i];
-                            sum += diff * diff;
-                          }
-                          return sum;
-                        });
-#endif
 }
 
 int AdaptDPrime(int d, int d_prime, PairCounts counts) {

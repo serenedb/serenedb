@@ -283,6 +283,16 @@ IRS_TARGET_AVX512 size_t QuantizeQuery512(const float* rq, size_t d,
 }
 #endif
 
+size_t QuantizeQuery(const float* rq, size_t d, float v_min, float inv_delta,
+                     uint8_t* qq, size_t& sum) noexcept {
+#if defined(__x86_64__)
+  if (HasAvx512()) {
+    return QuantizeQuery512(rq, d, v_min, inv_delta, qq, sum);
+  }
+#endif
+  return QuantizeQueryLanes<8>(rq, d, v_min, inv_delta, qq, sum);
+}
+
 QueryFactors ComputeQueryFactors(const float* rq, size_t d, bool l2,
                                  std::vector<uint8_t>& qq) {
   QueryFactors qf;
@@ -302,12 +312,7 @@ QueryFactors ComputeQueryFactors(const float* rq, size_t d, bool l2,
     std::memset(qq.data(), 0, d);
   } else {
     const float inv_delta = 1.0f / delta;
-    size_t i = 0;
-#if defined(__x86_64__)
-    i = HasAvx512()
-          ? QuantizeQuery512(rq, d, v_min, inv_delta, qq.data(), sum_qq)
-          : QuantizeQueryLanes<8>(rq, d, v_min, inv_delta, qq.data(), sum_qq);
-#endif
+    size_t i = QuantizeQuery(rq, d, v_min, inv_delta, qq.data(), sum_qq);
     for (; i < d; i++) {
       const uint8_t v =
         RoundClampedByte((rq[i] - v_min) * inv_delta, kRaBitQMaxCode);
@@ -469,7 +474,6 @@ float MultibitIp(const uint8_t* sign_bits, const uint8_t* ex_code,
 #endif
   using F = simd::Vec<float, 8>;
   if (ex_bits == 8) {
-#if defined(__x86_64__)
     F acc0{};
     F acc1{};
     size_t i = 0;
@@ -489,9 +493,6 @@ float MultibitIp(const uint8_t* sign_bits, const uint8_t* ex_code,
     }
     return simd::ReduceAddPairs(acc0 + acc1) +
            IpScalar(sign_bits, ex_code, rq, i, d, ex_bits, cb);
-#else
-    return IpScalar(sign_bits, ex_code, rq, 0, d, ex_bits, cb);
-#endif
   }
   F acc{};
   size_t i = 0;

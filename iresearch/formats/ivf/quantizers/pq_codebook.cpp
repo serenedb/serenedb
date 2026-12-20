@@ -40,11 +40,7 @@ namespace {
 constexpr size_t kCodesBlock = size_t{256} * 1024;
 
 constexpr bool Transposed(uint32_t dsub) noexcept {
-#if defined(__x86_64__)
   return dsub == 2 || dsub == 4 || dsub == 8;
-#else
-  return false;
-#endif
 }
 
 template<size_t W, bool kLaterOnTie, uint32_t kDsub>
@@ -281,7 +277,6 @@ void PqInnerProducts(const PqCodebook& pq, const float* x, float* table) {
     const float* xs = x + size_t{sub} * pq.dsub;
     float* out = table + size_t{sub} * pq.ksub;
     const float* cents = pq.centroids.data() + sub * stride;
-#if defined(__x86_64__)
     if (pq.dsub == 1) {
       for (uint32_t r = 0; r < pq.ksub; ++r) {
         out[r] = xs[0] * cents[r];
@@ -318,7 +313,6 @@ void PqInnerProducts(const PqCodebook& pq, const float* x, float* table) {
       }
       continue;
     }
-#endif
     for (uint32_t r = 0; r < pq.ksub; ++r) {
       out[r] = InnerProduct(xs, cents + size_t{r} * pq.dsub, pq.dsub);
     }

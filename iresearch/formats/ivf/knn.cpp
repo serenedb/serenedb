@@ -111,43 +111,46 @@ void NearestSeq(const float* x, size_t nx, const float* y, size_t ny, size_t d,
                                                               dis, ids);
     return;
   }
+#elif defined(__aarch64__)
+  if (HasSve()) {
+    NearestSeqWith<L2, L2 ? &vector_kernels::L2SqrSve
+                          : &vector_kernels::InnerProductSve>(x, nx, y, ny, d,
+                                                              dis, ids);
+    return;
+  }
 #endif
   NearestSeqWith<L2,
                  L2 ? &vector_kernels::L2Sqr : &vector_kernels::InnerProduct>(
     x, nx, y, ny, d, dis, ids);
 }
 
-template<bool L2, size_t W>
+template<size_t W>
 IRS_FORCE_INLINE void BestOfBlock(const float* block, size_t i0, size_t i1,
                                   size_t j0, size_t j1, float* dis,
                                   int64_t* ids) noexcept {
   const size_t width = j1 - j0;
-  const auto better = [](float best, float v)
-                        IRS_FORCE_INLINE { return L2 ? best > v : best < v; };
   for (size_t qi = i0; qi < i1; ++qi) {
     const float* row = block + width * (qi - i0);
     float best = dis[qi];
     int64_t best_id = ids[qi];
     size_t j = j0;
-    if constexpr (W > 1) {
-      auto lane_best = Splat<W>(best);
-      auto lane_id = I32<W>{} + static_cast<int32_t>(best_id);
-      for (; j + W <= j1; j += W) {
-        const auto v = simd::Load<F32<W>>(row + (j - j0));
-        const auto id = simd::Iota<I32<W>>() + static_cast<int32_t>(j);
-        const auto take = L2 ? v < lane_best : v > lane_best;
-        lane_best = take ? v : lane_best;
-        lane_id = take ? id : lane_id;
-      }
-      for (size_t k = 0; k < W; ++k) {
-        if (better(best, lane_best[k])) {
-          best = lane_best[k];
-          best_id = lane_id[k];
-        }
+    auto lane_best = Splat<W>(best);
+    auto lane_id = I32<W>{} + static_cast<int32_t>(best_id);
+    for (; j + W <= j1; j += W) {
+      const auto v = simd::Load<F32<W>>(row + (j - j0));
+      const auto id = simd::Iota<I32<W>>() + static_cast<int32_t>(j);
+      const auto take = v > lane_best;
+      lane_best = take ? v : lane_best;
+      lane_id = take ? id : lane_id;
+    }
+    for (size_t k = 0; k < W; ++k) {
+      if (best < lane_best[k]) {
+        best = lane_best[k];
+        best_id = lane_id[k];
       }
     }
     for (; j < j1; ++j) {
-      if (better(best, row[j - j0])) {
+      if (best < row[j - j0]) {
         best = row[j - j0];
         best_id = static_cast<int64_t>(j);
       }
@@ -168,42 +171,20 @@ void ProductsBlock(const float* x, const float* y, size_t d, size_t nx,
          out, &m);
 }
 
-template<bool L2, size_t W>
+template<size_t W>
 IRS_FORCE_INLINE void NearestBlas(const float* x, size_t nx, const float* y,
                                   size_t ny, size_t d, float* dis,
                                   int64_t* ids) {
   ScratchVector<float> block(std::min(nx, kQueryBlock) *
                              std::min(ny, kBaseBlock));
-  ScratchVector<float> x_norms;
-  ScratchVector<float> y_norms;
-  if constexpr (L2) {
-    x_norms.resize(nx);
-    y_norms.resize(ny);
-    NormsL2Sqr(x, nx, d, x_norms.data());
-    NormsL2Sqr(y, ny, d, y_norms.data());
-  }
   for (size_t i0 = 0; i0 < nx; i0 += kQueryBlock) {
     const size_t i1 = std::min(i0 + kQueryBlock, nx);
-    std::fill_n(dis + i0, i1 - i0, L2 ? kFar : kLow);
+    std::fill_n(dis + i0, i1 - i0, kLow);
     std::fill_n(ids + i0, i1 - i0, int64_t{-1});
     for (size_t j0 = 0; j0 < ny; j0 += kBaseBlock) {
       const size_t j1 = std::min(j0 + kBaseBlock, ny);
       ProductsBlock(x + i0 * d, y + j0 * d, d, i1 - i0, j1 - j0, block.data());
-      if constexpr (L2) {
-        for (size_t i = i0; i < i1; i++) {
-          float* line = block.data() + (i - i0) * (j1 - j0);
-          for (size_t j = j0; j < j1; j++) {
-            const float ip = *line;
-            float v = x_norms[i] + y_norms[j] - 2 * ip;
-            if (v < 0) {
-              v = 0;
-            }
-            *line = v;
-            line++;
-          }
-        }
-      }
-      BestOfBlock<L2, W>(block.data(), i0, i1, j0, j1, dis, ids);
+      BestOfBlock<W>(block.data(), i0, i1, j0, j1, dis, ids);
     }
   }
 }
@@ -474,7 +455,7 @@ IRS_TARGET_AVX512 void NearestL2Blocked512(const float* x, size_t nx,
 IRS_TARGET_AVX512 void NearestIPBlas512(const float* x, size_t nx,
                                         const float* y, size_t ny, size_t d,
                                         float* dis, int64_t* ids) {
-  NearestBlas<false, 16>(x, nx, y, ny, d, dis, ids);
+  NearestBlas<16>(x, nx, y, ny, d, dis, ids);
 }
 #endif
 
@@ -499,11 +480,7 @@ void NearestL2(const float* x, size_t nx, const float* y, size_t ny, size_t d,
                            ny, d, dis, ids)) {
     return;
   }
-#if defined(__x86_64__)
   NearestL2Blocked<8>(x, nx, y, ny, d, dis, ids);
-#else
-  NearestBlas<true, 1>(x, nx, y, ny, d, dis, ids);
-#endif
 }
 
 void NearestIP(const float* x, size_t nx, const float* y, size_t ny, size_t d,
@@ -517,10 +494,8 @@ void NearestIP(const float* x, size_t nx, const float* y, size_t ny, size_t d,
     NearestIPBlas512(x, nx, y, ny, d, dis, ids);
     return;
   }
-  NearestBlas<false, 8>(x, nx, y, ny, d, dis, ids);
-#else
-  NearestBlas<false, 1>(x, nx, y, ny, d, dis, ids);
 #endif
+  NearestBlas<8>(x, nx, y, ny, d, dis, ids);
 }
 
 }  // namespace irs

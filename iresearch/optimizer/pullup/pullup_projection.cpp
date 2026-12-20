@@ -87,17 +87,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(std::unique_ptr<
 				return op;
 			}
 		}
-		// INTERSECT, EXCEPT, and DISTINCT
-		if (!can_add_column) {
-			// special treatment for operators that cannot add columns, e.g., INTERSECT, EXCEPT, and DISTINCT
-			ProjectSetOperation(proj);
-			return op;
-		}
-
-		for (idx_t i = 0; i < filters_expr_pullup.size(); ++i) {
-			auto &expr = (Expression &)*filters_expr_pullup[i];
-			ReplaceExpressionBinding(proj.expressions, expr, proj.table_index);
-		}
+		ProjectSetOperation(proj);
 	}
 	return op;
 }

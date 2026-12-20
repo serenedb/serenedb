@@ -38,6 +38,7 @@
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -48,19 +49,6 @@ inline constexpr size_t kNormChunk = 16;
 
 template<uint32_t Bytes>
 inline constexpr doc_id_t kNormWindow = Bytes == sizeof(uint32_t) ? 32 : 64;
-
-template<uint32_t Bytes>
-IRS_FORCE_INLINE inline uint32_t LoadNormSlot(const byte_type* base,
-                                              uint32_t doc) noexcept {
-  const auto* const at = base + size_t{doc} * Bytes;
-  if constexpr (Bytes == sizeof(uint8_t)) {
-    return *at;
-  } else if constexpr (Bytes == sizeof(uint16_t)) {
-    return absl::little_endian::Load16(at);
-  } else {
-    return absl::little_endian::Load32(at);
-  }
-}
 
 #ifdef __AVX2__
 template<uint32_t Bytes>
@@ -136,20 +124,13 @@ IRS_FORCE_INLINE inline void ReadNormSlots(const NormRegion& region,
                                            uint32_t* IRS_RESTRICT values,
                                            size_t n) noexcept {
   SDB_ASSERT(n != 0);
-  switch (region.bits) {
-    case 0:
-      std::fill_n(values, n, region.value);
-      return;
-    case 8:
-      ReadNormSlotsOf<sizeof(uint8_t)>(region, docs, values, n);
-      return;
-    case 16:
-      ReadNormSlotsOf<sizeof(uint16_t)>(region, docs, values, n);
-      return;
-    default:
-      SDB_ASSERT(region.bits == 32);
-      ReadNormSlotsOf<sizeof(uint32_t)>(region, docs, values, n);
+  if (region.bits == 0) {
+    std::fill_n(values, n, region.value);
+    return;
   }
+  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+    ReadNormSlotsOf<Bytes>(region, docs, values, n);
+  });
 }
 
 inline constexpr uint32_t kNormBitsWords = 16;
@@ -214,54 +195,13 @@ IRS_FORCE_INLINE inline bool ReadNormBits(
       !HasAvx512Vbmi2()) {
     return false;
   }
-  switch (region.bits) {
-    case 8:
-      ReadNormBitsOf<sizeof(uint8_t)>(region.base, bits, values);
-      return true;
-    case 16:
-      ReadNormBitsOf<sizeof(uint16_t)>(region.base, bits, values);
-      return true;
-    default:
-      SDB_ASSERT(region.bits == 32);
-      ReadNormBitsOf<sizeof(uint32_t)>(region.base, bits, values);
-      return true;
-  }
+  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+    ReadNormBitsOf<Bytes>(region.base, bits, values);
+  });
+  return true;
 #else
   return false;
 #endif
-}
-
-IRS_NO_INLINE inline void PatchNormEscapes(const NormRegion& region,
-                                           const doc_id_t* IRS_RESTRICT docs,
-                                           uint32_t* IRS_RESTRICT values,
-                                           size_t n) {
-  size_t i = 0;
-  const auto limit = static_cast<int32_t>(region.first_code - 1);
-  for (; i + 8 <= n; i += 8) {
-    ForEachSetBit(simd::MoveMask(simd::Load<simd::I32x8>(values + i) > limit),
-                  [&](uint32_t bit) IRS_FORCE_INLINE {
-                    values[i + bit] =
-                      region.Exception(docs[i + bit], values[i + bit]);
-                  });
-  }
-  for (; i != n; ++i) {
-    if (values[i] >= region.first_code) {
-      values[i] = region.Exception(docs[i], values[i]);
-    }
-  }
-}
-
-IRS_FORCE_INLINE inline void PatchNormSlots(const NormRegion& region,
-                                            const doc_id_t* IRS_RESTRICT docs,
-                                            uint32_t* IRS_RESTRICT values,
-                                            size_t n) {
-  bool escaped = false;
-  for (size_t i = 0; i != n; ++i) {
-    escaped |= values[i] >= region.first_code;
-  }
-  if (escaped) [[unlikely]] {
-    PatchNormEscapes(region, docs, values, n);
-  }
 }
 
 class NormReaderBase : public NormReader {
@@ -605,7 +545,9 @@ class NormReaderBase : public NormReader {
       ReadNormSlots(*_region, docs, values, n);
     }
     if (_region->exceptions) {
-      PatchNormSlots(*_region, docs, values, n);
+      PatchNormSlots(
+        *_region, [docs](size_t i) IRS_FORCE_INLINE { return docs[i]; }, values,
+        n);
     }
   }
 

@@ -103,8 +103,8 @@ void TopN::PushdownDynamicFilters(LogicalTopN &op) {
 		    op.orders.size() == 1 ? ExpressionType::COMPARE_GREATERTHAN : ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 	}
 	// put the filter into the Top-N clause
-	op.dynamic_filter =
-	    PushDynamicFilterIntoScans(context, *op.children[0], colref.Binding(), type, nulls_first, comparison_type);
+	const auto scans = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*op.children[0], colref.Binding());
+	op.dynamic_filter = PushDynamicFilterIntoScans(scans, type, nulls_first, comparison_type);
 }
 
 static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {
@@ -161,18 +161,19 @@ static BoundColumnRefExpression GroupReference(const LogicalAggregate &aggregate
 	                                ColumnBinding(aggregate.group_index, ProjectionIndex(group)));
 }
 
-static std::shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalOperator &op, ColumnBinding binding,
+static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalOperator &op, ColumnBinding binding,
                                                      const LogicalType &type, ExpressionType comparison_type,
                                                      bool nulls_first) {
 	if (!TypeIsNumeric(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR) {
 		return nullptr;
 	}
-	return TopN::PushDynamicFilterIntoScans(context, op, binding, type, nulls_first, comparison_type, true);
+	return TopN::PushDynamicFilterIntoScans(JoinFilterPushdownOptimizer::GetBoundFilterTargets(op, binding), type,
+	                                        nulls_first, comparison_type);
 }
 
-static std::shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalAggregate &aggregate, idx_t group,
+static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggregate, idx_t group,
                                                      ExpressionType comparison_type, bool nulls_first) {
-	return PushGroupFilter(context, aggregate, ColumnBinding(aggregate.group_index, ProjectionIndex(group)),
+	return PushGroupFilter(aggregate, ColumnBinding(aggregate.group_index, ProjectionIndex(group)),
 	                       aggregate.groups[group]->GetReturnType(), comparison_type, nulls_first);
 }
 
@@ -196,7 +197,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	const auto key = GroupReference(*aggregate, 0);
 	const auto end = RowGroupPruner::GroupLimitEnd(context, *aggregate, key);
 	group_limit.order = {OrderModifiers(end, OrderByNullType::NULLS_LAST)};
-	group_limit.filter = PushGroupFilter(context, *aggregate, 0, BoundComparison(end), false);
+	group_limit.filter = PushGroupFilter(*aggregate, 0, BoundComparison(end), false);
 	if (group_limit.filter) {
 		RowGroupPruner::OrderScan(context, *aggregate, key, end, OrderByNullType::NULLS_LAST);
 	}
@@ -233,7 +234,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 	auto &group_limit = distinct.group_limit;
 	group_limit.filter_column = leading.GetIndex();
 	group_limit.filter =
-	    PushGroupFilter(context, distinct, first.expression->Cast<BoundColumnRefExpression>().Binding(),
+	    PushGroupFilter(distinct, first.expression->Cast<BoundColumnRefExpression>().Binding(),
 	                    first.expression->GetReturnType(), BoundComparison(first.type),
 	                    first.null_order == OrderByNullType::NULLS_FIRST);
 	return true;
@@ -259,31 +260,20 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		auto &first = op.orders[0];
 		auto &group_limit = aggregate->group_limit;
 		group_limit.filter_column = group;
-		group_limit.filter = PushGroupFilter(context, *aggregate, group, BoundComparison(first.type),
+		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(first.type),
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
 	}
 	return true;
 }
 
-std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
-                                                               ColumnBinding binding, const LogicalType &type,
-                                                               bool nulls_first, ExpressionType comparison_type,
-                                                               bool from_group_bound) {
-	std::vector<JoinFilterPushdownColumn> columns;
-	JoinFilterPushdownColumn column;
-	column.probe_column_index = binding;
-	columns.push_back(std::move(column));
-	std::vector<PushdownFilterTarget> pushdown_targets;
-	if (from_group_bound) {
-		JoinFilterPushdownOptimizer::GetBoundFilterTargets(child, columns, pushdown_targets, false);
-	} else {
-		JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, columns, pushdown_targets);
-	}
-	if (pushdown_targets.empty()) {
+std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(const std::vector<PushdownFilterTarget> &scans,
+                                                               const LogicalType &type, bool nulls_first,
+                                                               ExpressionType comparison_type) {
+	if (scans.empty()) {
 		// no pushdown targets
 		return nullptr;
 	}
-	for (auto &target : pushdown_targets) {
+	for (auto &target : scans) {
 		auto &pushed_column = target.columns[0];
 		if (pushed_column.mode != JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION ||
 		    RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(pushed_column) ||
@@ -298,7 +288,7 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContex
 	Value minimum_value = type.InternalType() == PhysicalType::VARCHAR ? Value("") : Value::MinimumValue(type);
 	auto filter_data = std::make_shared<DynamicFilterData>(comparison_type, std::move(minimum_value));
 
-	for (auto &target : pushdown_targets) {
+	for (auto &target : scans) {
 		auto &get = target.get;
 		D_ASSERT(target.columns.size() == 1);
 		auto &pushed_column = target.columns[0];
@@ -310,7 +300,7 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContex
 		// type
 		bool preserves_cast_errors = false;
 		auto filter_input =
-		    RuntimeFilterCastUtil::CreateRuntimeFilterInputExpression(context, pushed_column, preserves_cast_errors);
+		    RuntimeFilterCastUtil::CreateRuntimeFilterInputExpression(pushed_column, preserves_cast_errors);
 		D_ASSERT(filter_input->GetReturnType() == type);
 		D_ASSERT(!preserves_cast_errors);
 

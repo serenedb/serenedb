@@ -265,6 +265,22 @@ IRS_FORCE_INLINE const byte_type* DecodePacked(const byte_type* in,
   return highs + PackedSize(n, high_bits);
 }
 
+IRS_FORCE_INLINE inline doc_id_t* MaterializeBitset(
+  doc_id_t prev, const UnalignedWord* IRS_RESTRICT bitset, uint32_t words,
+  doc_id_t* IRS_RESTRICT out) noexcept {
+  SDB_ASSERT(words != 0);
+  constexpr auto kBits = BitsRequired<uint64_t>();
+  const auto base = BitsetBase(prev);
+  uint64_t word = bitset[0];
+  for (uint32_t i = 0;;) {
+    out = MaterializeBits(base + i * kBits, word, out);
+    if (++i == words) {
+      return out;
+    }
+    word = bitset[i];
+  }
+}
+
 inline IRS_FORCE_INLINE IRS_TARGET_AVX512 const byte_type* DecodeBitset16(
   const byte_type* in, uint32_t len, doc_id_t prev, doc_id_t* out) noexcept {
   const auto [bits, words] = ParseBitset(in);
@@ -388,14 +404,9 @@ IRS_FORCE_INLINE const byte_type* DecodeDeltaBody(const byte_type* in,
     return in + 1 + sizeof(uint32_t);
   } else if constexpr (IsTokenBitset(Token)) {
     const auto [bits, words] = ParseBitset(in);
-    auto* p = out;
-    const auto base = BitsetBase(prev);
-    for (uint32_t w = 0; w != words; ++w) {
-      p = MaterializeBits(
-        base + w * BitsRequired<uint64_t>(),
-        absl::little_endian::Load64(bits + w * sizeof(uint64_t)), p);
-    }
-    SDB_ASSERT(p == out + len);
+    [[maybe_unused]] const auto* const end = MaterializeBitset(
+      prev, reinterpret_cast<const UnalignedWord*>(bits), words, out);
+    SDB_ASSERT(end == out + len);
     return bits + words * sizeof(uint64_t);
   } else {
     constexpr auto kShape = ShapeOf<DeltaEncoding>(Token);

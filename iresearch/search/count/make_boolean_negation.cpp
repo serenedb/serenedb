@@ -41,7 +41,7 @@ Root::ptr MakeLiveCount(const SegmentView& segment) {
   return ResolveDocsMask(segment,
                          [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
                            return std::make_unique<LiveCount<Mask>>(
-                             std::move(docs_mask), LiveEnd(segment));
+                             std::move(docs_mask), segment.Docs());
                          });
 }
 
@@ -52,13 +52,12 @@ Root::ptr MakeLiveTerm(const detail::PostingClause& term,
   const auto& field = *term.state.reader;
   const auto* doc = detail::DocOf(field);
   const auto& meta = detail::CookieOf(term);
-  const bool many = meta.docs_count != 1;
   return ResolveDocsMask(
     segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
       return Resolve(detail::DocOf(field), [&]<typename Input> -> Root::ptr {
         return std::make_unique<LiveTermCount<Mask, Input>>(
           std::move(docs_mask), meta, doc, detail::LayoutOf(field),
-          many && detail::BoundsOf(field), many && detail::FreqOf(field));
+          detail::BoundsOf(field), detail::FreqOf(field));
       });
     });
 }

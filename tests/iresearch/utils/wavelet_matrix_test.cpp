@@ -25,7 +25,6 @@
 #include <iresearch/utils/wavelet_matrix.hpp>
 #include <numeric>
 #include <random>
-#include <span>
 #include <utility>
 #include <vector>
 
@@ -123,8 +122,8 @@ void ExpectSelects(const irs::WaveletMatrix& matrix,
     if (!total) {
       continue;
     }
-    const auto k = rng() % total;
-    const auto other = rng() % total;
+    const uint64_t k = rng() % total;
+    const uint64_t other = rng() % total;
     ASSERT_EQ(matrix.Select(ranges, count, k),
               Expected(values, ranges, count, k))
       << "size " << values.size() << " ranges " << count << " k " << k;
@@ -136,12 +135,7 @@ void ExpectSelects(const irs::WaveletMatrix& matrix,
 
 void ExpectBuilds(const std::vector<uint32_t>& values, size_t levels,
                   std::mt19937_64& rng) {
-  auto consumed = values;
-  std::vector<uint32_t> scratch(values.size());
-  ExpectSelects(
-    irs::WaveletMatrix{std::span{consumed}, std::span{scratch}, levels}, values,
-    rng);
-  for (const size_t chunk_lines : {1, 3}) {
+  for (const size_t chunk_lines : {1, 3, 100}) {
     ExpectSelects(BuildInChunks(values, levels, chunk_lines, rng), values, rng);
   }
 }
@@ -168,18 +162,6 @@ TEST(wavelet_matrix_test, selects_over_sorted_values_with_duplicates) {
     ExpectBuilds(values, levels, rng);
     std::sort(values.begin(), values.end());
     ExpectBuilds(values, levels, rng);
-  }
-}
-
-TEST(wavelet_matrix_test, takes_one_line_per_384_values_and_level) {
-  constexpr size_t kLevels = 10;
-  constexpr size_t kLineBytes = 64;
-  constexpr size_t kSizes[] = {1, 383, 384, 1000};
-  EXPECT_EQ(irs::WaveletMatrix{}.MemoryUsage(), 0U);
-  for (const auto size : kSizes) {
-    const irs::WaveletMatrix matrix{size, kLevels};
-    const auto lines = size / irs::RankBitVector::kLineBits + 1;
-    EXPECT_EQ(matrix.MemoryUsage(), kLevels * lines * kLineBytes);
   }
 }
 

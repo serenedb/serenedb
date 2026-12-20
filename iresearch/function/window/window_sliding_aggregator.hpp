@@ -32,13 +32,13 @@ public:
 	WindowSlidingAggregator(const BoundWindowExpression &wexpr, WindowSharedExpressions &shared);
 
 	std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, idx_t group_count,
-	                                                const ValidityMask &partition_mask) const override;
-	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const override;
+	                                                const ValidityMask &partition_mask) const final;
+	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const final;
 	void Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
-	              OperatorSinkInput &sink) override;
+	              OperatorSinkInput &sink) final;
 
 	void Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count, idx_t row_idx,
-	              OperatorSinkInput &sink) const override;
+	              OperatorSinkInput &sink) const final;
 };
 
 } // namespace duckdb

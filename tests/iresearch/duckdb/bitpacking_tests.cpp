@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/bitpacking.hpp>
@@ -25,6 +27,7 @@
 #include <iresearch/common/helper.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 #include <random>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -115,11 +118,11 @@ void CheckLayout(std::mt19937_64& rng, idx_t count) {
                                         static_cast<bitpacking_width_t>(width));
     ASSERT_EQ(kCanary, packed.front());
     ASSERT_EQ(kCanary, packed.back());
-    ASSERT_EQ(0, std::memcmp(expected.data(), packed.data() + 1, size));
+    ASSERT_TRUE(absl::c_equal(expected, std::span{packed}.subspan(1, size)));
 
     tests::GuardedMemory guarded{size};
     auto* input = guarded.Last(size);
-    std::memcpy(input, expected.data(), size);
+    absl::c_copy(expected, input);
     std::vector<uint8_t> decoded(padded * sizeof(T) + 1);
     const auto frame = static_cast<T>(rng());
     BitpackingPrimitives::UnPackBufferWithFrame<T>(
@@ -148,7 +151,7 @@ void CheckLayout(std::mt19937_64& rng, idx_t count) {
       tests::GuardedMemory written{size};
       auto* output = written.Last(size);
       kernels[width].pack(source.data(), output, padded);
-      ASSERT_EQ(0, std::memcmp(expected.data(), output, size)) << level;
+      ASSERT_TRUE(absl::c_equal(expected, std::span{output, size})) << level;
       const auto group_bytes = kGroup * width / 8;
       for (idx_t i = 0; i < padded; i += kGroup) {
         tests::GuardedMemory one{group_bytes + 1};
@@ -203,7 +206,7 @@ void CheckWholeSteps() {
       const auto packed = Reference(values, width);
       tests::GuardedMemory guarded{size + 1};
       auto* input = guarded.Last(size);
-      std::memcpy(input, packed.data(), size);
+      absl::c_copy(std::span{packed}.first(size), input);
       for (const auto& [level, kernels] : Levels<T>()) {
         std::vector<T> unpacked(values.size() + 1, static_cast<T>(kCanary));
         kernels[width].unpack(input, unpacked.data(), values.size(), T{0});

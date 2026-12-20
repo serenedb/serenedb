@@ -31,8 +31,8 @@ DictionaryDecoder::DictionaryDecoder(ColumnReader &reader)
       dictionary_selection_vector(STANDARD_VECTOR_SIZE), dictionary_size(0) {
 }
 
-void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional_ptr<const TableFilter> filter,
-                                             optional_ptr<TableFilterState> filter_state, bool has_defines) {
+void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional_ptr<TableFilterState> filter_state,
+                                             bool has_defines) {
 	dictionary_size = new_dictionary_size;
 	filter_cache.reset();
 	filter_rejects_null = false;
@@ -51,7 +51,7 @@ void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional
 	// now read the non-NULL values from Parquet
 	reader.Plain(reader.block, nullptr, dictionary_size, 0, dictionary_data);
 
-	if (filter && CanFilter(*filter_state)) {
+	if (filter_state && CanFilter(*filter_state)) {
 		CreateFilterCache(*filter_state);
 	}
 }
@@ -158,8 +158,7 @@ void DictionaryDecoder::ResetFilter(const TableFilterState &state) {
 }
 
 bool DictionaryDecoder::HasFilter(TableFilterState &state) {
-	ResetFilter(state);
-	if (!dictionary || dictionary_size == 0 || !state.can_cache) {
+	if (!dictionary || !CanFilter(state)) {
 		return false;
 	}
 	if (!filter_cache) {

@@ -11,7 +11,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
@@ -30,10 +30,9 @@ public:
 	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 	//! Whether we can perform the optimization on this operator
 	static bool CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context = nullptr);
-	static std::shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
-	                                                                ColumnBinding binding, const LogicalType &type,
-	                                                                bool nulls_first, ExpressionType comparison_type,
-	                                                                bool from_group_bound = false);
+	static std::shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(const std::vector<PushdownFilterTarget> &scans,
+	                                                                const LogicalType &type, bool nulls_first,
+	                                                                ExpressionType comparison_type);
 
 private:
 	void PushdownDynamicFilters(LogicalTopN &op);

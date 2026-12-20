@@ -94,17 +94,14 @@ Result<Family> MakeWindowOfTerms(std::span<const PostingClause> terms,
     const auto& front = CookieOf(terms.front());
     return Family::template MakeWindow<Leaf, Others, utils::Empty, Excludes>(
       ctx, ScoreMergeType::Noop, utils::Empty{},
-      std::forward_as_tuple(front, doc, LayoutOf(own),
-                            front.docs_count != 1 && BoundsOf(own),
-                            front.docs_count != 1 && FreqOf(own), batches),
+      std::forward_as_tuple(front, doc, LayoutOf(own), BoundsOf(own),
+                            FreqOf(own), batches),
       std::forward_as_tuple(
         terms.size() - 1,
         [&](Leaf& leaf, size_t i) {
           const auto& other = FieldOf(terms[i + 1], nullptr);
-          const auto& meta = CookieOf(terms[i + 1]);
-          leaf.Prepare(meta, doc, LayoutOf(other),
-                       meta.docs_count != 1 && BoundsOf(other),
-                       meta.docs_count != 1 && FreqOf(other));
+          leaf.Prepare(CookieOf(terms[i + 1]), doc, LayoutOf(other),
+                       BoundsOf(other), FreqOf(other));
         }),
       std::forward_as_tuple(), std::forward<ExcludesArgs>(excludes));
   });
@@ -128,10 +125,8 @@ Result<Family> MakeWindowDisjunctionOfTerms(std::span<const Term> terms,
                               const auto& own = FieldOf(terms[i], field);
                               const auto& meta = CookieOf(terms[i]);
                               SDB_ASSERT(meta.docs_count != 0);
-                              leaf.Prepare(
-                                meta, doc, LayoutOf(own),
-                                meta.docs_count != 1 && BoundsOf(own),
-                                meta.docs_count != 1 && FreqOf(own));
+                              leaf.Prepare(meta, doc, LayoutOf(own),
+                                           BoundsOf(own), FreqOf(own));
                             }),
       std::forward_as_tuple());
   });
@@ -159,8 +154,7 @@ Result<Family> MakeDisjointDisjunctionOfTerms(std::span<const Term> terms,
         const auto& own = FieldOf(terms[i], field);
         const auto& meta = CookieOf(terms[i]);
         SDB_ASSERT(meta.docs_count != 0);
-        leaf.Prepare(meta, doc, LayoutOf(own),
-                     meta.docs_count != 1 && BoundsOf(own));
+        leaf.Prepare(meta, doc, LayoutOf(own), BoundsOf(own));
       });
   });
 }
@@ -419,7 +413,8 @@ Result BuildNegationWindow(std::span<const Term> terms,
     },
     [&]<DocsMaskType Mask>(Mask docs_mask) -> Result {
       return with_lead.template operator()<fill::LiveDocs<Mask>>(
-        std::forward_as_tuple(std::move(docs_mask), LiveEnd(segment)));
+        std::forward_as_tuple(std::move(docs_mask),
+                              static_cast<doc_id_t>(segment.Docs())));
     });
 }
 
@@ -469,9 +464,8 @@ Result<Family> MakeWindowExclusion(
             return Family::template MakeWindow<PostingFill<Input>, utils::Empty,
                                                utils::Empty, Excludes>(
               ctx, ScoreMergeType::Noop, utils::Empty{},
-              std::forward_as_tuple(front, doc, LayoutOf(own),
-                                    front.docs_count != 1 && BoundsOf(own),
-                                    front.docs_count != 1 && FreqOf(own)),
+              std::forward_as_tuple(front, doc, LayoutOf(own), BoundsOf(own),
+                                    FreqOf(own)),
               std::forward_as_tuple(), std::forward_as_tuple(),
               std::forward<decltype(excludes)>(excludes));
           });
@@ -647,7 +641,8 @@ Result<Family> MakeSparseNegation(
           return Family::template MakeSparse<Lead, utils::Empty, utils::Empty,
                                              Exclude>(
             ctx, ScoreMergeType::Noop, utils::Empty{},
-            std::forward_as_tuple(std::move(docs_mask), LiveEnd(segment)),
+            std::forward_as_tuple(std::move(docs_mask),
+                                  static_cast<doc_id_t>(segment.Docs())),
             std::forward_as_tuple(), std::forward_as_tuple(),
             std::forward<decltype(exclude)>(exclude));
         });

@@ -10,9 +10,7 @@
 
 #include "iresearch/common/constants.hpp"
 
-#if __has_include(<langinfo.h>)
 #include <langinfo.h>
-#endif
 
 // <langinfo.h>, pulled in by libc++ locale support, defines ERA as a macro
 #ifdef ERA

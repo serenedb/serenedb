@@ -229,8 +229,13 @@ bool AppendFile(std::string& key, std::string_view path) {
   if (::stat(std::string{path}.c_str(), &info) != 0) {
     return false;
   }
+#ifdef __APPLE__
+  const auto& modification_time = info.st_mtimespec;
+#else
+  const auto& modification_time = info.st_mtim;
+#endif
   absl::StrAppend(&key, path, ":", info.st_ino, ":", info.st_size, ":",
-                  info.st_mtim.tv_sec, ".", info.st_mtim.tv_nsec);
+                  modification_time.tv_sec, ".", modification_time.tv_nsec);
   return true;
 }
 

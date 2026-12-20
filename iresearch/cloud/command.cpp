@@ -127,7 +127,15 @@ CommandResult RunCommand(std::string_view command,
       }
     }
   };
-  if (::pipe2(out, O_CLOEXEC) != 0 || ::pipe2(err, O_CLOEXEC) != 0) {
+  const auto open_pipe = [](int (&fds)[2]) {
+#ifdef __APPLE__
+    return ::pipe(fds) == 0 && ::fcntl(fds[0], F_SETFD, FD_CLOEXEC) == 0 &&
+           ::fcntl(fds[1], F_SETFD, FD_CLOEXEC) == 0;
+#else
+    return ::pipe2(fds, O_CLOEXEC) == 0;
+#endif
+  };
+  if (!open_pipe(out) || !open_pipe(err)) {
     result.err = "could not create a pipe";
     return result;
   }

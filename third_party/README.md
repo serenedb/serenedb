@@ -35,13 +35,30 @@ fork introduces, on our version branch.
 `fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,
 `tdigest`, `utf8proc`, `vergesort`.
 
+3 directories in-tree as DuckDB itself keeps them, in its layout, include
+spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`
+(TPC-H, DuckDB's `extension/tpch/dbgen`), `dsdgen` (TPC-DS,
+`extension/tpcds/dsdgen`) and `linenoise` (the shell's line editor,
+`tools/shell/linenoise`).
+
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only
 ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
 
 # Updating
 
-Bump the submodule pointer onto a newer version branch. Three need more.
+Bump the submodule pointer onto a newer version branch. Three need more, and the
+directories kept as DuckDB keeps them are ported change by change.
+
+## dbgen, dsdgen and linenoise
+
+Port DuckDB's newer changes to these directories, as the other upstream changes
+are, through the upstream triage issues. The directories keep DuckDB's layout
+and include spellings, so a change is compared file by file with DuckDB's
+`extension/tpch/dbgen`, `extension/tpcds/dsdgen` and `tools/shell/linenoise`.
+`linenoise` is formatted as DuckDB formats it, by clang-format 11.0.1 with DuckDB's
+`.clang-format`, which it keeps; DuckDB leaves `dbgen` and `dsdgen` unformatted,
+and so do we.
 
 ## OpenSSL
 

@@ -58,13 +58,10 @@ std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, Replacemen
 // safe — i.e. the new query doesn't statically reference `_` (the replacement scan
 // would have fired)
 void ShellPostBind(PlannerPassInput &input, BoundStatement &statement) {
-	if (!duckdb_shell::ShellState::GetReference()) {
+	if (duckdb_shell::ShellState::interrupt_context.load(std::memory_order_acquire) != &input.context) {
 		return;
 	}
 	auto &state = duckdb_shell::ShellState::Get();
-	if (!state.conn || !RefersToSameObject(*state.conn->context, input.context)) {
-		return;
-	}
 	if (state.last_result_referenced) {
 		return;
 	}

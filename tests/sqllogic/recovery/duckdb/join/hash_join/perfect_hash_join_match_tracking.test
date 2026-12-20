@@ -1,0 +1,99 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Right membership tracks equality groups while retaining distinct build rows
+
+statement ok
+SET threads=4;
+
+statement ok
+SET disabled_optimizers='join_order,join_filter_pushdown,statistics_propagation,compressed_materialization';
+
+statement ok
+SET VARIABLE check_activation = NOT current_setting('debug_force_external')
+    AND NOT current_setting('debug_disable_optimizer');
+
+foreach key_type BIGINT HUGEINT VARCHAR
+
+statement ok
+CREATE TABLE b AS SELECT (i%128)::${key_type} k,i id FROM range(4096) t(i);
+
+statement ok
+INSERT INTO b VALUES (NULL,4096),(NULL,4097),(777,4098);
+
+statement ok
+CREATE TABLE p AS SELECT (2*(i%65))::${key_type} k,0 tag FROM range(600000) t(i);
+
+statement ok
+INSERT INTO p VALUES (NULL,0);
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+SELECT count(*),sum(id),count(DISTINCT id) FROM b SEMI JOIN p ON b.k=p.k;
+----
+2048	4192256	2048
+
+query
+SELECT count(*),sum(id),count(DISTINCT id) FROM b SEMI JOIN p ON b.k IS NOT DISTINCT FROM p.k;
+----
+2050	4200449	2050
+
+query
+SELECT count(*),count(*) FILTER (WHERE k IS NULL OR id=4098) FROM b ANTI JOIN p ON b.k=p.k;
+----
+2051	3
+
+query
+SELECT count(*),count(*) FILTER (WHERE k IS NULL OR id=4098)
+FROM b ANTI JOIN p ON b.k IS NOT DISTINCT FROM p.k;
+----
+2049	1
+
+# An extra predicate must mark individual build rows, even within the same key group.
+query
+SELECT count(*),sum(id),count(*) FILTER (WHERE id%3=0)
+FROM b SEMI JOIN p ON b.k=p.k AND b.id%3<>p.tag;
+----
+1365	2794838	0
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT NOT getvariable('check_activation') OR
+       list_sort(list(info['backend'])) = CASE WHEN '${key_type}'='VARCHAR'
+       THEN ['hash','hash','hash','hash','hash'] ELSE ['bitmap','bitmap','bitmap','bitmap','direct'] END
+FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin' AND event='Lookup';
+----
+true
+
+statement ok
+CREATE TABLE null_build AS SELECT NULL::${key_type} k,i id FROM range(16) t(i);
+
+query
+SELECT count(*) FROM null_build b ANTI JOIN p USING(k);
+----
+16
+
+query
+SELECT count(*) FROM null_build b SEMI JOIN p ON b.k IS NOT DISTINCT FROM p.k;
+----
+16
+
+statement ok
+DROP TABLE null_build;
+
+statement ok
+DROP TABLE b;
+
+statement ok
+DROP TABLE p;
+
+endloop

@@ -227,7 +227,7 @@ private:
 	                                              const std::vector<ProjectionIndex> &projection_map,
 	                                              const BoundLimitNode &limit, const BoundLimitNode &offset);
 	optional_ptr<PhysicalOperator> PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOperator &probe,
-	                                                PhysicalOperator &build);
+	                                                PhysicalOperator &build, idx_t join_cardinality);
 	optional_ptr<PhysicalOperator> PlanAsOfInequalityJoin(LogicalComparisonJoin &op, PhysicalOperator &probe,
 	                                                      PhysicalOperator &build, const idx_t lhs_cardinality,
 	                                                      const idx_t rhs_cardinality);

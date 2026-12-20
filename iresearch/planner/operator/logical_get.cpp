@@ -301,7 +301,7 @@ idx_t LogicalGet::EstimateCardinality(ClientContext &context) {
 }
 
 idx_t LogicalGet::EstimateSourceCardinality(ClientContext &context) {
-	if (function.cardinality) {
+	if (function.cardinality && bind_data) {
 		auto node_stats = function.cardinality(context, bind_data.get());
 		if (node_stats && node_stats->has_estimated_cardinality) {
 			return node_stats->estimated_cardinality;

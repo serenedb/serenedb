@@ -865,7 +865,7 @@ class Staged {
     size_t batch = 0;
     size_t empty = 0;
     size_t budget = capacity;
-    while (line < n && out_off <= kStageOut) {
+    while (line < n) {
       const size_t prev = line;
       size_t cur_off = 0;
       if (lengths[line] * 2 + 7 > budget) {
@@ -875,13 +875,10 @@ class Staged {
       out_strings[line] = nullptr;
       out_lengths[line] = 0;
       do {
-        do {
-          const size_t chunk = lengths[line] - cur_off;
-          const uint64_t job = Job(out_off, batch, in_off + chunk, in_off);
-          out_off += 7 + 2 * chunk;
-          if (out_off > kStageOut) {
-            break;
-          }
+        const size_t chunk = lengths[line] - cur_off;
+        const uint64_t job = Job(out_off, batch, in_off + chunk, in_off);
+        out_off += 7 + 2 * chunk;
+        if (out_off <= kStageOut) {
           _input[batch] = job;
           _job_line[batch] = line;
           if (chunk == 0) {
@@ -892,10 +889,8 @@ class Staged {
             cur_off += chunk;
             _stage[in_off++] = _terminator;
           }
-          if (++batch == kJobs) {
-            break;
-          }
-        } while (cur_off < lengths[line]);
+          ++batch;
+        }
         if (batch == kJobs || out_off > kStageOut || ++line >= n ||
             lengths[line] * 2 + 7 > budget) {
           std::memset(_stage + in_off, 0, sizeof(uint64_t));
@@ -913,7 +908,7 @@ class Staged {
           in_off = out_off = batch = empty = 0;
           budget = static_cast<size_t>(lim - dst);
         }
-      } while (line == prev && out_off <= kStageOut);
+      } while (line == prev);
     }
     return line;
   }

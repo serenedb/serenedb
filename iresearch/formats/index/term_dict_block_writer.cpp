@@ -299,9 +299,7 @@ bool Compresses(const fsst::Encoder& encoder, const bstring& arena,
   const size_t done = fsst::Compress(encoder, lengths.size(), lengths.data(),
                                      starts.data(), out.size(), out.data(),
                                      out_lengths.data(), out_starts.data());
-  if (done != lengths.size()) {
-    return false;
-  }
+  SDB_ASSERT(done == lengths.size());
   const uint64_t coded = absl::c_accumulate(out_lengths, uint64_t{0});
   return raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
 }

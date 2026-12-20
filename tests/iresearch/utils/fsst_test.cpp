@@ -362,6 +362,11 @@ TEST(fsst12_test, corrupt_codes_and_tables_are_rejected) {
   bad_length[24] = 9;
   EXPECT_EQ(irs::fsst12::Import(*decoder, bad_length.data(), table_size),
             irs::fsst12::kOutOfBounds);
+  bad_length[24] = 0;
+  EXPECT_EQ(irs::fsst12::Import(*decoder, bad_length.data(), table_size),
+            irs::fsst12::kOutOfBounds);
+  EXPECT_EQ(irs::fsst12::Import(*decoder, table.data(), 25 + table[24]),
+            irs::fsst12::kOutOfBounds);
   ASSERT_EQ(irs::fsst12::Import(*decoder, table.data(), table_size),
             table_size);
   const uint8_t codes[4] = {1, 2, 3, 4};

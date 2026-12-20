@@ -225,9 +225,7 @@ class Builder {
       const uint8_t* end = cur + _lengths[_sample[i]];
       if (_param < 0 && i + 1 == _sample.size()) {
         cur -= _param;
-        if (end - cur > 500) {
-          end = cur + static_cast<size_t>(end - cur) * _frac / 128;
-        }
+        end = cur + static_cast<size_t>(end - cur) * _frac / 128;
       } else if (_frac < 128 && Random(i) > _frac) {
         continue;
       }
@@ -281,9 +279,6 @@ class Builder {
       if (Length(s1) > 1) {
         _candidates.Add(s1, cnt1);
       }
-      if (_frac >= 128 || Length(s1) == kMaxLength) {
-        continue;
-      }
       _counters.ForEachCount2(pos1, [&](uint32_t pos2, uint32_t cnt2) {
         _candidates.Add(Concat(s1, map.symbols[pos2]), cnt2);
       });
@@ -313,8 +308,9 @@ void EncoderDelete::operator()(Encoder* encoder) const noexcept {
 
 EncoderPtr Train(size_t n, const size_t* lengths,
                  const uint8_t* const* strings) {
+  SDB_ASSERT(n > 0);
   std::vector<size_t> sample;
-  const int64_t param = MakeSample(sample, n ? n : 1, lengths);
+  const int64_t param = MakeSample(sample, n, lengths);
   auto counters = std::make_unique<Counters>();
   EncoderPtr encoder{new Encoder};
   encoder->map = Builder{param, sample, lengths, strings, *counters}.Build();

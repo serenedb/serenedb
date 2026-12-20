@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <openssl/sha.h>
-
 #include <array>
 #include <cstdint>
 #include <iresearch/pg/scram.hpp>
@@ -79,10 +77,6 @@ bool IsMd5Verifier(std::string_view s);
 bool VerifyCleartextAgainstMd5(std::string_view stored_md5,
                                std::string_view username,
                                std::string_view cleartext);
-
-using Sha256Digest = std::array<uint8_t, SHA256_DIGEST_LENGTH>;
-
-Sha256Digest Sha256(std::string_view data);
 
 // Verify a cleartext password against a stored SCRAM verifier (derive
 // StoredKey, constant-time compare). Lets HTTP Basic auth share the same

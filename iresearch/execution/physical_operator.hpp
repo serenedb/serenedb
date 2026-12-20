@@ -260,6 +260,7 @@ public:
 public:
 	// Pipeline construction
 	virtual std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const;
+	bool AllSourcesSupport(const OperatorPartitionInfo &partition_info) const;
 	bool AllSourcesSupportBatchIndex() const;
 
 	virtual void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline);

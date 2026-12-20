@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -30,6 +31,7 @@
 #include <limits>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "search/compaction_claims.h"
 #include "search_test_utils.h"
@@ -70,7 +72,8 @@ class CompactionClaimsTest : public ::testing::Test {
   size_t Compact(const irs::CompactionPolicy& policy,
                  const irs::MergeWriter::FlushProgress& progress = {}) {
     const auto reader = _dir.Read();
-    const auto claim = _claims.Select(policy, reader);
+    const auto claim =
+      _claims.Select(policy, reader, std::numeric_limits<size_t>::max());
     return _dir.Merge(claim.Segments(), {}, progress);
   }
 
@@ -93,6 +96,31 @@ TEST_F(CompactionClaimsTest, ASingleSegmentWithoutDeletesIsNotCompacted) {
   EXPECT_EQ(0, _dir.RemoveReleased());
 }
 
+TEST_F(CompactionClaimsTest, AClaimTakesAtMostTheInputsMax) {
+  for (int64_t value = 0; value != 5; ++value) {
+    Commit(value);
+  }
+  const auto reader = _dir.Read();
+  ASSERT_EQ(5, reader.size());
+  const auto claim = _claims.Select(FullMerge(), reader, 3);
+  ASSERT_EQ(3, claim.Segments().size());
+  EXPECT_EQ(3, _dir.Merge(claim.Segments()));
+  EXPECT_EQ(3, _dir.Read().size());
+  EXPECT_EQ(5, _dir.Read().LiveDocs());
+}
+
+TEST_F(CompactionClaimsTest, AClaimStaysWithinTheDocsAMergeTakes) {
+  const ::tests::EmptySegment most{irs::doc_limits::kMaxDocs - 1};
+  const ::tests::EmptySegment one{1};
+  const ::tests::EmptySegment past{1};
+  const std::vector<irs::SegmentView> segments{most, one, past};
+  const auto claim = _claims.Select(BudgetedPolicy(segments.size()), segments,
+                                    std::numeric_limits<size_t>::max());
+  ASSERT_EQ(2, claim.Segments().size());
+  EXPECT_EQ(&segments[0], claim.Segments()[0]);
+  EXPECT_EQ(&segments[1], claim.Segments()[1]);
+}
+
 TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
   {
     auto session = _dir.Session();
@@ -105,7 +133,7 @@ TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
     ASSERT_EQ(1, before.size());
     files = ::tests::FilesOf(before[0], before[0].Base().Files().kinds).size();
     irs::DocRemovalBuilder removal;
-    removal.Add(0, irs::doc_limits::min());
+    removal.Add(0, irs::doc_limits::kMin);
     _dir.Remove(*std::move(removal).Finish(before));
   }
   EXPECT_EQ(0, _dir.RemoveReleased());
@@ -179,7 +207,8 @@ TEST_F(CompactionClaimsTest,
   search::CompactionClaims::FloorGuard guard;
   {
     const auto reader = _dir.Read();
-    const auto running = _claims.Select(FullMerge(), reader);
+    const auto running =
+      _claims.Select(FullMerge(), reader, std::numeric_limits<size_t>::max());
     ASSERT_FALSE(running.Empty());
 
     guard = _claims.ClaimFloor();
@@ -189,7 +218,8 @@ TEST_F(CompactionClaimsTest,
     Commit(3);
     Commit(4);
     const auto snapshot = _dir.Read();
-    const auto later = _claims.Select(FullMerge(), snapshot);
+    const auto later =
+      _claims.Select(FullMerge(), snapshot, std::numeric_limits<size_t>::max());
     EXPECT_TRUE(later.Empty()) << "a merge started while the floor was claimed";
     EXPECT_FALSE(guard.Arm(_dir.SegmentIds()));
   }

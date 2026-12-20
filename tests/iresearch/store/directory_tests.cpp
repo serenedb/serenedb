@@ -4764,6 +4764,35 @@ INSTANTIATE_TEST_SUITE_P(
   ::testing::Combine(::testing::ValuesIn(::tests::kDirParams)),
   ::tests::DirectoryTestCaseBase::to_string);
 
+TEST(DirectoryTest, file_tracker_counts_files_closed_concurrently) {
+  auto& db = irs::Runtime::Get().Db();
+  const ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  irs::FileTracker tracker{dir.Fs(), dir.Root(), "seg"};
+  constexpr uint64_t kRounds = 100000;
+  std::vector<std::thread> threads;
+  for (size_t index = 0; index != irs::kFileKinds; ++index) {
+    threads.emplace_back([&tracker, index] {
+      const auto kind = static_cast<uint8_t>(1 << index);
+      for (uint64_t round = 0; round != kRounds; ++round) {
+        tracker.Add(kind);
+        tracker.Closed(kind, round + 1, absl::StrCat("tag-", index));
+      }
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  EXPECT_EQ((1 << irs::kFileKinds) - 1, tracker.Kinds());
+  EXPECT_EQ(irs::kFileKinds * kRounds * (kRounds + 1) / 2, tracker.Bytes());
+  const auto written = tracker.Written(1);
+  for (size_t index = 0; index != irs::kFileKinds; ++index) {
+    const auto kind = static_cast<uint8_t>(1 << index);
+    EXPECT_EQ(kRounds, written.Size(kind));
+    EXPECT_EQ(absl::StrCat("tag-", index), written.Tag(kind));
+  }
+  tracker.Disown();
+}
+
 TEST(DirectoryTest, memory_reader_reads_removed_files) {
   auto& db = irs::Runtime::Get().Db();
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};

@@ -1,0 +1,30 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE late_partitions AS SELECT i, i / 200000 * 100 + i % 100 AS p FROM generate_series(0, 399999) t(i);
+
+
+query
+SELECT count(*) AS total, count(DISTINCT p) AS partitions, bool_and(number = i % 200000 / 100 + 1) AS numbered
+FROM (SELECT i, p, row_number() OVER (PARTITION BY p ORDER BY i) AS number FROM late_partitions) numbers;
+----
+total	partitions	numbered
+400000	200	t
+
+
+query
+SELECT count(*) AS total, count(DISTINCT p) AS partitions, bool_and(number = 2000 - i % 200000 / 100) AS numbered
+FROM (SELECT i, p, row_number() OVER (PARTITION BY p ORDER BY i DESC) AS number FROM late_partitions) numbers;
+----
+total	partitions	numbered
+400000	200	t
+
+
+statement ok
+DROP TABLE late_partitions;
+
+
+statement ok
+RESET threads;

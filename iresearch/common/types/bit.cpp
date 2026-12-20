@@ -8,6 +8,7 @@
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -58,10 +59,7 @@ bool GetByteFromHex(char char_1, char char_2, data_t &output, std::string *error
 		AssignInvalidCharacterError(char_2, error_message);
 		return false;
 	}
-	auto major = StringUtil::GetHexValue(char_1);
-	auto minor = StringUtil::GetHexValue(char_2);
-
-	output = UnsafeNumericCast<uint8_t>((major << 4) | minor);
+	output = UnsafeNumericCast<uint8_t>(absl::HexDigitValue(char_1) << 4 | absl::HexDigitValue(char_2));
 	return true;
 }
 

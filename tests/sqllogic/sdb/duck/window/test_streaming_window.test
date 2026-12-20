@@ -51,7 +51,7 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 
 # Test each of the streaming window functions
 # row_number() over() is rewritten by the window_rewriter optimizer to use a virtual column
-# serened's table scan has no row number column to rewrite it into, so a streaming window computes it
+# serened only does that where nobody can see the order of the rows, so a streaming window computes it
 query
 explain select row_number() over (), i, j from integers
 ----

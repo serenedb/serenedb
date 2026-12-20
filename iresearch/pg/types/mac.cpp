@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
@@ -40,21 +41,12 @@ namespace {
 
 constexpr uint64_t kMacaddrMask = 0xFFFF'FFFF'FFFF;
 constexpr uint64_t kEui48Marker = 0xFFFE;
-constexpr std::string_view kHexDigits = "0123456789abcdef";
 
 irs::pg::SqlErrorData SyntaxError(std::string_view type,
                                   std::string_view text) {
   return SQL_ERROR_DATA(
     ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
     ERR_MSG("invalid input syntax for type ", type, ": \"", text, "\""));
-}
-
-int HexValue(char c) {
-  if (c >= '0' && c <= '9') {
-    return c - '0';
-  }
-  const auto lower = absl::ascii_tolower(static_cast<unsigned char>(c));
-  return lower >= 'a' && lower <= 'f' ? lower - 'a' + 10 : -1;
 }
 
 bool ScanHex(const char*& p, const char* end, size_t width, int64_t& value) {
@@ -70,13 +62,13 @@ bool ScanHex(const char*& p, const char* end, size_t width, int64_t& value) {
     ++p;
   }
   if (limit - p > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X') &&
-      HexValue(p[2]) >= 0) {
+      absl::IsHexDigit(p[2])) {
     p += 2;
   }
   int64_t parsed = 0;
   const auto* digits = p;
-  for (int digit; p != limit && (digit = HexValue(*p)) >= 0; ++p) {
-    parsed = parsed > 0xFFFF ? parsed : parsed * 16 + digit;
+  for (; p != limit && absl::IsHexDigit(*p); ++p) {
+    parsed = parsed > 0xFFFF ? parsed : parsed * 16 + absl::HexDigitValue(*p);
   }
   if (p == digits) {
     p = start;
@@ -147,12 +139,12 @@ std::optional<irs::pg::SqlErrorData> TryParseMacaddr8(std::string_view text,
     if (++count > 8) {
       return SyntaxError("macaddr8", text);
     }
-    const auto high = HexValue(text[i]);
-    const auto low = HexValue(text[i + 1]);
-    if (high < 0 || low < 0) {
+    if (!absl::IsHexDigit(text[i]) || !absl::IsHexDigit(text[i + 1])) {
       return SyntaxError("macaddr8", text);
     }
-    value = (value << 8) | static_cast<uint64_t>(high * 16 + low);
+    value =
+      (value << 8) | static_cast<uint64_t>(absl::HexDigitValue(text[i]) * 16 +
+                                           absl::HexDigitValue(text[i + 1]));
     i += 2;
     if (i < text.size() &&
         (text[i] == ':' || text[i] == '-' || text[i] == '.')) {
@@ -188,9 +180,9 @@ namespace {
 size_t WriteHexBytes(uint64_t value, size_t bytes, char* buffer) {
   size_t size = 0;
   for (size_t i = bytes; i-- > 0;) {
-    const auto byte = (value >> (8 * i)) & 0xFF;
-    buffer[size++] = kHexDigits[byte >> 4];
-    buffer[size++] = kHexDigits[byte & 0xF];
+    const auto byte = static_cast<unsigned char>(value >> (8 * i));
+    absl::BytesToHexStringInternal(&byte, buffer + size, 1);
+    size += 2;
     if (i != 0) {
       buffer[size++] = ':';
     }

@@ -15,6 +15,7 @@
 #include "fmt/compile.h"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1116,12 +1117,10 @@ static bool TryParseHexWKB(const string_t &text, string_t &result, StringHeap &h
 	const auto hex = text.GetData();
 	const auto out = wkb.GetDataWriteable();
 	for (idx_t i = 0; i < wkb.GetSize(); i++) {
-		const auto high = Blob::HexValue(hex[2 * i]);
-		const auto low = Blob::HexValue(hex[2 * i + 1]);
-		if (high < 0 || low < 0) {
+		if (!absl::IsHexDigit(hex[2 * i]) || !absl::IsHexDigit(hex[2 * i + 1])) {
 			return false;
 		}
-		out[i] = static_cast<char>(high << 4 | low);
+		out[i] = static_cast<char>(absl::HexDigitValue(hex[2 * i]) << 4 | absl::HexDigitValue(hex[2 * i + 1]));
 	}
 	wkb.Finalize();
 	return ReadWKB(wkb, result, heap, false, true);

@@ -120,7 +120,7 @@ std::shared_ptr<const SegmentReader> OpenReader(
 
 std::shared_ptr<const Segment> OpenWritten(
   const std::shared_ptr<const SegmentDirectory>& directory,
-  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  FileTracker& tracker, uint64_t id, uint32_t docs,
   std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept) {
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
@@ -191,8 +191,8 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   }
   const auto& directory = segments.front().segment->Directory();
   SyncFiles files{.fs = &directory.Fs()};
-  for (const auto& [segment, deleted] : segments) {
-    const auto names = SegmentFileNames(segment->Files());
+  for (const auto& written : segments) {
+    const auto names = SegmentFileNames(written.segment->Files());
     irs::containers::ReserveMore(files.paths, names.size());
     for (const auto& name : names) {
       files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));
@@ -222,7 +222,7 @@ Segment::~Segment() {
   }
 }
 
-Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
+Segment::Segment(uint64_t id, uint32_t docs, uint64_t bytes,
                  std::shared_ptr<const SegmentReader>&& reader)
   : Segment{Private{},
             nullptr,

@@ -748,15 +748,15 @@ PEGTransformerFactory::TransformPartitionOptions(PEGTransformer &transformer,
 	return expression;
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
-                                              std::vector<std::unique_ptr<ParsedExpression>> expression) {
-	return expression;
+std::vector<OrderByNode> PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
+                                                                  std::vector<OrderByNode> order_by_expression) {
+	return order_by_expression;
 }
 
-PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions(
-    PEGTransformer &transformer, std::vector<std::unique_ptr<ParsedExpression>> partition_options,
-    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> sorted_options) {
+PartitionSortedOptions
+PEGTransformerFactory::TransformPartitionOptSortedOptions(PEGTransformer &transformer,
+                                                          std::vector<std::unique_ptr<ParsedExpression>> partition_options,
+                                                          std::optional<std::vector<OrderByNode>> sorted_options) {
 	PartitionSortedOptions result;
 	result.partition_keys = std::move(partition_options);
 	if (sorted_options) {
@@ -766,7 +766,7 @@ PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions
 }
 
 PartitionSortedOptions PEGTransformerFactory::TransformSortedOptPartitionOptions(
-    PEGTransformer &transformer, std::vector<std::unique_ptr<ParsedExpression>> sorted_options,
+    PEGTransformer &transformer, std::vector<OrderByNode> sorted_options,
     std::optional<std::vector<std::unique_ptr<ParsedExpression>>> partition_options) {
 	PartitionSortedOptions result;
 	result.sort_keys = std::move(sorted_options);

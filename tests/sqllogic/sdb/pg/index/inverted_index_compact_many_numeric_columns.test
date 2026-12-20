@@ -1,0 +1,69 @@
+hash-threshold 100
+
+# A merged segment keeps a keyed dictionary for every range level of an
+# indexed numeric column: 100 BIGINT columns of 40000 distinct values hold
+# about 400 keyed dictionaries, more than one-byte ordinals can number.
+
+statement ok
+CREATE TABLE wide (
+  c1 BIGINT, c2 BIGINT, c3 BIGINT, c4 BIGINT, c5 BIGINT, c6 BIGINT, c7 BIGINT, c8 BIGINT,
+  c9 BIGINT, c10 BIGINT, c11 BIGINT, c12 BIGINT, c13 BIGINT, c14 BIGINT, c15 BIGINT, c16 BIGINT,
+  c17 BIGINT, c18 BIGINT, c19 BIGINT, c20 BIGINT, c21 BIGINT, c22 BIGINT, c23 BIGINT, c24 BIGINT,
+  c25 BIGINT, c26 BIGINT, c27 BIGINT, c28 BIGINT, c29 BIGINT, c30 BIGINT, c31 BIGINT, c32 BIGINT,
+  c33 BIGINT, c34 BIGINT, c35 BIGINT, c36 BIGINT, c37 BIGINT, c38 BIGINT, c39 BIGINT, c40 BIGINT,
+  c41 BIGINT, c42 BIGINT, c43 BIGINT, c44 BIGINT, c45 BIGINT, c46 BIGINT, c47 BIGINT, c48 BIGINT,
+  c49 BIGINT, c50 BIGINT, c51 BIGINT, c52 BIGINT, c53 BIGINT, c54 BIGINT, c55 BIGINT, c56 BIGINT,
+  c57 BIGINT, c58 BIGINT, c59 BIGINT, c60 BIGINT, c61 BIGINT, c62 BIGINT, c63 BIGINT, c64 BIGINT,
+  c65 BIGINT, c66 BIGINT, c67 BIGINT, c68 BIGINT, c69 BIGINT, c70 BIGINT, c71 BIGINT, c72 BIGINT,
+  c73 BIGINT, c74 BIGINT, c75 BIGINT, c76 BIGINT, c77 BIGINT, c78 BIGINT, c79 BIGINT, c80 BIGINT,
+  c81 BIGINT, c82 BIGINT, c83 BIGINT, c84 BIGINT, c85 BIGINT, c86 BIGINT, c87 BIGINT, c88 BIGINT,
+  c89 BIGINT, c90 BIGINT, c91 BIGINT, c92 BIGINT, c93 BIGINT, c94 BIGINT, c95 BIGINT, c96 BIGINT,
+  c97 BIGINT, c98 BIGINT, c99 BIGINT, c100 BIGINT);
+
+statement ok
+CREATE INDEX wide_idx ON wide USING inverted (
+  c1, c2, c3, c4, c5, c6, c7, c8, c9, c10,
+  c11, c12, c13, c14, c15, c16, c17, c18, c19, c20,
+  c21, c22, c23, c24, c25, c26, c27, c28, c29, c30,
+  c31, c32, c33, c34, c35, c36, c37, c38, c39, c40,
+  c41, c42, c43, c44, c45, c46, c47, c48, c49, c50,
+  c51, c52, c53, c54, c55, c56, c57, c58, c59, c60,
+  c61, c62, c63, c64, c65, c66, c67, c68, c69, c70,
+  c71, c72, c73, c74, c75, c76, c77, c78, c79, c80,
+  c81, c82, c83, c84, c85, c86, c87, c88, c89, c90,
+  c91, c92, c93, c94, c95, c96, c97, c98, c99, c100);
+
+statement ok
+INSERT INTO wide SELECT
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i
+FROM range(0, 20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) wide;
+
+statement ok
+INSERT INTO wide SELECT
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i,
+  i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i
+FROM range(20000, 40000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) wide;
+
+statement ok
+VACUUM (COMPACT_TABLE) wide;
+
+query
+SELECT count(*) AS n FROM wide_idx
+WHERE c1 @@ ts_between(1000, 29999, true, true)
+  AND c100 @@ ts_between(19000, 39999, true, false);
+----
+n
+11000

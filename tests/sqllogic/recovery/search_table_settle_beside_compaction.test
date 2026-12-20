@@ -1,0 +1,90 @@
+# A quiet table writing its rows out of memory to settle the log holds up only
+# itself: other tables get their merges claimed while the write-out runs.
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE sla (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE slb (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+statement ok
+INSERT INTO slb SELECT i, 'w' || (i % 13) FROM range(0, 5000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slb;
+
+statement ok
+INSERT INTO slb SELECT i, 'w' || (i % 13) FROM range(5000, 10000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slb;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM slb;
+----
+segments
+2
+
+statement ok
+INSERT INTO sla SELECT i, 'a' || (i % 7) FROM range(0, 1000) t(i);
+
+statement ok
+INSERT INTO sla SELECT i, 'a' || (i % 7) FROM range(1000, 2000) t(i);
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units FROM sla;
+----
+units
+2
+
+statement ok
+SET sdb_faults = 'pause_search_write_out';
+
+statement ok
+ALTER TABLE sla SET (compaction_interval = 10);
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_write_out:parked';
+
+statement ok
+ALTER TABLE slb SET (compaction_interval = 10);
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM slb;
+----
+segments
+1
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units FROM sla;
+----
+units
+2
+
+statement ok
+SET sdb_faults = 'pause_search_write_out:release';
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS units FROM sla;
+----
+units
+1
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(*) AS rows, sum(id) AS ids, count(*) FILTER (WHERE body = 'a3') AS a3 FROM sla;
+----
+rows	ids	a3
+2000	1999000	286
+
+query
+SELECT count(*) AS rows, sum(id) AS ids, count(*) FILTER (WHERE body = 'w3') AS w3 FROM slb;
+----
+rows	ids	w3
+10000	49995000	769

@@ -22,6 +22,8 @@ struct RegrR2State {
 };
 
 struct RegrR2Operation {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class A_TYPE, class B_TYPE, class STATE, class OP>
 	static void Operation(STATE &state, const A_TYPE &y, const B_TYPE &x, AggregateBinaryInput &idata) {
 		CorrOperation::Operation<A_TYPE, B_TYPE, CorrState, OP>(state.corr, y, x, idata);

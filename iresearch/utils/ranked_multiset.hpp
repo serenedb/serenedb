@@ -240,12 +240,14 @@ class RankedMultiset {
   void RebuildTree() {
     const auto count = _blocks.size();
     _top = std::bit_floor(count);
-    _tree.resize(2 * _top);
+    const auto slots = 2 * _top;
+    _tree.resize(slots);
     for (size_t i = 1; i <= count; ++i) {
       _tree[i] = _blocks[i - 1]->size;
     }
-    std::fill(_tree.begin() + count + 1, _tree.end(),
-              std::numeric_limits<size_t>::max());
+    for (size_t i = count + 1; i < slots; ++i) {
+      _tree[i] = std::numeric_limits<size_t>::max();
+    }
     for (size_t i = 1; i <= count; ++i) {
       const auto parent = i + (i & (~i + 1));
       if (parent <= count) {

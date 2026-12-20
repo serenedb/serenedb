@@ -158,6 +158,14 @@ TEST(ranked_multiset_test, loads_staged_values_and_keeps_updating) {
   }
 }
 
+TEST(ranked_multiset_test, loads_nothing_into_an_unused_set) {
+  Multiset set;
+  set.Load();
+  EXPECT_EQ(set.Size(), 0U);
+  set.Insert(42);
+  ExpectSame(set, {42});
+}
+
 TEST(ranked_multiset_test, is_reused_after_clear) {
   Multiset set;
   std::multiset<int64_t> reference;

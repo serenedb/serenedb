@@ -10,7 +10,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -104,7 +104,7 @@ struct StringSplitter {
 				// special case: 0 length match at the start
 				// move to the next character
 				for (pos++; pos < input_size; pos++) {
-					if (!Utf8Proc::IsContinuation(input_data[pos])) {
+					if (!irs::utf8_utils::IsContinuation(input_data[pos])) {
 						break;
 					}
 				}
@@ -144,7 +144,7 @@ struct StringSplitter {
 			if (match_size == 0) {
 				do {
 					search++;
-				} while (search < input_size && Utf8Proc::IsContinuation(input_data[search]));
+				} while (search < input_size && irs::utf8_utils::IsContinuation(input_data[search]));
 			}
 		}
 		emit(input_data + start, input_size - start);
@@ -190,7 +190,7 @@ void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result
 			idx_t pos = 0;
 			while (pos < input_size) {
 				int char_len = 0;
-				Utf8Proc::UTF8ToCodepoint(input_data + pos, char_len, input_size - pos);
+				irs::utf8_utils::Utf8ToCodepoint(input_data + pos, char_len, input_size - pos);
 				if (char_len <= 0 || pos + static_cast<idx_t>(char_len) > input_size) {
 					char_len = 1; // fallback for invalid UTF-8
 				}

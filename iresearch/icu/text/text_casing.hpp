@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace duckdb {
@@ -28,6 +29,13 @@ public:
 	                    std::vector<uint32_t> &output);
 	static void ToUpper(CaseLocale locale, const uint32_t *input, size_t size, std::vector<uint32_t> &output);
 	static void Fold(CaseFolding folding, const uint32_t *input, size_t size, std::vector<uint32_t> &output);
+
+	static constexpr size_t FOLD_BLOCK = 32;
+	static constexpr size_t FoldBound(size_t size) {
+		return 3 * size + FOLD_BLOCK;
+	}
+	static size_t Fold(std::string_view input, char *output);
+	static size_t Fold(std::string_view input, char *output, bool &expanded);
 
 	static uint32_t SimpleLower(uint32_t c);
 	static uint32_t SimpleUpper(uint32_t c);

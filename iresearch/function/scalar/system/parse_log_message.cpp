@@ -11,7 +11,6 @@
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 
-#include "utf8proc.hpp"
 
 namespace duckdb {
 

@@ -3,7 +3,7 @@
 #include "iresearch/avro/avro_reader.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -36,7 +36,7 @@ std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(ClientContext &contex
 	AvroSource source(context, OpenFileInfo(bind_data.file_path));
 	result->metadata = std::move(source.header.metadata);
 	for (auto &entry : result->metadata) {
-		if (!Utf8Proc::IsValid(entry.key.data(), entry.key.size())) {
+		if (!irs::utf8_utils::IsValid(entry.key.data(), entry.key.size())) {
 			throw InvalidInputException("Avro file \"%s\" has a metadata key that is not valid UTF-8",
 			                            bind_data.file_path);
 		}

@@ -14,7 +14,7 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/main/error_manager.hpp"
 
 #include <limits>
@@ -216,10 +216,10 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
 		}
 		total_string_length += size;
 		if (is_varchar && !has_unicode) {
-			auto unicode = Utf8Proc::Analyze(const_char_ptr_cast(data), size);
-			if (unicode == UnicodeType::UTF8) {
+			auto unicode = irs::utf8_utils::Analyze(const_char_ptr_cast(data), size);
+			if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
 				has_unicode = true;
-			} else if (unicode == UnicodeType::INVALID) {
+			} else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
 				throw ErrorManager::InvalidUnicodeError(std::string_view(const_char_ptr_cast(data), size),
 				                                        "segment statistics update");
 			}

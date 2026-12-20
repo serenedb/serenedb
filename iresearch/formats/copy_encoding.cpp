@@ -18,10 +18,10 @@ namespace {
 }
 
 [[noreturn]] void ThrowNotInLatin1(std::string_view utf8) {
-	const idx_t valid = Utf8Proc::ValidPrefixLength(utf8.data(), utf8.size());
+	const idx_t valid = irs::utf8_utils::ValidPrefixLength(utf8.data(), utf8.size());
 	for (idx_t at = 0; at < valid;) {
 		const auto lead = static_cast<uint8_t>(utf8[at]);
-		const idx_t length = Utf8Proc::ClassifyLead(lead).claimed;
+		const idx_t length = irs::utf8_utils::ClassifyLead(lead).claimed;
 		if (length > 2 || (length == 2 && lead > 0xC3)) {
 			std::string bytes;
 			for (idx_t i = at; i < at + length; i++) {
@@ -65,7 +65,7 @@ CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {
 
 void CopyEncoder::Encode(std::string_view input, std::string &out) {
 	if (!carry.empty()) {
-		const idx_t length = Utf8Proc::ClassifyLead(static_cast<uint8_t>(carry[0])).claimed;
+		const idx_t length = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(carry[0])).claimed;
 		const idx_t take = MinValue<idx_t>(length - carry.size(), input.size());
 		carry.append(input.data(), take);
 		input.remove_prefix(take);

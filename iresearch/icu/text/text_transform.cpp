@@ -1,7 +1,7 @@
 #include "iresearch/icu/text/text_transform.hpp"
 
 #include "iresearch/icu/text/text_utf8.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
@@ -104,7 +104,7 @@ bool ContainsCapitalSigma(const std::vector<uint32_t> &text) {
 uint32_t PrecedingContext(const uint8_t *text, size_t end) {
 	while (end > 0) {
 		auto begin = end - 1;
-		while (begin > 0 && Utf8Proc::IsContinuation(text[begin])) {
+		while (begin > 0 && irs::utf8_utils::IsContinuation(text[begin])) {
 			begin--;
 		}
 		auto cursor = begin;
@@ -207,7 +207,7 @@ Transform::Classified Transform::Classify(const uint8_t *bytes, size_t size, siz
 		uint32_t mapped = tables->ascii[c];
 		return {c, mapped == Tables::UNSTABLE ? UNSTABLE : mapped};
 	}
-	if (c >= 0xC2 && c < 0xE0 && position + 1 < size && Utf8Proc::IsContinuation(bytes[position + 1])) {
+	if (c >= 0xC2 && c < 0xE0 && position + 1 < size && irs::utf8_utils::IsContinuation(bytes[position + 1])) {
 		c = ((c & 0x1F) << 6) | (bytes[position + 1] & 0x3F);
 		position += 2;
 		uint32_t mapped = tables->two_byte[c];
@@ -391,7 +391,7 @@ size_t Transform::Apply(std::string_view input, TransformOutput &output, Transfo
 				}
 				continue;
 			}
-		} else if (c >= 0xC2 && c < 0xE0 && position + 1 < size && Utf8Proc::IsContinuation(bytes[position + 1])) {
+		} else if (c >= 0xC2 && c < 0xE0 && position + 1 < size && irs::utf8_utils::IsContinuation(bytes[position + 1])) {
 			auto trail = bytes[position + 1];
 			c = ((c & 0x1F) << 6) | (trail & 0x3F);
 			position += 2;

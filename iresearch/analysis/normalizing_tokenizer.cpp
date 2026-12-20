@@ -50,7 +50,7 @@ class TermOutput final : public duckdb::text::TransformOutput {
   ArenaTerm& _term;
 };
 
-template<sz_normal_form_t Form>
+template<normalize::Form Form>
 void ComposeInto(std::string_view in, std::string& out) {
   out.resize_and_overwrite(normalize::Bound<Form>(in.size()),
                            [&](char* p, size_t) IRS_FORCE_INLINE {
@@ -170,18 +170,19 @@ template<Case C>
 size_t NormalizingTokenizer::CaseBound(size_t size) const noexcept {
   if constexpr (C == Case::Lower) {
     if (_options.fold) {
-      return sz::kFoldGrowth * size;
+      return duckdb::text::CaseMap::FoldBound(size);
     }
   }
   return casing::CaseConvertUtf8Bound(size);
 }
 
 template<Case C>
-size_t NormalizingTokenizer::ConvertCase(std::string_view bytes,
-                                         byte_type* out) const noexcept {
+size_t NormalizingTokenizer::ConvertCase(std::string_view bytes, byte_type* out,
+                                         bool& expanded) const noexcept {
   if constexpr (C == Case::Lower) {
     if (_options.fold) {
-      return sz::Fold(bytes.data(), bytes.size(), reinterpret_cast<char*>(out));
+      return duckdb::text::CaseMap::Fold(bytes, reinterpret_cast<char*>(out),
+                                         expanded);
     }
   }
   return casing::CaseConvertUtf8<C == Case::Lower>(bytes, out);
@@ -208,11 +209,12 @@ template<TokenLayout Layout, Case C, NormForm F, typename Sink>
 bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
                                            Sink& sink) {
   constexpr auto kForm =
-    F == NormForm::Nfkc ? sz_normal_form_nfkc_k : sz_normal_form_nfc_k;
+    F == NormForm::Nfkc ? NormalizationForm::NFKC : NormalizationForm::NFC;
   const char* data = raw.GetData();
   const uint32_t size = raw.GetSize();
   std::string_view bytes{data, size};
-  const bool compose = normalize::Denormalized<kForm>(data, size);
+  const auto normality = normalize::NormalityOf<kForm>(data, size);
+  const bool compose = normality == normalize::Normality::Denormalized;
   if constexpr (C == Case::None) {
     if (compose) {
       sink.template Emit<Layout>(normalize::Bound<kForm>(bytes.size()),
@@ -232,7 +234,11 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
   sink.template Emit<Layout>(
     normalize::Bound<kForm>(CaseBound<C>(bytes.size())),
     [&](byte_type* out) IRS_FORCE_INLINE {
-      const auto n = ConvertCase<C>(bytes, out);
+      bool expanded = false;
+      const auto n = ConvertCase<C>(bytes, out, expanded);
+      if (normality == normalize::Normality::Clean && !expanded) {
+        return n;
+      }
       const std::string_view converted{reinterpret_cast<const char*>(out), n};
       if (!normalize::Denormalized<kForm>(converted.data(), converted.size()))
         [[likely]] {
@@ -249,14 +255,15 @@ template<TokenLayout Layout, Case C, NormForm F, typename Sink>
 bool NormalizingTokenizer::DecomposedEmit(const duckdb::string_t& raw,
                                           Sink& sink) {
   constexpr auto kForm =
-    F == NormForm::Nfkd ? sz_normal_form_nfkd_k : sz_normal_form_nfd_k;
+    F == NormForm::Nfkd ? NormalizationForm::NFKD : NormalizationForm::NFD;
   auto bytes = raw.AsView();
   if constexpr (C != Case::None) {
     ComposeInto<kForm>(bytes, _decompose_buf);
     bytes = _decompose_buf;
     _norm_buf.resize_and_overwrite(
       CaseBound<C>(bytes.size()), [&](char* p, size_t) IRS_FORCE_INLINE {
-        return ConvertCase<C>(bytes, reinterpret_cast<byte_type*>(p));
+        bool expanded = false;
+        return ConvertCase<C>(bytes, reinterpret_cast<byte_type*>(p), expanded);
       });
     bytes = _norm_buf;
   }

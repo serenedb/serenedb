@@ -22,7 +22,7 @@ fork introduces, on our version branch.
 
 # Layout
 
-32 submodules, all serenedb forks except `cmocka` and `yaclib`.
+31 submodules, all serenedb forks except `cmocka` and `yaclib`.
 
 4 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
 `openssl-cmake`. Three of them carry generated per-arch config headers:
@@ -31,9 +31,9 @@ fork introduces, on our version branch.
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.
 
-11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,
-`tdigest`, `utf8proc`, `vergesort`.
+9 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`fsst`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`, `tdigest`,
+`vergesort`.
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only

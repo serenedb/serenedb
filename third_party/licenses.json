@@ -369,13 +369,6 @@
       "files": ["iresearch/LICENSE"]
     },
     {
-      "name": "Jaro-Winkler",
-      "url": "https://github.com/maxbachmann/jarowinkler-cpp",
-      "license": "MIT",
-      "files": ["third_party/jaro_winkler/LICENSE"],
-      "paths": ["third_party/jaro_winkler"]
-    },
-    {
       "name": "jemalloc",
       "url": "https://jemalloc.net",
       "license": "BSD-2-Clause",
@@ -528,13 +521,6 @@
       "paths": ["third_party/libstemmer_c", "third_party/libstemmer_c-cmake"]
     },
     {
-      "name": "StringZilla",
-      "url": "https://github.com/ashvardanian/StringZilla",
-      "license": "Apache-2.0",
-      "files": ["third_party/stringzilla/LICENSE"],
-      "paths": ["third_party/stringzilla"]
-    },
-    {
       "name": "t-digest",
       "url": "https://github.com/duckdb/duckdb/tree/main/third_party/tdigest",
       "license": "Apache-2.0",
@@ -561,13 +547,6 @@
       "license": "LicenseRef-TPC-EULA",
       "files": ["iresearch/tpch/dbgen/LICENSE"],
       "paths": ["iresearch/tpch/dbgen"]
-    },
-    {
-      "name": "utf8proc",
-      "url": "https://github.com/JuliaStrings/utf8proc",
-      "license": "MIT AND Unicode-DFS-2015",
-      "files": ["third_party/utf8proc/LICENSE"],
-      "paths": ["third_party/utf8proc"]
     },
     {
       "name": "vergesort",

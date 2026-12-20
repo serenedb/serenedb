@@ -9,7 +9,7 @@ foreach(lang C CXX)
     )
 endforeach()
 
-sdb_update_module(sqllogictest-rs stringzilla)
+sdb_update_module(sqllogictest-rs)
 
 ################################################################################
 ## JEMALLOC
@@ -484,7 +484,6 @@ target_include_directories(
 
 add_subdirectory(fsst)
 add_subdirectory(shapelib)
-add_subdirectory(utf8proc)
 
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at

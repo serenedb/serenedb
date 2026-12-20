@@ -25,11 +25,11 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <random>
 #include <string>
-#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "bound_config.hpp"
 #include "gtest/gtest.h"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 
@@ -63,7 +63,7 @@ bool Passes(Options opts, std::string_view value) {
 size_t RefChars(std::string_view value) {
   size_t n = 0;
   for (const char c : value) {
-    n += !duckdb::Utf8Proc::IsContinuation(static_cast<uint8_t>(c));
+    n += !irs::utf8_utils::IsContinuation(static_cast<uint8_t>(c));
   }
   return n;
 }

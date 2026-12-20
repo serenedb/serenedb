@@ -9,7 +9,8 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -36,7 +37,8 @@ namespace {
 
 template <bool IS_UPPER>
 int32_t ConvertCodepoint(int32_t codepoint) {
-	return IS_UPPER ? Utf8Proc::CodepointToUpper(codepoint) : Utf8Proc::CodepointToLower(codepoint);
+	const auto c = static_cast<uint32_t>(codepoint);
+	return static_cast<int32_t>(IS_UPPER ? irs::utf8_utils::CharToUpperSimple(c) : irs::utf8_utils::CharToLowerSimple(c));
 }
 
 template <bool IS_UPPER>
@@ -108,10 +110,10 @@ struct CaseTable {
 template <bool IS_UPPER>
 DUCKDB_NOINLINE idx_t ConvertCodepointSameSize(const char *input, idx_t size, char *output) {
 	int input_size = 0;
-	auto codepoint = Utf8Proc::UTF8ToCodepoint(input, input_size, size);
+	auto codepoint = irs::utf8_utils::Utf8ToCodepoint(input, input_size, size);
 	char converted[4];
 	int converted_size = 0;
-	if (!Utf8Proc::CodepointToUtf8(ConvertCodepoint<IS_UPPER>(codepoint), converted_size, converted) ||
+	if (!irs::utf8_utils::CodepointToUtf8(ConvertCodepoint<IS_UPPER>(codepoint), converted_size, converted) ||
 	    converted_size != input_size) {
 		return 0;
 	}
@@ -123,7 +125,7 @@ template <bool IS_UPPER>
 [[gnu::always_inline]] inline idx_t ConvertSameSize(const CaseTable<IS_UPPER> &table, const char *input, idx_t size,
                                                     char *output) {
 	auto lead = static_cast<uint8_t>(input[0]);
-	if (lead >= 0xC2 && lead < 0xE0 && size >= 2 && Utf8Proc::IsContinuation(input[1])) {
+	if (lead >= 0xC2 && lead < 0xE0 && size >= 2 && irs::utf8_utils::IsContinuation(input[1])) {
 		auto codepoint = (lead & 0x1F) << 6 | (static_cast<uint8_t>(input[1]) & 0x3F);
 		auto bytes = table.two_byte[codepoint - 0x80];
 		if (!bytes) {
@@ -132,8 +134,8 @@ template <bool IS_UPPER>
 		memcpy(output, &bytes, sizeof(bytes));
 		return sizeof(bytes);
 	}
-	if (lead >= 0xE0 && lead < 0xF0 && size >= 3 && Utf8Proc::IsContinuation(input[1]) &&
-	    Utf8Proc::IsContinuation(input[2])) {
+	if (lead >= 0xE0 && lead < 0xF0 && size >= 3 && irs::utf8_utils::IsContinuation(input[1]) &&
+	    irs::utf8_utils::IsContinuation(input[2])) {
 		auto codepoint = (lead & 0x0F) << 12 | (static_cast<uint8_t>(input[1]) & 0x3F) << 6 |
 		                 (static_cast<uint8_t>(input[2]) & 0x3F);
 		if (codepoint >= 0x800 && !table.Changing(codepoint)) {
@@ -173,7 +175,7 @@ static idx_t GetResultLength(const char *input_data, idx_t input_length) {
 	for (idx_t i = 0; i < input_length;) {
 		if (!(input_data[i] & 0x80)) {
 			// ASCII.
-			auto ascii = Utf8Proc::AsciiPrefix(input_data + i, input_length - i);
+			auto ascii = irs::utf8_utils::AsciiPrefix(input_data + i, input_length - i);
 			output_length += ascii;
 			i += ascii;
 			continue;
@@ -188,8 +190,8 @@ static idx_t GetResultLength(const char *input_data, idx_t input_length) {
 			continue;
 		}
 		int sz = 0;
-		auto codepoint = Utf8Proc::UTF8ToCodepoint(input_data + i, sz, input_length - i);
-		auto new_sz = Utf8Proc::CodepointLength(ConvertCodepoint<IS_UPPER>(codepoint));
+		auto codepoint = irs::utf8_utils::Utf8ToCodepoint(input_data + i, sz, input_length - i);
+		auto new_sz = irs::utf8_utils::CodepointLength(ConvertCodepoint<IS_UPPER>(codepoint));
 		output_length += UnsafeNumericCast<idx_t>(new_sz);
 		D_ASSERT(sz != 0);
 		i += UnsafeNumericCast<idx_t>(sz);
@@ -211,9 +213,9 @@ static idx_t CaseConvert(const char *input_data, idx_t input_length, char *resul
 		}
 		// non-ascii character
 		int sz = 0, new_sz = 0;
-		auto codepoint = Utf8Proc::UTF8ToCodepoint(input_data + input_pos, sz, input_length - input_pos);
+		auto codepoint = irs::utf8_utils::Utf8ToCodepoint(input_data + input_pos, sz, input_length - input_pos);
 		auto success =
-		    Utf8Proc::CodepointToUtf8(ConvertCodepoint<IS_UPPER>(codepoint), new_sz, result_data + result_pos);
+		    irs::utf8_utils::CodepointToUtf8(ConvertCodepoint<IS_UPPER>(codepoint), new_sz, result_data + result_pos);
 		D_ASSERT(success);
 		(void)success;
 		input_pos += UnsafeNumericCast<idx_t>(sz);
@@ -227,7 +229,7 @@ idx_t LowerCase(const char *input_data, idx_t input_length, char *result_data, i
 
 template <bool IS_UPPER>
 static string_t UnicodeCaseConvert(StringHeap &heap, const char *input_data, idx_t input_length) {
-	if (Utf8Proc::AsciiPrefix(input_data, input_length) == input_length) {
+	if (irs::utf8_utils::AsciiPrefix(input_data, input_length) == input_length) {
 		// ASCII: code points and bytes coincide
 		return ASCIICaseConvert<IS_UPPER>(heap, input_data, input_length);
 	}
@@ -304,7 +306,7 @@ static std::unique_ptr<BaseStatistics> CaseConvertPropagateStats(ClientContext &
 		min = min.substr(0, absl::FindLongestCommonPrefix(min, max).size());
 		// truncated stats can end in the middle of a character - only complete ones can be converted
 		size_t invalid_pos = 0;
-		if (Utf8Proc::Analyze(min.data(), min.size(), nullptr, &invalid_pos) == UnicodeType::INVALID) {
+		if (irs::utf8_utils::Analyze(min.data(), min.size(), nullptr, &invalid_pos) == irs::utf8_utils::UnicodeType::Invalid) {
 			min = min.substr(0, invalid_pos);
 		}
 		if (min.empty()) {

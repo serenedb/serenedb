@@ -17,7 +17,7 @@
 #include "iresearch/shell/linenoise/history.hpp"
 #include "iresearch/shell/linenoise/highlighting.hpp"
 #include "iresearch/shell/linenoise/terminal.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 #include <vector>
 #include <string>
 #include "iresearch/common/string_util.hpp"
@@ -430,7 +430,7 @@ size_t Linenoise::ComputeRenderWidth(const char *buf, size_t len) {
 		}
 
 		// --- 4. Handle UTF-8 grapheme clusters ---
-		int codepoint = duckdb::Utf8Proc::UTF8ToCodepoint(buf + cpos, sz, len - cpos);
+		int codepoint = irs::utf8_utils::Utf8ToCodepoint(buf + cpos, sz, len - cpos);
 		if (codepoint < 0) {
 			// invalid byte, treat as width 1
 			cpos++;
@@ -438,8 +438,8 @@ size_t Linenoise::ComputeRenderWidth(const char *buf, size_t len) {
 			continue;
 		}
 
-		size_t char_render_width = duckdb::Utf8Proc::RenderWidth(buf, len, cpos);
-		cpos = duckdb::Utf8Proc::NextGraphemeCluster(buf, len, cpos);
+		size_t char_render_width = irs::utf8_utils::CharRenderWidth(buf, len, cpos);
+		cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
 		render_width += char_render_width;
 	}
 	return render_width;
@@ -469,12 +469,12 @@ void Linenoise::NextPosition(const char *buf, size_t len, size_t &cpos, int &row
 	}
 	int sz;
 	int char_render_width;
-	if (duckdb::Utf8Proc::UTF8ToCodepoint(buf + cpos, sz, len - cpos) < 0) {
+	if (irs::utf8_utils::Utf8ToCodepoint(buf + cpos, sz, len - cpos) < 0) {
 		char_render_width = 1;
 		cpos++;
 	} else {
-		char_render_width = (int)duckdb::Utf8Proc::RenderWidth(buf, len, cpos);
-		cpos = duckdb::Utf8Proc::NextGraphemeCluster(buf, len, cpos);
+		char_render_width = (int)irs::utf8_utils::CharRenderWidth(buf, len, cpos);
+		cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
 	}
 	if (cols + char_render_width > ws.ws_col) {
 		// exceeded l->cols, move to next row
@@ -585,11 +585,11 @@ int Linenoise::EditInsertMulti(const char *c) {
 }
 
 size_t Linenoise::PrevChar() const {
-	return duckdb::Utf8Proc::PreviousGraphemeCluster(buf, len, pos);
+	return irs::utf8_utils::PrevGraphemeBoundary(buf, len, pos);
 }
 
 size_t Linenoise::NextChar() const {
-	return duckdb::Utf8Proc::NextGraphemeCluster(buf, len, pos);
+	return irs::utf8_utils::NextGraphemeBoundary(buf, len, pos);
 }
 
 /* Move cursor on the left. */
@@ -1151,7 +1151,7 @@ KeyPress Linenoise::Search(KeyPress key_press) {
 	case CTRL_H:    /* ctrl-h */
 	case CTRL_W:    /* ctrl-w */
 		// remove trailing UTF-8 bytes (if any)
-		while (!search_buf.empty() && Utf8Proc::IsContinuation(search_buf.back())) {
+		while (!search_buf.empty() && irs::utf8_utils::IsContinuation(search_buf.back())) {
 			search_buf.pop_back();
 		}
 		// finally remove the first UTF-8 byte

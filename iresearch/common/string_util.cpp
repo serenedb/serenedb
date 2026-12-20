@@ -9,8 +9,8 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "fast_float/fast_float.h"
-#include "jaro_winkler.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/jaro_winkler.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 
@@ -510,8 +510,7 @@ idx_t StringUtil::SimilarityScore(std::string_view s1, std::string_view s2) {
 }
 
 double StringUtil::SimilarityRating(std::string_view s1, std::string_view s2) {
-	return duckdb_jaro_winkler::jaro_winkler_similarity(s1.data(), s1.data() + s1.size(), s2.data(),
-	                                                    s2.data() + s2.size());
+	return irs::JaroWinklerSimilarity(s1, s2);
 }
 
 std::vector<std::string> StringUtil::TopNLevenshtein(const std::vector<std::string> &strings, std::string_view target, idx_t n,
@@ -777,7 +776,7 @@ idx_t StringUtil::URLDecodeSize(const char *input, idx_t input_size, bool plus_t
 void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *output, bool plus_to_space) {
 	char *output_start = output;
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
-	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
+	if (!irs::utf8_utils::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
 		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
 		                            std::string_view(input, input_size));
 	}

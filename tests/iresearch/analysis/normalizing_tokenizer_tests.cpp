@@ -682,6 +682,11 @@ TEST(NormalizingTokenizerFold, goldens) {
   AssertBlockTerm(fold(NormForm::Nfc, true), "\xEA\xAD\xB0", "\xE1\x8E\xA0");
   AssertBlockTerm(fold(NormForm::Nfc, true), "\xE1\xBE\xB3",
                   "\xCE\xB1\xCE\xB9");
+  AssertBlockTerm(fold(NormForm::Nfc, true), "\xCE\x90", "\xCE\x90");
+  AssertBlockTerm(fold(NormForm::Nfc, true), "H\xCC\xB1", "\xE1\xBA\x96");
+  AssertBlockTerm(OptionsT{.locale = duckdb::text::Locale::FromName("en"),
+                           .case_convert = irs::Case::Lower},
+                  "H\xCC\xB1", "\xE1\xBA\x96");
   AssertBlockTerm(fold(NormForm::Nfc, false), "\xC5\xB8", "y");
   AssertBlockTerm(fold(NormForm::Nfkc, true), "\xE2\x85\xAB", "xii");
   AssertBlockTerm(fold(NormForm::Nfd, true), "\xC3\x89lan", "e\xCC\x81lan");

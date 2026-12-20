@@ -680,7 +680,7 @@ Returns an `INTEGER` representing the `unicode` codepoint of the first character
 
 #### `upper(string)`
 
-Converts `string` to upper case. Alias: `ucase`.
+Converts `string` to upper case. Each character takes its Unicode simple uppercase mapping, so the result has as many characters as `string` and `ß` stays `ß`. Alias: `ucase`.
 
 <SqlLogicTest id="reference/sql/functions/text/upper" />
 

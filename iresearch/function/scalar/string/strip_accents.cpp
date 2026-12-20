@@ -1,46 +1,40 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/common/exception.hpp"
-
-#include "utf8proc.hpp"
+#include "iresearch/icu/text/text_normalizer.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
 idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint) {
 	D_ASSERT(size > 0);
-	auto bytes = utf8proc_iterate(const_uchar_ptr_cast(input), UnsafeNumericCast<utf8proc_ssize_t>(size), &codepoint);
-	if (bytes <= 0) {
+	uint32_t decoded;
+	const auto bytes = irs::utf8_utils::DecodeWellFormed(input, size, decoded);
+	if (bytes == 0) {
 		throw InternalException("Invalid UTF-8 encountered in DecodeCodepoint");
 	}
-	return UnsafeNumericCast<idx_t>(bytes);
+	codepoint = static_cast<int32_t>(decoded);
+	return bytes;
 }
 
 namespace {
 
-struct StripAccentsOperator {
-	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		if (Utf8Proc::IsAscii(input.GetData(), input.GetSize())) {
-			return input;
-		}
-
-		// non-ascii, perform collation
-		auto stripped = utf8proc_remove_accents((const utf8proc_uint8_t *)input.GetData(),
-		                                        UnsafeNumericCast<utf8proc_ssize_t>(input.GetSize()));
-		if (!stripped) {
-			// invalid UTF-8
-			return input;
-		}
-		auto result_str = heap.AddString(const_char_ptr_cast(stripped));
-		free(stripped);
-		return result_str;
-	}
-};
-
 void StripAccentsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() == 1);
-
-	UnaryExecutor::ExecuteString<string_t, string_t, StripAccentsOperator>(args.data[0], result);
+	std::string buffer;
+	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](string_t input) {
+		const auto view = input.AsView();
+		if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
+			return input;
+		}
+		buffer.resize_and_overwrite(text::Normalizer::StripMarksBound(view.size()), [&](char *data, size_t) {
+			return text::Normalizer::StripMarks(view, data);
+		});
+		if (buffer == view) {
+			return input;
+		}
+		return StringVector::AddString(result, buffer);
+	});
 	StringVector::AddHeapReference(result, args.data[0]);
 }
 

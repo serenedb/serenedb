@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace duckdb {
@@ -24,6 +25,17 @@ public:
 	static bool IsNormalized(NormalizationForm form, const uint32_t *input, size_t size,
 	                         std::vector<uint32_t> &scratch);
 	static bool IsInert(NormalizationForm form, uint32_t c);
+
+	static constexpr size_t Utf8Bound(NormalizationForm form, size_t size) {
+		return size * (form == NormalizationForm::NFC || form == NormalizationForm::NFD ? 3 : 11);
+	}
+	static size_t Normalize(NormalizationForm form, std::string_view input, char *output);
+	static bool IsNormalized(NormalizationForm form, std::string_view input);
+
+	static constexpr size_t StripMarksBound(size_t size) {
+		return 2 * size;
+	}
+	static size_t StripMarks(std::string_view input, char *output);
 
 	static void RemoveNonspacingMarks(std::vector<uint32_t> &text, std::span<const uint32_t> keep = {});
 	static bool IsNonspacingMark(uint32_t c);

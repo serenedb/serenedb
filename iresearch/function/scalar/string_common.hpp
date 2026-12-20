@@ -6,7 +6,8 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "re2/literal_finder.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -32,11 +33,10 @@ inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
 		return n - continuation - std::popcount(Utf8ContinuationBytes(last) & unseen);
 	}
 	for (; i < n; i++) {
-		continuation += Utf8Proc::IsContinuation(input[i]);
+		continuation += irs::utf8_utils::IsContinuation(input[i]);
 	}
 	return n - continuation;
 }
-idx_t SegmentedGraphemeCount(const char *input, idx_t size);
 idx_t LowerCase(const char *input_data, idx_t input_length, char *result_data, idx_t result_capacity);
 idx_t FindStrInStr(const string_t &haystack_s, const string_t &needle_s);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
@@ -64,11 +64,11 @@ template <class TA, class TR>
 static inline TR GraphemeCount(TA input) {
 	auto input_data = input.GetData();
 	auto input_length = input.GetSize();
-	if (Utf8Proc::AsciiPrefix(input_data, input_length) == input_length) {
+	if (irs::utf8_utils::AsciiPrefix(input_data, input_length) == input_length) {
 		// ASCII: every byte is a grapheme cluster
 		return UnsafeNumericCast<TR>(input_length);
 	}
-	return UnsafeNumericCast<TR>(SegmentedGraphemeCount(input_data, input_length));
+	return UnsafeNumericCast<TR>(irs::utf8_utils::CountGraphemes(input_data, input_length));
 }
 
 } // namespace duckdb

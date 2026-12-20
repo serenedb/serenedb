@@ -17,7 +17,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include "shapefil.h"
 
@@ -813,7 +813,7 @@ struct ST_ReadSHP {
 				} else {
 					result_str = StringVector::AddString(result, const_char_ptr_cast(string_bytes));
 				}
-				if (!Utf8Proc::IsValid(result_str.GetDataUnsafe(), result_str.GetSize())) {
+				if (!irs::utf8_utils::IsValid(result_str.GetDataUnsafe(), result_str.GetSize())) {
 					throw InvalidInputException("Could not decode VARCHAR field as valid UTF-8, try passing "
 					                            "encoding='blob' to skip decoding of string attributes");
 				}

@@ -17,7 +17,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "re2/stringpiece.h"
 #include "util/utf.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 

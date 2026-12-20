@@ -2,7 +2,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/icu/text/text_utf8.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <string>
 
@@ -146,10 +146,10 @@ int64_t BreakIterator::Preceding(size_t offset) {
 		return current.position;
 	}
 	auto adjusted = offset;
-	if (adjusted < size && Utf8Proc::IsContinuation(data[adjusted])) {
+	if (adjusted < size && irs::utf8_utils::IsContinuation(data[adjusted])) {
 		auto start = adjusted;
 		auto limit = adjusted > 3 ? adjusted - 3 : 0;
-		while (start > limit && Utf8Proc::IsContinuation(data[start])) {
+		while (start > limit && irs::utf8_utils::IsContinuation(data[start])) {
 			start--;
 		}
 		auto index = start;
@@ -337,7 +337,7 @@ BreakIterator::Boundary BreakIterator::FilteredNext() {
 size_t BreakIterator::PreviousCodePoint(size_t position, uint32_t &c) const {
 	auto start = position - 1;
 	auto limit = position > 4 ? position - 4 : 0;
-	while (start > limit && Utf8Proc::IsContinuation(data[start])) {
+	while (start > limit && irs::utf8_utils::IsContinuation(data[start])) {
 		start--;
 	}
 	auto index = start;

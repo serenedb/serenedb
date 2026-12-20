@@ -6,7 +6,7 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
@@ -25,10 +25,10 @@ namespace {
 // Render-width helpers (UTF8-aware)
 //===--------------------------------------------------------------------===//
 static idx_t RenderLength(std::string_view str) {
-	return Utf8Proc::RenderWidth(str);
+	return irs::utf8_utils::RenderWidth(str);
 }
 static idx_t RenderLength(const char *str, idx_t len) {
-	return Utf8Proc::RenderWidth({str, len});
+	return irs::utf8_utils::RenderWidth({str, len});
 }
 
 //===--------------------------------------------------------------------===//
@@ -202,10 +202,10 @@ static bool RenderCharEquals(const ExplainLine &line, idx_t col, const char *exp
 		auto &text = span.RawText();
 		idx_t char_idx = 0;
 		for (idx_t i = 0; i < text.size(); i++) {
-			if (!Utf8Proc::IsContinuation(text[i])) {
+			if (!irs::utf8_utils::IsContinuation(text[i])) {
 				if (char_idx == col - col_offset) {
 					idx_t j = i + 1;
-					while (j < text.size() && Utf8Proc::IsContinuation(text[j])) {
+					while (j < text.size() && irs::utf8_utils::IsContinuation(text[j])) {
 						j++;
 					}
 					return text.compare(i, j - i, expected) == 0;
@@ -232,7 +232,7 @@ static void SetLayoutChar(ExplainLine &line, idx_t col, const char *replacement)
 		idx_t byte_start = 0;
 		idx_t byte_end = text.size();
 		for (idx_t i = 0; i < text.size(); i++) {
-			if (!Utf8Proc::IsContinuation(text[i])) {
+			if (!irs::utf8_utils::IsContinuation(text[i])) {
 				if (char_idx == col - col_offset) {
 					byte_start = i;
 				} else if (char_idx == col - col_offset + 1) {
@@ -583,7 +583,7 @@ static std::string TruncateText(const std::string &text, idx_t max_width) {
 	idx_t width = 0;
 	for (idx_t i = 0; i < text.size();) {
 		idx_t next = i + 1;
-		while (next < text.size() && Utf8Proc::IsContinuation(text[next])) {
+		while (next < text.size() && irs::utf8_utils::IsContinuation(text[next])) {
 			next++;
 		}
 		auto char_width = RenderLength(text.c_str() + i, next - i);
@@ -610,7 +610,7 @@ static std::string TruncateHead(const std::string &text, idx_t max_width) {
 	idx_t budget = max_width - 1;
 	std::vector<idx_t> char_starts;
 	for (idx_t i = 0; i < text.size(); i++) {
-		if (!Utf8Proc::IsContinuation(text[i])) {
+		if (!irs::utf8_utils::IsContinuation(text[i])) {
 			char_starts.push_back(i);
 		}
 	}
@@ -637,7 +637,7 @@ static std::string CutToWidth(const std::string &text, idx_t width) {
 	idx_t rendered = 0;
 	for (idx_t i = 0; i < text.size();) {
 		idx_t next = i + 1;
-		while (next < text.size() && Utf8Proc::IsContinuation(text[next])) {
+		while (next < text.size() && irs::utf8_utils::IsContinuation(text[next])) {
 			next++;
 		}
 		auto char_width = RenderLength(text.c_str() + i, next - i);

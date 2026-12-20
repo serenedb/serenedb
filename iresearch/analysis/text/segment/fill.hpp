@@ -27,13 +27,14 @@
 #include <string_view>
 
 #include "iresearch/analysis/text/segment/options.hpp"
-#include "iresearch/analysis/text/sz/stringzilla.hpp"
+#include "iresearch/analysis/text/segment/sentences.hpp"
 #include "iresearch/analysis/text/words/ascii.hpp"
 #include "iresearch/analysis/text/words/split_by_non_alpha.hpp"
 #include "iresearch/analysis/text/words/unicode.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/utf8_character_utils.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace irs::analysis::segment {
 
@@ -103,32 +104,6 @@ IRS_FORCE_INLINE bool AcceptSegment(const char* data,
     const std::string_view bytes{data + seg.begin, seg.end - seg.begin};
     return seg.ascii_only ? AcceptBytes<A, true>(bytes)
                           : AcceptBytes<A, false>(bytes);
-  }
-}
-
-template<typename Finder, typename OnMatch,
-         typename Progress = classify::NoProgress>
-void ForEachSzMatch(Finder finder, const char* data, size_t n,
-                    OnMatch&& on_match, Progress progress = {}) {
-  constexpr size_t kBatch = 64;
-  size_t starts[kBatch];
-  size_t lengths[kBatch];
-  size_t offset = 0;
-  while (offset < n) {
-    size_t consumed = 0;
-    const size_t count =
-      finder(data + offset, n - offset, starts, lengths, kBatch, &consumed);
-    for (size_t k = 0; k < count; ++k) {
-      const size_t begin = offset + starts[k];
-      on_match(begin, begin + lengths[k]);
-    }
-    if (consumed == 0) {
-      break;
-    }
-    offset += consumed;
-    if (!progress()) {
-      return;
-    }
   }
 }
 
@@ -206,7 +181,7 @@ template<TokenLayout Layout, Case C, Accept A, bool Ascii>
 IRS_NO_INLINE void SentenceFillValue(TokenSink& sink, duckdb::string_t value) {
   const char* data = value.GetData();
   const uint32_t n = value.GetSize();
-  ForEachSzMatch(sz::Sentences, data, n, [&](size_t begin, size_t end) {
+  ForEachSentence(data, n, [&](size_t begin, size_t end) {
     EmitTrimmedSegment<Layout, C, A, Ascii>(
       sink, data, n, static_cast<uint32_t>(begin), static_cast<uint32_t>(end));
   });
@@ -229,14 +204,16 @@ IRS_NO_INLINE void GraphemeFillValue(TokenSink& sink, duckdb::string_t value,
       }
     }
   } else {
-    ForEachSzMatch(
-      sz::GraphemesFor(data, n), data, n,
-      [&](size_t begin, size_t end) {
-        EmitTrimmedSegment<Layout, C, A, false>(sink, data, n,
-                                                static_cast<uint32_t>(begin),
-                                                static_cast<uint32_t>(end));
-      },
-      progress);
+    size_t reported = 0;
+    utf8_utils::ForEachGrapheme(data, n, [&](size_t begin, size_t end) {
+      if (!classify::KeepScanning(progress, reported, begin)) {
+        return false;
+      }
+      EmitTrimmedSegment<Layout, C, A, false>(sink, data, n,
+                                              static_cast<uint32_t>(begin),
+                                              static_cast<uint32_t>(end));
+      return true;
+    });
   }
 }
 
@@ -252,7 +229,7 @@ IRS_NO_INLINE void LineFillValue(TokenSink& sink, duckdb::string_t value) {
   size_t prev_end = std::numeric_limits<size_t>::max();
   size_t run_start = 0;
   size_t run_len = 0;
-  ForEachSzMatch(sz::Newlines, data, n, [&](size_t m_start, size_t m_end) {
+  ForEachNewline(data, n, [&](size_t m_start, size_t m_end) {
     if constexpr (!Paragraph) {
       emit(seg_start, m_start);
       seg_start = m_end;

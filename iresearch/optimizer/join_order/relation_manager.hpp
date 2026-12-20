@@ -74,6 +74,9 @@ public:
 	irs::containers::NodeHashMap<TableIndex, RelationIndex> relation_mapping;
 
 private:
+	bool ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
+	                      std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
+	                      optional_ptr<LogicalOperator> parent, ChildSelections &selections);
 	optional_ptr<JoinRelationSet> GetJoinRelations(column_binding_set_t &column_bindings,
 	                                               JoinRelationSetManager &set_manager);
 	void GetColumnBindingsFromExpression(const Expression &expression, column_binding_set_t &column_bindings);

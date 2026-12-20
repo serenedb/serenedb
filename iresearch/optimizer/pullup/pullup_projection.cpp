@@ -77,7 +77,7 @@ void FilterPullup::ProjectSetOperation(LogicalProjection &proj) {
 
 std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
-	op->children[0] = Rewrite(std::move(op->children[0]));
+	RewriteChild(*op, 0);
 	if (!filters_expr_pullup.empty()) {
 		auto &proj = op->Cast<LogicalProjection>();
 		for (auto &expr : filters_expr_pullup) {

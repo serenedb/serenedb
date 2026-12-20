@@ -2,6 +2,7 @@
 #include "iresearch/common/enums/logical_operator_type.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
+#include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 
 namespace duckdb {
@@ -45,7 +46,8 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(std:
 	case JoinType::ANTI: {
 		if (op->children[1]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT &&
 		    op->type != LogicalOperatorType::LOGICAL_EXCEPT) {
-			op = std::move(op->children[0]);
+			const auto columns = op->GetColumnBindings();
+			op = LogicalFilter::SelectColumns(std::move(op->children[0]), columns);
 			break;
 		}
 		if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {

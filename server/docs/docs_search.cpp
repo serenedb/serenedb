@@ -47,6 +47,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/parser/query_parser.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -58,7 +59,7 @@
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -217,9 +218,11 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
   }
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
     db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
-  for (auto& segment : irs::OpenSegmentList(
-         directory, {reinterpret_cast<const char*>(segments->bytes.data()),
-                     segments->bytes.size()})) {
+  auto opened = irs::OpenSegmentList(
+    directory, {reinterpret_cast<const char*>(segments->bytes.data()),
+                segments->bytes.size()});
+  irs::containers::ReserveMore(version.entries, opened.size());
+  for (auto& segment : opened) {
     version.entries.push_back(std::make_shared<const search::StoreEntry>(
       search::StoreEntry{.segment = std::move(segment)}));
   }
@@ -268,9 +271,8 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
 
 irs::analysis::Tokenizer::ptr DocsTokenizer() {
   return irs::analysis::TextTokenizer::Make(
-    {},
-    {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
+    {}, {.input = duckdb::LogicalTypeId::VARCHAR,
+         .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
 }
 
 std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
@@ -334,8 +336,7 @@ class BlobScanner {
   BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
-  irs::bytes_view FetchDoc(irs::doc_id_t doc) {
-    const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
+  irs::bytes_view FetchDoc(uint64_t row) {
     if (row != _row) {
       if (const auto cursor = _column->GatherCursor(_state); row > cursor) {
         _column->Skip(_state, row - cursor);
@@ -462,7 +463,7 @@ void ForEachMatchIn(const search::StoreVersion& reader,
                    irs::MakeGenericDocsMask(segment));
     }
     auto fetcher = make(segment);
-    for (auto doc = live->Probe(irs::doc_limits::min());
+    for (auto doc = live->Probe(irs::doc_limits::kMin);
          !irs::doc_limits::eof(doc); doc = live->Probe(doc + 1)) {
       fn(fetcher, doc);
     }

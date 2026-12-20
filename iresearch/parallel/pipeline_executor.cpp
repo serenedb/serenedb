@@ -311,7 +311,8 @@ SinkNextBatchType PipelineExecutor::NextBatch(OperatorPartitionData next_data, b
 		return SinkNextBatchType::READY;
 	}
 	// batch index has changed - update it
-	if (partition_info.batch_index.GetIndex() > next_data.batch_index) {
+	const auto any_order = required_partition_info.any_batch_order;
+	if (!any_order && partition_info.batch_index.GetIndex() > next_data.batch_index) {
 		throw InternalException(
 		    "Pipeline batch index - gotten lower batch index %llu (down from previous batch index of %llu)",
 		    next_data.batch_index, partition_info.batch_index.GetIndex());
@@ -336,7 +337,7 @@ SinkNextBatchType PipelineExecutor::NextBatch(OperatorPartitionData next_data, b
 	if (pipeline.IsExternalInput()) {
 		D_ASSERT(mapped_external_min_batch_index.IsValid());
 		partition_info.min_batch_index = mapped_external_min_batch_index;
-	} else {
+	} else if (!any_order) {
 		partition_info.min_batch_index = pipeline.UpdateBatchIndex(current_batch, next_data.batch_index);
 	}
 

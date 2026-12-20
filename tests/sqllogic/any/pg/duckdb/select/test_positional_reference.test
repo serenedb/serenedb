@@ -1,9 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3040
 # description: Positional reference
 
 # as do negative numbers
-statement error
+# PostgreSQL has no range() and fails there; serened has it and fails at #, which has no prefix form for an integer
+statement error (function range\(integer\) does not exist|No function matches the given name and argument types '#\(INTEGER_LITERAL\)')
 SELECT #-1 FROM range(1)
-----
-db error: ERROR: function range(integer) does not exist
-HINT: No function matches the given name and argument types. You might need to add explicit type casts.

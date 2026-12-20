@@ -216,6 +216,13 @@ inline const byte_type* BlockSection(const byte_type* at, const byte_type* end,
   return at + bytes;
 }
 
+inline uint32_t BlockEntries(bytes_view block) {
+  const auto* p = block.data();
+  const auto* const end = p + block.size();
+  BlockByte(p, end);
+  return BlockVarint<uint32_t>(p, end);
+}
+
 inline BlockView Parse(bytes_view block, const duckdb_fsst_decoder_t* fsst) {
   const auto* p = block.data();
   const auto* const end = p + block.size();

@@ -26,16 +26,7 @@ std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::ve
 	if (error_type >= ErrorType::ERROR_COUNT) {
 		throw InternalException("Invalid error type passed to ErrorManager::FormatError");
 	}
-	auto entry = custom_errors.find(error_type);
-	std::string error;
-	if (entry != custom_errors.end()) {
-		// Error was overwritten.
-		error = entry->second;
-		return ExceptionFormatValue::Format(error, values);
-	}
-
-	// Error was not overwritten.
-	error = internal_errors[int(error_type)].error;
+	std::string error = internal_errors[int(error_type)].error;
 
 	if (error_type != ErrorType::INVALIDATED_DATABASE) {
 		return ExceptionFormatValue::Format(error, values);

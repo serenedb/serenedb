@@ -27,6 +27,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
@@ -34,7 +35,6 @@
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
 
@@ -56,11 +56,9 @@
 namespace {
 
 // Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() brackets Initialize / Shutdown on the
-// process-wide irs::DuckDBEngine; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+// and the buffer manager. main() holds the process-wide
+// irs::Runtime; this helper just hands out a reference.
+duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 // Stored-value field id for the body column.
 inline constexpr irs::field_id kBodyFieldId = 1;
@@ -159,13 +157,12 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
     // carries slack beyond the window it is asked for.
     constexpr auto kWindow = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<irs::doc_id_t, kWindow, irs::doc_limits::kDocsSlack> docs;
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(reader[seg].Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
+    const irs::doc_id_t end = reader[seg].Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
       const auto n = plan->Run(min, max, docs.data());
       for (uint32_t i = 0; i != n; ++i) {
-        const auto idx = docs[i] - irs::doc_limits::min();
+        const uint32_t idx = docs[i];
         if (idx < names.size()) {
           hits.push_back(names[idx]);
         }
@@ -200,10 +197,9 @@ irs::bytes_view Bytes(std::string_view s) noexcept {
 
 int TextFiltersMain() {
   // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
-  auto& engine = irs::DuckDBEngine::Instance();
-  engine.Initialize();
+  irs::Runtime runtime;
 
-  // Nested scope so the reader destructs before DuckDBEngine::Shutdown tears
+  // Nested scope so the reader destructs before the runtime tears
   // down the duckdb::DuckDB it was dispatching through.
   {
     std::vector<std::string> names;
@@ -289,6 +285,5 @@ int TextFiltersMain() {
     }
   }
 
-  engine.Shutdown();
   return 0;
 }

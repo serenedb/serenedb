@@ -30,7 +30,7 @@ public:
 	std::unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info) override;
 
 private:
-	friend class ExtensionLoader;
+	friend class BuiltinFunctions;
 	void FinalizeFunction(TableFunction &function) const;
 };
 } // namespace duckdb

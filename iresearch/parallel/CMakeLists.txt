@@ -23,7 +23,6 @@ add_library_unity(
   scan_read_ahead.cpp
   sharded_counter.cpp
   task_executor.cpp
-  task_notifier.cpp
   task_scheduler.cpp
   task_scheduler_pool.cpp
   task_scheduler_queue.cpp

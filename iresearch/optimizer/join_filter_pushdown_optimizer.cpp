@@ -28,6 +28,8 @@
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 struct FilterTarget {
@@ -237,13 +239,28 @@ class FilterTargetFinder {
 public:
 	explicit FilterTargetFinder(FilterTargetMode mode,
 	                            EqualityPropagation equality_propagation = EqualityPropagation::DISABLED,
-	                            bool cross_secure_views = false, bool for_scan_order = false)
+	                            bool cross_secure_views = false, bool for_scan_order = false,
+	                            bool stop_at_breakers = false)
 	    : mode(mode), equality_propagation(equality_propagation), cross_secure_views(cross_secure_views),
-	      for_scan_order(for_scan_order) {
+	      for_scan_order(for_scan_order), stop_at_breakers(stop_at_breakers) {
 	}
 
 	void Find(LogicalOperator &op, const std::vector<JoinFilterPushdownColumn> &columns, std::vector<FilterTarget> &targets) {
 		FindTargets(op, FilterColumns(columns), targets);
+	}
+
+	void FindBelow(LogicalOperator &producer, const std::vector<JoinFilterPushdownColumn> &columns,
+	               std::vector<FilterTarget> &targets) {
+		if (OperatorHasVolatileExpressions(producer)) {
+			return;
+		}
+		if (producer.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+			FindTargets(*producer.children[0], FilterColumns(columns), targets);
+			return;
+		}
+		std::vector<JoinFilterPushdownColumn> group_columns;
+		PushdownAggregateColumns(producer.Cast<LogicalAggregate>(), columns, group_columns);
+		FindTargets(*producer.children[0], FilterColumns(group_columns), targets);
 	}
 
 private:
@@ -270,6 +287,9 @@ private:
 	                                      std::vector<JoinFilterPushdownColumn> &projected_columns);
 	static void PushdownAggregateColumns(LogicalAggregate &aggr, const std::vector<JoinFilterPushdownColumn> &columns,
 	                                     std::vector<JoinFilterPushdownColumn> &group_columns);
+	static void PushdownDistinctOnColumns(const LogicalDistinct &distinct,
+	                                      const std::vector<JoinFilterPushdownColumn> &columns,
+	                                      std::vector<JoinFilterPushdownColumn> &on_columns);
 	static std::vector<JoinFilterPushdownColumn>
 	ExpandEquivalentFilterColumns(const filter_equality_graph_t &equalities,
 	                              const std::vector<JoinFilterPushdownColumn> &columns);
@@ -289,6 +309,8 @@ private:
 	const EqualityPropagation equality_propagation;
 	const bool cross_secure_views;
 	const bool for_scan_order;
+	//! Reach only the scans of the pipeline the producer of the filter reads from
+	const bool stop_at_breakers;
 	reference_map_t<const LogicalOperator, bool> skippable_subtrees;
 	reference_map_t<const LogicalOperator, std::shared_ptr<filter_equality_graph_t>> equality_graphs;
 };
@@ -330,6 +352,19 @@ void FilterTargetFinder::PushdownAggregateColumns(LogicalAggregate &aggr,
 			continue;
 		}
 		group_columns.push_back(std::move(candidate));
+	}
+}
+
+void FilterTargetFinder::PushdownDistinctOnColumns(const LogicalDistinct &distinct,
+                                                   const std::vector<JoinFilterPushdownColumn> &columns,
+                                                   std::vector<JoinFilterPushdownColumn> &on_columns) {
+	for (auto &filter : columns) {
+		if (absl::c_any_of(distinct.distinct_targets, [&](const std::unique_ptr<Expression> &target) {
+			    return target->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+			           target->Cast<BoundColumnRefExpression>().Binding() == filter.probe_column_index;
+		    })) {
+			on_columns.push_back(filter.Copy());
+		}
 	}
 }
 
@@ -598,6 +633,9 @@ void FilterTargetFinder::FindJoinFilterTargets(LogicalOperator &op, const Filter
 	if (!inner) {
 		const auto join_type = op.Cast<LogicalComparisonJoin>().join_type;
 		if (FilterTargetPreservesRightInput(join_type)) {
+			if (stop_at_breakers) {
+				return;
+			}
 			std::vector<FilterTarget> right_targets;
 			FindTargets(*op.children[1], state, right_targets);
 			// An empty build can skip the probe input, including expressions outside the filtered branch.
@@ -624,7 +662,7 @@ void FilterTargetFinder::FindJoinFilterTargets(LogicalOperator &op, const Filter
 	// Remapping creates fresh state; unchanged columns share their expansion within the same equality region.
 	const FilterColumns child_state(needs_expansion ? expanded_columns : state.columns, equalities);
 	FindTargets(*op.children[0], child_state, targets);
-	if (!inner) {
+	if (!inner || stop_at_breakers) {
 		return;
 	}
 	std::vector<FilterTarget> right_targets;
@@ -706,6 +744,9 @@ void FilterTargetFinder::FindTargets(LogicalOperator &op, const FilterColumns &s
 		break;
 	}
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+		if (stop_at_breakers) {
+			break;
+		}
 		std::vector<JoinFilterPushdownColumn> group_columns;
 		PushdownAggregateColumns(op.Cast<LogicalAggregate>(), columns, group_columns);
 		FindTargets(*op.children[0], FilterColumns(group_columns), targets);
@@ -732,20 +773,36 @@ void FilterTargetFinder::FindTargets(LogicalOperator &op, const FilterColumns &s
 	}
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 	case LogicalOperatorType::LOGICAL_INTERSECT:
-	case LogicalOperatorType::LOGICAL_UNION:
-		FindSetOperationFilterTargets(op.Cast<LogicalSetOperation>(), columns, targets);
-		break;
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		if (op.Cast<LogicalDistinct>().distinct_type == DistinctType::DISTINCT) {
-			FindTargets(*op.children[0], state, targets);
+	case LogicalOperatorType::LOGICAL_UNION: {
+		auto &setop = op.Cast<LogicalSetOperation>();
+		if (stop_at_breakers && (op.type != LogicalOperatorType::LOGICAL_UNION || !setop.setop_all)) {
+			break;
 		}
+		FindSetOperationFilterTargets(setop, columns, targets);
 		break;
+	}
+	case LogicalOperatorType::LOGICAL_DISTINCT: {
+		if (stop_at_breakers) {
+			break;
+		}
+		auto &distinct = op.Cast<LogicalDistinct>();
+		if (distinct.distinct_type == DistinctType::DISTINCT) {
+			FindTargets(*op.children[0], state, targets);
+			break;
+		}
+		std::vector<JoinFilterPushdownColumn> on_columns;
+		PushdownDistinctOnColumns(distinct, columns, on_columns);
+		FindTargets(*op.children[0], FilterColumns(on_columns), targets);
+		break;
+	}
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
 		FindJoinFilterTargets(op, state, targets);
 		break;
 	case LogicalOperatorType::LOGICAL_WINDOW:
-		FindWindowFilterTargets(op.Cast<LogicalWindow>(), columns, targets);
+		if (!stop_at_breakers) {
+			FindWindowFilterTargets(op.Cast<LogicalWindow>(), columns, targets);
+		}
 		break;
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
 		if (CanSkipSubtree(*op.children[0])) {
@@ -753,6 +810,10 @@ void FilterTargetFinder::FindTargets(LogicalOperator &op, const FilterColumns &s
 		}
 		break;
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
+		if (!stop_at_breakers) {
+			FindTargets(*op.children[0], state, targets);
+		}
+		break;
 	case LogicalOperatorType::LOGICAL_FILTER:
 		FindTargets(*op.children[0], state, targets);
 		break;
@@ -770,17 +831,33 @@ void FilterTargetFinder::FindTargets(LogicalOperator &op, const FilterColumns &s
 	}
 }
 
+static void AddScanTargets(std::vector<FilterTarget> found, std::vector<PushdownFilterTarget> &targets) {
+	for (auto &target : found) {
+		targets.emplace_back(target.op.Cast<LogicalGet>(), std::move(target.columns));
+	}
+}
+
 void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
                                                            const std::vector<JoinFilterPushdownColumn> &columns,
                                                            std::vector<PushdownFilterTarget> &targets,
                                                            EqualityPropagation equality_propagation,
                                                            bool cross_secure_views, bool for_scan_order) {
 	FilterTargetFinder finder(FilterTargetMode::SCANS, equality_propagation, cross_secure_views, for_scan_order);
-	std::vector<FilterTarget> result;
-	finder.Find(op, columns, result);
-	for (auto &target : result) {
-		targets.emplace_back(target.op.Cast<LogicalGet>(), std::move(target.columns));
-	}
+	std::vector<FilterTarget> found;
+	finder.Find(op, columns, found);
+	AddScanTargets(std::move(found), targets);
+}
+
+void JoinFilterPushdownOptimizer::GetBoundFilterTargets(LogicalOperator &producer,
+                                                        const std::vector<JoinFilterPushdownColumn> &columns,
+                                                        std::vector<PushdownFilterTarget> &targets,
+                                                        bool for_scan_order) {
+	D_ASSERT(producer.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+	         producer.type == LogicalOperatorType::LOGICAL_DISTINCT);
+	FilterTargetFinder finder(FilterTargetMode::SCANS, EqualityPropagation::DISABLED, false, for_scan_order, true);
+	std::vector<FilterTarget> found;
+	finder.FindBelow(producer, columns, found);
+	AddScanTargets(std::move(found), targets);
 }
 
 void JoinFilterPushdownOptimizer::GetCTEFilterTargets(

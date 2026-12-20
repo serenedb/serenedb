@@ -37,8 +37,9 @@ std::unique_ptr<MemoryMappedFile> VirtualFileSystem::MemoryMapFile(const OpenFil
 	return FindFileSystem(path.path).MemoryMapFile(path, flags, options, opener);
 }
 
-std::shared_ptr<InputFile> VirtualFileSystem::OpenBlockFile(const std::string &path) {
-	return FindFileSystem(path).OpenBlockFile(path);
+std::shared_ptr<InputFile> VirtualFileSystem::OpenBlockFile(const std::string &path,
+                                                       optional_ptr<const WrittenFile> written) {
+	return FindFileSystem(path).OpenBlockFile(path, written);
 }
 
 std::unique_ptr<FileWriter> VirtualFileSystem::OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener) {
@@ -94,14 +95,9 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 			return file_system;
 		}
 	}
-	// zstd support is provided by the parquet extension - hint at loading it
-	std::string hint;
-	if (resolved == FileCompressionType::ZSTD) {
-		hint = "\nConsider explicitly \"INSTALL parquet; LOAD parquet;\" to support this compression scheme";
-	}
 	throw NotImplementedException(
-	    "Attempting to open a compressed file, but the compression type is not supported (compression type \"%s\")%s",
-	    resolved.ToString(), hint);
+	    "Attempting to open a compressed file, but the compression type is not supported (compression type \"%s\")",
+	    resolved.ToString());
 }
 
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,

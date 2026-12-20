@@ -32,7 +32,7 @@ public:
 	//! Whether or not the window is order dependent (only true if ANY window function contains neither an order nor a
 	//! partition clause)
 	bool is_order_dependent;
-	//! The partitions over which this is grouped (if any)
+	//! The partitions over which this is grouped, or the batches of the input (if any)
 	OperatorPartitionInfo partition_info;
 
 public:

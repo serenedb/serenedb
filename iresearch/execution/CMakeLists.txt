@@ -2,7 +2,6 @@ add_subdirectory(expression_executor)
 add_subdirectory(nested_loop_join)
 add_subdirectory(operator)
 add_subdirectory(physical_plan)
-add_subdirectory(index)
 add_subdirectory(sample)
 
 add_library_unity(
@@ -15,6 +14,9 @@ add_library_unity(
   column_binding_resolver.cpp
   expression_executor.cpp
   expression_executor_state.cpp
+  group_pruning.cpp
+  group_top_n_table.cpp
+  grouping_set_table.cpp
   ie_join_union.cpp
   join_hashtable.cpp
   mark_join_row_comparison.cpp

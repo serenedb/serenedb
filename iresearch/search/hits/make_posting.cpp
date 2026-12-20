@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/hits/family.hpp"
@@ -38,7 +40,7 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
   const auto& own = *posting.state.reader;
   const auto args = posting.Args(&ctx.fetcher);
   if (meta.docs_count == 1) {
-    auto root = memory::make_managed<SinglePosting>();
+    auto root = std::make_unique<SinglePosting>();
     root->Prepare(meta, segment, own, args);
     return root;
   }
@@ -50,11 +52,15 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               std::forward<decltype(rest)>(rest)...);
       });
   }
+  if (IsInline(meta)) {
+    auto root = std::make_unique<InlinePosting>();
+    root->Prepare(meta, segment, own, args);
+    return root;
+  }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
-    auto root =
-      memory::make_managed<Posting<Input, utils::Empty, utils::Empty>>(
-        std::piecewise_construct, std::forward_as_tuple(),
-        std::forward_as_tuple());
+    auto root = std::make_unique<Posting<Input, utils::Empty, utils::Empty>>(
+      std::piecewise_construct, std::forward_as_tuple(),
+      std::forward_as_tuple());
     root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                   irs::detail::BoundsOf(own));
     return root;

@@ -1,5 +1,6 @@
 #include "iresearch/tpcds/dsdgen/dsdgen.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/tpcds/dsdgen/append_info-c.hpp"
 #include "iresearch/tpcds/dsdgen/dsdgen_helpers.hpp"
 #include "iresearch/common/exception.hpp"
@@ -474,7 +475,6 @@ public:
 		parameters =
 		    std::make_unique<TPCDSDSDGenParameters>(context, Catalog::GetCatalog(context, catalog_name), schema, this->suffix);
 
-#ifndef DUCKDB_NO_THREADS
 		auto thread_count = TaskScheduler::QueryThreads(context);
 		parallel_thread_count = thread_count;
 		if (thread_count > 1 && HasParallelWork()) {
@@ -483,14 +483,9 @@ public:
 			InitializeParallelWorkItems();
 			return;
 		}
-#endif
 
 		mode = DSDGenMode::SEQUENTIAL;
-#ifndef DUCKDB_NO_THREADS
 		can_yield = parallel_thread_count <= 1;
-#else
-		can_yield = true;
-#endif
 		InitializeAppendInfo();
 	}
 
@@ -588,9 +583,6 @@ private:
 	}
 
 	bool GenerateParallel() {
-#ifdef DUCKDB_NO_THREADS
-		throw InternalException("Parallel TPC-DS dsdgen selected without threading support");
-#else
 		if (FlushNextFinishedAppender()) {
 			return false;
 		}
@@ -614,6 +606,7 @@ private:
 				parallel_work_offset++;
 			}
 			executor.WorkOnTasks();
+			irs::containers::ReserveMore(finished_appenders, new_appenders.size());
 			for (idx_t appender_idx = 0; appender_idx < new_appenders.size(); appender_idx++) {
 				auto work_item_idx = parallel_work_offset - new_appenders.size() + appender_idx;
 				finished_appenders.push_back(std::make_unique<FinishedDSDGenAppender>(
@@ -623,7 +616,6 @@ private:
 		}
 		Finish();
 		return true;
-#endif
 	}
 
 	void InitializeAppendInfo() {

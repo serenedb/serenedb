@@ -62,6 +62,7 @@
 #include <iresearch/parser/parsed_data/create_window_function_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
@@ -214,15 +215,23 @@ void ReownDependents(duckdb::CatalogTransaction transaction, Schema& schema,
             duckdb::CatalogType::SEQUENCE_ENTRY, sequence.name, info);
     }
   }
-  std::vector<duckdb::Identifier> indexes;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> indexes;
   schema.Set(duckdb::CatalogType::INDEX_ENTRY)
     .Scan(transaction, [&](duckdb::CatalogEntry& index) {
       if (index.Cast<duckdb::IndexCatalogEntry>().table_oid == relation.oid) {
-        indexes.push_back(index.name);
+        indexes.emplace_back(index);
       }
     });
-  for (const auto& name : indexes) {
-    Reown(transaction, schema, duckdb::CatalogType::INDEX_ENTRY, name, info);
+  for (auto& index : indexes) {
+    for (auto& owned : OwnedEntries(transaction, index)) {
+      auto& job = owned.get();
+      if (job.type == duckdb::CatalogType::JOB_ENTRY) {
+        Reown(transaction, job.ParentSchema(transaction).Cast<Schema>(),
+              duckdb::CatalogType::JOB_ENTRY, job.name, info);
+      }
+    }
+    Reown(transaction, schema, duckdb::CatalogType::INDEX_ENTRY,
+          index.get().name, info);
   }
 }
 
@@ -731,6 +740,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateTable(
   }
   std::vector<std::pair<duckdb::SequenceCatalogEntry*, duckdb::Identifier>>
     serials;
+  irs::containers::ReserveMore(serials, info.serial_sequences.size());
   for (auto& serial : info.serial_sequences) {
     duckdb::CreateSequenceInfo sequence_info;
     sequence_info.SetQualifiedName(GetQualifiedName(serial.name));
@@ -1165,6 +1175,7 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
   }
   moving.push_back({set, type, entry});
   std::vector<duckdb::idx_t> oids;
+  oids.reserve(moving.size());
   for (const auto& item : std::views::reverse(moving)) {
     target.CheckRelationName(transaction, item.type, item.entry.name);
     target.CheckRoutineName(transaction, item.entry, item.entry.name);

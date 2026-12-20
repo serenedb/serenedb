@@ -23,6 +23,7 @@
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/utils/settings.hpp>
 
 #include "connector/column_id.h"
 #include "connector/index_source_factory.h"
@@ -152,6 +153,8 @@ std::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
   const auto output_count = input.projection_ids.empty()
                               ? input.column_indexes.size()
                               : input.projection_ids.size();
+  columns.reserve(output_count);
+  types.reserve(output_count);
   for (duckdb::idx_t c = 0; c < output_count; ++c) {
     const auto& column_index =
       input
@@ -220,7 +223,7 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
     info.source_row_id_names = {
       bind.view ? FormatSourceRowId(*bind.view->fast_path) : "rowid"};
     info.prefer_source_lookup =
-      GetBoolSetting(context, "sdb_lookup_join_source_hop");
+      irs::GetBoolSetting(context, "sdb_lookup_join_source_hop");
   }
   return true;
 }

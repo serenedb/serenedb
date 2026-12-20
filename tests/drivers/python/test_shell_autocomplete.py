@@ -202,10 +202,10 @@ def test_autocomplete_aggregates(shell):
 def test_autocomplete_builtin_views(shell):
     test = (
         ShellTest(shell)
-        .statement("SELECT * FROM sql_auto_complete('SELECT * FROM sqlite_ma') LIMIT 1;")
+        .statement("SELECT * FROM sql_auto_complete('SELECT * FROM pg_tabl') LIMIT 1;")
     )
     result = test.run()
-    result.check_stdout('sqlite_master')
+    result.check_stdout('pg_tables')
 
 def test_autocomplete_table_function(shell):
     test = (

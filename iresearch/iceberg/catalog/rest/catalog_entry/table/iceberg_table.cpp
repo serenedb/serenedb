@@ -1,4 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/exception.hpp"
@@ -69,7 +71,6 @@ static void ParseAzureConfigOptions(const case_insensitive_map_t<std::string> &c
 				options["account_name"] = account_name;
 				// The host is <account-name>.<service>.<endpoint-suffix>, and the suffix is not always
 				// core.windows.net (e.g. OneLake vends adls.sas-token.onelake.dfs.fabric.microsoft.com).
-				// The Azure SDK defaults to core.windows.net unless EndpointSuffix is set explicitly.
 				std::string_view endpoint_suffix;
 				if (dot_pos != std::string_view::npos) {
 					auto suffix_pos = host.find('.', dot_pos + 1);
@@ -404,6 +405,7 @@ IcebergPartitionSpec IcebergTable::BuildPartitionSpec(const std::vector<std::uni
                                                       idx_t base_partition_field_id) {
 	IcebergPartitionSpec new_spec(spec_id);
 
+	irs::containers::ReserveMore(new_spec.fields, partition_keys.size());
 	for (auto &key : partition_keys) {
 		std::vector<std::reference_wrapper<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*key, schema, source_columns);
@@ -430,6 +432,7 @@ IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context, const std:
 	IcebergSortOrder new_sort_order(sort_order_id);
 	auto &config = DBConfig::GetConfig(context);
 
+	irs::containers::ReserveMore(new_sort_order.fields, orders.size());
 	for (auto &order : orders) {
 		std::vector<std::reference_wrapper<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*order.expression, schema, source_columns);
@@ -717,8 +720,8 @@ void IcebergTable::ApplyRefreshResult(ClientContext &context, IcebergLoadTableRe
                                       LoadTableCachePublication &publication) {
 	if (get_table_result.error_) {
 		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
-		                                 magic_enum::enum_name(get_table_result.status_), " with message \"",
-		                                 get_table_result.error_->_error.message, "\""));
+		                                 magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)),
+		                                 " with message \"", get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	schema_versions.clear();
@@ -734,6 +737,7 @@ IcebergTable IcebergTable::Copy() const {
 	auto clone = IcebergTable(catalog, schema, name, table_metadata.Copy());
 	clone.config = config;
 	clone.initialization_source = initialization_source;
+	irs::containers::ReserveMore(clone.storage_credentials, storage_credentials.size());
 	for (auto &credential : storage_credentials) {
 		clone.storage_credentials.push_back(credential.Copy());
 	}
@@ -775,7 +779,7 @@ IcebergTable IcebergTable::Copy(IcebergTransaction &iceberg_transaction) const {
 	auto transaction_start_ms = IcebergUtils::GetTransactionStartTimeMS(context);
 	auto clock_skew_ms = DEFAULT_METADATA_LOG_CLOCK_SKEW_MS;
 	Value val;
-	if (context.TryGetCurrentSetting(METADATA_LOG_CLOCK_SKEW_CONFIG_VARIABLE, val) && !val.IsNull()) {
+	if (context.TryGetCurrentSetting(IcebergMetadataLogClockSkewMsSetting::Name, val) && !val.IsNull()) {
 		clock_skew_ms = val.GetValue<int64_t>();
 	}
 	timestamp_ms_t metadata_cutoff_ms;
@@ -887,6 +891,7 @@ void IcebergTable::SetLoadTableResult(const rest_api_objects::LoadTableResult &l
 	storage_credentials.clear();
 
 	if (auto &credentials = load_table_result.storage_credentials) {
+		irs::containers::ReserveMore(storage_credentials, credentials->size());
 		for (auto &credential : *credentials) {
 			storage_credentials.push_back(credential.Copy());
 		}

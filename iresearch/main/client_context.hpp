@@ -15,7 +15,6 @@
 #include <deque>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/enums/query_result_state.hpp"
-#include "iresearch/common/enums/prepared_statement_mode.hpp"
 #include "iresearch/common/error_data.hpp"
 #include <utility>
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -38,6 +37,7 @@ class Logger;
 class AttachedDatabase;
 class Binder;
 class Catalog;
+class DatabasePin;
 class CatalogSearchPath;
 class ColumnDataCollection;
 class CopyOutputGate;
@@ -47,6 +47,7 @@ class LogicalOperator;
 class PreparedStatement;
 class PreparedStatementData;
 class PreparedStatementEntry;
+class SQLStatement;
 class StatementIterator;
 class BufferedFileWriter;
 class QueryProfiler;
@@ -208,10 +209,10 @@ public:
 	DUCKDB_API bool IsConnected() const {
 		return is_connected;
 	}
-	//! Resolve the currently-connected AttachedDatabase. Returns nullptr if not connected or if the
+	//! Resolve the currently-connected AttachedDatabase. Returns an empty pin if not connected or if the
 	//! target has been detached out from under us (in that case IsConnected() is still true — call it
 	//! directly to disambiguate "never connected" from "was connected, target was detached elsewhere").
-	DUCKDB_API std::shared_ptr<AttachedDatabase> TryGetConnectedCatalog() const;
+	DUCKDB_API DatabasePin TryGetConnectedCatalog() const;
 
 	bool HasActiveTransaction() const {
 		return transaction.HasActiveTransaction();
@@ -432,7 +433,6 @@ private:
 	std::unique_ptr<PreparedStatement>
 	PrepareOf(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
 	          optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom);
-	void LogQueryInternal(ClientContextLock &lock, std::string_view query);
 
 	std::unique_ptr<ClientContextLock> LockContext();
 

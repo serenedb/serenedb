@@ -47,6 +47,7 @@
 #include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -152,7 +153,7 @@ std::string TermValue(bytes_view term, const LogicalType& type) {
   if (sdb::connector::term_dict::IsNumeric(type.id())) {
     return NumericTermValue(term, type);
   }
-  if (sdb::pg::IsInetOrCidr(type)) {
+  if (irs::pg::IsInetOrCidr(type)) {
     return sdb::connector::inet_terms::Describe(term);
   }
   return TermToString(term);
@@ -175,7 +176,7 @@ std::string DictTermValue(DictRef dict, bytes_view term,
 namespace {
 
 std::string PrefixValue(bytes_view prefix, const LogicalType& type) {
-  return sdb::pg::IsInetOrCidr(type) ? TermValue(prefix, type)
+  return irs::pg::IsInetOrCidr(type) ? TermValue(prefix, type)
                                      : TermToString(prefix);
 }
 
@@ -428,6 +429,7 @@ struct FilterPrinter {
       }
       node.children.push_back(std::move(leaves));
     }
+    irs::containers::ReserveMore(node.children, filter.Filters(occur).size());
     for (const auto& sub : filter.Filters(occur)) {
       node.children.push_back(Build(*sub));
     }

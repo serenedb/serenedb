@@ -57,7 +57,7 @@ std::string DecodeAuthorization(std::string_view authorization) {
       !TakeScheme(authorization, "Bearer")) {
     return {};
   }
-  return Base64Decode(authorization).value_or(std::string{});
+  return irs::pg::Base64Decode(authorization).value_or(std::string{});
 }
 
 std::string_view BareBearerToken(std::string_view authorization) {

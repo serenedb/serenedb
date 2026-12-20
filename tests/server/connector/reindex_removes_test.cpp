@@ -174,9 +174,7 @@ class ReindexRemovesTest : public ::testing::Test {
     return gone;
   }
 
-  static irs::doc_id_t DocAt(size_t index) {
-    return static_cast<irs::doc_id_t>(irs::doc_limits::min() + index);
-  }
+  static irs::doc_id_t DocAt(size_t index) { return index; }
 
   ::tests::IndexDir _dir{EngineDb(), test::MemoryRoot("reindex_removes")};
   ::tests::IndexOptions _options{

@@ -24,7 +24,9 @@
 
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/string_util.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -36,7 +38,6 @@
 #include "connector/scan/scan_state.h"
 #include "connector/search_filter_printer.hpp"
 #include "connector/term_dict.h"
-#include "pg/types/logical.h"
 #include "search/scorer_options.h"
 
 namespace sdb::connector {
@@ -44,8 +45,8 @@ namespace {
 
 void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
   using enum duckdb::LogicalTypeId;
-  if (pg::IsInetOrCidr(type)) {
-    name += pg::IsCidr(type) ? "(cidr)" : "(inet)";
+  if (irs::pg::IsInetOrCidr(type)) {
+    name += irs::pg::IsCidr(type) ? "(cidr)" : "(inet)";
     return;
   }
   switch (type.id()) {
@@ -412,6 +413,7 @@ duckdb::ExplainNode TableFilterNode(std::span<const DeferredCheck> checks,
     return node_of(checks.front());
   }
   duckdb::ExplainNode node{"And"};
+  irs::containers::ReserveMore(node.children, checks.size());
   for (const auto& check : checks) {
     node.children.push_back(node_of(check));
   }
@@ -672,9 +674,11 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
                   bind.DisplayColumnName(cf.field), *cf.filter);
   };
   ScanChecks checks;
+  irs::containers::ReserveMore(checks.nodes, g.col_filters.size());
   for (const auto& cf : g.col_filters) {
     checks.nodes.push_back(check_of(cf));
   }
+  irs::containers::ReserveMore(checks.duals, g.dual_filters.size());
   for (const auto& cf : g.dual_filters) {
     checks.duals.push_back(check_of(cf));
   }

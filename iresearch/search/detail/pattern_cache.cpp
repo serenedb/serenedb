@@ -23,6 +23,7 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {
 namespace {
@@ -76,6 +77,7 @@ std::string KeyOf(bytes_view pattern, PatternKind kind) {
 
 void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
                      bytes_view pattern) {
+  irs::containers::ReserveMore(key, 1 + kLengthBytes + pattern.size());
   key.push_back(static_cast<byte_type>(kind));
   const auto size = static_cast<uint32_t>(pattern.size());
   for (size_t i = 0; i != kLengthBytes; ++i) {

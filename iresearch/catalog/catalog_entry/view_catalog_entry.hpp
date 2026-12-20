@@ -21,7 +21,6 @@ namespace duckdb {
 struct CreateViewInfo;
 
 enum class ViewBindState { BOUND, BINDING, UNBOUND };
-enum class BindViewAction { BIND_IF_UNBOUND, FORCE_REBIND };
 
 struct ViewColumnInfo {
 	std::vector<LogicalType> types;
@@ -59,7 +58,7 @@ public:
 	//! Returns the view column info, if the view is bound. Otherwise returns `nullptr`
 	virtual std::shared_ptr<ViewColumnInfo> GetColumnInfo() const;
 	//! Bind a view so we know the types / names returned by it
-	virtual void BindView(ClientContext &context, BindViewAction action = BindViewAction::BIND_IF_UNBOUND);
+	virtual void BindView(ClientContext &context);
 	//! Update the view with a new set of types / names
 	virtual void UpdateBinding(const std::vector<LogicalType> &types, const std::vector<Identifier> &names);
 	Value GetColumnComment(idx_t column_index);

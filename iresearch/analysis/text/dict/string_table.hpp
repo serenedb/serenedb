@@ -26,7 +26,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/common/crypto/md5.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iterator>
 #include <ranges>
 #include <span>
@@ -261,8 +261,7 @@ class StringTable {
     return _tables == rhs._tables;
   }
 
-  void Hash(
-    std::span<char, duckdb::MD5Context::MD5_HASH_LENGTH_TEXT> hex) const {
+  Digest<Md5::kDigestSize> Hash() const {
     std::vector<__uint128_t> inline_words;
     std::vector<std::string_view> long_words;
     ForEachTable([&](const auto& table) {
@@ -286,19 +285,16 @@ class StringTable {
     });
     absl::c_sort(inline_words);
     absl::c_sort(long_words);
-    duckdb::MD5Context digest;
+    Md5 hash;
     const uint64_t count = inline_words.size();
-    digest.Add(duckdb::const_data_ptr_cast(&count), sizeof(count));
-    if (!inline_words.empty()) {
-      digest.Add(duckdb::const_data_ptr_cast(inline_words.data()),
-                 inline_words.size() * sizeof(__uint128_t));
-    }
+    hash.Update(std::as_bytes(std::span{&count, 1}));
+    hash.Update(std::as_bytes(std::span{inline_words}));
     for (const auto& word : long_words) {
       const uint64_t size = word.size();
-      digest.Add(duckdb::const_data_ptr_cast(&size), sizeof(size));
-      digest.Add(duckdb::const_data_ptr_cast(word.data()), word.size());
+      hash.Update(std::as_bytes(std::span{&size, 1}));
+      hash.Update(word);
     }
-    digest.FinishHex(hex.data());
+    return hash.Finish();
   }
 
  protected:

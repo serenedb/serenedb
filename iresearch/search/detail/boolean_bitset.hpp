@@ -34,6 +34,7 @@
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs::detail {
@@ -102,10 +103,11 @@ void CollectExcludeBuckets(std::span<const Term> terms,
                            std::span<const QueryBuilder::ptr> filters,
                            const TermReader* field, doc_id_t docs_count,
                            BitsetBuckets& out, ExcludeFills& fills) {
-  out.must_not.reserve(out.must_not.size() + terms.size());
+  irs::containers::ReserveMore(out.must_not, terms.size());
   for (size_t i = 0; i != terms.size(); ++i) {
     out.must_not.emplace_back(ClauseOf(terms[i], field));
   }
+  irs::containers::ReserveMore(fills.children, filters.size());
   for (const auto& child : filters) {
     SDB_ASSERT(child);
     const auto clause = ChildClauseCost(*child, docs_count);
@@ -136,7 +138,7 @@ inline bool TakeExclusionFold(const BitsetBuckets& buckets,
                               uint64_t candidates) noexcept {
   if (fills.children.empty() && buckets.masked == nullptr &&
       !buckets.NeedsSet() && !buckets.DenseLead(docs_count)) {
-    return false;
+    return TakeTermsFold(buckets, doc, docs_count);
   }
   const auto words = static_cast<double>(SegmentWords(docs_count));
   const auto docs = static_cast<double>(candidates);

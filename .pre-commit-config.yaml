@@ -12,15 +12,12 @@ exclude: |
     arrow|
     autocomplete|
     avro|
-    azure|
     catalog|
-    clickhouse|
     common|
     core_functions|
     database_connector|
     execution|
     function|
-    httpfs|
     iceberg|
     icu|
     inet|

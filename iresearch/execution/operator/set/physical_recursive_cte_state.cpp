@@ -199,9 +199,7 @@ void RecursiveCTEEpochMetrics::RecordDistinctGrouping(idx_t candidate_rows, idx_
 }
 
 void RecursiveCTEEpochMetrics::RecordPipelineWorkers(idx_t workers) {
-	auto current = max_pipeline_workers.load();
-	while (current < workers && !max_pipeline_workers.compare_exchange_weak(current, workers)) {
-	}
+	max_pipeline_workers.fetch_max(workers);
 }
 
 void RecursiveCTEEpochMetrics::RecordPipelineExecution(RecursiveCTEPipelineMetricType metric_type, idx_t elapsed_ns) {

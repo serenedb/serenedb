@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/remove_stopwords
+    - /docs/sql/statements/create_text_search_dictionary/stopwords
 title: "remove_stopwords"
 description: "Remove stop words such as `the` and `a` from full-text search tokens, using an inline list or a stop-word file, after a tokenizer in a pipeline."
 split: headings

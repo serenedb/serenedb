@@ -48,12 +48,16 @@ struct PostingsHandles {
   const duckdb::InputFile* pay = nullptr;
 };
 
-struct TermReader : public AttributeProvider {
+struct TermReader {
   using ptr = std::unique_ptr<TermReader>;
+
+  virtual ~TermReader() = default;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
   using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
   using TermAt = absl::FunctionRef<bytes_view(size_t)>;
-  using FoundTerm = absl::FunctionRef<void(size_t, const PostingMeta&)>;
+  using PositionsOf = absl::FunctionRef<PostingPositions()>;
+  using FoundTerm =
+    absl::FunctionRef<void(size_t, const PostingMeta&, PositionsOf)>;
 
   // Returns an iterator over terms for a field.
   virtual SeekTermIterator::ptr iterator() const = 0;
@@ -77,6 +81,14 @@ struct TermReader : public AttributeProvider {
   // no iterator at all -- which is what an exact-match filter wants, since it
   // has nowhere to walk to afterwards.
   virtual PostingMeta Lookup(bytes_view term) const = 0;
+
+  PostingRecord LookupRecord(bytes_view term) const {
+    auto it = iterator();
+    if (!it || !it->seek(term)) {
+      return {};
+    }
+    return {.meta = it->cookie(), .pos = it->positions()};
+  }
 
   virtual bool Prefetch(bytes_view term) const { return false; }
 
@@ -116,6 +128,8 @@ struct TermReader : public AttributeProvider {
   // Returns total number of documents with at least 1 term in a field.
   virtual uint64_t docs_count() const = 0;
 
+  virtual uint64_t total_term_freq() const = 0;
+
   // Returns the least significant term.
   virtual bytes_view min() const = 0;
 
@@ -124,6 +138,10 @@ struct TermReader : public AttributeProvider {
 
   virtual void SampleTerms(
     uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
+
+  virtual void SampleKeys(
+    uint64_t, uint64_t,
+    absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>) const {}
 
   // Returns true if the field has per-block score bounds persisted.
   virtual bool HasScoreBounds() const = 0;
@@ -134,27 +152,5 @@ struct TermReader : public AttributeProvider {
   uint32_t key_width = 0;
   bool single_valued = false;
 };
-
-template<typename Field>
-void ReadPostingDocs(const Field& field, const PostingMeta& meta,
-                     TermReader::Acceptor acceptor) {
-  if (meta.docs_count == 0) {
-    return;
-  }
-  if (meta.docs_count == 1) {
-    acceptor(doc_limits::min() + meta.doc_delta);
-    return;
-  }
-  auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {});
-  doc_id_t docs[doc_limits::kBlockSize];
-  while (const auto n = docs_it->NextDocs(docs, nullptr)) {
-    for (uint32_t i = 0; i != n; ++i) {
-      SDB_ASSERT(doc_limits::valid(docs[i]));
-      if (!acceptor(docs[i])) {
-        return;
-      }
-    }
-  }
-}
 
 }  // namespace irs

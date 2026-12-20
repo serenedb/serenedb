@@ -444,8 +444,10 @@ public:
 	bool TryPrepareNextStage();
 	//! Try to get another task for this group
 	bool TryNextTask(AsOfSourceTask &task);
-	//! Finish the given task. Returns true if there are no more tasks.
-	bool FinishTask(AsOfSourceTask &task);
+	//! The left and right runs that no task needs any more
+	using FinishedRuns = std::array<HashGroupPtr, 2>;
+	//! Finish the given task, handing over the runs it was the last to need. Returns true if there are no more tasks.
+	bool FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs);
 
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
@@ -553,7 +555,13 @@ bool AsOfHashGroup::TryPrepareNextStage() {
 		break;
 	case AsOfJoinSourceStage::GET:
 		if (gotten >= stage_tasks[size_t(stage)]) {
-			stage = AsOfJoinSourceStage::LEFT;
+			if (stage_tasks[size_t(AsOfJoinSourceStage::LEFT)]) {
+				stage = AsOfJoinSourceStage::LEFT;
+			} else if (stage_tasks[size_t(AsOfJoinSourceStage::RIGHT)]) {
+				stage = AsOfJoinSourceStage::RIGHT;
+			} else {
+				stage = AsOfJoinSourceStage::DONE;
+			}
 			return true;
 		}
 		break;
@@ -641,7 +649,7 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	return true;
 }
 
-bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
+bool AsOfHashGroup::FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs) {
 	//	Inside the lock
 	switch (task.stage) {
 	case AsOfJoinSourceStage::SORT:
@@ -650,15 +658,15 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	case AsOfJoinSourceStage::LEFT:
 		if (left_completed >= stage_tasks[size_t(task.stage)]) {
-			left_group.reset();
+			finished_runs[0] = std::move(left_group);
 			if (!IsRightOuter()) {
-				right_group.reset();
+				finished_runs[1] = std::move(right_group);
 			}
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_completed >= stage_tasks[size_t(task.stage)]) {
-			right_group.reset();
+			finished_runs[1] = std::move(right_group);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -666,7 +674,7 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	}
 
-	return (materialized + gotten + left_completed + right_completed) >= GetTaskCount();
+	return (sorted + materialized + gotten + left_completed + right_completed) >= GetTaskCount();
 }
 
 class AsOfLocalSourceState;
@@ -692,7 +700,9 @@ public:
 
 	//! Finish the current task (if any), advance the stages of the active groups and try to get the next task.
 	//! Runs under the lock so that a caller can decide to block on failure without missing an unblock.
-	bool TryNextTaskLocked(TaskPtr &task, Task &task_local) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	//! The caller frees the finished runs once it has released the lock.
+	bool TryNextTaskLocked(TaskPtr &task, Task &task_local, AsOfHashGroup::FinishedRuns &finished_runs)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
@@ -725,8 +735,8 @@ public:
 protected:
 	//! Build task list
 	void CreateTaskList(ClientContext &client);
-	//! Finish a task
-	void FinishTask(TaskPtr task);
+	//! Finish a task, handing over the runs it was the last to need
+	void FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs);
 };
 
 AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const PhysicalAsOfJoin &op)
@@ -1128,11 +1138,7 @@ void AsOfProbeBuffer::ScanLeft() {
 }
 
 void AsOfProbeBuffer::EndLeftScan() {
-	if (task->stage != AsOfJoinSourceStage::LEFT) {
-		return;
-	}
-	task->stage = AsOfJoinSourceStage::DONE;
-
+	D_ASSERT(task->stage == AsOfJoinSourceStage::LEFT);
 	D_ASSERT(asof_hash_group);
 	asof_hash_group->left_completed++;
 
@@ -1467,7 +1473,7 @@ std::unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(Executio
 	return std::make_unique<AsOfLocalSourceState>(context, gsource, *this);
 }
 
-void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
+void AsOfGlobalSourceState::FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs) {
 	//	Inside the lock
 	if (!task) {
 		return;
@@ -1479,7 +1485,7 @@ void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
 	auto &finished_hash_group = asof_groups[group_idx];
 	D_ASSERT(finished_hash_group);
 
-	if (finished_hash_group->FinishTask(*task)) {
+	if (finished_hash_group->FinishTask(*task, finished_runs)) {
 		//	Remove it from the active groups
 		std::erase(active_groups, group_idx);
 	}
@@ -1536,8 +1542,9 @@ void AsOfLocalSourceState::InitializeTask() {
 	}
 }
 
-bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local) {
-	FinishTask(task);
+bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local,
+                                              AsOfHashGroup::FinishedRuns &finished_runs) {
+	FinishTask(task, finished_runs);
 	task = nullptr;
 
 	if (!HasMoreTasks()) {
@@ -1560,17 +1567,13 @@ bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local) {
 	//	All active groups are busy or blocked, so start the next one (if any)
 	while (next_group < partition_blocks.size()) {
 		const auto group_idx = partition_blocks[next_group++].second;
-		active_groups.emplace_back(group_idx);
-
 		auto &asof_group = asof_groups[group_idx];
-		if (asof_group->TryPrepareNextStage()) {
-			UnblockTasks();
-		}
 		if (!asof_group->TryNextTask(task_local)) {
 			//	Group has no tasks (empty?)
 			continue;
 		}
 
+		active_groups.emplace_back(group_idx);
 		task = task_local;
 		++started;
 		return true;
@@ -1683,9 +1686,10 @@ SourceResultType PhysicalAsOfJoin::GetDataInternal(ExecutionContext &context, Da
 				// one, all under a single acquisition of the lock: the decision to block has to be made under the
 				// same lock as the failed search, or the unblock could slip in between and no one would ever wake
 				// this task up again.
+				AsOfHashGroup::FinishedRuns finished_runs;
 				absl::MutexLock guard(gsource.lock);
 				lsource.FinishTask();
-				if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local)) {
+				if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local, finished_runs)) {
 					if (!gsource.HasMoreTasks()) {
 						// no more tasks - exit
 						gsource.UnblockTasks();

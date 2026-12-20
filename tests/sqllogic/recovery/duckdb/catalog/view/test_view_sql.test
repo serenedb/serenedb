@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -11,19 +10,21 @@ create schema my_schema;
 statement ok
 CREATE VIEW my_schema.X (a) AS SELECT 'x' as x, 'y' as y;
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW my_schema.X (a) AS SELECT 'x' AS x, 'y' AS y;
+CREATE VIEW my_schema.x (a) AS SELECT 'x' AS x, 'y' AS y;
 
 statement ok
 alter view my_schema.X rename to Y;
 
 # Properly renamed to Y
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW my_schema.Y (a) AS SELECT 'x' AS x, 'y' AS y;
+CREATE VIEW my_schema.y (a) AS SELECT 'x' AS x, 'y' AS y;
 
 statement ok
 drop schema my_schema cascade;
@@ -42,22 +43,28 @@ statement ok
 create view vw as select * from tbl;
 
 # sql is not affected by the column names of the table
+# serened prints a view's definition with its schemas
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW vw AS SELECT * FROM tbl;
+CREATE VIEW public.vw AS SELECT * FROM public.tbl;
 
 statement ok
 alter table tbl rename column b to x;
 
 # sql is not affected by the column names of the table
+# serened prints a view's definition with its schemas, and the view keeps its column names after the rename (docs/reference/sql/statements/create-view.md)
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW vw AS SELECT * FROM tbl;
+CREATE VIEW public.vw (a, b) AS SELECT * FROM public.tbl;
 
-statement ok
+# serened, as PostgreSQL, can't rename a column of a view it replaces
+statement error
 create or replace view vw (c1, c2) as select * from tbl;
+----
+db error: ERROR: cannot change name of view column "a" to "c1"
+
 
 statement ok
 create or replace table "table name" (
@@ -71,10 +78,11 @@ create or replace view "view name" as select * from "table name";
 statement ok
 drop view vw;
 
+# serened prints a view's definition with its schemas
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW "view name" AS SELECT * FROM "table name";
+CREATE VIEW public."view name" AS SELECT * FROM public."table name";
 
 statement ok
 drop view "view name"
@@ -85,7 +93,8 @@ create schema "schema name";
 statement ok
 CREATE VIEW "schema name"."view name" ("other name 1", "column name 2") AS SELECT * FROM "table name";
 
+# serened prints a view's definition with its schemas
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW "schema name"."view name" ("other name 1", "column name 2") AS SELECT * FROM "table name";
+CREATE VIEW "schema name"."view name" ("other name 1", "column name 2") AS SELECT * FROM public."table name";

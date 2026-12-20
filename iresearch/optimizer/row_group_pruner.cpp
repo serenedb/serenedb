@@ -167,14 +167,18 @@ optional_ptr<LogicalOrder> RowGroupPruner::FindLogicalOrder(const LogicalLimit &
 }
 
 optional_ptr<LogicalGet> RowGroupPruner::FindLogicalGet(LogicalOperator &child, const BoundColumnRefExpression &key,
-                                                        ColumnIndex &column_index) {
+                                                        ColumnIndex &column_index, bool from_group_bound) {
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = key.Binding();
 	std::vector<JoinFilterPushdownColumn> columns;
 	columns.push_back(std::move(column));
 	std::vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, columns, pushdown_targets,
-	                                                      EqualityPropagation::DISABLED, false, true);
+	if (from_group_bound) {
+		JoinFilterPushdownOptimizer::GetBoundFilterTargets(child, columns, pushdown_targets, true);
+	} else {
+		JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, columns, pushdown_targets,
+		                                                      EqualityPropagation::DISABLED, false, true);
+	}
 
 	if (pushdown_targets.size() != 1) {
 		return nullptr;
@@ -205,7 +209,7 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &child, c
 		return false;
 	}
 	ColumnIndex column_index;
-	auto logical_get = FindLogicalGet(child, key, column_index);
+	auto logical_get = FindLogicalGet(child, key, column_index, true);
 	StorageIndex storage_index;
 	if (!logical_get || logical_get->row_group_order_options ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {
@@ -225,7 +229,7 @@ OrderType RowGroupPruner::GroupLimitEnd(ClientContext &context, LogicalOperator 
 		return OrderType::ASCENDING;
 	}
 	ColumnIndex column_index;
-	auto logical_get = FindLogicalGet(child, key, column_index);
+	auto logical_get = FindLogicalGet(child, key, column_index, true);
 	StorageIndex storage_index;
 	if (!logical_get || !logical_get->function.get_partition_stats ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {

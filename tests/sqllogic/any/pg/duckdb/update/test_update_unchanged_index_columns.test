@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 control substitution on
 
 # description: An UPDATE that sets indexed columns updates in place the rows whose indexed values do not change
@@ -103,11 +102,11 @@ INSERT INTO k VALUES (1, 10, 11), (2, 20, 21);
 statement ok
 UPDATE k SET u = u, v = v + 1;
 
+# serened words this error as DuckDB does
 statement error
 UPDATE k SET u = u, v = 0 WHERE id = 1;
 ----
-db error: ERROR: new row for relation "k" violates check constraint "k_check"
-DETAIL: Failing row contains (1, 10, 0).
+<REGEX>:.*(new row for relation "k" violates check constraint "k_check"|CHECK constraint failed on table "k" with expression CHECK\(\(v > u\)\)).*
 
 
 query

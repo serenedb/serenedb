@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -13,6 +12,10 @@ CREATE DATABASE test;
 
 statement ok
 CREATE TABLE test.tbl(i INTEGER PRIMARY KEY);
+
+# serened's information_schema describes the current database, as its docs say: test becomes the current one
+statement ok
+USE test;
 
 query
 select constraint_catalog, table_catalog, table_name from information_schema.table_constraints limit 1

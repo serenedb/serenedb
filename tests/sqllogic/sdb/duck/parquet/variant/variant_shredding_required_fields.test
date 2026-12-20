@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -50,10 +49,11 @@ WHERE name = 'element';
 ----
 element	REQUIRED
 
+# serened sends a VARIANT to the client as JSON
 query
 SELECT v FROM '${__TEST_DIR__}/variant_required_array_scalar.parquet';
 ----
-42
+"42"
 
 # Missing shredded fields: unused field groups are still REQUIRED
 statement ok
@@ -72,10 +72,11 @@ ORDER BY name;
 a	REQUIRED
 b	REQUIRED
 
+# as above
 query
 SELECT v FROM '${__TEST_DIR__}/variant_required_missing_field.parquet';
 ----
-(1)
+{"a":1}
 
 # Ordinary STRUCT columns named value/typed_value must not be forced REQUIRED
 statement ok
@@ -102,10 +103,11 @@ a	REQUIRED
 b	REQUIRED
 typed_value	OPTIONAL
 
+# as above
 query
 SELECT v FROM '${__TEST_DIR__}/variant_required_inferred.parquet' LIMIT 1;
 ----
-(42,x)
+{"a":42,"b":"x"}
 
 # List-of-struct: both the list element group and nested field groups must be REQUIRED
 statement ok
@@ -125,10 +127,11 @@ a	REQUIRED
 b	REQUIRED
 element	REQUIRED
 
+# as above
 query
 SELECT v FROM '${__TEST_DIR__}/variant_required_list_of_struct.parquet';
 ----
-{"(1,x)"}
+[{"a":1,"b":"x"}]
 
 # Struct-of-list: field group and its list element group must both be REQUIRED
 statement ok
@@ -147,10 +150,11 @@ ORDER BY name;
 a	REQUIRED
 element	REQUIRED
 
+# as above
 query
 SELECT v FROM '${__TEST_DIR__}/variant_required_struct_of_list.parquet';
 ----
-("{x,y}")
+{"a":["x","y"]}
 
 # VARIANT nested in a shredded struct field: field group has only value (no typed_value) and must be REQUIRED
 statement ok
@@ -168,7 +172,8 @@ WHERE name = 'b';
 ----
 1
 
+# as above
 query
 SELECT v FROM '${__TEST_DIR__}/variant_required_nested_variant.parquet';
 ----
-(1,"(2)")
+{"a":1,"b":{"x":2}}

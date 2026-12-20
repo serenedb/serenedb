@@ -23,6 +23,7 @@ target_sources(
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
+        column/col_file_writer.cpp
         column/col_writer.cpp
         column/column_meta.cpp
         column/column_patch.cpp
@@ -30,6 +31,7 @@ target_sources(
         column/column_reader_point.cpp
         column/column_writer.cpp
         column/hot_column_reader.cpp
+        column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
         column/norm_column_reader.cpp
@@ -44,6 +46,7 @@ target_sources(
         index/term_dict_block_writer.cpp
         index/term_dict_index.cpp
         index/term_dict_meta.cpp
+        index/term_dict_part.cpp
         index/term_dict_prefixes.cpp
         index/term_dict_ranges.cpp
         index/term_dict_reader.cpp

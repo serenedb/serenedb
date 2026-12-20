@@ -24,7 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/common/string_util.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <span>
 #include <string>
@@ -62,14 +62,14 @@ std::unique_ptr<duckdb::BaseSecret> CreateSecret(
   return std::move(secret);
 }
 
-void RegisterSecretType(duckdb::ExtensionLoader& loader, std::string_view name,
+void RegisterSecretType(duckdb::BuiltinFunctions& loader, std::string_view name,
                         std::span<const std::string_view> keys) {
   duckdb::SecretType type;
   type.name = duckdb::Identifier{name};
   type.deserializer =
     duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
   type.default_provider = "config";
-  loader.RegisterSecretType(type);
+  loader.AddSecretType(type);
 
   duckdb::CreateSecretFunction fn = {
     std::string{name},
@@ -80,13 +80,13 @@ void RegisterSecretType(duckdb::ExtensionLoader& loader, std::string_view name,
   for (const auto key : keys) {
     fn.named_parameters[duckdb::Identifier{key}] = duckdb::LogicalType::VARCHAR;
   }
-  loader.RegisterFunction(fn);
+  loader.AddFunction(fn);
 }
 
 }  // namespace
 
 void RegisterAIFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   RegisterSecretType(loader, ai::kOpenAISecretType, kOpenAIKeys);
   RegisterSecretType(loader, ai::kTypeSafeSecretType, kTypeSafeKeys);

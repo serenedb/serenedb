@@ -22,8 +22,10 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
 #include <absl/hash/hash.h>
 
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -65,6 +67,28 @@ inline size_t CommonPrefixLength(basic_string_view<Char> lhs,
                                  basic_string_view<Char> rhs) noexcept {
   return absl::FindLongestCommonPrefix(ViewCast<char>(lhs), ViewCast<char>(rhs))
     .size();
+}
+
+inline uint64_t HeadAt(bytes_view key, size_t skip) noexcept {
+  if (skip >= key.size()) {
+    return 0;
+  }
+  const auto* p = key.data() + skip;
+  const size_t size = key.size() - skip;
+  if (size >= sizeof(uint64_t)) {
+    return absl::big_endian::Load64(p);
+  }
+  if (size >= sizeof(uint32_t)) {
+    return uint64_t{absl::big_endian::Load32(p)} << 32 |
+           uint64_t{absl::big_endian::Load32(p + size - sizeof(uint32_t))}
+             << (64 - 8 * size);
+  }
+  if (size >= sizeof(uint16_t)) {
+    return uint64_t{absl::big_endian::Load16(p)} << 48 |
+           uint64_t{absl::big_endian::Load16(p + size - sizeof(uint16_t))}
+             << (64 - 8 * size);
+  }
+  return uint64_t{*p} << 56;
 }
 
 }  // namespace irs

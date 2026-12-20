@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Issue #6092 - Unreserved keywords used as column names don't retain their casing
+
+statement ok
+CREATE TABLE people(Name VARCHAR, STATE VARCHAR, Country VARCHAR);
+
+# serened folds an unquoted name to lower case, as PostgreSQL does, keyword or not
+query rowsort
+DESCRIBE people
+----
+country	VARCHAR	YES	NULL	NULL	NULL
+name	VARCHAR	YES	NULL	NULL	NULL
+state	VARCHAR	YES	NULL	NULL	NULL

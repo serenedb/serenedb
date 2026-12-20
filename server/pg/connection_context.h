@@ -35,6 +35,7 @@
 #include <string>
 #include <string_view>
 
+#include "backup/backup_session.h"
 #include "catalog/entry/role.h"
 #include "catalog/transaction.h"
 #include "pg/progress_registry.h"
@@ -69,9 +70,12 @@ namespace sdb::network::pg {
 class WireSinkContext;
 
 }  // namespace sdb::network::pg
-namespace sdb::pg {
+namespace irs::pg {
 
 class CopyInBatches;
+
+}  // namespace irs::pg
+namespace sdb::pg {
 
 struct LoginCheck {
   duckdb::idx_t role;
@@ -97,7 +101,7 @@ class SendGate;
 namespace sdb {
 
 using SideChannel =
-  PointerUnion<pg::CopyInBatches, otel::ExportRequest<otel::LogRecord>,
+  PointerUnion<irs::pg::CopyInBatches, otel::ExportRequest<otel::LogRecord>,
                otel::ExportRequest<otel::Span>,
                otel::ExportRequest<otel::Metric>, connector::EsBulkInput,
                replication::ReplBatch, connector::CopyOutput>;
@@ -204,8 +208,6 @@ class ConnectionContext final : public duckdb::ClientContext {
     }
   }
 
-  int8_t GetExtraFloatDigits() const;
-  ByteaOutput GetByteaOutput();
   std::string GetTimeZone() const;
   IsolationLevel GetIsolationLevel() const {
     return transaction.GetIsolationLevel();
@@ -224,6 +226,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   uint64_t SettingsVersion() const noexcept { return _settings_version; }
   void MarkSettingsChanged() noexcept { ++_settings_version; }
+  static uint64_t GlobalSettingsEpoch() noexcept;
 
   std::shared_ptr<catalog::SessionTransaction> AcquireTransaction();
   catalog::SessionTransaction* CurrentTransaction() const noexcept {
@@ -260,6 +263,8 @@ class ConnectionContext final : public duckdb::ClientContext {
   uint32_t job_depth = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;
+
+  backup::BackupSession::Lease backup_lease;
 
   void ValidateIsolationLevel(duckdb::TransactionIsolationLevel level) final;
   bool EmitWarning(const char* message, std::string_view subtype) final;

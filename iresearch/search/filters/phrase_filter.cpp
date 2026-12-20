@@ -54,6 +54,7 @@
 #include "iresearch/search/queries/token_phrase_query.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
@@ -317,6 +318,7 @@ class PhraseTermVisitor final : public FilterVisitor,
       _visited_terms->emplace_back(term.data(), term.size());
     }
     _state.metas.emplace_back(meta);
+    _state.positions.emplace_back(_terms->positions());
     if (_boosted) {
       _state.boosts.emplace_back(boost);
     }
@@ -448,8 +450,7 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
   std::vector<const PostingMeta*> word_metas(covered ? 0 : options.size());
   auto sub = ctx;
   sub.collector = nullptr;
-  BooleanBuilder builder{segment, ctx.memory, 0, kNoBoost,
-                         ScoreMergeType::Noop};
+  BooleanBuilder builder{segment, 0, kNoBoost, ScoreMergeType::Noop};
   containers::FlatHashSet<bytes_view> words;
   for (size_t slot = 0; const auto& info : options) {
     const auto begin = state.offsets[slot];
@@ -465,8 +466,8 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
         builder.AddTerm(&reader, state.metas[begin], kNoBoost, Occur::Must, {});
       }
     } else {
-      auto terms = memory::make_tracked<MultiTermQuery>(
-        ctx.memory, segment, ctx.memory, kNoBoost, ScoreMergeType::Noop);
+      auto terms = std::make_unique<MultiTermQuery>(segment, kNoBoost,
+                                                    ScoreMergeType::Noop);
       terms->State().Prepare(&reader);
       for (auto i = begin; i != end; ++i) {
         terms->State().Push(state.metas[i], kNoBoost);
@@ -477,9 +478,9 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
   }
   auto approx = builder.Finish();
   SDB_ASSERT(approx && !QueryBuilder::IsEmpty(*approx));
-  auto query = memory::make_tracked<TokenPhraseQuery>(
-    ctx.memory, segment, reader, std::move(approx), options.tokenizer(), column,
-    options, std::move(part_terms), stats, word_metas, ctx.boost);
+  auto query = std::make_unique<TokenPhraseQuery>(
+    segment, reader, std::move(approx), options.tokenizer(), column, options,
+    std::move(part_terms), stats, word_metas, ctx.boost);
   query->SetStats(ctx.Record());
   return query;
 }
@@ -494,7 +495,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                       : nullptr;
   const auto is_ord_empty = !collector || !collector->GetScorer();
 
-  PhraseState state{ctx.memory};
+  PhraseState state;
   const auto* reader = segment.Field(field, dict);
   state.reader = reader;
   const ColumnReader* column = nullptr;
@@ -550,6 +551,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   }
 
   state.metas.reserve(counts.terms);
+  state.positions.reserve(counts.terms);
   const bool boosted = counts.boosted && !is_ord_empty && !column;
   if (boosted) {
     state.boosts.reserve(counts.terms);
@@ -573,6 +575,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
             collector->Term(ctx.thread, counter_idx).Collect(meta);
           }
           state.metas.emplace_back(meta);
+          state.positions.emplace_back(terms->positions());
           if (boosted) {
             state.boosts.emplace_back(kNoBoost);
           }
@@ -589,6 +592,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
               collector->Term(ctx.thread, counter_idx + i).Collect(meta);
             }
             state.metas.emplace_back(meta);
+            state.positions.emplace_back(terms->positions());
             if (boosted) {
               state.boosts.emplace_back(kNoBoost);
             }
@@ -628,8 +632,8 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   }
 
   if (phrase_size == 1 && state.metas.size() == 1) {
-    return MakeTermQuery(ctx.memory, segment, state.reader, state.metas.front(),
-                         ctx.boost, ctx.Record());
+    return MakeTermQuery(segment, state.reader, state.metas.front(), ctx.boost,
+                         ctx.Record(), false, state.positions.front());
   }
 
   auto positions = MakePositions(options);
@@ -639,16 +643,14 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
   const auto boost = ctx.boost;
   if (state.Fixed()) {
-    auto query = memory::make_tracked<FixedPhraseQuery>(
-      ctx.memory, segment, std::move(state), std::move(positions), boost,
-      options.slop());
+    auto query = std::make_unique<FixedPhraseQuery>(
+      segment, std::move(state), std::move(positions), boost, options.slop());
     query->SetStats(ctx.Record());
     return query;
   }
 
-  auto query = memory::make_tracked<VariadicPhraseQuery>(
-    ctx.memory, segment, std::move(state), std::move(positions), boost,
-    options.slop());
+  auto query = std::make_unique<VariadicPhraseQuery>(
+    segment, std::move(state), std::move(positions), boost, options.slop());
   query->SetStats(ctx.Record());
   return query;
 }
@@ -722,6 +724,8 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         terms.push_back(ByPhraseOptions::TermOf(word.part));
         break;
       case SlotKind::Set:
+        irs::containers::ReserveMore(
+          terms, std::get<TermSetOptions>(word.part).terms.size());
         for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
           terms.push_back(term);
         }

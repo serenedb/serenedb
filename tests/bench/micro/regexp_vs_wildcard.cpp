@@ -38,10 +38,10 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
 #include <string>
@@ -341,7 +341,7 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &irs::DuckDBEngine::Instance().instance();
+  auto* db = &irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -425,9 +425,8 @@ irs::ByRegexp MakeRegexp(std::string_view pattern) {
 //                    items_per_second column.
 //
 // Both helpers pass only the required field of PrepareContext /
-// ExecutionContext (index / segment) and rely on defaults for memory,
-// scorer, ctx, boost. Default memory tracking is IResourceManager::
-// gNoop
+// ExecutionContext (index / segment) and rely on defaults for scorer, ctx,
+// boost.
 
 template<typename MakeFn>
 void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
@@ -484,7 +483,7 @@ void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
       if (!plan) {
         continue;
       }
-      per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      per_iter += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
     benchmark::DoNotOptimize(per_iter);
   }

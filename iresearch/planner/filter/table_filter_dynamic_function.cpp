@@ -96,7 +96,7 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	if (filter_data.version.load(std::memory_order_acquire) != local.version) {
 		Value constant;
 		{
-			absl::MutexLock lock(filter_data.lock);
+			absl::ReaderMutexLock lock(filter_data.lock);
 			constant = filter_data.constant;
 			local.version = filter_data.version.load(std::memory_order_relaxed);
 		}
@@ -138,7 +138,7 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	if (!data.filter_data) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	absl::MutexLock lock(data.filter_data->lock);
+	absl::ReaderMutexLock lock(data.filter_data->lock);
 	if (data.filter_data->version.load(std::memory_order_relaxed) == 0) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}

@@ -3,6 +3,7 @@
 
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/pg/types/tid.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 
@@ -55,13 +56,9 @@ TableFilterPushdown PostgresFilterPushdown::SupportsPushdownFilter(FunctionData 
 
 namespace {
 
-// The postgres ctid literal for a duckdb rowid: the scan encodes a row's ctid
-// as (page << 16) | tuple (see postgres_text_reader ConvertCTID), so decode it
-// back to the '(page,tuple)' tid postgres understands.
 std::string CtidLiteral(int64_t rowid) {
-	int64_t page = rowid >> 16;
-	int64_t tuple = rowid & 0xFFFF;
-	return absl::StrCat("'(", page, ",", tuple, ")'::tid");
+	char tid[irs::pg::kTidBufferSize];
+	return absl::StrCat("'", std::string_view {tid, irs::pg::WriteTid(rowid, tid)}, "'::tid");
 }
 
 const char *CtidComparisonOp(ExpressionType type) {
@@ -106,8 +103,33 @@ bool ConstRowId(const Expression &expr, int64_t &out) {
 	if (value.IsNull() || !value.type().IsIntegral()) {
 		return false;
 	}
-	out = value.GetValue<int64_t>();
+	const auto rowid = value.DefaultTryCastAs(LogicalType::BIGINT);
+	if (!rowid) {
+		return false;
+	}
+	out = rowid->GetValue<int64_t>();
 	return true;
+}
+
+constexpr int64_t MAX_CTID = (int64_t {1} << 48) - 1;
+
+bool CtidInRange(int64_t rowid) {
+	return rowid >= 0 && rowid <= MAX_CTID;
+}
+
+const char *CtidOutOfRange(ExpressionType type, int64_t rowid) {
+	const bool below = rowid < 0;
+	switch (type) {
+	case ExpressionType::COMPARE_EQUAL:
+		return "FALSE";
+	case ExpressionType::COMPARE_NOTEQUAL:
+		return "TRUE";
+	case ExpressionType::COMPARE_LESSTHAN:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+		return below ? "FALSE" : "TRUE";
+	default:
+		return below ? "TRUE" : "FALSE";
+	}
 }
 
 // Render a filter on the rowid (ctid) virtual column as a postgres ctid
@@ -132,6 +154,9 @@ std::string RenderCtidFilter(const Expression &expr) {
 		const char *op = CtidComparisonOp(type);
 		if (!op) {
 			return {};
+		}
+		if (!CtidInRange(rowid)) {
+			return CtidOutOfRange(type, rowid);
 		}
 		return absl::StrCat("ctid", op, CtidLiteral(rowid));
 	}
@@ -165,9 +190,12 @@ std::string RenderCtidFilter(const Expression &expr) {
 			if (!ConstRowId(*op.GetChildren()[i], rowid)) {
 				return {};
 			}
+			if (!CtidInRange(rowid)) {
+				continue;
+			}
 			absl::StrAppend(&in_list, in_list.empty() ? "" : ", ", CtidLiteral(rowid));
 		}
-		return in_list.empty() ? std::string() : absl::StrCat("ctid IN (", in_list, ")");
+		return in_list.empty() ? "FALSE" : absl::StrCat("ctid IN (", in_list, ")");
 	}
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &func = expr.Cast<BoundFunctionExpression>();

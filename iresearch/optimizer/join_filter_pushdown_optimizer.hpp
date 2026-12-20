@@ -36,6 +36,9 @@ public:
 	                                     std::vector<PushdownFilterTarget> &targets,
 	                                     EqualityPropagation equality_propagation = EqualityPropagation::DISABLED,
 	                                     bool cross_secure_views = false, bool for_scan_order = false);
+	//! Find the scans of the pipeline that a group by or DISTINCT reads from, for the bound it sets while it reads them
+	static void GetBoundFilterTargets(LogicalOperator &producer, const std::vector<JoinFilterPushdownColumn> &columns,
+	                                  std::vector<PushdownFilterTarget> &targets, bool for_scan_order);
 
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
 

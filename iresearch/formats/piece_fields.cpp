@@ -23,10 +23,11 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <limits>
+#include <memory>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_reader.hpp"
+#include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
@@ -107,14 +108,8 @@ class PieceTermIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _field->MetaAt(Entry()); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->MetaAt(Entry()),
-                              std::move(reuse));
+  PostingPositions positions() const final {
+    return _field->PositionsAt(Entry());
   }
 
  private:
@@ -164,7 +159,7 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
   if (matches.empty()) {
     return SeekTermIterator::empty();
   }
-  return memory::make_managed<PieceTermIterator<A::kHasPayload>>(
+  return std::make_unique<PieceTermIterator<A::kHasPayload>>(
     field, std::move(matches), std::move(payloads));
 }
 
@@ -176,20 +171,18 @@ PieceTermReader::PieceTermReader(const SegmentReader& owner, FieldMeta meta,
   key_width = width;
 }
 
-void PieceTermReader::Add(bytes_view term, const PostingMeta& meta) {
-  SDB_ASSERT(meta.docs_count != 0);
+void PieceTermReader::Add(bytes_view term, const PostingRecord& record) {
+  SDB_ASSERT(record.meta.docs_count != 0);
   SDB_ASSERT(_entries.empty() || TermOf(_entries.size() - 1) < term);
   _entries.push_back({.begin = static_cast<uint32_t>(_terms.size()),
                       .size = static_cast<uint32_t>(term.size()),
-                      .meta = meta});
+                      .record = record});
   _terms.append(term);
 }
 
 void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
-  SDB_ENSURE(total_freq <= std::numeric_limits<uint32_t>::max(),
-             "piece: total frequency ", total_freq, " exceeds uint32_t::max");
   _docs = docs;
-  _freq.value = static_cast<uint32_t>(total_freq);
+  _total_term_freq = total_freq;
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
@@ -212,7 +205,7 @@ size_t PieceTermReader::Find(bytes_view term) const noexcept {
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator() const {
-  return memory::make_managed<PieceTermIterator<false>>(*this);
+  return std::make_unique<PieceTermIterator<false>>(*this);
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a) const {
@@ -241,14 +234,14 @@ SeekTermIterator::ptr PieceTermReader::iterator(
 
 PostingMeta PieceTermReader::Lookup(bytes_view term) const {
   const auto i = Find(term);
-  return i == _entries.size() ? PostingMeta{} : _entries[i].meta;
+  return i == _entries.size() ? PostingMeta{} : MetaAt(i);
 }
 
 void PieceTermReader::LookupBatch(size_t count, TermAt term,
                                   FoundTerm found) const {
   for (size_t i = 0; i != count; ++i) {
     if (const auto at = Find(term(i)); at != _entries.size()) {
-      found(i, _entries[at].meta);
+      found(i, MetaAt(at), [&] { return PositionsAt(at); });
     }
   }
 }
@@ -267,7 +260,7 @@ bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
   const size_t begin = from.empty() ? 0 : LowerBound(from);
   const size_t end = to.empty() ? _entries.size() : LowerBound(to);
   for (auto i = begin; i < end; ++i) {
-    if (!visit(TermOf(i), _entries[i].meta)) {
+    if (!visit(TermOf(i), MetaAt(i))) {
       break;
     }
   }
@@ -294,22 +287,24 @@ void PieceTermReader::SampleTerms(
   }
 }
 
+void PieceTermReader::SampleKeys(
+  uint64_t step, uint64_t offset,
+  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit) const {
+  SDB_ASSERT(step != 0);
+  const uint64_t terms = _entries.size();
+  for (uint64_t at = 0, next = offset; at < terms;) {
+    while (next <= at) {
+      next += step;
+    }
+    const auto end = std::min(next, terms);
+    visit(at == 0 ? bytes_view{} : TermOf(static_cast<size_t>(at - 1)),
+          TermOf(static_cast<size_t>(at)), end - at);
+    at = end;
+  }
+}
+
 PostingsHandles PieceTermReader::Handles() const noexcept {
   return _owner->Postings().Handles();
-}
-
-Attribute* PieceTermReader::GetMutable(TypeInfo::type_id type) noexcept {
-  return type == irs::Type<FreqAttr>::id() &&
-             _meta.dict.member == DictMember::Strings
-           ? &_freq
-           : nullptr;
-}
-
-TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,
-                                              const PostingMeta& meta,
-                                              TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     false, std::move(reuse));
 }
 
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
@@ -328,28 +323,27 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   const bool freq =
     IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
   uint64_t total_freq = 0;
-  const auto consume = [&](bytes_view term, const PostingMeta& posting) {
-    total_freq += freq ? posting.freq : posting.docs_count;
-    if (posting.docs_count != 0) {
+  const auto consume = [&](bytes_view term, const PostingRecord& posting) {
+    total_freq += freq ? posting.meta.freq : posting.meta.docs_count;
+    if (posting.meta.docs_count != 0) {
       field.Add(term, posting);
     }
   };
-  auto terms = reader.iterator();
-  SDB_ASSERT(terms);
+  auto& terms = reader.iterator();
   if (_compaction) {
-    while (terms->next()) {
-      PostingMeta posting;
-      _pw.Write(*terms->postings(props.index_features), posting);
-      consume(terms->value(), posting);
+    while (terms.next()) {
+      PostingRecord posting;
+      _pw.Write(terms.postings(), posting);
+      consume(terms.value(), posting);
     }
   } else {
     constexpr size_t kTermBatch = 128;
     bytes_view term_batch[kTermBatch];
     PostingRows posting_batch[kTermBatch];
-    while (const size_t n = terms->NextTermsWithPostings(
+    while (const size_t n = terms.NextTermsWithPostings(
              term_batch, posting_batch, props.index_features)) {
       for (size_t i = 0; i != n; ++i) {
-        PostingMeta posting;
+        PostingRecord posting;
         _pw.WritePostings(posting_batch[i], posting);
         consume(term_batch[i], posting);
       }
@@ -362,7 +356,7 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
 void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
                                  std::span<const doc_id_t> docs) {
   auto& field = BeginSlot(id, dict);
-  PostingMeta posting;
+  PostingRecord posting;
   _pw.WritePostings(
     PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, posting);
   EndSlot(field, posting);
@@ -371,7 +365,7 @@ void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
 void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
                                  TermPostings& docs) {
   auto& field = BeginSlot(id, dict);
-  PostingMeta posting;
+  PostingRecord posting;
   _pw.Write(docs, posting);
   EndSlot(field, posting);
 }
@@ -385,12 +379,12 @@ PieceTermReader& PieceFieldWriter::BeginSlot(field_id id, DictRef dict) {
 }
 
 void PieceFieldWriter::EndSlot(PieceTermReader& field,
-                               const PostingMeta& posting) {
-  if (posting.docs_count != 0) {
+                               const PostingRecord& posting) {
+  if (posting.meta.docs_count != 0) {
     field.Add(kSlotTerm, posting);
   }
   _pw.EndField();
-  _fields->SealPiece(field, posting.docs_count, 0);
+  _fields->SealPiece(field, posting.meta.docs_count, 0);
 }
 
 void PieceFieldWriter::end() { _pw.End(); }

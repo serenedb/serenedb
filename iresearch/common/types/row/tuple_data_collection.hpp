@@ -227,6 +227,8 @@ public:
 	                 optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataScanState &state, DataChunk &result);
+	idx_t NextChunk(TupleDataScanState &state);
+	void LocateRows(TupleDataScanState &state);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result);
 	//! Seeks to the specified chunk index, returning the total row count before it

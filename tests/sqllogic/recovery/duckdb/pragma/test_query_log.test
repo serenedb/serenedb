@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Test query logging
+
+# serened logs to stdout by default, which sdb_logs can't read, as its docs say
+statement ok
+CALL enable_logging('QueryLog', storage = 'memory')
+
+query
+SELECT 42
+----
+42
+
+statement ok
+SELECT 100;
+
+statement ok
+SELECT 200
+
+statement ok
+CALL disable_logging()
+
+query rowsort
+SELECT message FROM sdb_logs WHERE type = 'QueryLog' AND message LIKE 'SELECT %'
+----
+SELECT 100;
+SELECT 200
+SELECT 42

@@ -24,6 +24,7 @@
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -34,7 +35,7 @@
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
+#include "pg/catalog/utils/types.h"
 
 namespace sdb::pg {
 namespace {

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 control comparemode duckdb
 
@@ -17,8 +16,10 @@ CREATE DATABASE db2;
 statement ok
 use db2;
 
+# serened's copy takes memory for each CPU the server has, so 35MB stopped it on 64 CPUs and let it finish on CI's 16;
+# 2MB stops the data copy on 1 to 64 CPUs, and copying the schema alone still fits in it
 statement ok
-set memory_limit='35MB';
+set memory_limit='2MB';
 
 # Decomposes into two statements
 # 1. Copy the Schema (works)

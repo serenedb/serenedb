@@ -101,8 +101,7 @@ struct Top {
 
 Top TopOf(const PositionalIndex& index, const irs::Filter& filter,
           const irs::Scorer& scorer, bool prune) {
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index.Reader(), &scorer, counter};
+  tests::PreparedFilter prepared{filter, index.Reader(), &scorer};
   std::vector<irs::ScoreDoc> hits(tests::kTop);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
@@ -119,7 +118,7 @@ Top TopOf(const PositionalIndex& index, const irs::Filter& filter,
                                .prune = prune,
                                .bounds = prune,
                                .k = static_cast<uint32_t>(tests::kTop)});
-    top->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+    top->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
   }
   Top out{.reached = collector.TotalMatches()};
   for (size_t j = 0; j != collector.AcceptedCount(); ++j) {

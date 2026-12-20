@@ -1,8 +1,6 @@
 #include "iresearch/catalog/default/default_generator.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_transaction.hpp"
-#include "iresearch/common/string_format.hpp"
-#include "iresearch/main/config.hpp"
 
 namespace duckdb {
 
@@ -30,19 +28,6 @@ bool DefaultGenerator::ServesDefaults(const Identifier &schema, const Identifier
 	}
 	auto default_schema = catalog.GetDefaultSchema();
 	return defaults == DEFAULT_SCHEMA && default_schema && schema == *default_schema;
-}
-
-std::string DefaultGenerator::SystemObjectSQL(const char *sql, const char *const references[]) const {
-	auto &config = DBConfig::GetConfig(catalog.GetDatabase());
-	std::vector<std::string> names;
-	for (idx_t index = 0; references[index]; index++) {
-		names.push_back(config.SystemObjectName(references[index]));
-	}
-	std::vector<FormatArgument> arguments;
-	for (auto &name : names) {
-		arguments.emplace_back(std::string_view(name));
-	}
-	return StringFormat::Printf(sql, arguments);
 }
 
 } // namespace duckdb

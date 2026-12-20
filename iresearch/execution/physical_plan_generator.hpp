@@ -193,6 +193,19 @@ protected:
 
 	PhysicalOperator &PlanAsOfJoin(LogicalComparisonJoin &op);
 	PhysicalOperator &PlanComparisonJoin(LogicalComparisonJoin &op);
+	//! Pruning projection maps lifted off a join whose physical operator emits full input widths
+	struct PrunedJoinProjection {
+		bool active = false;
+		bool expanded_left = false;
+		bool expanded_right = false;
+		std::vector<ProjectionIndex> left_map;
+		std::vector<ProjectionIndex> right_map;
+		std::vector<LogicalType> original_types;
+	};
+	PrunedJoinProjection ExtractPrunedJoinProjection(LogicalJoin &op, const PhysicalOperator &left,
+	                                                 const PhysicalOperator &right, bool expand_left,
+	                                                 bool expand_right);
+	PhysicalOperator &RestorePrunedJoinProjection(LogicalJoin &op, PhysicalOperator &join, PrunedJoinProjection info);
 	PhysicalOperator &PlanDelimJoin(LogicalComparisonJoin &op);
 	PhysicalOperator &ExtractAggregateExpressions(PhysicalOperator &child, std::vector<std::unique_ptr<Expression>> &expressions,
 	                                              std::vector<std::unique_ptr<Expression>> &groups,
